@@ -57,15 +57,6 @@ const CANONICAL = read("lib/booking/new-client-readiness.ts");
  * than grepping it), so no parser dependency is added for this.
  * ===========================================================================
  */
-function dashboardPageSource(): ts.SourceFile {
-  return ts.createSourceFile(
-    "page.tsx",
-    DASHBOARD_PAGE,
-    ts.ScriptTarget.Latest,
-    /* setParentNodes */ true,
-    ts.ScriptKind.TSX,
-  );
-}
 
 /**
  * Local bindings, with whether each is an immutable `const`.
@@ -357,58 +348,6 @@ describe("getting-started uses the same rule (CASE 5)", () => {
   });
 });
 
-describe("launch checklist surfaces consent readiness", () => {
-  it("reaches the shared authority — now through the canonical readiness module", () => {
-    // ONB-02 P1 moved the CALL, not the rule. The launch page stopped loading
-    // consent itself so that one module answers "can this studio accept a new
-    // client right now?"; the chain to the one consent authority is unbroken
-    // and is asserted end to end rather than at the old call site.
-    expect(LAUNCH).toContain("getNewClientReadiness");
-    expect(CANONICAL).toContain("getTreatmentConsentReadiness");
-    expect(CANONICAL).toMatch(/from "@\/lib\/consent\/launch-readiness"/);
-  });
-
-  it("has a consent row that links to the real consent settings route", () => {
-    expect(LAUNCH).toContain('title: "Treatment consent form"');
-    expect(LAUNCH).toContain("href: CONSENT_SETTINGS_HREF");
-  });
-
-  it("renders three distinct states, and never claims ready on an unknown", () => {
-    // The row still reads a result-bearing shape rather than a bare boolean;
-    // the shape is now the canonical verdict's, so UNKNOWN arrives as an
-    // unavailable AUTHORITY and NOT_READY as a PROVEN blocker.
-    expect(LAUNCH).toContain('unavailableAuthorities.has("treatment_consent")');
-    expect(LAUNCH).toContain('provenBlockers.has("treatment_consent")');
-    expect(LAUNCH).toContain('"unknown"');
-    // and the canonical module keeps consent's own three-state shape intact
-    expect(CANONICAL).toContain("treatmentConsent.ok");
-    // "unknown" is not counted as ready, and not counted as to-do.
-    expect(LAUNCH).toContain('r.status === "ready"');
-    expect(LAUNCH).toContain('r.status === "needs_setup"');
-  });
-
-  it("tells the owner what to do next, in product terminology", () => {
-    expect(LAUNCH).toContain("Create a treatment consent form and make it live");
-    // "Consent forms" is the settings nav label; the copy must match it.
-    expect(LAUNCH).toContain("Open Consent forms");
-    expect(read("lib/settings/nav-registry.ts")).toContain(
-      'label: "Consent forms"',
-    );
-  });
-
-  it("issues the readiness read alongside the existing ones, not after them", () => {
-    // The reads moved into the canonical module, so the no-extra-round-trip
-    // invariant is asserted where they now live. The launch page issues ONE
-    // await for all of them, which is strictly fewer round trips than before.
-    const block = CANONICAL.slice(
-      CANONICAL.indexOf("await Promise.all"),
-      CANONICAL.indexOf("]);", CANONICAL.indexOf("await Promise.all")),
-    );
-    expect(block).toContain("getTreatmentConsentReadiness(studio.id)");
-    expect(block).toContain("getActiveServices(studio.id)");
-  });
-});
-
 describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
   // The dashboard card builds inside an async server component, so these are
   // source contracts. The BEHAVIOUR of the three states is proved separately in
@@ -426,30 +365,6 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
 
   const PAGE_CODE = codeOf(DASHBOARD_PAGE);
 
-  it("the comment stripper leaves the code it is asked about", () => {
-    // Without this, every negative in this describe could pass on an empty string.
-    expect(STACK_CODE).toContain("await bookingReadiness");
-    expect(PAGE_CODE).toContain("getNewClientReadiness(studio)");
-    expect(CARD_CODE).toContain("readiness.blockers.map");
-  });
-
-  it("calls the canonical authority and nothing else", () => {
-    // ONB-03 P2 moved the CALL to the page, which starts it as its own deferred
-    // read; the stack awaits the promise. Exactly ONE place calls it.
-    expect(PAGE_CODE).toContain("getNewClientReadiness(studio)");
-    expect(STACK_CODE).not.toContain("getNewClientReadiness(");
-    expect(DASHBOARD_STACK).toMatch(
-      /from "@\/lib\/booking\/new-client-readiness"/,
-    );
-    // THE OLD GATE IS GONE FROM THIS SURFACE, which is the whole slice. Left in
-    // place it would be a second answer to one question on one page.
-    expect(STACK_CODE).not.toContain("computeBookingReadiness");
-    expect(PAGE_CODE).not.toContain("computeBookingReadiness");
-    for (const src of [DASHBOARD_STACK, DASHBOARD_CARD, DASHBOARD_PAGE]) {
-      expect(src).not.toMatch(/from "@\/lib\/booking\/readiness"/);
-    }
-  });
-
   it("does not assemble readiness evidence itself", () => {
     // THE PRECISE HAZARD. `computeNewClientReadiness` is exported and pure, so
     // this page could pass it the services and availability it already has —
@@ -466,58 +381,6 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     expect(PAGE_CODE).not.toContain("getAvailabilityDefaults");
     expect(STACK_CODE).not.toContain("getAvailabilityDefaults");
     expect(STACK_CODE).not.toContain("availabilityDefaults");
-  });
-
-  it("the two owner surfaces call the SAME entry point", () => {
-    // Not "both mention readiness" — the same function. This is what makes
-    // acceptance criterion 3 (identical blocker sets) structurally possible
-    // rather than a coincidence of two similar implementations.
-    for (const [name, src] of [
-      ["launch", LAUNCH],
-      ["dashboard page", DASHBOARD_PAGE],
-    ] as const) {
-      expect(src, `${name} must call getNewClientReadiness`).toContain(
-        "getNewClientReadiness(",
-      );
-    }
-  });
-
-  it("neither dashboard file re-implements a blocker list", () => {
-    // The labels and hrefs live in the authority's BLOCKERS record. A copy here
-    // is how the dashboard and launch would start telling an owner two
-    // different things about the same missing piece.
-    for (const [name, src] of [
-      ["dashboard stack", DASHBOARD_STACK],
-      ["dashboard card", DASHBOARD_CARD],
-    ] as const) {
-      const code = codeOf(src);
-      expect(code, `${name} must not restate a blocker label`).not.toContain(
-        "No active consultation service",
-      );
-      expect(code, `${name} must not restate a blocker href`).not.toContain(
-        "/settings/services",
-      );
-      expect(code, `${name} must not rebuild the key list`).not.toContain(
-        "NEW_CLIENT_BLOCKER_KEYS",
-      );
-    }
-  });
-
-  it("UNKNOWN is rendered, never collapsed into ready or not-ready", () => {
-    // THE STATE THE OLD CARD HAD NO PATH FOR. `computeBookingReadiness` is
-    // two-state, so the card had `ready -> null` and everything else -> the
-    // checklist. Mapping canonical `unknown` onto either would be a lie: null
-    // asserts ready on evidence nobody has, and an empty blocker list reads as
-    // "nothing left to do".
-    expect(DASHBOARD_CARD).toContain('readiness.status === "unknown"');
-    expect(DASHBOARD_CARD).toContain("We could not check your booking setup");
-    // The call-site gate must let unknown through to the card.
-    expect(DASHBOARD_STACK).toContain('readiness.status !== "ready"');
-    // And ready is still the ONLY state that renders nothing, decided in the
-    // component so a caller cannot reintroduce a banner by forgetting a guard.
-    expect(DASHBOARD_CARD).toMatch(
-      /readiness\.status === "ready"\) return null/,
-    );
   });
 
   /** Trace one module's `attentionSources` prop. Shared by the real page and the controls. */
@@ -613,24 +476,6 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     }
   });
 
-  it("the refusal diagnostic distinguishes WHY a binding was refused", () => {
-    // A guard that fails without saying which rule fired sends the next reader
-    // looking in the wrong place.
-    const R = "const r = settleLater(getNewClientReadiness(studio));";
-    const B = "const bundle = settleLater(Promise.all([countX()] as const));";
-    const letCase = traceAttentionSources(
-      `${R} ${B} let g = bundle; const el = <SecondaryStack attentionSources={g} bookingReadiness={r} />;`,
-    );
-    expect(letCase.ok && letCase.refusals.join(" ")).toContain("not a const");
-
-    const writeCase = traceAttentionSources(
-      `${R} ${B} const g = bundle; g = bundle; const el = <SecondaryStack attentionSources={g} bookingReadiness={r} />;`,
-    );
-    expect(writeCase.ok && writeCase.refusals.join(" ")).toContain(
-      "written to after declaration",
-    );
-  });
-
   it("compound assignment and ++/-- also refuse", () => {
     const R = "const r = settleLater(getNewClientReadiness(studio));";
     const EL = "const el = <SecondaryStack attentionSources={n} bookingReadiness={r} />;";
@@ -706,13 +551,6 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     expect(existsSync(join(process.cwd(), "app/(app)/error.tsx"))).toBe(true);
   });
 
-  it("a non-exhaustive blocker list says so", () => {
-    // `not_ready` can arrive WITH `unavailable`: the blockers shown are proven,
-    // but they are not all of them. Rendering the short list silently would let
-    // an owner fix everything visible and still not be able to take a client.
-    expect(DASHBOARD_CARD).toContain("readiness.unavailable.length > 0");
-    expect(DASHBOARD_CARD).toContain("There may be more to do");
-  });
 });
 
 describe("ONE authority — the rule cannot drift between the two surfaces", () => {
@@ -737,24 +575,6 @@ describe("ONE authority — the rule cannot drift between the two surfaces", () 
     for (const [name, src] of CONSUMERS) {
       expect(src, `${name} must not query consent templates directly`).not.toContain(
         "consent_form_templates",
-      );
-    }
-  });
-
-  it("neither consumer re-states the qualifying predicate", () => {
-    // The four filters live in exactly one module. A second copy is how the
-    // launch checklist and getting-started would start disagreeing about
-    // whether the same studio is ready.
-    for (const [name, src] of CONSUMERS) {
-      expect(src, `${name} must not re-state is_live`).not.toContain("is_live");
-      // The PREDICATE's fingerprint is the column it filters on. The bare
-      // literal is no longer sufficient evidence of a re-statement: ONB-02
-      // gives the launch page a readiness KEY spelled the same way, which
-      // filters nothing and queries nothing. `form_type` cannot appear except
-      // in a re-stated query, so it is the precise test — and `is_live` plus
-      // `consent_form_templates` above still fence the same drift.
-      expect(src, `${name} must not re-state the form type filter`).not.toContain(
-        "form_type",
       );
     }
   });

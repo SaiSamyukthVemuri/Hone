@@ -10,6 +10,7 @@ import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
 import { createClient } from "@/lib/supabase/server";
 import {
+  getRequestAuthUser,
   listActiveStudioMemberships,
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
@@ -29,47 +30,18 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  // Invite-only route guard (PR #253). Anonymous -> /login; authenticated
-  // but no studio membership -> the safe /no-access gate. No-studio users
-  // never render the app shell, nav, or any studio data.
-  //
-  // Measurement only (perf/route-timing-baseline): the `timed()` wrapper
-  // returns exactly what the call returns and re-throws exactly what it
-  // throws, so the /login and /no-access redirects below are unaffected —
-  // they surface in telemetry as an `outcome: "threw"` span, which is the
-  // expected shape for an unauthenticated request, not an error.
   const { practitioner, studio } = await timed("shell.identity", () =>
     requirePractitionerWithStudio(),
   );
-  const admin = isAdmin(practitioner.email);
+  // Security: platform-admin authority comes from the verified auth user, never a practitioner row.
+  const admin = isAdmin(await getRequestAuthUser());
 
-  // Identify the practitioner SERVER-SIDE (opaque UUID + validated coarse role
-  // only). Moved off the browser: the authenticated app sends no browser
-  // events, so client identify is neither needed nor safe. Post-response,
-  // bounded, never blocks render (P1-ANALYTICS-01/-02).
   identifyServerUser({ id: practitioner.id, role: practitioner.role });
 
-  // Show the "Switch studio" affordance only when the user is an active
-  // practitioner in 2+ studios. RLS-scoped; a single-studio user sees nothing new.
-  // Measured separately from shell.identity because the audit's open question
-  // is whether this SECOND resolution of the same practitioner is material.
   const canSwitchStudio =
     (await timed("shell.memberships", () => listActiveStudioMemberships()))
       .length > 1;
 
-  // PR #164. Unread notification count for the header badge. RLS
-  // gates the count by studio membership; a failed count (network,
-  // table missing in a hypothetical staging env) silently falls
-  // back to zero so the layout never breaks. Single bounded query.
-  //
-  // Willow follow-up: overdue disinfectant "Replace now" records also count
-  // toward the badge (computed, not persisted) so the operational safety alert is
-  // visible from every page. Two bounded studio-scoped reads, run together.
-  //
-  // "Waitlist" in the main navigation follows the Settings tab's own rule for the
-  // CURRENT studio and role (never broader), and fails closed. It needs only the
-  // identity above, so it runs WITH these reads instead of ahead of them, and is
-  // measured under its own span so its cost is visible in production timings.
   const [unreadPersisted, overdueDisinfectantCount, showWaitlist] = await timed(
     "shell.support-reads",
     () =>
@@ -87,34 +59,13 @@ export default async function AppLayout({
 
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
-      {/* HON-124 item 17. The first tab stop: bypasses the sticky header (wordmark, primary nav, search, bell,
-          account) to AppMain's <main id="main-content">. The one shared SkipLink, not a second copy. */}
       <SkipLink />
-      {/* z-20 + fully opaque background. The previous bg-white/90 +
-          backdrop-blur let dark content (the weekly-hours card on the
-          availability page) bleed through the header as it scrolled
-          under, which read as "the dark box is on top of the menu".
-          Solid background plus a higher z-index than every in-page
-          element (calendar slot z-10, TimePicker dropdown z-20, etc.)
-          guarantees the header sits visually above everything. */}
-      {/* SIGNOUT-02c · the logout-in-flight hold, owned here so BOTH
-          responsive menus below share one answer and neither can be left
-          holding a flag the other released. It is created per mount: the
-          only component that can report a settlement lives inside these
-          menus, so an authority outliving them could never be cleared.
-          See ./signout-flight. */}
       <SignOutFlightProvider>
       <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white print:hidden dark:border-neutral-800 dark:bg-neutral-950">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 md:px-8">
           <div className="flex items-center gap-6">
-            {/* PR #230: the wordmark is a Dashboard link again,
-                reversing the earlier deliberate-non-interactive
-                decision. Context changed: the old conflict was with a
-                nav tab labeled "Today" (since renamed "Dashboard"),
-                and on phones the wordmark is the only always-visible
-                way home now that the tab row lives inside the Menu. */}
             <PendingLink
               href="/dashboard"
               aria-label="Go to Dashboard"
@@ -124,30 +75,11 @@ export default async function AppLayout({
             >
               Hone
             </PendingLink>
-            {/* PR #228: the full horizontal nav is DESKTOP-ONLY. On
-                phones the whitespace-nowrap row was wider than the
-                viewport and dragged the whole page sideways; smaller
-                screens use the compact menu below instead.
 
-                THE MODE BOUNDARY IS `lg` (1024px), NOT `md`, and this
-                class is one of the four that decide it — see the
-                header-mode note above the compact controls below.
-                MEASURED: at md the row of five primary items plus
-                search/bell/account needs 830px with an ordinary owner
-                name and 913px with one that fills the account button's
-                12ch cap, so 768-1023 overflowed the page by up to
-                145px. At 1024 both fit with room to spare. */}
-            {/* Two <nav> landmarks exist in this shell (this row and the
-                Menu sheet), so each carries its own accessible name. The
-                mobile one has always been labelled; naming this one makes the
-                pair distinguishable to a screen reader — and lets a test bind
-                to "the primary navigation" rather than to a DOM position. */}
             <nav
               aria-label="Primary navigation"
               className="hidden items-center gap-0.5 whitespace-nowrap text-sm lg:flex lg:gap-1"
             >
-              {/* PR #208: the landing page is the practice Dashboard
-                  (it contains the Today section). */}
               <PrimaryNavLink
                 href="/dashboard"
                 match="exact"
@@ -182,15 +114,6 @@ export default async function AppLayout({
                   Waitlist
                 </PrimaryNavLink>
               )}
-              {/* PR #229: Notifications moved out of the main tab
-                  row to the header bell (right side, both
-                  breakpoints), so the primary nav competes less and
-                  fits phones better. */}
-              {/* PR #205: health-inspection record keeping. A
-                  top-level operational logbook, deliberately NOT
-                  under Settings (Chloe's ask). PR #209: nav label
-                  shortened to "Records" so the header fits without
-                  wrapping; the page heading stays "Record Keeping". */}
               <PrimaryNavLink
                 href="/records"
                 match="section"
@@ -199,27 +122,8 @@ export default async function AppLayout({
               >
                 Records
               </PrimaryNavLink>
-              {/* OWNER-CAP follow-up: a PERMANENT owner entry point.
-                  Labelled "Business", not "Capacity": capacity is the
-                  first owner operating surface, not the whole domain,
-                  so financials and the rest of the owner business
-                  intelligence can land behind this same word without
-                  renaming the tab under owners who learned it. Today
-                  it is a small menu of the two owner surfaces that exist,
-                  Capacity and Statements; there is deliberately
-                  no /business hub standing empty.
 
-                  OWNER-ONLY PRESENTATION, and only that. The role comes
-                  from the practitioner this layout ALREADY resolved — no
-                  second lookup, no extra query. Hiding the tab protects
-                  nothing: /dashboard/capacity and /financials/statement
-                  each keep their own server-side owner check, which is the authority, and a practitioner
-                  typing the route still meets it. This just stops
-                  advertising a surface they cannot use, rather than
-                  offering a disabled item or a permission placeholder. */}
               {practitioner.role === "owner" && <BusinessMenu />}
-              {/* PR #231: Settings and Admin moved into the account
-                  dropdown; the primary nav is the working surfaces. */}
             </nav>
           </div>
           <HeaderCluster
@@ -240,24 +144,14 @@ export default async function AppLayout({
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} />}
       <AppMain>{children}</AppMain>
       <AppFooter />
-      {/* PR #142. Analytics mounts here (and at the other safe-tree
-          layouts + marketing leaf pages) instead of the root layout,
-          so token-bearing public routes never inherit it. */}
       <SafeAnalytics />
     </div>
   );
 }
 
-// PR #164. Header unread-notification badge count. RLS scopes
-// the query to the authenticated practitioner's studio. The
-// partial unread index from migration 0070 backs this read; the
-// query is bounded and safe to run on every authenticated page
-// render. A failure (network, missing table in a fresh env)
-// falls back to zero so the layout never breaks.
 async function loadUnreadNotificationCount(studioId: string, viewerIsOwner: boolean, viewerPractitionerId: string): Promise<number> {
   try {
     const supabase = await createClient();
-    // WS-D: the badge never counts what the viewer cannot read (owner-only card-on-file rows).
     const { count, error } = await scopeNotificationsToViewer(
       supabase
         .from("practitioner_notifications")
@@ -274,10 +168,6 @@ async function loadUnreadNotificationCount(studioId: string, viewerIsOwner: bool
   }
 }
 
-// Willow follow-up: count of overdue disinfectant "Replace now" records for the
-// badge. Computed from the same read-time source of truth as the Records page +
-// Notification Centre (one bounded, studio-scoped, RLS-gated read). Never throws
-// a failure falls back to zero so the header never breaks.
 async function loadOverdueDisinfectantCount(
   studioId: string,
   timezone: string,

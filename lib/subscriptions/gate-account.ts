@@ -1,13 +1,3 @@
-// Who is standing at the /no-access gate, for the paid-signup form (HON-70, Sam's rules of 6 Dec 2026).
-//
-// A receptionist always follows their role-specific invitation and Front Desk journey and is NEVER sent into owner signup or payment,
-// whatever the state of their receptionist row (active, ended, or refused by the Front Desk gate) or of their pending invitation. Both reads
-// are the signed-in user's OWN, through row security: studio_receptionists "self or owner select" (0216) and my_pending_invitation() (0141,
-// the read /accept-invitation makes). Nothing here uses the service role.
-//
-// A failed or unexpected read answers receptionist: true, so an error never opens Checkout to a receptionist; the page then shows its
-// invite-only copy. Several pending invitations ("ambiguous") also answer true, because one of them may be a receptionist's.
-
 type Rows = PromiseLike<{ data: unknown[] | null; error: unknown }>;
 type Query = { eq: (column: string, value: string) => Query; limit: (n: number) => Rows };
 export type GateSupabase = {
@@ -16,11 +6,8 @@ export type GateSupabase = {
 };
 
 export type GateAccount = {
-  /** Never offer owner signup or payment to this account. */
   receptionist: boolean;
-  /** Why, when it is known: a receptionist row (any state) or a pending receptionist invitation. Null for a failed or ambiguous read. */
   receptionistKind: "row" | "invitation" | null;
-  /** The account's ONE pending invitation is an owner's: the studio it names. */
   ownerInvitationStudio: string | null;
 };
 

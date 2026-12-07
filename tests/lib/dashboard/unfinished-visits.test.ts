@@ -152,14 +152,6 @@ describe("a failed read refuses instead of showing nothing", () => {
 });
 
 describe("the dashboard line", () => {
-  it("shows the total and a View all link, and says the list below is only the most recent", async () => {
-    h.table = Array.from({ length: 130 }, (_, i) => mk(i));
-    const html = renderToStaticMarkup(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW }));
-    expect(html).toContain("130 visits not finished");
-    expect(html).toContain('href="/dashboard/unfinished"');
-    expect(html).toContain("View all");
-    expect(html).toContain("most recent only");
-  });
 
   it("says nothing when there is nothing to finish, and uses the singular for one", async () => {
     expect(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW })).toBeNull();

@@ -10,17 +10,13 @@ export type OwnerBilling = {
   change_id: string | null;
   pending: PlanKey | "cancel" | "resume" | null;
   canceled_at: string | null;
-  /** 0430: the paid-through date while a cancellation is scheduled for the end of the period. */
   cancel_at?: string | null;
   deadline: string | null;
   overdue: boolean;
 };
 
-// The provider ids never travel in the signed-in status call. The server reads them for the
-// verified owner only, to open the portal or list invoices.
 export type ProviderIds = { customer: string; subscription: string; invoice: string | null };
 
-// Request-local so the Settings rail, notice and page share one owner-scoped read.
 export const readOwnerBilling = cache(async (studioId: string) => {
   const db = await createClient();
   const { data, error } = await db.rpc("my_hone_billing_status", { p_studio: studioId });

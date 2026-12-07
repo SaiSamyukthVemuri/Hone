@@ -19,8 +19,6 @@ function buildShareMessage(email: string): string {
   return `Tell ${email}: visit hone.care, click Sign in, use ${email}. They will be added to your team automatically.`;
 }
 
-// "unknown" (could not be read) and "available" leave the choice open: the database refuses a receptionist invitation when the Front Desk is off
-// or no seat is free, so this prop only decides what to OFFER and what to say.
 export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
 
 export function InviteForm({
@@ -32,8 +30,6 @@ export function InviteForm({
 }) {
   const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
   const canInvitePractitioner = !seats || hasTeamSeat(seats, "practitioner");
-  // HON-70 (Sam, 6 Dec 2026): the studio's receptionist ENTITLEMENT decides (receptionist_limit: 0390's live seat grants, the plan's included
-  // one and any an admin granted), never the Front Desk env flag (tests/app/settings/team-seat-limits.test.ts).
   const showReceptionist = !seats || seats.receptionist_limit > 0;
   const canInviteReceptionist = showReceptionist && !deskRefuses && (!seats || hasTeamSeat(seats, "receptionist"));
   const [email, setEmail] = useState("");
@@ -43,7 +39,6 @@ export function InviteForm({
   const role = chosenRole ?? defaultRole;
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [, startTransition] = useTransition();
-  // Typed-but-unsent invitation details count as unsaved edits.
   useUnsavedChangesGuard(
     "team-invite",
     status.kind !== "success" &&

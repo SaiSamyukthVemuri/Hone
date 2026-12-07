@@ -269,7 +269,7 @@ describe("manual-review page: admin-only access", () => {
     // The page re-verifies and 404s a non-admin (defense in depth).
     expect(PAGE).toMatch(/import \{ isAdmin \} from "@\/lib\/admin"/);
     expect(PAGE).toMatch(/auth\.getUser\(\)/);
-    expect(PAGE).toMatch(/if \(!user \|\| !isAdmin\(user\.email\)\) notFound\(\)/);
+    expect(PAGE).toMatch(/if \(!user \|\| !isAdmin\(user\)\) notFound\(\)/);
   });
 
   it("is force-dynamic and reads via the service-role admin client", () => {

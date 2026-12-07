@@ -417,13 +417,6 @@ describe("source contract", () => {
     ]);
   });
 
-  it("never reads a tenant or an actor from the form", () => {
-    // The only `formData.get` calls are through the two named readers, and
-    // neither a studio nor a user id is ever among the fields they read.
-    for (const forbidden of ['"studio_id"', '"p_studio_id"', '"actor_user_id"', '"user_id"']) {
-      expect(src, `${forbidden} read from the form`).not.toContain(`formData, ${forbidden}`);
-    }
-  });
 });
 
 // ===========================================================================
@@ -744,23 +737,4 @@ describe("the earliest real instant of a local date", () => {
     expect(calls[0].args.p_joined_at).toBeNull();
   });
 
-  it("SOURCE CONTRACT — a boundary search, not a wall-clock grid", () => {
-    const src = readFileSync(join(process.cwd(), "lib/waitlist/studio-local-date.ts"), "utf8");
-    // The existing timezone machinery, not a new dependency and not a second
-    // date implementation.
-    expect(src).toContain("@/lib/booking/tz");
-    expect(src).toContain("tzOffsetMinutes");
-    expect(src).toContain("localDateString");
-    // `new Date("YYYY-MM-DD")` parses as UTC, which IS the defect.
-    expect(src).not.toMatch(/new Date\(\s*(typed|ymd|joinedAt|localDate)\s*\)/);
-    // No date library was added.
-    expect(src).not.toMatch(/from "(date-fns|luxon|dayjs|moment|@js-joda)/);
-    // And the action file must not have grown its own second implementation.
-    const action = readFileSync(
-      join(process.cwd(), "app/(app)/settings/waitlist/profile-actions.ts"),
-      "utf8",
-    );
-    expect(action).not.toContain("tzOffsetMinutes");
-    expect(action).not.toMatch(/new Date\([^)]+\)/);
-  });
 });

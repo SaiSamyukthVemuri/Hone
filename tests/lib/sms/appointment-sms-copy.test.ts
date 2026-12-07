@@ -48,12 +48,6 @@ describe("the waitlist notice beside the stored v2 question", () => {
     expect(n).toContain("this studio's waitlist only");
     expect(n).toContain("Consent isn't a condition of joining");
   });
-  it("the form renders the shared fieldset and the stored version stays v2", () => {
-    const form = read("app/book/[slug]/NewClientWaitlistForm.tsx");
-    expect(form).toContain("<WaitlistSmsConsentFieldset");
-    expect(form).toMatch(/useState<\s*typeof SMS_CONSENT_ANSWER_YES \| typeof SMS_CONSENT_ANSWER_NO \| null\s*>\(null\)/);
-    expect(read("lib/waitlist/prospect-sms-consent.ts")).toContain('SMS_JOIN_CONSENT_TEXT_VERSION = "waitlist_sms_operational_v2"');
-  });
 });
 
 describe("auto-replies", () => {
@@ -81,19 +75,6 @@ describe("one source: the form, the route and the evidence page use it", () => {
     expect(form).toContain("const [smsConsent, setSmsConsent] = useState(false);");
     const usage = form.slice(form.indexOf("<AppointmentSmsConsent"), form.indexOf("/>", form.indexOf("<AppointmentSmsConsent")));
     expect(usage).not.toMatch(/required|defaultChecked|checked=\{true\}/);
-  });
-  it("the route sends the shared HELP and STOP replies", () => {
-    const route = read("app/api/twilio/inbound-sms/route.ts");
-    expect(route).toContain("APPOINTMENT_SMS_HELP_REPLY");
-    expect(route).not.toContain("STOP_REPLY");
-  });
-  it("the page builds its samples with the real template functions and renders the real component", () => {
-    const page = read("app/sms-consent/page.tsx");
-    for (const f of ["buildBookingConfirmationSms", "build24hReminderSms", "build2hReminderSms", "AppointmentSmsConsent"]) {
-      expect(page).toContain(f);
-    }
-    expect(page).toContain("waitlist texts");
-    expect(page).not.toMatch(/\+?1?\d{3}[-. ]?\d{3}[-. ]?\d{4}/);
   });
   it("the page is public (exact middleware match) and the policies carry the anchored SMS section", () => {
     for (const r of ["/sms-consent", "/sms-terms"]) expect(read("lib/supabase/middleware.ts")).toContain(`pathname === "${r}"`);

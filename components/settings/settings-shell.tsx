@@ -40,7 +40,6 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
   const opener = useRef<HTMLElement | null>(null);
   const heldPopup = useRef(false);
 
-  // Search fragments win over the route's ordinary tab when both are available.
   const section = sections.find(group => group.links.some(link => link.href === pathname + hash)) ??
     sections.find(group => group.links.some(link => link.href === pathname || pathname.startsWith(link.href + "/")));
   const current = section?.links.find(link => link.href === pathname + hash) ??
@@ -97,9 +96,6 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
 
-  // A route change closes the drawer and moves keyboard focus to the new view's
-  // heading, WITHOUT scrolling (the view opens at its top) and never into a
-  // field. Not on first load: that would steal focus from the page.
   useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
@@ -107,9 +103,6 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
     }
     const root = content.current;
     focusSettingsHeading(root, document.activeElement);
-    // The new view's heading can mount after this effect, and the closing
-    // drawer drops focus on <body>. Retry as the view mounts, only while focus
-    // is nowhere, and stop after a bounded wait.
     if (!root) return;
     const retry = () => {
       if (

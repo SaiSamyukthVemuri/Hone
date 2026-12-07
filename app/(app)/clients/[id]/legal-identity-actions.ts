@@ -7,25 +7,12 @@ import { parseLegalIdentity } from "@/lib/clients/identity";
 import { isStaffRole } from "@/lib/clients/directory-rules";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// HON-58: staff record a client's LEGAL identity (clinical and insurer output).
-// It is stored beside, never instead of, the client's stored and preferred
-// names, on the same client. Never inferred from an insurer response; there is
-// no import and no backfill.
-//
-// Who may: an active owner or practitioner (getCurrentPractitionerWithStudio
-// only resolves a practitioners row, so a receptionist, who is not one, never
-// reaches the write), and the database enforces the same rule on its own
-// (client_legal_identities RLS through can_use_client_legal_identity). This
-// action uses the signed-in client only, never an admin client. Nothing here
-// logs a name.
-
 export type LegalNameParts = { given: string; middle: string; family: string };
-/** What the page loaded from the database: each part as stored (null when blank), or null when there was no row. */
 export type LegalStoredBaseline = { given: string | null; middle: string | null; family: string | null } | null;
 
 export type LegalIdentitySaveResult =
-  | { ok: true; /** The normalised values now stored: the form adopts them as its new baseline. */ value: LegalNameParts }
-  | { ok: false; error: string; /** Set when someone else changed the legal name after this page loaded. */ current?: LegalNameParts | null };
+  | { ok: true; value: LegalNameParts }
+  | { ok: false; error: string; current?: LegalNameParts | null };
 
 const GENERIC = "Couldn't save the legal name. Please try again.";
 const STALE = "This page is out of date. Reload it and make your change again; nothing was saved.";
@@ -34,7 +21,6 @@ const CHANGED =
 
 const part = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
-/** The loaded values, strictly: "none" (no row at load) or {given, middle, family} of string|null. */
 function parseLegalBaseline(raw: unknown): LegalStoredBaseline | undefined {
   if (raw === "none") return null;
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 2_000) return undefined;
@@ -60,10 +46,7 @@ const toParts = (r: StoredRow): LegalNameParts => ({
 });
 
 export async function saveLegalIdentityAction(formData: FormData): Promise<LegalIdentitySaveResult> {
-  // Session first: no validation or staleness message is returned to a caller who is not a practitioner.
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  // Staff only, stated here: write authority is owner or practitioner, and a refused save echoes the CURRENT stored
-  // names, so any other member is refused before anything is read (Privacy EO-1, EO-2).
   if (!isStaffRole(practitioner.role)) return { ok: false, error: GENERIC };
 
   const clientId = formData.get("client_id");
@@ -76,14 +59,11 @@ export async function saveLegalIdentityAction(formData: FormData): Promise<Legal
   });
   if (!parsed.ok) return { ok: false, error: parsed.error };
 
-  // What this page loaded. Without it the form is an older or foreign one: refuse before reading or writing.
   const baseline = parseLegalBaseline(formData.get("legal_baseline"));
   if (baseline === undefined) return { ok: false, error: STALE };
 
   const supabase = await createClient();
 
-  // The client must be this studio's. (The composite foreign key refuses a
-  // mismatch too; this gives the practitioner a clean message first.)
   const { data: client, error: clientErr } = await supabase
     .from("clients")
     .select("id")
@@ -96,9 +76,6 @@ export async function saveLegalIdentityAction(formData: FormData): Promise<Legal
   }
   if (!client) return { ok: false, error: "Client not found." };
 
-  // Conditional write, never a blind upsert: insert only when there was no row at load (a row that appeared
-  // meanwhile refuses the insert), update only while every part still holds what the page loaded. Zero rows or a
-  // unique violation is "changed by someone else"; nothing is claimed saved.
   const writeError = async (): Promise<{ conflict: boolean; failed: boolean; code?: string }> => {
     if (baseline === null) {
       const { error } = await supabase.from("client_legal_identities").insert({

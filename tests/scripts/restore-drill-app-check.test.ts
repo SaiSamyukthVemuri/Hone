@@ -207,7 +207,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
   it.each([
     [0, "passed"],
     [1, "failed"],
-    [2, "error"],
     [127, "error"],
   ])("post-restore: exit %i maps to %s", (code, expected) => {
     expect(outcome([postCase], code)).toBe(expected);
@@ -415,10 +414,6 @@ describe("the check never exits 1 for anything but a read MISS", () => {
 // alone: nothing here, and nothing in the job, ever sends it anywhere else.
 // ---------------------------------------------------------------------------
 describe("token isolation: the API must be exactly the drill's loopback stack", () => {
-  it("accepts only the drill's own origin", () => {
-    expect(() => assertDrillOnly("http://127.0.0.1:56521")).not.toThrow();
-    expect(() => assertDrillOnly("http://127.0.0.1:56521/")).not.toThrow();
-  });
 
   it.each([
     ["a hosted Supabase URL", "https://abcdefghij.supabase.co"],

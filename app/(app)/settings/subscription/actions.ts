@@ -85,8 +85,6 @@ export async function loadOlderInvoices(studioId: string, cursor: string) {
 export async function changeSubscription(studioId: string, version: string | null, form: FormData) {
   await requireOwnerBilling(studioId);
   const target = form.get("target");
-  // Sam (6 Dec, #1878): a cancellation takes effect at the END of the paid period (0430) and needs its explicit confirmation;
-  // "resume" undoes it before that date. Nothing here cancels immediately.
   const cancel = target === "cancel";
   if (cancel ? form.get("confirm") !== "cancel-at-period-end" : target !== "resume" && !parsePlanKey(target))
     redirect(billingPath + "?error=change");
@@ -99,7 +97,6 @@ export async function changeSubscription(studioId: string, version: string | nul
   if (["billing_owner", "team_changed", "stale", "overdue", "cancel_scheduled"].includes(result)) redirect(billingPath + "?error=" + result);
   let outcome = result;
   if (result === "pending") {
-    // The request is recorded; the worker retries it if Stripe is temporarily offline. Access is unchanged either way.
     try { outcome = await processSubscriptionChange(id); } catch { outcome = "pending"; }
   }
   revalidatePath("/", "layout");
@@ -125,9 +122,6 @@ export async function restartSubscription(studioId: string) {
     const client = createBillingStripeClient(process.env);
     const now = Date.now() / 1000;
     const create = async (fresh: Claim) => {
-      // The intent's claim time keys the Stripe request (expiry = claim + 31 minutes), so a retry of the SAME intent gets the
-      // same session back from Stripe after a lost response. That expiry clears Stripe's 30-minute minimum only for a
-      // minute after the claim; an older intent is never sent, it is looked up and replaced instead.
       if (now - fresh.created > 60) return;
       const result = await createSubscriptionCheckout({
         env: process.env, client, origin: getRequiredAppOrigin(), user,
@@ -140,21 +134,15 @@ export async function restartSubscription(studioId: string) {
     if (now - intent.created <= 60) {
       await create(intent);
     } else {
-      // A failed lookup leaves the session's state unknown, so it fails closed (the catch below) rather than open another.
       const session = await client.findAttemptSession({ ...intent, session: null });
       if (session?.status === "complete") destination = billingPath + "?notice=restarting";
       else if (session?.status === "open") {
-        // Hand over a session with time left; one about to expire can still be paid, so wait for it rather than open another.
         if (session.url && (session.expires_at ?? 0) > now + 60) destination = session.url;
       } else if (now - intent.created >= 120) {
-        // Nothing payable at Stripe, and any request that claimed this intent has had two minutes to create its session:
-        // replace the intent, so the retry gets a fresh claim time (and a fresh Stripe key) instead of a stale expiry.
-        // Two overlapping retries replace it once; the second is handed the same fresh intent and the same Stripe key.
         const fresh = await claim(intent.id);
         if (fresh.id !== intent.id) await create(fresh);
       }
-      // Otherwise (one to two minutes old, no session found yet) a create may still be in flight: the owner tries again.
     }
-  } catch { /* The same intent can be retried after an interrupted request. */ }
+  } catch {  }
   redirect(destination);
 }

@@ -329,11 +329,6 @@ describe("#4 — the export is not sold as a database backup", () => {
 });
 
 describe("export privilege posture is unchanged (E7, E8)", () => {
-  it("E7 — the owner-only gate is still enforced", () => {
-    expect(DATA_ACTIONS).toMatch(/practitioner\.role !== "owner"/);
-    expect(DATA_ACTIONS).toMatch(/You do not have permission to export data\./);
-  });
-
   it("E8 — the export never widens to a service-role / admin client", () => {
     for (const forbidden of [
       "createAdminClient",

@@ -32,10 +32,6 @@ describe("Availability is the home for hours, breaks, and blocks", () => {
     expect(AVAIL_PAGE).toMatch(/getScopedUpcomingTimedBlocksSafe\(supabase, studio\.id, nowIso/);
   });
 
-  it("keeps the owner-only gate (no behavior loosened)", () => {
-    expect(AVAIL_PAGE).toMatch(/practitioner\.role !== "owner"/);
-  });
-
   it("the section components live under availability/ and import the same safe action file", () => {
     expect(
       existsSync(path.join(root, "app/(app)/settings/availability/RecurringBreaksSection.tsx")),

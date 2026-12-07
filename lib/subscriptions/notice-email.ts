@@ -9,7 +9,6 @@ import { parsePlanKey, planForPriceId, PLANS, type SubscriptionEnv } from "./pla
 export type Notice = {
   id: string;
   lease: string;
-  // cancel_scheduled (0430): its invoice_id is the cancellation schedule's id and its deadline the paid-through date.
   kind: "receipt" | "warning" | "paused" | "cancel_scheduled";
   invoice_id: string;
   customer_id: string;
@@ -17,19 +16,11 @@ export type Notice = {
   recipient: string;
   timezone: string | null;
   deadline: string | null;
-  /** 0430: the paid-through date while a cancellation is scheduled. */
   cancel_at?: string | null;
   plan?: string | null;
-  /** 0430: the billed studio, so the email's links open it (#1878). */
   studio_id?: string | null;
 };
 
-/**
- * #1878 (Codex P2 4819147929): the link in every subscription email (its action and its Billing settings link). An owner
- * may own several studios, so it opens the BILLED studio's subscription page through /open-studio, which re-checks
- * ownership and carries through sign-in. A notice without a well-formed studio id (not possible once 0430's view supplies
- * it) keeps the plain page rather than sending nothing.
- */
 export function noticeBillingUrl(origin: string, studioId: unknown): string {
   return origin + (typeof studioId === "string" && STUDIO_ID_SHAPE.test(studioId)
     ? openStudioPath(studioId.toLowerCase(), "/settings/subscription")
@@ -115,7 +106,6 @@ export function subscriptionEmail(
       ? "View receipt and download PDFs"
       : "View billing and invoices";
   } else {
-    // Payment can win at Stripe before its webhook reaches Hone.
     if (invoice.status === "paid" || invoice.status === "void") return null;
     if (
       !["open", "uncollectible"].includes(invoice.status ?? "") ||
@@ -145,7 +135,6 @@ export function subscriptionEmail(
     details.push(
       "Outstanding on this invoice: " + money(invoice.amountRemaining),
     );
-    // 0430: a scheduled cancellation does not stop this invoice's seven-day rule; say both, so neither reads as the other.
     if (notice.cancel_at)
       details.push("Your subscription is still scheduled to end on " + date(new Date(notice.cancel_at), zone) + ".");
     action = hosted ? "Pay invoice" : "Manage billing and invoices";
@@ -153,8 +142,6 @@ export function subscriptionEmail(
   return render(notice.recipient, subject, intro, details, action, hosted ?? billingUrl, billingUrl, from);
 }
 
-// 0430 (Sam, 6 Dec): the confirmation of a cancellation scheduled for the end of the paid period. Its date is the notice's
-// deadline, which authorize_hone_subscription_notice binds to the CURRENT schedule, so a changed or undone schedule is never sent.
 function cancellationEmail(notice: Notice, billingUrl: string, from: string): Mail {
   if (!notice.deadline) throw new Error("Cancellation date unavailable");
   const zone = notice.timezone || "UTC";

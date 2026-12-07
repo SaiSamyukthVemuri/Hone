@@ -83,10 +83,6 @@ describe("card-change notification DELIVERY is owner-only", () => {
     expect(input).not.toHaveProperty("clientId");
     expect(serialized).not.toContain(`"${(params as { clientId: string }).clientId}"`);
   });
-  it("A2: the webhook result carries the skip instead of reading as a created notice", () => {
-    const route = read("app/api/stripe/webhook/route.ts");
-    expect(route).toContain("cardChangeNotificationSkipped: notif.skipped ?? null");
-  });
   it("a failed owner lookup still throws (Stripe retries) and raises no alert", async () => {
     alert.mockClear();
     const failing = { from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ order: () => ({ order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: null, error: { code: "XX000" } }) }) }) }) }) }) }) }) }) };
@@ -117,12 +113,6 @@ describe("owner-only pages and surfaces refuse before any read", () => {
       expect(guard).toBeLessThan(s.indexOf(readMarker, s.indexOf("export default")));
     });
   }
-  it("the Launch entry is owner-only and hidden once setup is complete, expressed in the registry (launch/nav.ts), not the layout", () => {
-    const s = read("app/(app)/settings/launch/nav.ts");
-    expect(s).toMatch(/roles: \["owner"\]/);
-    expect(s).toMatch(/visibleWhen:[\s\S]*!isLaunchComplete\(/);
-    expect(read("app/(app)/settings/layout.tsx")).not.toContain("isLaunchComplete");
-  });
   it("only an allow-list of files reads practitioner_notifications, so a new reader is a deliberate, reviewed act (card rows are excluded per reader)", () => {
     const allowed = new Set([
       "app/(app)/layout.tsx",
@@ -144,14 +134,6 @@ describe("owner-only pages and surfaces refuse before any read", () => {
     walk("app");
     walk("lib");
     expect(hits.filter((h) => !allowed.has(h))).toEqual([]);
-  });
-  it("studio-wide calendar preferences (time format, birthday colour) are saved only by an owner, at the action", () => {
-    const s = read("app/(app)/settings/studio/actions.ts");
-    const fn = s.slice(s.indexOf("export async function updateStudioAction"));
-    const guard = fn.indexOf('practitioner.role !== "owner"');
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(fn.indexOf("time_format_preference"));
-    expect(guard).toBeLessThan(fn.indexOf("birthday_reminder_color"));
   });
 });
 

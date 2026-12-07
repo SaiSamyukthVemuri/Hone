@@ -24,7 +24,6 @@ export async function completeStaffWelcome(
   } else return false;
   if (id !== expected) return false;
   const db = await createClient();
-  // Personal display preference only. Membership and permissions come from the guards.
   const { error } = await db.auth.updateUser({
     data: { [staffWelcomeKey(role, id)]: true },
   });

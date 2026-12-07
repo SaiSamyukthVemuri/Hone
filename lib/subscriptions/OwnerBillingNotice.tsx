@@ -2,9 +2,6 @@ import Link from "next/link";
 import { readOwnerBilling } from "./owner-billing";
 import { isSelfServeCheckoutEnabled } from "./plans";
 
-// Sam (6 Dec): no standing subscription section on ordinary pages. This renders only when the owner has something to
-// act on: a failed renewal in its grace period, paused new work, or a canceled subscription. Everything else
-// (an active plan, a scheduled cancellation that has not ended yet) lives in Settings, Subscription.
 export async function OwnerBillingNotice({ studioId }: { studioId: string }) {
   if (!isSelfServeCheckoutEnabled(process.env)) return null;
   const { billing } = await readOwnerBilling(studioId);

@@ -9,16 +9,9 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// Explicit-acceptance page for an existing Hone account invited to a new studio
-// when no reusable current-version acceptance evidence exists. Authenticated but
-// OUTSIDE the practitioner-gated (app) shell (middleware exempts it from the
-// no-studio gate), so a user with a pending invite and no membership can reach
-// it. Shows ONLY safe self-scoped invite info (studio name + role); the caller
-// cannot enter the app until they confirm the current policies here.
 export default async function AcceptInvitationPage({
   searchParams,
 }: {
-  // #1878: the Welcome to Hone link names its studio, so the acceptance can open it afterwards (a destination only).
   searchParams?: Promise<{ studio?: string | string[] }>;
 }) {
   const sp = (await searchParams) ?? {};

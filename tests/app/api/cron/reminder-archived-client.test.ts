@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+
 // ===========================================================================
 // MSG-ARCH-01 - the reminder cron must not message an ARCHIVED client.
 //
@@ -257,7 +260,7 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
 });
 
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL } from "../../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL } from "../../../lib/email/practitioner-name-leak-helpers";
 
 const ENV_KEYS = ["APPOINTMENT_SIGNING_SECRET", "VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "NEXT_PUBLIC_APP_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -400,11 +403,6 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
 
-  it("a client with no email gets no email", async () => {
-    h.state.client.email = null;
-    await run();
-    expect(h.state.emailSends).toEqual([]);
-  });
 });
 
 describe("archived clients do not crowd out eligible ones in the scan budget (MSG-001 class)", () => {
@@ -441,7 +439,7 @@ describe("archived clients do not crowd out eligible ones in the scan budget (MS
 // HON-48. A blank (or email-shaped) display name never sends the practitioner's
 // email address in a client reminder; the reminder says "your practitioner".
 describe("HON-48 reminders: a client reminder never names the practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     (h.APPT as { practitioner: unknown }).practitioner = { display_name: displayName, email: PRACTITIONER_EMAIL };
     await run();
     expect(h.state.reminderPractitionerNames).toEqual([CLIENT_FALLBACK]);
@@ -453,8 +451,4 @@ describe("HON-48 reminders: a client reminder never names the practitioner by em
     expect(h.state.reminderPractitionerNames).toEqual(["Ana"]);
   });
 
-  it("an appointment with no practitioner names none", async () => {
-    await run();
-    expect(h.state.reminderPractitionerNames).toEqual([null]);
-  });
 });

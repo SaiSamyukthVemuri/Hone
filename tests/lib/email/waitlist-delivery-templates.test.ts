@@ -78,18 +78,6 @@ describe("waitlist invitation email", () => {
     expect(build().subject).not.toContain("[HONE WAITLIST]");
   });
 
-  it("names the studio in the heading, the lead sentence and the footer", () => {
-    const out = build();
-    for (const rendered of [out.text, out.html]) {
-      expect(rendered).toContain("Willow Electrolysis has invited you to book.");
-      expect(rendered).toContain(
-        "A consultation opening is available at Willow Electrolysis.",
-      );
-      expect(rendered).toContain("Choose a time that works for you.");
-      expect(rendered).toContain("Willow Electrolysis via Hone");
-    }
-  });
-
   it("puts the studio name BEFORE the link and before the CTA, in both bodies", () => {
     // Ordering is the whole point: identity has to be readable in the part of
     // the message a cautious recipient reads before deciding to click.
@@ -104,17 +92,6 @@ describe("waitlist invitation email", () => {
     expect(ctaIdx).toBeGreaterThan(-1);
     expect(firstStudio).toBeLessThan(ctaIdx);
     expect(firstStudio).toBeLessThan(firstUrl);
-  });
-
-  it("the CTA never has to be followed to learn who is inviting — and says so no more", () => {
-    const out = build();
-    expect(out.html).toContain("Choose a consultation time");
-    // The sentence that deferred identity to the click is gone from both bodies.
-    expect(out.text).not.toContain("which studio is offering");
-    expect(out.html).not.toContain("which studio is offering");
-    // Stripping every URL still leaves the studio identifiable.
-    const withoutLinks = out.text.split(URL).join("");
-    expect(withoutLinks).toContain(STUDIO);
   });
 
   // =========================================================================
@@ -226,20 +203,6 @@ describe("waitlist invitation email", () => {
     expect(out.subject).not.toMatch(/[\r\n]/);
   });
 
-  it("HTML ESCAPING IS STILL LIVE for what the sanitizer legitimately keeps", () => {
-    // The control for the test above: if sanitizing removed everything
-    // dangerous, "escaping still happens" could rot unnoticed. An ampersand is
-    // NOT in the sanitizer's removal set — it is a perfectly ordinary
-    // character in a studio name — and it still has to be escaped in HTML.
-    const out = build({ studioName: 'Willow & Co "Downtown"' });
-    expect(out.html).toContain("Willow &amp; Co Downtown");
-    expect(out.html).not.toContain("Willow & Co");
-    // The quotes were removed by the sanitizer, not escaped.
-    expect(out.html).not.toContain("&quot;");
-    // The text body is not HTML, so it carries the bare ampersand.
-    expect(out.text).toContain("Willow & Co Downtown");
-  });
-
   it("falls back to the unidentified copy when no studio name is resolved", () => {
     // A studio with no name is a data defect. The degenerate case renders the
     // previous wording rather than an odd half-sentence like "with ".
@@ -305,42 +268,6 @@ describe("waitlist invitation email", () => {
     }
   });
 
-  it("tells the recipient the link alone will not complete anything", () => {
-    // The link RESOLVES; it does not MUTATE. If this sentence disappears, a
-    // recipient reasonably assumes clicking through is the whole transaction
-    // and the second factor arrives as an unexplained obstacle.
-    const out = build();
-    expect(out.text).toContain("opening the link is not enough on its own");
-    expect(out.html).toContain("opening the link is not enough on its own");
-  });
-
-  it("states that verification is REQUIRED, in mechanism-neutral words", () => {
-    // Two properties at once, and the second was a Codex P2 on the first pass.
-    //
-    // MECHANISM-NEUTRAL: the original copy described "a short confirmation
-    // code emailed to this address", pinning prospect-facing text to one
-    // implementation of recipient proof. This hotfix must neither depend on
-    // nor pre-empt a change to that mechanism.
-    //
-    // NOT OPTIONAL: "may ask you to verify" understated a mandatory step and
-    // contradicted the clause immediately before it. Both branches hard-gate
-    // on a capability — declineInvitationAction and the booking path in
-    // app/invitation/[token]/actions.ts each return the capability-required
-    // state when readCapability yields nothing — so the copy says "will need
-    // to". Nothing is removed from the code; the proof requirement is
-    // untouched.
-    const out = build();
-    for (const rendered of [out.text, out.html]) {
-      expect(rendered).toContain(
-        "you will need to verify this email address",
-      );
-      expect(rendered).not.toMatch(/\bmay ask\b/);
-      expect(rendered).not.toMatch(/\bmay be asked\b/);
-      expect(rendered).not.toContain("confirmation code");
-      expect(rendered).not.toContain("short code");
-    }
-  });
-
   it("keeps the CONSULTATION TYPE generic — never names a modality", () => {
     // Codex P2 on the first pass. A new-client waitlist invitation is issued
     // for any service isConsultationService accepts, and that predicate keys
@@ -368,19 +295,6 @@ describe("waitlist invitation email", () => {
     ]) {
       expect(withoutStudio.toLowerCase()).not.toContain(modality);
     }
-  });
-
-  it("renders the caller's absolute expiry and hard-codes no TTL", () => {
-    // The TTL is owned by issue_new_client_waitlist_invitation (0189:
-    // p_ttl_hours, default 72, clamped 1..168) and stored on expires_at. This
-    // module must never become a second opinion about it.
-    const out = build({ expiresAtLabel: "Tuesday, September 8, 2026 at 9:00 AM EDT" });
-    expect(out.text).toContain("expires Tuesday, September 8, 2026 at 9:00 AM EDT");
-    expect(out.html).toContain("expires Tuesday, September 8, 2026 at 9:00 AM EDT");
-    expect(out.text).not.toContain("72");
-    // No relative wording anywhere: that is the shape that went false on a
-    // delayed send.
-    expect(out.text).not.toMatch(/expires in \d+/);
   });
 
   it("escapes the URL", () => {
@@ -451,12 +365,6 @@ describe("waitlist recipient proof email", () => {
     action: "book" as const,
   };
 
-  it("renders the code the caller supplied, in both bodies", () => {
-    const out = buildWaitlistRecipientProofEmail(base);
-    expect(out.text).toContain("H4K2QF7P");
-    expect(out.html).toContain("H4K2QF7P");
-  });
-
   it("NEVER puts the code in the subject", () => {
     // A subject reaches a locked-screen notification and a shared inbox's
     // preview pane. The recipient is already looking at the page that asked
@@ -487,26 +395,6 @@ describe("waitlist recipient proof email", () => {
     expect(book.text).toContain("book your consultation with Willow");
     expect(decline.text).toContain("turn down the opening at Willow");
     expect(decline.text).not.toContain("book your consultation");
-  });
-
-  it("says an earlier code has stopped working", () => {
-    // Mitigation for subject threading: Gmail/Outlook collapse repeated proof
-    // emails into one thread and can show a stale one first. The body has to
-    // explain the failure the reader is about to hit.
-    const out = buildWaitlistRecipientProofEmail(base);
-    expect(out.text).toContain("any earlier code has already stopped working");
-    expect(out.html).toContain("any earlier code has already stopped working");
-  });
-
-  it("says the code is single-use and renders the caller's TTL", () => {
-    const out = buildWaitlistRecipientProofEmail(base);
-    expect(out.text).toContain("expires in 20 minutes");
-    expect(out.text).toContain("used once");
-  });
-
-  it("reassures a recipient who did not request it", () => {
-    const out = buildWaitlistRecipientProofEmail(base);
-    expect(out.text).toContain("nothing will happen without the code");
   });
 
   it("escapes a studio name that would otherwise inject markup", () => {

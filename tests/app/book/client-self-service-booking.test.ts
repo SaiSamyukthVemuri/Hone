@@ -10,10 +10,7 @@
 // Synthetic data only.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { hashAppointmentToken } from "@/lib/booking/appointment-token";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 
 // ===========================================================================
 // BOOK-01 Tranche 1 — behavioural proof that a COMMITTED public booking leaves
@@ -362,18 +359,6 @@ function form(overrides: Record<string, string> = {}): FormData {
  * and to the notifications table, so a management link appearing there would be
  * both a leak and a persistence.
  */
-function allEmittedPayloads(): string {
-  return JSON.stringify({
-    rpcCalls,
-    consoleErrors,
-    analyticsEvents,
-    emailAttempts,
-    emailFailures,
-    conversions,
-    practitionerNotifications,
-    clientUpdates,
-  });
-}
 
 let errSpy: ReturnType<typeof vi.spyOn>;
 
@@ -504,33 +489,7 @@ describe("client_portal_enabled = false", () => {
     expect(confirmationEmails).toEqual([]);
   });
 
-  it("the refusal never says 'returning', 'existing' or 'on file'", () => {
-    expect(NEUTRAL).not.toMatch(/returning|existing|on file/i);
-  });
 });
-
-describe("source contract: the gate is NOT new-client admission", () => {
-  const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
-  it("reads the studio policy from the server-resolved studio row", () => {
-    expect(src).toContain("const clientSelfService = clientSelfServicePolicyFromStudio(studio);");
-  });
-  it("refuses an explicit existing-client choice before the admission gate", () => {
-    const gate = src.indexOf('if (clientType === "existing" && !clientSelfService.portal)');
-    const admission = src.indexOf("const admission = await getNewClientAdmissionMode(studio);");
-    expect(gate).toBeGreaterThan(-1);
-    expect(admission).toBeGreaterThan(gate);
-  });
-  it("refuses a matched existing client BEFORE the invitation is consumed", () => {
-    const gate = src.indexOf("if (existingClient && !clientSelfService.portal)");
-    const consume = src.indexOf("const redeemed = await consumeInvitationForBooking(");
-    expect(gate).toBeGreaterThan(-1);
-    expect(consume).toBeGreaterThan(gate);
-  });
-  it("withholds the management link when no self-service path is offered", () => {
-    expect(src).toContain("manageUrl: clientManagePageAllowed(clientSelfService) ? manageUrl : null,");
-  });
-});
-
 
 describe("studio-managed appointments",()=>{
   it.each(["new","existing"])("refuses %s booking before any command or side effect",async clientType=>{
@@ -546,7 +505,6 @@ describe("studio-managed appointments",()=>{
   });
 });
 
-
 describe("studio-managed availability",()=>{
  it("does not scan slots from either public date action",async()=>{
    scenario.flags={studio_managed_appointments:true};
@@ -561,7 +519,7 @@ describe("studio-managed availability",()=>{
 // HON-48. A blank (or email-shaped) display name never sends the practitioner's
 // email address to the client; the confirmation says "your practitioner".
 describe("HON-48 public booking: the client confirmation never names the practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     scenario.practitionerDisplayName = displayName;
     scenario.practitionerEmail = PRACTITIONER_EMAIL;
     const r = await book();

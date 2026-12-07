@@ -5,7 +5,6 @@ import { drainPaidSignupAlert, type PaidSignupAlertClaim, type PaidSignupAlertDr
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-/** Drain the paid signup email of one attempt (null: the oldest due one) through the service-role-only 0389 commands. */
 export function drainPaidSignupAlertWith(admin: Admin) {
   return async (attempt: string | null): Promise<PaidSignupAlertDrain> =>
     drainPaidSignupAlert(attempt, {

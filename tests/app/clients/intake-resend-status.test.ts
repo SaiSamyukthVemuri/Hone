@@ -153,7 +153,7 @@ describe("smart status UI on the resend card", () => {
   it("renders normal-state status lines", () => {
     expect(CARD).toMatch(/Intake link emailed/);
     expect(CARD).toMatch(/Current link expires/);
-    expect(CARD).toMatch(/days left|day} left|day left/);
+    expect(CARD).toMatch(/"days"\} left/);
     expect(CARD).toMatch(/Client has not submitted yet\./);
   });
 

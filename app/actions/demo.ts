@@ -55,10 +55,6 @@ export async function submitDemoRequest(
     return { ok: false, error: "Enter an email address we can reply to." };
   }
 
-  // Anonymous public form: rate-limit BEFORE the insert (PR #187).
-  // 5/hour per IP + 2/day per normalized email; identifiers are hashed
-  // inside the limiter and the refusal copy is the shared generic
-  // message, so a 429 never reveals prior submissions.
   const rate = await limitDemoRequestSubmit({
     headers: await headers(),
     email,
@@ -67,13 +63,6 @@ export async function submitDemoRequest(
     return { ok: false, error: RATE_LIMIT_MESSAGE };
   }
 
-  // LEAD-ALERT-01 (#826): the request and its operator alert are saved
-  // together, in one transaction, by a service-role-only command (0213). The
-  // columns and values are exactly what this form always saved. Every request
-  // that gets this far is a new lead with its own single alert; the limiter
-  // above is what bounds repeats.
-  // A missing or invalid service-role configuration throws from createAdminClient(): it is the same failure as a refused write
-  // and gets the form's own generic error, never an unhandled throw.
   let data: unknown = null;
   let error: unknown = null;
   try {
@@ -105,9 +94,6 @@ export async function submitDemoRequest(
     };
   }
 
-  // SAVED. The operator email goes out after this response, and whatever
-  // happens to it is recorded on the alert: it cannot make this request look
-  // unsaved, and nothing is ever sent to the person who asked.
   const alertId = saved.alert_id;
   schedulePlatformLeadAlert(alertId);
   return { ok: true };

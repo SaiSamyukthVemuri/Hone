@@ -35,28 +35,8 @@ import {
   type PlanChoice,
 } from "@/lib/subscriptions/plan-selection";
 
-// Pricing page, USD (US$), three plans, no artificial feature restrictions, no
-// caps/quotas, no unsupported annual, no self-service checkout, no Google
-// Calendar or multi-location claims. Core features are identical across plans;
-// tiers differ only by who they're for and how many practitioners they cover.
-// Grounded in docs/marketing/product-truth-register.md (Studio US$99 decision).
-
 export const metadata: Metadata = marketingMetadata("/pricing");
 
-// Every plan includes the full workflow, plans are NOT feature-gated.
-// Deck v2.2 enumerates nine inclusions. Each is rendered only because the truth
-// register classifies it as marketable, and the register section is named so a
-// reviewer can check the claim rather than the sentence:
-//
-//   treatment memory (§3) · charting (§2) · intake (§4) · consent (§4) ·
-//   photos (§5) · follow-up (§5) · payments (§6) · client portal (§5) ·
-//   CSV export (§8, narrowed by TRUTH-01A)
-//
-// PAYMENTS CARRIES ITS QUALIFIER IN THE BULLET, not only in the paragraph
-// below the list. Standing rule §4 permits the claim exclusively WITH "Payments
-// are enabled during guided onboarding", and a bullet is the unit that gets
-// screenshotted, excerpted and read alone. Relying on adjacency would make the
-// rule hold by layout.
 const INCLUDED: string[] = [
   "Treatment memory: the Before Today briefing for every returning client",
   "Treatment charting for electrolysis and laser",
@@ -66,8 +46,6 @@ const INCLUDED: string[] = [
   "Client follow-up and postcare",
   `Owner-run card payments. ${PAYMENT_QUALIFIER}`,
   "The client portal",
-  // TRUTH-01A: "Full data export" overstated a named-subset export. See
-  // lib/export/resource-registry.ts for the authoritative contents.
   "CSV data export at any time, with a list of what it includes",
 ];
 
@@ -78,10 +56,6 @@ function pricingFaq(selfServe: boolean) {
       a: "Solo is US$49/month for one practitioner. Studio is US$99/month for up to three practitioners. If your studio has more than three practitioners, contact us. All prices are in US dollars (USD).",
     },
     {
-      // NARROWED WITH ITS ANSWER. This asked "...or a contract?" and, once the
-      // contract half of the answer went, the page put a question to the visitor
-      // that it then declined to answer — and published that pairing as
-      // FAQPage structured data. A question is a promise to answer it.
       q: "Is there a setup fee?",
       a: selfServe ? "There is no setup fee. Choose Solo or Studio to get started." : "No. Setup is founder-led during onboarding, and you can cancel anytime.",
     },
@@ -117,13 +91,6 @@ function pricingFaq(selfServe: boolean) {
 }
 
 function PlanColumn({ plan, choice }: { plan: (typeof PRICING_PLANS)[number]; choice?: PlanChoice }) {
-  // All plans use the same type and spacing.  The emphasised border and shadow were
-  // driven by the badge, so one tier appeared recommended by styling alone.
-  //
-  // A PRICE LIST, NOT THREE CARDS — the same ruled columns the homepage uses,
-  // sharing one top rule. Each plan used to carry its own identical "Request a
-  // walkthrough" button: three copies of one action, side by side, with nothing
-  // to choose between. The single request below the list is the same action.
   return (
     <div className="flex flex-col border-b border-[color:var(--color-hairline)] py-6 sm:px-7 sm:[&:first-child]:pl-0 sm:[&:last-child]:pr-0 sm:[&:not(:first-child)]:border-l sm:[&:not(:first-child)]:border-[color:var(--color-hairline)]">
       <Subtitle as="h2">{plan.name}</Subtitle>
@@ -164,9 +131,6 @@ function PlanColumn({ plan, choice }: { plan: (typeof PRICING_PLANS)[number]; ch
 }
 
 export default function PricingPage() {
-  // Empty while HONE_SELF_SERVE_CHECKOUT_ENABLED is off (the default), which
-  // leaves every byte of the page below exactly as it was. The flag is read from
-  // the deployment env, so flipping it needs a redeploy.
   const planChoices = getPlanChoices(process.env);
   const FAQ = pricingFaq(planChoices.length > 0);
   return (
@@ -183,35 +147,17 @@ export default function PricingPage() {
         <Container className="pt-[clamp(1rem,0.5rem+1.25vw,1.75rem)]">
           <div>
             <Display className="max-w-[18ch]">{POSITIONING.pricingHeading}</Display>
-            {/* THE SHARED CONSTANT, VERBATIM — never a local retyping of it.
-                #762 established this sentence as verified product truth (a
-                VERIFIED ABSENCE row in the truth register, checked against
-                production `a5f3aa27`) and already publishes it in page
-                metadata. Rendering the constant is what keeps the page, the
-                metadata and the register saying one thing; a copy here would be
-                a second string to drift, which is the failure this PR spent
-                five rounds on.
 
-                THE CLAIM IS EXACTLY THE ABSENCE THAT WAS VERIFIED: no cap on
-                clients, no cap on appointments. It is not a storage claim, a
-                usage quota, an SMS allowance, or the word "unlimited" — the
-                register is explicit that absence of a plan cap is not a promise
-                of infinite capacity, and the guard below holds that line. */}
             <Lede className="mt-5 max-w-[38rem]">{POSITIONING.noCapsLine}</Lede>
           </div>
         </Container>
 
-        {/* Plans */}
         <Container className="pb-[var(--mk-section-pad)] pt-[clamp(1.75rem,1rem+2vw,3rem)]">
           <div className="grid grid-cols-1 border-t border-[color:var(--color-hairline-strong)] sm:grid-cols-3">
             {PRICING_PLANS.map((plan) => (
               <PlanColumn key={plan.id} plan={plan} choice={planChoices.find((c) => c.plan === plan.id)} />
             ))}
           </div>
-          {/* A LIST, not a styled sentence, so a screen reader hears four
-              assurances rather than one run-on line. Ruled cells: a wrapped
-              line of middots left a dot hanging at the end of a line on a
-              phone. */}
           <ul className="mt-6 grid grid-cols-2 gap-x-6 border-t border-[color:var(--color-hairline)] text-[0.9375rem] text-ink sm:grid-cols-4">
             {PRICING_ASSURANCES.map((a) => (
               <li key={a} className="border-b border-[color:var(--color-hairline)] py-3">
@@ -236,7 +182,6 @@ export default function PricingPage() {
           </CTAButton>
         </Container>
 
-        {/* Every plan includes */}
         <Section tone="warm">
           <Container className="grid gap-x-[clamp(2.5rem,5vw,5rem)] gap-y-8 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
             <div>
@@ -261,7 +206,6 @@ export default function PricingPage() {
           </Container>
         </Section>
 
-        {/* FAQ */}
         <Section tone="paper">
           <Container className="grid gap-x-[clamp(2.5rem,5vw,5rem)] gap-y-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.7fr)]">
             <Title className="max-w-[14ch]">Pricing questions</Title>
@@ -298,7 +242,6 @@ export default function PricingPage() {
           </Container>
         </Section>
 
-        {/* Closing CTA */}
         <Section tone="band">
           <Container className="text-center">
             <Title className="mx-auto max-w-2xl text-paper">See Hone before you decide</Title>

@@ -13,30 +13,9 @@ import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
 import type { SettingsNavContext, SettingsNavEntry } from "./nav";
 
-// The Settings rail registry (settings redesign, WS-B owns this file).
-//
-// Other workstreams contribute from their own folders: Willow's Calendar entry
-// is app/(app)/settings/calendar/nav.ts, Team's Launch entry is
-// app/(app)/settings/launch/nav.ts. A page that moves or gains a section edits
-// its own nav file; nothing outside this registry reaches into the layout.
-
 const BOTH = ["owner", "practitioner"] as const;
 const OWNER = ["owner"] as const;
 
-/**
- * WAIT-02 / WAITLIST-NAV-VIS-01 (moved here unchanged from the layout).
- *
- * The durable waitlist tab appears for an owner whose studio is BOTH
- * waitlisting new clients AND recording those requests durably, OR whose studio
- * already holds an entry the operator can still act on. A studio with a real
- * queue must never lose its navigation to that queue because a rollout flag is
- * off. The presence read runs only for an owner, only when the flags have not
- * already answered, on the RLS-scoped user client, HEAD-only, and fails closed
- * (tab hidden). /settings/waitlist stays reachable by URL for an owner either
- * way: this governs navigation, not access. The first half is the DURABLE
- * COMMIT PATH, not the mode (see the bridge): a WAITLIST mode whose joins still
- * commit through legacy email acceptance would open an empty queue.
- */
 export const waitlistVisible: NonNullable<SettingsNavEntry["visibleWhen"]> = async (ctx) => {
   if (ctx.role !== "owner") return false;
   const admission = await getNewClientAdmissionMode(ctx.studio);
@@ -47,15 +26,6 @@ export const waitlistVisible: NonNullable<SettingsNavEntry["visibleWhen"]> = asy
   );
 };
 
-/**
- * Does the main navigation show "Waitlist" for this signed-in user in this studio?
- *
- * EXACTLY the Settings tab's rule, reused and not re-derived (`waitlistVisible` above): an owner, in a studio that is waitlisting
- * new clients and recording them durably, or that already holds an entry the operator can act on. Admission being Closed does not
- * hide it: that is a separate setting, and existing entries and invitations still need managing. It widens no access: the page
- * keeps its own owner check, and a practitioner never sees the link. A failed read hides it (the same fail-closed answer the tab
- * gives) and never breaks the shell.
- */
 export async function showWaitlistInPrimaryNav(ctx: SettingsNavContext): Promise<boolean> {
   try {
     return (await waitlistVisible(ctx)) === true;
@@ -64,10 +34,6 @@ export async function showWaitlistInPrimaryNav(ctx: SettingsNavContext): Promise
   }
 }
 
-// Groups open one focused view each (R2): every child is its OWN route, entered
-// at its heading, with no anchors into a longer page. Flat entries have no
-// dropdown because they have no meaningful subsections. Old URLs and hashes are
-// redirected by lib/settings/redirects.ts and the thin group-index pages.
 export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   ...launchNav,
   {
@@ -100,8 +66,6 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     group: "studio",
     label: "Forms & postcare",
     href: "/settings/forms",
-    // HON-44: studio-wide, owner-managed. A practitioner reviews a client's own
-    // intake and consent from that client, never from Settings.
     roles: OWNER,
     children: [
       { id: "forms-postcare", label: "Postcare", href: "/settings/forms/postcare", roles: OWNER },
@@ -180,8 +144,6 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   { id: "data", group: "studio", label: "Data", href: "/settings/data", roles: OWNER, order: 140 },
 ];
 
-// The layout and overview render together. Reuse the same permission and
-// visibility decision, including reads for launch and waitlist, in this request.
 export const getSettingsNavigation = cache(
   (role: SettingsNavContext["role"], studio: SettingsNavContext["studio"]) =>
     resolveSettingsNavWithReachable(SETTINGS_NAV, { role, studio }),

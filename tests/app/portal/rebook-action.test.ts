@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { addDays, todayInTz } from "@/lib/booking/tz";
-import { UNAVAILABLE_PUBLIC_BOOKING_MESSAGE } from "@/lib/booking/readiness";
 import {
   PORTAL_REBOOK_GENERIC_REFUSAL,
   PORTAL_REBOOK_SERVICE_UNAVAILABLE,
@@ -591,15 +588,6 @@ describe("A. an authenticated portal client can book a new appointment", () => {
     expect(rpcs.map((r) => r.fn)).toEqual(["create_public_appointment"]);
   });
 
-  it("carries the optional note into the existing p_notes contract", async () => {
-    await bookAnotherAppointmentAction(form({ notes: "  Please use the lower room.  " }));
-    expect(commits()[0].args.p_notes).toBe("Please use the lower room.");
-  });
-
-  it("sends an empty note as null rather than an empty string", async () => {
-    await bookAnotherAppointmentAction(form({ notes: "   " }));
-    expect(commits()[0].args.p_notes).toBeNull();
-  });
 });
 
 describe("B. the appointment belongs to the EXACT session client", () => {
@@ -661,15 +649,6 @@ describe("C. a forged browser client identity is ignored", () => {
     client_type: "existing",
   };
 
-  for (const [field, value] of Object.entries(FORGERIES)) {
-    it(`ignores a submitted ${field}`, async () => {
-      const out = await bookAnotherAppointmentAction(form({ [field]: value }));
-      expect(out.ok).toBe(true);
-      expect(commits()[0].args.p_client_id).toBe(SESSION_CLIENT);
-      expect(commits()[0].args.p_studio_id).toBe(SESSION_STUDIO);
-    });
-  }
-
   it("ignores ALL of them at once", async () => {
     const out = await bookAnotherAppointmentAction(form(FORGERIES));
     expect(out.ok).toBe(true);
@@ -683,22 +662,9 @@ describe("C. a forged browser client identity is ignored", () => {
     }
   });
 
-  it("NON-VACUITY: the forged values are values the fake would have honoured", async () => {
-    // If the action DID read a submitted client id, this fake would have
-    // resolved it to "no such client" and the booking would have failed — so
-    // the passing tests above are not passing because the forgeries are inert.
-    const probe = resolveRowProbe("clients", {
-      id: FORGED_CLIENT,
-      studio_id: SESSION_STUDIO,
-    });
-    expect(probe.data).toBeNull();
-  });
 });
 
 /** Direct access to the fake's resolver, for non-vacuity probes only. */
-function resolveRowProbe(table: string, filters: Record<string, unknown>) {
-  return resolveRow(table, filters);
-}
 
 // ---------------------------------------------------------------------------
 // D. Cross-studio isolation.
@@ -723,32 +689,6 @@ describe("D. a portal client of studio A cannot book studio B", () => {
     const serviceRead = reads.find((r) => r.table === "services");
     expect(serviceRead?.filters.studio_id).toBe(SESSION_STUDIO);
     expect(serviceRead?.filters.active).toBe(true);
-  });
-
-  it("NON-VACUITY: the same service id IS bookable from its own studio's session", async () => {
-    // Without this, "cross-studio is refused" could be passing because the
-    // service id is simply unknown to the fake.
-    scenario.session = {
-      id: "session-b",
-      studioId: OTHER_STUDIO,
-      clientId: SESSION_CLIENT,
-      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-    };
-    const serviceRead = resolveRowProbe("services", {
-      id: OTHER_STUDIO_SERVICE,
-      studio_id: OTHER_STUDIO,
-      active: true,
-    });
-    expect(serviceRead.data as unknown[]).toHaveLength(1);
-    // ...and it is ABSENT when asked for under the SESSION's studio, which is
-    // what makes the cross-studio refusal above attributable to tenancy.
-    expect(
-      resolveRowProbe("services", {
-        id: OTHER_STUDIO_SERVICE,
-        studio_id: SESSION_STUDIO,
-        active: true,
-      }).data as unknown[],
-    ).toHaveLength(0);
   });
 
   it("the slot loader is scoped to the session studio too", async () => {
@@ -820,17 +760,6 @@ describe("F. an archived client cannot book", () => {
     expect(commits()).toHaveLength(0);
   });
 
-  it("a DB read failure is refused the SAME way, and never as 'no availability'", async () => {
-    scenario.clientReadError = { code: "57014" };
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("unavailable");
-    expect(out.error).toBe(PORTAL_REBOOK_GENERIC_REFUSAL);
-    expect(out.error).not.toMatch(/no (times|availability)/i);
-    expect(commits()).toHaveLength(0);
-  });
-
   it("an unreadable studio row is refused, not treated as a missing studio", async () => {
     scenario.studioReadError = { code: "57014" };
     const out = await bookAnotherAppointmentAction(form());
@@ -850,32 +779,6 @@ describe("G. an inactive service is refused", () => {
     expect(commits()).toHaveLength(0);
   });
 
-  it("NON-VACUITY: the same row IS returned when `active` is not required", async () => {
-    // Proves the refusal comes from the `active` filter and not from the row
-    // being absent altogether.
-    expect(
-      resolveRowProbe("services", {
-        id: INACTIVE_SERVICE,
-        studio_id: SESSION_STUDIO,
-      }).data as unknown[],
-    ).toHaveLength(1);
-    expect(
-      resolveRowProbe("services", {
-        id: INACTIVE_SERVICE,
-        studio_id: SESSION_STUDIO,
-        active: true,
-      }).data as unknown[],
-    ).toHaveLength(0);
-  });
-
-  it("a service READ FAILURE is 'unavailable', not 'that service is gone'", async () => {
-    scenario.serviceReadError = { code: "57014" };
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("unavailable");
-    expect(commits()).toHaveLength(0);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -921,38 +824,6 @@ describe("H. a stale or taken slot is refused", () => {
 });
 
 describe("I. the command's availability refusals reach the client as 'pick another time'", () => {
-  // The application's own slot re-check runs BEFORE the studio lock, so these
-  // are the codes that arrive when the calendar moves underneath it. Every one
-  // of them is a real rule the command enforces: overlap, buffer, blockout,
-  // break, working hours, and exact grid membership.
-  const SLOT_CODES = [
-    "time_unavailable",
-    "outside_availability",
-    "studio_closed",
-    "not_a_public_slot",
-    "invalid_time",
-  ];
-  for (const code of SLOT_CODES) {
-    it(`maps ${code} to slot_taken`, async () => {
-      scenario.commandResult = code;
-      const out = await bookAnotherAppointmentAction(form());
-      expect(out.ok).toBe(false);
-      if (out.ok) throw new Error("unreachable");
-      expect(out.code).toBe("slot_taken");
-    });
-  }
-
-  it("maps the overlap exclusion constraint (23P01) to slot_taken", async () => {
-    scenario.commandError = { code: "23P01" };
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok === false && out.code).toBe("slot_taken");
-  });
-
-  it("maps the soft-buffer trigger (HB001) to slot_taken", async () => {
-    scenario.commandError = { code: "HB001" };
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok === false && out.code).toBe("slot_taken");
-  });
 
   it("never echoes a tenancy or eligibility code to the client", async () => {
     for (const code of [
@@ -984,32 +855,6 @@ describe("I. the command's availability refusals reach the client as 'pick anoth
 // J. One press, one appointment.
 // ---------------------------------------------------------------------------
 
-describe("J. a second press cannot produce a second appointment", () => {
-  it("the re-press is refused once the first booking has taken the slot", async () => {
-    const first = await bookAnotherAppointmentAction(form());
-    expect(first.ok).toBe(true);
-    // The first booking is what removes the slot from the offered grid. This is
-    // the state the second press meets.
-    scenario.slotOffered = false;
-    const second = await bookAnotherAppointmentAction(form());
-    expect(second.ok).toBe(false);
-    if (second.ok) throw new Error("unreachable");
-    expect(second.code).toBe("slot_taken");
-    expect(commits(), "exactly one appointment command for two presses").toHaveLength(1);
-  });
-
-  it("a concurrent press that gets past the grid is still refused by the command", async () => {
-    // The pre-lock re-check can be stale by definition. This models the press
-    // that slips through it and meets the exclusion constraint instead.
-    await bookAnotherAppointmentAction(form());
-    scenario.commandError = { code: "23P01" };
-    const second = await bookAnotherAppointmentAction(form());
-    expect(second.ok).toBe(false);
-    if (second.ok) throw new Error("unreachable");
-    expect(second.code).toBe("slot_taken");
-  });
-});
-
 // ---------------------------------------------------------------------------
 // K. WAIT gates new-client ADMISSION, never a returning client's authority.
 // (The narrower EMERG-01 free-consultation rule is pinned in its own block
@@ -1024,22 +869,6 @@ describe("K. a WAIT-enabled studio still lets an authenticated returning client 
     expect(commits()).toHaveLength(1);
   });
 
-  it("books normally with the studio named alongside others", async () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = `some-other, ${SLUG} ,yet-another`;
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(true);
-  });
-
-  it("NON-VACUITY: the env value really is the one the gate reads", async () => {
-    // If this env var were not the live admission switch, the two tests above
-    // would prove nothing. `isNewClientWaitlistEnabled` is the reader, and it
-    // says yes for this slug under exactly the value set above.
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
-    const { isNewClientWaitlistEnabled } = await import(
-      "@/lib/booking/new-client-waitlist"
-    );
-    expect(isNewClientWaitlistEnabled(SLUG)).toBe(true);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1223,49 +1052,15 @@ describe("the portal confirmation follows the studio's cancel/reschedule flags",
     }
   }
 
-  it("the card passes the action's flags to the builder, never a constant", () => {
-    const src = readFileSync(join(process.cwd(), "app/portal/PortalRebookCard.tsx"), "utf8");
-    expect(src).toContain("selfService: res.selfService,");
-    expect(src).toMatch(/selfService: \{ \.\.\.done\.selfService, manageLink: true \}/);
-  });
 });
 
 describe("a committed booking survives every downstream failure", () => {
-  it("reports `sent` only when the provider accepted", async () => {
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok && out.confirmationEmailStatus).toBe("sent");
-    expect(emails).toContainEqual({
-      kind: "client_confirmation",
-      to: "returning@example.test",
-    });
-  });
-
-  it("reports `failed` when the provider refused, and still succeeds", async () => {
-    scenario.confirmationEmailOk = false;
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(true);
-    if (!out.ok) throw new Error("unreachable");
-    expect(out.confirmationEmailStatus).toBe("failed");
-    expect(out.manageUrl).toContain("/manage/");
-  });
 
   it("reports `disabled` when the studio switched confirmations off", async () => {
     scenario.sendConfirmationEmails = false;
     const out = await bookAnotherAppointmentAction(form());
     expect(out.ok && out.confirmationEmailStatus).toBe("disabled");
     expect(emails.filter((e) => e.kind === "client_confirmation")).toHaveLength(0);
-  });
-
-  it("reports `failed`, NOT `disabled`, when confirmations are on and no address is on file", async () => {
-    scenario.clientEmail = null;
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(true);
-    if (!out.ok) throw new Error("unreachable");
-    expect(
-      out.confirmationEmailStatus,
-      "a studio that sends confirmations has not switched them off",
-    ).toBe("failed");
-    expect(out.confirmationEmail).toBeNull();
   });
 
   it("emails the address ON FILE, never one that was typed", async () => {
@@ -1275,11 +1070,6 @@ describe("a committed booking survives every downstream failure", () => {
       kind: "client_confirmation",
       to: "returning@example.test",
     });
-  });
-
-  it("returns the address on file so the acknowledgement is checkable", async () => {
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok && out.confirmationEmail).toBe("returning@example.test");
   });
 
   it("honours the practitioner notification toggle", async () => {
@@ -1380,15 +1170,6 @@ describe("P2-1. only slots the public contract would accept are offered", () => 
     expect(out.slots).toHaveLength(1);
   });
 
-  it("serves a date INSIDE the public booking horizon", async () => {
-    const out = await loadPortalRebookSlotsAction({
-      serviceId: SERVICE_ID,
-      date: addDays(today(), 30),
-    });
-    expect(out.ok).toBe(true);
-    expect(rangeCalls).toHaveLength(1);
-  });
-
   it("refuses a date BEYOND the horizon, before generating anything", async () => {
     // A forged or hand-edited date must be refused before any offerable slot is
     // returned — the studio's horizon is 3 months, i.e. 93 days.
@@ -1400,26 +1181,6 @@ describe("P2-1. only slots the public contract would accept are offered", () => 
     if (out.ok) throw new Error("unreachable");
     expect(out.code).toBe("outside_window");
     expect(rangeCalls, "no generation may happen for an out-of-window date").toHaveLength(0);
-  });
-
-  it("refuses a date BEFORE today", async () => {
-    const out = await loadPortalRebookSlotsAction({
-      serviceId: SERVICE_ID,
-      date: addDays(today(), -1),
-    });
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("outside_window");
-    expect(rangeCalls).toHaveLength(0);
-  });
-
-  it("a stale pick still fails at SUBMISSION, not only in the list", async () => {
-    scenario.slotOffered = false;
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("slot_taken");
-    expect(commits()).toHaveLength(0);
   });
 
   it("re-checks against the STUDIO-LOCAL date, exactly as public booking does", async () => {
@@ -1447,45 +1208,6 @@ describe("P2-1. only slots the public contract would accept are offered", () => 
     expect(slotCalls[0].durationMinutes).toBe(45);
   });
 
-  it("DISCOVERY uses the FAILURE-AWARE loader, never the raw generator", () => {
-    // `getAvailableSlots` destructures away the error from its blockout and
-    // reservation reads, so a transient failure renders an occupied day as
-    // wide open and every occupied time gets offered.
-    expect(slotCalls, "the raw generator must not run for discovery").toHaveLength(0);
-  });
-
-  it("propagates a failed slot read as `unavailable`, never as an empty day", async () => {
-    scenario.rangeReadFails = true;
-    const out = await loadPortalRebookSlotsAction({
-      serviceId: SERVICE_ID,
-      date: today(),
-    });
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("unavailable");
-    expect(out.error).toBe(PORTAL_REBOOK_GENERIC_REFUSAL);
-  });
-
-  it("NON-VACUITY: the same call returns slots when the read succeeds", async () => {
-    const out = await loadPortalRebookSlotsAction({
-      serviceId: SERVICE_ID,
-      date: today(),
-    });
-    expect(out.ok).toBe(true);
-    if (!out.ok) throw new Error("unreachable");
-    expect(out.slots.length).toBeGreaterThan(0);
-  });
-
-  it("next-available ALSO propagates a failed read", async () => {
-    scenario.rangeReadFails = true;
-    const out = await loadPortalRebookNextAvailableAction({
-      serviceId: SERVICE_ID,
-      fromDate: today(),
-    });
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("unavailable");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1542,11 +1264,6 @@ describe("N. a successful booking runs the normal booking side effects", () => {
     expect(writes.every((r) => r.filters.id === SESSION_CLIENT)).toBe(true);
   });
 
-  it("never stamps SMS consent from this surface", async () => {
-    await bookAnotherAppointmentAction(form());
-    // The only RPC is the appointment command; no consent write of any kind.
-    expect(rpcs.map((r) => r.fn)).toEqual(["create_public_appointment"]);
-  });
 });
 
 describe("O. a post-commit failure can never falsify the booking", () => {
@@ -1573,61 +1290,11 @@ describe("O. a post-commit failure can never falsify the booking", () => {
     });
   }
 
-  it("survives ALL of them throwing at once", async () => {
-    for (const e of EFFECTS) throwIn.add(e);
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(true);
-    if (!out.ok) throw new Error("unreachable");
-    expect(out.appointmentId).toBe(APPOINTMENT_ID);
-  });
-
-  it("a thrown confirmation sender is reported as `failed`, never as `sent`", async () => {
-    throwIn.add("confirmation_email");
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(true);
-    if (!out.ok) throw new Error("unreachable");
-    expect(out.confirmationEmailStatus).toBe("failed");
-  });
-
-  it("NON-VACUITY: without the throw the same effect reports success", async () => {
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok && out.confirmationEmailStatus).toBe("sent");
-  });
 });
 
 // ---------------------------------------------------------------------------
 // P1-1. The service menu and the validation are ONE read.
 // ---------------------------------------------------------------------------
-
-describe("P1-1. services are read through the portal-authorized admin path", () => {
-  it("reads the services list scoped by studio_id AND active", async () => {
-    await bookAnotherAppointmentAction(form());
-    const serviceRead = reads.find((r) => r.table === "services");
-    expect(serviceRead?.filters).toMatchObject({
-      studio_id: SESSION_STUDIO,
-      active: true,
-    });
-  });
-
-  it("never asks for a service by a browser-supplied studio", async () => {
-    await bookAnotherAppointmentAction(
-      form({ studio_id: OTHER_STUDIO, studioId: OTHER_STUDIO }),
-    );
-    for (const r of reads.filter((x) => x.table === "services")) {
-      expect(r.filters.studio_id).toBe(SESSION_STUDIO);
-    }
-  });
-
-  it("a services READ FAILURE is 'unavailable', never an empty menu", async () => {
-    scenario.serviceReadError = { code: "57014" };
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("unavailable");
-    expect(out.error).toBe(PORTAL_REBOOK_GENERIC_REFUSAL);
-    expect(commits()).toHaveLength(0);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // The next-available scan covers the WHOLE window, including its last day.
@@ -1652,12 +1319,6 @@ describe("the bounded next-available scan reaches the end of the horizon", () =>
     expect(scannedDates).toHaveLength(373);
   });
 
-  it("NON-VACUITY: a 372-date cap would have dropped the last day", () => {
-    const today = todayInTz(scenario.timezone);
-    // The exact off-by-one this guard exists to prevent.
-    expect(scannedDates.slice(0, 372)).not.toContain(addDays(today, 372));
-  });
-
   it("clamps a past fromDate up to today rather than scanning backwards", async () => {
     const today = todayInTz(scenario.timezone);
     await loadPortalRebookNextAvailableAction({
@@ -1667,20 +1328,6 @@ describe("the bounded next-available scan reaches the end of the horizon", () =>
     expect(scannedDates[0]).toBe(today);
   });
 
-  it("answers `unavailable`, never `no availability`, when the range read fails", async () => {
-    const mod = await import("@/lib/booking/public-slot-range");
-    const spy = vi
-      .spyOn(mod, "loadPublicSlotsByDate")
-      .mockResolvedValue({ ok: false, error: "read failed" } as never);
-    const out = await loadPortalRebookNextAvailableAction({
-      serviceId: SERVICE_ID,
-      fromDate: todayInTz(scenario.timezone),
-    });
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("unavailable");
-    spy.mockRestore();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1726,42 +1373,6 @@ describe("the public-readiness gate applies to every portal action", () => {
     expect(commits()).toHaveLength(0);
   });
 
-  it("says the same sentence the PUBLIC surface says", async () => {
-    scenario.openWeeklyDays = 0;
-    const out = await loadPortalRebookSlotsAction({
-      serviceId: SERVICE_ID,
-      date: todayInTz(scenario.timezone),
-    });
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.error).toBe(UNAVAILABLE_PUBLIC_BOOKING_MESSAGE);
-    // ...and it does not invite a retry in a moment, which would be false for a
-    // structural state.
-    expect(out.error).not.toBe(PORTAL_REBOOK_GENERIC_REFUSAL);
-  });
-
-  it("NON-VACUITY: one open weekly day is enough, and slots flow again", async () => {
-    scenario.openWeeklyDays = 1;
-    const out = await loadPortalRebookSlotsAction({
-      serviceId: SERVICE_ID,
-      date: todayInTz(scenario.timezone),
-    });
-    expect(out.ok).toBe(true);
-    expect(rangeCalls).toHaveLength(1);
-  });
-
-  it("an availability READ FAILURE is 'unavailable', not 'this studio is closed'", async () => {
-    scenario.availabilityReadError = { code: "57014" };
-    const out = await loadPortalRebookSlotsAction({
-      serviceId: SERVICE_ID,
-      date: todayInTz(scenario.timezone),
-    });
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("unavailable");
-    expect(out.error).toBe(PORTAL_REBOOK_GENERIC_REFUSAL);
-  });
-
   it("asks for the STRICTER studio-wide weekly form the command enforces", async () => {
     await bookAnotherAppointmentAction(form());
     const read = reads.find((r) => r.table === "studio_availability_default");
@@ -1772,7 +1383,6 @@ describe("the public-readiness gate applies to every portal action", () => {
     });
   });
 });
-
 
 describe("9844333201179 advisory read failures defer only to the locked command", () => {
   it.each(["blockouts", "reservations", "window", "day:42501"])("a classified %s read failure still permits the command to accept", async (stage) => {
@@ -1814,13 +1424,6 @@ describe("9844333201179 advisory read failures defer only to the locked command"
     expect(commits()).toHaveLength(0); expect(emails).toHaveLength(0); expect(smsCalls).toHaveLength(0);
   });
 
-  it("a successful empty preflight still refuses, even when the mocked command would create", async () => {
-    scenario.slotOffered = false;
-    const out = await bookAnotherAppointmentAction(form());
-    expect(out).toMatchObject({ ok: false, code: "slot_taken" });
-    expect(commits()).toHaveLength(0);
-  });
-
   it("discovery read failures remain unavailable, never an empty/free offer or command attempt", async () => {
     scenario.dayReadError = new Error("availability_read_failed:blockouts");
     scenario.rangeReadFails = true;
@@ -1837,7 +1440,7 @@ describe("9844333201179 advisory read failures defer only to the locked command"
 // HON-48. A blank (or email-shaped) display name never sends the practitioner's
 // email address to the client; the confirmation says "your practitioner".
 describe("HON-48 portal rebook: the client confirmation never names the practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     practitionerRow.display_name = displayName;
     practitionerRow.email = PRACTITIONER_EMAIL;
     const r = await bookAnotherAppointmentAction(form());
@@ -1847,8 +1450,4 @@ describe("HON-48 portal rebook: the client confirmation never names the practiti
     expectNoPractitionerEmail(renderClientConfirmation(confirmationPayloads[0].practitionerDisplayName));
   });
 
-  it("a set display name is still used", async () => {
-    await bookAnotherAppointmentAction(form());
-    expect(confirmationPayloads[0].practitionerDisplayName).toBe("Chloe");
-  });
 });

@@ -17,48 +17,20 @@ import { DECLINE_CONFIRMATION, WITHDRAWAL_CONFIRMATION } from "@/lib/waitlist/de
 import type { NoTimesWorkAnswers } from "@/lib/waitlist/decline-responses";
 import { NoTimesWorkForm } from "./NoTimesWorkForm";
 
-// WAIT-03 B3 — the recipient's invitation screen. PRESENTATION ONLY.
-//
-// NO SERVER ACTION IS IMPORTED OR DEFINED HERE, and that is a requirement
-// rather than an omission: possession of the invitation URL must never perform
-// a mutation, so this component cannot reach one. Booking and declining are
-// CALLBACKS the eventual B2-owned container supplies, once its authority
-// interface is frozen. A source guard pins that.
-//
-// MOBILE FIRST, LITERALLY
-// The recipient is on a phone, opening a link from an email, probably
-// one-handed. So: a single column at every width, full-width primary controls,
-// 44px minimum touch targets from the shared primitive, no horizontal scroll,
-// and the decline action deliberately NOT adjacent to book -- a mis-tap that
-// declines an offer is unrecoverable for the recipient.
-//
-// WHAT THE RECIPIENT IS NEVER SHOWN
-// Their position in any queue, that a queue exists, anything about any other
-// prospect, and any availability outside the offered window. The first three
-// are absences; the fourth is enforced twice, here and in the state module.
-
 type Props = {
   state: InvitationViewState;
-  /** Currently selected slot start, if any. Owned by the container. */
   selectedSlotStart: string | null;
   onSelectSlot: (slot: OfferedSlot) => void;
-  /** Supplied by B2's container. Never defined in this file. */
   onBook: () => void;
   onDecline: () => void;
-  /** 0319: when present, the footer offers "These times don't work" with optional text. */
   onTimesDontWork?: (note: string) => void;
-  /** 0325: both answers required. When present with onNoLongerNeed, replaces the footer below. */
   onNoTimesWork?: (answers: NoTimesWorkAnswers) => void;
   onNoLongerNeed?: () => void;
   onRetry: () => void;
-  /** B1.5c proof exchange, both supplied by the container. */
   onRequestCode: () => void;
   onSubmitCode: (code: string) => void;
-  /** Owned by the container, and read ONLY where the offer says the entry has
-   *  no stored phone. This component holds no state of its own. */
   typedPhone?: string;
   onTypedPhoneChange?: (value: string) => void;
-  /** True while a book/decline the container initiated is in flight. */
   pending?: boolean;
 };
 
@@ -80,14 +52,6 @@ export function InvitationScreen({
 }: Props) {
   return <main className="mx-auto w-full max-w-md px-4 py-8">{renderState()}</main>;
 
-  // EXHAUSTIVE AT THE TOP LEVEL TOO.
-  //
-  // This was seven independent `state.kind === "x" ? … : null` renders. A new
-  // `InvitationViewState` member would have made every one of them evaluate to
-  // null and handed the recipient an empty page, with `tsc` perfectly happy --
-  // the same union-growth failure that put `verifying` on the "start over"
-  // screen one level down. Hardening the inner switch and leaving the outer one
-  // as a ternary chain fixed the instance and not the class.
   function renderState() {
     switch (state.kind) {
       case "loading":
@@ -148,10 +112,6 @@ export function InvitationScreen({
   }
 }
 
-/**
- * One line per refusal, and a Record so adding a `BookingRefusal` without copy
- * is a compile error rather than a blank alert.
- */
 const PROOF_NOTICE_COPY: Record<ProofNotice, string> = {
   proof_lapsed: "We couldn’t confirm it was you. Request a new code and try again.",
   decline_unavailable: "We couldn’t complete that just now. Please try again in a moment.",
@@ -168,7 +128,6 @@ const BOOKING_REFUSAL_COPY: Record<BookingRefusal, string> = {
   feedback_unavailable: "We couldn't save that just now. Nothing has changed, so please try again.",
 };
 
-/** Compile-time exhaustiveness for the screen's own union. */
 function assertNeverState(state: never): null {
   void state;
   return null;
@@ -238,12 +197,6 @@ function DeclinedView({ keptOnList, answered }: { keptOnList: boolean; answered?
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl text-[#0A0A0A]">This invitation is closed</h1>
-      {/* NO PROMISE THE SYSTEM DOES NOT KEEP. Declining releases the entry;
-          only a practitioner-authorised requeue returns it to the waiting list,
-          so "you're still on the list and they'll be in touch" claimed an
-          automatic future contact that does not happen.
-          Nor does declining notify the studio (no message, owner card or
-          dashboard item is written), so the copy claims no notification. */}
       <p className="text-sm text-[#6B6B6B]">
         You’ve declined these times. Nothing is booked. If you’d still like to be seen, please
         contact the studio; they can put you back on the waiting list in your original place.
@@ -252,14 +205,6 @@ function DeclinedView({ keptOnList, answered }: { keptOnList: boolean; answered?
   );
 }
 
-/**
- * Keyed by the REASON UNION, so a new terminal reason fails the build here.
- *
- * It was `Record<string, …>` with an `?? CLOSED_COPY.expired` fallback, which
- * meant a future reason would quietly tell a recipient their invitation had
- * expired when it had not -- a factual claim about their own invitation,
- * invented by a default.
- */
 const CLOSED_COPY: Record<InvitationClosedReason, { title: string; body: string }> = {
   expired: {
     title: "This invitation has expired",
@@ -283,19 +228,10 @@ const CLOSED_COPY: Record<InvitationClosedReason, { title: string; body: string 
   },
   consumed_without_booking: {
     title: "We couldn’t finish booking your appointment",
-    // Deliberately does NOT say an appointment exists, and does NOT send anyone
-    // looking for a confirmation email: in this case none was created and none
-    // will arrive. The studio can see the invitation was used and can book the
-    // time directly, which is the only route that still works.
     body: "Your invitation was used, but the appointment didn’t go through, so nothing is booked. Please contact the studio and they can book the time for you.",
   },
   booking_outcome_unknown: {
     title: "We couldn’t confirm your booking",
-    // ASSERTS NEITHER OUTCOME, because neither is known. It must not say
-    // "nothing is booked" (the appointment may exist), must not say one exists
-    // (it may not), and must not send anyone to rebook — a second booking for
-    // someone who already holds one is the expensive mistake here. The only
-    // honest next step is for the studio to look.
     body: "Your invitation was used, but we couldn’t confirm whether the appointment went through. Please don’t try to book again. Contact the studio and they can check whether your appointment exists.",
   },
   studio_managed: {
@@ -304,22 +240,14 @@ const CLOSED_COPY: Record<InvitationClosedReason, { title: string; body: string 
   },
   unsupported_offer: {
     title: "This invitation can’t be booked online",
-    // Says what is true and nothing more. It does NOT claim the studio
-    // withdrew the offer -- the invitation is still live -- and it does not ask
-    // the recipient to try again, because nothing about a repeat attempt would
-    // differ. Contacting the studio is the only route that still works, and it
-    // is the only one offered.
     body: "This offer is for a service we can’t book through this link. Please contact the studio and they can arrange your appointment.",
   },
   admission_closed: {
     title: "The studio isn’t taking new-client bookings right now",
-    // Shown INSTEAD of times: a time listed here could not be booked. Nothing was
-    // used up, and nothing is promised beyond contacting the studio.
     body: "The studio isn’t taking new-client bookings right now, so you can’t book through this link yet. Your invitation hasn’t been used. Please contact the studio.",
   },
   admission_unreadable: {
     title: "This link can’t be used to book right now",
-    // Refused, but the studio state is UNKNOWN, so nothing is asserted about it.
     body: "This link can’t be used to book right now. Your invitation hasn’t been used. Please contact the studio.",
   },
   declined: {
@@ -339,11 +267,8 @@ function ClosedView({
   reason: InvitationClosedReason;
   presentation: OfferPresentation | null;
 }) {
-  // No fallback: the map is exhaustive over the union by type.
   const copy = CLOSED_COPY[reason];
   return (
-    // A DEAD END, and it renders no booking control at all -- not a disabled
-    // one. A greyed button invites tapping and explains nothing.
     <div className="flex flex-col gap-4">
       <h1 className="text-xl text-[#0A0A0A]">{copy.title}</h1>
       {presentation ? (
@@ -414,16 +339,12 @@ function OfferView({
   onBook: () => void;
   onDecline: () => void;
   onTimesDontWork?: (note: string) => void;
-  /** 0325: both answers required. When present with onNoLongerNeed, replaces the footer below. */
   onNoTimesWork?: (answers: NoTimesWorkAnswers) => void;
   onNoLongerNeed?: () => void;
   onRetry: () => void;
   pending: boolean;
 }) {
-  // The only local state in this file: an unsent draft of the optional note.
   const [note, setNote] = useState("");
-  // DERIVED, never carried. A separate `empty` flag could contradict the
-  // collection it described; this cannot.
   const empty = days.length === 0;
   return (
     <div className="flex flex-col gap-6">
@@ -433,9 +354,6 @@ function OfferView({
         <p className="text-sm text-[#6B6B6B]">{presentation.serviceDurationMinutes} minutes</p>
       </header>
 
-      {/* A refused Book, said out loud. Before this the screen re-rendered
-          unchanged and the recipient's tap appeared to do nothing. `role=alert`
-          so a screen reader announces it without the focus moving. */}
       {refusal ? (
         <p
           role="alert"
@@ -452,12 +370,8 @@ function OfferView({
         </p>
       ) : null}
 
-      {/* THE OFFERED HORIZON, STATED. The recipient should never have to infer
-          what they were offered from which buttons happen to exist. */}
       <section className="flex flex-col gap-1 bg-[#F5F2EB] p-4">
         <h2 className="text-sm text-[#0A0A0A]">Available consultation times</h2>
-        {/* Already resolved through B2's weekday contract. This layer holds no
-            weekday semantics of its own and must not acquire any. */}
         <p className="text-sm text-[#6B6B6B]">{windowDescription}</p>
       </section>
 
@@ -489,11 +403,6 @@ function OfferView({
               Check again
             </button>
           </p>
-          {/* GROUPED BY DAY, because an offer spanning Mondays AND Wednesdays
-              renders "9:00 AM" twice otherwise and the recipient cannot tell
-              which day they are booking. The heading names the day visually and
-              `aria-label` repeats it on the control itself, so the distinction
-              survives for a screen reader reading buttons out of context. */}
           {days.map((day) => (
             <div key={day.date} className="flex flex-col gap-2">
               <h3 className="text-sm text-[#6B6B6B]">{day.dateLabel}</h3>
@@ -507,13 +416,6 @@ function OfferView({
                         onClick={() => onSelectSlot(slot)}
                         aria-pressed={selected}
                         aria-label={`${day.dateLabel} at ${slot.startLabel}`}
-                        // FROZEN WHILE A BOOKING IS IN FLIGHT. Book and Decline
-                        // were disabled but the times were not, so a recipient
-                        // could pick a different slot after submitting and the
-                        // screen would show B while the running request booked
-                        // A. `onBook` takes no slot argument -- selection is the
-                        // container's -- so the two could not be reconciled
-                        // afterwards.
                         disabled={pending}
                         className={`${CONTROL_MIN_TOUCH} ${FOCUS_RING} w-full border border-[#0A0A0A] px-4 text-sm disabled:opacity-60 ${
                           selected ? "bg-[#0A0A0A] text-[#FAFAF7]" : "bg-white text-[#0A0A0A]"
@@ -536,12 +438,6 @@ function OfferView({
         </p>
       ) : null}
 
-      {/* ASKED FOR ONLY WHERE THE STUDIO HAS NONE. Joining a waitlist makes a
-          phone optional, but booking requires one, so an entry that joined
-          without a number would otherwise reach a Book button that can never
-          succeed. The field appears above the action rather than after a
-          failure, because a requirement discovered by being refused is not a
-          requirement the person was ever told about. */}
       {!empty && phoneRequired ? (
         <div className="flex flex-col gap-1">
           <label htmlFor="invitation-phone" className="text-sm text-[#0A0A0A]">
@@ -575,10 +471,6 @@ function OfferView({
         <button
           type="button"
           onClick={onBook}
-          // A REQUIRED PHONE GATES THE ACTION rather than being validated after
-          // it. The server re-decides regardless — it is the authority on which
-          // number reaches the booking — but offering an enabled button that
-          // cannot succeed is the defect this whole change exists to remove.
           disabled={
             pending ||
             selectedSlotStart === null ||
@@ -590,9 +482,6 @@ function OfferView({
         </button>
       ) : null}
 
-      {/* Deliberately separated from the primary action, and never styled as a
-          peer of it: declining is unrecoverable for the recipient, so a
-          mis-tap must be hard rather than merely undone. */}
       <footer className="mt-4 flex flex-col gap-3 border-t border-[#E7E2D8] pt-4">
         {onNoTimesWork && onNoLongerNeed ? (
           <NoTimesWorkForm pending={pending} onSubmit={onNoTimesWork} onNoLongerNeed={onNoLongerNeed} />
@@ -639,13 +528,6 @@ function OfferView({
   );
 }
 
-/**
- * Keyed by the RECOVERABLE subset, so a new one fails the build here.
- *
- * `invalid_token` and `not_live` are gone: they are terminal, and their entries
- * only existed because the reason type was wide enough to reach them. Copy for
- * a state this view can no longer be handed is copy that hides a type hole.
- */
 const PROOF_FAILURE_COPY: Record<RecoverableProofFailure, string> = {
   wrong_challenge: "That code didn’t match. Check the email and try again.",
   challenge_expired: "That code has expired. Request a new one.",
@@ -655,17 +537,6 @@ const PROOF_FAILURE_COPY: Record<RecoverableProofFailure, string> = {
   invalid_input: "That code doesn’t look right.",
 };
 
-/**
- * THE GATE THE WHOLE SLICE EXISTS FOR.
- *
- * Possession of the URL shows WHAT was offered -- service, studio, horizon --
- * and nothing bookable. Times appear only after B1.5c has verified a code sent
- * to the address the studio already holds. A forwarded link therefore leaks the
- * offer's shape and no ability to act on it.
- *
- * The address is shown MASKED, from B2's own `maskedContact`. This screen never
- * receives the raw contact and must never be given it.
- */
 function ProofView({
   presentation,
   windowDescription,
@@ -696,8 +567,6 @@ function ProofView({
         <p className="text-sm text-[#6B6B6B]">{windowDescription}</p>
       </section>
 
-      {/* Why they are back here. A failed decline used to return them to
-          "request a code" silently, so their tap looked like it did nothing. */}
       {notice ? (
         <p
           role="alert"
@@ -712,21 +581,6 @@ function ProofView({
   );
 }
 
-/**
- * EXHAUSTIVE OVER `ProofStage`, and that is the point.
- *
- * The previous shape was `unavailable ? … : awaitingCode ? … : <start over>`,
- * so `verifying` -- added to the union without a home here -- fell through to
- * the initial branch. A recipient who had just submitted a code saw "Email me a
- * code" again, enabled, and pressing it minted a fresh challenge that destroyed
- * the verification in flight, because `begin_` overwrites the challenge hash in
- * place.
- *
- * The bug was not the missing branch. It was that a catch-all `else` let the
- * union grow while the view stood still. A switch with a `never` exhaustiveness
- * check cannot do that: the next stage added to `ProofStage` fails `tsc` here
- * rather than silently rendering "start over".
- */
 function renderProofStage(
   stage: UnprovenProofStage,
   onRequestCode: () => void,
@@ -755,18 +609,10 @@ function renderProofStage(
       );
 
     case "verifying":
-      // BUSY AND NON-INTERACTIVE FOR THE WHOLE PERIOD. The submitted code stays
-      // on screen, read-only, so the recipient keeps their place; and there is
-      // no way to request a new one, because doing so would invalidate the
-      // check currently running.
       return (
         <section className="flex flex-col gap-3" aria-busy="true" aria-live="polite">
           <p className="text-sm text-[#0A0A0A]">Checking your code…</p>
           <p className="text-sm text-[#6B6B6B]">Sent to {stage.maskedContact}</p>
-          {/* A 64-character hex token has no natural break opportunity, so
-              without this it runs past `max-w-md` and gives the phone a
-              horizontal scrollbar -- breaking the single-column rule this
-              surface is built on. */}
           <output
             className={`${CONTROL_MIN_TOUCH} w-full break-all border border-[#E7E2D8] bg-[#F5F2EB] px-4 py-2 text-base text-[#6B6B6B] [overflow-wrap:anywhere]`}
           >
@@ -790,9 +636,6 @@ function renderProofStage(
           <label className="flex flex-col gap-1 text-sm text-[#0A0A0A]" htmlFor="proof-code">
             Enter the code we sent to {stage.maskedContact}
           </label>
-          {/* B1.5c mints `^[a-f0-9]{64}$`, so nearly every code contains a-f.
-              A numeric keypad made the credential literally unenterable on the
-              surface this slice exists to serve. */}
           <input
             id="proof-code"
             name="code"
@@ -853,7 +696,6 @@ function renderProofStage(
   }
 }
 
-/** Compile-time exhaustiveness. A new ProofStage breaks the build here. */
 function assertNeverStage(stage: never): null {
   void stage;
   return null;

@@ -22,16 +22,9 @@ import {
 } from "@/lib/calendar/change-poller";
 import type { CalendarView } from "@/lib/calendar/calendar-load-range";
 
-// HON-48: keeps a passive calendar screen current for the other people using it. See lib/calendar/refresh-policy.ts for
-// the 60 s refresh and lib/calendar/change-poller.ts for the change probe and why. Renders nothing. It asks the existing
-// server render for a refresh; it holds no open connection and reads no data itself: the probe is one small GET that
-// answers with a hash, and the screen refreshes only when that hash differs from the one its own render carried.
-
 export type ChangeProbeProps = {
   view: CalendarView;
-  /** The view's anchor date (the day, the week's first day, or the month's first day), exactly as the page loaded it. */
   anchor: string;
-  /** The fingerprint of the rows this render was drawn from. */
   fingerprint: string;
 };
 
@@ -56,9 +49,6 @@ function readEnv(): PollerEnv {
 }
 
 async function classify(res: Response): Promise<ProbeResult> {
-  // The session middleware answers an unauthorized or role-less caller with a redirect; with redirect:"manual" that is an
-  // opaque redirect. A 403 stops polling; a 401 or redirect stops it only when it repeats (a middleware blip looks the same as an
-  // expired session); a 5xx is transient (see classifyProbeStatus).
   const kind = classifyProbeStatus(res.status, res.type);
   if (kind !== "ok") return { kind };
   try {
@@ -75,7 +65,6 @@ export function CalendarAutoRefresh({ probe }: { probe?: ChangeProbeProps }) {
   const router = useRouter();
   const lastRefreshMs = useRef<number>(Date.now());
 
-  // The 60 s backstop and the focus refresh, unchanged.
   useEffect(() => {
     function maybeRefresh(trigger: AutoRefreshTrigger) {
       const nowMs = Date.now();
@@ -93,8 +82,6 @@ export function CalendarAutoRefresh({ probe }: { probe?: ChangeProbeProps }) {
       router.refresh();
     }
 
-    // Poll at a fraction of the interval so a held-off refresh (a drawer was
-    // open) happens soon after it closes instead of up to a full interval later.
     const timer = window.setInterval(() => maybeRefresh("interval"), AUTO_REFRESH_INTERVAL_MS / 4);
     const onVisible = () => {
       if (document.visibilityState === "visible") maybeRefresh("focus");
@@ -109,7 +96,6 @@ export function CalendarAutoRefresh({ probe }: { probe?: ChangeProbeProps }) {
     };
   }, [router]);
 
-  // The change probe. One machine per (view, anchor); a new render's fingerprint is fed to it as the new baseline.
   const fingerprintRef = useRef<string | null>(probe?.fingerprint ?? null);
   const feedBaseline = useRef<((fingerprint: string) => void) | null>(null);
   const view = probe?.view;
@@ -149,11 +135,11 @@ export function CalendarAutoRefresh({ probe }: { probe?: ChangeProbeProps }) {
       if (effect.type === "probe") void startProbe();
       else if (effect.type === "abort") {
         const c = controller;
-        controller = null; // its late answer is dropped
+        controller = null;
         window.clearTimeout(timeout);
         c?.abort();
       } else if (effect.type === "refresh") {
-        lastRefreshMs.current = Date.now(); // the 60 s backstop need not fire right behind a change refresh
+        lastRefreshMs.current = Date.now();
         router.refresh();
       } else if (effect.type === "log") {
         console.warn("calendar change refresh suspended: the screen kept differing from the server; the 60 s refresh continues");
@@ -172,7 +158,7 @@ export function CalendarAutoRefresh({ probe }: { probe?: ChangeProbeProps }) {
         result = { kind: "transient" };
       }
       window.clearTimeout(timeout);
-      if (controller !== c) return; // aborted because the tab was hidden, or superseded
+      if (controller !== c) return;
       controller = null;
       run({ type: "probed", nowMs: Date.now(), env: readEnv(), result, jitter: Math.random() });
     }

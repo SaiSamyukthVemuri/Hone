@@ -19,74 +19,15 @@ import {
 } from "@/lib/billing/provider-money-facts";
 import { dbErrorCode, thrownErrorClass, stripeErrorFields } from "@/lib/logging/error-class";
 
-// ---------------------------------------------------------------------------
-// runSessionPaymentCharge (PR #173).
-// ---------------------------------------------------------------------------
-//
-// Mode-aware execution helper (test or live, per the deployment) for a
-// prepared session_payment
-// payment_charge_attempts row. Faithful port of
-// lib/billing/the (removed, PR #218) legacy manual-fee executor:runManualFeeCharge (PR #146)
-// adapted for the canonical payment_charge_attempts ledger
-// (migration 0073 + 0074 + the PR #173 claim RPC migration 0075).
-//
-// What this helper does:
-//   1. PR #323: env-gated for live capability. Derives the deployment mode via
-//      inferStripeLivemode() and enforces mode-consistency (the row/card/settings
-//      /customer must all match it); live charging stays gated by the Stripe
-//      key/env layer (getStripe() rejects sk_live_ unless the flag is set).
-//   2. Loads the attempt row + re-runs eligibility checks. Card
-//      lineage (active, livemode=false, signature matches the
-//      stamped id), studio Stripe settings, customer mapping, and
-//      crucially a PR #170-style current-card-authorization recheck
-//      so a freshly-stale signature blocks the charge.
-//   3. Calls the claim_session_payment_charge_attempt RPC. The RPC
-//      atomically transitions status='ready' -> 'pending_stripe'
-//      and stamps the deterministic idempotency key
-//      hone:session_payment:<attemptId>:v1. Caller never bypasses
-//      the RPC to claim the row directly.
-//   4. Calls the Stripe PaymentIntent create API with
-//      confirm=true. The connected account context is the studio's
-//      stripe_account_id. The idempotency key is the deterministic
-//      shape; Stripe's 24-hour replay covers the network-error
-//      retry path.
-//   5. Writes the success outcome (status='succeeded', PI id, PI
-//      latest_charge id, stripe_status, charged_at) OR the failure
-//      outcome (status='failed', failure_code, failure_message_safe,
-//      failed_at) on the same row. Records ops_alerts on failure
-//      paths with severity matching the manual fee precedent.
-//
-// What this helper deliberately does NOT do:
-//   * Charges only in the deployment's Stripe mode: the row, card,
-//     settings, and customer must all match inferStripeLivemode()
-//     (mode-consistency guards below); the key/env gate in
-//     lib/stripe/server.ts is the platform-level brace.
-//   * Does NOT send a receipt email. Receipt path is PR #172's
-//     follow-up.
-//   * Does NOT refund or retry a failed/cancelled row. PR #173
-//     refuses to re-execute any non-'ready' row except the
-//     reconciliation path on a stale pending_stripe.
-//   * Does NOT set application_fee_amount. PR #169 / docs/16 §12.7
-//     pinned 0% Hone platform fee in v1.
-//   * Does NOT set statement_descriptor_suffix or receipt_email.
-//   * Does NOT touch manual_fee_charge_attempts.
-//   * Does NOT add any SMS / email / webhook side effects beyond
-//     the existing ops_alert + structured-log surface.
-
 const RECONCILIATION_WINDOW_MINUTES = 60;
 const FAILURE_MESSAGE_MAX = 1000;
 const FAILURE_CODE_MAX = 100;
-// Mode-mismatch refusal (row stripe_livemode vs deployment mode); the
-// historical constant/outcome name is kept: renaming is an API change.
 const LIVE_MODE_BLOCKED_MESSAGE =
   "This payment's mode does not match the current deployment mode.";
 const STRIPE_UNAVAILABLE_MESSAGE =
   "Payments are temporarily unavailable. This press sent nothing. Refresh the page to see the attempt's current status, or contact Hone support.";
 const NEEDS_MANUAL_REVIEW_MESSAGE =
   "This charge is pending and needs manual review before retrying.";
-// PR #281: Stripe reported success but Hone could not confirm the local
-// ledger write. Surfaced to the practitioner verbatim; carries no card
-// data, raw Stripe payload, secrets, or sensitive client data.
 const SUCCESS_NOT_PERSISTED_MESSAGE =
   "Stripe reported the payment as succeeded, but Hone could not confirm the local payment record. Review the payment in Stripe and Hone before retrying.";
 const GENERIC_LINEAGE_MISMATCH_MESSAGE =
@@ -94,9 +35,6 @@ const GENERIC_LINEAGE_MISMATCH_MESSAGE =
 const AUTHENTICATION_REQUIRED_MESSAGE =
   "The saved card requires customer authentication and could not be charged off-session.";
 
-// PR #196: reason-scoped deterministic key. session_payment keeps its
-// historical format so in-flight rows replay identically; fee reasons
-// get their own namespace.
 function buildIdempotencyKey(attemptId: string, chargeReason: string): string {
   if (chargeReason === "session_payment") {
     return `hone:session_payment:${attemptId}:v1`;
@@ -127,9 +65,6 @@ function sanitizeFailureMessage(
   raw: string | null | undefined,
 ): string | null {
   if (!raw) return null;
-  // Strip newlines so a multi-line Stripe error cannot break out of a
-  // single audit line; cap length so a paste-bomb cannot fill the
-  // column.
   return raw.replace(/\s+/g, " ").trim().slice(0, FAILURE_MESSAGE_MAX);
 }
 
@@ -139,101 +74,8 @@ export type SessionPaymentChargeResult =
       outcome: "succeeded";
       stripePaymentIntentId: string;
       stripeChargeId: string | null;
-      /**
-       * TRUE only when THIS invocation moved the row to succeeded; FALSE when
-       * it short-circuited on a row that was already succeeded before the
-       * call.
-       *
-       * Both are `ok: true` — a replay is a legitimate no-op and the money is
-       * settled either way — but they are NOT the same event.
-       *
-       * THIS FIELD ALONE IS NOT THE ONCE-PER-CHARGE KEY. Automatic receipt
-       * eligibility is `committedNow || concurrentlyReconciled` (see that field
-       * below), because a charge can genuinely succeed with `committedNow`
-       * false: the `payment_intent.succeeded` webhook is a THIRD writer
-       * (`reconcile_card_payment_succeeded`, 0187) which takes the appointment
-       * advisory key and `FOR UPDATE`, so when IT wins the row this
-       * invocation's conditional UPDATE matches zero rows and `committedNow`
-       * becomes true ZERO times for a charge that really happened. Keying
-       * once-per-charge work off this field by itself is what stranded a real
-       * receipt in production.
-       *
-       * EXCLUSIVE AT THE DATABASE, not merely observed here: the succeeded
-       * write is a conditional UPDATE scoped to `.eq("status",
-       * "pending_stripe")`, so of two concurrent writers exactly one gets rows
-       * back and `committedNow` is true for at most one of them.
-       *
-       * THE LOSER IS NOT AUTOMATICALLY needs_manual_review. A zero-row write is
-       * classified, not assumed: a loser that holds the SAME PaymentIntent and
-       * whose row passes the full identity/money/lineage check returns clean
-       * `succeeded` with `concurrentlyReconciled` true. needs_manual_review is
-       * for a zero-row write that canNOT be explained that way. Do not restore
-       * a blanket "loser -> needs_manual_review" reading of this field.
-       *
-       * IT IS NOT A RECEIPT-OWNERSHIP FACT, THOUGH IT IS A RECEIPT INPUT.
-       * Together with `concurrentlyReconciled` it answers only "did a brand-new
-       * charge succeed in THIS invocation", which is what
-       * `lib/billing/auto-payment-receipt.ts` uses to decide who may ATTEMPT a
-       * send. NEITHER FIELD OWNS EMAIL DELIVERY. Who actually SENDS is decided
-       * by the durable conditional `receipt_status: null -> sending` claim in
-       * `sendPaymentChargeReceipt`.
-       *
-       * A HISTORICAL REPLAY -- an invocation that starts against a row already
-       * succeeded before the call -- has neither fact, and starts no automatic
-       * receipt attempt at all.
-       *
-       * DO NOT REINTRODUCE A PROCESS-LEVEL OWNER FIELD HERE. Three revisions
-       * tried; the last anchored ownership to the claim RPC and lost LIVENESS,
-       * because a recovery of an orphaned claim could then never receipt the
-       * charge. See the note below.
-       */
       committedNow: boolean;
-      /**
-       * TRUE only when ALL of these hold:
-       *
-       *   1. THIS invocation created, confirmed or RECOVERED the PaymentIntent,
-       *      and
-       *   2. Stripe reported it `succeeded`, and
-       *   3. the ledger row was ALREADY stamped succeeded by a different
-       *      legitimate writer before our conditional UPDATE ran, and
-       *   4. an authoritative re-read proved that row records the IDENTICAL
-       *      charge — same attempt, PaymentIntent, charge lineage, studio,
-       *      client, livemode, amount, currency and charge reason.
-       *
-       * THE MONEY IS SETTLED AND A RECEIPT MAY STILL BE OWED. This is NOT a
-       * replay: a replay short-circuits before any PaymentIntent is created and
-       * owes nothing. Here a real charge exists that may not have been receipted,
-       * so `lib/billing/auto-payment-receipt.ts` treats this exactly like
-       * `committedNow` when deciding who may ATTEMPT a send.
-       *
-       * A VERIFICATION FACT, NOT AN OWNERSHIP FACT. It says the ledger is
-       * correct and who made it so; it says nothing about whether THIS
-       * invocation actually sends the receipt. That is settled by the durable
-       * `receipt_status` claim.
-       *
-       * AND IT IS SET ON THE RECONCILE PATH TOO. An `already_pending` claim
-       * carrying a stored PaymentIntent goes through
-       * `reconcileExistingPaymentIntent`, and if its succeeded write loses to a
-       * verified concurrent writer this is true there as well. That is
-       * deliberate: it is exactly the orphaned-claim recovery whose receipt
-       * liveness this design restores.
-       */
       concurrentlyReconciled?: boolean;
-      /**
-       * WHY THERE IS NO PROCESS-LEVEL RECEIPT-OWNER FIELD HERE.
-       *
-       * A process-level receipt-owner field lived here for one revision, anchored
-       * to the claim RPC result. It gave exclusivity and lost LIVENESS: when
-       * the claim winner died after Stripe succeeded, the invocation that
-       * recovered the charge was forbidden to receipt it and nobody could.
-       *
-       * EMAIL OWNERSHIP IS NOT A FACT ABOUT A PROCESS. It is the durable
-       * `receipt_status: null -> sending` claim in
-       * `lib/billing/payment-receipt.ts`, which survives a dead process and
-       * admits exactly one winner. The two fields above say who moved the MONEY;
-       * `lib/billing/auto-payment-receipt.ts` uses them only to decide who may
-       * ATTEMPT a send, and the database decides who actually does.
-       */
     }
   | {
       ok: false;
@@ -249,17 +91,10 @@ export type SessionPaymentChargeResult =
       message: string;
       blockingReasons?: string[];
       failureCode?: string | null;
-      // PR #281: non-sensitive reconciliation identifiers for the
-      // needs_manual_review-after-Stripe-success case. Let an operator
-      // bind the indeterminate result to the real Stripe charge + the
-      // local attempt row. Never card data / raw payload / secrets.
       stripePaymentIntentId?: string;
       attemptId?: string;
     };
 
-// PAY-SETTLE / 0187. Practitioner-facing, safe, and specific about WHY: a
-// generic "not in a chargeable state" would send Chloe hunting for a card
-// problem that does not exist.
 const SETTLED_EXTERNALLY_MESSAGE =
   "This appointment already has a recorded outcome (paid another way, or waived), so no card charge was made. The studio owner can correct that record if a card charge is the right thing.";
 
@@ -296,9 +131,6 @@ type CardRow = {
   card_authorization_signature_id: string | null;
 };
 
-// Re-verifies the card / lineage at charge time. The eligibility
-// helper already covered most of this at prepare time, but the
-// row could have changed between prepare and charge.
 async function loadCardAndVerifyLineage(args: {
   studioId: string;
   clientId: string;
@@ -307,10 +139,6 @@ async function loadCardAndVerifyLineage(args: {
   expectedStripeAccountId: string;
   expectedStripeCustomerId: string;
   expectedStripePaymentMethodId: string;
-  /**
-   * HON-90. True ONLY for an unclaimed attempt (status 'ready'), where a NEW Stripe charge would start. A claimed pending_stripe attempt
-   * may already have a charge at Stripe, so it must still reach reconciliation even if the account has since left 'enabled'.
-   */
   requireAccountReady: boolean;
 }): Promise<
   | { ok: true; card: CardRow }
@@ -318,12 +146,6 @@ async function loadCardAndVerifyLineage(args: {
 > {
   const admin = createAdminClient();
   const reasons: string[] = [];
-  // PR #323: mode-consistency lineage checks compare against the CURRENT
-  // deployment mode (inferStripeLivemode()), not a hardcoded false. In test env
-  // this is false (identical to before); in live env every lineage row
-  // (card / settings / customer) must be live too. These are SECURITY checks
-  // (account == customer == PM == attempt share one mode), preserved, only the
-  // compared constant changes.
   const livemode = inferStripeLivemode();
 
   const { data: cardRow } = await admin
@@ -382,12 +204,7 @@ async function loadCardAndVerifyLineage(args: {
     }
   }
 
-  // The studio's currently-configured connected account must match
-  // the card row.
   if (card) {
-    // Mode-scoped (0103): a studio can hold one settings row per Stripe
-    // mode; verify against the CURRENT deployment mode's row only (the
-    // stripe_livemode !== livemode belt below stays as defense-in-depth).
     const { data: settings } = await admin
       .from("studio_payment_settings")
       .select("stripe_account_id, stripe_livemode, stripe_account_status, stripe_charges_enabled")
@@ -397,9 +214,6 @@ async function loadCardAndVerifyLineage(args: {
     if (!settings) {
       reasons.push("Studio payment settings are missing.");
     } else {
-      // HON-90. HONE decides whether a studio may be charged, whatever the provider would allow (a sandbox account that is not onboarded
-      // still accepted a charge; live Stripe would refuse it itself). The prepare-time check (eligibility) can be stale by charge time, so
-      // the stored snapshot must STILL show an enabled account with charges enabled, right before any Stripe call.
       if (args.requireAccountReady && (settings.stripe_account_status !== "enabled" || settings.stripe_charges_enabled !== true)) {
         reasons.push("The studio's Stripe account is not ready to take charges.");
       }
@@ -436,57 +250,12 @@ async function loadCardAndVerifyLineage(args: {
   return { ok: true, card: card! };
 }
 
-// PR #281: a payment may only return a NORMAL 'succeeded' result when
-// Stripe succeeded AND Hone persisted that success on the local ledger
-// row. writeSucceededOutcome reports which of those happened so the
-// caller never reports a clean success it could not persist. Mirrors
-// the refund helper's writeOkErr || okWriteZeroRows -> needs_manual_review
-// posture (lib/billing/payment-refund.ts).
 type SuccessPersistenceResult =
   | { persisted: true; by: "this_invocation" }
-  /**
-   * The row is correct and records THIS charge, but a different legitimate
-   * writer stamped it first. Still `persisted: true`, so every existing
-   * `if (!persistence.persisted)` guard keeps its meaning untouched.
-   *
-   * RECEIPT OWNERSHIP IS ABSENT HERE, AND ABSENT FROM THE RESULT TOO. One
-   * revision returned an ownership flag from this union; a later one moved it to
-   * the result and anchored it to the claim RPC. Both were wrong, the second
-   * because it lost LIVENESS -- a recovery of an orphaned claim could then never
-   * receipt the charge.
-   *
-   * Email ownership is the durable `receipt_status: null -> sending` claim in
-   * lib/billing/payment-receipt.ts. Nothing in this file grants it.
-   */
   | { persisted: true; by: "concurrent_writer" }
-  // `provider_money_mismatch` (PAY-CCY-01): Stripe's succeeded PaymentIntent
-  // states a different amount or currency than the prepared attempt. Nothing
-  // was written; the row stays `pending_stripe` for manual review.
   | { persisted: false; reason: "db_error" | "zero_rows" | "provider_money_mismatch" };
 
-// Snapshots a successful PaymentIntent back onto the attempt row.
-// Returns whether the success outcome was durably persisted: the
-// caller must NOT report a normal success unless persisted === true.
-/**
- * Is a zero-row succeeded write PROVABLY the benign concurrent-writer race?
- *
- * PAY-ZERO-ROW-RACE-01. A zero-row conditional UPDATE says only "the row left
- * pending_stripe before I got there". It does NOT say who moved it or why, and
- * the two possibilities are opposites:
- *
- *   BENIGN    the `payment_intent.succeeded` webhook reconciled the IDENTICAL
- *             charge onto the row microseconds earlier. The ledger is already
- *             right and nothing is owed but the receipt.
- *   DANGEROUS the row was cancelled, failed, blocked, settled in cash, or
- *             stamped with a DIFFERENT PaymentIntent. Real money moved against
- *             a row that does not record it.
- *
- * Today both raise CRITICAL, which is why a correct ledger woke an operator.
- * This proves which one happened BEFORE any alert is written, and every single
- * fact must line up: anything missing, mismatched, unreadable or terminal falls
- * through to CRITICAL. The default is manual review; benign is the exception
- * that must be earned.
- */
+// Constraint: report success only if the outcome was durably persisted.
 async function classifyZeroRowSuccessWrite(args: {
   attemptId: string;
   studioId: string;
@@ -509,8 +278,6 @@ async function classifyZeroRowSuccessWrite(args: {
     .eq("id", args.attemptId)
     .maybeSingle();
 
-  // UNREADABLE IS NOT BENIGN. A read error or a missing row leaves us unable to
-  // say anything about a real charge, which is the definition of manual review.
   if (error) {
     return { benign: false, why: `recheck_read_error:${error.code ?? "unknown"}`, observedStatus: null };
   }
@@ -519,9 +286,6 @@ async function classifyZeroRowSuccessWrite(args: {
   }
   const row = data as unknown as ZeroRowRecheckRow;
 
-  // Every predicate is stated separately so the alert can name WHICH one failed.
-  // `pi.amount` and `pi.currency` are Stripe's own numbers, so the money facts
-  // are compared against the provider rather than against our own expectations.
   const checks: ReadonlyArray<readonly [boolean, string]> = [
     [row.id === args.attemptId, "attempt_id_mismatch"],
     [row.status === "succeeded", "status_not_succeeded"],
@@ -536,25 +300,7 @@ async function classifyZeroRowSuccessWrite(args: {
     ],
     [row.charge_reason === args.expectedChargeReason, "charge_reason_mismatch"],
     [row.cancelled_at === null, "row_cancelled"],
-    // ANY refund activity at all, not just a COMPLETED one. `!== "succeeded"`
-    // accepted `pending_stripe`, i.e. a refund already in flight with an unknown
-    // Stripe outcome — and then sent the client an automatic receipt for money
-    // that is on its way back. Before this repair every zero-row write stayed
-    // fail-closed, so that was a regression, not a pre-existing gap. NULL is the
-    // only benign value.
     [row.refund_status === null, "refund_in_progress_or_done"],
-    // CHARGE LINEAGE, AND IT IS DELIBERATELY ASYMMETRIC.
-    //
-    // A NULL ROW VALUE is compatible: the concurrent writer coalesces and may not
-    // have persisted the charge id yet, so its absence proves nothing either way
-    // and every other identity and money fact still has to match.
-    //
-    // A NON-NULL ROW VALUE MUST BE PROVEN EQUAL. An earlier revision also
-    // accepted any row value whenever the PROVIDER's latest_charge was null,
-    // which is a different exception entirely and was not the one documented: a
-    // missing provider charge id cannot establish that some arbitrary charge on
-    // the row is this charge. That would let a conflicting lineage suppress the
-    // critical alert and, with ownership, trigger a receipt.
     [
       row.stripe_charge_id === null
         ? true
@@ -590,16 +336,7 @@ async function writeSucceededOutcome(args: {
   studioId: string;
   clientId: string;
   pi: Stripe.PaymentIntent;
-  /**
-   * The attempt's charge_reason as this invocation read it, compared against the
-   * re-read so a zero-row race cannot be blessed across a different charge kind.
-   */
   expectedChargeReason: string | null;
-  /**
-   * PAY-CCY-01. The PREPARED money facts, read from the attempt row. The
-   * succeeded outcome is recorded only when Stripe's PaymentIntent states
-   * exactly this amount and currency.
-   */
   expectedAmountCents: number | null;
   expectedCurrency: string | null;
 }): Promise<SuccessPersistenceResult> {
@@ -609,14 +346,6 @@ async function writeSucceededOutcome(args: {
       ? args.pi.latest_charge
       : (args.pi.latest_charge?.id ?? null);
 
-  // PAY-CCY-01. CHECKED BEFORE THE WRITE, BECAUSE THE WRITE IS THE CLAIM.
-  //
-  // Stamping `succeeded` says "this attempt's money moved". If Stripe's
-  // PaymentIntent names a different amount or currency, that sentence would be
-  // false about the one row the receipt, the refund and every financial report
-  // read. So the row is left exactly as it is (`pending_stripe`, a valid
-  // reconciliation source) and a person is told. The money is real on Stripe
-  // either way; what this refuses is recording it as the prepared charge.
   const prepared = {
     amountCents: args.expectedAmountCents,
     currency: args.expectedCurrency,
@@ -667,14 +396,6 @@ async function writeSucceededOutcome(args: {
     : successQuery.eq("stripe_payment_intent_id", args.expectedPaymentIntentId);
   const { data: updatedRows, error } = await successQuery.select("id");
   if (error) {
-    // PR #281: the PaymentIntent already succeeded at Stripe, so a DB
-    // error on the succeeded-outcome write is a real-money / unstamped-
-    // ledger split. PR #263 only logged this to stderr; raise a CRITICAL
-    // ops alert (the operator's wake-up signal) and tell the caller the
-    // success was NOT persisted so it returns needs_manual_review rather
-    // than a clean success. The webhook payment_intent.succeeded handler
-    // (PR #179) remains the eventual-consistency backstop; the row stays
-    // 'pending_stripe' for it to reconcile.
     logInternal("session_payment_succeeded_write_failed", {
       code: dbErrorCode(error),
       attemptId: args.attemptId,
@@ -696,26 +417,7 @@ async function writeSucceededOutcome(args: {
     });
     return { persisted: false, reason: "db_error" };
   }
-  // PR #263: zero-row detection. A status-conditional UPDATE that
-  // matches no row (the attempt left 'pending_stripe' before this
-  // write) returns no error but persists nothing. The PaymentIntent
-  // already succeeded at Stripe, so a silent no-op would leave the
-  // ledger row unstamped while real money moved. Surface for manual
-  // reconciliation instead of continuing as if the outcome was recorded.
   if (!updatedRows || updatedRows.length === 0) {
-    // PAY-ZERO-ROW-RACE-01. CLASSIFY BEFORE ALERTING.
-    //
-    // A real incident (2026-09-27, pi_3UKQ8h…) woke an operator at CRITICAL for a
-    // ledger that was already completely correct: the payment_intent.succeeded
-    // webhook's reconcile command had stamped the identical charge 2.1s earlier.
-    // The alert was true about the zero rows and false about everything an
-    // operator would act on.
-    //
-    // So the row is re-read FIRST and the alert is only written if the benign
-    // race cannot be proved. Establishing safety before the alert write is
-    // deliberate: a critical money alert that turns out to be noise is not a
-    // harmless false positive, it is a cost on the one signal that must stay
-    // trustworthy.
     const verdict = await classifyZeroRowSuccessWrite({
       attemptId: args.attemptId,
       studioId: args.studioId,
@@ -726,25 +428,6 @@ async function writeSucceededOutcome(args: {
     });
 
     if (verdict.benign) {
-      // THE LEDGER IS RIGHT AND NO MONEY IS AT RISK. Recorded at WARNING, not
-      // critical: the race is real, worth watching and worth a paging-free
-      // signal, but there is nothing for a human to reconcile. Only `critical`
-      // pages (lib/ops/alerts.ts), so this stays out of the manual-review queue
-      // while remaining visible if the race becomes frequent.
-      // THIS ALERT MAKES NO RECEIPT CLAIM AT ALL, and that is the point.
-      //
-      // It is written here, inside the charge writer, BEFORE the action layer
-      // calls autoSendReceiptAfterCharge -- so it cannot know whether a receipt
-      // was dispatched, let alone delivered. An earlier revision said "dispatched
-      // it automatically"; a later one branched on a process-level owner. Both
-      // asserted more than this point in the code can support.
-      //
-      // Email ownership is the durable `receipt_status: null -> sending` claim in
-      // lib/billing/payment-receipt.ts. This invocation is eligible to ATTEMPT a
-      // send because it holds a succeeded PaymentIntent for this attempt, and the
-      // database decides whether it actually sends. So the alert reports the MONEY
-      // verdict and says explicitly that the receipt outcome is recorded
-      // elsewhere.
       logInternal("session_payment_succeeded_write_concurrent_reconciliation", {
         attemptId: args.attemptId,
       });
@@ -773,8 +456,6 @@ async function writeSucceededOutcome(args: {
       return { persisted: true, by: "concurrent_writer" };
     }
 
-    // NOT PROVABLY BENIGN — unchanged behaviour, and the reason is now named so
-    // the operator is told WHICH fact failed rather than only that rows were zero.
     logInternal("session_payment_succeeded_write_zero_rows", {
       attemptId: args.attemptId,
       recheck: verdict.why,
@@ -795,8 +476,6 @@ async function writeSucceededOutcome(args: {
         observed_status: verdict.observedStatus,
       },
     });
-    // PR #281: a zero-row success write is NOT a normal success. The
-    // caller must return needs_manual_review with the reconciliation ids.
     return { persisted: false, reason: "zero_rows" };
   }
   return { persisted: true, by: "this_invocation" };
@@ -836,14 +515,6 @@ async function writeFailedOutcome(args: {
     : failureQuery.eq("stripe_payment_intent_id", args.expectedPaymentIntentId);
   const { data: updatedRows, error } = await failureQuery.select("id");
   if (error) {
-    // PR #310: a DB error on the FAILED-outcome write previously logged to
-    // stderr only, leaving it invisible to ops_alerts / the manual-review
-    // queue: weaker than the succeeded-outcome path (PR #281). No charge was
-    // captured (Stripe did NOT succeed), but the reported outcome ('failed')
-    // now diverges from a row that may stay 'pending_stripe'. Raise a CRITICAL
-    // ops alert, symmetric with writeSucceededOutcome, so failure-persistence
-    // failures are as observable as success-persistence failures. Alerting
-    // only; callers now return manual review unless persistence is proved.
     logInternal("session_payment_failed_write_failed", {
       code: dbErrorCode(error),
       attemptId: args.attemptId,
@@ -866,15 +537,7 @@ async function writeFailedOutcome(args: {
     });
     return false;
   }
-  // PR #263: zero-row detection. A failed-outcome update that matches no
-  // 'pending_stripe' row persisted nothing; the row may be stuck in
-  // 'pending_stripe' (or was already moved by a concurrent writer) while
-  // the caller reports 'failed'. Surface for manual review rather than
-  // silently diverging the stored row from the reported outcome.
   if (!updatedRows || updatedRows.length === 0) {
-    // An identical canceled reconciliation can already be durable. Prove the
-    // complete original lineage/money and terminal facts before suppressing the
-    // critical alert; a zero-row update alone is never persistence evidence.
     const facts = args.concurrentFailureFacts;
     if (facts && args.paymentIntentId && args.expectedPaymentIntentId === args.paymentIntentId
         && args.stripeStatus === "canceled" && facts.stripeCustomerId) {
@@ -897,9 +560,6 @@ async function writeFailedOutcome(args: {
         return true;
       }
     }
-    // PR #310: promoted from warning to CRITICAL so it surfaces in the
-    // critical-only manual-review queue (via the existing 'session_payment_'
-    // prefix), symmetric with the succeeded-outcome zero-row alert.
     logInternal("session_payment_failed_write_zero_rows", {
       attemptId: args.attemptId,
     });
@@ -923,9 +583,6 @@ async function writeFailedOutcome(args: {
   return true;
 }
 
-// PAY-004. Nonterminal provider truth must retain its original PI identity and
-// remain reconcilable. Only the existing pending claim may be updated; a
-// concurrent success/terminal writer or different PI is never overwritten.
 async function retainNonterminalPaymentIntent(args: {
   attemptId: string; studioId: string; clientId: string;
   pi: Stripe.PaymentIntent; expectedPaymentIntentId: string | null;
@@ -939,7 +596,6 @@ async function retainNonterminalPaymentIntent(args: {
   }
   const admin = createAdminClient();
   let query = admin.from("payment_charge_attempts")
-    // A status is written only when one is stated: an error that names an id but no status must not blank what is stored.
     .update({
       stripe_payment_intent_id: args.pi.id,
       ...(typeof args.pi.status === "string" && args.pi.status.length > 0 ? { stripe_status: args.pi.status } : {}),
@@ -959,11 +615,6 @@ async function retainNonterminalPaymentIntent(args: {
   return false;
 }
 
-// The ONE paymentIntents.cancel call site (pinned in scripts/check-stripe-gates.mjs). Both the
-// off-session requires_action finalizer below and the owner-only "Close declined attempt"
-// (lib/billing/close-declined-fee-attempt.ts) route through it, so there is exactly one place that voids a PaymentIntent. It returns the
-// cancelled PaymentIntent ONLY when Stripe's own response confirms the same id, amount and currency
-// are `canceled`; anything else throws, and the caller must treat the outcome as unresolved.
 export async function cancelPaymentIntentConfirmed(
   stripe: Stripe,
   pi: { id: string; amount: number; currency: string },
@@ -977,19 +628,6 @@ export async function cancelPaymentIntentConfirmed(
   return canceled;
 }
 
-// PR #320: safely finalize a PaymentIntent that resolved to `requires_action`
-// (off-session SCA). A `requires_action` PI is NOT terminal on Stripe: the
-// cardholder could complete authentication out-of-band and the PI could later
-// succeed. But webhook reconciliation only flips rows from ready/pending_stripe
-// (payment-webhook-reconciliation.ts), so writing terminal 'failed' here would
-// leave Hone permanently 'failed' while Stripe succeeded: a real-money
-// divergence. So we CANCEL the PI first (voiding it so Stripe can never succeed
-// it), then record terminal 'failed'. If the cancel FAILS, the Stripe outcome is
-// unresolved: we do NOT claim terminal certainty: we leave the row
-// pending_stripe (a valid reconciliation source) and route to manual review.
-// The single paymentIntents.cancel call site in the codebase (pinned in
-// scripts/check-stripe-gates.mjs). Runs only in test mode today (the live-mode
-// early return gates all charging).
 async function finalizeRequiresActionPaymentIntent(args: {
   stripe: Stripe;
   expectedPaymentIntentId: string | null;
@@ -1008,8 +646,6 @@ async function finalizeRequiresActionPaymentIntent(args: {
   }
   try {
     const canceled = await cancelPaymentIntentConfirmed(args.stripe, args.pi, args.stripeAccountId);
-    // PI is now 'canceled' on Stripe and can never succeed: terminal 'failed'
-    // is now truthful and cannot diverge.
     const failedPersisted = await writeFailedOutcome({
       attemptId: args.attemptId,
       studioId: args.studioId,
@@ -1044,10 +680,6 @@ async function finalizeRequiresActionPaymentIntent(args: {
       failureCode: "requires_action_canceled",
     };
   } catch (cancelErr) {
-    // Cancel FAILED: Stripe outcome is UNRESOLVED (the PI may still complete).
-    // Do NOT write terminal 'failed'. Leave the row pending_stripe so a later
-    // success can still reconcile, and route to manual review. Never silently
-    // claim terminal certainty when the Stripe outcome is unknown.
     logInternal("session_payment_requires_action_cancel_failed", {
       attemptId: args.attemptId,
       paymentIntentId: args.pi.id,
@@ -1080,25 +712,7 @@ async function finalizeRequiresActionPaymentIntent(args: {
   }
 }
 
-// Pending reconciliation branch. Stale pending_stripe rows with a
-// known PaymentIntent id: read the PI back from Stripe to recover
-// the true status without re-creating.
-// PAY-CCY-01, Codex P1 4253998912. MONEY FIRST, STATUS SECOND.
-//
-// A PaymentIntent this path obtains — retrieved for a pending row, or returned
-// by create (including an idempotent replay) — is compared with the attempt's
-// PREPARED amount and currency BEFORE any status branch runs. The status
-// branches act on it: `requires_action` CANCELS it and records `failed`, and
-// other nonterminal statuses remain pending; only canceled records failure. Doing either on an intent
-// whose money is not the prepared charge would retire a real prepared attempt
-// on the strength of an unrelated (stale, misbound or replayed) provider
-// object, and cancel that object on Stripe.
-//
-// So on ANY mismatch — different amount or currency, unreadable provider
-// money, or invalid prepared facts — nothing is written, nothing is
-// cancelled, the row stays `pending_stripe`, and a person is told. Same-money
-// intents take exactly the path they took before. writeSucceededOutcome keeps
-// its own identical check as defense in depth.
+// Constraint: recover a stale pending row by reading the PaymentIntent back, never by re-creating it.
 async function refuseOnProviderMoneyMismatch(args: {
   pi: Stripe.PaymentIntent;
   expectedAmountCents: number | null;
@@ -1152,13 +766,10 @@ async function reconcileExistingPaymentIntent(args: {
   sessionId: string;
   appointmentId: string | null;
   stripeAccountId: string;
-  /** The attempt row's OWN mode (never the deployment's): the resolver proves it equals the deployment's and the (studio, mode) account. */
   attemptLivemode: boolean;
   expectedStripeCustomerId: string | null;
   paymentIntentId: string;
-  /** Compared against the row on a zero-row recheck. */
   expectedChargeReason: string | null;
-  /** PAY-CCY-01. The prepared money facts the retrieved PI must equal. */
   expectedAmountCents: number | null;
   expectedCurrency: string | null;
 }): Promise<SessionPaymentChargeResult> {
@@ -1166,8 +777,6 @@ async function reconcileExistingPaymentIntent(args: {
   try {
     stripe = await getSessionPaymentStripe(args.studioId, "existing_account", { accountId: args.stripeAccountId, livemode: args.attemptLivemode });
   } catch (clientErr) {
-    // A refused client (an account or mode that is not the studio's current one, or no platform) is a closed refusal: nothing is sent or written,
-    // the attempt stays pending_stripe for a person to resolve from Stripe.
     logInternal("session_payment_reconcile_client_unavailable", { attemptId: args.attemptId, errorClass: clientErr instanceof Error ? clientErr.name : "unknown" });
     return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE, stripePaymentIntentId: args.paymentIntentId, attemptId: args.attemptId };
   }
@@ -1216,7 +825,6 @@ async function reconcileExistingPaymentIntent(args: {
     return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE,
       stripePaymentIntentId: args.paymentIntentId, attemptId: args.attemptId };
   }
-  // Codex P1 4253998912: money before ANY status branch (cancel / failed write).
   const moneyRefusal = await refuseOnProviderMoneyMismatch({
     pi,
     expectedAmountCents: args.expectedAmountCents,
@@ -1241,9 +849,6 @@ async function reconcileExistingPaymentIntent(args: {
       expectedPaymentIntentId: args.paymentIntentId,
     });
     if (!persistence.persisted) {
-      // PR #281: Stripe says succeeded but Hone could not persist it
-      // (DB error or zero-row update). writeSucceededOutcome already
-      // raised the critical ops alert. Never report a clean success.
       return {
         ok: false,
         outcome: "needs_manual_review",
@@ -1261,13 +866,10 @@ async function reconcileExistingPaymentIntent(args: {
       outcome: "succeeded",
       stripePaymentIntentId: pi.id,
       stripeChargeId: latestCharge,
-      // Three independent facts: the WRITE, who else wrote it, and WHOSE CHARGE
-      // it is. The last is threaded from the claim, never re-derived here.
       committedNow: persistence.by === "this_invocation",
       concurrentlyReconciled: persistence.by === "concurrent_writer",
     };
   }
-  // PR #320: requires_action is not terminal on Stripe: cancel before failing.
   if (pi.status === "requires_action") {
     return finalizeRequiresActionPaymentIntent({
       stripe,
@@ -1322,16 +924,11 @@ async function reconcileExistingPaymentIntent(args: {
   return {
     ok: false,
     outcome: "failed",
-    // requires_action is handled by finalizeRequiresActionPaymentIntent above.
     message: "Stripe could not charge the saved card.",
     failureCode: pi.last_payment_error?.code ?? pi.status,
   };
 }
 
-// Recheck current authority before creating a provider intent. Preparation's
-// INSERT trigger cannot cover an observation that changed after preparation.
-// UNKNOWN is a supported state, never permission to move money. Reuse the
-// published country verdict, including its existing verified-CA legacy policy.
 async function canCreateInCurrentPaymentCountry(args: {
   studioId: string; stripeAccountId: string; livemode: boolean;
 }): Promise<boolean> {
@@ -1355,24 +952,15 @@ async function canCreateInCurrentPaymentCountry(args: {
   ));
 }
 
-// Entry point. Caller MUST already have resolved practitioner +
-// studio from the session.
 export async function runSessionPaymentCharge(args: {
   attemptId: string;
   studioId: string;
   practitionerId: string;
 }): Promise<SessionPaymentChargeResult> {
-  // PR #323: the hard `inferStripeLivemode() === true` dormancy early-return was
-  // removed to make the executor live-CAPABLE. Live charging stays gated by the
-  // env/key layer: getStripe() (assertStripeKeyAllowed) throws on an sk_live_
-  // key unless STRIPE_ALLOW_LIVE_MODE === "true", so with the current test key
-  // this path is unreached in live and every row below stays test-mode.
   const livemode = inferStripeLivemode();
 
   const admin = createAdminClient();
 
-  // 2. Load the attempt row scoped by studio_id. The row carries
-  //    everything we need to validate lineage + call Stripe.
   const { data: attemptRow } = await admin
     .from("payment_charge_attempts")
     .select(
@@ -1388,9 +976,6 @@ export async function runSessionPaymentCharge(args: {
       message: "Session payment attempt not found.",
     };
   }
-  // Reason guard (PR #196 unification): the three canonical charge
-  // reasons execute through this one audited path. Anything else
-  // refuses.
   if (
     attemptRow.charge_reason !== "session_payment" &&
     attemptRow.charge_reason !== "no_show_fee" &&
@@ -1402,20 +987,10 @@ export async function runSessionPaymentCharge(args: {
       message: "This attempt has an unsupported charge reason.",
     };
   }
-  // Insurance G1 (#1433): the live gate lives in the shared runner too, so a future caller of
-  // this executor (a new fee path, a job, an action) cannot skip it. In live mode a reason that
-  // is not allowed for THIS studio is refused before any claim or Stripe call. session_payment
-  // is unaffected; the call sites' own checks stay as the earlier, friendlier refusal.
   const liveHold = liveChargeReasonBlockMessage(attemptRow.charge_reason, livemode, args.studioId);
   if (liveHold) {
     return { ok: false, outcome: "live_mode_blocked", message: liveHold };
   }
-  // The studio's OWN settings for this manual fee (0351), re-read from the database at THREE points for a NEW fee (an attempt
-  // that is still "ready" when this call starts): (1) here, the early friendly refusal; (2) immediately before the claim;
-  // (3) after the claim, immediately before the Stripe create call. Each compares the owner's current on/off, mode, percentage
-  // and fixed amount with what was frozen on the attempt at prepare (loadManualFeeExecuteHold). An attempt already claimed or
-  // sent (pending_stripe and every terminal state) is reconciled, refreshed and refunded exactly as before, so none of the
-  // three reads applies to it. Fails closed on an unreadable setting. session_payment is not governed by it.
   const isNewManualFee = attemptRow.status === "ready";
   if (isNewManualFee) {
     const settingHold = await loadManualFeeExecuteHold(admin, attemptRow);
@@ -1423,10 +998,6 @@ export async function runSessionPaymentCharge(args: {
       return { ok: false, outcome: "blocked", message: settingHold };
     }
   }
-  // Codex P1 #4369182087 (#1035). The currency sent to Stripe is the attempt's
-  // PERSISTED currency, and only cad or usd are currencies Hone charges in: an
-  // unreadable or unsupported stored value is refused here, before any Stripe
-  // call, never defaulted.
   if (parsePaymentCurrency(attemptRow.currency) === null) {
     return {
       ok: false,
@@ -1434,8 +1005,6 @@ export async function runSessionPaymentCharge(args: {
       message: "The currency of this charge could not be verified, so it was not run.",
     };
   }
-  // Row-level mode-consistency guard: the attempt row's mode must match the
-  // deployment mode (test env → must be false; live env → must be true).
   if (attemptRow.stripe_livemode !== livemode) {
     return {
       ok: false,
@@ -1444,19 +1013,15 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
-  // Already-succeeded short-circuit. Repeat clicks on a succeeded
-  // row are a no-op.
   if (attemptRow.status === "succeeded") {
     return {
       ok: true,
       outcome: "succeeded",
       stripePaymentIntentId: attemptRow.stripe_payment_intent_id ?? "",
       stripeChargeId: null,
-      // Already succeeded BEFORE this call: a replay, not a new charge.
       committedNow: false,
     };
   }
-  // Refuse retry of terminal-non-success states.
   if (
     attemptRow.status === "failed" ||
     attemptRow.status === "cancelled" ||
@@ -1469,42 +1034,10 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
-  // 3. PR #170 + PR #177 current-card-authorization recheck. The
-  //    signature stamped at prepare time may have been the current
-  //    version then but the template could have been re-edited
-  //    (version bumped) between prepare and execute, OR the active
-  //    card row's pointer could have drifted in that window (a
-  //    card replacement / restore path). The charge-ready helper
-  //    is stricter than the base PR #170 helper: it ALSO verifies
-  //    that the active card row's card_authorization_signature_id
-  //    equals the current signed_current signature. The execute
-  //    invariant is the AND of all three:
-  //
-  //      cardAuth.signatureId == active_card.card_authorization_signature_id
-  //      cardAuth.signatureId == attemptRow.card_authorization_signature_id
-  //      active_card.card_authorization_signature_id == attemptRow.card_authorization_signature_id
-  //
-  //    The first equality is enforced by the charge-ready helper.
-  //    The second is enforced here. The third is enforced by
-  //    loadCardAndVerifyLineage below (step 4).
   const cardAuth = await getChargeReadyCardAuthorizationStatus({
     studioId: attemptRow.studio_id,
     clientId: attemptRow.client_id,
   });
-  // PAY-READ-01 PR B. Authority is UNKNOWN because a read failed. The
-  // catch-all below would already refuse (its condition is
-  // `!== "signed_current"`), so this branch is not what makes execute fail
-  // closed - it is what stops the refusal LYING. The catch-all message says
-  // "Card authorization is no longer current. Ask the client to re-sign",
-  // which on a database timeout is false twice over: nothing is known to be
-  // out of date, and sending the client to re-sign is a repair for a problem
-  // they do not have.
-  //
-  // The outcome code stays `authorization_not_current` deliberately. It is an
-  // internal classification meaning "not permitted to charge", already mapped
-  // to "blocked" by the manual-fee caller, which surfaces this message
-  // verbatim. Minting a new outcome would ripple into that consumer and its
-  // pinned tests for no safety gain.
   if (cardAuth.kind === "authorization_unverified") {
     return {
       ok: false,
@@ -1538,9 +1071,6 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
-  // 4. Lineage recheck. The card row + studio settings + customer
-  //    mapping must all still resolve consistently with the values
-  //    stamped on the attempt.
   if (
     !attemptRow.client_payment_method_id ||
     !attemptRow.card_authorization_signature_id ||
@@ -1574,13 +1104,6 @@ export async function runSessionPaymentCharge(args: {
   }
   const card = lineage.card;
 
-  // THE STRIPE CLIENT IS OBTAINED BEFORE THE CLAIM, FOR AN UNCLAIMED ATTEMPT ONLY. Building it can fail (a missing or invalid key, a
-  // refused placeholder key, a misconfigured fake). The claim moves the attempt to pending_stripe, and a pending attempt with no
-  // PaymentIntent blocks the appointment, so a client failure AFTER the claim left a pending row that nothing had sent. Failing here
-  // leaves a ready attempt exactly as it was, claims nothing and writes nothing.
-  // An attempt that is ALREADY claimed (pending_stripe, or any state other than ready) is different: an earlier send may have charged,
-  // so it must reach the existing manual-review / reconcile handling below, which needs no client of its own here. It keeps the
-  // original order: the client is built at the create call, after that handling.
   let stripe: Stripe | undefined;
   if (attemptRow.status === "ready") {
     try {
@@ -1598,9 +1121,6 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
-  // A new attempt must pass before claiming, so a country refusal leaves it
-  // ready. An already uncertain attempt must still be reconcilable: provider
-  // truth is not a new charge authorization and is handled below unchanged.
   const currentCountryArgs = {
     studioId: attemptRow.studio_id, stripeAccountId: card.stripe_account_id, livemode,
   };
@@ -1611,10 +1131,6 @@ export async function runSessionPaymentCharge(args: {
       message: "The studio's payment country or Stripe account country could not be verified. Refresh the payment settings or contact Hone support before charging." };
   }
 
-  // One manual fee per appointment, across BOTH fee types, checked here at the point of money so that
-  // every caller of this runner is covered (not only the fee action). It runs only for a NEW charge
-  // (the same condition as the country check above); resuming a pending attempt creates no new money.
-  // Fails closed: an unreadable history refuses. Immediately before the claim, nothing in between.
   if (
     countryCheckedBeforeClaim &&
     (attemptRow.charge_reason === "no_show_fee" || attemptRow.charge_reason === "late_cancellation_fee")
@@ -1625,8 +1141,6 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
-  // Read (2): the setting once more, immediately before the claim, so a refusal here still leaves the attempt "ready"
-  // (recoverable: the owner cancels it and prepares again).
   if (isNewManualFee) {
     const preClaimHold = await loadManualFeeExecuteHold(admin, attemptRow);
     if (preClaimHold) {
@@ -1634,8 +1148,7 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
-  // 5. Atomically claim the attempt. Idempotency key is deterministic
-  //    so a retry produces the same key.
+  // Constraint: the idempotency key is deterministic so a retry reuses it.
   const idempotencyKey = buildIdempotencyKey(attemptRow.id, attemptRow.charge_reason ?? "session_payment");
   const { data: claimRows, error: claimErr } = await admin.rpc(
     "claim_session_payment_charge_attempt",
@@ -1677,36 +1190,9 @@ export async function runSessionPaymentCharge(args: {
       outcome: "succeeded",
       stripePaymentIntentId: claim.stripe_payment_intent_id ?? "",
       stripeChargeId: null,
-      // The claim RPC found it already succeeded: a replay, not a charge.
       committedNow: false,
     };
   }
-  // PAY-SETTLE / 0187. TERMINAL, AND BEFORE ANY STRIPE CALL.
-  //
-  // THE DEFECT THIS CLOSES. The branches around it recognise a fixed set of
-  // claim results and everything else FALLS THROUGH to the create-and-confirm
-  // call in step 6b below. 0187 taught the claim command to refuse
-  // a visit already recorded as paid in cash / by e-transfer / another way /
-  // waived — and the database does refuse: it takes the shared appointment
-  // advisory key, returns `settled_externally`, and leaves the attempt in
-  // `ready`. But an unrecognised result reached Stripe anyway, so the client's
-  // card was charged for a visit the studio had already been paid for, and the
-  // success write then matched zero rows (the attempt was never moved to
-  // pending_stripe) and reported manual review. That is precisely the
-  // double-collection this release exists to prevent, arriving through the one
-  // layer above the guarantee.
-  //
-  // Handled as `blocked` rather than as a new outcome member deliberately:
-  // `blocked` already means "not in a chargeable state", it is accepted by
-  // every existing consumer union (the manual-fee action narrows the union and
-  // would have to be widened for a new member), and a new member is exactly the
-  // kind of thing that falls through a narrower switch somewhere else. The
-  // specificity belongs in the message, which is what the practitioner reads.
-  //
-  // NOTHING IS WRITTEN HERE. No Stripe call, no status transition, no receipt,
-  // no success/failure/manual-review record. The attempt stays exactly as the
-  // database left it, so the owner can correct the settlement and charge, or
-  // cancel the attempt, with no residue either way.
   if (claim.result === "settled_externally") {
     return {
       ok: false,
@@ -1731,7 +1217,6 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
-  // 6a. Pending reconciliation: row is already pending_stripe.
   if (claim.result === "already_pending") {
     if (claim.stripe_payment_intent_id) {
       return reconcileExistingPaymentIntent({
@@ -1749,10 +1234,6 @@ export async function runSessionPaymentCharge(args: {
         expectedCurrency: attemptRow.currency,
       });
     }
-    // A manual fee has exactly ONE sender: the invocation whose claim returned "claimed". A second invocation
-    // (a repeat press, another tab, a retry after a lost response) never sends, because it cannot know whether the
-    // winner's request reached Stripe, and a refusal on its own request would say nothing about the winner's. The
-    // attempt stays pending_stripe and blocking; a person resolves it from Stripe. session_payment is unchanged.
     if (
       attemptRow.charge_reason === "late_cancellation_fee" ||
       attemptRow.charge_reason === "no_show_fee"
@@ -1778,8 +1259,6 @@ export async function runSessionPaymentCharge(args: {
         attemptId: attemptRow.id,
       };
     }
-    // No PI id on the row. Check whether the claim is recent enough
-    // to retry-create with the same idempotency key.
     const claimedAt = claim.updated_at
       ? new Date(claim.updated_at).getTime()
       : 0;
@@ -1789,8 +1268,6 @@ export async function runSessionPaymentCharge(args: {
       Number.isFinite(ageMin) &&
       ageMin <= RECONCILIATION_WINDOW_MINUTES
     ) {
-      // Fall through to the create-and-confirm path with the same
-      // deterministic key.
     } else {
       await recordOpsAlert({
         severity: "critical",
@@ -1816,21 +1293,11 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
-  // Recheck authority after the claim on EVERY path that creates, a new
-  // attempt included: the pre-claim read is unlocked, so a country conflict
-  // can be recorded while the claim runs. Refusal here retains the claim
-  // (no provider call was made) for reconciliation. A bound PI returned
-  // through reconciliation above never reaches this gate.
   if (!(await canCreateInCurrentPaymentCountry(currentCountryArgs))) {
     return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE,
       attemptId: attemptRow.id };
   }
 
-  // Read (3): the owner's settings after the claim, the last read before the request goes to Stripe, for a NEW fee only
-  // (never for a reconcile or retrieve of an already-sent attempt, which returned above). Like the country recheck, a claimed
-  // attempt that fails it is retained as pending_stripe for manual review and is NEVER sent. WHAT REMAINS: this is the last
-  // read, not a lock. A settings change committed after this line, while the request is already on its way to Stripe, cannot
-  // be recalled; the change record (0351) shows when it happened.
   if (isNewManualFee) {
     const postClaimHold = await loadManualFeeExecuteHold(admin, attemptRow);
     if (postClaimHold) {
@@ -1838,11 +1305,6 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
-  // 6b. Create + confirm the PaymentIntent. Off-session because the
-  //     practitioner is taking the action, not the cardholder. The
-  //     metadata block carries every Hone identity column the future
-  //     webhook handler or a manual reconciler needs to bind a
-  //     leaked-back PaymentIntent to this attempt.
   const sender = stripe ?? (await getSessionPaymentStripe(attemptRow.studio_id, "new_money", { accountId: card.stripe_account_id, livemode }));
   let pi: Stripe.PaymentIntent;
   try {
@@ -1854,7 +1316,6 @@ export async function runSessionPaymentCharge(args: {
         payment_method: card.stripe_payment_method_id,
         confirm: true,
         off_session: true,
-        // PR #320: accurate per-reason description (no "…for session null" on fees).
         description: buildChargeDescription(attemptRow),
         metadata: {
           hone_studio_id: attemptRow.studio_id,
@@ -1871,18 +1332,12 @@ export async function runSessionPaymentCharge(args: {
       {
         stripeAccount: card.stripe_account_id,
         idempotencyKey,
-        // A manual fee is sent ONCE per call. The SDK default (2 network retries, same key) could send an accepted
-        // request again and see a refusal that says nothing about the first one; a lost response must surface as
-        // unknown instead. Per request, fee reasons only: session payments keep the SDK default.
         ...(attemptRow.charge_reason === "late_cancellation_fee" || attemptRow.charge_reason === "no_show_fee"
           ? { maxNetworkRetries: 0 }
           : {}),
       },
     );
   } catch (err) {
-    // HON-11: only a DEFINITIVE refusal is terminal. A connection or API
-    // error may mean Stripe processed the request, so it falls through to
-    // the unknown-outcome path below (row stays pending_stripe).
     if (
       err instanceof Stripe.errors.StripeError &&
       isDefinitiveChargeRefusal(err)
@@ -1897,15 +1352,6 @@ export async function runSessionPaymentCharge(args: {
       const piId = paymentIntent?.id ?? null;
       const piStatus = paymentIntent?.status ?? null;
       if ((piId || piStatus) && piStatus !== "canceled") {
-        // An attached actionable/unknown intent is not proof that no money can move, so no terminal outcome is written
-        // and the claim stays unresolved for the decline event or a verified retrieve to finish.
-        //
-        // WHAT IS BOUND: the intent id and its status, and nothing else. The row has to carry the id Stripe returned or
-        // the decline event that finishes it can never match: with the id unstored the webhook handler waits for a binding
-        // that never comes and Stripe redelivers forever. This is the same write a RETURNED non-terminal intent already
-        // gets (retainNonterminalPaymentIntent): only the existing pending claim is updated, a different id or a
-        // concurrent terminal writer is never overwritten, a missing status is left as it was, no failure is written and
-        // nothing is cancelled. The critical alert below stays.
         if (piId) {
           await retainNonterminalPaymentIntent({
             attemptId: attemptRow.id,
@@ -1923,11 +1369,7 @@ export async function runSessionPaymentCharge(args: {
         return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE,
           attemptId: attemptRow.id, ...(piId ? { stripePaymentIntentId: piId } : {}) };
       }
-      // E2: record "no PaymentIntent was created" only when Stripe definitively refused AND the error
-      // carries no intent AND it is not a card error (a card error without an intent is ambiguous).
-      // Only the FIRST send can prove it. A replay (claim "already_pending", same idempotency key) follows a
-      // request that may have created and charged a PaymentIntent whose response was lost, and Stripe authenticates and
-      // authorises before it looks the key up, so a 401/403/400 on a replay says nothing about the first request.
+      // Constraint: record "no PaymentIntent created" only on a definitive non-card refusal that carries no intent.
       const noIntentProven =
         claim.result === "claimed" && !piId && !piStatus && !(err instanceof Stripe.errors.StripeCardError);
       const failedPersisted = await writeFailedOutcome({
@@ -1973,10 +1415,6 @@ export async function runSessionPaymentCharge(args: {
         failureCode: err.code ?? null,
       };
     }
-    // Unknown error AFTER claim: leave row pending_stripe and force
-    // manual reconciliation. Same logic as manual fee: a transient
-    // network error after Stripe accepted the request could have
-    // already moved money.
     logInternal("session_payment_stripe_unknown_error", {
       attemptId: attemptRow.id,
       message: "Stripe charge call did not return a clear outcome.",
@@ -2003,12 +1441,7 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
-  // 7. Stripe accepted the create+confirm. The PI either succeeded
-  //    or sits in requires_action / requires_payment_method.
-  //
-  // Codex P1 4253998912: money before ANY status branch. An idempotent replay
-  // returns the intent Stripe already holds for this key, so even here the
-  // returned money is checked, not assumed.
+  // Constraint: check the money before any status branch.
   const moneyRefusal = await refuseOnProviderMoneyMismatch({
     pi,
     expectedAmountCents: attemptRow.amount_cents,
@@ -2022,13 +1455,6 @@ export async function runSessionPaymentCharge(args: {
   });
   if (moneyRefusal) return moneyRefusal;
   if (pi.status === "succeeded") {
-    // PR #281: success is authoritative ONLY if Hone also persisted the
-    // succeeded outcome on the ledger row. If persistence failed (DB
-    // error or zero-row update), writeSucceededOutcome already raised the
-    // critical ops alert; return needs_manual_review with the
-    // reconciliation ids instead of a clean success. No retry is issued
-    // (the deterministic idempotency key + Stripe 24h replay already
-    // guard against a double charge), so this cannot move money twice.
     const persistence = await writeSucceededOutcome({
       attemptId: attemptRow.id,
       studioId: attemptRow.studio_id,
@@ -2037,23 +1463,6 @@ export async function runSessionPaymentCharge(args: {
       expectedChargeReason: attemptRow.charge_reason ?? null,
       expectedAmountCents: attemptRow.amount_cents,
       expectedCurrency: attemptRow.currency,
-      // WHY SEVERAL INVOCATIONS CAN REACH HERE HOLDING THE SAME CHARGE.
-      //
-      // The `already_pending` branch above DELIBERATELY lets several requests
-      // fall through to the create-and-confirm call below with the same
-      // deterministic idempotency key, so Stripe returns the SAME succeeded
-      // PaymentIntent to all of them.
-      //
-      // (The provider method is deliberately not named in prose here: the repo's
-      // Stripe call-site inventory guards count that literal to pin exactly one
-      // create site, and they count source text rather than parsed calls.)
-      //
-      // THAT IS FINE, because nothing here decides who sends the receipt. Each of
-      // them may ATTEMPT one, and the durable `receipt_status` claim admits
-      // exactly one. An earlier revision tried to settle it here instead, by
-      // giving ownership to the claim winner -- which excluded the invocation
-      // that RECOVERS an orphaned claim, and stranded that receipt with nobody
-      // able to send it.
       expectedPaymentIntentId: attemptRow.stripe_payment_intent_id,
     });
     if (!persistence.persisted) {
@@ -2074,19 +1483,11 @@ export async function runSessionPaymentCharge(args: {
       outcome: "succeeded",
       stripePaymentIntentId: pi.id,
       stripeChargeId: latestCharge,
-      // TWO MONEY FACTS, AND NEITHER IS A RECEIPT OWNER. `committedNow` = did I
-      // write the row. `concurrentlyReconciled` = did a verified concurrent
-      // writer write the identical charge. Their disjunction decides who may
-      // ATTEMPT a receipt, in auto-payment-receipt.ts; who actually sends is the
-      // durable receipt_status claim, which no field here can grant.
       committedNow: persistence.by === "this_invocation",
       concurrentlyReconciled: persistence.by === "concurrent_writer",
     };
   }
 
-  // PR #320: requires_action (off-session SCA) is NOT terminal on Stripe,
-  // cancel the PI before recording failure so a later out-of-band authentication
-  // success cannot leave Hone 'failed' while Stripe succeeded.
   if (pi.status === "requires_action") {
     return finalizeRequiresActionPaymentIntent({
       stripe: sender,
@@ -2102,8 +1503,6 @@ export async function runSessionPaymentCharge(args: {
     });
   }
 
-  // Processing/confirmation/capture/new-method states can still succeed later.
-  // Retain the original intent; only an explicitly canceled PI is terminal here.
   if (pi.status !== "canceled") {
     await retainNonterminalPaymentIntent({ attemptId: attemptRow.id, studioId: attemptRow.studio_id,
       clientId: attemptRow.client_id, pi, expectedPaymentIntentId: attemptRow.stripe_payment_intent_id });
@@ -2122,8 +1521,6 @@ export async function runSessionPaymentCharge(args: {
   });
   if (!failedPersisted) return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE };
   await recordOpsAlert({
-    // requires_action is handled + alerted in finalizeRequiresActionPaymentIntent
-    // above, so this path is always a plain (warning-level) charge failure.
     severity: "warning",
     event: "session_payment_charge_failed",
     message: `PaymentIntent status post-create: ${pi.status}`,

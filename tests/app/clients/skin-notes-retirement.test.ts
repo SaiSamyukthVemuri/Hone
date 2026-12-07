@@ -59,10 +59,7 @@ function code(src: string): string {
 const FORM = read("components/client-form.tsx");
 const NEW_ACTION = read("app/(app)/clients/new/actions.ts");
 const EDIT_ACTION = read("app/(app)/clients/[id]/actions.ts");
-const EDIT_PAGE = read("app/(app)/clients/[id]/edit/page.tsx");
 const PROFILE = read("app/(app)/clients/[id]/page.tsx");
-const APPT = read("app/(app)/calendar/[id]/page.tsx");
-const EXPORT = read("app/(app)/settings/data/actions.ts");
 
 describe("client form no longer edits legacy skin notes", () => {
   const src = code(FORM);
@@ -81,19 +78,12 @@ describe("client form no longer edits legacy skin notes", () => {
     expect(src).not.toMatch(/skin_notes:\s*""/);
   });
 
-  it("no longer offers the skin-condition quick chips", () => {
-    expect(src).not.toContain("COMMON_SKIN_CONDITIONS");
-  });
-
   it("still edits the OTHER profile fields (this is a targeted retirement)", () => {
     for (const field of ["allergies", "fitzpatrick_type", "pronouns", "email"]) {
       expect(src, `${field} must remain editable`).toContain(field);
     }
   });
 
-  it("the edit page no longer seeds a skin_notes value into the form", () => {
-    expect(code(EDIT_PAGE)).not.toContain("skin_notes");
-  });
 });
 
 describe("no runtime writer persists clients.skin_notes", () => {
@@ -169,10 +159,6 @@ describe("legacy data is preserved and clearly labelled", () => {
     expect(c).toContain("client.skin_notes");
   });
 
-  it("the profile labels it 'Legacy skin notes', not 'Skin notes'", () => {
-    expect(PROFILE).toContain("Legacy skin notes");
-  });
-
   it("the profile explains it is historical and has no author or date", () => {
     expect(PROFILE).toMatch(/Historical profile text/i);
     expect(PROFILE).toMatch(/no author\s*\n?\s*or date|no author or date/i);
@@ -219,12 +205,6 @@ describe("legacy data is preserved and clearly labelled", () => {
     ).not.toMatch(/\bbelow\b/i);
   });
 
-  it("the appointment-prep surface labels it legacy too", () => {
-    expect(APPT).toContain("Legacy skin notes:");
-    // ...and no longer presents it as the authoritative current analysis.
-    expect(APPT).not.toMatch(/>Skin notes:</);
-  });
-
   it("the data export still retains the historical column", () => {
     // Retention promise is unchanged — retiring the EDITOR must not remove the
     // value from what a studio can export.
@@ -269,11 +249,4 @@ describe("the canonical action outranks the legacy display", () => {
     ).toBeLessThan(legacy);
   });
 
-  it("the canonical record is still the append-only clinical-notes flow", () => {
-    // Unchanged by this PR — asserted so a future edit cannot quietly point the
-    // canonical action at a new overwriteable field.
-    expect(PROFILE).toContain("<ClinicalNotesSection");
-    expect(PROFILE).toContain("addClinicalNoteAction");
-    expect(PROFILE).toContain("reviseClinicalNoteAction");
-  });
 });

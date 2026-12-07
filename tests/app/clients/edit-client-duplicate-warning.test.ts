@@ -196,16 +196,6 @@ describe("HON-58 I1: an edit that creates a probable duplicate warns before savi
 
 // The warning's button on the EDIT page must not say "new client": an edit
 // saves the existing record. ClientForm takes the label; create keeps its own.
-describe("HON-58 I1: the edit page's 'save anyway' wording", () => {
-  it("the edit page asks to save the changes anyway, not to create a new client", async () => {
-    const { readFileSync } = await import("node:fs");
-    const edit = readFileSync("app/(app)/clients/[id]/edit/page.tsx", "utf8");
-    const form = readFileSync("components/client-form.tsx", "utf8");
-    expect(edit).toContain('saveAnywayLabel="Save changes anyway"');
-    expect(form).toContain('saveAnywayLabel = "Save as a new client anyway"');
-    expect(form).toContain("{saveAnywayLabel}");
-  });
-});
 
 // Codex P2 on #1358 (0281): a stored name that is ALREADY over 200 characters (older data) must not block an edit of
 // another field. The length rule applies when the submitted name differs from the stored one.

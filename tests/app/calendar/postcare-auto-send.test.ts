@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL } from "../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL } from "../../lib/email/practitioner-name-leak-helpers";
 import {
   shouldAutoSendPostcare,
   autoSendPostcareOnComplete,
@@ -292,7 +292,7 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
 // HON-48. The automatic aftercare email names the practitioner who performed the
 // visit. A blank (or email-shaped) display name says "your practitioner".
 describe("HON-48 automatic postcare: the client email never names the practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     const calls: RpcCall[] = [];
     const send = okSender();
     const row = { ...eligibleRow(), practitioner: { display_name: displayName } };

@@ -119,10 +119,6 @@ describe("PR #175: SessionPaymentPrepareCard wires sendReceiptAction", () => {
 });
 
 describe("PR #175: ReceiptSubPanel rendering shape", () => {
-  it("the SucceededPanel renders <ReceiptSubPanel ...>", () => {
-    const block = blockFor("SucceededPanel");
-    expect(block).toMatch(/<ReceiptSubPanel/);
-  });
 
   it("ReceiptSubPanel exists as a dedicated function", () => {
     expect(CARD).toMatch(/function ReceiptSubPanel/);
@@ -217,13 +213,6 @@ describe("PR #175 patch: localSent is set ONLY when r.ok === true", () => {
     expect(block).toMatch(/setError\(r\.error\)/);
   });
 
-  it("the patch comment explains the load-bearing invariant", () => {
-    // A future refactor that loses the if(r.ok) gate must be a
-    // deliberate decision; the comment block is the search
-    // anchor for the next operator audit.
-    const block = blockFor("ReceiptSubPanel");
-    expect(block).toMatch(/setLocalSent fires ONLY when[\s\S]{0,100}r\.ok === true/);
-  });
 });
 
 describe("PR #175: receipt surface is succeeded-only (negative checks)", () => {

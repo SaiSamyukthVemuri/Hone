@@ -2,11 +2,6 @@ import { createClient } from "@/lib/supabase/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import type { VisitAppointment } from "@/lib/clients/profile-visits";
 
-// The Overview's ONE bounded appointment read: at most two rows, no new table, no join. The newest
-// completed appointment that already started and the nearest confirmed one still ahead are all that
-// "Last visit" and "Next appointment" need (lib/clients/profile-visits.ts decides which wins).
-// Read only. Studio-scoped on the RLS client like every other profile read. A failed read throws
-// rather than reading as "no appointment".
 export async function getOverviewVisitAppointments(
   studioId: string,
   clientId: string,

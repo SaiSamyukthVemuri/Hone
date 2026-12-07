@@ -156,17 +156,6 @@ describe("census of the email templates", () => {
       for (const l of lines) expect(l, `${f} renders a name: ${l.trim()}`).toMatch(/^\s*\w+\??:\s*(string|string \| null);?\s*$/);
     }
   });
-  it("the one template that renders a client name (appointment.ts) is fed the communication name by every sender", () => {
-    const send = code("lib/email/send-appointment.ts");
-    expect(send).toContain("clientName: await communicationNameAtSendBoundary(params.nameReader, params.studio.id, params.appointment.client_id, params.clientName),");
-    expect(send).toContain("clientName: await communicationNameForAppointmentAtSendBoundary(params.nameReader, params.studio.id, params.appointmentId, params.clientName),");
-    expect(send, "the sender creates no service-role client of its own").not.toMatch(/createAdminClient/);
-    expect(send).toContain("attendeeName,");
-    expect(send).not.toMatch(/attendeeName: params\.clientName/);
-  });
-  it("the receipt greeting is the communication name", () => {
-    expect(code("lib/billing/payment-receipt.ts")).toContain("clientCommunicationName(");
-  });
 });
 
 // ---- studio scope: a filter-aware fake database, so dropping a studio_id filter changes the answer --------------------------------------

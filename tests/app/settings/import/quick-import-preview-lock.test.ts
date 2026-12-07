@@ -151,13 +151,6 @@ describe("QuickImport Preview: the disabled truth table", () => {
 });
 
 describe("QuickImport Preview: the lock does not depend on the busy label", () => {
-  it("gates `disabled` on isPending itself, not on the preview-shaped pending state", () => {
-    expect(PREVIEW_DISABLED).toContain("isPending");
-    // The specific defect: `disabled` must not be narrowed to the label's
-    // condition. If someone reintroduces `isPending && !preview` as the only
-    // pending gate, case 4 above fails — this assertion just names why.
-    expect(PREVIEW_DISABLED).not.toMatch(/!\s*preview/);
-  });
 
   it("keeps the pending label presentational, so 'Reading…' still only shows for a preview", () => {
     expect(PREVIEW_PENDING).toBe("isPending && !preview");

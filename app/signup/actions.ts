@@ -31,8 +31,6 @@ export async function startOwnerSignIn(
     const auth = await createClient();
     if (emailInput === undefined) {
       const callback = new URL("/auth/callback", origin);
-      // A returning owner's landing is the callback's own default, so a link remembered at sign-in (lib/auth/return-to.ts,
-      // e.g. a Welcome to Hone link) still applies. A new signup carries its plan explicitly.
       if (!returning) callback.searchParams.set("next", next);
       const { data, error } = await auth.auth.signInWithOAuth({
         provider: "google",
@@ -92,8 +90,6 @@ export async function confirmOwnerCode(
   }
 }
 
-// The same remembered link as the auth callback (lib/auth/return-to.ts), resolved by the same table and spent on sign-in.
-// It never blocks a sign-in: an unreadable cookie jar is no remembered link.
 async function spendRememberedReturn(): Promise<string | null> {
   try {
     const jar = await cookies();

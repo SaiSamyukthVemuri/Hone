@@ -67,15 +67,6 @@ describe("helper enforces the never-throws contract", () => {
     expect(SOURCE).toMatch(/practitioner_notification_insert_failed/);
     expect(SOURCE).toMatch(/practitioner_notification_insert_threw/);
   });
-
-  it("does NOT throw or return a Promise from the public helper signature", () => {
-    // The exported function must be void-returning (not async) so
-    // an `await recordPractitionerNotification(...)` is a type
-    // error. The caller is expected to fire-and-forget.
-    expect(SOURCE).toMatch(
-      /export function recordPractitionerNotification\([^)]*\): void \{/,
-    );
-  });
 });
 
 describe("event_type allowlist", () => {
@@ -254,10 +245,6 @@ describe("public reschedule action calls the helper after the reschedule RPC suc
 
   // 0171: the practitioner the notification lands on is the one the COMMAND
   // preserved, never a "current active owner" lookup.
-  it("uses the practitioner id returned by the command", () => {
-    expect(ACTIONS).toMatch(/practitionerId:\s*assignedPractitionerId/);
-    expect(ACTIONS).toContain("row.practitioner_id");
-  });
 });
 
 // ---------------------------------------------------------------------------

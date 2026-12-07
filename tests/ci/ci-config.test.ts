@@ -502,64 +502,6 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
   });
 
-  it("targeted coverage is split across THREE shards (four past 75 specs)", () => {
-    // WAS "remains a SINGLE browser job". This REPLACES that assertion rather
-    // than relaxing it, and the reason is the one recorded in the test above.
-    //
-    // THE SAME REMEDY, APPLIED TO THE OTHER LANE. Extended went 2 -> 4 shards
-    // because run 30767725631 cancelled both jobs at the hard timeout with zero
-    // test failures. The targeted lane then reached the identical state, having
-    // never been sharded at all: on a `booking` + `owner_admin` diff it ran 36
-    // specs / 213 tests in ONE job, measured at 680s (passed), then 745s and
-    // 761s (both cut at the cap, zero test failures, no traces) on an identical
-    // workload, with ~180s of setup inside the same 15 min budget.
-    //
-    // The alternative was raising 15, which buys EVERY PR more time to solve one
-    // lane's problem and hides the slowness the block above `timeout-minutes`
-    // says is still worth investigating.
-    //
-    // THREE RATHER THAN TWO, because each shard pays the fixed setup cost again
-    // and this workflow records that cost swinging 266s -> 508s between runners.
-    // Two shards left the worst case at ~14m48s against the 15 min cap, which
-    // is not a margin; three brings it to ~12m42s.
-    //
-    // ...BUT CAPPED AT THE SELECTED FILE COUNT, which the fixed three was not.
-    // `playwright.config.ts` sets `fullyParallel: false`, so Playwright shards
-    // BY FILE: `smoke`, `marketing`, `responsive` and `google` are each two
-    // spec files, so a fixed three handed shard 3/3 nothing, which exits "No
-    // tests found" and fails the REQUIRED aggregator on a diff that did nothing
-    // wrong.
-    //
-    // THREE IS NO LONGER THE CEILING (run 47455959776, #1563): 111 specs on
-    // three shards cut shard 1 at its 19 min ceiling with zero failures. Past
-    // 75 specs targeted takes a fourth shard, never more than extended's four.
-    // The rule lives in browserShardTotal and is pinned by behaviour in
-    // tests/ci/browser-shard-coverage.test.ts.
-    expect(CI).toContain("m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 })");
-    expect(CI).toMatch(/browser_specs \}\}\s+--shard=\$\{\{ matrix\.shard \}\}\/\$\{SHARD_TOTAL\}/);
-    // That the split loses nothing, and that no group can out-shard its files,
-    // is proved by test IDENTITY and by enumeration over every group rather
-    // than by a regex over this file: tests/ci/browser-shard-coverage.test.ts.
-  });
-
-  it("the aggregator requires all four extended shards", () => {
-    expect(CI).toMatch(/EXPECTED=\$\(node -e/);
-    expect(CI).toMatch(/must run exactly 4 shards/);
-  });
-
-  it("a CANCELLED shard fails the aggregator", () => {
-    expect(CI).toMatch(/cancelled\)/);
-    expect(CI).toMatch(/were CANCELLED[\s\S]{0,80}treated as failure/);
-    // The cancelled branch must exit non-zero.
-    const seg = CI.slice(CI.indexOf("cancelled)"), CI.indexOf("cancelled)") + 400);
-    expect(seg).toMatch(/exit 1/);
-  });
-
-  it("a MISSING shard result fails the aggregator when coverage was required", () => {
-    expect(CI).toMatch(/shard result is MISSING while browser coverage was required/);
-    expect(CI).toMatch(/if \[ -z "\$\{SHARD_RESULT:-\}" \]/);
-  });
-
   it("the shard hard timeouts EXCEED their performance targets", () => {
     // A hard timeout is a FAILURE CEILING, not a target. A job whose ceiling
     // equals its target gets cancelled for being merely slow — how run

@@ -26,13 +26,6 @@ import { DEFAULT_BEYOND_USUAL_FACTOR } from "@/lib/business-analytics/visit-metr
 
 import { BUTTON, CLIENTS_PATH, Controls, OVERVIEW_PATH, PageTitle, Tabs } from "./overview-screen";
 
-// ===========================================================================
-// Business → Analytics → Clients. PRESENTATION ONLY: every figure comes from the one view model.
-// ===========================================================================
-// The rows are the clients SEEN in the period, by display name. A row carries no client id, email, phone or note, and no link. Sort, chip and page are
-// plain links whose address carries no personal data; there is deliberately no search (a name in an address reaches browser history and request logs).
-// The table is left off the printed page, and the browser's own Print hides it with a line that says so.
-
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function shownDate(iso: string | null): string {
   const m = iso === null ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -65,7 +58,6 @@ const CHIPS: ReadonlyArray<{ chip: ClientChip; label: string }> = [
   { chip: "beyond_usual", label: "Beyond usual interval" },
 ];
 
-/** A column whose figures could not be read is not an order the table is in: its header must not claim "descending". */
 function columnUnknown(key: string, t: { periodMoney: { available: boolean }; lifetime: { available: boolean }; history: { available: boolean } }): boolean {
   return (key === "paid" && !t.periodMoney.available) || (key === "lifetime" && !t.lifetime.available) || (key === "gap" && !t.history.available);
 }
@@ -158,7 +150,6 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
               <nav aria-label="Filter clients" className="flex flex-wrap gap-2">
                 {CHIPS.map(({ chip, label }) => {
                   const n = chip === "all" ? table.value.chipCounts.all : chip === "no_next_booking" ? table.value.chipCounts.noNextBooking : table.value.chipCounts.beyondUsual;
-                  // A chip whose count cannot be read is NOT a link: selecting it would make the table unavailable and take this navigation away.
                   if (n === null) {
                     return (
                       <span key={chip} aria-disabled="true" data-chip-unavailable="" className="inline-flex items-center rounded-full border border-line bg-surface px-3 py-1 text-sm text-fg-muted">
@@ -244,7 +235,6 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
             <>
               <p className="rounded-xl border border-line bg-surface p-4 text-sm text-fg" role="status" data-figure="cl-table">{FIGURE_UNAVAILABLE_COPY[table.reason]}</p>
               {clients.chip !== "all" ? (
-                // A bookmarked or hand-typed filter can leave the table unavailable; the owner always keeps a way back to every client.
                 <p className="text-sm">
                   <PendingLink href={href({ chip: "all", page: 1 })} data-clients-reset="" className={cx("underline", FOCUS_RING)}>All clients</PendingLink>
                 </p>
@@ -292,4 +282,3 @@ function ReconRow({ label, value, strong = false }: { label: string; value: stri
     </div>
   );
 }
-

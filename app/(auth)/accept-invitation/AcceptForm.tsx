@@ -3,9 +3,6 @@
 import { useActionState, useState } from "react";
 import { acceptInvitationAction } from "./actions";
 
-// Explicit current-policy acceptance. The checkbox is unchecked by default and
-// the submit stays disabled until it is checked: access is never granted
-// without an affirmative confirmation.
 export function AcceptForm({
   studioName,
   role,
@@ -13,7 +10,6 @@ export function AcceptForm({
 }: {
   studioName: string;
   role: string;
-  /** The studio a Welcome to Hone link named: opened after acceptance, through the ownership-checked /open-studio. */
   studio?: string;
 }) {
   const [state, formAction, pending] = useActionState(

@@ -142,12 +142,6 @@ describe("HON-62 touch scroll: no nested scroll container in the day editor", ()
   // unit test can pin is the structural cause: the old list was a nested
   // overflow-y-auto scroller. The native input hands touch selection to the
   // OS picker; the gesture itself is in the browser HEAVY-REQUEST.
-  it("renders no overflow scroller and no listbox inside the editor", () => {
-    const markup = renderEditor(1, { is_open: true, open_time: "09:00", close_time: "17:00" });
-    expect(markup).not.toMatch(/overflow-y-(auto|scroll)/);
-    expect(markup).not.toContain("<ul");
-    expect(markup).not.toContain('role="listbox"');
-  });
 
   // The markup check alone is vacuous against the old picker: its list was
   // behind `open` state, closed on first render, so static markup never
@@ -223,14 +217,4 @@ describe("HON-62 existing availability is unchanged by the fix", () => {
     expect(resaved).toEqual(ESTABLISHED_WEEK);
   });
 
-  it("opening the editor on any established open day shows its stored times verbatim", () => {
-    const days = daysFromDefaults(ESTABLISHED_WEEK);
-    const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    for (const [dow, state] of days) {
-      if (!state.is_open) continue;
-      const markup = renderEditor(dow, state);
-      expect(inputFor(markup, `${names[dow]} opens`)).toContain(`value="${state.open_time}"`);
-      expect(inputFor(markup, `${names[dow]} closes`)).toContain(`value="${state.close_time}"`);
-    }
-  });
 });

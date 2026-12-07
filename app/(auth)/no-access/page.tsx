@@ -18,23 +18,7 @@ import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-acc
 import { paidAwaitingAcceptance } from "@/lib/subscriptions/paid-awaiting-acceptance";
 import { signOutFromGate, switchStudioAction } from "./actions";
 
-// The checkout and restart server actions run under this page's ceiling. It keeps a request that holds the two-minute checkout
-// lease from outliving it, and a restart request that may create a session (started within 60 s of its intent) from outliving
-// the 120 s replacement fence. Tied to the lease in tests/lib/subscriptions/checkout-lease-time-bound.test.ts.
 export const maxDuration = 45;
-
-// Invite-only "no studio access yet" gate (PR #253). Hone is invite-only
-// for supervised studios. A signed-in user with NO active practitioner
-// row (e.g. an uninvited Google sign-in, auth.users exists but
-// handle_new_user created no studio/practitioner) is sent here by the app
-// shell guard (requirePractitionerWithStudio) instead of seeing a raw
-// error or any studio data.
-//
-// This page does its OWN lightweight check (never calls
-// requirePractitionerWithStudio, which would loop): no auth user ->
-// /login; an active practitioner DOES exist -> /dashboard (they have
-// access and should not be here); otherwise show the safe gate. It
-// renders NO app navigation and reads NO studio data.
 
 export const metadata = {
   title: "No studio access yet",
@@ -64,23 +48,15 @@ export default async function NoAccessPage({
     redirect("/login");
   }
 
-  // Load active memberships (RLS-scoped, no .maybeSingle()). Exactly one active
-  // studio -> they have access, send to /dashboard. Zero -> invite-only gate.
-  // Two or more -> the studio chooser below.
   const memberships = await listActiveStudioMemberships();
-  // Sam (6 Dec): an owner who chose a plan is never returned to their studio silently. /signup shows the choice.
   if (plan && isSelfServeCheckoutEnabled(process.env) && memberships.some((m) => m.role === "owner")) {
     redirect("/signup?plan=" + plan);
   }
   if (memberships.length === 1) {
-    // They have studio access; the gate is not for them.
     redirect("/dashboard");
   }
   const multiple = memberships.length > 1;
-  // The front desk, when it is switched on and this person is an active receptionist (no read at all while it is off).
   const deskOpen = memberships.length === 0 && (await deskEntryAvailable(supabase as unknown as EntrySupabase, user.id));
-  // Safe, self-scoped copy for the reconciliation edge cases (no DB/Auth text,
-  // no cross-tenant information). These only apply to a 0-membership user.
   const inviteIssue =
     !multiple &&
     (reason === "invite-conflict" || reason === "invite-ambiguous");
@@ -98,11 +74,6 @@ export default async function NoAccessPage({
         ? "There is more than one pending invitation for your account. Please contact the studio or Hone support so it can be resolved."
         : "Hone is currently invite-only for supervised studios. Use the email address your studio invitation was sent to, or contact Hone if you believe you should have access.";
 
-  // Self-serve checkout on, no studio yet: who is this? (HON-70, Sam's rules of 6 Dec 2026; tests/app/no-access-receptionist-and-bound-purchase.test.ts.)
-  //  - A receptionist, in any state (an active, ended or refused receptionist row, a pending receptionist invitation, or a read that could
-  //    not tell): NEVER the paid-signup form. They follow their own invitation and Front Desk journey.
-  //  - An owner whose payment 0424 bound to the studio the operator made first: the studio is ready, so stop waiting and send them to accept
-  //    the owner invitation. The paid state is read (service role) only when their one pending invitation is an owner's.
   const selfServe = !multiple && !inviteIssue && isSelfServeCheckoutEnabled(process.env);
   const gate = selfServe ? await readGateAccount(supabase as unknown as GateSupabase, user.id) : null;
   const receptionistPage = !!gate?.receptionist;
@@ -128,8 +99,6 @@ export default async function NoAccessPage({
     "checkout-unavailable":
       "Checkout is temporarily unavailable. Please try again.",
     "checkout-consent": POLICY_CONSENT_REQUIRED,
-    // Twin, 7 Dec: claim_hone_signup refuses an account that may not buy a new studio (a pending invitation, an active
-    // membership or receptionist row). Never return the form silently: say why, and send an invited owner to their invitation.
     "another-ineligible": gate?.ownerInvitationStudio
       ? `You have an invitation to ${gate.ownerInvitationStudio}, so this account can’t buy a new studio. Accept your invitation to open it.`
       : "This account can’t start a new studio. Email hello@hone.care.",

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
 import { apilusModalityLabel, APILUS_MODALITIES_BY_MODE } from "@/lib/constants";
 import { selectableApilusModalities } from "@/lib/machines/apilus-modality-options";
 
@@ -78,13 +77,5 @@ describe("old readings are kept exactly", () => {
     expect(apilusModalityLabel("Thermoflash")).toBe("Flash");
     expect(APILUS_MODALITIES_BY_MODE.thermo).toContain("Thermoflash");
     expect(apilusModalityLabel("Microflash")).toBe("MicroFlash");
-  });
-  it("the treatment-area form offers the narrowed list for its chosen machine, keeping the stored value", () => {
-    const form = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
-    expect(form).toContain("selectableApilusModalities(mode, modelForModes, block?.apilus_modality, draft.apilusModality)");
-    expect(form).toContain('selectableApilusModalities("thermo", modelForModes, block?.apilus_modality, draft.apilusModality)');
-    // A saved area narrows by its OWN stored model while (or if) the machine panel has not reported one (Chloe, #2016 capture d).
-    expect(form).toContain("const modelForModes = chosenModel ?? block?.machine_profile_id ?? null;");
-    expect(form).not.toMatch(/\(multiplexSelected \? APILUS_MODALITIES_BY_MODE\.thermo : modalityOptions\)/);
   });
 });

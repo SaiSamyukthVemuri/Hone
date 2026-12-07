@@ -11,9 +11,6 @@ import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSub
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { InvoiceHistory } from "./invoice-history";
 
-// The checkout and restart server actions run under this page's ceiling. It keeps a request that holds the two-minute checkout
-// lease from outliving it, and a restart request that may create a session (started within 60 s of its intent) from outliving
-// the 120 s replacement fence. Tied to the lease in tests/lib/subscriptions/checkout-lease-time-bound.test.ts.
 export const maxDuration = 45;
 
 const states = {
@@ -62,8 +59,6 @@ export default async function SubscriptionPage({ searchParams }: {
   const [{ profile, invoices, editTax }, soloImpact] = await Promise.all([
     ownerOverview(studio.id), billing.plan === "studio" && billing.status === "active" ? readSoloImpact(studio.id).catch(() => null) : null,
   ]);
-  // Sam (6 Dec, #1878, 0430): only a subscription that has actually ended is terminal. A scheduled cancellation keeps the
-  // plan, and the whole team's access, until its end date, and can be undone before then.
   const terminal = billing.status === "canceled";
   const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
     soloImpact };

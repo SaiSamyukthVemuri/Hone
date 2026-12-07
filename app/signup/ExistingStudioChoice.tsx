@@ -9,8 +9,6 @@ import { openOwnedStudio } from "./existing-actions";
 
 type Owned = { studioId: string; studioName: string };
 
-// What a return to this choice means (the another-studio Checkout and its refusals). Fixed text only; an unknown reason
-// shows nothing.
 const REASONS: Record<string, string> = {
   "another-confirm": "Tick the confirmation to create another studio.",
   "another-ineligible": "This account can’t start another studio. Email hello@hone.care.",
@@ -22,10 +20,6 @@ const REASONS: Record<string, string> = {
   "checkout-consent": POLICY_CONSENT_REQUIRED,
 };
 
-// Sam (6 Dec): a signed-in owner who chose a plan is never sent back to their studio silently. Each studio they own is
-// listed with an explicit choice; the chosen plan travels with whichever path they take. The third path, another studio,
-// is intentional only (#1878): a confirmation to tick and a request token minted for this rendering, which keys the purchase
-// (0430), so a double submit, a retry or a return from Stripe reuses it instead of buying a duplicate.
 export async function ExistingStudioChoice({ plan, studios, reason }: { plan: PlanKey; studios: Owned[]; reason?: string }) {
   const label = PLANS[plan].label;
   const notice = reason && Object.hasOwn(REASONS, reason) ? REASONS[reason] : null;
@@ -69,8 +63,6 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
               <p className="mt-1 text-sm">You review the change in Settings, Subscription before it applies.</p>
             </form>
           ) : (
-            // Through the ownership-checked selection, so an owner of several studios manages THIS one, not whichever
-            // studio is currently selected.
             <form action={openOwnedStudio}>
               <input type="hidden" name="studio_id" value={studioId} />
               <input type="hidden" name="plan" value={plan} />

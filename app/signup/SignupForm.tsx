@@ -4,8 +4,6 @@ import Link from "next/link";
 import { startOwnerSignIn, confirmOwnerCode } from "./actions";
 import { PLAN_KEYS, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 
-// Sam (6 Dec): the plan is chosen IN this form. "Change plan" opens the choice in place; the email and any code already
-// typed stay, and the plan selected when the owner submits is the one carried to Checkout. Sign-in mode has no plan.
 export function SignupForm({
   plan: initialPlan,
   mode = initialPlan ? "start" : "signin",

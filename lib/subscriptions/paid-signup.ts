@@ -20,8 +20,6 @@ export type PaidInvoiceCommand = {
   p_event_at: string;
 };
 
-// Only a collected invoice can start a studio. Subscription-created, trial,
-// a redirect, or an invoice marked paid manually cannot establish payment.
 export async function acceptBillingInvoice(
   raw: string,
   signature: string,
@@ -53,9 +51,6 @@ export async function acceptBillingInvoice(
     }
     return 200;
   }
-  // 0430 (Sam, 6 Dec): a cancellation scheduled for the period end, or undone, in Stripe or by Hone's own request. The
-  // subscription is refetched, so what is recorded is Stripe's CURRENT schedule, stamped with this event's time; the database
-  // keeps only the newest state and never treats it as the end itself (customer.subscription.deleted does that).
   if (event.type === "customer.subscription.updated" && event.object.id && recordSchedule) {
     const sub = await client.retrieveSubscription(event.object.id);
     const { hone_attempt_id: attempt, hone_user_id: user } = sub.metadata;
@@ -83,7 +78,6 @@ export async function acceptBillingInvoice(
     return 200;
   const subscription = await client.retrieveSubscription(invoice.subscription);
   const attempt = subscription.metadata.hone_attempt_id;
-  // A delayed payment can belong to the tier that preceded an upgrade.
   const plan = planForPriceId(invoice.price ?? "", env);
   if (
     !attempt ||

@@ -36,8 +36,8 @@ const FAILED_FN = (() => {
 })();
 
 // The DB-error branch (before the zero-row detection) vs the zero-row branch.
-const DBERR_BRANCH = FAILED_FN.slice(0, FAILED_FN.indexOf("zero-row detection"));
-const ZEROROW_BRANCH = FAILED_FN.slice(FAILED_FN.indexOf("zero-row detection"));
+const DBERR_BRANCH = FAILED_FN.slice(0, FAILED_FN.indexOf("if (!updatedRows || updatedRows.length === 0)"));
+const ZEROROW_BRANCH = FAILED_FN.slice(FAILED_FN.indexOf("if (!updatedRows || updatedRows.length === 0)"));
 
 describe("writeFailedOutcome: DB-error persistence failure is CRITICAL (PR #310)", () => {
   it("keeps the internal log and adds a critical ops alert", () => {

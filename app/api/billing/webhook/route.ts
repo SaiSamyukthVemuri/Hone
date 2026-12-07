@@ -28,14 +28,11 @@ export async function POST(request: Request): Promise<Response> {
           ? admin.rpc("apply_hone_restart_invoice", command)
           : admin.rpc("apply_hone_billing_invoice", command));
         if (error) throw new Error("billing_store_unavailable");
-        // After the commit: the studio's ONE signup email (HON-84, 0413), first delivery or a replay finishing it. Never changes the answer.
         await alertAfterBillingApply(command, data, (attempt) => drainPaidSignupAlertWith(admin)(attempt));
-        // The owner's ONE "Welcome to Hone" email (0430), owed in the provisioning transaction. Never throws; the cron retries.
         if (command.p_kind === "initial_paid" && !command.p_restart && data === "provisioned") {
           try {
             await drainStudioWelcomes(studioWelcomeDeps(admin, getRequiredAppOrigin()), 3);
           } catch {
-            // A missing origin must not change the answer to Stripe: the row stays owed for the cron.
           }
         }
         return data;

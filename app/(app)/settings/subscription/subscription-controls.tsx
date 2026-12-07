@@ -14,9 +14,7 @@ function Confirm({ cancel, disabled, label }: { cancel: boolean; disabled: boole
 
 export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact, proposed, periodEnd }: {
   kind: "tier" | "cancel"; studioId: string; studioName: string; current: PlanKey; version: string | null; soloImpact: SoloImpact | null;
-  // The current period's end, already formatted in the studio's time zone: the date a cancellation takes effect.
   periodEnd?: string | null;
-  // A plan the owner chose before signing in (/signup's "Change its plan"): opens the tier change with it selected, for review.
   proposed?: PlanKey | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -25,7 +23,6 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
     if (kind !== "tier" || !proposed || proposed === current) return;
     setSelected(proposed);
     dialog.current?.showModal();
-    // Once, on arrival: the owner can close it and the page stays as it is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const title = useId();

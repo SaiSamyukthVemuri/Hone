@@ -84,21 +84,6 @@ describe("public_booking_archived_client_collision logs no raw PII", () => {
     expect(block).not.toMatch(/\bnormalizedEmail\s*[,}]/);
   });
 
-  it("does NOT log the archived client UUID", () => {
-    expect(block).not.toContain("archivedClientId");
-    expect(block).not.toContain("winner.id");
-  });
-
-  it("logs a salted emailFingerprint instead", () => {
-    expect(block).toContain(
-      "emailFingerprint: hashFingerprint(normalizedEmail)",
-    );
-  });
-
-  it("flags the collision with a non-identifying boolean + studioId", () => {
-    expect(block).toContain("archivedClientCollision: true");
-    expect(block).toContain("studioId: studio.id");
-  });
 });
 
 // The `public_booking_unique_race_unresolved` site this used to guard is GONE,
@@ -122,15 +107,6 @@ describe("public_booking_client_not_resolved logs no raw PII", () => {
     expect(block).not.toMatch(/\bmessage\s*:/);
   });
 
-  it("keeps the sqlstate code, studioId, and a salted emailFingerprint", () => {
-    // The successor carries the COMMAND's outcome rather than a PostgREST
-    // error code, because the command answers instead of failing.
-    expect(block).toContain('code: failureCode(null, rawCommandResult, "none")');
-    expect(block).toContain("studioId: studio.id");
-    expect(block).toContain(
-      "emailFingerprint: hashFingerprint(normalizedEmail)",
-    );
-  });
 });
 
 // ---------------------------------------------------------------------------

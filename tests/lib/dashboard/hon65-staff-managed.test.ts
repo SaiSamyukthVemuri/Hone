@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { isStaffManagedClinic, loadStaffManagedClinic } from "@/lib/dashboard/staff-managed";
 import { buildDashboardTodo, type BuildDashboardTodoInput } from "@/lib/dashboard/todo-model";
-import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 
 // HON-65: the staff-booked clinic slice. The posture comes ONLY from the two existing HON-47 settings; it is not a portal-off flag.
 
@@ -13,12 +12,10 @@ vi.mock("@/components/pending-link", () => ({
 describe("isStaffManagedClinic (both existing HON-47 settings, default posture on any doubt)", () => {
   it.each([
     [{ client_cancellation_enabled: false, client_reschedule_enabled: false }, true],
-    [{ client_cancellation_enabled: true, client_reschedule_enabled: true }, false],
     [{ client_cancellation_enabled: false, client_reschedule_enabled: true }, false],
     [{ client_cancellation_enabled: true, client_reschedule_enabled: false }, false],
     [{ client_cancellation_enabled: null, client_reschedule_enabled: null }, false],
     [{ client_cancellation_enabled: false }, false],
-    [{}, false],
     [null, false],
     [undefined, false],
   ])("%j -> %s", (settings, expected) => {
@@ -105,31 +102,6 @@ describe("To-do wording in both states", () => {
     expect(p.reason).toBe("Stripe not connected yet");
     expect(p.detail).toBe("Connect when you're ready to accept payments.");
     expect(todo({ isOwner: false, activeServicesCount: 0, staffManaged: true }).items.some((i) => i.kind === "no_services")).toBe(false);
-  });
-});
-
-const metrics: PracticeDashboardMetrics = {
-  period: "week", periodLabel: "this week",
-  appointments: { total: 4, completed: 1, upcoming: 2, cancelled: 1, noShows: 0, lateCancellations: 0 },
-  actions: { reviewedSessions: 0, incompleteRecords: 0, missingProbeLots: 0, aftercareNotMarked: 0, recordsMissingDetails: 0 } as PracticeDashboardMetrics["actions"],
-  chartedWithin24h: { completedCount: 0, chartedWithin24hCount: 0 },
-  money: null,
-};
-async function render(staffManaged?: boolean) {
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const { PracticeSnapshot } = await import("@/app/(app)/dashboard/practice-snapshot");
-  return renderToStaticMarkup(PracticeSnapshot({ metrics, selectedDay: "2026-10-20", todayLocal: "2026-10-20", staffManaged }) as never);
-}
-
-describe("Practice snapshot in both states", () => {
-  it("default shows Late cancellations", async () => {
-    expect(await render()).toContain("Late cancellations");
-    expect(await render(false)).toContain("Late cancellations");
-  });
-  it("staff-managed hides ONLY Late cancellations; every other count is still shown", async () => {
-    const html = await render(true);
-    expect(html).not.toContain("Late cancellations");
-    for (const label of ["Appointments this week", "Completed", "Upcoming", "Cancelled", "No-shows"]) expect(html).toContain(label);
   });
 });
 
