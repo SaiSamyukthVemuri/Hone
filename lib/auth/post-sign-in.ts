@@ -68,7 +68,9 @@ export function sameOriginDestination(dest: string, origin: string): URL {
   if (dest.startsWith("/")) {
     try {
       const candidate = new URL(dest, origin);
-      if (candidate.origin === origin) destination = candidate;
+      // Security: a pathname starting "//" or "/\" is read by a browser as a protocol-relative host.
+      const protocolRelative = /^\/[/\\]/.test(candidate.pathname);
+      if (candidate.origin === origin && !protocolRelative) destination = candidate;
     } catch {
     }
   }
