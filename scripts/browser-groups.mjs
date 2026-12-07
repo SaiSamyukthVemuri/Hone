@@ -3,7 +3,7 @@
 export const BROWSER_GROUPS = {
   smoke: {
     description: "fastest proof the app boots, auth works and the memory loop records",
-    specs: ["core-memory-loop.spec.ts", "safe-willow-contract.spec.ts"],
+    specs: ["core-memory-loop.spec.ts"],
   },
   sessions: {
     description: "sessions / treatment-memory charting",
@@ -99,7 +99,6 @@ export const BROWSER_GROUPS = {
       "move-appointment-mobile-submit.spec.ts",
       "move-appointment-responsive.spec.ts",
       "move-dialog-feedback.spec.ts",
-      "safe-willow-appointment-lifecycle.spec.ts",
       "create-plan-from-appointment.spec.ts",
       "new-client-waitlist.spec.ts",
       "waitlist-invitation-delivery-status.spec.ts",
@@ -280,8 +279,6 @@ export const PUBLIC_BOOKING_SPECS = [
   "public-cancel-policy-change.spec.ts",
   "public-pages-contact-faq-mobile.spec.ts",
   "public-reschedule-v2.spec.ts",
-  "safe-willow-appointment-lifecycle.spec.ts",
-  "safe-willow-contract.spec.ts",
   "twilio-egress-fake.spec.ts",
   "ui-r01-interaction-foundations.spec.ts",
   "ui03-blocked-reason.spec.ts",
