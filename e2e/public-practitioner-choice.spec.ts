@@ -149,7 +149,7 @@ test("No preference books someone who offers the service, and stamps them for th
   await expect
     .poll(
       () => {
-        staffMail = readResendLedger(mark)
+        staffMail = readResendLedger(mark, { runId: seed.runId })
           .filter((r) => r.subject.startsWith("New booking at"))
           .map((r) => r.to.toLowerCase())
           .sort();
