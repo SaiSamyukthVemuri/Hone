@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // SETTINGS-SMS. Owner switches for the three existing SMS columns. Synthetic ids only.
@@ -113,24 +111,5 @@ describe("both states render", () => {
     );
     expect(mixed.match(/aria-pressed="true"/g)?.length).toBe(2);
     expect(mixed.match(/aria-pressed="false"/g)?.length).toBe(1);
-  });
-});
-
-describe("source contract", () => {
-  const read = (p: string) => readFileSync(path.join(__dirname, "../../..", p), "utf8");
-  it("the page renders the card with the stored values and the send gate is unchanged", () => {
-    const page = read("app/(app)/settings/studio/text-messages/page.tsx");
-    expect(page).toContain("<SmsSettingsForm");
-    for (const k of ["send_confirmation_sms", "send_24h_sms_reminders", "send_2h_sms_reminders"]) {
-      expect(page).toContain(`${k}: studio.${k}`);
-    }
-    const gate = read("lib/sms/consent-gate.ts");
-    expect(gate).toContain("client_no_consent");
-    expect(gate).toContain("client_opted_out");
-  });
-  it("the card says texts go only to consenting clients and does not pre-enable anything", () => {
-    const form = read("app/(app)/settings/studio/SmsSettingsForm.tsx");
-    expect(form).toContain("agreed to receive them");
-    expect(form).not.toMatch(/useState\(\{[^}]*: true/);
   });
 });

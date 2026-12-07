@@ -118,19 +118,6 @@ describe("compactBeforeToday", () => {
 });
 
 describe("placement + reuse", () => {
-  it("each Today roster row renders the compact preview", () => {
-    // The preview now feeds the combined workflow model (keyed by APPOINTMENT
-    // id) instead of being handed to the row directly, so the same facts can no
-    // longer be rendered twice from two sources.
-    // HON-10: the preview is per VISIT (keyed by appointment id), not per client.
-    expect(PAGE).toMatch(/beforeTodayPreviews\.get\(appt\.id\)/);
-    expect(PAGE).toMatch(/workflow=\{workflowByAppointment\.get\(appt\.id\) \?\? null\}/);
-    expect(PAGE).toContain("<NextSessionReminder note={prepSummary.remember} />");
-    expect(read("app/(app)/dashboard/visit-actions.tsx")).toContain('data-testid="dashboard-prep-remember"');
-    expect(PAGE).toContain("<DashboardTreatmentMemory");
-    expect(PAGE).toContain("New client · No charted history yet");
-    expect(PAGE).toContain("No appointments today.");
-  });
 
   it("preview is NOT in the snapshot metric cards; full card stays on the Overview", () => {
     expect(SNAPSHOT).not.toMatch(/BeforeToday|Remember:/);

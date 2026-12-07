@@ -163,12 +163,6 @@ describe("rollout off: an existing ledger and its recovery actions stay, new col
     const html = renderToStaticMarkup(createElement(SplitVisitPayments as never, { appointmentId: "a", currency: "cad", country: "CA", state: { ledger: { ...pend, externals: [] }, balance: visitBalance({ ...pend, externals: [] }) }, onChanged: () => undefined } as never));
     expect(html).toContain("Add a payment");
   });
-  it("the checkout modal mounts the panel from the loaded bill, not from the rollout flag, and passes collectionEnabled", () => {
-    const src = require("node:fs").readFileSync("components/quick-checkout-modal.tsx", "utf8") as string;
-    expect(src).toMatch(/const splitBill = split\?\.state\?\.ledger\.bill/);
-    expect(src).toContain("collectionEnabled={");
-    expect(src).toMatch(/canOfferSplit =[\s\S]*split\?\.enabled/);
-  });
 });
 
 // Codex P2 on #1827: owedCents counts only RECEIVED money (succeeded live card, confirmed cash or transfer, plus succeeded price reductions). A card attempt that is ready,

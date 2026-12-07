@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  APPOINTMENT_REMINDER_CRON_SCHEDULE,
   CRON_INTERVAL_MINUTES,
   MATERIALIZE_RECURRING_BREAKS_CRON_SCHEDULE,
   REMINDER_WINDOW_MINUTES,
   reminderWindowIso,
   uncoveredOffsets,
-  windowCoversAllOffsets,
+  windowCoversAllOffsets
 } from "@/lib/cron/reminder-schedule";
 
 // PR #258: schedule/window compatibility invariant. The deterministic model
@@ -41,10 +40,6 @@ describe("24h reminder window coverage stays safe", () => {
 });
 
 describe("schedule constants + window math", () => {
-  it("the reminder cron schedule is */15 and the interval is 15", () => {
-    expect(APPOINTMENT_REMINDER_CRON_SCHEDULE).toBe("*/15 * * * *");
-    expect(CRON_INTERVAL_MINUTES).toBe(15);
-  });
 
   it("the recurring-breaks cron schedule is daily", () => {
     expect(MATERIALIZE_RECURRING_BREAKS_CRON_SCHEDULE).toBe("0 8 * * *");

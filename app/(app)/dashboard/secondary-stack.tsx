@@ -124,6 +124,8 @@ type Props = {
   onboardingV2On: boolean;
   todayLocal: string;
   selectedDayLocal: string;
+  /** HON-48 B1: the Mine / Everyone choice to keep on the period links, or null for the viewer's default. */
+  who?: string | null;
 };
 
 /**
@@ -220,6 +222,7 @@ export async function SecondaryStack({
   onboardingV2On,
   todayLocal,
   selectedDayLocal,
+  who = null,
 }: Props) {
   // Birthdays ride in the same bundle the page started before the roster. The
   // To do / Needs attention sources are consumed by NeedsAttentionSection.
@@ -297,6 +300,7 @@ export async function SecondaryStack({
           livemode={inferStripeLivemode()}
           selectedDay={selectedDayLocal}
           todayLocal={todayLocal}
+          who={who}
           staffManaged={staffManaged}
         >
           {capacityLink}
@@ -537,6 +541,9 @@ type NeedsAttentionInputs = {
   >;
   isOwner: boolean;
   todayLocal: string;
+  // HON-48 B1: the Dashboard's "Mine" (the viewer's practitioner id), or null for Everyone. REQUIRED, so every caller states the
+  // scope: the heading count and the panel share one memoised computation and must be given the same value.
+  practitionerId: string | null;
 };
 
 // Named unavailable checks of the Needs attention panel. Only payment setup and expiring supplies add
@@ -586,6 +593,7 @@ async function resolveNeedsAttentionInput({
   expiringSupplies: expiringSuppliesPromise,
   isOwner,
   todayLocal,
+  practitionerId,
 }: NeedsAttentionInputs) {
   const [intakesRead, activeServicesCount, paymentStatusRead] =
     await attentionSources;
@@ -633,7 +641,13 @@ async function resolveNeedsAttentionInput({
       ...(expiringSuppliesRead.unavailable ? [UNAVAILABLE_EXPIRING_SUPPLIES] : []),
     ],
     suppliesMayBeCapped: expiringSupplies.length >= EXPIRING_SUPPLIES_LIMIT,
-    recordDetailGaps: procedureActions.detailGaps,
+    // HON-48 B1: under Mine, only the viewer's own sessions. Narrowed AFTER the read so the window note stays true (the studio's most
+    // recent N sessions were checked) and the owner's practice-metrics object, which the Practice snapshot also reads, is untouched.
+    // Same identity as the missing-records assistant's Mine filter: sessions.practitioner_id.
+    recordDetailGaps:
+      !practitionerId || !procedureActions.detailGaps
+        ? procedureActions.detailGaps
+        : procedureActions.detailGaps.filter((g) => g.practitionerId === practitionerId),
     detailsWindow: procedureActions.detailGaps ? PROCEDURE_RECORD_WINDOW : null,
     upcomingVisitClientIds:
       upcomingVisitClients === CHECK_UNAVAILABLE
@@ -677,6 +691,8 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
           viewerIsOwner: true,
           now: new Date(),
           windowDays: props.unpaidAll ? null : UNPAID_DEFAULT_WINDOW_DAYS,
+          // HON-48 B1: an unpaid finished visit is visit-tied, so Mine keeps the owner's own appointments only.
+          practitionerId: props.practitionerId,
         }).catch((): { ok: false } => ({ ok: false }))
       : null;
     const model = buildNeedsAttention({

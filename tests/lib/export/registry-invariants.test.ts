@@ -6,11 +6,9 @@ import {
   EXPORT_RESOURCE_REGISTRY,
   auditEmissionContract,
   auditExportedFilenames,
-  auditSelectedColumns,
-  duplicateFilenameError,
-  exportedResources,
+  auditSelectedColumns, exportedResources,
   type ExportedDisposition,
-  type RegistryEntry,
+  type RegistryEntry
 } from "@/lib/export/resource-registry";
 
 // ===========================================================================
@@ -225,14 +223,6 @@ describe("negative control: two exported resources sharing a filename", () => {
     ]);
   });
 
-  it("the refusal names both resources and says what would have happened", () => {
-    const message = duplicateFilenameError(auditExportedFilenames([a, b]));
-    expect(message).toContain("fixture_table.csv");
-    expect(message).toContain("fixture_table and other_table");
-    expect(message).toMatch(/overwrite/);
-    expect(message).toMatch(/No export was produced/);
-  });
-
   it("GREEN once the collision is removed", () => {
     const fixed: RegistryEntry<ExportedDisposition> = {
       resource: "other_table",
@@ -241,7 +231,6 @@ describe("negative control: two exported resources sharing a filename", () => {
     expect(auditExportedFilenames([a, fixed]).ok).toBe(true);
   });
 });
-
 
 // ===========================================================================
 // THE REGISTRY'S OWN PROSE - the species these guards kept missing

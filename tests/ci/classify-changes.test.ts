@@ -94,6 +94,11 @@ describe("classifier — database / migration PRs", () => {
 });
 
 describe("classifier — lane-specific PRs", () => {
+  it("the dashboard visit actions run the payment lane: a payment spec checks the billed entry inside them", () => {
+    expect(c("app/(app)/dashboard/visit-actions.tsx").payment).toBe(true);
+    expect(c("app/(app)/dashboard/page.tsx").payment).toBe(false);
+  });
+
   it("a payment change runs the payment lane", () => {
     const r = c("app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts");
     expect(r.payment).toBe(true);
@@ -561,7 +566,9 @@ describe("dependency-aware selection — G4: documents read by unit tests", () =
     expect(r.docs_consistency).toBe(true);
     // Its named readers, plus the tests that enumerate documentation.
     for (const t of scanned.docReaders["AGENTS.md"]) expect(r.docs_reader_tests).toContain(t);
-    expect((r.docs_reader_tests as string[]).some((t) => t.startsWith("tests/openwiki/"))).toBe(true);
+    const enumerators = scanned.docWildcard ?? [];
+    expect(enumerators.length).toBeGreaterThan(0);
+    for (const t of enumerators) expect(r.docs_reader_tests).toContain(t);
   });
 
   it("GAP: a ledger wording change selects the migration test that pins it", () => {

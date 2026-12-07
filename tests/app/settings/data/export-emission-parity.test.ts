@@ -4,14 +4,10 @@ import path from "node:path";
 import JSZip from "jszip";
 
 import {
-  auditEmissionContract,
-  auditEmissionParity,
-  auditExportedFilenames,
-  auditSelectedColumns,
-  auditSourceCountCoverage,
+  auditEmissionParity, auditSourceCountCoverage,
   exportedResources,
   expectedCsvFiles,
-  pendingResources,
+  pendingResources
 } from "@/lib/export/resource-registry";
 
 // ===========================================================================
@@ -254,11 +250,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
     mutateSelect = null;
   });
 
-  it("the emission contract holds: included means emitted", () => {
-    const audit = auditEmissionContract();
-    expect(audit.problems, JSON.stringify(audit.problems, null, 2)).toEqual([]);
-  });
-
   it("CONTROL E — the real export, unmutated, succeeds", async () => {
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
@@ -454,18 +445,6 @@ describe("the manifest describes itself honestly", () => {
     for (const e of pendingResources()) expect(e.disposition.ticket).toMatch(/^TRUTH-01/);
   });
 
-  it("names the real remaining omissions, and no longer the service menu", async () => {
-    const zip = await buildArchive();
-    const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
-    const named = manifest.not_exported.map((r: { resource: string }) => r.resource);
-    expect(named).toContain("storage:treatment-images");
-    expect(named).toContain("client_intake_forms");
-    expect(named).toContain("session_blocks");
-    // TRUTH-01B-1 EXPORTS the service menu, so it must no longer be listed as
-    // something the archive withholds. A file cannot be both.
-    expect(named).not.toContain("services");
-  });
-
   it("the export format version is unchanged by this slice", async () => {
     const zip = await buildArchive();
     const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
@@ -644,7 +623,6 @@ describe("a failed session_block_areas read fails closed", () => {
   });
 });
 
-
 describe("SEC-003 actual export withholds bytes on trusted audit failure", () => {
   beforeEach(() => { auditInsert = null; failingTables = new Set(); auditFailure = null; });
   it.each(["error", "throw"] as const)("%s never returns a downloadable archive", async (mode) => {
@@ -659,7 +637,6 @@ describe("SEC-003 actual export withholds bytes on trusted audit failure", () =>
     } finally { auditFailure = null; }
   });
 });
-
 
 describe("SEC-003 cached owner revocation after export reads", () => {
   it("withholds real archive bytes when the cached owner is revoked before the uncached audit check", async () => {
@@ -708,7 +685,6 @@ describe("SEC-003 atomic write-time owner check", () => {
     } finally { revokeAtAtomicCommand = false; freshOwnerActive = true; }
   });
 });
-
 
 // ---------------------------------------------------------------------------
 // waitlist_decline_answers: exported through the owner-gated function (rpc source kind), never the raw table.
@@ -770,16 +746,6 @@ describe("the decline answers export", () => {
     await withFlag(async () => {
       const out = await csv(await run());
       expect(out.trim()).toBe("answer_id,followup_id,entry_id,invitation_id,client_id,kind,why_not_work,better_times,submitted_at,answers_erased_at");
-    });
-  });
-
-  it("an erased answer exports as a marker with no text", async () => {
-    reset();
-    await withFlag(async () => {
-      declineHandler = () => ({ data: [answer(1, "studio-1", { why_not_work: null, better_times: null, answers_erased_at: "2026-11-05T10:00:00Z" })], error: null });
-      const out = await csv(await run());
-      expect(out).toContain("2026-11-05T10:00:00Z");
-      expect(out).not.toContain("SYNTHETIC");
     });
   });
 

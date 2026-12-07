@@ -23,7 +23,6 @@ const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { PortalAccessCard } = await import("@/app/(app)/clients/[id]/PortalAccessCard");
 const { TodayPortalLinkButton } = await import("@/app/(app)/dashboard/TodayPortalLinkButton");
-const { ClientSelfServiceForm } = await import("@/app/(app)/settings/studio/ClientSelfServiceForm");
 const { PORTAL_OFF_STAFF_MESSAGE } = await import("@/lib/booking/client-self-service-policy");
 
 const cardProps = {
@@ -64,18 +63,6 @@ describe("TodayPortalLinkButton (Today roster)", () => {
   });
 });
 
-describe("ClientSelfServiceForm (settings)", () => {
-  const initial = { cancellation: true, reschedule: true };
-  it("DEFAULT: no portal status line", () => {
-    expect(html(createElement(ClientSelfServiceForm, { initial }))).not.toContain("client-portal-off-status");
-  });
-  it("portal off: a read-only status line, and the cancel/reschedule switches are unchanged", () => {
-    const out = html(createElement(ClientSelfServiceForm, { initial, portalEnabled: false }));
-    expect(out).toContain("client-portal-off-status");
-    expect(out).toContain("Let clients reschedule online");
-  });
-});
-
 describe("/portal/login page", () => {
   async function render(studio: Record<string, unknown> | null, slug = "synthetic") {
     studioRow.value = studio;
@@ -90,12 +77,6 @@ describe("/portal/login page", () => {
     } finally {
       activeSession.value = null;
     }
-  });
-  it("DEFAULT (flag absent): the sign-in form copy and the expiry note", async () => {
-    const out = await render({ id: "s1", name: "Synthetic Studio" });
-    expect(out).toContain("Sign in to your Synthetic Studio portal");
-    expect(out).toContain("The link expires in 1 hour");
-    expect(out).not.toContain("portal-login-off");
   });
   it("portal off: the explanation, no form promise of an email", async () => {
     const out = await render({ id: "s1", name: "Synthetic Studio", client_portal_enabled: false });

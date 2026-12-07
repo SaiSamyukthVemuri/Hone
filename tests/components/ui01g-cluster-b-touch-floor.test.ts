@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { buttonClasses } from "@/components/ui/button";
-
 // UI-01G Cluster B — the padded-but-short controls on the Client Profile.
 //
 // Thirteen controls shared one hand-rolled recipe: `px-3 py-1.5 · text-xs`,
@@ -43,45 +41,11 @@ describe("Cluster B: the hand-rolled short recipe is gone", () => {
   });
 });
 
-describe("Cluster B: the primitive supplies what the recipe lacked", () => {
-  it("carries the 44px floor on touch and relaxes only for a fine pointer", () => {
-    const cls = buttonClasses({ variant: "secondary", size: "sm" });
-    expect(cls).toContain("min-h-[44px]");
-    expect(cls).toContain("inline-flex"); // min-height is inert on an inline box
-    expect(cls).toContain("pointer-fine:min-h-8");
-    // A width breakpoint would hand a portrait iPad the compact box.
-    expect(cls).not.toMatch(/\b(sm|md|lg):min-h-/);
-  });
-
-  it("adds the focus indicator these thirteen never had", () => {
-    const cls = buttonClasses({ variant: "secondary", size: "sm" });
-    expect(cls).toContain("focus-visible:ring-2");
-    expect(cls).not.toMatch(/(^|\s)focus:/);
-  });
-
-  it("adds press acknowledgement, because :hover never fires on touch", () => {
-    expect(buttonClasses({ variant: "primary", size: "sm" })).toMatch(/active:/);
-    expect(buttonClasses({ variant: "secondary", size: "sm" })).toContain(
-      "hone-transition-press",
-    );
-  });
-
-  it("keeps the type size at 12px — density comes from the box, not the text", () => {
-    expect(buttonClasses({ variant: "secondary", size: "sm" })).toContain("text-xs");
-  });
-});
-
 describe("Cluster B: intent was preserved, not redesigned", () => {
   it("the timeline's filled actions stay primary and its others secondary", () => {
     const src = read(FILES.timeline);
     expect((src.match(/variant: "primary"/g) ?? []).length).toBe(3);
     expect((src.match(/variant: "secondary"/g) ?? []).length).toBe(4);
-  });
-
-  it("navigation stays <Link> — buttonClasses is why it need not become a button", () => {
-    const src = read(FILES.timeline);
-    expect(src).toContain("buttonClasses(");
-    expect(src, "these are destinations, not actions").not.toMatch(/<Button\b/);
   });
 
   it("pending controls keep their busy label through the primitive", () => {

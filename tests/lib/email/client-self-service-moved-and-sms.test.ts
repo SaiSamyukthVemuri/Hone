@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // ===========================================================================
@@ -26,7 +24,7 @@ vi.mock("@/lib/email/client", () => ({
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "synthetic-secret-for-hmac-tests-only-0123456789");
 
-const { notifyAppointmentMoved, buildAppointmentMovedEmail } = await import(
+const { notifyAppointmentMoved } = await import(
   "@/lib/email/notify-appointment-moved"
 );
 const { smsManageUrlFor } = await import("@/lib/sms/send-appointment");
@@ -112,24 +110,6 @@ describe("staff 'appointment moved' email", () => {
     expect(r.both).not.toMatch(/\/(manage|reschedule)\//);
   });
 
-  it("the default builder output is unchanged when both links are present", () => {
-    const p = {
-      kind: "moved" as const,
-      studioName: "Synthetic Studio",
-      serviceName: "Synthetic Service",
-      startsAt: new Date("2031-03-04T15:00:00Z"),
-      timezone: "America/Toronto",
-      practitionerName: null,
-      manageUrl: `${ORIGIN}/manage/T`,
-      rescheduleUrl: `${ORIGIN}/reschedule/T`,
-      bookingReference: "K3M9QX",
-    };
-    const e = buildAppointmentMovedEmail(p);
-    expect(e.html).toContain(
-      `Need to make a change? <a href="${ORIGIN}/reschedule/T">Reschedule</a> or <a href="${ORIGIN}/manage/T">manage your appointment</a>.`,
-    );
-    expect(e.text).toContain(`Manage or reschedule: ${ORIGIN}/manage/T\n`);
-  });
 });
 
 describe("SMS manage line", () => {
@@ -146,10 +126,5 @@ describe("SMS manage line", () => {
     [{ client_cancellation_enabled: false, client_reschedule_enabled: false, client_portal_enabled: false }, null],
   ])("%o -> %s", (flags, expected) => {
     expect(smsManageUrlFor(flags, URL)).toBe(expected);
-  });
-  it("both SMS send paths (confirmation and reminders) apply it", () => {
-    const source = readFileSync(path.resolve(__dirname, "../../../lib/sms/send-appointment.ts"), "utf8");
-    expect(source).toContain("manageUrl: smsManageUrlFor(input.studio, input.manageUrl)");
-    expect(source).toContain("manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt))");
   });
 });

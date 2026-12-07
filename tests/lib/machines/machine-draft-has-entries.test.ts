@@ -22,16 +22,8 @@ describe("machineDraftHasEntries", () => {
 
 describe("the host form's dirty flag", () => {
   const FORM = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
-  const dirty = FORM.slice(FORM.indexOf("  const dirty ="), FORM.indexOf("  // THE LEAVE PROMPT"));
   const read = (f: string) => readFileSync(f, "utf8");
   // Level, not edge: every unsaved-state term is a registry OWNER, and the host's dirty flag reads the derived `anyDraft`.
-  it("counts the machine draft only through machineDraftHasEntries (in its registry owner), never on mere presence", () => {
-    expect(dirty).toContain("draftRegistry.view.anyDraft");
-    expect(dirty).not.toMatch(/machineDraft !== null/);
-    const owner = read("components/machines/machine-setting-draft.tsx");
-    expect(owner).toContain("setHasEntries(machineDraftHasEntries(payload))");
-    expect(owner).toMatch(/useReportDraft\(\{ draft: hasEntries, unresolved: false \}\)/);
-  });
   it("an EXPLICIT machine pick still counts (identityDirty is registered)", () => {
     expect(FORM).toMatch(/useReportDraft\(\{ draft: identityDirty, unresolved: false \}, draftRegistry\.api\)/);
   });

@@ -186,12 +186,12 @@ test.describe("Today row: current client, card status, one-tap actions", () => {
 
     await consultAction.click();
     // The canonical practitioner route — not a Dashboard-local editor. The dashboard link goes straight
-    // to ?tab=treatment (the legacy ?tab=consultation still redirects there).
+    // to ?tab=notes (the legacy ?tab=consultation still redirects there).
     await expect(page).toHaveURL(
-      new RegExp(`/clients/${consult.clientId}\\?tab=treatment`),
+      new RegExp(`/clients/${consult.clientId}\\?tab=notes`),
       { timeout: T },
     );
-    // It landed on the REAL writer, which now lives on the Treatment tab.
+    // It landed on the REAL writer, which now lives on the Notes tab.
     await expect(
       page.getByRole("heading", { name: /consultation/i }).first(),
     ).toBeVisible({ timeout: T });

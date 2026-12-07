@@ -1046,7 +1046,7 @@ function ClientBriefingCard({
             THIS appointment. Uses the appointment's own authorized client id;
             nothing is created until the practitioner presses Save. */}
         <Link
-          href={`/clients/${client.id}?tab=treatment&create_plan=1&returnTo=${encodeURIComponent(
+          href={`/clients/${client.id}?tab=notes&create_plan=1&returnTo=${encodeURIComponent(
             `/calendar/${appointmentId}`,
           )}`}
           className={buttonClasses({ variant: "primary", size: "sm" })}
@@ -1054,7 +1054,7 @@ function ClientBriefingCard({
           Create treatment plan
         </Link>
         <Link
-          href={`/clients/${client.id}?tab=treatment`}
+          href={`/clients/${client.id}?tab=notes`}
           className={buttonClasses({ variant: "secondary", size: "sm" })}
         >
           View treatment plans
@@ -1553,7 +1553,7 @@ function TreatmentPlanCard({
         {clientId && (
           <p className="mt-2 text-xs">
             <Link
-              href={`/clients/${clientId}?tab=treatment`}
+              href={`/clients/${clientId}?tab=notes`}
               className={cx("text-neutral-700 dark:text-neutral-300", TEXT_LINK_FEEDBACK)}
             >
               Open treatment plans
@@ -1576,7 +1576,7 @@ function TreatmentPlanCard({
           >
             {clientId ? (
               <Link
-                href={`/clients/${clientId}?tab=treatment`}
+                href={`/clients/${clientId}?tab=notes`}
                 className={cx("font-medium", TEXT_LINK_FEEDBACK)}
               >
                 {p.name}

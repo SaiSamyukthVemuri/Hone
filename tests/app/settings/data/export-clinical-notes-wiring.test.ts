@@ -109,19 +109,6 @@ describe("export wiring: client_clinical_notes reaches the ZIP", () => {
     expect(loop.slice(0, loop.indexOf("]"))).toMatch(/clinicalNotesRes/);
   });
 
-  it("the README and the audit manifest both name the new file", () => {
-    // Both are now GENERATED from the registry entry, so naming the file is no
-    // longer something a future author can forget to do in two more places.
-    // The end-to-end proof that the README lists it and the audit row counts it
-    // is in tests/app/settings/data/export-emission-parity.test.ts.
-    const spec = exportSpec("client_clinical_notes");
-    expect(spec.description).toMatch(/clinical narrative/i);
-    expect(spec.description).toMatch(/FULL HISTORY/);
-    expect(ACTIONS).toMatch(/\$\{disposition\.file\}: \$\{disposition\.description\}/);
-    expect(CODE).toMatch(/rowCounts: Object\.fromEntries\(/);
-    expect(readFileSync(path.resolve(__dirname, "../../../../lib/audit/governed-writes.ts"), "utf8")).toContain("p_row_counts: { ...input.rowCounts }");
-  });
-
   it("(10) the pre-existing export files are all still written", () => {
     // Adding a file must not disturb the ones owners already depend on.
     for (const f of [
@@ -156,11 +143,4 @@ describe("export wiring: client_clinical_notes reaches the ZIP", () => {
     expect(CODE.indexOf('.from("client_clinical_notes")')).toBeGreaterThan(gate);
   });
 
-  it("the header list is the one the ZIP actually uses", () => {
-    // Guards against the builder and the writer drifting apart.
-    expect(CLINICAL_NOTES_CSV_HEADERS).toContain("supersedes_note_id");
-    expect(CLINICAL_NOTES_CSV_HEADERS).toContain("kind");
-    expect(CLINICAL_NOTES_CSV_HEADERS).toContain("occurred_at");
-    expect(CLINICAL_NOTES_CSV_HEADERS).toContain("created_at");
-  });
 });

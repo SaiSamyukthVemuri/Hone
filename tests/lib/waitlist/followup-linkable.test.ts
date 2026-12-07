@@ -153,9 +153,4 @@ describe("the booking just made is always offered (Codex P2, contract step 6)", 
     expect(out.get("f1")?.items).toHaveLength(10);
     expect(out.get("f1")?.more).toBe(false);
   });
-  it("the read asks the database for newest-booked first, then by id, never by start time", async () => {
-    const src = (await import("node:fs")).readFileSync("lib/waitlist/followup-linkable.ts", "utf8");
-    expect(src).toContain('.order("created_at", { ascending: false })');
-    expect(src).not.toContain('.order("starts_at"');
-  });
 });

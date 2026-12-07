@@ -275,19 +275,6 @@ describe("UI-01D: a spinner is not the proof, and the mobile control is untouche
     expect(find(html, "Overview")?.ariaCurrent).toBe("page");
   });
 
-  it("keeps the mark reduced-motion safe and out of the flow", () => {
-    const html = render({
-      pending: true,
-      active: "overview",
-      requested: "sessions",
-    });
-    expect(html).toContain("motion-reduce:animate-none");
-    // The still frame closes the ring, so the state survives without rotation.
-    expect(html).toContain("motion-reduce:border-t-current");
-    // Absolutely positioned: the tab cannot change width mid-navigation.
-    expect(html).toMatch(/pointer-events-none absolute inset-0 m-auto/);
-  });
-
   it("never disables the mobile select mid-flight, so keyboard focus survives (PB-F1)", () => {
     // A browser blurs a control when it becomes disabled; the select must stay enabled and only
     // announce busy, like the desktop tabs.

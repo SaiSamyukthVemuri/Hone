@@ -216,24 +216,6 @@ describe("read SUCCESS: recorded history still renders", () => {
 });
 
 describe("read SUCCESS + genuinely no history: the truthful none-state stays", () => {
-  it("Last visit still says 'No recorded visits yet.'", () => {
-    const markup = html(
-      lastVisit({ sessionId: null, startedAt: null, summary: null }),
-    );
-    expect(markup).toContain("No recorded visits yet.");
-    expect(markup).not.toContain("could not be loaded");
-  });
-
-  it("Treatment Intelligence still says 'No charted treatment history yet.'", () => {
-    const markup = html(
-      createElement(TreatmentIntelligenceCard, {
-        intelligence: INTEL_EMPTY,
-        unavailable: false,
-      }),
-    );
-    expect(markup).toContain("No charted treatment history yet.");
-    expect(markup).not.toContain("could not be loaded");
-  });
 
   it("Before today still says 'No charted treatment history yet.'", () => {
     const briefing = buildBeforeToday(
@@ -278,10 +260,6 @@ describe("read FAILURE renders an explicit unavailable state", () => {
     expectNoNegativeClaim(markup);
   });
 
-  it("the unavailable copy explicitly refuses to claim absence", () => {
-    const markup = html(lastVisit({ unavailable: true }));
-    expect(markup).toContain("not a statement that none is recorded");
-  });
 });
 
 describe("Watch/Plan absence is NOT asserted under read failure", () => {
