@@ -129,8 +129,9 @@ test("390 px: the six admin header controls show hover, pressed and focus, and t
   const { overflow, culprits } = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const wide = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => el.getBoundingClientRect().right > width + 0.5);
-    // Only the outermost offenders: an element whose parent also overflows adds nothing.
-    const outermost = wide.filter((el) => !wide.includes(el.parentElement as HTMLElement));
+    // Positioned offenders first (an absolute or fixed box can escape a scroll container's clip and widen the page), then the outermost others.
+    const positioned = wide.filter((el) => /^(absolute|fixed)$/.test(getComputedStyle(el).position));
+    const outermost = [...positioned, ...wide.filter((el) => !positioned.includes(el) && !wide.includes(el.parentElement as HTMLElement))];
     const name = (el: HTMLElement) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}.${[...el.classList].slice(0, 4).join(".")} right=${Math.round(el.getBoundingClientRect().right)}`;
     return { overflow: document.documentElement.scrollWidth - width, culprits: outermost.slice(0, 5).map(name) };
   });

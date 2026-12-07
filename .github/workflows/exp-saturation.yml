@@ -31,23 +31,17 @@ jobs:
       matrix:
         include:
           - lane: "QUAL A full suite workers=2"
-            command: "set +e; npx playwright test --project=chromium --workers=2 --retries=0 --grep-invert @exclusive; a=$?; HONE_E2E_REUSE_BUILD=1 npx playwright test --project=chromium --workers=1 --retries=0 --grep @exclusive; b=$?; echo \"parallel pass exit=$a, exclusive pass exit=$b\"; exit $(( a || b ))"
+            command: "set +e; npx playwright test --project=chromium --workers=2 --retries=0 --grep-invert @exclusive; a=$?; HONE_E2E_REUSE_BUILD=1 PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-exclusive npx playwright test --output=test-results-exclusive --project=chromium --workers=1 --retries=0 --grep @exclusive; b=$?; echo \"parallel pass exit=$a, exclusive pass exit=$b\"; exit $(( a || b ))"
             needs_supabase: true
             needs_browsers: true
             timeout: 120
             timing_artifact: exp-qa-w2
           - lane: "QUAL B full suite workers=2"
-            command: "set +e; npx playwright test --project=chromium --workers=2 --retries=0 --grep-invert @exclusive; a=$?; HONE_E2E_REUSE_BUILD=1 npx playwright test --project=chromium --workers=1 --retries=0 --grep @exclusive; b=$?; echo \"parallel pass exit=$a, exclusive pass exit=$b\"; exit $(( a || b ))"
+            command: "set +e; npx playwright test --project=chromium --workers=2 --retries=0 --grep-invert @exclusive; a=$?; HONE_E2E_REUSE_BUILD=1 PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-exclusive npx playwright test --output=test-results-exclusive --project=chromium --workers=1 --retries=0 --grep @exclusive; b=$?; echo \"parallel pass exit=$a, exclusive pass exit=$b\"; exit $(( a || b ))"
             needs_supabase: true
             needs_browsers: true
             timeout: 120
             timing_artifact: exp-qb-w2
-          - lane: "INFO full suite workers=4"
-            command: "set +e; npx playwright test --project=chromium --workers=4 --retries=0 --grep-invert @exclusive; a=$?; HONE_E2E_REUSE_BUILD=1 npx playwright test --project=chromium --workers=1 --retries=0 --grep @exclusive; b=$?; echo \"parallel pass exit=$a, exclusive pass exit=$b\"; exit $(( a || b ))"
-            needs_supabase: true
-            needs_browsers: true
-            timeout: 120
-            timing_artifact: exp-info-w4
     env:
       # TEST-PORT-01: pin the historical port so the nightly matrix is unaffected
       # by the per-worktree derivation used on developer machines.
