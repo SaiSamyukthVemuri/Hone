@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-
 import {
   adminQuery,
   asUser,
@@ -15,46 +14,26 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { uniqueMachineName } from "./helpers/machine-names";
-
-// ===========================================================================
-// 0350 — an option-gated mode is recorded only when its option is fitted.
-//
-// THE RULE. A mode that requires an installed option may be recorded only when
-// the machine's option list holds that option. Any other list, including one
-// with an empty or unknown element, is "not fitted": the save is refused
-// (check_violation).
-//
-// The comparison at the bottom installs the previous body for comparison, so
-// the outcomes above it are shown to come from 0350 and not from the fixture.
-//
-// SYNTHETIC DATA ONLY: a fixture profile id, seeded studios, no real client.
-// ===========================================================================
-
 const PROFILE = "fixture:db-null-option";
 const VERSION = 1;
 const OPTION = "fixture-option";
 const GATED = "gated";
 const OPEN_MODE = "open";
-
 const ROOT = join(__dirname, "..", "..");
 const NEW_FILE = readFileSync(join(ROOT, "supabase/migrations/0350_setup_option_check_null_element.sql"), "utf8");
 const DOWN_FILE = readFileSync(join(ROOT, "supabase/rollbacks/0350_setup_option_check_null_element.down.sql"), "utf8");
 const OLD_FILE = readFileSync(join(ROOT, "supabase/migrations/0237_machine_native_text_readings.sql"), "utf8");
-
 const FIXED = "and (v_requires_option = any (coalesce(p_installed_options, '{}'::text[]))) is not true then";
 const BUGGY = "and not (v_requires_option = any (coalesce(p_installed_options, '{}'::text[]))) then";
-
 const functionBlock = (sql: string): string => {
   const start = sql.indexOf("create or replace function public.record_setup_group_in_scope(");
   const end = sql.indexOf("\n$$;", start);
   if (start < 0 || end < 0) throw new Error("record_setup_group_in_scope block not found");
   return sql.slice(start, end + "\n$$;".length);
 };
-
 afterAll(async () => {
   await closePool();
 });
-
 async function publishContract(): Promise<void> {
   const fields = JSON.stringify([
     { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current", optional: true },
@@ -66,7 +45,6 @@ async function publishContract(): Promise<void> {
     PROFILE, VERSION, OPEN_MODE, 4, null, fields,
   ]);
 }
-
 async function machineWith(studio: SeededStudio, options: Array<string | null>): Promise<string> {
   await publishContract();
   return asUser(studio.userId, async (q) => {
@@ -76,7 +54,6 @@ async function machineWith(studio: SeededStudio, options: Array<string | null>):
     return r.rows[0].id as string;
   });
 }
-
 const groupsJson = () =>
   JSON.stringify([
     {
@@ -85,9 +62,7 @@ const groupsJson = () =>
       readings: [{ field_key: "current", value: "120", observation_source: "practitioner-entered" }],
     },
   ]);
-
 const SAVE_SQL = `select public.record_treatment_setup_submission($1,$2,$3,$4,$5::jsonb,$6::uuid,$7::uuid) as r`;
-
 async function arrange(options: Array<string | null>) {
   const studio = await seedStudio(`null-option-${randomUUID().slice(0, 6)}`);
   const { blockId } = await seedSession(studio);
@@ -96,10 +71,8 @@ async function arrange(options: Array<string | null>) {
   const args = (mode: string) => [blockId, machineId, mode, `k-${randomUUID()}`, groupsJson(), route.sessionId, route.clientId];
   return { studio, blockId, machineId, args };
 }
-
 const save = (userId: string, args: unknown[]) =>
   asUser(userId, async (q) => (await q(SAVE_SQL, args)).rows[0].r as { groups: number; readings: number });
-
 const countReadings = async (blockId: string) =>
   Number(
     (await adminQuery(
@@ -107,14 +80,12 @@ const countReadings = async (blockId: string) =>
       [blockId],
     )).rows[0].n,
   );
-
 describe("0350 · an option-gated mode and the installed options list", () => {
   const REFUSED = [
     ["an empty list", [] as Array<string | null>],
     ["a list with only a NULL element", [null]],
     ["a list with a NULL element and an unrelated option", [null, "other-option"]],
   ] as const;
-
   for (const [label, options] of REFUSED) {
     it(`refuses the gated mode for ${label}, and stores nothing`, async () => {
       const a = await arrange([...options]);
@@ -122,13 +93,11 @@ describe("0350 · an option-gated mode and the installed options list", () => {
       expect(await countReadings(a.blockId)).toBe(0);
     });
   }
-
   const ACCEPTED = [
     ["the option alone", [OPTION]],
     ["a NULL element and the option", [null, OPTION]],
     ["the option and a NULL element", [OPTION, null]],
   ] as const;
-
   for (const [label, options] of ACCEPTED) {
     it(`accepts the gated mode for ${label}`, async () => {
       const a = await arrange([...options]);
@@ -138,18 +107,12 @@ describe("0350 · an option-gated mode and the installed options list", () => {
       expect(await countReadings(a.blockId)).toBe(1);
     });
   }
-
   it("still accepts an ungated mode when the list holds a NULL element", async () => {
     const a = await arrange([null]);
     const r = await save(a.studio.userId, a.args(OPEN_MODE));
     expect(r.groups).toBe(1);
   });
 });
-
-/**
- * Runs `fn` as the signed-in member inside ONE transaction that is always rolled back, after installing `installSql` as the
- * owner. Nothing it does, including the installed function, persists.
- */
 async function rolledBackAs<T>(userId: string, installSql: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const pool = new Pool({ connectionString: resolveLocalDbUrl() });
   const client = await pool.connect();
@@ -167,7 +130,6 @@ async function rolledBackAs<T>(userId: string, installSql: string, fn: (c: PoolC
     await pool.end();
   }
 }
-
 describe("NEGATIVE CONTROL: the previous body installed for comparison", () => {
   it("the previous body gives a different outcome for the same save (so the refusals above come from 0350)", async () => {
     const a = await arrange([null]);
@@ -177,7 +139,6 @@ describe("NEGATIVE CONTROL: the previous body installed for comparison", () => {
     });
     expect(accepted.readings).toBe(1);
   });
-
   it("and the 0350 body installed the same way refuses the save", async () => {
     const a = await arrange([null]);
     await expect(

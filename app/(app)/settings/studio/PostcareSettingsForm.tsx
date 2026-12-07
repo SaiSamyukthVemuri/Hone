@@ -11,21 +11,6 @@ import {
 import { fieldControlClass } from "@/components/ui/field";
 import { actionFailureMessage } from "@/lib/actions/action-result";
 
-// Per-studio postcare content. Saved values are sent verbatim into the
-// postcare email after the practitioner clicks "Send postcare" on the
-// appointment page. Hone never invents medical advice; these textareas
-// are the practitioner's authored content.
-//
-// Placeholders show safer suggested phrasings the practitioner can
-// adopt or rewrite. They are NOT pre-populated values in the DB; each
-// studio starts empty and decides what to write.
-//
-// Suggested phrasings reflect Chloe's audit guidance:
-//   - cooling: "clean cool compress or cold pack for short intervals"
-//     (avoids hardcoding "ice cube")
-//   - medications: encourages clients to consult a pharmacist or
-//     doctor (electrologists don't prescribe)
-
 const AFTERCARE_PLACEHOLDER = [
   "Example wording to adapt or replace:",
   "",
@@ -49,15 +34,6 @@ const PRODUCTS_PLACEHOLDER = [
   "List the specific cleansers, SPF, or soothing products you trust for your clients.",
 ].join("\n");
 
-// Suggested copy the practitioner can fill the field with via the
-// "Use suggested copy" button. Distinct from the placeholder above:
-// placeholders are inert hint text (CSS-rendered, not selectable,
-// disappear on first keystroke); suggested copy is real text that
-// gets written into the textarea's value state, ready for the
-// practitioner to edit and save. Phrasing reflects Chloe's safer-
-// language guidance (cool compress / cold pack, not ice cube;
-// medication questions point to pharmacist / doctor; no discount or
-// review automation).
 const AFTERCARE_SUGGESTED = [
   "Some skin reaction after electrolysis can be normal. You may notice redness, warmth, small scabs or crusts, hives, or temporary irritation.",
   "",
@@ -118,9 +94,6 @@ type Props = {
     postcare_contact_email: string;
     postcare_delivery_mode: PostcareDeliveryMode;
   };
-  // studios.owner_email; shown as the fallback address that appears
-  // in the postcare email Contact line when postcare_contact_email
-  // is blank.
   studioOwnerEmail: string;
 };
 
@@ -171,18 +144,8 @@ export function PostcareSettingsForm({ initial, studioOwnerEmail }: Props) {
     (k) => current[k] !== saved[k],
   );
   useUnsavedChangesGuard("studio-postcare", dirty);
-  // Per-field "click again to replace" confirmation. Stays local
-  // until the practitioner confirms; resets when they cancel.
   const [confirming, setConfirming] = useState<SuggestKey | null>(null);
 
-  // Helper: fills a field with its suggested copy. Not a hook;
-  // named with a non-"use" prefix so eslint's react-hooks rule
-  // doesn't flag callers. If the field is already non-empty, the
-  // first click arms a one-shot confirmation and the practitioner
-  // must click again to actually replace; this protects existing
-  // studio-saved text from a single misclick. The suggested-copy
-  // fill does NOT auto-save; the practitioner still has to click
-  // "Save postcare settings".
   function applySuggestedCopy(
     key: SuggestKey,
     current: string,
@@ -218,7 +181,7 @@ export function PostcareSettingsForm({ initial, studioOwnerEmail }: Props) {
       try {
         const result = await updateStudioPostcareAction(fd);
         if (!result.ok) {
-          feedback.failed(result.error); // typed values stay in the fields
+          feedback.failed(result.error);
           return;
         }
         setSaved(snapshot());
@@ -234,8 +197,6 @@ export function PostcareSettingsForm({ initial, studioOwnerEmail }: Props) {
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h3 className="text-base font-medium">Postcare email</h3>
-          {/* Renders the exact email body using the same markdown-lite
-              renderer as the real send. No email is sent. */}
           <PostcarePreviewButton
             studioName=""
             contactEmail={contactEmail}
@@ -457,17 +418,6 @@ export function PostcareSettingsForm({ initial, studioOwnerEmail }: Props) {
   );
 }
 
-// "Use suggested copy" affordance per textarea.
-//
-// Two-state interaction protects existing studio-saved text from a
-// single misclick:
-//   - When the field is empty: a single click writes the suggested
-//     text into the textarea (no DB save; the practitioner still
-//     needs to click Save).
-//   - When the field already has content: the first click swaps the
-//     label to "Replace existing text?" with a Cancel sibling. The
-//     practitioner must click the same button a second time to
-//     actually replace; Cancel disarms.
 function SuggestedCopyButton({
   label,
   arming,

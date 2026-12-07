@@ -1,25 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
-
-// A MOUNTED test of the panel's transport-hold release (Codex #1205 4400713832).
-//
-// The sibling suites render with react-dom/server, which never runs effects, so
-// "the hold dies with the entry that owned it" was guarded only by a source
-// regex (machine-setting-draft.test.ts). This mounts the real component in
-// jsdom (this file only; every other suite stays on the node environment) and
-// watches what the host is told and what the controls do. Synthetic records.
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { newViewRef, withRegistry } = await import("./helpers/draft-registry-probe");
 const { MachineFirstSetupPanel } = await import("@/components/machines/machine-first-setup-panel");
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const PROFILE: MachineProfile = {
   profileId: "fixture:mounted",
   version: 1,
@@ -48,7 +36,6 @@ const PROFILE: MachineProfile = {
     },
   ],
 };
-
 const DEVICE: StudioDevice = {
   deviceId: "room-9",
   studioId: "studio-synthetic",
@@ -59,16 +46,13 @@ const DEVICE: StudioDevice = {
   retiredAt: null,
 };
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
-
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
-
 afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   host = root = null;
 });
-
 function props(extra: Record<string, unknown>) {
   return {
     devices: [DEVICE],
@@ -80,7 +64,6 @@ function props(extra: Record<string, unknown>) {
     ...extra,
   };
 }
-
 function fill(testId: string, value: string) {
   const input = host!.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`);
   expect(input, `input ${testId} is mounted`).not.toBeNull();
@@ -90,8 +73,6 @@ function fill(testId: string, value: string) {
     input!.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-
-/** Mount, enter a reading, press Save, and leave the save UNANSWERED. */
 function mountWithSaveInFlight(viewRef: ReturnType<typeof newViewRef>) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -107,7 +88,6 @@ function mountWithSaveInFlight(viewRef: ReturnType<typeof newViewRef>) {
   act(() => save!.click());
   return { onRecord, render };
 }
-
 describe("the revision save hold, mounted", () => {
   it("control: an unanswered save HOLDS, tells the host, and freezes the machine picker", () => {
     const view = newViewRef();
@@ -118,7 +98,6 @@ describe("the revision save hold, mounted", () => {
     expect(picker, "the machine picker is mounted").not.toBeNull();
     expect(picker!.disabled, "the identity control is frozen while the hold stands").toBe(true);
   });
-
   it("the hold is RELEASED when the record becomes unavailable and the entry unmounts", () => {
     const view = newViewRef();
     const { render } = mountWithSaveInFlight(view);
@@ -129,7 +108,6 @@ describe("the revision save hold, mounted", () => {
     expect(host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.disabled, "the picker is live again").toBe(false);
   });
 });
-
 describe("a stored mode the unit does not offer is never re-sent, mounted", () => {
   it("shows the unresolved state, mounts no entry form, reports NO resolved choice, and writes nothing", () => {
     const onRecord = vi.fn(async () => ({ ok: true }));
@@ -146,8 +124,6 @@ describe("a stored mode the unit does not offer is never re-sent, mounted", () =
     expect(onRecord, "mounting records nothing").not.toHaveBeenCalled();
     for (const call of onResolvedChoice.mock.calls) expect(JSON.stringify(call)).not.toContain("not-offered");
   });
-
-  // The notice says "choose a mode", so on a single-mode unit a picker must exist.
   it("F1: a single-mode unit with an unoffered stored key renders the picker, with nothing pressed, and choosing the offered mode resolves it", async () => {
     const onRecord = vi.fn(async () => ({ ok: true }));
     const onSelectMachine = vi.fn(async () => ({ ok: true }));
@@ -166,8 +142,6 @@ describe("a stored mode the unit does not offer is never re-sent, mounted", () =
     expect(host.querySelector('[data-testid="machine-mode-unresolved"]'), "choosing the mode resolves the state").toBeNull();
     expect(host.querySelector('[data-testid="machine-reading-entry"]'), "the entry form mounts for the chosen mode").not.toBeNull();
   });
-
-  // F2: an empty-string key is set and not offered; truthiness used to let it fall back to the first mode.
   it("F2: an empty-string stored key is unresolved, not the first mode", () => {
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -177,7 +151,6 @@ describe("a stored mode the unit does not offer is never re-sent, mounted", () =
     expect(host.querySelector('[data-testid="machine-reading-entry"]'), "no entry form is mounted for the first mode").toBeNull();
   });
 });
-
 describe("the host save and the reading save never overlap, mounted", () => {
   it("readings typed while the host save is pending: Save is disabled, nothing is sent, and the typed readings are kept and usable afterwards", () => {
     host = document.createElement("div");

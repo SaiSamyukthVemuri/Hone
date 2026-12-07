@@ -25,7 +25,6 @@ export default async function EditClientPage({
   if (!data) notFound();
 
   const c = data.client;
-  // HON-58: getClientById reads "*", so the column arrives when the database has it.
   const preferredName = (c as WithPreferredName).preferred_name ?? "";
   const initial: ClientFormValues = {
     name: c.name ?? "",
@@ -44,9 +43,6 @@ export default async function EditClientPage({
 
   const isArchived = c.archived_at != null;
 
-  // HON-58: the legal identity, read with the signed-in client (only an owner or
-  // practitioner can see the table). A failed read is shown as unavailable, not
-  // as an empty form, so staff never overwrite a legal name they could not see.
   const legal = await readLegalIdentity(await createClient(), id);
 
   return (
@@ -97,11 +93,6 @@ export default async function EditClientPage({
         </p>
       )}
 
-      {/* Archive / unarchive sits at the bottom of the edit page so a
-          practitioner editing a client cannot accidentally hit it
-          while saving routine field changes. Archive opens a
-          confirmation step (ArchiveClientControl); unarchive is a
-          one-click submit because un-hiding is non-destructive. */}
       <section className="flex flex-col gap-3 border-t border-neutral-200 pt-6 dark:border-neutral-800">
         <h2 className="text-base font-medium text-neutral-900 dark:text-neutral-100">
           {isArchived ? "Archived client" : "Archive this client"}
@@ -114,17 +105,7 @@ export default async function EditClientPage({
               exist (past appointments, sessions, intake, audit) and
               are reachable from this page.
             </p>
-            {/* UI-04. HALF OF A PAIR WAS UPGRADED AND THIS HALF WAS NOT.
-                UI-R02 gave ArchiveClientControl — directly opposite this, on
-                this page — a PendingButton, the 44px floor, press and focus.
-                Unarchive kept a raw submit: ~36px, no `active:`, no
-                `focus-visible:`, its own dark: pair, and no in-flight state at
-                all, so a practitioner clicking it had no way to know whether
-                Hone had heard them. Two halves of one decision should not
-                behave differently.
 
-                `secondary`, not `danger`: unarchiving restores a client, and
-                the solid-danger treatment belongs to the destructive half. */}
             <UnarchiveClientForm action={unarchiveClientAction} clientId={id} variant="secondary" busyLabel="Unarchiving…">
               Unarchive client
             </UnarchiveClientForm>

@@ -12,7 +12,6 @@ import { calendarBlockScopeLabel, type BlockScopeNames } from "@/lib/calendar/bl
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import { chooserSummaryRows } from "@/lib/calendar/appointment-lanes";
 
-// The one place this surface reads the stored client name (the name census records one read per file).
 function overlapClientName(a: AppointmentWithPractitionerColor): string {
   return a.client?.name?.trim() || "Client";
 }
@@ -23,9 +22,6 @@ function WeekPractitionerDot({ appointment }: { appointment: AppointmentWithPrac
     className={`inline-block h-2 w-2 shrink-0 rounded-full ${resolvePractitionerColor(appointment.practitioner?.color).bg}`} />;
 }
 
-// What a chooser button shows for SEVERAL appointments: each client and start time inside the span the button covers,
-// "+N more" when the span is short, and the count alone when the height is unknown or too small. In a narrow column the
-// start time is hidden (container query on the button) so the name keeps the room. Display only.
 export function OverlapSummaryRows({ members, height, tz, timeFormat, showPractitioner = false }: {
   members: ReadonlyArray<AppointmentWithPractitionerColor>; height: number; tz: string; timeFormat: TimeFormat; showPractitioner?: boolean;
 }) {
@@ -58,7 +54,6 @@ export function OverlapAppointmentSummary({ appointment: a, tz, timeFormat, show
   );
   const status = appointmentDisplayStatus(a.status, a.ends_at);
   const tag = appointmentStatusTag(status);
-  // A no-show leads the summary, where a clipped card still shows it.
   const noShow = status === "no_show";
   return <>
     {noShow ? <span className="block text-xs font-semibold">No-show</span> : null}
@@ -69,8 +64,6 @@ export function OverlapAppointmentSummary({ appointment: a, tz, timeFormat, show
   </>;
 }
 
-// Read-only disclosure of the exact objects already loaded for this day.
-// No booking/chart/provider action occurs on opening, closing or selection.
 type BlockChoices = { timedBlocks?: undefined; onSelectBlock?: undefined } | {
   timedBlocks: ReadonlyArray<StudioTimedBlock>;
   onSelectBlock: (block: StudioTimedBlock) => void;
@@ -78,7 +71,6 @@ type BlockChoices = { timedBlocks?: undefined; onSelectBlock?: undefined } | {
 export function AppointmentOverlapChooser({ appointments, timedBlocks = [], tz, timeFormat, returnTo, onClose, onSelect, onSelectBlock, blockScopeNames }: {
   appointments: ReadonlyArray<AppointmentWithPractitionerColor>;
   tz: string; timeFormat: TimeFormat; returnTo: string;
-  // BLOCK-SCOPE F3: present under practitioner capacity; names each block's scope.
   blockScopeNames?: BlockScopeNames;
   onClose: () => void;
   onSelect?: (appointment: AppointmentWithPractitionerColor) => void;

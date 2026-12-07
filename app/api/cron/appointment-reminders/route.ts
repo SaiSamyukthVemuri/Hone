@@ -41,7 +41,6 @@ import {
   REMINDER_TRIGGER_LEAD_ALERT_REPORT_MS,
 } from "@/lib/platform-leads/alert-delivery";
 
-
 type Joined = Appointment & {
   service: Pick<Service, "name" | "default_duration_minutes" | "pre_care_instructions"> | null;
   studio: Studio | null;

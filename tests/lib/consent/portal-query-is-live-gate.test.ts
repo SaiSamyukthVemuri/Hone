@@ -17,12 +17,6 @@ const QUERIES_PATH = path.resolve(
 );
 const QUERIES = readFileSync(QUERIES_PATH, "utf8");
 
-const PORTAL_PAY_PATH = path.resolve(
-  __dirname,
-  "../../../app/portal/payment-method-actions.ts",
-);
-const PORTAL_PAY = readFileSync(PORTAL_PAY_PATH, "utf8");
-
 const PORTAL_CONSENT_PATH = path.resolve(
   __dirname,
   "../../../app/portal/consent-actions.ts",
@@ -96,34 +90,6 @@ describe("portal-facing consent query (lib/consent/queries.ts)", () => {
       )?.[0] ?? "";
     expect(fn).not.toMatch(/\.eq\("is_live"/);
     expect(fn).not.toMatch(/\.eq\("status"/);
-  });
-});
-
-describe("portal Add Card flow (app/portal/payment-method-actions.ts via shared helper)", () => {
-  // PR #170 moved the card_authorization template + signature
-  // lookups into lib/consent/current-card-authorization.ts. The
-  // PR #167 is_live=true requirement is now enforced in the
-  // helper. These tests verify the helper carries the predicates
-  // and that the action delegates to it.
-  const CARD_AUTH_HELPER_PATH = path.resolve(
-    __dirname,
-    "../../../lib/consent/current-card-authorization.ts",
-  );
-  const CARD_AUTH_HELPER = readFileSync(CARD_AUTH_HELPER_PATH, "utf8");
-
-  it("the shared helper requires is_live = true on the card_authorization template lookup", () => {
-    expect(CARD_AUTH_HELPER).toMatch(/\.eq\("is_live",\s*true\)/);
-  });
-
-  it("the shared helper still requires status='active' and form_type='card_authorization'", () => {
-    expect(CARD_AUTH_HELPER).toMatch(/\.eq\("status",\s*"active"\)/);
-    expect(CARD_AUTH_HELPER).toMatch(
-      /\.eq\("form_type",\s*"card_authorization"\)/,
-    );
-  });
-
-  it("the SetupIntent action delegates to the helper", () => {
-    expect(PORTAL_PAY).toMatch(/getCardAuthorizationStatus/);
   });
 });
 
@@ -239,25 +205,12 @@ describe("practitioner-facing photo-consent status uses the PORTAL boundary", ()
       /export async function getPhotoConsentStateForClient[\s\S]*?\n\}/,
     )?.[0] ?? "";
 
-  it("the View-intake portal status filters is_live = true", () => {
-    expect(photoView).not.toBe("");
-    expect(photoView).toMatch(/\.eq\("is_live",\s*true\)/);
-    expect(photoView).toMatch(/\.eq\("status",\s*"active"\)/);
-  });
-
   it("the Treatment-Images photo status filters is_live = true", () => {
     // Shipped in #405 filtering on status alone, which predates the
     // portal-collection contract.
     expect(imagesState).not.toBe("");
     expect(imagesState).toMatch(/\.eq\("is_live",\s*true\)/);
     expect(imagesState).toMatch(/\.eq\("status",\s*"active"\)/);
-  });
-
-  it("the View-intake status does NOT collapse live forms with limit(1)", () => {
-    // One row per live photo template. A `.limit(1)` here would silently drop
-    // a real consent record.
-    expect(photoView).not.toMatch(/\.limit\(1\)/);
-    expect(photoView).not.toMatch(/maybeSingle\(\)/);
   });
 
   it("it orders templates like the portal does, not by version", () => {

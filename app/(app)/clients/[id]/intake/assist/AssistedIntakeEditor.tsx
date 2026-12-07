@@ -26,10 +26,6 @@ type Props = {
   initialRevision: string;
 };
 
-
-// Drop every key the client alone may author before sending. Defence in
-// depth, not the control: lib/intake/responses.ts strips them server-side and
-// the action refuses any that would change a stored client answer.
 function withoutClientOwnedKeys(responses: Responses, ownedKeys: ReadonlySet<string>): Responses {
   const out: Responses = {};
   for (const [key, value] of Object.entries(responses)) {
@@ -57,17 +53,12 @@ export function AssistedIntakeEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
-  // Optimistic-concurrency token. Refreshed from every successful save so a
-  // long assisted session keeps working, and used to refuse a save that would
-  // clobber a write made through the client's own link in the meantime.
   const [revision, setRevision] = useState(initialRevision);
   const [atHandoff, setAtHandoff] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const current = stepById(step, catalogue.steps);
 
-  // Same conditional-visibility authority the client's wizard uses. Not a
-  // copy of it: the same exported function.
   const visibleQuestions = useMemo(
     () => visibleQuestionsForStep(step, responses, catalogue.steps),
     [step, responses, catalogue.steps],
@@ -87,8 +78,6 @@ export function AssistedIntakeEditor({
     });
   }
 
-  // One save path for every button, so "Continue", "Save" and "Back" cannot
-  // drift in what they persist.
   function persist(
     targetStep: number,
     onDone?: () => void,
@@ -99,12 +88,6 @@ export function AssistedIntakeEditor({
         intakeId,
         clientId,
         step: targetStep,
-        // Do not post what this surface may not write. The editor's state is
-        // seeded from the stored responses, which can already contain the
-        // client's own step-5 answers if they used their link first; sending
-        // them back is pointless and makes the server work harder to prove
-        // they are unchanged. The server remains the authority: it strips
-        // these keys and refuses any that would CHANGE a client answer.
         responses: withoutClientOwnedKeys(responses, catalogue.clientOwnedKeys),
         expectedRevision: revision,
       });
@@ -142,8 +125,6 @@ export function AssistedIntakeEditor({
       persist(target, () => setStep(target));
       return;
     }
-    // Last practitioner-enterable step cleared: everything a practitioner may
-    // record is recorded. What remains is the client's own.
     persist(step, () => setAtHandoff(true));
   }
 
@@ -159,9 +140,6 @@ export function AssistedIntakeEditor({
         setActionError(res.error);
         return;
       }
-      // Navigate this device to the client's own intake link. From here on the
-      // existing public wizard is in charge: it renders the acknowledgements
-      // unticked and performs the submission.
       window.location.href = res.intakeUrl;
     });
   }
@@ -232,9 +210,6 @@ export function AssistedIntakeEditor({
             <button
               type="button"
               onClick={goBack}
-              // Distinct accessible name: an intake OPTION is also labelled
-              // "Back" (the body-area question), so a bare "Back" is
-              // ambiguous for assistive tech on that step.
               aria-label="Back to previous step"
               disabled={STEP_IDS.indexOf(step) <= 0 || isPending}
               className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-700 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
@@ -272,10 +247,6 @@ export function AssistedIntakeEditor({
   );
 }
 
-// Persistent, unmissable, and carefully worded. It states what is happening,
-// the practitioner is recording answers the client is giving, and who
-// finishes. It never says "acting as", "on behalf of", "signing for" or
-// "submitting for": none of those would be true.
 function AssistedBanner({ clientName }: { clientName: string }) {
   return (
     <div
@@ -329,8 +300,6 @@ function AssistedStepIndicator({ currentStep, steps: PRACTITIONER_ENTERABLE_STEP
           </li>
         );
       })}
-      {/* The client's step is shown so the practitioner can see where this
-          ends, and is never reachable from here. */}
       <li className="flex flex-col items-center gap-1.5">
         <div
           className="h-1.5 w-full rounded-full bg-neutral-200 dark:bg-neutral-800"

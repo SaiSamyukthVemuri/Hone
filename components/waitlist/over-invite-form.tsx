@@ -7,10 +7,6 @@ import { buildOverInvitePreview, buildScopeSummary } from "@/lib/waitlist/over-i
 import type { Candidate } from "@/lib/waitlist/recipient-chooser";
 import type { OverInviteResult } from "@/lib/waitlist/over-invite-result";
 
-// The owner's over-invite form: chooser + confirmation, wired to the server actions. The chooser receives NAMES ONLY (no email reaches the browser).
-// The "Send N more" line follows the chooser's selection count, so it never claims a number the owner has not chosen. The hidden shown numbers
-// and the batch key are only for the re-ask and idempotency; the server recomputes everything and reads none of them as authority.
-
 export function OverInviteForm({
   action,
   candidates,
@@ -32,12 +28,9 @@ export function OverInviteForm({
 }) {
   const [result, formAction] = useActionState(action, { state: "idle" } as OverInviteResult);
   const [chosen, setChosen] = useState(0);
-  // The selection size when the server last asked again; while it is unchanged the line shows the SERVER's numbers (what it can actually invite).
   const [reconfirmAt, setReconfirmAt] = useState<{ result: OverInviteResult; chosen: number } | null>(null);
   if (result.state === "reconfirm" && reconfirmAt?.result !== result) setReconfirmAt({ result, chosen });
   const onSelectionChange = useCallback((n: number) => setChosen(n), []);
-  // After a re-ask the server's fresh numbers replace the ones the owner saw, and they STAY until the server asks again with newer ones: a later
-  // notice (for example "tick the box") must not fall back to the page's original numbers, or the very checkbox it asks for would disappear.
   const [latest, setLatest] = useState<{ result: OverInviteResult; fit: number; active: number; expiringSoon: number } | null>(null);
   if (result.state === "reconfirm" && latest?.result !== result) setLatest({ result, fit: result.fit, active: result.active, expiringSoon: result.expiringSoon });
   const fresh = result.state === "reconfirm" ? result : latest;

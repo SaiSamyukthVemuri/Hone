@@ -1,16 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-
-// A TEXTUAL CENSUS, not a reader list: it counts the spellings from("new_client_waitlist_entries") in code, with comments removed first, so a comment that
-// quotes one is not a read. A column added to that table later (for example a practitioner preference) has to be handled in every real reader, and a new
-// file that matches is one nobody planned for; adding one means adding it here in the same commit, which puts it in front of the reviewer.
-//
-// WHAT IT DOES NOT SEE (residual limits): a table name held in a variable or built from pieces (const T = "..."; db.from(T)), a read through an embedded
-// select of another table, a read through a database command, and any code outside app, lib and components. Treat a green run as "no new literal
-// spelling", not as proof that these are all the readers.
 const TABLE_READ = /\.from\(\s*["'`]new_client_waitlist_entries["'`]\s*\)/g;
-// Comments are removed before matching: block comments, and // comments that do not follow a colon (so a URL is kept). Strings holding "//" are a residual limit.
 export const stripComments = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
 const ROOTS = ["app", "lib", "components"];
 const KNOWN: Record<string, number> = {
@@ -45,7 +36,6 @@ const found = (): Record<string, number> => {
   }
   return r;
 };
-
 describe("readers of the waitlist entry table", () => {
   it("are exactly the known ones, with their counts (16 reads in 13 files today)", () => {
     expect(found()).toEqual(KNOWN);

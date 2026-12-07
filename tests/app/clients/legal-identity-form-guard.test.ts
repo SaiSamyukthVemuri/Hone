@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-
-// Insurance N-3: the legal-name form is separate from the client form, so typed-but-unsaved text must not be
-// lost silently. Source pins: the component is a client component with hooks.
 const src = readFileSync("components/legal-identity-form.tsx", "utf8");
-
 describe("LegalIdentityForm unsaved-change guard", () => {
   it("tracks the stored value and compares every field against it", () => {
     expect(src).toMatch(/const \[saved, setSaved\] = useState\(initial\)/);

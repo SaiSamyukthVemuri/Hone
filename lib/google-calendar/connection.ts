@@ -4,12 +4,6 @@ import { ConnectionWriteError } from "./store-write-error";
 import { deriveConnectionReadiness, type ConnectionReadiness } from "./readiness";
 import type { CalendarDestinationMode } from "./destination-scopes";
 
-// calendar_connections / calendar_connection_secrets access. All writes are
-// service-role (admin client); the ciphertext table is never read by browser
-// roles. Callers MUST have already authorized the actor (own practitioner, or
-// studio owner for the designate action) before invoking the write helpers.
-
-// Non-secret metadata surfaced to the settings card. NEVER includes ciphertext.
 export type ConnectionMetadata = {
   id: string;
   connectionStatus: "disconnected" | "connected" | "reconnect_required" | "revoked" | "error";
@@ -20,18 +14,11 @@ export type ConnectionMetadata = {
   lastSuccessfulAuthAt: string | null;
   lastErrorCode: string | null;
   tokenExpiresAt: string | null;
-  // B2.4 dual-destination metadata (migration 0131). destinationMode drives the
-  // destination-aware required event scope; the rest are safe display/provenance
-  // facts (never tokens/PHI).
   destinationMode: string | null;
   selectedCalendarDisplayName: string | null;
   appCreatedCalendarId: string | null;
   destinationConfiguredAt: string | null;
   destinationOwnershipValidatedAt: string | null;
-  // B2.4 Stage 2 provisioning-state (dedicated mode only). Non-sensitive.
-  // ambiguousAt set => reconciliation found multiple token matches => needs
-  // attention (readiness derives "needs_attention"). attemptToken/startedAt are
-  // the idempotency + reconciliation inputs.
   provisioningAttemptToken: string | null;
   provisioningStartedAt: string | null;
   provisioningAmbiguousAt: string | null;
@@ -62,9 +49,6 @@ function toMetadata(row: Record<string, unknown>): ConnectionMetadata {
   };
 }
 
-// The practitioner's own connection metadata (studio-scoped lookup). Read via
-// the admin client but re-derives ownership by filtering on BOTH ids, so it can
-// never surface another studio's row.
 export async function getOwnConnectionMetadata(
   studioId: string,
   practitionerId: string,
@@ -80,8 +64,6 @@ export async function getOwnConnectionMetadata(
   return toMetadata(data);
 }
 
-// Read only the studio_id/practitioner_id-scoped ciphertext (service-role).
-// Used by calendar-selection to re-mint an access token. Never returned to UI.
 export async function getRefreshTokenCiphertext(
   studioId: string,
   practitionerId: string,
@@ -103,9 +85,6 @@ export async function getRefreshTokenCiphertext(
   return (secret?.encrypted_refresh_token as string | null) ?? null;
 }
 
-// The server-verified Google account id (sub) of the existing connection, if
-// any. Used by the B2.2 scope-upgrade callback to REJECT account switching: a
-// returned identity that differs must never overwrite the stored credentials.
 export async function getConnectionAccountId(
   studioId: string,
   practitionerId: string,
@@ -120,8 +99,6 @@ export async function getConnectionAccountId(
   return (data?.google_account_id as string | null) ?? null;
 }
 
-// Load the connection metadata + the DERIVED readiness in one server call. This
-// is the single readiness source the settings UI consumes (and B2.3 will reuse).
 export async function getOwnConnectionReadiness(
   studioId: string,
   practitionerId: string,
@@ -147,10 +124,6 @@ export type PersistResult =
   | { ok: true; connectionId: string }
   | { ok: false; reason: string };
 
-// Upsert the connection (connected) + the encrypted refresh token. If Google
-// did not return a refresh token (silent re-grant), PRESERVE an existing stored
-// token; if none exists, the connection is NOT marked healthy (reconnect_required).
-// Never overwrites is_studio_calendar_owner (a reconnect must not change it).
 export async function persistConnectedFromCallback(input: {
   studioId: string;
   practitionerId: string;
@@ -166,9 +139,6 @@ export async function persistConnectedFromCallback(input: {
   const admin = createAdminClient();
   const nowIso = new Date().toISOString();
 
-  // Decide the status BEFORE writing anything. With no new refresh token, an existing stored one is preserved, else the
-  // connection must not be marked healthy. A failed read here leaves the previous row untouched (no "connected" row without
-  // a verified token), and reports a failure rather than guessing.
   let healthy = true;
   if (!input.encryptedRefreshToken) {
     const { data: prior, error: priorError } = await admin
@@ -235,8 +205,6 @@ export async function persistConnectedFromCallback(input: {
       { onConflict: "connection_id" },
     );
     if (secretError) {
-      // The row above says "connected" but no verified token was stored for it. Never leave that state: mark it reconnect_required
-      // (checked; a failure here is logged, the caller is told the secret failed either way).
       console.error("google_calendar_error:oauth_persist:store_secret");
       const { error: demoteError } = await admin
         .from("calendar_connections")
@@ -256,7 +224,6 @@ export async function persistConnectedFromCallback(input: {
   return healthy ? { ok: true, connectionId } : { ok: false, reason: "no_refresh_token" };
 }
 
-// Store a rotated refresh token (Google returned a new one during a refresh).
 export async function storeRotatedRefreshToken(input: {
   connectionId: string;
   studioId: string;
@@ -276,7 +243,6 @@ export async function storeRotatedRefreshToken(input: {
     .eq("connection_id", input.connectionId)
     .eq("studio_id", input.studioId)
     .select("connection_id");
-  // Google has already rotated the token: if the new one is not stored, the old one may stop working. Never report success for that.
   if (error) throw new ConnectionWriteError("store_rotated_token");
   if (!data || data.length === 0) throw new ConnectionWriteError("store_rotated_token_no_row");
 }
@@ -298,13 +264,9 @@ export async function markReconnectRequired(
     })
     .eq("studio_id", studioId)
     .eq("practitioner_id", practitionerId);
-  // A mark that did not stick leaves a dead grant looking connected: no reconnect prompt, and the worker keeps retrying.
   if (error) throw new ConnectionWriteError("mark_reconnect_required");
 }
 
-// Disconnect: DESTROY the stored ciphertext (delete the secrets row) and mark
-// the connection disconnected. Non-sensitive metadata (account email, last auth)
-// is preserved for history. The Google-side revoke is attempted by the caller.
 export async function disconnectConnection(
   studioId: string,
   practitionerId: string,
@@ -318,7 +280,6 @@ export async function disconnectConnection(
     .eq("practitioner_id", practitionerId)
     .maybeSingle();
   if (!conn) return;
-  // Each step is checked: a swallowed error here reported a disconnect that never happened, with the ciphertext still stored.
   const { error: delErr } = await admin
     .from("calendar_connection_secrets")
     .delete()
@@ -337,8 +298,6 @@ export async function disconnectConnection(
   if (updErr) throw new ConnectionWriteError("disconnect_mark_disconnected");
 }
 
-// Store a validated write-calendar selection (the action validated it against
-// Google's own calendar list for this connection before calling).
 export async function setWriteCalendar(
   studioId: string,
   practitionerId: string,
@@ -353,13 +312,6 @@ export async function setWriteCalendar(
   if (error) throw new ConnectionWriteError("set_write_calendar");
 }
 
-// B2.4, record the owner's chosen appointment DESTINATION mode. NO-SWITCH: once a
-// mode is set, B2.4 does not support changing to the other mode (destination
-// switching is a separate future product/data-lifecycle decision. See
-// docs/integrations/google-calendar-sync.md). A re-select of the SAME mode is an
-// idempotent no-op (recovery from a pending state stays on the same mode).
-// Choosing a mode for the first time (currently NULL) is allowed. Readiness stays
-// derived; this only records the input.
 export async function setDestinationMode(
   studioId: string,
   practitionerId: string,
@@ -375,13 +327,9 @@ export async function setDestinationMode(
   if (!conn) return { ok: false, reason: "connection_not_found" };
   const connectionId = conn.id as string;
   const current = conn.destination_mode as string | null;
-  if (current === mode) return { ok: true, connectionId }; // idempotent no-op
+  if (current === mode) return { ok: true, connectionId };
   if (current !== null) return { ok: false, reason: "destination_switching_unsupported" };
 
-  // First mode choice (NULL -> mode): start from a CLEAN destination slate. In
-  // particular clear the Phase-A default write_calendar_id so it can never
-  // masquerade as a configured destination target (the mode's config step
-  // establishes the real target). No provenance can pre-exist for a fresh mode.
   const { error } = await admin
     .from("calendar_connections")
     .update({
@@ -401,11 +349,6 @@ export async function setDestinationMode(
   return { ok: true, connectionId };
 }
 
-// B2.4 dedicated provisioning: record a NEW attempt token + start time BEFORE the
-// Google calendars.insert, so an ambiguous provider response can be reconciled by
-// EXACT token match. Guarded to the dedicated mode + only when NOT yet provisioned
-// (app_created_calendar_id null) and NOT flagged ambiguous. Returns the token to
-// embed in the created calendar's description.
 export type ProvisioningAttemptResult =
   | { ok: true; connectionId: string; attemptToken: string }
   | { ok: false; reason: string };
@@ -429,10 +372,6 @@ export async function beginDedicatedProvisioningAttempt(
     .eq("destination_mode", "dedicated_app_created")
     .is("app_created_calendar_id", null)
     .is("destination_provisioning_ambiguous_at", null)
-    // CAS: only the FIRST caller mints the STABLE attempt token. A later retry
-    // (token already present) or a concurrent caller matches 0 rows and re-reads
-    // the claimed token, so every retry reconciles under ONE stable token and a
-    // concurrent double-create is detected as ambiguous (never silently adopted).
     .is("destination_provisioning_attempt_token", null)
     .select("id")
     .maybeSingle();
@@ -440,11 +379,6 @@ export async function beginDedicatedProvisioningAttempt(
   return { ok: true, connectionId: conn.id as string, attemptToken };
 }
 
-// B2.4 dedicated_app_created, record the Hone-CREATED (or reconciled) secondary
-// calendar as the destination. Sets the idempotency anchor (app_created_calendar_id)
-// + write target + safe display name + configured timestamp, clears the ambiguity
-// marker + the mutually-exclusive owned-validation fact. Guarded to the dedicated
-// mode: a wrong-mode row matches nothing and fails closed.
 export async function setDedicatedCalendarDestination(
   studioId: string,
   practitionerId: string,
@@ -472,9 +406,6 @@ export async function setDedicatedCalendarDestination(
   return { ok: true, connectionId: conn.id as string };
 }
 
-// B2.4 dedicated: mark the connection AMBIGUOUS (reconciliation found multiple
-// token matches). Readiness derives "needs_attention"; no calendar is auto-created
-// while this is set. Guarded to the dedicated mode + only when not yet provisioned.
 export async function markDedicatedProvisioningAmbiguous(
   studioId: string,
   practitionerId: string,
@@ -499,11 +430,6 @@ export async function markDedicatedProvisioningAmbiguous(
   return { ok: true, connectionId: conn.id as string };
 }
 
-// B2.4 existing_owned, record a server-VALIDATED owned calendar as the destination
-// (the caller has already confirmed accessRole === "owner" against Google's own
-// calendar list for this connection). Sets the write target + safe display name +
-// ownership-validated timestamp + configured timestamp, clears the mutually-
-// exclusive app-created anchor. Guarded to the existing_owned mode.
 export async function setOwnedCalendarDestination(
   studioId: string,
   practitionerId: string,
@@ -530,9 +456,6 @@ export async function setOwnedCalendarDestination(
   return { ok: true, connectionId: conn.id as string };
 }
 
-// Designate the studio's single calendar owner. Clears the flag on every other
-// connection in the studio FIRST (so the partial unique index never sees two
-// true rows), then sets it on the target.
 export async function designateStudioCalendarOwner(
   studioId: string,
   practitionerId: string,
@@ -544,7 +467,6 @@ export async function designateStudioCalendarOwner(
     .update({ is_studio_calendar_owner: false, updated_at: nowIso })
     .eq("studio_id", studioId)
     .neq("practitioner_id", practitionerId);
-  // Do not set the new owner over a failed clear: the partial unique index would reject it or two owners would coexist.
   if (clearError) {
     console.error("google_calendar_error:designate_owner:clear_others");
     return false;

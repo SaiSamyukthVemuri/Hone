@@ -9,25 +9,6 @@ import {
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { SignedConsentViewer } from "@/components/signed-consent-viewer";
 
-// PR #134. Practitioner-side per-client consent card. Renders on the
-// client profile. Server Component because it has no interactivity:
-// for v1 the practitioner views signed / unsigned state per active
-// template; clients are the ones who sign. Future PRs may add
-// "send a consent reminder" or "view full signed record" affordances
-// from here; both are deferred.
-//
-// Layout:
-//   * One row per active template.
-//   * Signed: title + 'Signed <timestamp> v<version>'.
-//   * Unsigned: title + 'Not signed' caption.
-//
-// Archived templates do NOT render here (they are not surfaced as
-// "things to chase up on"); historical signatures of now-archived
-// templates ARE included indirectly because the latest-per-template
-// helper is keyed on template_id regardless of current template
-// status. v1 keeps that data out of the card to keep the practitioner
-// surface focused.
-
 export function ConsentSignaturesCard({
   clientName,
   activeTemplates,
@@ -40,7 +21,6 @@ export function ConsentSignaturesCard({
     "id" | "title" | "form_type" | "version"
   >[];
   latestSignatures: PractitionerSignatureSummary[];
-  // The template read FAILED: say so; never render the empty state or a summary.
   unavailable?: boolean;
 }) {
   const latestByTemplateId = new Map<string, PractitionerSignatureSummary>();
@@ -50,8 +30,6 @@ export function ConsentSignaturesCard({
     }
   }
 
-  // Pre-treatment summary across the studio's non-card consent forms, so a
-  // missing / out-of-date required form is obvious before charting a session.
   const summary = summarizeConsent(unavailable ? [] : activeTemplates, latestByTemplateId);
 
   return (
@@ -109,11 +87,6 @@ export function ConsentSignaturesCard({
         <ul className="flex flex-col gap-2">
           {activeTemplates.map((t) => {
             const sig = latestByTemplateId.get(t.id);
-            // PR #137: photo_consent has accepted/denied/no-answer. This PR
-            // adds an "Outdated" state (signed an OLDER template version than
-            // the current active one → needs a re-sign). card_authorization
-            // keeps its legacy Signed/Not-signed shape (no outdated) via
-            // consentRowState, its re-sign flow lives elsewhere, untouched.
             const isPhoto = t.form_type === "photo_consent";
             const state = consentRowState(t, sig);
             const EMERALD =

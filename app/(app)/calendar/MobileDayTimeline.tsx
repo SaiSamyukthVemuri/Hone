@@ -45,16 +45,6 @@ import { NowLine } from "./NowLine";
 import { calendarBlockScopeLabel, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import type { DayAvailability } from "./DayColumn";
 
-// Single-day mobile timeline (PR: mobile calendar redesign). Renders ONE
-// selected day as a vertical 1px=1min timeline: the same positioning model as
-// the desktop DayColumn, but full-width with a single vertical scroll (no
-// horizontal week-grid panning). Reuses the exact grid constants, card markup,
-// service colors, NowLine, and studio-tz/12h-24h formatting. It renders + reads
-// data only; every create/edit action is delegated to the parent
-// (CalendarMobileDayView) via callbacks, which opens the existing drawers. No
-// booking/block server logic lives here.
-
-// 15-minute tap snapping, matching the desktop CLICK_SNAP behaviour.
 const CLICK_SNAP_MINUTES = 15;
 
 function hhmmToMinutes(hhmm: string | null | undefined): number | null {
@@ -75,14 +65,9 @@ type Props = {
   tz: string;
   timeFormat: TimeFormat;
   returnTo: string;
-  // HON-48: team calendar (practitioner capacity on) → name + color swatch.
   showPractitioner?: boolean;
-  // BLOCK-SCOPE F3: under practitioner capacity, names each block's scope
-  // ("All practitioners" / "Only <name>"). Absent: no scope label.
   blockScopeNames?: BlockScopeNames;
-  // Open the quick-book drawer at an exact 24h HH:MM on this day.
   onBookAt: (localTime: string) => void;
-  // Open the timed-block edit drawer for a tapped block.
   onEditBlock: (block: StudioTimedBlock) => void;
 };
 
@@ -105,8 +90,6 @@ export function MobileDayTimeline({
   const dayRef = useRef<HTMLDivElement>(null);
   const [overlapIds, setOverlapIds] = useState<string[] | null>(null);
 
-  // Out-of-hours tint (gray guidance only), identical model to DayColumn:
-  // closed day tints the whole grid; open day tints before-open + after-close.
   const gridTopMinutes = HOUR_START * 60;
   const tintRegions: Array<{ top: number; height: number }> = [];
   if (availability) {
@@ -127,7 +110,6 @@ export function MobileDayTimeline({
     }
   }
 
-  // Tap an empty part of the timeline → book at that snapped 24h time.
   function handleTapBook(clientY: number) {
     const rect = dayRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -172,7 +154,6 @@ export function MobileDayTimeline({
 
   return (
     <div className="relative flex" data-testid="mobile-day-timeline" data-date={date}>
-      {/* Time rail (left). Fixed-width, same 1px=1min hour offsets as the grid. */}
       <div
         className="relative w-14 shrink-0 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
         style={{ height: GRID_HEIGHT }}
@@ -192,7 +173,6 @@ export function MobileDayTimeline({
         ))}
       </div>
 
-      {/* Day area. Single column, full remaining width. */}
       <div
         ref={dayRef}
         className="relative flex-1"
@@ -206,7 +186,6 @@ export function MobileDayTimeline({
         )}
         {isToday && <NowLine tz={tz} />}
 
-        {/* Out-of-hours / closed tint. */}
         {tintRegions.map((r, i) => (
           <div
             key={`tint-${i}`}
@@ -216,7 +195,6 @@ export function MobileDayTimeline({
           />
         ))}
 
-        {/* Hour / half-hour grid lines. */}
         {Array.from({ length: VISIBLE_MINUTES / ROW_MINUTES }, (_, i) => i).map(
           (i) => (
             <div
@@ -232,8 +210,6 @@ export function MobileDayTimeline({
           ),
         )}
 
-        {/* Tap-to-book layer. Sits beneath every card (z-0) so it only fires on
-            empty space. touchAction:manipulation keeps native vertical scroll. */}
         <button
           type="button"
           aria-label={`Book on ${date}`}
@@ -242,7 +218,6 @@ export function MobileDayTimeline({
           className="absolute inset-0 z-0 cursor-pointer select-none outline-none transition-colors focus-visible:bg-sky-100/40 dark:focus-visible:bg-sky-900/20"
         />
 
-        {/* Recurring breaks (hidden on closed days, matching DayColumn). */}
         {!closedDay &&
           recurringBreaks.map((occ) => {
             const start = new Date(occ.starts_at);
@@ -282,7 +257,6 @@ export function MobileDayTimeline({
             );
           })}
 
-        {/* One-off timed blocks: tappable → edit drawer (owner-gated inside). */}
         {timedBlocks.map((tb) => {
           if (groupedBlockIds.has(timedBlockCollisionId(tb.id))) return null;
           const start = new Date(tb.starts_at);
@@ -324,7 +298,6 @@ export function MobileDayTimeline({
           );
         })}
 
-        {/* Appointments: tap → existing detail page (with returnTo). */}
         {groups.map((group) => {
           if (group.ids.some(id => blocksById.has(id)) && group.ids.length > 1) return (
             <button key={group.ids.join(":")} type="button" style={{ top: group.top, height: group.height }}
@@ -370,7 +343,6 @@ export function MobileDayTimeline({
           const terminal = ds !== "upcoming";
           const statusTag = appointmentStatusTag(ds);
           const noShow = ds === "no_show";
-          // No-show leads the line instead (see NO_SHOW_CARD_CLASS).
           const trailingTag = noShow ? null : statusTag;
           return (
             <Link
@@ -389,7 +361,6 @@ export function MobileDayTimeline({
                   {trailingTag ? ` · ${trailingTag}` : ""}
                 </span>
                 {practitionerIdentity && !practitionerRow && (
-                  // Too short for its own row: the name rides the time row.
                   <PractitionerTag
                     identity={practitionerIdentity}
                     className="font-medium"

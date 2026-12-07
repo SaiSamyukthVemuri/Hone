@@ -1,18 +1,5 @@
 "use client";
 
-/**
- * The Current view / New view switch for the session charting page.
- *
- * ONE MOUNTED TREE. Both views render the same page content in the same place; the switch only changes a
- * `data-charting-view` attribute, the layout classes around the content, and whether the "This visit" summary is
- * shown beside it. Nothing the practitioner is editing is unmounted by a switch, so unsaved values (the draft, the
- * machine panel's settings, the machine pick, the probe lot and its provenance) stay exactly where they are.
- * A test pins that the content node is the very same DOM node before and after a switch.
- *
- * The switch is a button outside every form: it submits nothing and calls no charting, appointment, message or
- * payment action. The only thing it asks the server for is to remember the choice (components/use-charting-view-
- * preference.ts), and a failure there only shows a notice.
- */
 import { useContext, type ReactNode } from "react";
 import { setChartingViewAction } from "@/app/(app)/charting-view-actions";
 import { useChartingViewPreference } from "@/components/use-charting-view-preference";
@@ -27,7 +14,6 @@ export function ChartingViewShell({
   children,
 }: {
   initialView: ChartingView;
-  /** Server-rendered "This visit" card, shown only in New view. Display only. */
   summary: ReactNode;
   children: ReactNode;
 }) {
@@ -42,7 +28,6 @@ export function ChartingViewShell({
         data-charting-view={state.view}
         className={isNew ? "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8" : undefined}
       >
-        {/* Always the first child, in every view: its position never changes, so it is never remounted. */}
         <div data-testid="charting-view-content" className="min-w-0">
           {children}
         </div>
@@ -62,7 +47,6 @@ export function ChartingViewShell({
   );
 }
 
-/** Rendered beside the session title. Only rendered when the switch is available (the page decides). */
 export function ChartingViewToggle() {
   const ctx = useContext(ChartingViewContext);
   if (ctx === null) return null;
@@ -97,7 +81,6 @@ export function ChartingViewToggle() {
   );
 }
 
-/** "This visit": a read-only summary of values the page already has. It reads and writes nothing. */
 export const VISIT_STEPS: ReadonlyArray<{ label: string; optional?: boolean }> = [
   { label: "Choose areas" },
   { label: "Enter settings" },
@@ -125,7 +108,6 @@ export function ChartingVisitSummary({
   areas: string[];
   count: number;
   nextVisitNoteRecorded: boolean;
-  /** List step 5 (Session payment) only where the page renders the payment card (an eligible owner). */
   paymentStep?: boolean;
 }) {
   const laser = kind === "laser";

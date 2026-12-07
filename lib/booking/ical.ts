@@ -1,6 +1,3 @@
-// Hand-rolled .ics generator. Conforms to enough of RFC 5545 to import cleanly
-// into Google Calendar, Apple Calendar, and Outlook.
-
 function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -33,11 +30,6 @@ export type IcsEvent = {
   attendeeName?: string;
 };
 
-// Build a multi-event VCALENDAR for the private subscription feed
-// (/calendar-feed/<token>.ics). Reuses the same escape + datetime
-// helpers as buildIcs so the encoded output is identical per event.
-// No ORGANIZER / ATTENDEE blocks here; the feed is read-only and the
-// practitioner is not an RSVP-able attendee on their own schedule.
 export function buildIcsFeed(events: ReadonlyArray<IcsEvent>): string {
   const now = toIcsDateTime(new Date());
   const lines: string[] = [

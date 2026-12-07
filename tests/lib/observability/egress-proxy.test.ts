@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parse as parseUrl } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-
 import { GET as ingestGET, POST as ingestPOST } from "@/app/ingest/[...path]/route";
 import { POST as monitoringPOST } from "@/app/monitoring/route";
 import {
@@ -12,30 +11,12 @@ import {
   SENTRY_PROJECT_ID,
   posthogUpstreamUrl,
 } from "@/lib/observability/egress-proxy";
-
-// ===========================================================================
-// #828 G-07/G-26 + G-08: what the same-origin /ingest (PostHog) and
-// /monitoring (Sentry) proxies actually put ON THE WIRE.
-//
-// A real local HTTP server stands in for the upstream. fetch is stubbed only
-// to point the request at it: the handler's method, headers and body go out
-// over a real socket, and the server records exactly what arrived. Requests
-// come "from" pages whose URLs carry record ids, with the headers a browser
-// sends on a same-origin request (Referer = the full page URL, Origin, the
-// Supabase auth cookie) plus Authorization and the client IP.
-//
-// NEGATIVE CONTROL: the same request through Next's own rewrite proxy (the
-// code path a bare next.config.ts rewrite to an external origin takes) arrives
-// at the upstream WITH the Referer and Cookie. All values are SYNTHETIC.
-// ===========================================================================
-
 const CLIENT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const SESSION = "0a1b2c3d-4e5f-4061-8273-8495a6b7c8d9";
 const APPT = "11111111-2222-4333-8444-555555555555";
 const UUID_ANYWHERE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const AUTH_COOKIE = "sb-localproject-auth-token=base64-eyJTEST.SESSION.JWT";
 const PAGES = [`/clients/${CLIENT}/sessions/${SESSION}?tab=photos`, `/calendar/${APPT}`];
-
 function browserHeaders(page: string, extra: Record<string, string> = {}): Record<string, string> {
   return {
     referer: `https://hone.care${page}`,
@@ -50,7 +31,6 @@ function browserHeaders(page: string, extra: Record<string, string> = {}): Recor
     ...extra,
   };
 }
-
 type Captured = { method: string; url: string; headers: IncomingHttpHeaders; body: Buffer };
 let upstream: Server;
 let upstreamPort = 0;
@@ -65,7 +45,6 @@ const respond = (res: import("node:http").ServerResponse): void => {
   });
   res.end('{"ok":true}');
 };
-
 beforeAll(async () => {
   upstream = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -79,7 +58,6 @@ beforeAll(async () => {
   upstreamPort = (upstream.address() as { port: number }).port;
 });
 afterAll(() => new Promise<void>((r) => upstream.close(() => r())));
-
 const realFetch = globalThis.fetch;
 const upstreamUrls: string[] = [];
 afterEach(() => {
@@ -87,8 +65,6 @@ afterEach(() => {
   captured.length = 0;
   upstreamUrls.length = 0;
 });
-
-/** Point the handler's outbound fetch at the capture server, unchanged otherwise. */
 function routeFetchToCapture(): void {
   vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
     const u = new URL(String(input));
@@ -96,7 +72,6 @@ function routeFetchToCapture(): void {
     return realFetch(`http://127.0.0.1:${upstreamPort}${u.pathname}${u.search}`, init);
   });
 }
-
 function expectNothingFromTheBrowser(c: Captured, page: string): void {
   const h = c.headers;
   for (const name of ["referer", "origin", "cookie", "authorization", "x-forwarded-for", "x-real-ip", "sec-fetch-site"]) {
@@ -107,7 +82,6 @@ function expectNothingFromTheBrowser(c: Captured, page: string): void {
   expect(UUID_ANYWHERE.test(wire), `a record id reached the upstream from ${page}: ${wire}`).toBe(false);
   expect(wire).not.toContain("auth-token");
 }
-
 describe("/ingest (PostHog): only allowlisted headers leave", () => {
   for (const page of PAGES) {
     it(`POST /flags and /e from ${page.split("?")[0]}: no Referer, Cookie, Origin, IP or id; body byte-identical`, async () => {
@@ -137,7 +111,6 @@ describe("/ingest (PostHog): only allowlisted headers leave", () => {
         "https://us.i.posthog.com/i/v0/e/?v=2&compression=base64",
       ]);
     });
-
     it(`GET /static and /array (SDK assets) from ${page.split("?")[0]} go to the assets host, headers stripped`, async () => {
       routeFetchToCapture();
       await ingestGET(new Request("https://hone.care/ingest/static/1.404.1/x.js", { headers: browserHeaders(page) }), {
@@ -153,7 +126,6 @@ describe("/ingest (PostHog): only allowlisted headers leave", () => {
       for (const c of captured) expectNothingFromTheBrowser(c, page);
     });
   }
-
   it("refuses paths outside the allowlist (not a general proxy), other methods and oversize bodies", async () => {
     routeFetchToCapture();
     const ctx = (p: string[]) => ({ params: Promise.resolve({ path: p }) });
@@ -169,7 +141,6 @@ describe("/ingest (PostHog): only allowlisted headers leave", () => {
     ).toBe(413);
     expect(captured).toHaveLength(0);
   });
-
   it("an upstream failure is a bare 502 with no detail", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new Error(`boom /clients/${CLIENT}`)));
     const res = await ingestPOST(new Request("https://hone.care/ingest/e/", { method: "POST", body: "x" }), {
@@ -179,12 +150,10 @@ describe("/ingest (PostHog): only allowlisted headers leave", () => {
     expect(await res.text()).toBe("");
   });
 });
-
 describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for Hone's DSN", () => {
   const envelope = (dsn: string) =>
     `${JSON.stringify({ event_id: "9f2c5e1d7a6b4c3e8f0a1b2c3d4e5f60", dsn })}\n{"type":"event"}\n{"message":"x"}\n`;
   const OWN_DSN = `https://publickey@${SENTRY_DSN_HOST}/${SENTRY_PROJECT_ID}`;
-
   for (const page of PAGES) {
     it(`an envelope from ${page.split("?")[0]} reaches Sentry's envelope endpoint without the browser's headers`, async () => {
       routeFetchToCapture();
@@ -199,7 +168,6 @@ describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for H
       expect(res.status).toBe(200);
       expect(res.headers.get("set-cookie")).toBeNull();
       expect(res.headers.get("x-internal-upstream")).toBeNull();
-      // The SDK's back-off signals come through (Codex P2 4304118573).
       expect(res.headers.get("x-sentry-rate-limits")).toBe("60:transaction:key");
       expect(res.headers.get("retry-after")).toBe("60");
       expect(upstreamUrls).toEqual([`https://${SENTRY_DSN_HOST}/api/${SENTRY_PROJECT_ID}/envelope/`]);
@@ -207,7 +175,6 @@ describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for H
       expect(captured[0]!.body.toString()).toBe(body);
     });
   }
-
   it("refuses a foreign DSN, a malformed envelope and an oversize body: never an open relay", async () => {
     routeFetchToCapture();
     const post = (b: string | Uint8Array) =>
@@ -219,7 +186,6 @@ describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for H
     expect((await post(new Uint8Array(MAX_PROXY_BODY_BYTES + 1))).status).toBe(413);
     expect(captured).toHaveLength(0);
   });
-
   it("the pinned DSN host and project are the ones every runtime is configured with", () => {
     for (const f of ["instrumentation-client.ts", "sentry.server.config.ts", "sentry.edge.config.ts"]) {
       const src = readFileSync(path.join(process.cwd(), f), "utf8");
@@ -227,7 +193,6 @@ describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for H
     }
   });
 });
-
 describe("NEGATIVE CONTROL: a bare rewrite (Next's external-rewrite proxy) forwards the browser's headers", () => {
   it("Referer with the record id, and the auth Cookie, arrive at the upstream", async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -258,18 +223,15 @@ describe("NEGATIVE CONTROL: a bare rewrite (Next's external-rewrite proxy) forwa
     expect(captured[0]!.headers["x-forwarded-for"]).toContain("203.0.113.7");
   });
 });
-
 describe("source guard: the bare rewrites are gone and the SDK uses the tunnel route", () => {
   const read = (f: string) => readFileSync(path.join(process.cwd(), f), "utf8");
   const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
   it("next.config.ts rewrites nothing to PostHog or Sentry and sets no tunnelRoute", () => {
     const src = code(read("next.config.ts"));
     expect(src).not.toMatch(/posthog\.com/);
     expect(src).not.toMatch(/\btunnelRoute\s*:/);
     expect(src).not.toMatch(/source:\s*["']\/ingest/);
   });
-
   it("instrumentation-client.ts tunnels Sentry through /monitoring and keeps PostHog on /ingest", () => {
     const src = code(read("instrumentation-client.ts"));
     expect(src).toMatch(/tunnel:\s*"\/monitoring"/);

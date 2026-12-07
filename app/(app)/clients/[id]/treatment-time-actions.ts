@@ -43,7 +43,6 @@ export async function upsertTreatmentGoalAction(
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   const supabase = await createClient();
 
-  // Verify client belongs to this studio (defense in depth above RLS).
   const { data: client, error: clientErr } = await supabase
     .from("clients")
     .select("id")
@@ -55,8 +54,6 @@ export async function upsertTreatmentGoalAction(
   }
   if (!client) return { ok: false, error: "Client not found." };
 
-  // Upsert by client_id (unique constraint). On conflict, update in place
-  // and stamp updated_at.
   const { error } = await supabase
     .from("treatment_goals")
     .upsert(

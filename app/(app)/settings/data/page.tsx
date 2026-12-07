@@ -48,13 +48,11 @@ function fmt(n: number): string {
 
 export default async function DataSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  // WS-D: studio data export is owner-only (the action already refuses; the page no longer shows a non-owner the studio-wide totals).
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can view and export studio data.</OwnerOnlyNotice>;
   }
   const { clientCount, sessionCount, entryCount } = await loadCounts(studio.id);
 
-  // One source for what this page claims and what the ZIP contains.
   const included = exportedResources();
   const pending = pendingResources();
   const withheld = excludedResources();
@@ -62,9 +60,6 @@ export default async function DataSettingsPage() {
   return (
     <div className="flex flex-col gap-10">
       <section className="flex flex-col gap-5">
-        {/* UI-R02. This page spelled its heading a SECOND way — Fraunces, bold,
-            plus an inline letterSpacing override — while /notifications used
-            `text-3xl font-semibold tracking-tight`. One page, one spelling. */}
         <PageHeader title="Your data" headingLevel={2} focusTitle />
         <p className="max-w-[640px] text-base leading-relaxed text-neutral-700 dark:text-neutral-300 md:text-lg">
           {studio.name} has {fmt(clientCount)}{" "}
@@ -85,15 +80,6 @@ export default async function DataSettingsPage() {
         </p>
       </section>
 
-      {/* TRUTH-01A. The three lists below are GENERATED from
-          lib/export/resource-registry.ts, the same declaration the exporter
-          reads to decide what to write. They used to be hand-written bullets,
-          and they had drifted the way hand-written lists do: the "Included"
-          list described the export loosely, and "Not included" named exactly
-          two omissions when the real answer was forty resources - which read,
-          to an owner about to rely on this as a backup, as "everything else is
-          in there". A page and an exporter cannot disagree when there is only
-          one list. */}
       <DataCard
         anchorId="export-data"
         title="Export your data"
@@ -200,9 +186,6 @@ export default async function DataSettingsPage() {
         </div>
       </DataCard>
 
-      {/* IMPORT-01. This card used to promise "Coming this week", which was
-          already stale and now contradicts the other import surface. Both
-          surfaces must tell one story: Hone runs the migration. */}
       <DataCard
         anchorId="import-csv"
         title="Import clients from CSV"
@@ -242,28 +225,11 @@ function DataCard({
   body,
   children,
 }: {
-  // Stable anchor so Global Search can resolve an individual data control
-  // ("export", "delete all studio data") to its exact card, not the page top.
   anchorId: string;
   title: string;
   body: string;
   children: React.ReactNode;
 }) {
-  // UI-R02. This was `style={{ border: "1px solid #E5E2DA" }}` — an inline hex
-  // that no `dark:` variant can reach, so all three cards drew a warm-beige
-  // rule on a near-black ground in dark mode. #E5E2DA is Hone's MARKETING rule
-  // (13 email templates, the login and no-access pages, marketingNav), and this
-  // was the only one of 48 files under app/(app)/settings using it — alongside
-  // the only Fraunces heading in the section. Drift, not a brand decision.
-  //
-  // Card also adds a radius these cards never had: the inline border drew square
-  // corners while every other bordered surface in the app is `rounded-lg`.
-  //
-  // h3, restored. An earlier revision demoted these to h2 on the premise that
-  // "the page's only other heading is PageHeader's h1" — which was WRONG:
-  // settings/layout.tsx renders <h1>Settings</h1> for every settings route. The
-  // real hierarchy is h1 Settings -> h2 Your data -> h3 these sections, so h2
-  // here would sit at the same depth as the page's own title.
   return (
     <Card
       as="section"

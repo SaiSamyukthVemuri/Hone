@@ -1,12 +1,3 @@
-// Clinical-notes EXPORT / PRINT view (migration 0126). Authenticated
-// practitioner route only. It lives under app/(app) so the same studio-member
-// auth + RLS that guards the profile guards this page. It is NOT reachable from
-// the client portal, public booking, receipts, email, or SMS.
-//
-// Renders the two clinical record kinds as clearly-separate, dated sections with
-// full attribution, area tags, and revision/superseded markers, in a layout
-// optimised for print. No mutations; read-only.
-
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";

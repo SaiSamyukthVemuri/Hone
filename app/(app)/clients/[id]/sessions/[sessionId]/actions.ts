@@ -25,10 +25,6 @@ import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 
 const VALID_MODES: ReadonlyArray<ElectrolysisMode> = ["thermo", "galv", "blend"];
 
-// Pulse delay is recorded only when multiple pulses were done (pulse_count >
-// 1); a single-pulse entry stores null. When applicable the value must be in
-// [0.03, 1.90], an out-of-range value throws the same clean message the UI
-// shows. Rounded to 2 decimal places.
 function resolvePulseDelay(
   value: FormDataEntryValue | null,
   pulseCount: number,
@@ -49,9 +45,6 @@ function clampedPulseCount(value: FormDataEntryValue | null): number {
   return Math.min(PULSE_COUNT_MAX, Math.max(PULSE_COUNT_MIN, n));
 }
 
-// A pass is REFUSED, never quietly altered, when a reading it carries is outside what the form allows. The form's own min/max stop an honest
-// browser; a forged POST or a caller that skips them used to have the value dropped to null (or clamped) and the pass reported as saved, so a
-// reading the practitioner typed vanished with no word. Only the fields the mode owns are checked (the rest are ignored, as before).
 type BoundSpec = { field: string; label: string; min: number; max?: number; integer?: boolean };
 function outOfRangeReading(formData: FormData, specs: ReadonlyArray<BoundSpec>): string | null {
   for (const { field, label, min, max, integer } of specs) {
@@ -79,16 +72,11 @@ function nullableNumber(value: FormDataEntryValue | null): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-// Non-negative numeric (fractional ok). Out-of-range / invalid → null, matching
-// the lenient pickInteger pattern. Used for galvanic_ma, units_of_lye, and
-// thermolysis_duration_seconds (all sub-integer readings, e.g. PicoBlend 0.733s).
 function nonNegNumber(value: FormDataEntryValue | null): number | null {
   const n = nullableNumber(value);
   return n != null && n >= 0 ? n : null;
 }
 
-// Parses a JSON array of strings from form data and returns trimmed,
-// deduplicated, non-empty entries. Falls back to [] for any malformed input.
 function parseAreasJson(value: FormDataEntryValue | null): string[] {
   if (typeof value !== "string" || value.trim() === "") return [];
   let parsed: unknown;
@@ -127,19 +115,6 @@ async function assertSessionVisible(
   if (!data) throw new Error("Session not found.");
 }
 
-// Migration 0019/0020 plumbing: every electrolysis entry should point at a
-// session block. After the 0020 backfill, all pre-existing sessions have a
-// "Main" block. For sessions created entirely after 0019 (no entries yet), the
-// first block is created on demand from the entry's own treatment params.
-//
-// L18 Phase 2: this helper NO LONGER READS OR WRITES the database. Finding the
-// primary block (and creating it when the session has none) now happens
-// inside `add_electrolysis_pass` (migration 0166), in the same transaction as
-// the entry and under a row lock. Two defects go with the move: the block and
-// the entry can no longer commit separately (a failed entry write used to leave
-// an orphan block behind), and the read-then-insert race that could produce two
-// "Main" blocks for concurrent first entries is gone. All this builds is the
-// value bag the command uses when it does have to create that first block.
 type EnsureBlockParams = {
   sessionId: string;
   mode: ElectrolysisMode | null;
@@ -164,18 +139,6 @@ function defaultBlockValues(params: EnsureBlockParams): Record<string, unknown> 
   };
 }
 
-// Chip-loading fix: the write action reports a DISCRIMINATED outcome so the form
-// can tell the three states apart and NEVER blind-retry a write that may already
-// have persisted:
-//   * ok         : verified: the row was created AND a SEPARATE read-back of the
-//                   stored observation_chips matched what was submitted.
-//   * invalid    , nothing was inserted; the submitted chips were unreadable
-//                   (malformed JSON) or not an array. Safe to fix + resubmit.
-//   * not_persisted, the insert itself failed; no row exists. Safe to retry.
-//   * unverified : a row WAS created (entryId returned) but the stored chips
-//                   could not be confirmed. NOT atomic: the row is not rolled
-//                   back (no transaction/RPC in scope), so the caller must NOT
-//                   silently resubmit; it surfaces a recovery message + reload.
 export type AddElectrolysisEntryResult =
   | { ok: true; entryId: string; observationChips: string[] }
   | { ok: false; code: "invalid_input"; error: string }
@@ -187,13 +150,6 @@ const CHIPS_UNREADABLE_ERROR =
 const CHIPS_UNVERIFIED_ERROR =
   "This pass may have been saved, but we couldn't confirm your observations recorded correctly. Don't re-add it: reload the session to check first.";
 
-// Strict parse of the submitted observation_chips form field.
-//   * Absent / blank string  → no chips selected (valid; normalizes to []).
-//   * Valid JSON array       → canonicalized + deduped via normalizeChips.
-//   * Present, non-empty, but NOT parseable JSON → invalid (fail before insert).
-//   * Parses to a non-array (object/string/number/boolean/null) → invalid.
-// Never coerces malformed/non-array input to [], that would silently discard the
-// practitioner's selections and then "verify" the empty value as success.
 function parseSubmittedChips(
   raw: FormDataEntryValue | null,
 ): { ok: true; chips: string[] } | { ok: false } {
@@ -210,12 +166,6 @@ function parseSubmittedChips(
   return { ok: true, chips: normalizeChips(parsed) };
 }
 
-// L18 Phase 2: the block/entry atomicity exception that used to sit here is
-// RETIRED. This action is still block-coupled, when the submitted form omits
-// `block_id` (a legacy caller shape it deliberately still supports) the primary
-// block has to be found or created, but both halves now happen inside
-// `add_electrolysis_pass` (migration 0166), in one transaction. A failed entry
-// write can no longer leave an orphan block behind.
 export async function addElectrolysisEntryAction(
   formData: FormData,
 ): Promise<AddElectrolysisEntryResult> {
@@ -226,17 +176,8 @@ export async function addElectrolysisEntryAction(
   if (typeof sessionId !== "string" || !sessionId) throw new Error("Missing session.");
   if (typeof clientId !== "string" || !clientId) throw new Error("Missing client.");
   if (areas.length === 0) throw new Error("Area is required.");
-  // The legacy `area` column is still NOT NULL in the schema. Migration 0017
-  // adds `areas text[]`, but the column stays around for backwards compat
-  // until a follow-up migration drops it. Mirror the first array value.
   const area = areas[0];
 
-  // Chip-loading fix: parse the STRUCTURED observation chips FIRST, before any
-  // studio lookup / session read / insert. A malformed or non-array payload
-  // fails the whole action here, nothing is inserted, no verification query
-  // runs, and we never silently coerce lost selections to [] and then "verify"
-  // that empty value as success (the exact silent-loss path this incident is
-  // about). Absent/blank/empty-array all normalize to [] and proceed.
   const chipParse = parseSubmittedChips(formData.get("observation_chips"));
   if (!chipParse.ok) {
     return { ok: false, code: "invalid_input", error: CHIPS_UNREADABLE_ERROR };
@@ -252,8 +193,6 @@ export async function addElectrolysisEntryAction(
   const { studio } = await getCurrentPractitionerWithStudio();
   await assertSessionVisible(studio.id, clientId, sessionId);
 
-  // Migration 0011: Apilus parameters are now per-entry. Galvanic carries
-  // no apilus_modality or energy_level even if the form happens to submit one.
   const apilusModalityRaw = pickEnum(
     formData.get("apilus_modality"),
     APILUS_MODALITY_VALUES,
@@ -262,7 +201,6 @@ export async function addElectrolysisEntryAction(
   const energyLevelRaw = pickInteger(formData.get("energy_level"), {
     min: 0,
   });
-  // The write and its range check use ONE rule, so they cannot drift: an energy level this mode will not store is not checked either.
   const keepsEnergyLevel = mode !== "galv";
   const energyLevel = keepsEnergyLevel ? energyLevelRaw : null;
   const minutesPerformed = pickInteger(formData.get("minutes_performed"), {
@@ -276,10 +214,6 @@ export async function addElectrolysisEntryAction(
   const hairsTreated = pickInteger(formData.get("hairs_treated"), { min: 0 });
   const probeSize = nullableString(formData.get("probe_size"));
 
-  // Migration 0042: structured blend / galvanic readings, mode-gated so a
-  // thermolysis entry never carries galvanic numbers (and vice versa).
-  // Out-of-range values are coerced to null (lenient, like the other
-  // numeric fields); the DB CHECK is the final guard.
   const wantGalv = mode === "galv" || mode === "blend";
   const wantThermo = mode === "thermo" || mode === "blend";
   const rangeRefusal = outOfRangeReading(formData, [
@@ -306,29 +240,18 @@ export async function addElectrolysisEntryAction(
   const galvanicDurationSeconds = wantGalv
     ? pickInteger(formData.get("galvanic_duration_seconds"), { min: 0 })
     : null;
-  // galvanic_intensity_percent is a RETIRED reading: the "add another pass" form
-  // no longer sends it and this action deliberately does NOT read it, so a forged
-  // form field can never land. New rows always store NULL (see the insert below).
   const thermolysisIntensityPercent = wantThermo
     ? pickInteger(formData.get("thermolysis_intensity_percent"), {
         min: 0,
         max: 100,
       })
     : null;
-  // Thermolysis duration is fractional (e.g. PicoBlend 0.733s), parse as a
-  // decimal, NOT pickInteger, or 0.733 would silently truncate to 0. Matches the
-  // block form's write path and the numeric DB column.
   const thermolysisDurationSeconds = wantThermo
     ? nonNegNumber(formData.get("thermolysis_duration_seconds"))
     : null;
   const unitsOfLye = wantGalv ? nonNegNumber(formData.get("units_of_lye")) : null;
 
-  // The simplified entry form passes block_id explicitly so multi-block
-  // sessions target the correct block. Legacy form callers omit this; for
-  // them we look up (or create) the primary block via ensureBlockForSession.
   const explicitBlockId = nullableString(formData.get("block_id"));
-  // When absent, the command finds-or-creates the primary block itself; these
-  // are only the values it uses if it has to create one.
   const blockDefaults = defaultBlockValues({
     sessionId,
     mode,
@@ -347,20 +270,12 @@ export async function addElectrolysisEntryAction(
   );
 
   const supabase = await createClient();
-  // PR 3: never trust a client-supplied probe_lot_id. It must be a well-formed
-  // UUID that belongs to THIS studio's probe_lots inventory; otherwise reject.
-  // (An absent/free-text lot is fine: probe_lot_number is a separate manual
-  // field and is not made "inventory-verified" here.)
   const lotCheck = await validateProbeLotId(
     supabase,
     studio.id,
     nullableString(formData.get("probe_lot_id")),
   );
   if (!lotCheck.ok) throw new Error(lotCheck.error);
-  // L18 Phase 2: block resolution + the entry write are ONE transaction via
-  // add_electrolysis_pass (migration 0166). The returned entry id comes from
-  // the command's own RETURNING, not a post-commit re-read, so the chip
-  // verification below is still a genuinely SEPARATE read.
   const { data: passRows, error } = await supabase.rpc("add_electrolysis_pass", {
     p_session_id: sessionId,
     p_client_id: clientId,
@@ -385,8 +300,6 @@ export async function addElectrolysisEntryAction(
     p_hairs_treated: hairsTreated,
     p_galvanic_ma: galvanicMa,
     p_galvanic_duration_seconds: galvanicDurationSeconds,
-    // galvanic_intensity_percent is RETIRED: the command takes no parameter for
-    // it, so a new row always stores NULL: enforced by the database, not here.
     p_thermolysis_intensity_percent: thermolysisIntensityPercent,
     p_thermolysis_duration_seconds: thermolysisDurationSeconds,
     p_units_of_lye: unitsOfLye,
@@ -396,9 +309,6 @@ export async function addElectrolysisEntryAction(
     ? (passRows[0] as { entry_id?: string } | undefined)
     : (passRows as { entry_id?: string } | null);
   if (error || !inserted?.entry_id) {
-    // The command raises before writing anything, and rolls back the block with
-    // the entry, so a failure here means NO row exists. Safe for the caller to
-    // retry, and the message is mapped, never the raw database text.
     return {
       ok: false,
       code: "not_persisted",
@@ -409,14 +319,6 @@ export async function addElectrolysisEntryAction(
   }
   const entryId = inserted.entry_id;
 
-
-  // PERSISTED-ROW VERIFICATION (structural guard against the silent partial-write
-  // defect class behind this incident: an insert can "succeed" yet the clinical
-  // field never land). This is a SEPARATE read of the row we just created, by its
-  // exact id and scoped to the session (already confirmed to belong to this
-  // studio via assertSessionVisible; RLS enforces the studio boundary), then a
-  // STRICT check of the raw stored array (raw duplicates / non-canonical / non-array
-  // all fail, never masked by dedup).
   const { data: verifyRow, error: verifyErr } = await supabase
     .from("electrolysis_entries")
     .select("observation_chips")
@@ -424,12 +326,6 @@ export async function addElectrolysisEntryAction(
     .eq("session_id", sessionId)
     .maybeSingle();
 
-  // NOTE ON ATOMICITY: the insert has already committed. There is no transaction
-  // or RPC in this emergency scope to roll it back, so a verification failure is a
-  // PERSISTED-but-UNVERIFIED state, not a clean pre-insert failure. We return the
-  // created entryId and a recovery message; we do NOT delete the row and do NOT
-  // report success. The caller must block a blind resubmit (which would create a
-  // duplicate clinical entry) and route the practitioner to reload/inspect.
   if (verifyErr || !verifyRow) {
     return { ok: false, code: "unverified", entryId, error: CHIPS_UNVERIFIED_ERROR };
   }
@@ -443,7 +339,6 @@ export async function addElectrolysisEntryAction(
 
   revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
   revalidatePath(`/clients/${clientId}`);
-  // Verified: return the created id + the confirmed stored value.
   return { ok: true, entryId, observationChips };
 }
 
@@ -474,15 +369,6 @@ export async function addLaserEntryAction(formData: FormData): Promise<ActionRes
       : null;
 
   const supabase = await createClient();
-  // L18 Phase 1A: written through the narrow reviewed command
-  // `create_laser_entry` (migration 0164) rather than a direct table INSERT.
-  // The command is SECURITY DEFINER with a pinned empty search_path; it
-  // requires a non-null auth.uid(), resolves the studio and client from the
-  // trusted `sessions` row, requires the caller to be an ACTIVE practitioner of
-  // that studio, and re-checks the asserted client. This action writes ONLY
-  // laser_entries (it has no session_blocks dependency) which is why it is
-  // the one writer this phase could move atomically. The thrown message shape
-  // is unchanged.
   const { error } = await supabase.rpc("create_laser_entry", {
     p_session_id: sessionId,
     p_client_id: clientId,
@@ -499,13 +385,6 @@ export async function addLaserEntryAction(formData: FormData): Promise<ActionRes
   return ACTION_OK;
 }
 
-// Migration 0114: a treatment PASS (an electrolysis_entries / laser_entries row)
-// is removed by an AUDITED SOFT-DELETE, deleted_at/deleted_by/delete_reason,
-// NEVER a hard delete. The clinical record is preserved (and still visible in
-// audit/history) but hidden from every active view. This mirrors the
-// session_blocks soft-delete pattern (softDeleteSessionBlockAction, 0019). Only
-// the selected pass is voided; the block/area, session, appointment, client,
-// other passes, and photos are untouched.
 async function softDeleteEntry(
   table: "electrolysis_entries" | "laser_entries",
   formData: FormData,
@@ -517,7 +396,6 @@ async function softDeleteEntry(
   if (typeof id !== "string" || !id) throw new Error("Missing entry id.");
   if (typeof sessionId !== "string" || !sessionId) throw new Error("Missing session.");
   if (typeof clientId !== "string" || !clientId) throw new Error("Missing client.");
-  // Reason is optional but captured for the audit trail when provided.
   const reason =
     typeof rawReason === "string" && rawReason.trim().length > 0
       ? rawReason.trim()
@@ -527,36 +405,8 @@ async function softDeleteEntry(
   if (!practitioner.active) {
     throw new Error("Inactive practitioners cannot remove passes.");
   }
-  // Verifies the session belongs to THIS studio + client (rejects cross-studio).
   await assertSessionVisible(studio.id, clientId, sessionId);
 
-  // L18 FINAL (migration 0169) revoked INSERT/UPDATE/DELETE from `authenticated`
-  // on both pass tables; only SELECT remains. The soft-delete UPDATE therefore
-  // has to run as service_role, the authenticated client now fails it with
-  // 42501, which is exactly the production regression this restores.
-  //
-  // Service_role BYPASSES RLS, so RLS no longer contributes anything to tenant
-  // isolation on this write. Everything above is therefore load-bearing, and the
-  // filter below re-states the whole lineage chain rather than leaning on it:
-  //
-  //   * the actor is a server-resolved ACTIVE practitioner of `studio`
-  //     (getCurrentPractitionerWithStudio -> session cookie -> auth.getUser());
-  //     the browser cannot supply a practitioner or studio id.
-  //   * assertSessionVisible has already proved `sessionId` names a session in
-  //     BOTH that studio and the route's client, read through the AUTHENTICATED
-  //     client so the caller's own visibility still gates it.
-  //   * `.eq("id", id)` is the primary key, so at most one row can ever match.
-  //   * `.eq("session_id", sessionId)` pins the row to that proved session.
-  //     session_id is NOT NULL and FK-constrained, so an entry belonging to
-  //     another session (and therefore to another client or studio) cannot
-  //     match. Neither pass table carries its own studio_id/client_id; the
-  //     session IS the lineage, which is why this predicate is the boundary.
-  //   * `.is("deleted_at", null)` keeps it to a single ACTIVE pass, rejecting a
-  //     double-void instead of restamping an already-removed row.
-  //
-  // The sibling pass in the same area, the block, the session, the appointment,
-  // the client and the photos are all untouched: nothing but this one entry id
-  // is addressed, and the write is an UPDATE of the three soft-delete columns.
   const admin = createAdminClient();
   const { data, error } = await admin
     .from(table)
@@ -570,9 +420,6 @@ async function softDeleteEntry(
     .is("deleted_at", null)
     .select("id");
   if (error) {
-    // Never surface the raw database message to the practitioner: with the
-    // service-role client it can name tables, columns and privilege state. Log
-    // the sqlstate + non-clinical ids for operators and return fixed copy.
     safeLog.error(
       JSON.stringify({
         event: "remove_pass_update_failed",
@@ -586,10 +433,6 @@ async function softDeleteEntry(
     );
     throw new Error("Could not remove this pass. Please try again.");
   }
-  // Exactly one active pass must have changed. Zero means it was already removed
-  // (or never belonged to this session), a SAFE failure, never a silent success.
-  // More than one is impossible against a primary key, so it is treated as a
-  // hard fault rather than assumed benign.
   if (!data || data.length !== 1) {
     if (data && data.length > 1) {
       safeLog.error(
@@ -639,9 +482,6 @@ export async function updateSessionPriceAction(formData: FormData): Promise<void
   }
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  // HON-44 (Sam decision 12): price changes are owner-only. The role comes from
-  // the authenticated practitioner. This is the APP half; the database command
-  // set_session_price still admits any member until 0254.
   if (practitioner.role !== "owner") throw new Error("Only the studio owner can change prices.");
   await assertSessionVisible(studio.id, clientId, sessionId);
 
@@ -656,13 +496,6 @@ export async function updateSessionPriceAction(formData: FormData): Promise<void
   revalidatePath(`/clients/${clientId}`);
 }
 
-// PR #190 (clinical memory, migration 0082). Saves the plan for the
-// client's NEXT visit, written while charting this one. Optional;
-// empty input clears the note. Surfaced as "From last visit" context
-// on the next charting screen and in the previous-session panels.
-// PR #191: returns a result instead of throwing so the form can show
-// explicit saved / error feedback (Chloe could not tell whether her
-// note saved).
 export type NextSessionNoteResult =
   | { ok: true; cleared: boolean }
   | { ok: false; error: string };
@@ -710,22 +543,17 @@ export async function updateSessionPerformerAction(
   const { studio } = await getCurrentPractitionerWithStudio();
   await assertSessionVisible(studio.id, clientId, sessionId);
 
-  // Confirm the chosen practitioner belongs to this studio (RLS already
-  // restricts visibility, but a second check guards against tampering).
   const newPerformerId = typeof performerId === "string" && performerId
     ? performerId
     : null;
 
-  // The same-studio check on the chosen practitioner now happens INSIDE the
-  // command, in the same transaction as the write, so a practitioner cannot be
-  // moved out of the studio between the check and the update.
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_session_performer", {
     p_session_id: sessionId,
     p_client_id: clientId,
     p_performer_id: newPerformerId,
   });
-  if (error) return actionFailed(mapSessionCommandError(error)); // already a safe, specific sentence
+  if (error) return actionFailed(mapSessionCommandError(error));
   revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
   revalidatePath(`/clients/${clientId}`);
   return ACTION_OK;
@@ -802,18 +630,11 @@ export async function editSessionStartedAtAction(
   }
   const newStartedAtIso = newDate.toISOString();
 
-  // The studio is no longer needed here: the command derives it from the
-  // session itself. The active check stays so the practitioner sees the exact
-  // same message without a round trip.
   const { practitioner } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) {
     return { ok: false, error: "Inactive practitioners cannot edit sessions." };
   }
 
-  // L18 Phase 3: the read-validate-write-audit sequence is now ONE transaction
-  // via edit_session_started_at (migration 0167). Previously the update
-  // committed first and the session_audit insert followed with only a console
-  // log on failure, so a corrected time could exist with no audit trail.
   const supabase = await createClient();
   const { error } = await supabase.rpc("edit_session_started_at", {
     p_session_id: sessionId,
@@ -851,13 +672,12 @@ export async function softDeleteSessionAction(formData: FormData): Promise<Actio
   await assertSessionVisible(studio.id, clientId, sessionId);
 
   const supabase = await createClient();
-  // deleted_by is derived by the command from auth.uid(), never sent.
   const { error } = await supabase.rpc("soft_delete_session", {
     p_session_id: sessionId,
     p_client_id: clientId,
     p_reason: reason,
   });
-  if (error) return actionFailed(mapSessionCommandError(error)); // already a safe, specific sentence
+  if (error) return actionFailed(mapSessionCommandError(error));
 
   revalidatePath(`/clients/${clientId}`);
   revalidatePath("/dashboard");

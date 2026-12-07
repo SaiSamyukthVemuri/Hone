@@ -1,6 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { createServiceAction, updateServiceAction } from "@/app/(app)/settings/services/actions";
-
 const db = vi.hoisted(() => ({
   insert: vi.fn(),
   update: vi.fn(),
@@ -15,7 +14,6 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ from: () => db }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-
 function olderForm() {
   const data = new FormData();
   data.set("name", "Consultation");
@@ -23,9 +21,7 @@ function olderForm() {
   data.set("sort_order", "10");
   return data;
 }
-
 beforeEach(() => vi.clearAllMocks());
-
 it("saving an older service form cannot undo a newer reorder", async () => {
   db.update.mockReturnValue({ eq: () => ({ eq: async () => ({ error: null }) }) });
   const data = olderForm();
@@ -35,7 +31,6 @@ it("saving an older service form cannot undo a newer reorder", async () => {
   expect(db.update.mock.calls[0][0]).toMatchObject({ name: "Consultation" });
   expect(db.update.mock.calls[0][0]).not.toHaveProperty("sort_order");
 });
-
 it("appends a new service after the last position even if a form submits an earlier one", async () => {
   const last = { data: { sort_order: 80 }, error: null };
   const query = {
