@@ -75,7 +75,7 @@ export const appointmentModel: Machine<World> = {
     },
     {
       name: "revertOutcome",
-      next: (w) => each(w, (a, i) => (a.status !== "confirmed" && a.to === null && !a.charted && slotFree(w, a.slot, i) ? set(w, i, { status: "confirmed", cancelledBy: null, tokenLive: a.tokenLive }) : null)),
+      next: (w) => each(w, (a, i) => (a.status !== "confirmed" && a.to === null && !a.charted && slotFree(w, a.slot, i) ? set(w, i, { status: "confirmed", cancelledBy: null, tokenLive: true }) : null)),
     },
   ],
   invariants: [

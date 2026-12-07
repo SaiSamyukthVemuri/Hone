@@ -219,7 +219,9 @@ export function classify(files, deps = dependenciesFor()) {
 
   out.golden_paths = goldenPathsFor(list);
   for (const id of goldenPathsFor(list, { codeOnly: true })) {
-    if (GOLDEN_PATHS.find((p) => p.id === id).lane === "payment") out.payment = true;
+    const golden = GOLDEN_PATHS.find((p) => p.id === id);
+    if (golden.lane === "payment") out.payment = true;
+    if (golden.dbWrites) out.database = true;
   }
   if (out.ci_workflows) out.full_matrix_required = true;
 

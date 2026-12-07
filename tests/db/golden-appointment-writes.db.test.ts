@@ -400,12 +400,9 @@ describe("golden appointment writes: cancellations and the governed revert", () 
     w = await step(t, w, "revertOutcome cancelled->confirmed", async () => {
       expect(await revert(t, a.id!, "cancelled")).toBe("ok");
     });
-    // The model's revertOutcome keeps tokenLive as it was: once a visit was cancelled, the client's emailed token stays
-    // dead even after the owner reopens the visit. Ask the real commands what that token can do now (rolled back).
-    expect(await tokenProbe(t, a.id!), "the original token after a staff cancel and an owner revert").toEqual({
-      cancel: expect.not.stringMatching(/^cancelled$/),
-      reschedule: expect.not.stringMatching(/^success$/),
-    });
+    // The model's revertOutcome reopens the visit with its token: the stored hash survives cancel and revert, so the
+    // client's emailed link works again on the reopened visit. Ask the real commands (rolled back).
+    expect((await tokenProbe(t, a.id!)).cancel, "the original token after a staff cancel and an owner revert").toBe("cancelled");
     w = await step(t, w, "timePasses", () => timePasses(t, a.id!));
     w = await step(t, w, "markComplete", async () => {
       await markComplete(t, a.id!);

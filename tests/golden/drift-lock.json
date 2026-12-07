@@ -13,7 +13,7 @@
       }
     },
     "public-booking": {
-      "model": "28ea9560b948ea46",
+      "model": "ff0757be454193cb",
       "anchors": {
         "check:appointments_status_check": "88bad8dbf63b619c",
         "sql:appointment_transition_allowed": "4269da81d7f3035d",
@@ -31,7 +31,7 @@
       }
     },
     "treatment-memory": {
-      "model": "28ea9560b948ea46",
+      "model": "ff0757be454193cb",
       "anchors": {
         "sql:appointment_transition_allowed": "4269da81d7f3035d",
         "sql:mark_appointment_complete": "0a11582fa485ce12",
@@ -41,7 +41,7 @@
       }
     },
     "self-manage": {
-      "model": "28ea9560b948ea46",
+      "model": "ff0757be454193cb",
       "anchors": {
         "sql:appointment_transition_allowed": "4269da81d7f3035d",
         "sql:public_cancel_appointment_with_token": "7ab934d804191566",

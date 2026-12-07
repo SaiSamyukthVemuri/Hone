@@ -74,6 +74,7 @@ describe("a change to a golden path runs that path's proofs", () => {
       } else {
         expect(classify([f!]).payment, `[${p.id}] ${f} did not start the payment lane`).toBe(true);
       }
+      if (p.dbWrites) expect(classify([f!]).database, `[${p.id}] ${f} did not start the DB lane that runs ${p.dbWrites}`).toBe(true);
     });
   }
 

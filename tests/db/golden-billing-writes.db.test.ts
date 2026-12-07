@@ -229,13 +229,14 @@ describe("golden billing writes: claim, charge, replay, refund", () => {
     await expectRefused(c, "a second PaymentIntent write-back", async () => String((await sendToStripe(c, first)).changed), /^0$/);
 
     c.stripe.set(first, "succeeded"); // stripeDecides
+    const successEventId = `evt_golden_${randomUUID()}`;
     w = await step(c, w, "reconcile payment_intent.succeeded", async () => {
-      expect(await deliver(first, "payment_intent.succeeded")).toBe("reconciled");
+      expect(await deliver(first, "payment_intent.succeeded", {}, successEventId)).toBe("reconciled");
     });
     expect(w.attempts[0]).toMatchObject({ status: "succeeded", captures: 1 });
 
     // ReconcileIdempotent and TerminalStaysTerminal, on the real command.
-    await expectRefused(c, "replay payment_intent.succeeded", () => deliver(first, "payment_intent.succeeded"), /^already_succeeded$/);
+    await expectRefused(c, "replay payment_intent.succeeded", () => deliver(first, "payment_intent.succeeded", {}, successEventId), /^already_succeeded$/);
     await expectRefused(c, "payment_failed after success", () => deliver(first, "payment_intent.payment_failed", { failure_code: "card_declined" }), /^local_succeeded_mismatch$/);
     await expectRefused(c, "claim a succeeded attempt", () => claim(c, first), /^already_succeeded$/);
 
@@ -244,11 +245,12 @@ describe("golden billing writes: claim, charge, replay, refund", () => {
       expect(await requestRefund(c, first)).toBe(1);
     });
     const refundId = `re_golden_${randomUUID()}`;
+    const refundEventId = `evt_golden_${randomUUID()}`;
     w = await step(c, w, "reconcile charge.refunded", async () => {
-      expect(await deliver(first, "charge.refunded", await refundPayload(first, "succeeded", refundId))).toBe("reconciled");
+      expect(await deliver(first, "charge.refunded", await refundPayload(first, "succeeded", refundId), refundEventId)).toBe("reconciled");
     });
     expect(w.attempts[0]).toMatchObject({ refund: "succeeded", providerRefund: "succeeded" });
-    await expectRefused(c, "replay charge.refunded", async () => deliver(first, "charge.refunded", await refundPayload(first, "succeeded", refundId)), /^already_refunded$/);
+    await expectRefused(c, "replay charge.refunded", async () => deliver(first, "charge.refunded", await refundPayload(first, "succeeded", refundId), refundEventId), /^already_refunded$/);
     await expectRefused(c, "a pending refund observation after success", async () => deliver(first, "charge.refunded", await refundPayload(first, "pending", refundId)), /^stale_observation$/);
     await expectRefused(c, "a second refund claim", async () => String(await requestRefund(c, first)), /^0$/);
   });

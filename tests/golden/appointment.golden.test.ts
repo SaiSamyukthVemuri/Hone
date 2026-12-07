@@ -46,6 +46,13 @@ describe("appointment spec is tied to the real code", () => {
     expect(latestSqlFunction("revert_appointment_outcome")!.text).toMatch(/appointment_has_blocking_dependents/);
   });
 
+  it("cancel and revert keep the token hash, so a reverted visit's emailed link works again, as revertOutcome assumes", () => {
+    for (const name of ["revert_appointment_outcome", "public_cancel_appointment_with_token"]) {
+      expect(latestSqlFunction(name)!.text, name).not.toMatch(/cancellation_token_hash\s*=\s*null/i);
+    }
+    expect(latestSqlFunction("public_cancel_appointment_with_token")!.text).toMatch(/cancellation_token_hash/);
+  });
+
   it("completion is refused before starts_at and outside confirmed", () => {
     const fn = latestSqlFunction("mark_appointment_complete")!.text;
     expect(fn).toMatch(/starts_at/);
