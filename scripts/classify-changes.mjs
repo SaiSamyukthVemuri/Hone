@@ -167,6 +167,7 @@ export function classify(files, deps = dependenciesFor()) {
     docs_consistency: false,
     docs_reader_tests: [],
     golden_paths: [],
+    golden_db: false,
     changed_file_count: list.length,
     baselineRiskTier: "T3",
     riskReasons: [],
@@ -221,7 +222,7 @@ export function classify(files, deps = dependenciesFor()) {
   for (const id of goldenPathsFor(list, { codeOnly: true })) {
     const golden = GOLDEN_PATHS.find((p) => p.id === id);
     if (golden.lane === "payment") out.payment = true;
-    if (golden.dbWrites) out.database = true;
+    if (golden.dbWrites) out.golden_db = true;
   }
   if (out.ci_workflows) out.full_matrix_required = true;
 

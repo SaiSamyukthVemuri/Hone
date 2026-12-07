@@ -104,6 +104,7 @@ jobs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
       application: ${{ steps.classify.outputs.application }}
       database: ${{ steps.classify.outputs.database }}
+      golden_db: ${{ steps.classify.outputs.golden_db }}
       security: ${{ steps.classify.outputs.security }}
       payment: ${{ steps.classify.outputs.payment }}
       google_calendar: ${{ steps.classify.outputs.google_calendar }}
@@ -893,7 +894,7 @@ jobs:
   db-integration:
     name: db integration (local supabase)
     needs: [changes, records-preflight, validate]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.database == 'true' || needs.changes.outputs.security == 'true' || needs.changes.outputs.full_matrix_required == 'true' ) }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.database == 'true' || needs.changes.outputs.golden_db == 'true' || needs.changes.outputs.security == 'true' || needs.changes.outputs.full_matrix_required == 'true' ) }}
     runs-on: ubuntu-24.04
     # D7b: read-only package scope for the authenticated ghcr.io image pull only.
     permissions:
@@ -1725,6 +1726,7 @@ jobs:
           # classifier outputs the draft-gated heavy jobs' own conditions read.
           IS_DRAFT: ${{ github.event.pull_request.draft == true }}
           DATABASE: ${{ needs.changes.outputs.database }}
+          GOLDEN_DB: ${{ needs.changes.outputs.golden_db }}
           SECURITY: ${{ needs.changes.outputs.security }}
           PAYMENT: ${{ needs.changes.outputs.payment }}
           STORAGE_PHOTOS: ${{ needs.changes.outputs.storage_photos }}
@@ -1798,6 +1800,7 @@ jobs:
           # classifier outputs the draft-gated heavy jobs' own conditions read.
           IS_DRAFT: ${{ github.event.pull_request.draft == true }}
           DATABASE: ${{ needs.changes.outputs.database }}
+          GOLDEN_DB: ${{ needs.changes.outputs.golden_db }}
           SECURITY: ${{ needs.changes.outputs.security }}
           PAYMENT: ${{ needs.changes.outputs.payment }}
           STORAGE_PHOTOS: ${{ needs.changes.outputs.storage_photos }}
@@ -1842,7 +1845,7 @@ jobs:
             esac
             DEFERRED="false"
             if [ "${FULL_MATRIX:-}" = "true" ] || [ "${BROWSER_RUN:-}" = "true" ] \
-              || [ "${DATABASE:-}" = "true" ] || [ "${SECURITY:-}" = "true" ] \
+              || [ "${DATABASE:-}" = "true" ] || [ "${GOLDEN_DB:-}" = "true" ] || [ "${SECURITY:-}" = "true" ] \
               || [ "${PAYMENT:-}" = "true" ] || [ "${MOBILE:-}" = "true" ] \
               || [ "${GOOGLE_CALENDAR:-}" = "true" ] || [ "${EXTENDED:-}" = "true" ] \
               || [ "${STORAGE_PHOTOS:-}" = "true" ] || [ "${WEBKIT_SURFACE:-}" = "true" ] \
@@ -1874,6 +1877,7 @@ jobs:
           # classifier outputs the draft-gated heavy jobs' own conditions read.
           IS_DRAFT: ${{ github.event.pull_request.draft == true }}
           DATABASE: ${{ needs.changes.outputs.database }}
+          GOLDEN_DB: ${{ needs.changes.outputs.golden_db }}
           SECURITY: ${{ needs.changes.outputs.security }}
           PAYMENT: ${{ needs.changes.outputs.payment }}
           STORAGE_PHOTOS: ${{ needs.changes.outputs.storage_photos }}
