@@ -1,0 +1,8 @@
+{
+  "pr": 2130,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0441_team_invitations_final.sql"
+  ],
+  "release_receipt": "01-ops/2130-release-receipt.json"
+}

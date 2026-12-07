@@ -1306,3 +1306,13 @@ deployment, route smoke and human acceptance.
 | **#2080** | `01-ops/2080-release-receipt.json` | Squash-merged | Unreferenced export deletion | `2015d0997`, READY on Vercel Production (`dpl_EjJV84CYGN8BMToqSgxDMyhM1y2r`). |
 | **#2081** | `01-ops/2081-release-receipt.json` | Squash-merged | Shared email escapeHtml | `0c08fd697`, READY on Vercel Production (`dpl_3UgasAnEi5wUT3qHPeQXwNrW9pc7`). |
 | **#2095** | `01-ops/2095-release-receipt.json` | Squash-merged | Test fixed-wait reduction | `1fd57fc07`, READY on Vercel Production (`dpl_7JCnkMLf2vwEmdhaVaWeSQKVKJVu`). |
+| **#2104** | none | Squash-merged | Production record refresh 122 | `9c2f9413f`, READY on Vercel Production (`dpl_S8GZCVQZRE2o4se6odEBYrVJFUCP`). |
+| **#2093** | `01-ops/2093-release-receipt.json` | Squash-merged | Capacity-off selector browser test | `2cef4f2dd`, READY on Vercel Production (`dpl_AXdGCEEZ5g1xiXgSo2gGYHCuyS5f`). |
+| **#2075** | `01-ops/2075-release-receipt.json` | Squash-merged | User text kept inside its field | `17ccff529`, Vercel Production build `dpl_BSoRk5Fhi6RMHtkv74fFJzAwNjsi` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2096** | `01-ops/2096-release-receipt.json` | Squash-merged | Daily invitation email cap | `8c41088b2`, READY on Vercel Production (`dpl_EdozhbYE8YxnZ7dU28e58YShwkuw`). |
+| **#2109** | `01-ops/2109-release-receipt.json` | Squash-merged | DB test session release | `17f64a8d8`, READY on Vercel Production (`dpl_3ZtyMW8ZbZGbUuxu96c9fm7zFprm`). |
+| **#2100** | `01-ops/2100-release-receipt.json` | Squash-merged | Removed-member token test | `27157c989`, READY on Vercel Production (`dpl_BwqMqHc75Q7G1UZZkPgPs1mtSK9v`). |
+| **#2111** | `01-ops/2111-release-receipt.json` | Squash-merged | DB lane fixed-wait removal | `e79b2f1c8`, READY on Vercel Production (`dpl_4Ujd3YhpyuZbBQ9aRzsHn92YpNZL`). |
+| **#2113** | `01-ops/2113-release-receipt.json` | Squash-merged | Shared work in slow unit files | `06c55232d`, READY on Vercel Production (`dpl_HPsTtpamxwWunCbubX3NKFmKiqZe`). |
+| **#2099** | `01-ops/2099-release-receipt.json` | Squash-merged | Feedback spec transition waits | `f73a07f69`, READY on Vercel Production (`dpl_6zAhrphwxRb4mY56YspRDHU2kdvz`). |
+| **#2103** | `01-ops/2103-release-receipt.json` | Squash-merged | Contention spec write waits | `7d377e528`, READY on Vercel Production (`dpl_9r2xUBdqb1zq6S9owXxG7hAMwnZr`). |

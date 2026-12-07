@@ -2,6 +2,8 @@ import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PendingLink } from "@/components/pending-link";
 import { PrimaryNavLink } from "./PrimaryNavLink";
 import { AppMain } from "./AppMain";
+import { NavigationProgress } from "./NavigationProgress";
+import { Suspense } from "react";
 import { HeaderCluster } from "./HeaderCluster";
 import { NotificationsProvider } from "./NotificationsProvider";
 import { SearchProvider } from "./SearchProvider";
@@ -59,6 +61,9 @@ export default async function AppLayout({
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
+      <Suspense fallback={null}>
+        <NavigationProgress />
+      </Suspense>
       <SignOutFlightProvider>
       <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>
