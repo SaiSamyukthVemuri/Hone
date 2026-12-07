@@ -1,11 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// 0313 / Vercel Security Review 01M6WR22TXXCQPVTFJB1J98JJM. With WAITLIST_BOOKING_COMMAND=1 the
-// invitation CAPABILITY is proved only inside redeem_and_book_waitlist_invitation, so NO write may
-// happen before that command returns a committed booking. Drives the REAL publicBookAppointmentAction
-// (scaffold copied from sec-004-public-booking-no-attach.test.ts) and records the ORDER of writes
-// and commands.
-
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -13,7 +6,6 @@ const APPT_ID = "66666666-6666-4666-8666-666666666666";
 const SLUG = "sec-004-studio";
 const START = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 const START_ISO = START.toISOString();
-
 const events: string[] = [];
 const dbWrites: Array<{ table: string; op: string }> = [];
 const rpcCalls: string[] = [];
@@ -24,7 +16,6 @@ const smsCalls: unknown[] = [];
 const conversions: unknown[] = [];
 const analyticsEvents: unknown[] = [];
 const practitionerNotifications: unknown[] = [];
-
 function resetTripwires() {
   eqCalls.length = 0;
   events.length = 0;
@@ -33,22 +24,17 @@ function resetTripwires() {
     smsCalls, conversions, analyticsEvents, practitionerNotifications,
   ]) a.length = 0;
 }
-
 const scenario = {
   existingClientOnFile: false,
-  // The studio the matching clients row belongs to. The fake HONOURS the
-  // lookup's studio_id filter, so a row in another studio can never match.
   clientStudioId: STUDIO_ID,
   clientSmsConsentAt: null as string | null,
   rpcResult: "created" as string,
   rpcClientId: null as string | null,
   rpcError: null as { code: string; message: string } | null,
-  /** 0323 marker: applied | absent (not yet applied) | error (any other failure). */
   marker: "absent" as "applied" | "absent" | "error",
 };
 let markerReads = 0;
 const eqCalls: Array<[string, unknown]> = [];
-
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
@@ -115,11 +101,9 @@ function makeChain(table: string) {
   });
   return chain;
 }
-
 const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string) => {
-    // The 0323 marker is a read, not a command: answered from the scenario, never recorded as one.
     if (fn === "waitlist_closed_invited_booking_enabled") {
       markerReads += 1;
       if (scenario.marker === "applied") return { data: true, error: null };
@@ -134,26 +118,13 @@ const admin = {
     };
   },
 };
-
-// NEW-CLIENT-MODE-01: the admission authority now performs the read these
-// suites used to make via the env predicate. Delegating to the REAL
-// `resolveAdmission` with no stored value routes it through the transition
-// bridge, so every `stubEnv` below keeps meaning exactly what it meant.
-// A test-set admission state, for the cases that must drive the FOUR modes
-// directly rather than through the env bridge. `null` keeps the historical
-// behaviour, so every pre-existing `setEnv` case below is untouched.
 let admissionOverride:
   | import("@/lib/booking/new-client-admission").NewClientAdmission
   | null = null;
-
-// HON-146: No preference's database narrowing (0421) is proved against the
-// database in tests/db/no-preference-availability.db.test.ts; here it passes the
-// mocked slots through.
 vi.mock("@/lib/booking/no-preference-slots", () => ({
   narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
     days.filter((d) => d.slots.length > 0),
 }));
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -171,15 +142,9 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     ),
   };
 });
-
-// The invitation authority is mocked so the ORDER can be observed: under
-// `closed` or an unreadable mode the admission refusal must come back WITHOUT
-// this ever being called, which is what makes "refuses before authorisation"
-// a behavioural fact rather than a reading of the source.
 const authorizeCalls: unknown[] = [];
 let authorizeResult: "authorized" | "scope_refused" = "authorized";
 let consumeRefused = false;
-
 vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/waitlist-invitation")>();
@@ -206,7 +171,6 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
     }),
   };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -219,8 +183,6 @@ vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://studio
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => ({
     id: STUDIO_ID,
-    // THE SERVER-RESOLVED SLUG. The gate must consult this, never the posted
-    // one, so a forged test below posts a different value.
     slug: SLUG,
     name: "Waitlisted Studio",
     owner_email: "owner@studio.test",
@@ -276,9 +238,7 @@ vi.mock("@/lib/analytics/server", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: (p: unknown) => { practitionerNotifications.push(p); },
 }));
-
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
-
 function form(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("slug", SLUG);
@@ -291,7 +251,6 @@ function form(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
-
 const logged: string[] = [];
 let errSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -312,7 +271,6 @@ beforeEach(() => {
   errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
 });
 afterEach(() => errSpy.mockRestore());
-
 function expectNothingMutated() {
   expect(dbWrites, "no client/consent/appointment row may be written").toEqual([]);
   expect(rpcCalls, "no booking command may be issued").toEqual([]);
@@ -324,21 +282,17 @@ function expectNothingMutated() {
   expect(practitionerNotifications).toEqual([]);
   expect(analyticsEvents).toEqual([]);
 }
-
 const INVITED = { invitation_token: "raw-token", invitation_capability: "cap-under-test" };
 const CLIENT_CONSENT_WRITE = "write:clients:update";
-
 function invitedForm(extra: Record<string, string> = {}) {
   return form({ sms_consent: "true", ...INVITED, ...extra });
 }
-
 describe("0313 command path: no write precedes proof of the capability", () => {
   beforeEach(() => {
-    scenario.existingClientOnFile = true; // the invited person is already a client, matching phone
+    scenario.existingClientOnFile = true;
     vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
   });
   afterEach(() => vi.unstubAllEnvs());
-
   it.each([
     ["invalid capability", "redeem_proof_invalid"],
     ["expired capability", "redeem_proof_expired"],
@@ -351,7 +305,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(events, "no consent (or any clients) write on a refused capability").not.toContain(CLIENT_CONSENT_WRITE);
     expect(dbWrites.filter((w) => w.table === "clients")).toEqual([]);
   });
-
   it("a committed booking stamps consent, and only AFTER the command", async () => {
     scenario.rpcResult = "created_and_converted";
     const r = await publicBookAppointmentAction(invitedForm());
@@ -361,7 +314,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(cmd).toBeGreaterThanOrEqual(0);
     expect(stamp).toBeGreaterThan(cmd);
   });
-
   it("nothing at all is written before the command on this path", async () => {
     scenario.rpcResult = "redeem_proof_invalid";
     await publicBookAppointmentAction(invitedForm());
@@ -369,7 +321,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(cmd).toBeGreaterThanOrEqual(0);
     expect(events.slice(0, cmd).filter((e) => e.startsWith("write:"))).toEqual([]);
   });
-
   it("H1: a committed booking whose client is NOT the matched client stamps nothing", async () => {
     scenario.rpcResult = "created_and_converted";
     scenario.rpcClientId = "99999999-0000-4000-8000-000000000001";
@@ -377,14 +328,12 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(events).toContain("rpc:redeem_and_book_waitlist_invitation");
     expect(events).not.toContain(CLIENT_CONSENT_WRITE);
   });
-
   it("an rpc error (outcome uncertain) stamps nothing", async () => {
     scenario.rpcError = { code: "57014", message: "canceled" };
     const r = await publicBookAppointmentAction(invitedForm());
     expect(r.ok).toBe(false);
     expect(events).not.toContain(CLIENT_CONSENT_WRITE);
   });
-
   it.each(["time_unavailable", "outside_availability", "new_client_admission_refused", "archived_client_collision"])(
     "a non-created refusal (%s) stamps nothing",
     async (result) => {
@@ -394,7 +343,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
       expect(events).not.toContain(CLIENT_CONSENT_WRITE);
     },
   );
-
   it("flag OFF is unchanged: redeem-first (proof), then the stamp RUNS ahead of the command as before", async () => {
     vi.unstubAllEnvs();
     vi.stubEnv("WAITLIST_BOOKING_COMMAND", "");
@@ -407,7 +355,6 @@ describe("0313 command path: no write precedes proof of the capability", () => {
     expect(cmd).toBeGreaterThan(stamp);
   });
 });
-
 describe("0323: a CLOSED studio books an invited person through publicBookAppointmentAction", () => {
   const CLOSED = { ok: true, mode: "closed", source: "persisted" } as never;
   const UNKNOWN = { ok: false } as never;
@@ -416,7 +363,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     scenario.rpcResult = "created_and_converted";
   });
   afterEach(() => vi.unstubAllEnvs());
-
   it("marker applied + both halves: the invitation is authorized and the booking command runs", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -425,7 +371,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(authorizeCalls).toHaveLength(1);
     expect(rpcCalls).toContain("redeem_and_book_waitlist_invitation");
   });
-
   it("marker applied but the invitation is not authorized: refused as an invitation refusal, no command", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -435,7 +380,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(authorizeCalls).toHaveLength(1);
     expect(rpcCalls).toEqual([]);
   });
-
   it.each([["absent"], ["error"]] as const)(
     "marker %s: still refused as closed, before the invitation is consulted",
     async (marker) => {
@@ -448,11 +392,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
       expectNothingMutated();
     },
   );
-
-  // The both-halves check is a PRESENCE check, not proof. A real token with a garbage capability
-  // reaches the proof, which refuses; nothing is written on either path. What is pinned HERE is the
-  // app side only (no write, no email, no SMS, no conversion after a refusal); the real redeem's
-  // refusal of a garbage capability is pinned by the 0313 DB tests.
   it("marker applied + a real token but a GARBAGE capability, flag ON: the command refuses and nothing is written", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -464,7 +403,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(smsCalls).toEqual([]);
     expect(conversions).toEqual([]);
   });
-
   it("marker applied + a real token but a GARBAGE capability, LEGACY path: the proof refuses before any write", async () => {
     vi.stubEnv("WAITLIST_BOOKING_COMMAND", "");
     admissionOverride = CLOSED;
@@ -478,7 +416,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(smsCalls).toEqual([]);
     expect(conversions).toEqual([]);
   });
-
   it("marker applied but only ONE half presented: refused as closed, invitation never consulted", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";
@@ -490,7 +427,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
       expect(authorizeCalls).toEqual([]);
     }
   });
-
   it("an UNKNOWN mode refuses even with both halves and the marker applied; the marker is not read", async () => {
     admissionOverride = UNKNOWN;
     scenario.marker = "applied";

@@ -1,12 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-// 0421 (HON-146): source contract. Behaviour, and that every No-preference
-// surface shows exactly what the command accepts, are proved in
-// tests/db/no-preference-availability.db.test.ts.
-//
-// NO isRepoMax pin: 0418-0420 are claimed by open PRs, so a pin here goes red in
-// composition (see 0408's and 0375's tests).
 const UP = readFileSync("supabase/migrations/0421_no_preference_eligible_availability.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0421_no_preference_eligible_availability.down.sql", "utf8");
 const code = (s: string) => s.replace(/--[^\n]*/g, "");
@@ -18,13 +11,10 @@ const body = (src: string, name: string) => {
 };
 const source = (file: string, name: string) => body(readFileSync(`supabase/migrations/${file}`, "utf8"), name);
 const squash = (s: string) => code(s).replace(/\s+/g, " ").trim();
-
 const VALIDATOR = "validate_public_booking_slot";
 const DISPLAY = "public_no_preference_slot_candidates";
 const DISPLAY_SIG = "public.public_no_preference_slot_candidates(uuid, uuid, date[], integer)";
 const VALIDATOR_SIG = "public.validate_public_booking_slot(uuid, uuid, uuid, timestamptz, timestamptz)";
-
-// The 0421 lines, exactly. Removing them must give back 0170's validator.
 const ADDED_CHECK = `  -- 0421 (HON-146): on a capacity-off studio a time is bookable only if at
   -- least one ELIGIBLE practitioner can take the whole service then: the
   -- any-available resolver's rule (0222), whose per-practitioner check is
@@ -39,15 +29,10 @@ const ADDED_CHECK = `  -- 0421 (HON-146): on a capacity-off studio a time is boo
   end if;
 
 `;
-
 const LEGACY = "create_public_appointment";
 const V2 = "create_public_appointment_v2";
 const LEGACY_SIG = "public.create_public_appointment(uuid, uuid, uuid, timestamptz, text, text, text)";
 const V2_SIG = "public.create_public_appointment_v2(uuid, uuid, uuid, timestamptz, text, text, text, uuid)";
-
-// The commands' 0421 edits, exactly, as [0421 text, the source's text]. Undoing
-// them must give back 0170's and 0416's bodies byte for byte, so nothing else in
-// either command changed.
 const LEGACY_EDITS: Array<[string, string]> = [
   [
 `  v_capacity    boolean; -- 0421
@@ -107,7 +92,6 @@ const LEGACY_EDITS: Array<[string, string]> = [
     ``,
   ],
 ];
-
 const V2_EDITS: Array<[string, string]> = [
   [
 `  v_capacity    boolean;               -- 0421
@@ -157,13 +141,11 @@ const V2_EDITS: Array<[string, string]> = [
 `,
   ],
 ];
-
 const undo = (s: string, edits: Array<[string, string]>) =>
   edits.reduce((acc, [now, was]) => {
     expect(acc.split(now).length - 1, now.slice(0, 70)).toBe(1);
     return acc.replace(now, was);
   }, s);
-
 describe("0421 is shaped like a sealed migration", () => {
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {
     for (const f of [UP, DOWN]) {
@@ -172,14 +154,12 @@ describe("0421 is shaped like a sealed migration", () => {
       expect(f.indexOf("begin;")).toBeLessThan(f.indexOf("set local lock_timeout"));
     }
   });
-
   it("changes no table, trigger, policy, index, type or row", () => {
     for (const f of [UP, DOWN]) {
       expect(topLevel(f)).not.toMatch(/\b(create|drop|alter)\s+(table|trigger|policy|index|type)\b/i);
       expect(topLevel(f)).not.toMatch(/\b(insert\s+into|update\s+public|delete\s+from)\b/i);
     }
   });
-
   it("the validator is 0170's verbatim plus one capacity read and the eligible-practitioner check, just before 'ok'", () => {
     const before = source("0170_public_appointment_command.sql", VALIDATOR);
     const after = body(UP, VALIDATOR);
@@ -193,7 +173,6 @@ describe("0421 is shaped like a sealed migration", () => {
       );
     expect(restored).toBe(before);
   });
-
   it("the display function's eligible practitioners are the resolver's, clause for clause", () => {
     const resolver = source("0222_public_practitioner_booking_command.sql", "resolve_public_any_available_practitioner");
     const rule = (s: string, end: string) => {
@@ -202,13 +181,9 @@ describe("0421 is shaped like a sealed migration", () => {
       return squash(s.slice(i, s.indexOf(end, i)));
     };
     expect(rule(body(UP, DISPLAY), "),\n    dates as")).toBe(rule(resolver, "order by"));
-    // A practitioner's times are their own candidate list (0417), the one
-    // validate_public_booking_slot_v2 checks membership against.
     expect(body(UP, DISPLAY)).toMatch(/public\.public_booking_slot_candidates_for_practitioner\(\s*p_studio_id, dt\.d, p_duration_minutes, e\.id\s*\)/);
-    // ...and never a time the studio itself would not offer.
     expect(body(UP, DISPLAY)).toMatch(/public\.public_booking_slot_candidates\(\s*p_studio_id, dt\.d, p_duration_minutes\s*\)/);
   });
-
   it("create_public_appointment is 0170's verbatim plus the assignment step; the pick follows the availability check", () => {
     const after = body(UP, LEGACY);
     expect(undo(after, LEGACY_EDITS)).toBe(source("0170_public_appointment_command.sql", LEGACY));
@@ -216,13 +191,11 @@ describe("0421 is shaped like a sealed migration", () => {
       after.indexOf("v_avail := public.validate_public_booking_slot("),
     );
   });
-
   it("create_public_appointment_v2 is 0416's verbatim plus the same step for No preference on a capacity-off studio", () => {
     const after = body(UP, V2);
     expect(undo(after, V2_EDITS)).toBe(source("0416_public_practitioner_choice.sql", V2));
     expect(after.indexOf("if v_assign_late then")).toBeGreaterThan(after.indexOf("if v_avail <> 'ok' then"));
   });
-
   it("both commands refuse with 'time_unavailable' (the app's 'no longer available'), never 'no_practitioner_available'", () => {
     for (const name of [LEGACY, V2]) {
       const added = (name === LEGACY ? LEGACY_EDITS : V2_EDITS).map(([now]) => now).join("");
@@ -230,7 +203,6 @@ describe("0421 is shaped like a sealed migration", () => {
       expect(added, name).not.toContain("no_practitioner_available");
     }
   });
-
   it("every function 0421 defines is service_role only; the display function is stable and pins its search_path", () => {
     for (const sig of [DISPLAY_SIG, VALIDATOR_SIG, LEGACY_SIG, V2_SIG]) {
       for (const role of ["public", "anon", "authenticated", "service_role"]) {
@@ -242,7 +214,6 @@ describe("0421 is shaped like a sealed migration", () => {
     const display = body(UP, DISPLAY);
     expect(display).toMatch(/\nstable\nsecurity definer\nset search_path = ''\n/);
   });
-
   it("the down file restores the validator and both commands verbatim, re-asserts their grants and drops the display function", () => {
     expect(body(DOWN, VALIDATOR)).toBe(source("0170_public_appointment_command.sql", VALIDATOR));
     expect(body(DOWN, LEGACY)).toBe(source("0170_public_appointment_command.sql", LEGACY));

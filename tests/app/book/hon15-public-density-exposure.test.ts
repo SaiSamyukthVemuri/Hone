@@ -1,15 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-15 (BOOK-PRIVACY-01), exposure baseline. SYNTHETIC data only.
-//
-// What an UNAUTHENTICATED visitor can learn about schedule density from the two
-// public server actions, with no login, token or client record. It pins today's
-// behaviour (including the gaps) so a repair is measured against it; it changes
-// nothing. The rate limiter is mocked open here on purpose: the limiter's own
-// shape is pinned separately by source reads below.
-
 const queries: Array<{ table: string; op: string }> = [];
-
 const scenario = {
   studio: {
     id: "studio-1",
@@ -29,15 +19,10 @@ const scenario = {
   reservationError: null as { code: string } | null,
   defaultsThrow: false,
 };
-
-// HON-146: No preference's database narrowing (0421) is proved against the
-// database in tests/db/no-preference-availability.db.test.ts and its scan in
-// tests/lib/booking/no-preference-slots.test.ts; here it passes slots through.
 vi.mock("@/lib/booking/no-preference-slots", () => ({
   narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
     days.filter((d) => d.slots.length > 0),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({
@@ -51,10 +36,6 @@ vi.mock("@/lib/app-origin", () => ({
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => scenario.studio,
 }));
-
-// The bulk loaders are counted, not reimplemented: they are the two reads the
-// range pass makes for the WHOLE window, so their call count is the headline
-// number this file is about.
 vi.mock("@/lib/booking/studio-wide-availability", () => ({
   getStudioWideDefaultsSafe: async () => {
     queries.push({ table: "studio_availability_default", op: "bulk" });
@@ -72,7 +53,6 @@ vi.mock("@/lib/booking/studio-wide-availability", () => ({
     return scenario.overrides;
   },
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -119,9 +99,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
-// Everything below is imported for module load only — this suite calls exactly
-// one action and must not send anything.
 vi.mock("@/lib/email/send-appointment", () => ({
   sendBookingConfirmationToClient: async () => ({ ok: true }),
   sendBookingNotificationToStudio: async () => ({ ok: true }),
@@ -137,14 +114,11 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
 vi.mock("@/lib/intake/queries", () => ({
   ensureIntakeForClient: async () => ({ id: "i", url: "https://x/i" }),
 }));
-
 const { fetchPublicSlotsAction } = await import("@/app/book/[slug]/actions");
-
 function openDay(dow: number) {
   return { day_of_week: dow, is_open: true, open_time: "09:00", close_time: "17:00" };
 }
 const CALL = { slug: "studio-a", serviceId: "svc-1" };
-
 beforeEach(() => {
   queries.length = 0;
   scenario.studio = {
@@ -162,17 +136,12 @@ beforeEach(() => {
   scenario.reservationError = null;
   scenario.defaultsThrow = false;
   vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-10-05T12:00:00.000Z")); // Monday 08:00 Toronto
+  vi.setSystemTime(new Date("2026-10-05T12:00:00.000Z"));
 });
-
-// Full-day reservation on a Toronto local date, plus a partly busy day.
 const full = (d: string) => ({ starts_at: `${d}T04:00:00.000Z`, ends_at: `${d}T23:59:00.000Z`, source_kind: "appointment", source_id: "a" });
 const part = (d: string, fromUtc: string, toUtc: string) => ({ starts_at: `${d}T${fromUtc}:00.000Z`, ends_at: `${d}T${toUtc}:00.000Z`, source_kind: "appointment", source_id: "p" });
-
 describe("HON-15 exposure today (unauthenticated visitor)", () => {
-
   it("EXPOSED: a day's slot list reveals each booked interval exactly (a missing slot is a booking)", async () => {
-    // 2026-10-06, 09:00-17:00 Toronto (EDT = UTC-4). Booked 11:00-13:00 local.
     scenario.reservations = [part("2026-10-06", "15:00", "17:00")];
     const r = await fetchPublicSlotsAction({ ...CALL, date: "2026-10-06" });
     expect(r.ok).toBe(true);
@@ -184,7 +153,6 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(labels).not.toContain("12:00 PM");
     expect(labels).toContain("1:00 PM");
   });
-
   it("a slot carries only start, end and a label: no practitioner, no count, no client", async () => {
     const r = await fetchPublicSlotsAction({ ...CALL, date: "2026-10-06" });
     expect(r.ok).toBe(true);
@@ -193,7 +161,6 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     for (const s of r.slots) expect(Object.keys(s).sort()).toEqual(["end", "start", "startLabel"]);
     expect(Object.keys(r).sort()).toEqual(["ok", "slots"]);
   });
-
   it("a closed or fully booked day looks the same: an empty list (no reason is given)", async () => {
     scenario.reservations = [full("2026-10-06")];
     const booked = await fetchPublicSlotsAction({ ...CALL, date: "2026-10-06" });
@@ -203,5 +170,4 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(booked).toEqual({ ok: true, slots: [] });
     expect(blocked).toEqual({ ok: true, slots: [] });
   });
-
 });
