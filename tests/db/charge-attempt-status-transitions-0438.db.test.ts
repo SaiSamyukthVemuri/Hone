@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, closePool } from "./helpers/harness";
+import { adminQuery, asRole, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
 // 0438 (HON-167): launch readiness B5. Each test drives the write the guard must refuse and
@@ -96,11 +96,20 @@ describe("0438 Stripe success on a row Hone marked failed: no writer moves faile
     expect((await settle(s.attemptId)).status_before).toBe("pending_stripe");
     expect(await statusOf(s.attemptId)).toBe("succeeded");
   });
-  it("a direct failed -> succeeded update is refused for every role", async () => {
+  it("a direct failed -> succeeded update is refused as postgres (the table owner) and as service_role", async () => {
     const s = await scenario("failed");
     await refused(setStatus(s.attemptId, "succeeded"), /status cannot move from failed to succeeded/);
+    await refused(
+      asRole("service_role", (u) => u(`update public.payment_charge_attempts set status = 'succeeded', charged_at = now() where id = $1`, [s.attemptId])),
+      /status cannot move from failed to succeeded/,
+    );
     expect(await statusOf(s.attemptId)).toBe("failed");
   });
+  for (const role of ["anon", "authenticated", "service_role"] as const) {
+    it(`${role} cannot call the guard function itself (permission denied)`, async () => {
+      await expect(asRole(role, (u) => u(`select public.payment_charge_attempts_status_transition_guard()`))).rejects.toMatchObject({ code: "42501" });
+    });
+  }
 });
 
 describe("0438 the guard function is not callable", () => {
