@@ -64,12 +64,11 @@ export function significantTokens(path, code) {
   const sf = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, false, kind);
   const out = [];
   let prevEnd = 0;
-  let jsxRaw = null;
+  let jsxRendered = null;
   const flushJsx = () => {
-    if (jsxRaw === null) return;
-    const text = normalizeJsxText(jsxRaw);
-    if (text !== "") out.push(`jsx:${text}`);
-    jsxRaw = null;
+    if (jsxRendered === null) return;
+    if (jsxRendered !== "") out.push(`jsx:${jsxRendered}`);
+    jsxRendered = null;
   };
   const visit = (node) => {
     if (node.kind === ts.SyntaxKind.JsxExpression && !node.expression) {
@@ -77,7 +76,7 @@ export function significantTokens(path, code) {
       return;
     }
     if (node.kind === ts.SyntaxKind.JsxText) {
-      jsxRaw = (jsxRaw ?? "") + code.slice(node.pos, node.end);
+      jsxRendered = (jsxRendered ?? "") + normalizeJsxText(code.slice(node.pos, node.end));
       prevEnd = node.end;
       return;
     }
@@ -111,13 +110,26 @@ export function firstDifference(path, before, after) {
   return null;
 }
 
+const DOLLAR_TAG = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/;
+
 function sqlComments(code) {
   const out = [];
+  const bodies = [];
   let i = 0;
   while (i < code.length) {
     const ch = code[i];
     const next = code[i + 1];
-    if (ch === "'" || ch === '"') {
+    const tag = ch === "$" && !/[A-Za-z0-9_$]/.test(code[i - 1] ?? "") ? code.slice(i).match(DOLLAR_TAG)?.[0] : null;
+    if (tag && bodies.at(-1) === tag) {
+      bodies.pop();
+      i += tag.length;
+    } else if (tag && /\b(as|do)\s*$/i.test(code.slice(Math.max(0, i - 40), i))) {
+      bodies.push(tag);
+      i += tag.length;
+    } else if (tag) {
+      const close = code.indexOf(tag, i + tag.length);
+      i = close === -1 ? code.length : close + tag.length;
+    } else if (ch === "'" || ch === '"') {
       i++;
       while (i < code.length) {
         if (code[i] === ch && code[i + 1] === ch) i += 2;

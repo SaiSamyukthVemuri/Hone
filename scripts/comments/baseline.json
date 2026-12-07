@@ -1894,7 +1894,7 @@
   "supabase/migrations/0363_waitlist_batch_and_replace.sql": 236,
   "supabase/migrations/0364_waitlist_replace_lock_order_and_live_only.sql": 29,
   "supabase/migrations/0374_receptionist_name_rule.sql": 45,
-  "supabase/migrations/0375_client_identification_photo_store.sql": 96,
+  "supabase/migrations/0375_client_identification_photo_store.sql": 160,
   "supabase/migrations/0376_receptionist_find_and_book_openings.sql": 5,
   "supabase/migrations/0377_receptionist_appointment_contact.sql": 1,
   "supabase/migrations/0378_receptionist_filtered_openings.sql": 2,

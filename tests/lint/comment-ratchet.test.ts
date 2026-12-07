@@ -68,6 +68,14 @@ describe("comment census", () => {
     expect(fileComments("x.tsx", code).map((c) => c.text.trim())).toEqual(["yes", "yes", "yes"]);
   });
 
+  it("treats dollar-quoted SQL literals as strings, and function bodies as code", () => {
+    const literal = "select $message$first -- literal text\nlast$message$;\n";
+    expect(fileComments("x.sql", literal)).toHaveLength(0);
+    const body = "create function f() returns int as $$\nbegin\n  -- real comment\n  return $q$-- not$q$::int;\nend;\n$$ language plpgsql;\n-- after\n";
+    expect(fileComments("x.sql", body).map((c) => c.text.trim())).toEqual(["real comment", "after"]);
+    expect(fileComments("x.sql", "do $$ begin perform 1; -- yes\nend $$;\n")).toHaveLength(1);
+  });
+
   it("reads SQL line, nested block and quoted text correctly", () => {
     const code = "select '-- not' as a; -- yes\n/* yes /* nested */ still */ select 1;";
     expect(fileComments("x.sql", code)).toHaveLength(2);
@@ -132,6 +140,15 @@ describe("comment deletion codemod", () => {
     expect(firstDifference("x.ts", "function f() { return /*\n*/ 42; }", "function f() { return 42; }")).not.toBeNull();
     expect(firstDifference("x.ts", "const m = `a\n\n\nb`;", "const m = `a\n\nb`;")).not.toBeNull();
     expect(firstDifference("x.tsx", "const j = <p>Hello {/* l */}world</p>;", "const j = <p>Helloworld</p>;")).not.toBeNull();
+  });
+
+  it("compares JSX text the way React renders it, node by node", () => {
+    const split = "const j = (\n  <p>\n    Hello\n    {/* why */}\n    world\n  </p>\n);\n";
+    expect(firstDifference("x.tsx", split, "const j = (\n  <p>\n    Hello\n    world\n  </p>\n);\n")).not.toBeNull();
+    expect(() => {
+      const out = strip("x.tsx", split);
+      if (firstDifference("x.tsx", split, out)) throw new Error("refused");
+    }).toThrow("refused");
   });
 
   it("refuses a shifted inventory and a code-changing deletion, writing nothing", () => {
