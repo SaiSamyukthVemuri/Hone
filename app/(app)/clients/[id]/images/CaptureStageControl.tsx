@@ -8,18 +8,6 @@ import {
   type TreatmentImageCaptureStage,
 } from "./actions";
 
-// FETT photos (HON-43), 0232: label a VISIT photo as taken before or after
-// treatment, on its Photos-tab tile (the upload panel offers the same choice
-// at attach time). Offered ONLY on photos linked to a visit: the database
-// refuses a stage on a client-scoped photo, so the UI never offers one. Uses
-// the shared Button, so every control is on the 44px touch floor by
-// construction. Errors stay generic.
-//
-// KEYBOARD: a choice never disables its own button (pressing the current
-// stage is a no-op; aria-pressed carries the state). All three are disabled
-// only while a save is in flight, and focus then returns to the button that
-// was pressed; after "Clear label" (which unmounts) it moves to "Before". The
-// result is announced in a visually hidden live region.
 const LABEL: Record<TreatmentImageCaptureStage, string> = { before: "Before", after: "After" };
 const ANNOUNCE: Record<TreatmentImageCaptureStage | "cleared", string> = {
   before: "Labelled Before",
@@ -29,7 +17,6 @@ const ANNOUNCE: Record<TreatmentImageCaptureStage | "cleared", string> = {
 
 type FocusTarget = TreatmentImageCaptureStage | "clear";
 
-// Resolve the next focus target from the save/refresh state.
 export function captureStageRefocusTarget(
   target: FocusTarget | null,
   stage: TreatmentImageCaptureStage | null,
@@ -39,8 +26,6 @@ export function captureStageRefocusTarget(
   if (pending || !target) return null;
   if (target === "clear") {
     if (stage === null) return "before";
-    // router.refresh() can finish the transition before server props arrive.
-    // Keep the intent until Clear disappears; a refused save keeps Clear.
     if (!saveFailed) return null;
   }
   return target;
@@ -64,8 +49,6 @@ export function CaptureStageControl({
   const group = useRef<HTMLDivElement | null>(null);
   const refocus = useRef<FocusTarget | null>(null);
 
-  // Wait for both the save and refreshed stage before consuming Clear's intent.
-  // A failed save retains the original control and can refocus it immediately.
   useEffect(() => {
     const target = captureStageRefocusTarget(refocus.current, stage, pending, error !== null);
     if (!target) return;
@@ -78,7 +61,7 @@ export function CaptureStageControl({
   if (!visitPhoto) return null;
 
   function save(next: TreatmentImageCaptureStage | null, from: FocusTarget) {
-    if (next === stage) return; // already this label: nothing to save
+    if (next === stage) return;
     setError(null);
     refocus.current = from;
     startTransition(async () => {

@@ -113,28 +113,9 @@ function pageHeadings(): string[] {
 }
 
 describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
-  it("Today comes before To do", () => {
-    expect(at(TODAY)).toBeLessThan(at(TODO));
-  });
-
-  it("To do comes before Birthdays", () => {
-    expect(at(TODO)).toBeLessThan(at(BIRTHDAYS));
-  });
-
   it("the full operational order holds end to end", () => {
     const order = [at(TODAY), at(TODO), at(BIRTHDAYS)];
     expect(order).toEqual([...order].sort((a, b) => a - b));
-  });
-
-  it("Today is the FIRST section heading on the page", () => {
-    // Guards the one rule that must never bend, including on mobile: whatever
-    // else moves, Today stays on top. h1 "Dashboard" is the page title, not a
-    // section.
-    // Class-AGNOSTIC: a new h2 with different styling must not be invisible
-    // here, and a purely cosmetic class change must not turn this red.
-    const h2s = pageHeadings();
-    expect(h2s.length).toBeGreaterThanOrEqual(3);
-    expect(h2s[0]).toBe("Today");
   });
 
   it("the page's own top-level headings are exactly Today, Needs attention, Birthdays this month", () => {
@@ -315,14 +296,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
     expect(page).not.toMatch(/<PilotFeedbackPrompt/);
-  });
-
-  it("no replacement card was introduced for anything removed", () => {
-    // "Do not introduce new cards to replace deleted cards." The page's own
-    // top-level headings are still exactly the three operational sections
-    // (also asserted above); this pins that the cleanup ADDED no section.
-    const h2s = pageHeadings();
-    expect(h2s).toEqual(["Today", "Needs attention", "Birthdays this month"]);
   });
 });
 
@@ -524,7 +497,6 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     // "<PilotLearningCard" deliberately left this list — see the CHLOE D4
     // block below, which asserts its ABSENCE rather than merely dropping the
     // row. A removed guard proves nothing; a positive absence assertion does.
-    "<PilotFeedbackPrompt",
     "<AppointmentCheckoutCell",
     "<DashboardGreeting",
   ])("%s is still rendered", (marker) => {

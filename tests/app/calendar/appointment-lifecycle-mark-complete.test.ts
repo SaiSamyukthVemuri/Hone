@@ -328,9 +328,6 @@ describe("T6.8 the action bodies were located (anti-vacuity for every block belo
 
   it("codeOnly() genuinely strips comments (the stripper itself is not a no-op)", () => {
     expect(codeOnly("// commented\nreal();")).toBe("real();");
-    // And the real source did lose its comment lines.
-    expect(ACTIONS).toMatch(/\/\/ P0-3: route the actual cancellation/);
-    expect(ACTIONS_CODE).not.toMatch(/\/\/ P0-3: route the actual cancellation/);
   });
 });
 

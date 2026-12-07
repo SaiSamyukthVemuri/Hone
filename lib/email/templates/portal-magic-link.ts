@@ -1,46 +1,4 @@
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
-// Client portal magic-link email template.
-//
-// Builds the {subject, html, text} shape that lib/email/send-appointment.ts
-// sendEmailSafely consumes. The email contains:
-//   * a one-line greeting that names the studio
-//   * the magic link as a primary CTA button + the raw URL underneath
-//   * a 1-hour expiry reminder (raised from 30 minutes in PR #166;
-//     see the comment block in app/portal/login/actions.ts for the
-//     real-world delivery-latency rationale)
-//   * a not-you opt-out line
-//
-// What this email does NOT include:
-//   * The client's name. The same email is sent to every active match;
-//     each magic link binds to one (studio, client) pair internally,
-//     but the email body never names the client so an email forwarded
-//     or intercepted leaks no identity.
-//   * Appointment details, intake answers, or any clinical data.
-//   * The raw session token. Only the magic-link URL appears; the
-//     session is established server-side after the visitor clicks
-//     through.
-//
-// Visual style (PR #127). The previous shape was an unstyled <div>
-// that looked less legitimate than the rest of the Hone client
-// emails. It now uses the same branded table-based shell as the
-// booking confirmation, reminder, and cancellation emails:
-//   * #FAFAF7 page background, #0A0A0A ink
-//   * Georgia-serif "Hone" wordmark at the top
-//   * Georgia-serif headline ("Your secure sign-in link.")
-//   * system sans-serif body
-//   * dark CTA button followed by the raw paste-through link
-//   * "<studio> via Hone" uppercase caption footer
-// The HTML pattern matches lib/email/templates/reminders.ts so the
-// rendered look is uniform across the client email surface.
-//
-// Subject change (PR #127). Gmail and Outlook thread inbound emails
-// when the normalized subject is identical, which buried the newest
-// magic-link email under stale links. The subject now reads
-//   "Your new secure <Studio> sign-in link"
-// which both signals freshness to the client and is different enough
-// from the prior phrasing ("Your secure <Studio> portal link") that
-// historical threads break cleanly. No sensitive data is added to
-// the subject (no client name, no token, no timestamp).
 
 export type PortalMagicLinkEmailInput = {
   studioName: string;
@@ -53,16 +11,6 @@ export type PortalMagicLinkEmail = {
   text: string;
 };
 
-// PR #166. Copy MUST stay in sync with MAGIC_LINK_TTL_MS in
-// app/portal/login/actions.ts. Today: 60 minutes => "1 hour."
-// The expiry source of truth is the actions.ts constant; this
-// string is purely the human-facing description rendered in the
-// email body. A drift between the two is caught by
-// tests/lib/email/portal-magic-link.test.ts (which pins this
-// string) plus tests/app/portal/login/magic-link-ttl.test.ts
-// (which pins the actions.ts constant). Pick a phrase that reads
-// naturally if a future TTL goes back to minutes (e.g. "45 minutes")
-// or up to hours; the template body interpolates this verbatim.
 const TTL_DESCRIPTION = "1 hour";
 
 function escapeHtml(s: string): string {

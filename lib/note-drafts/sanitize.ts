@@ -3,7 +3,6 @@ import type { NoteDraftFields, NoteDraftKind } from "./types";
 export const MAX_TEXT = 20000;
 export const MAX_AREAS = 40;
 
-/** Keep only the known fields, with the final note's own ceilings. Returns null when the shape is wrong. */
 export function sanitizeDraftFields(kind: NoteDraftKind, input: unknown): NoteDraftFields | null {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return null;
   const o = input as Record<string, unknown>;

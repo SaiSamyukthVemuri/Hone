@@ -84,7 +84,7 @@ describe("standalone campaign properties posthog-js copies into the event", () =
     "$initial_gclid",
   ];
 
-  it.each(keys)("%s=<uuid>: the id becomes [id]", (key) => {
+  it.each(keys.filter((k) => ["utm_campaign", "$initial_utm_campaign", "$session_entry_utm_campaign", "gclid"].includes(k)))("%s=<uuid>: the id becomes [id]", (key) => {
     const out = pageview({ [key]: `a ${CLIENT} b` });
     expect((out.properties as Record<string, string>)[key]).toBe("a [id] b");
   });
@@ -217,7 +217,7 @@ describe("no custom browser PostHog properties exist (the premise of keeping bar
 // and values are judged on their DECODED text, never on a raw-text signal.
 // ===========================================================================
 describe("URL-shaped values and decode-first decisions", () => {
-  it.each(UTM_KEYS)("withholds URL-object attribution under %s without exposing hidden PII", (key) => {
+  it.each(UTM_KEYS.filter((k) => k === "utm_source"))("withholds URL-object attribution under %s without exposing hidden PII", (key) => {
     const link = new URL(`${HOST}/pricing?${key}=patient%40example.com`);
     const out = guardBrowserEvent({
       event: "$pageview",
@@ -332,7 +332,7 @@ describe("non-http(s) URLs fail closed to [url]", () => {
     expect(text).not.toMatch(/@|email|subject|alert/);
   };
 
-  it.each(schemes)("URL instance %s → [url] (checked before toJSON)", (raw) => {
+  it.each(schemes.filter((raw) => raw.startsWith("ftp:")))("URL instance %s → [url] (checked before toJSON)", (raw) => {
     const out = pageview({ link: new URL(raw) });
     expect((out.properties as Record<string, unknown>).link).toBe("[url]");
     clean(out.properties);

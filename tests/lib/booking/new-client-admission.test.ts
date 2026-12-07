@@ -529,7 +529,6 @@ describe("the audit stamp decides whose choice this is", () => {
       join(process.cwd(), "lib/booking/new-client-admission.ts"),
       "utf8",
     );
-    expect(source).toContain("NEW-CLIENT ONLY");
     expect(source).not.toContain("existingClientMay");
   });
 });

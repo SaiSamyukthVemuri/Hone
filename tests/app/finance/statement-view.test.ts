@@ -3,10 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { buildStatement, type StatementCardRow } from "@/lib/finance/statement";
 import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL } from "@/lib/finance/statement-copy";
-
 vi.mock("server-only", () => ({}));
-
-// HON-64 Slice A review findings, pinned by rendering the real view with synthetic data.
 const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   appointmentId: "a1",
   chargeReason: "session_payment",
@@ -22,7 +19,6 @@ const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   ...over,
 });
 const fmt = (c: number) => `$${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")} CAD`;
-
 async function render(opts: { names?: Record<string, string>; startsAt?: string; maxMonth?: string; notice?: string | null }) {
   const { StatementView } = await import("@/app/(app)/financials/statement/statement-view");
   const statement = buildStatement({
@@ -66,14 +62,12 @@ async function render(opts: { names?: Record<string, string>; startsAt?: string;
     }),
   );
 }
-
 describe("review findings: counted-but-not-totalled lines never print an amount (and never $0.00)", () => {
   it("unresolved, other-currency, excluded, unreadable and legacy-fee rows show 'no amount', never a figure", async () => {
     const html = await render({});
     for (const cents of [77700, 88800, 66600, 44400, 99900]) expect(html).not.toContain(fmt(cents));
     expect(STATEMENT_NO_TOTAL).toBe("no amount");
     expect(html).toContain("no amount");
-    // collected still prints
     expect(html).toContain(fmt(12345));
     expect(html).toContain(fmt(5000));
   });
@@ -102,7 +96,6 @@ describe("review findings: counted-but-not-totalled lines never print an amount 
     for (const v of s.visits) for (const l of v.lines) if (!amountKinds.includes(l.kind)) expect(l.cents).toBeNull();
   });
 });
-
 describe("review finding: visit dates are in the studio's timezone", () => {
   it("23:30 Toronto on 30 Nov (03:30 UTC on 1 Dec) is shown as 2026-11-30, not the UTC date", async () => {
     const html = await render({ startsAt: "2026-12-01T03:30:00Z" });
@@ -115,7 +108,6 @@ describe("review finding: visit dates are in the studio's timezone", () => {
     expect(src).not.toMatch(/startsAt\.slice|\.slice\(0, 10\)/);
   });
 });
-
 describe("month picker", () => {
   it("renders one GET form with a single month field preset to the viewed month, plus the previous/next links", async () => {
     const html = await render({});
@@ -126,7 +118,6 @@ describe("month picker", () => {
     expect((html.match(/<form/g) ?? []).length).toBe(1);
   });
 });
-
 describe("month bounds: Previous is hidden at the first month, and the fallback notice is decided by the page's resolver (Insurance C1, C2)", () => {
   it("resolveStatementMonth: valid in-range months pass without a notice", async () => {
     const { resolveStatementMonth } = await import("@/lib/finance/statement-period");

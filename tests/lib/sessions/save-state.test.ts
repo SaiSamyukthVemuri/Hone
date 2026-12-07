@@ -5,10 +5,8 @@ import {
   saveStateReducer as r,
   type SaveState,
 } from "@/lib/sessions/save-state";
-
 const S = (status: SaveState["status"]): SaveState =>
   status === "failed" ? { status, message: "x" } : ({ status } as SaveState);
-
 describe("save state", () => {
   it("saved is reachable only from saving", () => {
     for (const from of ["unsaved", "saved", "failed"] as const) {

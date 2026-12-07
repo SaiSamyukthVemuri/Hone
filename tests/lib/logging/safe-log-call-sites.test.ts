@@ -1,13 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
-// ===========================================================================
-// #828 G-26 slice 1: these server files log through safeLog (record ids
-// removed) and must not regain a raw console call, which would send ids to
-// Vercel runtime logs again. Later slices add files to CONVERTED.
-// ===========================================================================
-
 const CONVERTED: readonly string[] = [
   "app/(app)/clients/[id]/portal-messages-actions.ts",
   "app/(app)/clients/[id]/actions.ts",
@@ -17,15 +10,9 @@ const CONVERTED: readonly string[] = [
   "app/(app)/calendar/[id]/manual-fee-actions.ts",
   "app/(app)/clients/[id]/booking-actions.ts",
 ];
-
-/** Source with line and block comments removed, so a comment that mentions
- *  console does not trip the guard, and a commented-out call is not counted. */
 function code(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 }
-
-/** Raw console calls in source, however written: console.error(...),
- *  console["warn"](...), a destructured or aliased console. */
 function rawConsoleUses(src: string): string[] {
   const c = code(src);
   const hits: string[] = [];
@@ -34,9 +21,7 @@ function rawConsoleUses(src: string): string[] {
   }
   return hits;
 }
-
 const read = (rel: string) => readFileSync(path.join(process.cwd(), rel), "utf8");
-
 describe("G-26 slice 1: converted files log only through safeLog", () => {
   for (const rel of CONVERTED) {
     it(`${rel} has no raw console call and imports safeLog`, () => {
@@ -47,7 +32,6 @@ describe("G-26 slice 1: converted files log only through safeLog", () => {
     });
   }
 });
-
 describe("the guard itself can fail (negative controls)", () => {
   const base = 'import { safeLog } from "@/lib/logging/safe-log";\nsafeLog.error("x");\n';
   it.each([
@@ -59,11 +43,9 @@ describe("the guard itself can fail (negative controls)", () => {
   ])("reintroducing %s is caught", (_label, line) => {
     expect(rawConsoleUses(base + line).length).toBeGreaterThan(0);
   });
-
   it("a comment mentioning console is not a hit", () => {
     expect(rawConsoleUses(`${base}// console.error used to log ids here\n/* console.warn */\n`)).toEqual([]);
   });
-
   it("every converted file is caught when a raw call is appended to it", () => {
     for (const rel of CONVERTED) {
       expect(rawConsoleUses(`${read(rel)}\nconsole.error("regressed");\n`).length, rel).toBeGreaterThan(0);

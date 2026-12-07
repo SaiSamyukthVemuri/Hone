@@ -14,21 +14,6 @@ import { readOtherMoneyForms } from "./other-money-forms";
 import { billedOutstanding } from "@/lib/billing/visit-payments-core";
 import { readBilledVisits } from "@/lib/billing/billed-visits";
 
-// ===========================================================================
-// Finished appointments with money still owed: the OWNER-ONLY loader.
-// ===========================================================================
-//
-// Read-only. It reads the money tables and writes nothing, anywhere. The caller must be the owner: payment_charge_attempts and
-// appointment_settlements are owner-readable only (0254), and for anyone else those reads return zero rows WITH NO ERROR, which would
-// read as "nothing owed". So a non-owner call is refused here, before any query.
-//
-// The balance is the AUTHORITATIVE one from lib/billing/outstanding-balance (quote minus Hone-verified card money kept minus collected
-// settlements). A settlement note never creates an amount. Anything that cannot be determined is { kind: "unavailable" }, shown as
-// "Amount unavailable", never 0. A read that fails for the whole set is { ok: false }, a named unavailable check, never an empty list.
-//
-// Bounded: a look-back window (90 days by default, or every finished appointment for "All outstanding") and a row cap. When the cap is
-// reached the result says so (`notReturned`) so the panel can print that the list is not exhaustive.
-
 export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
 export const UNPAID_ROW_CAP = 200;
 
@@ -51,9 +36,7 @@ export async function loadUnpaidAttention(opts: {
   studioTimezone: string;
   viewerIsOwner: boolean;
   now: Date;
-  /** null = every finished appointment ("All outstanding"). */
   windowDays: number | null;
-  /** HON-48 B1: the Dashboard's "Mine". Narrows the same studio-scoped read to this practitioner's appointments; null/absent = the studio's. */
   practitionerId?: string | null;
 }): Promise<UnpaidLoad> {
   if (!opts.viewerIsOwner) return { ok: false };
@@ -80,8 +63,6 @@ export async function loadUnpaidAttention(opts: {
   const ids = appts.map((a) => a.id);
   const livemode = inferStripeLivemode();
 
-  // Sessions (INCLUDING deleted ones: a charge on a deleted session is money we cannot attribute, so it is named, not ignored)
-  // -> session_payment attempts (mode-scoped, like every other payment read) -> the card money kept per appointment.
   const sessions = await readInChunks<{ id: string; appointment_id: string | null; deleted_at: string | null; price_paid_cents: number | null }>(ids, (chunk) =>
     supabase.from("sessions").select("id, appointment_id, deleted_at, price_paid_cents").eq("studio_id", studioId).in("appointment_id", chunk),
   );
@@ -92,7 +73,6 @@ export async function loadUnpaidAttention(opts: {
   for (const s of sessions.rows) {
     if (!s.appointment_id) continue;
     sessionToAppt.set(s.id, { appt: s.appointment_id, deleted: Boolean(s.deleted_at) });
-    // A price recorded on the session is money Hone shows elsewhere (the client page) and this balance does not subtract.
     if (!s.deleted_at && typeof s.price_paid_cents === "number" && s.price_paid_cents > 0) flag(s.appointment_id, "session_price_recorded");
   }
 
@@ -126,13 +106,11 @@ export async function loadUnpaidAttention(opts: {
         .in("session_id", chunk),
     );
     if (!attempts.ok) return { ok: false };
-    // The same fixed order the appointment page reads in (created_at, id): its reducer returns on the first succeeded row.
     const ordered = [...attempts.rows].sort((x, y) => (x.created_at ?? "").localeCompare(y.created_at ?? "") || (x.id ?? "").localeCompare(y.id ?? ""));
     for (const a of ordered) {
       const owner = sessionToAppt.get(a.session_id);
       if (!owner) continue;
       if (owner.deleted) {
-        // Money taken (or in flight) against a deleted session cannot be matched to the visit: never subtracted, never ignored.
         if (a.status === "succeeded" || a.status === "pending_stripe") flag(owner.appt, "deleted_session_charge");
         continue;
       }
@@ -149,13 +127,11 @@ export async function loadUnpaidAttention(opts: {
     }
   }
 
-  // Live collections. At most one live row per appointment (the single-truth index).
   const settleRead = await readInChunks<{ appointment_id: string; method: string; amount_cents: number; quoted_amount_cents: number | null; currency: string | null }>(ids, (chunk) =>
     supabase.from("appointment_settlements").select("appointment_id, method, amount_cents, quoted_amount_cents, currency").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
   );
   if (!settleRead.ok) return { ok: false };
   const settlements = new Map<string, Array<{ method: never; amountCents: number; currency: string | null }>>();
-  // The price the visit was SETTLED against (0187 keeps it on the settlement). A later price change must not reopen a settled visit.
   const settledQuote = new Map<string, number>();
   for (const r of settleRead.rows) {
     if (typeof r.quoted_amount_cents === "number" && r.quoted_amount_cents >= 0) settledQuote.set(r.appointment_id, r.quoted_amount_cents);
@@ -164,12 +140,10 @@ export async function loadUnpaidAttention(opts: {
     settlements.set(r.appointment_id, b);
   }
 
-  // HON-123. A visit with a live BILL (split payments) is owed what its ledger says; a failed read is a failed check, never "nothing owed".
   const billedLoad = await readBilledVisits(supabase, studioId, ids);
   if (!billedLoad.ok) return { ok: false };
   const billed = billedLoad.billed;
 
-  // The quote. A failed read leaves every quote unknown (-> "Amount unavailable"), never a guessed or zero price.
   const serviceIds = [...new Set(appts.map((a) => a.service_id).filter(Boolean))] as string[];
   const clientIds = [...new Set(appts.map((a) => a.client_id).filter(Boolean))] as string[];
   const [svc, pricing] = await Promise.all([
@@ -180,8 +154,6 @@ export async function loadUnpaidAttention(opts: {
       supabase.from("client_pricing").select("client_id, service_name, price_cents, notes, effective_from").eq("studio_id", studioId).in("client_id", chunk),
     ),
   ]);
-  // A failed or row-capped services / client_pricing read is a FAILED CHECK (the "unpaid balances unavailable" line), never an empty list: it would
-  // read as "nothing owed". Individual visits whose price is unknown are skipped and counted below.
   if (!svc.ok || !pricing.ok) return { ok: false };
   const serviceById = new Map<string, { name: string; price_cents: number | null }>();
   if (svc.ok) for (const r of svc.rows) serviceById.set(r.id, { name: r.name, price_cents: r.price_cents });
@@ -195,24 +167,18 @@ export async function loadUnpaidAttention(opts: {
   }
 
   const jurisdiction = await getStudioPaymentJurisdiction(studioId);
-  if (!jurisdiction.ok) return { ok: false }; // an unreadable jurisdiction is a failed check too
+  if (!jurisdiction.ok) return { ok: false };
   const studioCurrency = jurisdiction.jurisdiction.currency;
   const today = todayInTz(opts.studioTimezone);
 
   const evaluate = (a: ApptRow) => {
     const bill = billed.get(a.id);
     if (bill && a.status === "completed" && Date.parse(a.ends_at) <= Date.parse(nowIso)) {
-      // Money that may exist but is not provable here (a charge on a deleted chart) makes the balance UNAVAILABLE, never owed: the card rows of that chart are deliberately not in
-      // cardsByAppt, so subtracting them would report a fully paid bill as owing (Codex P2 on #1827).
-      // The bill carries the visit's card payments read BY APPOINTMENT (readBilledVisits), so a charge on a deleted chart IS proven and counted there (the same set the roster uses);
-      // every other unproven form still makes the amount unavailable.
       const unprovenForms = [...(unproven.get(a.id) ?? [])].filter((f) => !(bill.cards && f === "deleted_session_charge"));
       if (unprovenForms.length > 0) return { kind: "amount_unavailable" as const };
       return billedOutstanding(bill, bill.cards ?? cardsByAppt.get(a.id) ?? []);
     }
     let quoteCents: number | null = null;
-    // Same priority as the settlement coverage logic (lib/billing/settlement-coverage.ts): the settlement's recorded quote first; today's
-    // price only when none was recorded. There is no booked-price snapshot on appointments, so nothing sits between the two.
     const recorded = settledQuote.get(a.id);
     if (recorded !== undefined) {
       quoteCents = recorded;
@@ -239,8 +205,6 @@ export async function loadUnpaidAttention(opts: {
     });
   };
 
-  // Pass 1: which visits would show an amount. Only those need the remaining money forms looked up (a visit that is paid, free or
-  // already unavailable shows no figure, so nothing more can make it wrong).
   const owedIds = appts.filter((a) => evaluate(a).kind === "owed").map((a) => a.id);
   if (owedIds.length > 0) {
     const other = await readOtherMoneyForms(supabase, studioId, owedIds, livemode);
@@ -250,16 +214,12 @@ export async function loadUnpaidAttention(opts: {
 
   const items: UnpaidAttention[] = [];
   let seen = 0;
-  // Finished visits Hone could not price or verify. Skipped, and COUNTED, so the owner is never led to think every visit was checked.
   let unlisted = 0;
   for (const a of appts) {
     const result = evaluate(a);
     if (result.kind === "paid" || result.kind === "not_applicable") continue;
-    // HON-65: never contradict the appointment page. When it reads this visit as "Paid" (a Hone-verified card charge that was not refunded,
-    // the same reducer the page uses), the dashboard neither lists it NOR counts it as unknown, whatever today's price or any other money form says.
     const cards = cardsByAppt.get(a.id) ?? [];
     if (!billed.has(a.id) && cards.length > 0 && deriveAppointmentPaymentState(true, cards.map((c) => ({ status: c.status, refund_status: c.refundStatus, amount_cents: c.amountCents, refund_amount_cents: c.refundAmountCents }))) === "paid") continue;
-    // List a visit only when Hone can ESTABLISH that money is still owed. An amount Hone cannot determine is not a reason to nag, but it is counted.
     if (result.kind === "amount_unavailable") {
       unlisted += 1;
       continue;
@@ -278,7 +238,6 @@ export async function loadUnpaidAttention(opts: {
           : { kind: "unavailable" },
     });
   }
-  // The look-back query itself is capped; if it filled up, older finished appointments were not examined.
   const examinedCapped = appts.length >= UNPAID_ROW_CAP * 3;
   return { ok: true, items, notReturned: Math.max(0, seen - items.length) + (examinedCapped ? 1 : 0), windowDays: opts.windowDays, unlisted };
 }

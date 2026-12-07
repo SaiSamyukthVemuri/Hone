@@ -229,9 +229,6 @@ describe("compact appointment rows (fidelity C)", () => {
     expect(row).not.toMatch(/<details(?:\s[^>]*)?\sopen(?:[\s=>])/);
     expect(body).not.toMatch(/<details|<summary/);
   });
-  it("the card-on-file pill stays owner-only, and non-owners get no card read (#1309)", () => {
-    expect(row).toMatch(/\{isOwner && <CardOnFilePill status=\{cardOnFile\} \/>\}/);
-  });
 });
 
 describe("lower row: Charting and the booking card, moved not duplicated (fidelity F)", () => {

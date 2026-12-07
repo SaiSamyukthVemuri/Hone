@@ -1,35 +1,10 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
-// Server-only authenticated encryption for Google OAuth secrets (refresh token +
-// PKCE verifier). Google Calendar: Phase A.
-//
-// This mirrors lib/conversion/token-crypto.ts (AES-256-GCM, server-only,
-// fail-closed) but with two deliberate differences the design requires:
-//
-//   1. A DEDICATED key (GOOGLE_TOKEN_ENCRYPTION_KEY), NOT the tracking key, so
-//      the blast radius and rotation of Google credentials are independent of
-//      marketing/CAPI tokens.
-//   2. A VERSIONED, self-describing ciphertext format so a future key rotation
-//      can dual-decrypt / re-wrap without ambiguity:
-//
-//        v1:<keyVersion>:<base64(iv)>:<base64(tag)>:<base64(ciphertext)>
-//
-//      * `v1`        , scheme id (AES-256-GCM, 12-byte IV, 16-byte tag).
-//      * <keyVersion>, the GOOGLE_TOKEN_ENCRYPTION_KEY_VERSION that encrypted
-//                       this row (also persisted alongside as encryption_key_
-//                       version). Used to pick the right key on decrypt/rotate.
-//
-// FAIL-CLOSED everywhere: a missing/malformed key or a wrong-key/tampered blob
-// returns { ok:false, reason }, never throws, never logs, never leaks the token
-// or the raw crypto error. `import "server-only"` guarantees this never reaches
-// a client bundle; the key is read from process.env only inside this module.
-
 const SCHEME = "v1";
 const ALGO = "aes-256-gcm";
 const IV_BYTES = 12;
 
-// Accepts a 64-char hex or a base64 key that decodes to exactly 32 bytes.
 function decodeKeyMaterial(raw: string | undefined): Buffer | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -44,8 +19,6 @@ function decodeKeyMaterial(raw: string | undefined): Buffer | null {
   }
 }
 
-// The configured key version (positive integer). Returns null if unset/invalid,
-// so callers fail closed rather than silently stamping a bogus version.
 export function currentKeyVersion(): number | null {
   const raw = process.env.GOOGLE_TOKEN_ENCRYPTION_KEY_VERSION;
   if (!raw) return null;
@@ -53,24 +26,14 @@ export function currentKeyVersion(): number | null {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-// Resolve the encryption key for a given version. Phase A has a single active
-// key; the version argument exists so a future rotation can map version -> key
-// (e.g. GOOGLE_TOKEN_ENCRYPTION_KEY + GOOGLE_TOKEN_ENCRYPTION_KEY_PREVIOUS)
-// without changing the stored format or callers.
 function keyForVersion(version: number): Buffer | null {
   const active = currentKeyVersion();
   if (active !== null && version === active) {
     return decodeKeyMaterial(process.env.GOOGLE_TOKEN_ENCRYPTION_KEY);
   }
-  // No previous-key slot in Phase A. A row whose version does not match the
-  // active key fails closed (decrypt_failed) -> the connection is marked
-  // reconnect_required and the practitioner re-consents. Documented rotation
-  // cost. A future migration can add a previous-key env slot here.
   return null;
 }
 
-// Whether the module is usable at all (key present + well-formed + version set).
-// Used by server actions / the env gate to fail closed BEFORE starting a flow.
 export function isGoogleTokenCryptoConfigured(): boolean {
   return (
     currentKeyVersion() !== null &&
@@ -135,7 +98,6 @@ export function decryptGoogleSecret(
     const dec = Buffer.concat([decipher.update(data), decipher.final()]);
     return { ok: true, secret: dec.toString("utf8") };
   } catch {
-    // Wrong key / tampered / corrupt, never surface the raw error or secret.
     return { ok: false, reason: "decrypt_failed" };
   }
 }

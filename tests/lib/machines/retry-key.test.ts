@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { isCanonicalRetryKey } from "@/lib/machines/retry-key";
-
 describe("isCanonicalRetryKey", () => {
   it("accepts what the app mints (a UUID) and the plain keys the tests use", () => {
     expect(isCanonicalRetryKey("3f2b8c1e-5a4d-4c6b-9e1f-0a7d2c4b6e80")).toBe(true);

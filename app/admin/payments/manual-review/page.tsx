@@ -16,24 +16,6 @@ import {
   type ReviewAlertView,
 } from "@/lib/billing/payment-manual-review";
 
-// PR #290. Read-only admin payment manual-review queue.
-//
-// PR #281 made payment success authoritative: a Stripe-succeeded charge that
-// Hone could not persist returns needs_manual_review and records a CRITICAL
-// ops alert (the row stays 'pending_stripe'). docs/16 §17.7 documents the
-// read-only SQL an operator runs to find these; this page is the in-app,
-// payment-attempt-centric surface of exactly those two checks, before live
-// payments. It is READ ONLY: it renders two derived sections and links to
-// /admin/ops-alerts (where the existing resolve action lives). It NEVER
-// mutates a payment attempt or an alert and NEVER calls Stripe. Resolution,
-// retry, and refund are deliberately NOT here. See the runbook (docs/16 §17).
-//
-// Access: admin-only. The app/admin layout already redirects non-admins; this
-// page re-verifies isAdmin (defense in depth for a payment-sensitive surface)
-// and reads via the service-role client so studio_id-NULL alerts are visible
-// to the operator (matching /admin/ops-alerts). No client names are rendered,
-// only ids (the studios/[id] privacy convention).
-
 export const dynamic = "force-dynamic";
 
 const ATTEMPT_SELECT =
@@ -42,7 +24,6 @@ const ALERT_SELECT =
   "id, created_at, severity, event, message, studio_id, client_id, appointment_id, stripe_payment_intent_id, route, safe_details";
 
 export default async function PaymentManualReviewPage() {
-  // Defense-in-depth admin re-check (read-only; never mutates).
   const rls = await createClient();
   const {
     data: { user },
@@ -54,8 +35,6 @@ export default async function PaymentManualReviewPage() {
     Date.now() - STUCK_PENDING_THRESHOLD_MINUTES * 60_000,
   ).toISOString();
 
-  // Section 1, attempts stuck in pending_stripe past the reconcile window
-  // (docs/16 §17.7 query 1). READ ONLY.
   const { data: stuckRows, error: stuckErr } = await admin
     .from("payment_charge_attempts")
     .select(ATTEMPT_SELECT)
@@ -63,9 +42,6 @@ export default async function PaymentManualReviewPage() {
     .lt("updated_at", cutoffIso)
     .order("updated_at", { ascending: true })
     .limit(100);
-  // A failed read must NEVER render as an empty "all clear" queue: that would
-  // hide real payment risk. Surface it loudly with a generic message (the raw
-  // provider error is never leaked, matching the PR #285 redaction posture).
   if (stuckErr) {
     throw new Error("Could not load the payment manual-review queue.");
   }
@@ -73,8 +49,6 @@ export default async function PaymentManualReviewPage() {
     toStuckAttemptView,
   );
 
-  // Section 2, unresolved CRITICAL payment ops alerts (docs/16 §17.7 query
-  // 3/6). Fetch unresolved criticals, then keep payment events only. READ ONLY.
   const { data: alertRows, error: alertErr } = await admin
     .from("ops_alerts")
     .select(ALERT_SELECT)
@@ -172,8 +146,6 @@ function EmptyCard({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-
-
 
 function IdLine({ label, value }: { label: string; value: string | null }) {
   if (!value) return null;

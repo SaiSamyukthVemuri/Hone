@@ -1,37 +1,4 @@
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
-// Notification email for a new secure portal message.
-//
-// The body is INTENTIONALLY a one-line notification + a link to the
-// studio-scoped /portal/login surface. The message subject and body
-// are NEVER included here; the spec is explicit that the
-// practitioner-authored text lives only inside the portal so a
-// forwarded or intercepted email leaks nothing clinical.
-//
-// We also deliberately do NOT mint a direct portal verify link.
-// Pointing the client at /portal/login forces them through the
-// normal magic-link flow, so possession of a forwarded notification
-// email is not enough to read messages.
-//
-// Visual style (PR #127). Matches the branded table-based shell used
-// by the booking confirmation, reminder, and magic-link emails:
-//   * #FAFAF7 page background, #0A0A0A ink
-//   * Georgia-serif "Hone" wordmark at the top
-//   * Georgia-serif headline ("You have a new secure message.")
-//   * system sans-serif body
-//   * dark CTA button to /portal/login (paste-through link below)
-//   * "<studio> via Hone" uppercase caption footer
-// The text fallback is similarly restructured so plain-text readers
-// see the same headline + lead + CTA shape.
-//
-// What is NOT in this email (still):
-//   * The portal message subject. Carried by the row in the DB; never
-//     surfaced in email.
-//   * The portal message body. Same: portal-only.
-//   * The client's name. The notification is generic enough that a
-//     forwarded copy reveals only that "<Studio>" left a message and
-//     points at the public login page.
-//   * Appointment details, intake answers, treatment-plan notes,
-//     any other clinical or administrative data.
 
 export type PortalMessageNotificationEmailInput = {
   studioName: string;
