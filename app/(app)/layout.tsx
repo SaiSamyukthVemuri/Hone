@@ -32,8 +32,7 @@ export default async function AppLayout({
   const { practitioner, studio } = await timed("shell.identity", () =>
     requirePractitionerWithStudio(),
   );
-  // Platform-admin authority is checked against the verified auth user (id +
-  // email), never the practitioner row.
+  // Security: platform-admin authority comes from the verified auth user, never a practitioner row.
   const admin = isAdmin(await getRequestAuthUser());
 
   identifyServerUser({ id: practitioner.id, role: practitioner.role });

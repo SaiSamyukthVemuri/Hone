@@ -223,7 +223,6 @@ export default async function ClientCheatSheetPage({
   const priceReads = { includePrices: isOwner };
   const data = await getClientById(studio.id, id, priceReads);
 
-  // A portal-reply email's link names no studio: before the 404, offer the owner's other studio that holds this client.
   if (!data) return otherStudioRecordOrNotFound("client", id, studio.id);
 
   const { client, pricing, sessions, practitioners, attributionRoster } = data;

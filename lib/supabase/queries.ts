@@ -96,10 +96,6 @@ const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
   };
 });
 
-// The verified auth user (id + email) behind this request's identity read,
-// for the platform-admin check (lib/admin.ts isAdmin). Comes from the same
-// memoised `getUser()` call, so it adds no auth round trip. Never derived
-// from a practitioner row.
 export async function getRequestAuthUser(): Promise<{
   id: string;
   email: string | null;
