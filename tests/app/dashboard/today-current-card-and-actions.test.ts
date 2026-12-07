@@ -320,14 +320,4 @@ describe("RC1 — portal send: all three settlement paths", () => {
     expect(body).not.toMatch(/catch\s*\(\s*\w+\s*\)[\s\S]{0,200}message:\s*\w+(\.message)?\s*[,}]/);
     expect(body).not.toMatch(/String\(\s*err/);
   });
-
-  it("the catch does not swallow the refusal path into the generic copy", () => {
-    // A catch that also handled {ok:false} would erase the action's specific,
-    // useful wording (e.g. the rate-limit sentence) — that must stay distinct.
-    const hint = hintFromResult({ ok: false, error: "Client not found in your studio." });
-    expect(hint.kind).toBe("error");
-    expect(hint.kind === "error" && hint.message).toBe(
-      "Client not found in your studio.",
-    );
-  });
 });

@@ -207,21 +207,6 @@ describe("provider responses are parsed fail-closed", () => {
     expect(src).toMatch(/params\.set\("Contains", input\.phoneNumber\.replace\(\/\\D\/g, ""\)\)/);
   });
 
-  it("every claim-scoped provider operation is fenced BY CONSTRUCTION", () => {
-    // This used to count six hand-written `await stillOurs()` calls. Counting
-    // reminders was the wrong guard for the wrong design: gating only the
-    // purchase had already left the adopted path unfenced, and a seventh
-    // effect would have needed a seventh reminder nobody would remember.
-    //
-    // The fence is now a type. The orchestration wraps the provider once and
-    // never touches the raw one again, so an unfenced effect is not something
-    // to notice in review -- it does not compile. The exhaustive classification
-    // and bypass checks live in tests/source-guards/lease-fencing-family.test.ts.
-    const src = code(ORCHESTRATION);
-    expect(src).toMatch(/const provider = fenceProviderMutations\(/);
-    expect(src).not.toMatch(/await stillOurs\(\)/);
-  });
-
   it("a displaced worker's provider error never outranks lease_lost", () => {
     const src = code(ORCHESTRATION);
     // The store's verdict is inspected through a single named predicate, and

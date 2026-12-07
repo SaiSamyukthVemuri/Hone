@@ -1,13 +1,3 @@
-// The ONLY shape the fee card (a client component) receives.
-//
-// Privacy review of #1433 (F1): the card used to get the whole eligibility object, so the browser
-// held provider identifiers it never renders (stripe_charge_id, stripe_refund_id, the raw provider
-// refund status, the PaymentMethod id, signature ids, the policy hash). This module projects on the
-// server to exactly what the card draws: state labels computed here (feeAttemptState and the shared
-// refundDisplayState), amounts, dates, and the refund line. No `stripe_*` field crosses the boundary.
-//
-// Pure and framework-free so a test can assert the projected object carries no provider id.
-
 import type {
   EligibilityExistingAttemptSummary,
   ManualFeeChargeType,
@@ -24,19 +14,15 @@ export type FeeCardAttempt = {
   charge_type: ManualFeeChargeType;
   amount_cents: number;
   currency: string;
-  /** Frozen at prepare (0351); null for older attempts. */
   calc: { mode: "fixed" | "percent"; basisCents: number | null; percentBp: number | null } | null;
   created_at: string;
-  /** Server-computed through feeAttemptState. */
   state: {
     kind: FeeAttemptStateKind;
     label: string;
     blocksNewCharge: boolean;
     mayRefreshCharge: boolean;
-    /** Owner may ask to cancel this attempt's own PaymentIntent (E1). */
     mayCloseDeclined: boolean;
   };
-  /** Server-computed through the shared refundDisplayState. `line` is null when nothing is refunded or in flight. */
   refund: { kind: string; line: string | null; mayStartRefund: boolean };
   charged_at: string | null;
   failed_at: string | null;
@@ -52,7 +38,6 @@ export type FeeCardEligibility = {
   eligible: boolean;
   blockingReasons: string[];
   amountCents: number | null;
-  /** How amountCents was derived (0351); null when not eligible. */
   feeBasis: { calcMode: "fixed" | "percent"; basisCents: number | null; percentBp: number | null } | null;
   currency: string | null;
   clientName: string | null;
@@ -95,10 +80,8 @@ export function projectFeeAttempt(
       label: state.label,
       blocksNewCharge: state.blocksNewCharge,
       mayRefreshCharge: state.mayRefreshCharge,
-      // Owner-only, like mayStartRefund: a future change to the card gate cannot expose the button to staff.
       mayCloseDeclined: isOwner && !!state.mayCloseDeclined,
     },
-    // Only the owner may start a refund (the server refuses anyone else; the button is hidden too).
     refund: { kind: r.display.kind, line: r.line, mayStartRefund: isOwner && r.display.mayStartRefund },
     charged_at: a.charged_at,
     failed_at: a.failed_at,

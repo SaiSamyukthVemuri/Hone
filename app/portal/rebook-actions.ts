@@ -182,9 +182,10 @@ async function resolvePortalBookingContext(): Promise<
 
 async function resolvePortalService(
   studioId: string,
+  clientId: string,
   serviceId: string,
 ): Promise<{ ok: true; service: PortalBookableService } | Refusal> {
-  const services = await getPortalBookableServices(studioId);
+  const services = await getPortalBookableServices(studioId, clientId);
   if (services == null) {
     logRebookError("portal_rebook_service_read_failed", { studioId });
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
@@ -212,7 +213,7 @@ export async function loadPortalRebookSlotsAction(params: {
 }): Promise<PortalRebookSlotsResult> {
   const resolved = await resolvePortalBookingContext();
   if (!resolved.ok) return resolved;
-  const { studio } = resolved.ctx;
+  const { studio, clientId } = resolved.ctx;
 
   const horizon = horizonRangeInStudioTz(
     studio.timezone,
@@ -222,7 +223,7 @@ export async function loadPortalRebookSlotsAction(params: {
     return refuse("outside_window", PORTAL_REBOOK_OUTSIDE_WINDOW);
   }
 
-  const service = await resolvePortalService(studio.id, params.serviceId);
+  const service = await resolvePortalService(studio.id, clientId, params.serviceId);
   if (!service.ok) return service;
 
   const admin = createAdminClient();
@@ -240,9 +241,9 @@ export async function loadPortalRebookNextAvailableAction(params: {
 }): Promise<PortalRebookNextAvailableResult> {
   const resolved = await resolvePortalBookingContext();
   if (!resolved.ok) return resolved;
-  const { studio } = resolved.ctx;
+  const { studio, clientId } = resolved.ctx;
 
-  const service = await resolvePortalService(studio.id, params.serviceId);
+  const service = await resolvePortalService(studio.id, clientId, params.serviceId);
   if (!service.ok) return service;
 
   const admin = createAdminClient();
@@ -320,7 +321,7 @@ export async function bookAnotherAppointmentAction(
     return refuse("slot_taken", PORTAL_REBOOK_SLOT_TAKEN);
   }
 
-  const service = await resolvePortalService(studio.id, serviceId);
+  const service = await resolvePortalService(studio.id, clientId, serviceId);
   if (!service.ok) return service;
 
   const admin = createAdminClient();

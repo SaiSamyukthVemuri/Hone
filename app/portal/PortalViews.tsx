@@ -15,7 +15,6 @@ function viewFor(value: unknown, panels: Panels): View {
 export function PortalViews({ initialView, panels }: { initialView?: string | string[]; panels: Panels }) {
   const initial = viewFor(initialView, panels);
   const [view, setView] = useState(initial);
-  // Preserve unsaved fields when a client switches between portal sections.
   const [visited, setVisited] = useState<Set<View>>(() => new Set([initial]));
   const target = useRef<string | null>(null);
   const [navigation, setNavigation] = useState(0);

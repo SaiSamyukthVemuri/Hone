@@ -15,8 +15,6 @@ import {
 import { fetchAppointmentForCancelAction } from "./actions";
 import { CancelForm } from "./CancelForm";
 
-// PR #142. Token-bearing route. See
-// app/portal/verify/[token]/page.tsx for the full rationale.
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
@@ -41,8 +39,6 @@ export default async function CancelAppointmentPage({
       <section className="px-6 py-20 md:px-12 lg:px-16">
         <div className="mx-auto max-w-[640px] flex flex-col gap-10">
           {result.ok ? (
-            // Valid future-confirmed appointment. Show heading +
-            // summary card + reassuring copy + the cancel form.
             <>
               <div>
                 <h1
@@ -56,9 +52,6 @@ export default async function CancelAppointmentPage({
                 </p>
               </div>
 
-              {/* Appointment summary card. Same fields the action
-                  already returns; no address (security collapse
-                  intentionally omits address). */}
               <dl
                 className="flex flex-col gap-3 p-6"
                 style={{
@@ -77,29 +70,12 @@ export default async function CancelAppointmentPage({
                 </SummaryRow>
               </dl>
 
-              {/* Studio policies shown before the cancel action so
-                  the client sees the cancellation/no-show rules
-                  before committing. Reminder/display only; the
-                  cancel action is not gated on policy presence and
-                  the card renders nothing when both fields are
-                  empty so we never show a blank heading. */}
               <PublicPolicyReminderCard
                 cancellationPolicyText={result.summary.cancellationPolicyText}
                 noShowPolicyText={result.summary.noShowPolicyText}
                 studioName={result.summary.studioName}
               />
 
-              {/* EMERG-01. A WARNING, ABOVE THE DESTRUCTIVE ACTION.
-                  Cancelling a free consultation at a waitlisted studio is
-                  one-way: /reschedule will refuse, so the time is not
-                  recoverable from here and the way back is the waitlist. That
-                  is a consequence the visitor deserves to know BEFORE they
-                  press the button, not after.
-
-                  Deliberately NOT a new consent contract: no checkbox, no
-                  extra gate, no change to publicCancelAppointmentAction, and
-                  no effect whatsoever on any other studio's cancellation
-                  policy. The visitor can still cancel, immediately. */}
               {result.summary.freeConsultationWaitlistOnly && (
                 <div
                   className="flex flex-col gap-2 p-6"
@@ -120,30 +96,6 @@ export default async function CancelAppointmentPage({
                 </div>
               )}
 
-              {/* PR #133. The acknowledgement checkbox + the server-
-                  side ack gate fire only when the studio has at
-                  least one policy configured. A studio with no
-                  policy text shows no policy card above, no
-                  checkbox below, and the cancel action accepts the
-                  submit without acknowledgement and writes no
-                  acknowledgement row. The server action re-checks
-                  the same predicate against the resolved studio
-                  row; the prop here is the page hint that keeps the
-                  UI honest. */}
-              {/* B7 / 0176. Hash EXACTLY the policy this render is about
-                  to display, and post it back as a server-generated
-                  hidden field. The command re-derives the current hash
-                  under a studio row lock and refuses on mismatch, so a
-                  policy edited between render and submit can never be
-                  acknowledged as though it had been read.
-
-                  The hash is computed UNCONDITIONALLY, including when
-                  the studio has no policy at all, where it is the hash
-                  of the empty snapshot. That is what lets the command
-                  catch a policy ADDED or REMOVED mid-flight; reschedule
-                  only needed the has-policy case, cancellation needs
-                  both directions. The browser never supplies policy
-                  text and never computes the authoritative hash. */}
               <CancelForm
                 token={token}
                 presentedPolicyHash={
@@ -158,9 +110,6 @@ export default async function CancelAppointmentPage({
                     result.summary.cancellationPolicyText,
                   noShowPolicyText: result.summary.noShowPolicyText,
                 })}
-                // EMERG-01. Both server-derived by the fetch action from the
-                // appointment's own service and studio rows. They decide what
-                // the form SAYS — never what it may do.
                 freeConsultationWaitlistOnly={
                   result.summary.freeConsultationWaitlistOnly
                 }
@@ -169,23 +118,12 @@ export default async function CancelAppointmentPage({
               />
             </>
           ) : result.code === "cancellation_disabled" ? (
-            // HON-47. The studio does not offer online cancellation. Only a
-            // future confirmed appointment reaches this branch, so it is not a
-            // token-state signal; the copy says the booking still stands and
-            // how to change it.
             <UnavailableMessage
               eyebrow="Cancel appointment"
               headline="Online cancellation isn't available."
               body={result.error}
             />
           ) : (
-            // Public collapse surface: a single generic message is
-            // shown for unknown / expired / cancelled / completed /
-            // no_show / past-start tokens. The fetch action collapses
-            // all of these to PUBLIC_CANCEL_GENERIC_ERROR before this
-            // page renders; we additionally restate that as warmer
-            // human copy so the visitor isn't left with a cold
-            // "unavailable" message.
             <UnavailableMessage
               eyebrow="Cancel appointment"
               headline="This cancellation link can't be used right now."

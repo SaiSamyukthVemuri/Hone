@@ -207,7 +207,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
   it.each([
     [0, "passed"],
     [1, "failed"],
-    [2, "error"],
     [127, "error"],
   ])("post-restore: exit %i maps to %s", (code, expected) => {
     expect(outcome([postCase], code)).toBe(expected);

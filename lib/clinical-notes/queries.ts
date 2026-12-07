@@ -6,12 +6,6 @@ import type {
   ClinicalNoteWithAuthor,
 } from "@/lib/types/database";
 
-// Read-side data access for the dedicated CONSULTATION / SKIN & HAIR ANALYSIS
-// clinical records (migration 0126). All reads go through the RLS-gated
-// authenticated client, so a practitioner only ever sees their own studio's
-// notes. History reads are bounded (a paginated limit) so the main charting
-// route never triggers an unbounded client-history load.
-
 export const CLINICAL_NOTE_KINDS: ReadonlyArray<ClinicalNoteKind> = [
   "consultation",
   "skin_hair_analysis",
@@ -21,9 +15,6 @@ export const CLINICAL_NOTE_KIND_LABEL: Record<ClinicalNoteKind, string> = {
   consultation: "Consultation notes",
   skin_hair_analysis: "Skin & hair analysis",
 };
-
-// (ClinicalNoteWithAuthor lives in lib/types/database.ts so client components
-// can import the type without pulling this server-only module.)
 
 const SELECT_COLS =
   "id, client_id, studio_id, practitioner_id, kind, body, areas, occurred_at, supersedes_note_id, created_at";
@@ -45,21 +36,11 @@ async function attachAuthors(
   return map;
 }
 
-// The single non-superseded "current latest" entry for one kind, plus how many
-// total entries exist for that kind (so the UI can offer "View history"). Bounded:
-// pulls only the most-recent window per kind, which always contains the latest
-// non-superseded row and any revision that superseded a recent row.
 export async function getLatestClinicalNote(
   clientId: string,
   kind: ClinicalNoteKind,
 ): Promise<{ latest: ClinicalNoteWithAuthor | null; total: number }> {
   const supabase = await createClient();
-  // Order by (occurred_at desc, created_at desc), the head definition itself,
-  // and the exact key of client_clinical_notes_latest_idx. The head (newest
-  // non-superseded row) is therefore the first non-superseded row in this
-  // window: any row on/after the head's date sorts within the window, so the
-  // bounded fetch cannot skip the head. A missing table (pre-migration) yields
-  // an empty result here rather than throwing (fail-soft).
   const { data, count } = await supabase
     .from("client_clinical_notes")
     .select(SELECT_COLS, { count: "exact" })
@@ -72,8 +53,6 @@ export async function getLatestClinicalNote(
   const superseded = new Set(
     rows.map((r) => r.supersedes_note_id).filter((x): x is string => !!x),
   );
-  // Newest by clinical event time, then insert time; the current head is the
-  // newest row not superseded by any other row.
   const ordered = [...rows].sort(
     (a, b) =>
       new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime() ||
@@ -92,8 +71,6 @@ export async function getLatestClinicalNote(
   };
 }
 
-// The latest entry for BOTH kinds: the compact summary used on the client
-// profile cards, appointment prep, and the charting screen.
 export async function getClinicalNotesSummary(clientId: string): Promise<
   Record<ClinicalNoteKind, { latest: ClinicalNoteWithAuthor | null; total: number }>
 > {
@@ -104,8 +81,6 @@ export async function getClinicalNotesSummary(clientId: string): Promise<
   return { consultation, skin_hair_analysis: skin };
 }
 
-// Complete dated history for one kind for the print/export view: pages through
-// until exhausted, hard-capped so a pathological row count can never run away.
 export async function getClinicalNotesForExport(
   clientId: string,
   kind: ClinicalNoteKind,
@@ -124,7 +99,6 @@ export async function getClinicalNotesForExport(
   return all;
 }
 
-// Full dated history for one kind, newest first, paginated (bounded page size).
 export async function getClinicalNoteHistory(
   clientId: string,
   kind: ClinicalNoteKind,
@@ -142,8 +116,6 @@ export async function getClinicalNoteHistory(
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
   const rows = (data ?? []) as ClientClinicalNote[];
-  // Whether each row was superseded is derived across the FULL set of superseding
-  // links for this client+kind (a page boundary must not mislabel a row).
   const { data: linkData } = await supabase
     .from("client_clinical_notes")
     .select("supersedes_note_id")

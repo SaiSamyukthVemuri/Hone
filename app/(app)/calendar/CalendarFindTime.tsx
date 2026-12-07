@@ -10,7 +10,6 @@ import type { Service } from "@/lib/types/database";
 import { monthDayLabel, weekdayLabel } from "./calendar-format";
 import { findCalendarOpeningsAction, type CalendarOpening } from "./find-time-actions";
 
-/** The longest search the finder runs, in days. find-time-actions.ts refuses a longer range with the same number. */
 export const FIND_TIME_MAX_DAYS = 7;
 const NEXT_AVAILABLE_WEEKS = 6;
 
@@ -52,7 +51,6 @@ export function CalendarFindTime({
   const [loading, setLoading] = useState<"range" | "next" | null>(null);
   const [continueFrom, setContinueFrom] = useState<string | null>(null);
   const [limit, setLimit] = useState(4);
-  // Said politely (a live region) when moving From had to move Through with it, so the change is never silent.
   const [notice, setNotice] = useState("");
   const fromRef = useRef<HTMLInputElement>(null);
   const throughRef = useRef<HTMLInputElement>(null);
@@ -61,8 +59,6 @@ export function CalendarFindTime({
   const service = services.find((s) => s.id === serviceId);
   const durations = [...new Set(services.map((s) => s.default_duration_minutes))].sort((a, b) => a - b);
   const matchingServices = services.filter((s) => !durationFilter || s.default_duration_minutes === durationFilter);
-  // The search window is up to seven days (find-time-actions.ts enforces the same rule). The form checks it itself and says what to change beside the field:
-  // the browser's own bubble named only a date and gave no way forward (HON-131).
   const lastAllowed = fromDate ? addDays(fromDate, FIND_TIME_MAX_DAYS - 1) : "";
   const fromError = !fromDate ? "Choose a From date." : fromDate < today ? `From can't be before today. Choose ${monthDayLabel(today)} or later.` : "";
   const throughError = !toDate ? "Choose a Through date."
@@ -86,15 +82,12 @@ export function CalendarFindTime({
   useEffect(() => {
     if (calendarDate === lastCalendarDate.current) return;
     lastCalendarDate.current = calendarDate;
-    // Preview navigates the calendar to the chosen opening. Keep the search
-    // anchored where it started; independent calendar navigation starts afresh.
     if (!rebook || selected?.date === calendarDate) return;
     setBaseDate(calendarDate);
     invalidate();
   }, [calendarDate, rebook, selected?.date, invalidate]);
 
   async function search(mode: "range" | "next", start = fromDate) {
-    // An invalid range sends nothing and keeps every selection; focus goes to the field the message sits beside.
     if (fromError || throughError) {
       (fromError ? fromRef : throughRef).current?.focus();
       return;
@@ -119,7 +112,6 @@ export function CalendarFindTime({
           setLimited(result.limited === true);
           return;
         }
-        // The action orders the allowed openings by start time, then by practitioner.
         if (result.openings.length) {
           setOpenings([result.openings[0]]);
           return;
@@ -199,7 +191,6 @@ export function CalendarFindTime({
               onChange={(e) => {
                 const date = e.target.value;
                 invalidate(); setFromDate(date);
-                // Moving From can leave Through outside the window. Move it, and SAY so: a date the person typed never changes without a word.
                 if (date && (toDate < date || toDate > addDays(date, FIND_TIME_MAX_DAYS - 1))) {
                   const moved = addDays(date, 2);
                   setToDate(moved);

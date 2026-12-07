@@ -1,22 +1,16 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-// The Synthetic Twin's sign-in options. Production leaves both variables unset and must render exactly what it rendered before: Google shown, no code.
 vi.mock("@/app/(auth)/login/actions", () => ({
   requestPractitionerMagicLinkAction: vi.fn(),
   verifyLoginCodeAction: vi.fn(),
 }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: vi.fn() }));
-
 import LoginPage from "@/app/(auth)/login/page";
 import LoginForm from "@/app/(auth)/login/LoginForm";
 import { isGoogleSignInEnabled, isLoginCodeEntryEnabled } from "@/lib/auth/sign-in-options";
-
 afterEach(() => vi.unstubAllEnvs());
-
 const page = () => renderToStaticMarkup(createElement(LoginPage));
-
 describe("Google sign-in flag (NEXT_PUBLIC_HONE_GOOGLE_SIGNIN_ENABLED)", () => {
   it("unset: on, as production is today", () => {
     vi.stubEnv("NEXT_PUBLIC_HONE_GOOGLE_SIGNIN_ENABLED", undefined);
@@ -37,7 +31,6 @@ describe("Google sign-in flag (NEXT_PUBLIC_HONE_GOOGLE_SIGNIN_ENABLED)", () => {
     expect(h).toContain("Send magic link");
   });
 });
-
 describe("sign-in code flag (HONE_LOGIN_CODE_ENTRY_ENABLED)", () => {
   it("unset: off, no code entry on the page", () => {
     vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", undefined);
@@ -57,7 +50,6 @@ describe("sign-in code flag (HONE_LOGIN_CODE_ENTRY_ENABLED)", () => {
     expect(h).toContain("Send magic link");
   });
 });
-
 describe("the default page is the production page", () => {
   it("both unset renders the same markup as Google on, code off", () => {
     vi.stubEnv("NEXT_PUBLIC_HONE_GOOGLE_SIGNIN_ENABLED", undefined);

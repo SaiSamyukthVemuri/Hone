@@ -4,10 +4,6 @@ import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
-// HON-48: the studio's weekly hours, read only, for a practitioner on My
-// availability. Only the owner edits them (Settings, Availability). `week` is
-// the studio-wide week (computeEffectiveWeek over studio-wide rows only), so a
-// day without a row reads as closed, the same rule the booking engine uses.
 export function StudioHours({
   week,
   timeFormat,

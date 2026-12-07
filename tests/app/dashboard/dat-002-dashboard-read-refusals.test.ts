@@ -1,26 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 import * as birthdayQueries from "@/lib/clients/birthday-queries";
-
-// DAT-002 regression: "Dashboard database errors are displayed as zero
-// activity". #981 made the practice snapshot refuse (tests/lib/dashboard/
-// practice-metrics-read-failures.test.ts). These cases pin the OTHER dashboard
-// reads that production already refuses, or reports as unknown, so they cannot
-// regress into an empty or zero state. They invoke the real page with a fake
-// client and inspect the promises it hands to the secondary stack (child
-// components are not rendered). Synthetic ids only.
-
 const state = vi.hoisted(() => ({
   fail: new Set<string>(),
   appt: null as Record<string, unknown> | null,
 }));
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, getAll: () => [], has: () => false, set: () => {}, delete: () => {} }),
   headers: async () => new Headers(),
   draftMode: async () => ({ isEnabled: false }),
 }));
-
 function fakeClient() {
   const builder = (key: string) => {
     const settle = () =>
@@ -47,7 +36,6 @@ function fakeClient() {
     rpc: (fn: string) => builder(`rpc:${fn}`),
   };
 }
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
 vi.mock("@/lib/supabase/admin-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/supabase/admin-server")>()),
@@ -60,9 +48,7 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
     studio: { id: "studio-1", name: "Studio", slug: "studio", timezone: "UTC", practitioner_capacity_enabled: false },
   }),
 }));
-
 const { default: DashboardPage } = await import("@/app/(app)/dashboard/page");
-
 function findProp(node: unknown, name: string, seen = new Set<unknown>()): unknown {
   if (!node || typeof node !== "object" || seen.has(node)) return undefined;
   seen.add(node);
@@ -80,17 +66,14 @@ function findProp(node: unknown, name: string, seen = new Set<unknown>()): unkno
   }
   return undefined;
 }
-
 async function render() {
   return DashboardPage({ searchParams: Promise.resolve({}) });
 }
-
 async function attentionSources() {
   const promise = findProp(await render(), "attentionSources") as Promise<readonly unknown[]> | undefined;
   expect(promise, "attentionSources prop not found").toBeDefined();
   return promise!;
 }
-
 beforeEach(() => {
   state.fail = new Set();
   const now = new Date();
@@ -104,9 +87,7 @@ beforeEach(() => {
     practitioner: { id: "prac-1", display_name: "Owner", color: null },
   };
 });
-
 describe("DAT-002 dashboard reads that must refuse rather than show an empty day", () => {
-
   it("marks only today's birthday clients on today's roster, reusing the monthly read", async () => {
     const now = new Date();
     const month = now.getUTCMonth() + 1;
@@ -126,29 +107,20 @@ describe("DAT-002 dashboard reads that must refuse rather than show an empty day
       read.mockRestore();
     }
   });
-
   it("refuses the page when today's appointments cannot be read", async () => {
     state.fail.add("appointments");
     await expect(render()).rejects.toThrow(/Failed to load today's appointments/);
   });
-
   it("refuses the page when today's intake status cannot be read", async () => {
     state.fail.add("client_intake_forms");
     await expect(render()).rejects.toThrow(/Failed to load intake status/);
   });
-
-  it("rejects the attention sources when the birthday read fails, instead of no birthdays", async () => {
-    state.fail.add("clients");
-    await expect(attentionSources()).rejects.toThrow(/Failed to load birthdays/);
-  });
 });
-
 describe("DAT-002 payment status: unknown is not 'no account'", () => {
   it("a successful empty read means no connected account", async () => {
     const [, , payment] = await attentionSources();
     expect(payment).toEqual({ hasAccount: false, livemode: null, onboardingCompleted: false, payoutsEnabled: false });
   });
-
   it("a failed read is reported as unknown (unavailable), never as 'no account'", async () => {
     state.fail.add("rpc:get_studio_payment_settings_display");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

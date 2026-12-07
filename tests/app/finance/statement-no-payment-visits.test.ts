@@ -4,11 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { buildStatement, type StatementCardRow } from "@/lib/finance/statement";
 import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIONER } from "@/lib/finance/statement-copy";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
-// HON-64 Slice A review findings, pinned by rendering the real view with synthetic data.
 const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   appointmentId: "a1",
   chargeReason: "session_payment",
@@ -24,7 +21,6 @@ const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   ...over,
 });
 const fmt = (c: number) => `$${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")} CAD`;
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
@@ -32,14 +28,6 @@ vi.mock("next/link", () => ({
 }));
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
-// The Studio tab, restyled to the approved reference. PRESENTATION ONLY: every figure, sentence and rule is unchanged; these pin what the new layout adds
-// (the sage summary card, the method bar, the breakdown behind a disclosure, the paged latest-first visit table) and that none of it can disagree with the
-// totals. Synthetic records only.
-
-// PR-D: the Studio visit list also shows COMPLETED visits that have no payment recorded, as the approved design does. A LISTING ONLY: no amount, in no total,
-// nothing implied as owed. Which appointments qualify is the statement's existing visit rule (a completed treatment is a visit; cancelled, no-show and
-// not-yet-completed bookings are not), in the same window and behind the same owner gate. Synthetic records only.
 type Result = { data: unknown[] | null; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
 function recording(results: Record<string, Result>) {
@@ -86,7 +74,6 @@ const load = async (t: Record<string, Result>) => {
   const view = await loadStatementView({ role: "owner" }, studio, "2026-11", "cad", r.client);
   return { view, calls: r.calls };
 };
-
 describe("the loader lists ONLY completed visits with no money line of any kind", () => {
   const appts = [
     appt("done-none", "completed", 2),
@@ -122,7 +109,6 @@ describe("the loader lists ONLY completed visits with no money line of any kind"
     expect(view.statement.visits).toEqual([]);
   });
 });
-
 describe("the same visit-date window and the same owner gate as the rest of the statement", () => {
   it("the appointments are read ONCE, bounded by the studio-local month on the visit's start (EDT start of Nov 1, EST start of Dec 1)", async () => {
     const { calls } = await load(tables([appt("x", "completed")]));
@@ -147,7 +133,6 @@ describe("the same visit-date window and the same owner gate as the rest of the 
     expect(failed.view).toEqual({ access: "granted", ok: false, reason: "read_failed" });
   });
 });
-
 const noPay = (id: string, day: number) => ({ appointmentId: id, startsAt: `2026-11-${String(day).padStart(2, "0")}T15:00:00Z`, practitionerId: "pract-one" });
 const moneyStatement = () =>
   buildStatement({
@@ -175,7 +160,6 @@ async function renderRows(noPayment: ReturnType<typeof noPay>[], page = 1) {
   );
 }
 const region = (h: string, from: string, to: string) => h.slice(h.indexOf(from), h.indexOf(to, h.indexOf(from)));
-
 describe("the table row says only that no payment is recorded", () => {
   it("label 'No payment recorded' in the neutral pill, an em dash for the amount, and NO dollar figure, owed or due wording anywhere in the visit table", async () => {
     const out = await renderRows([noPay("np1", 4)]);
@@ -199,7 +183,6 @@ describe("the table row says only that no payment is recorded", () => {
     expect(region(out, 'aria-label="Summary"', "</section>")).toContain("2 visits with recorded money");
   });
 });
-
 describe("the summary, the method bar and the breakdown are identical with and without these rows", () => {
   it("byte-identical summary card and full breakdown, with 0, 1 and 12 no-payment visits (12 spills onto page 2 and still cannot move a figure)", async () => {
     const base = await renderRows([]);
@@ -222,9 +205,6 @@ describe("the summary, the method bar and the breakdown are identical with and w
     expect([...p2.matchAll(/Client ((?:np|m)\d)/g)].map((m) => m[1])).toEqual(["m2", "m1"]);
   });
 });
-
-// Q: what happens when the appointments read reaches its row cap. The statement FAILS CLOSED at the cap (no list at all, the existing "too many
-// appointments" message), so a partial list of visits with no payment can never render, and never silently short.
 describe("at the appointments row cap nothing partial is ever listed", () => {
   const many = (n: number) => Array.from({ length: n }, (_, i) => appt(`a${i}`, "completed", 3));
   it("999 appointments are read in full (listed); 1000 or more return the 'too many appointments' error with NO visits and NO no-payment list", async () => {
@@ -249,7 +229,6 @@ describe("at the appointments row cap nothing partial is ever listed", () => {
     expect(src).toMatch(/appts\.length >= APPT_CAP\) return \{ access: "granted", ok: false, reason: "too_many_appointments" \}/);
   });
 });
-
 describe("the empty-money sentence never contradicts a table of no-payment rows", () => {
   const emptyMoney = async (noPayment: ReturnType<typeof noPay>[]) => {
     const { StatementView } = await import("@/app/(app)/financials/statement/statement-view");

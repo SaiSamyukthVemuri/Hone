@@ -13,36 +13,17 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
-
-// HON-48 slice 1a: "My availability". A practitioner edits their own hours; a
-// practitioner is refused for a colleague's hours through the UI AND through a
-// direct server-action call; the owner edits a selected practitioner's hours;
-// an hours change that conflicts with a booking shows the conflict and leaves
-// the booking in place; the saved hours are the hours Calendar Day and staff
-// booking use; the owner still edits the studio hours, which a practitioner
-// sees read only; and a practitioner's own day off shows in their Calendar.
-//
-// Synthetic studio on the LOCAL stack, per-practitioner scheduling on, UTC.
-// Runs at desktop and iPad-portrait sizes. Never Willow / production data.
-//
-// Public booking is NOT asserted here: the public page still reads studio-wide
-// hours (app/book/[slug]/actions.ts, getAvailableSlots with no practitioner),
-// and practitioner-aware public booking is a separate slice (the public picker).
-
 const SHOTS = process.env.HON48_SCREENSHOT_DIR;
 const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
 const SIZES = [
   { name: "desktop", viewport: { width: 1280, height: 900 } },
   { name: "ipad-portrait", viewport: { width: 820, height: 1180 } },
 ] as const;
-
 for (const size of SIZES) {
   test.describe(`My availability (${size.name})`, () => {
     test.describe.configure({ mode: "serial" });
     test.use({ viewport: size.viewport });
-
     let seed: E2eSeed;
     let day: string;
     let dow: number;
@@ -52,7 +33,6 @@ for (const size of SIZES) {
     let apptId: string;
     let pat: { email: string; displayName: string; practitionerId: string };
     let cole: { email: string; displayName: string; practitionerId: string };
-
     const shot = async (page: Page, name: string) => {
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${size.name}-${name}.png`, fullPage: true });
     };
@@ -77,7 +57,6 @@ for (const size of SIZES) {
       await item.getByLabel(`Close time for ${DAY_NAMES[dow]}`).fill(close);
       await item.getByRole("button", { name: /^Save$/ }).click();
     }
-
     test.beforeAll(async () => {
       seed = await seedE2eStudio();
       await setStudioTimezone(seed.studioId, "UTC");
@@ -96,7 +75,6 @@ for (const size of SIZES) {
       await seedServiceEligibility(seed.studioId, serviceId, pat.practitionerId);
       await seedServiceEligibility(seed.studioId, serviceId, cole.practitionerId);
       ({ clientId } = await seedE2eClient(seed));
-      // Pat's booking at 15:00, inside today's studio hours.
       const [row] = await sql<{ id: string }>(
         "insert into public.appointments " +
           "(id,studio_id,client_id,practitioner_id,service_id,starts_at,ends_at,duration_minutes,buffer_minutes_snapshot,blocked_ends_at,status) " +
@@ -106,17 +84,14 @@ for (const size of SIZES) {
       );
       apptId = row.id;
     });
-
     test("a practitioner edits their own hours; the conflicting booking is shown and stays booked", async ({ page }) => {
       await loginByMagicLink(page, pat.email);
       await page.goto("/settings");
       await expect(page.getByRole("link", { name: "My availability" }).first()).toBeVisible();
       await page.goto("/settings/my-availability");
       await expect(page.getByRole("heading", { name: "My availability" })).toBeVisible();
-      // The practitioner never gets a choice of whose hours or breaks to edit.
       await expect(page.getByLabel("Applies to")).toHaveCount(0);
       await shot(page, "practitioner-my-availability");
-
       const before = await sql("select status, starts_at, ends_at, practitioner_id from public.appointments where id=$1", [apptId]);
       await setDayHours(page, "10:00", "14:00");
       await expect(page.getByRole("status").filter({ hasText: /Saved .* hours/ })).toBeVisible();
@@ -125,21 +100,15 @@ for (const size of SIZES) {
       await expect(conflict).toContainText("still booked");
       await expect(conflict).toContainText("3:00 PM to 3:30 PM");
       await shot(page, "practitioner-conflict");
-
       expect(await scopedRow(pat.practitionerId)).toEqual({ is_open: true, open: "10:00:00", close: "14:00:00" });
       const after = await sql("select status, starts_at, ends_at, practitioner_id from public.appointments where id=$1", [apptId]);
       expect(after).toEqual(before);
     });
-
     test("a practitioner is refused for a colleague's hours in the UI and by a direct server-action call", async ({ page }) => {
       await loginByMagicLink(page, pat.email);
-      // UI: the owner's per-practitioner editor is not available to them.
       await page.goto(`/settings/availability?practitioner=${cole.practitionerId}`);
       await expect(page.getByText(/Only studio owners can change availability/)).toBeVisible();
       await expect(page.getByText(`${cole.displayName}’s weekly hours`)).toHaveCount(0);
-
-      // Direct call: the real server action, with the target rewritten in flight
-      // from Pat's own id to the colleague's.
       await page.goto("/settings/my-availability");
       let rewritten = 0;
       await page.route("**/settings/my-availability", async (route) => {
@@ -160,7 +129,6 @@ for (const size of SIZES) {
       expect(await scopedRow(cole.practitionerId)).toBeNull();
       expect(await scopedRow(pat.practitionerId)).toEqual({ is_open: true, open: "10:00:00", close: "14:00:00" });
     });
-
     test("the owner selects a practitioner and edits that person's hours", async ({ page }) => {
       await loginAsOwner(page, seed);
       await page.goto("/settings/availability");
@@ -171,7 +139,6 @@ for (const size of SIZES) {
       await shot(page, "owner-selected-practitioner");
       expect(await scopedRow(cole.practitionerId)).toEqual({ is_open: true, open: "12:00:00", close: "16:00:00" });
     });
-
     test("Calendar Day and staff booking use the same saved hours", async ({ page }) => {
       await loginAsOwner(page, seed);
       await page.goto(`/calendar?view=day&day=${day}`);
@@ -179,7 +146,6 @@ for (const size of SIZES) {
       await expect(header(pat.practitionerId)).toContainText("10:00 AM – 2:00 PM");
       await expect(header(cole.practitionerId)).toContainText("12:00 PM – 4:00 PM");
       await shot(page, "calendar-day");
-
       await page.goto(`/clients/${clientId}`);
       await page.getByRole("button", { name: /\+ Book appointment/i }).click();
       await page.getByLabel("Date").fill(day);
@@ -194,7 +160,6 @@ for (const size of SIZES) {
         if (p === pat) await shot(page, "staff-booking-slots");
       }
     });
-
     test("the owner still edits the studio hours while individual hours are on", async ({ page }) => {
       await loginAsOwner(page, seed);
       await page.goto("/settings/availability");
@@ -203,10 +168,8 @@ for (const size of SIZES) {
       await page.getByLabel(`${DAY_NAMES[dow]} closes`).fill("18:00");
       await page.getByRole("button", { name: /^Save$/ }).click();
       await expect.poll(studioRow).toEqual({ is_open: true, open: "08:00:00", close: "18:00:00" });
-      // Pat's own hours for that weekday are untouched.
       expect(await scopedRow(pat.practitionerId)).toEqual({ is_open: true, open: "10:00:00", close: "14:00:00" });
     });
-
     test("a practitioner sees the studio hours read only, takes a day off, and sees both in Calendar", async ({ page }) => {
       await loginByMagicLink(page, pat.email);
       await page.goto("/settings/my-availability");
@@ -215,7 +178,6 @@ for (const size of SIZES) {
       await expect(studioDay.locator("dd")).toHaveText("8:00 AM – 6:00 PM");
       await expect(studio.getByRole("button")).toHaveCount(0);
       await expect(studio.getByRole("textbox")).toHaveCount(0);
-
       await page.getByLabel("Override date").fill(offDay);
       await page.getByLabel("Open on this date").uncheck();
       await page.getByRole("button", { name: `Save override for ${pat.displayName}` }).click();
@@ -227,15 +189,11 @@ for (const size of SIZES) {
         [seed.studioId, pat.practitionerId, offDay],
       );
       expect(off).toEqual({ is_open: false });
-
       const own = page.locator(`[data-testid="team-day-column-header"][data-practitioner-id="${pat.practitionerId}"]`);
       await page.goto(`/calendar?view=day&day=${day}`);
       await expect(own).toContainText("10:00 AM – 2:00 PM");
-      // A practitioner's first Calendar visit settles on their own selection: the
-      // sidebar replaces the URL with ?people=. Let it land before navigating on.
       await page.waitForURL(/[?&]people=/);
       await shot(page, "practitioner-calendar-day");
-      // On the day off their column is left out and the day says so.
       await page.goto(`/calendar?view=day&day=${offDay}`);
       await expect(page.getByTestId("team-day-not-working")).toContainText(pat.displayName);
       await expect(own).toHaveCount(0);

@@ -21,38 +21,9 @@ function dayLabel(d: Date, tz: string): string {
   }).format(d);
 }
 
-// PR #157 patch. Email time range label, used by both the client
-// confirmation email and the practitioner notification email. Uses
-// the 12h localTimeString12h helper (returns "11:00 AM" / "12:00 PM")
-// and the ASCII " to " separator the bug spec called for
-// ("11 AM to 12 PM"). The previous shape was
-// `${localTimeString(...)} – ${localTimeString(...)}` which produced
-// "11:00 – 12:00" (24h, en-dash) and matched the client confusion
-// report. Practitioner notification gets the same 12h treatment
-// because Chloe (the practitioner) also reads these on mobile where
-// AM/PM is universally clearer than a bare 24h hour.
 function rangeLabel(start: Date, end: Date, tz: string): string {
   return `${localTimeString12h(start, tz)} to ${localTimeString12h(end, tz)}`;
 }
-
-// PREVIEW RULE (HIPAA-READY-01, #828): a mail client that strips the
-// preheader's invisible filler shows the preheader followed by the first body
-// text, so every body OPENS with a line that names only the studio. The
-// client's name, the service, the date and time and any attendance fact come
-// after it, out of the preview window. Proved for every template in
-// tests/lib/email/preheader-minimum-necessary.test.ts.
-
-// PR #160. Prior versions of this template carried a hardcoded
-// "Please arrive 5 minutes early. Wear comfortable clothing. Avoid
-// caffeine before your appointment." paragraph that rendered ABOVE
-// the per-service preCareInstructions block. Chloe's smoke-test
-// feedback: the studio (and Laura later) must own that wording, and
-// rendering both the hardcoded default + the per-service text felt
-// like two prep sections fighting each other. The constant is gone;
-// the per-service services.pre_care_instructions field (migration
-// 0025) is now the single source of truth, edited via Settings ->
-// Services. When a service has no prep text on file the email simply
-// omits the prep block.
 
 type ConfirmationToClient = {
   clientName: string;
@@ -65,24 +36,12 @@ type ConfirmationToClient = {
   startsAt: Date;
   endsAt: Date;
   timezone: string;
-  // HON-47. Null when the studio has turned client self-service cancellation
-  // off; the Cancel link is then withdrawn, never pointed at a refusal.
   cancellationUrl: string | null;
   rescheduleUrl: string | null;
   intakeUrl: string | null;
-  // Token-FREE studio portal login URL (/portal/login?studio=slug). NOT a
-  // one-time magic link: the client enters their email to receive a secure
-  // sign-in link. Optional so non-sender callers can omit it.
   portalLoginUrl?: string | null;
   preCareInstructions: string | null;
-  // Optional client-facing treatment-time line. Rendered only when the
-  // studio toggle is on AND the field is set. Format: "Treatment time so
-  // far: 23h 45m · This will be session 19" or "This will be Sarah's
-  // first electrolysis session".
   treatmentTimeLine: string | null;
-  // Codex P1 4355048639: a short non-sensitive per-booking label
-  // (lib/email/booking-reference.ts), so a client's confirmations for
-  // different bookings do not thread together.
   bookingReference: string;
 };
 
@@ -93,19 +52,12 @@ export function buildClientConfirmationEmail(p: ConfirmationToClient): {
 } {
   const dayStr = dayLabel(p.startsAt, p.timezone);
   const timeStr = rangeLabel(p.startsAt, p.endsAt, p.timezone);
-  // SUBJECT RULE (HIPAA-READY-01, #828): a subject persists in the inbox, shows
-  // on a lock screen and is stored by the email provider, so it never carries
-  // the client's name, the service, or the appointment date or time. Those
-  // stay in the body. The studio name is allowed: the From line already
-  // shows it.
   const ref = p.bookingReference.trim();
   const subject = withReference(`Your appointment with ${p.studioName} is confirmed`, ref);
   const safeStudio = escapeHtml(p.studioName);
   const safeService = escapeHtml(p.serviceName);
   const safePract = p.practitionerName ? escapeHtml(p.practitionerName) : null;
   const safeAddress = p.studioAddress ? escapeHtml(p.studioAddress) : null;
-  // HON-47. With neither self-service link the email says how a change IS
-  // made, instead of promising links that are not there.
   const hasManageLinks = Boolean(p.rescheduleUrl || p.cancellationUrl);
   const lead = hasManageLinks
     ? `Thank you for booking with ${p.studioName}. Your appointment details, and the links to manage your booking, are below.`
@@ -240,13 +192,7 @@ type NotifyPractitioner = {
   timezone: string;
   notes: string | null;
   appointmentUrl: string;
-  // PR #163. Practitioner-facing attribution from the public booking
-  // form ("How did you hear about us?"). Already mapped through
-  // referralSourceLabel by the caller; null when the visitor declined
-  // to answer. NOT rendered in any client-facing email.
   referralSourceLabel: string | null;
-  // Codex P1 4354990813: a short non-sensitive per-booking label
-  // (lib/email/booking-reference.ts), so distinct bookings do not thread.
   bookingReference: string;
 };
 
@@ -257,8 +203,6 @@ export function buildPractitionerNotificationEmail(p: NotifyPractitioner): {
 } {
   const dayStr = dayLabel(p.startsAt, p.timezone);
   const timeStr = rangeLabel(p.startsAt, p.endsAt, p.timezone);
-  // SUBJECT RULE (#828): no client name, service, date or time in a subject.
-  // The reference keeps each booking in its own thread (booking-reference.ts).
   const ref = p.bookingReference.trim();
   const subject = withReference(`New booking at ${p.studioName}`, ref);
   const safeClient = escapeHtml(p.clientName);
@@ -328,14 +272,8 @@ Booking reference: ${ref}
   };
 }
 
-// Who performed the cancellation. Server-derived from the authoritative
-// cancellation path (never a browser-supplied value); see the derivation at each
-// call site (public token cancel = the appointment's client; practitioner cancel =
-// the authenticated practitioner/owner; an automated cancel = the system).
 export type CancellationActorRole = "client" | "practitioner" | "owner" | "system";
 
-// Human-readable role label for the practitioner-facing email. "owner" reads as
-// "Studio owner" so the recipient never sees an internal enum value.
 export function cancellationActorRoleLabel(role: CancellationActorRole): string {
   switch (role) {
     case "client":
@@ -349,9 +287,6 @@ export function cancellationActorRoleLabel(role: CancellationActorRole): string 
   }
 }
 
-// "Cancelled by" value for the email. With a display name → "<name> (<Role>)";
-// with no usable name → just the role label (safe fallback per the spec, e.g.
-// "Cancelled by: Client"). No IDs/tokens/emails are ever placed here.
 export function cancellationActorSummary(
   actorName: string | null | undefined,
   role: CancellationActorRole,
@@ -361,28 +296,19 @@ export function cancellationActorSummary(
   return name ? `${name} (${label})` : label;
 }
 
-
 type CancellationEmail = {
   recipientName: string;
-  // The appointment's client, shown on the practitioner-facing email so the
-  // recipient sees WHOSE appointment was cancelled independently of who cancelled.
   clientName: string | null;
   studioName: string;
   serviceName: string;
   durationMinutes: number;
   startsAt: Date;
   timezone: string;
-  // Who cancelled: server-derived. actorName is the display name (or null for the
-  // role-only fallback); actorRole drives the label + the client-facing "by the
-  // studio" wording.
   actorName: string | null;
   actorRole: CancellationActorRole;
   reason: string | null;
-  isClient: boolean; // recipient is the client
+  isClient: boolean;
   rebookUrl?: string;
-  // A short non-sensitive per-booking label (lib/email/booking-reference.ts),
-  // so separate cancellations do not thread together (Codex 4355360172;
-  // tests/lib/email/email-subject-sweep.test.ts).
   bookingReference: string;
 };
 
@@ -392,20 +318,11 @@ export function buildCancellationEmail(p: CancellationEmail): {
   text: string;
 } {
   const dayStr = dayLabel(p.startsAt, p.timezone);
-  // PR #157 patch. Cancellation email rendered the start time in 24h
-  // (e.g. "Tuesday, June 9, 2026 at 11:00"); the recipient could
-  // misread an early-morning vs midday cancellation. Switched to the
-  // 12h client-facing helper so both branches (isClient and not)
-  // surface "11:00 AM" / "11:00 PM" unambiguously. The recipient
-  // identity does not affect the format because both the client and
-  // the studio side benefit from the same disambiguation.
   const timeStr = localTimeString12h(p.startsAt, p.timezone);
   const safeStudio = escapeHtml(p.studioName);
   const safeService = escapeHtml(p.serviceName);
   const ref = p.bookingReference.trim();
 
-  // The heading may say "cancelled": the subject already does. The lead names
-  // only the studio; whose appointment, the service and the time follow it.
   const lead = p.isClient
     ? `${p.studioName} has an update about your appointment. The details are below.`
     : `An appointment at ${p.studioName} has changed. The details are below.`;
@@ -433,9 +350,6 @@ export function buildCancellationEmail(p: CancellationEmail): {
 </body></html>`;
 
   if (p.isClient) {
-    // ---- Client-facing email. Behaviour unchanged: the client never sees which
-    // internal actor cancelled, only "your appointment ... was cancelled [by the
-    // studio]". ----
     const detail = `Your ${safeService} appointment at ${safeStudio} on <strong>${escapeHtml(dayStr)}</strong> at ${escapeHtml(timeStr)} has been cancelled${p.actorRole !== "client" ? " by the studio" : ""}.`;
     const bodyRowsHtml = `<tr><td style="padding-bottom:24px; font-family:-apple-system, system-ui, sans-serif; font-size:15px; line-height:1.6;">
           ${detail}
@@ -456,36 +370,23 @@ ${p.rebookUrl ? `\nBook another: ${p.rebookUrl}` : ""}
 Booking reference: ${ref}
 `;
     return {
-      // SUBJECT RULE (#828): no client name, service, date or time in a subject.
       subject: withReference(`Appointment cancelled · ${p.studioName}`, ref),
       html: withPreheader(htmlShell(bodyRowsHtml, ctaHtml), clientPreheader(p.studioName)),
       text: withTextPreheader(text, clientPreheader(p.studioName)),
     };
   }
 
-  // ---- Practitioner-facing email. The recipient (studio/owner) must see, at a
-  // glance, WHO cancelled, WHOSE appointment, WHEN, WHAT, and WHY. ----
   const cancelledBy = cancellationActorSummary(p.actorName, p.actorRole);
-  // SUBJECT RULE (HIPAA-READY-01, #828): the subject says WHO cancelled by ROLE
-  // only, never by name (the actor can be the client), and never the service
-  // or date. The body's labelled rows still show the actor's name, the client,
-  // the original time and the service.
   const subject = withReference(
     `Appointment cancelled by the ${cancellationActorRoleLabel(p.actorRole).toLowerCase()} · ${p.studioName}`,
     ref,
   );
 
-  // Ordered, labelled rows. Every value is a display field (name/label/time/
-  // service/duration/reason label), never an id, token, raw audit JSON, or note.
   const rows: Array<[string, string]> = [];
   if (p.clientName && p.clientName.trim()) rows.push(["Client", p.clientName.trim()]);
   rows.push(["Cancelled by", cancelledBy]);
   rows.push(["Original time", `${dayStr} at ${timeStr}`]);
   rows.push(["Service", `${p.serviceName} (${p.durationMinutes} min)`]);
-  // The cancellation reason is OPTIONAL free text supplied by whoever
-  // cancelled. Null or blank means they did not give one, so the row says
-  // exactly that. "None" would imply there was no reason for the cancellation,
-  // and "Not available" would imply Hone holds one it cannot show.
   rows.push([
     "Reason",
     p.reason && p.reason.trim() ? p.reason.trim() : "Not provided",

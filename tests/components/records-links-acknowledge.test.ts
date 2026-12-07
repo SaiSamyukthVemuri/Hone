@@ -1,16 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-// HON-109 (Records): "View session", "Open appointment", "Chart session" and the Last visit / Next appointment links on a client record opened a
-// route whose server read takes 0.5 to 1.5 s, and gave NO acknowledgement for that whole time (measured: no cue in 80 of 80 runs, desktop and
-// phone, cold and warm). They are PendingLinks now, the app's one navigation acknowledgement (pressed state, spinner mark, live region). A route
-// `loading.tsx` was NOT used: DESIGN.md (SESSION-START-01) keeps it out, and pending-link.tsx records the measured stall it causes on query-only
-// navigations. This pins the mechanism so a refactor back to a bare <Link> fails here, not in the practitioner's hands.
 const FILES = [
   "components/client-appointment-timeline.tsx",
   "app/(app)/clients/[id]/_profile/VisitSummary.tsx",
 ];
-
 describe("Records navigation links acknowledge the press", () => {
   for (const file of FILES) {
     const src = readFileSync(file, "utf8");

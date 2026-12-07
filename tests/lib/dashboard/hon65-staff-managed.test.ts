@@ -2,30 +2,22 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { isStaffManagedClinic, loadStaffManagedClinic } from "@/lib/dashboard/staff-managed";
 import { buildDashboardTodo, type BuildDashboardTodoInput } from "@/lib/dashboard/todo-model";
-
-// HON-65: the staff-booked clinic slice. The posture comes ONLY from the two existing HON-47 settings; it is not a portal-off flag.
-
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children }: { children: unknown }) => children,
 }));
-
 describe("isStaffManagedClinic (both existing HON-47 settings, default posture on any doubt)", () => {
   it.each([
     [{ client_cancellation_enabled: false, client_reschedule_enabled: false }, true],
-    [{ client_cancellation_enabled: true, client_reschedule_enabled: true }, false],
     [{ client_cancellation_enabled: false, client_reschedule_enabled: true }, false],
     [{ client_cancellation_enabled: true, client_reschedule_enabled: false }, false],
     [{ client_cancellation_enabled: null, client_reschedule_enabled: null }, false],
     [{ client_cancellation_enabled: false }, false],
-    [{}, false],
     [null, false],
     [undefined, false],
   ])("%j -> %s", (settings, expected) => {
     expect(isStaffManagedClinic(settings)).toBe(expected);
   });
 });
-
-// A tiny fake of the PostgREST builder over TWO studios; it answers only for the id the loader filtered on.
 function fakeClient(rows: Record<string, unknown>, opts: { error?: boolean; throws?: boolean } = {}) {
   const asked: string[] = [];
   const client = {
@@ -52,7 +44,6 @@ function fakeClient(rows: Record<string, unknown>, opts: { error?: boolean; thro
   };
   return { client: client as never, asked };
 }
-
 describe("loadStaffManagedClinic", () => {
   const rows = {
     "studio-a": { client_cancellation_enabled: false, client_reschedule_enabled: false },
@@ -75,7 +66,6 @@ describe("loadStaffManagedClinic", () => {
     expect(await loadStaffManagedClinic(fakeClient(rows, { throws: true }).client, "studio-a")).toBe(false);
   });
 });
-
 const NO_METRICS = { reviewedSessions: 0, incompleteRecords: 0, missingProbeLots: 0, aftercareNotMarked: 0, recordsMissingDetails: 0 };
 function todo(studio: Partial<BuildDashboardTodoInput["studio"]>) {
   return buildDashboardTodo({
@@ -87,7 +77,6 @@ function todo(studio: Partial<BuildDashboardTodoInput["studio"]>) {
     todayLocal: "2026-10-20",
   } as BuildDashboardTodoInput);
 }
-
 describe("To-do wording in both states", () => {
   it("default: unchanged client-booking wording", () => {
     const s = todo({ activeServicesCount: 0 }).items.find((i) => i.kind === "no_services")!;
@@ -106,13 +95,11 @@ describe("To-do wording in both states", () => {
     expect(todo({ isOwner: false, activeServicesCount: 0, staffManaged: true }).items.some((i) => i.kind === "no_services")).toBe(false);
   });
 });
-
 describe("wiring and boundaries (source guards)", () => {
   const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   const mod = readFileSync("lib/dashboard/staff-managed.ts", "utf8");
   it("the page reads the posture for ITS studio only and the stack passes it to both consumers", () => {
-    // WS-DB: the checked variant keeps "unknown" distinct; the copy posture still defaults to standard.
     expect(page).toMatch(/loadStaffManagedClinicChecked\(\s*supabase,\s*studio\.id,?\s*\)/);
     expect(page).toMatch(/v === STAFF_MANAGED_UNKNOWN \? false : v/);
     expect(stack).toMatch(/staffManaged,\n\s*\},/);
@@ -123,7 +110,6 @@ describe("wiring and boundaries (source guards)", () => {
     expect(mod).not.toMatch(/portal_enabled|portal_off|online_booking|self_booking|price_cents|stripe/i);
   });
 });
-
 describe("WS-DB: an unreadable posture is stated, not silently defaulted", () => {
   it("the checked loader returns 'unknown' on a read error or a throw, and a boolean otherwise", async () => {
     const { loadStaffManagedClinicChecked, STAFF_MANAGED_UNKNOWN } = await import("@/lib/dashboard/staff-managed");

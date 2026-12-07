@@ -9,24 +9,14 @@ import { FINDER_INITIAL, onFinderInput, onFinderKey, type FinderKey, type Finder
 import { FINDER_NO_MATCH, FINDER_PROMPT, clientStatementHref, clientsListHref, finderOptionLine } from "@/lib/finance/statement-screen";
 import type { YearMonth } from "@/lib/finance/statement-period";
 
-// Find a client: a combobox over the studio's clients (names only). Typing matches partial names in any order; ArrowUp/ArrowDown/Home/End move the
-// highlight, Enter opens the highlighted client, Escape closes. A client with no visit in the month is listed and opens their FULL HISTORY. Every
-// navigation is by the option's client id, never by name, so two clients with one name can never be mixed. The list is told apart by last visit date.
-// This component reads nothing and writes nothing: the clients arrive from the server page; selecting only navigates.
-
-/** WHAT CROSSES TO THE BROWSER, and nothing else: an id, the name as shown (the preferred name when set, never a legal name) and whether the client is archived. */
 export type FinderOption = { id: string; displayName: string; archived: boolean };
 
 export type FinderProps = {
   month: YearMonth;
   monthLabel: string;
   clients: readonly FinderOption[];
-  /** Eligible visits in the selected month, by client id; absent means none. */
-  /** NULL when the month's counts could not be read: the finder then states no count at all (never a zero). */
   monthVisits: Readonly<Record<string, number>> | null;
-  /** False on the Studio tab, which does not load per-client month counts: the result line then states no count at all. Default true. */
   showMonthCount?: boolean;
-  /** Last visit dates (studio-local), only for clients that share a name; absent means the detail could not be read. */
   lastVisits: Readonly<Record<string, string | null>> | null;
 };
 
@@ -36,12 +26,10 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
   const inputRef = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<FinderKeyState>(FINDER_INITIAL);
   const counts = useMemo(() => (monthVisits === null ? null : new Map(Object.entries(monthVisits))), [monthVisits]);
-  // The matcher takes the shown name only; the options carry no stored or legal name to match against.
   const searchable = useMemo<FinderClient[]>(() => clients.map((c) => ({ id: c.id, name: c.displayName, preferredName: null, archived: c.archived })), [clients]);
   const outcome = useMemo(() => findClients(searchable, state.query, counts), [searchable, state.query, counts]);
   const options = outcome.results;
 
-  // The list scrolls (max-h-80), so keyboard movement must bring the active option into view, not only mark it active.
   useEffect(() => {
     if (state.active === null) return;
     document.getElementById(`${listId}-opt-${state.active}`)?.scrollIntoView?.({ block: "nearest" });
@@ -103,7 +91,7 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
                   role="option"
                   aria-selected={state.active === i}
                   onMouseDown={(e) => {
-                    e.preventDefault(); // keep focus in the input until navigation
+                    e.preventDefault();
                     open(i);
                   }}
                   onMouseEnter={() => setState((s) => ({ ...s, active: i }))}

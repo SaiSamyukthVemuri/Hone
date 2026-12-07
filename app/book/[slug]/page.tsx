@@ -22,43 +22,19 @@ import {
 import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// Public booking portal: deliberately renders WITHOUT the shared
-// MarketingHeader. A client landing here from the studio's own website
-// (e.g. willowelectrolysis.com -> hone.care/book/<slug>) should feel
-// like the studio's booking page, not Hone marketing. The marketing
-// header's nav (How it works / Pricing / Demo / Sign in) pulled
-// visitors out of the booking flow. The MarketingFooter is kept for
-// required legal links (Privacy, Terms, contact). The studio name is
-// the page's primary heading so brand identity is preserved.
-
 export default async function PublicBookingPage({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  // null means the read SUCCEEDED and found no studio: a 404. A read that
-  // FAILED throws instead and lands in ./error.tsx as a retryable 500, so an
-  // unreadable studio is never reported as one that does not exist.
   const studioRow = await getStudioBySlug(slug);
   if (!studioRow) notFound();
-  // HON-50. Everything below reads this view, never the raw row: its address
-  // is null when the owner chose emails-only (or it is blank), and it carries
-  // no arrival instructions (email-only content). So neither can reach this
-  // public page's HTML or the props it hands its client form (RSC payload).
   const studio = forPublicBookingPage(studioRow);
 
-  // Service-role read since this is public.
   const admin = createAdminClient();
   const [servicesRes, availabilityRes] =
     await Promise.all([
-      // THE canonical visible order: (sort_order, name, id), byte-identical to
-      // the ordering inside migration 0161's reorder_studio_service RPC and to
-      // lib/booking/service-order.ts. The trailing `id` term is what makes it
-      // total: without it, services sharing a sort_order came back in heap
-      // order, so the public menu could disagree with the settings list.
-      // PublicBookForm still GROUPS by modality on top of this (consultations
-      // first), which the settings copy now states explicitly.
       admin
         .from("services")
         .select("*")
@@ -67,17 +43,8 @@ export default async function PublicBookingPage({
         .order("sort_order", { ascending: true })
         .order("name")
         .order("id"),
-      // Soft-gate input: at least one open STUDIO-WIDE weekly day (≤7 rows), the
-      // same rule both booking commands apply (lib/booking/public-readiness.ts).
       readOpenStudioWideWeeklyDays(admin, studio.id),
     ]);
-  // Same rule for the readiness inputs. These errors used to be dropped, so a
-  // failed read became "no active services" or "no open day" and an open studio
-  // was shown to its visitors as UNAVAILABLE_PUBLIC_BOOKING_MESSAGE ("not
-  // available for this studio yet"). A read that did not complete says nothing
-  // about the studio's setup. It fails the whole page, not just the booking
-  // form, because the existing-client path depends on both reads in EVERY
-  // admission mode; only the new-client waitlist journey could do without them.
   if (servicesRes.error) {
     throw new Error(`Failed to load services: ${dbErrorCode(servicesRes.error)}`);
   }
@@ -89,14 +56,6 @@ export default async function PublicBookingPage({
   const services = (servicesRes.data ?? []) as Service[];
   const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRes.data);
 
-  // Public soft-gate: render the same calm copy for any incomplete
-  // studio (no active services OR no open availability day). Identical
-  // wording is intentional, never disclose which piece is missing to
-  // a public visitor. The booking actions enforce the same gate.
-  // NEW-CLIENT-MODE-01: the studio-owned mode, resolved server-side. The value
-  // itself never reaches the browser as authority - the booking and waitlist
-  // actions each re-derive it from the server-resolved studio, so a stale tab
-  // or forged post cannot act around it.
   const publicAdmission = await getNewClientAdmissionMode(studio);
 
   const bookable = isPubliclyBookable({
@@ -104,16 +63,6 @@ export default async function PublicBookingPage({
     openAvailabilityDaysCount,
   });
 
-  // PRESENTATION ORDER. `bookable` used to gate this whole region, so a studio
-  // that was CLOSED or UNREADABLE *and* structurally unready showed the generic
-  // setup copy instead of its real admission state. Structural readiness is the
-  // right answer only for OPEN: it is the one mode whose surface is the booking
-  // form. The other three each have a truthful surface of their own, and a
-  // waitlist in particular exists FOR a studio that cannot offer slots, so
-  // hiding it behind bookability inverts its purpose.
-  //
-  // Server actions remain the authority. This orders what a visitor is told; it
-  // grants nothing. Every mode is still re-derived server-side on submit.
   const admissionMode = publicAdmission.ok ? publicAdmission.mode : "unknown";
   const surface = publicNewClientSurface({
     mode: admissionMode,
@@ -121,9 +70,6 @@ export default async function PublicBookingPage({
   });
   const showAdmissionAwareForm = surface !== "setup_notice";
 
-  // HON-48. Who a visitor may choose, per service, straight from the database's
-  // own list. Skipped entirely while the owner's switch is off, so a studio that
-  // has not opted in costs no extra reads. A failed read offers nobody.
   const practitionerChoices: Record<string, PractitionerChoice[]> = {};
   if (studio.public_practitioner_choice_enabled === true) {
     const lists = await Promise.all(
@@ -177,20 +123,8 @@ export default async function PublicBookingPage({
             <PublicBookForm
               slug={studio.slug}
               studioName={studio.name}
-              /* ADMISSION OUTRANKS STRUCTURAL READINESS, except for OPEN.
-                 The form owns the truthful CLOSED / UNKNOWN / WAITLIST
-                 surfaces, so it has to render for them even when the studio
-                 has no active service and no open availability day. Passing
-                 readiness down rather than gating on it keeps the existing
-                 client path exactly where it was. */
               structurallyBookable={bookable}
-              /* P0 new-client waitlist. A DERIVED boolean only: the configured
-                 slug allowlist is server-only and never reaches the browser,
-                 and this flag is presentation authority only. The public
-                 booking server action re-derives it from the server-resolved
-                 studio, so a stale tab or forged post cannot book around it. */
               newClientAdmission={admissionMode}
-              /* HON-47. Presentation only; the action re-derives it. */
               clientPortalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
               studioAddress={studio.address ?? null}
               services={services}
