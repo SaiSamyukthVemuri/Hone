@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { ClientPinnedNote } from "@/lib/types/database";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Button } from "@/components/ui/button";
 
 export const MAX_LENGTH = 200;
 
@@ -116,6 +117,41 @@ export function pinnedNotePermissions(
         note.created_by_practitioner_id === viewer.practitionerId),
     canRemove: viewer.isOwner,
   };
+}
+
+/**
+ * Chloe (6 Dec 2026): the ONE red "Delete note" action inside a pinned note's editor, shared by the client
+ * profile and the dashboard so both read and behave the same. It only opens the caller's confirmation; it
+ * never deletes. Render it only where pinnedNotePermissions(...).canRemove is true.
+ */
+export function PinnedNoteDeleteButton({
+  onClick,
+  disabled,
+  ariaLabel,
+  className = "",
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  /** Optional fuller name where several editors can be open at once (the dashboard); it starts with the visible label. */
+  ariaLabel?: string;
+  className?: string;
+}) {
+  // On the Button primitive (danger, sm): it carries the 44px touch floor (CONTROL_MIN_TOUCH), relaxing to
+  // 32px only under a fine pointer, plus the canonical focus ring and disabled state (DESIGN.md).
+  return (
+    <Button
+      type="button"
+      variant="danger"
+      size="sm"
+      data-pinned-note-delete=""
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      className={className}
+    >
+      Delete note
+    </Button>
+  );
 }
 
 type Props = {
@@ -277,14 +313,11 @@ export function ClientPinnedNotesCard({
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {pinnedNotePermissions(n, viewer).canRemove && (
                     // Destructive, so it sits apart from Save and asks first. Who may delete is unchanged (owner only).
-                    <button
-                      type="button"
+                    <PinnedNoteDeleteButton
                       onClick={() => setConfirmDeleteId(n.id)}
                       disabled={pending}
-                      className="mr-auto rounded-md border border-red-300 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950/40"
-                    >
-                      Delete note
-                    </button>
+                      className="mr-auto"
+                    />
                   )}
                   <button
                     type="button"

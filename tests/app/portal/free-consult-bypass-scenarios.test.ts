@@ -1,0 +1,417 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
+const STUDIO_ID = "11111111-1111-4111-8111-111111111111";
+const SLUG = "scenario-studio";
+const FREE_CONSULT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PAID_CONSULT = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const TREATMENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const PRACTITIONER_ID = "88888888-8888-4888-8888-888888888888";
+const INVITEE_EMAIL = "invitee@example.test";
+const REGULAR_EMAIL = "regular@example.test";
+const REGULAR_CLIENT = "44444444-4444-4444-8444-444444444444";
+const START = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+START.setUTCHours(15, 0, 0, 0);
+const START_ISO = START.toISOString();
+const STAMPED = "2026-01-01T00:00:00Z";
+type Row = Record<string, unknown>;
+const db = {
+  studios: [] as Row[],
+  services: [] as Row[],
+  clients: [] as Row[],
+  appointments: [] as Row[],
+  entries: [] as Row[],
+  invitations: [] as Row[],
+  invitationBookings: [] as Row[],
+};
+const writes: Array<{ table: string; op: string }> = [];
+const rpcs: Array<{ fn: string; args: Row }> = [];
+let seq = 0;
+const uuid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
+const BOOKING_COMMANDS = new Set([
+  "create_public_appointment",
+  "create_public_appointment_for_new_client",
+  "create_waitlist_public_appointment",
+  "redeem_and_book_waitlist_invitation",
+]);
+const bookingCommands = () => rpcs.filter((r) => BOOKING_COMMANDS.has(r.fn));
+function tableRows(table: string): Row[] {
+  switch (table) {
+    case "studios":
+      return db.studios;
+    case "services":
+      return db.services;
+    case "clients":
+      return db.clients;
+    case "appointments":
+      return db.appointments;
+    case "studio_availability_default":
+      return [1, 2, 3, 4, 5, 6, 0].map((d) => ({
+        studio_id: STUDIO_ID,
+        practitioner_id: null,
+        day_of_week: d,
+        is_open: true,
+        open_time: "09:00",
+        close_time: "17:00",
+      }));
+    case "practitioners":
+      return [{ id: PRACTITIONER_ID, studio_id: STUDIO_ID, display_name: "Synthetic Practitioner", email: "owner@example.test", role: "owner", active: true }];
+    default:
+      return [];
+  }
+}
+function makeChain(table: string) {
+  const filters: Array<(r: Row) => boolean> = [];
+  let columns = "";
+  const chain: Row = {};
+  const self = () => chain as never;
+  const matches = () => tableRows(table).filter((r) => filters.every((f) => f(r)));
+  const failAdmission = () =>
+    table === "studios" && scenario.admissionReadFails && columns.includes("new_client_admission_mode");
+  Object.assign(chain, {
+    select: (c?: string) => {
+      columns = c ?? "";
+      return chain;
+    },
+    eq: (col: string, val: unknown) => {
+      filters.push((r) => r[col] === val);
+      return chain;
+    },
+    is: (col: string, val: unknown) => {
+      filters.push((r) => (val === null ? r[col] == null : r[col] === val));
+      return chain;
+    },
+    in: self, not: self, order: self, limit: self, gte: self, lte: self, gt: self, lt: self, range: self, neq: self, or: self,
+    insert: () => {
+      writes.push({ table, op: "insert" });
+      return chain;
+    },
+    update: () => {
+      writes.push({ table, op: "update" });
+      return chain;
+    },
+    upsert: () => {
+      writes.push({ table, op: "upsert" });
+      return chain;
+    },
+    delete: () => {
+      writes.push({ table, op: "delete" });
+      return chain;
+    },
+    maybeSingle: async () => {
+      if (table === "studios" && scenario.studioReadFails) return { data: null, error: { code: "57014" } };
+      if (failAdmission()) return { data: null, error: { code: "57014" } };
+      return { data: matches()[0] ?? null, error: null };
+    },
+    single: async () => ({ data: matches()[0] ?? null, error: null }),
+    then: (resolve: (v: unknown) => unknown) => {
+      const data = matches();
+      return Promise.resolve({ data, error: null, count: data.length }).then(resolve);
+    },
+  });
+  return chain;
+}
+function createdRow(appointmentId: string, clientId: string, result = "created") {
+  return [
+    {
+      result,
+      client_id: clientId,
+      appointment_id: appointmentId,
+      starts_at: START_ISO,
+      ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
+      duration_minutes: 45,
+      practitioner_id: PRACTITIONER_ID,
+      created_at: new Date().toISOString(),
+    },
+  ];
+}
+function book(clientId: string, serviceId: string, source: string) {
+  const id = uuid();
+  db.appointments.push({ id, studio_id: STUDIO_ID, client_id: clientId, service_id: serviceId, status: "confirmed", starts_at: START_ISO, source });
+  return id;
+}
+function convertEntry(entryId: string, clientId: string, appointmentId: string) {
+  const entry = db.entries.find((e) => e.id === entryId);
+  if (!entry) throw new Error("fake: unknown entry");
+  entry.status = "converted";
+  entry.converted_client_id = clientId;
+  const inv = db.invitations.find((i) => i.entry_id === entryId && i.redeemed_at != null && !db.invitationBookings.some((b) => b.invitation_id === i.id));
+  if (inv) db.invitationBookings.push({ invitation_id: inv.id, appointment_id: appointmentId });
+}
+const admin = {
+  from: (table: string) => makeChain(table),
+  rpc: async (fn: string, args: Row = {}) => {
+    rpcs.push({ fn, args });
+    if (fn === "waitlist_closed_invited_booking_enabled") return { data: true, error: null };
+    if (fn === "create_public_appointment") {
+      const appointmentId = book(args.p_client_id as string, args.p_service_id as string, "public_booking");
+      return { data: createdRow(appointmentId, args.p_client_id as string), error: null };
+    }
+    if (fn === "create_public_appointment_for_new_client" || fn === "create_waitlist_public_appointment") {
+      const email = String(args.p_client_email ?? "").toLowerCase();
+      let clientId = (args.p_client_id as string | null) ?? null;
+      if (!clientId) {
+        const existing = db.clients.find((c) => c.normalized_email === email && c.archived_at == null);
+        if (existing) clientId = existing.id as string;
+        else {
+          clientId = uuid();
+          db.clients.push({ id: clientId, studio_id: STUDIO_ID, name: args.p_client_name, email, normalized_email: email, phone: args.p_client_phone, archived_at: null, sms_consent_at: null, sms_opted_out_at: null });
+        }
+      }
+      const appointmentId = book(clientId, args.p_service_id as string, "public_booking");
+      if (args.p_entry_id) {
+        convertEntry(args.p_entry_id as string, clientId, appointmentId);
+        return { data: createdRow(appointmentId, clientId, "created_and_converted"), error: null };
+      }
+      return { data: createdRow(appointmentId, clientId), error: null };
+    }
+    return { data: null, error: null };
+  },
+};
+const scenario = {
+  session: null as null | { id: string; studioId: string; clientId: string; expiresAt: string },
+  studioReadFails: false,
+  admissionReadFails: false,
+};
+function seedStudio(mode: "open" | "waitlist" | "closed") {
+  db.studios.length = 0;
+  db.studios.push({
+    id: STUDIO_ID,
+    slug: SLUG,
+    name: "Scenario Studio",
+    owner_email: "owner@example.test",
+    timezone: "UTC",
+    default_appointment_duration_minutes: 45,
+    buffer_minutes: 0,
+    public_booking_horizon_months: 6,
+    send_confirmation_emails: false,
+    show_treatment_time_to_clients: false,
+    notify_practitioner_on_new_booking: false,
+    new_client_admission_mode: mode,
+    new_client_admission_mode_set_at: STAMPED,
+  });
+}
+function issueInvitation(email: string) {
+  const entryId = uuid();
+  const invitationId = uuid();
+  const token = `token-${invitationId}`;
+  db.entries.push({ id: entryId, studio_id: STUDIO_ID, email_normalized: email, status: "invited", converted_client_id: null });
+  db.invitations.push({ id: invitationId, entry_id: entryId, token, email, scope_service_id: FREE_CONSULT, redeemed_at: null });
+  return { entryId, invitationId, token };
+}
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
+vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
+  const actual = await orig<typeof import("@/lib/booking/waitlist-invitation")>();
+  return {
+    ...actual,
+    authorizeInvitationForBooking: vi.fn(async (input: { rawToken: string; requestedServiceId: string; submittedEmail: string }) => {
+      const inv = db.invitations.find((i) => i.token === input.rawToken);
+      if (!inv || inv.redeemed_at != null) return { kind: "refused", reason: "invalid" } as never;
+      if (inv.email !== input.submittedEmail.toLowerCase()) return { kind: "refused", reason: "recipient" } as never;
+      if (inv.scope_service_id !== input.requestedServiceId) return { kind: "scope_refused", reason: "service" } as never;
+      return { kind: "authorized", rawToken: input.rawToken, invitation: { invitationId: inv.id, entryId: inv.entry_id } } as never;
+    }),
+    consumeInvitationForBooking: vi.fn(async (input: { rawToken: string }) => {
+      const inv = db.invitations.find((i) => i.token === input.rawToken && i.redeemed_at == null);
+      if (!inv) return { kind: "refused" } as never;
+      inv.redeemed_at = new Date().toISOString();
+      return { kind: "redeemed", studioId: STUDIO_ID, entryId: inv.entry_id } as never;
+    }),
+  };
+});
+vi.mock("@/lib/portal/session", () => ({
+  getCurrentPortalSession: async () => scenario.session,
+  requirePortalSessionForAction: async (expired: string) =>
+    scenario.session
+      ? { ok: true as const, session: scenario.session }
+      : { ok: false as const, code: "session_expired" as const, error: expired },
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/rate-limit/public", () => ({
+  limitPublicBooking: async () => ({ allowed: true }),
+  limitPublicSlots: async () => ({ allowed: true }),
+  RATE_LIMIT_MESSAGE: "rate limited",
+}));
+vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://studio.example.test" }));
+vi.mock("@/lib/booking/readiness", async (orig) => {
+  const actual = await orig<typeof import("@/lib/booking/readiness")>();
+  return { ...actual, isPubliclyBookable: () => true };
+});
+vi.mock("@/lib/booking/slots", async (orig) => {
+  const actual = await orig<typeof import("@/lib/booking/slots")>();
+  return {
+    ...actual,
+    getAvailableSlots: async () => [
+      { start: START_ISO, end: new Date(START.getTime() + 45 * 60_000).toISOString(), startLabel: "3:00 PM" },
+    ],
+  };
+});
+vi.mock("@/lib/intake/queries", () => ({
+  ensureIntakeForClient: async () => ({ id: "intake-1", url: "https://studio.example.test/intake/abc" }),
+}));
+vi.mock("@/lib/treatment-time/queries", () => ({
+  buildTreatmentTimeLine: () => null,
+  getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
+}));
+vi.mock("@/lib/email/send-appointment", () => ({
+  sendBookingConfirmationToClient: async () => ({ ok: true }),
+  sendBookingNotificationToPractitioner: async () => ({ ok: true }),
+  recordEmailAttempt: async () => {},
+  logEmailFailure: () => {},
+}));
+vi.mock("@/lib/sms/send-appointment", () => ({
+  sendBookingConfirmationSmsToClient: async () => ({ ok: false, skipped: true }),
+}));
+vi.mock("@/lib/conversion/dispatch", () => ({ dispatchBookingConversion: async () => {} }));
+vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: () => {} }));
+vi.mock("@/lib/notifications/practitioner-notifications", () => ({ recordPractitionerNotification: () => {} }));
+const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
+const { bookAnotherAppointmentAction } = await import("@/app/portal/rebook-actions");
+const { getPortalBookableServices } = await import("@/lib/portal/queries");
+function bookForm(over: Record<string, string>): FormData {
+  const fd = new FormData();
+  fd.set("slug", SLUG);
+  fd.set("service_id", FREE_CONSULT);
+  fd.set("starts_at", START_ISO);
+  fd.set("name", "Synthetic Person");
+  fd.set("phone", "+15550100");
+  fd.set("client_type", "new");
+  for (const [k, v] of Object.entries(over)) fd.set(k, v);
+  return fd;
+}
+function viaPublicBook(over: Record<string, string>) {
+  return publicBookAppointmentAction(bookForm(over));
+}
+function viaPortal(clientId: string, serviceId: string) {
+  scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+  const fd = new FormData();
+  fd.set("serviceId", serviceId);
+  fd.set("startsAt", START_ISO);
+  return bookAnotherAppointmentAction(fd);
+}
+async function portalMenu(clientId: string) {
+  scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+  return ((await getPortalBookableServices(STUDIO_ID)) ?? []).map((s) => s.id);
+}
+async function expectRefusedWithNothingWritten(attempt: () => Promise<{ ok: boolean }>) {
+  const appointmentsBefore = db.appointments.length;
+  const clientsBefore = db.clients.length;
+  writes.length = 0;
+  rpcs.length = 0;
+  const out = await attempt();
+  expect(out.ok, "refused").toBe(false);
+  expect(bookingCommands(), "no appointment command").toEqual([]);
+  expect(writes, "nothing written").toEqual([]);
+  expect(db.appointments).toHaveLength(appointmentsBefore);
+  expect(db.clients).toHaveLength(clientsBefore);
+  return out;
+}
+async function inviteAndBook(): Promise<{ clientId: string; appointmentId: string }> {
+  const inv = issueInvitation(INVITEE_EMAIL);
+  const out = await viaPublicBook({ email: INVITEE_EMAIL, invitation_token: inv.token, invitation_capability: "cap" });
+  expect(out.ok, JSON.stringify(out)).toBe(true);
+  const entry = db.entries.find((e) => e.id === inv.entryId)!;
+  const appointment = db.appointments.at(-1)!;
+  expect(entry.status).toBe("converted");
+  expect(db.invitations.find((i) => i.id === inv.invitationId)!.redeemed_at).not.toBeNull();
+  expect(db.invitationBookings).toContainEqual({ invitation_id: inv.invitationId, appointment_id: appointment.id });
+  expect(appointment.service_id).toBe(FREE_CONSULT);
+  return { clientId: entry.converted_client_id as string, appointmentId: appointment.id as string };
+}
+function cancelThroughPublicToken(appointmentId: string) {
+  const a = db.appointments.find((x) => x.id === appointmentId)!;
+  a.status = "cancelled";
+}
+const SEC_004_COPY = "We couldn't complete this booking with those details. Please contact Scenario Studio or use a different email.";
+beforeEach(() => {
+  for (const t of Object.values(db)) t.length = 0;
+  writes.length = 0;
+  rpcs.length = 0;
+  scenario.session = null;
+  scenario.studioReadFails = false;
+  scenario.admissionReadFails = false;
+  delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
+  delete process.env.WAITLIST_BOOKING_COMMAND;
+  db.services.push(
+    { id: FREE_CONSULT, studio_id: STUDIO_ID, name: "NEW CLIENT Consultation", modality: null, price_cents: 0, default_duration_minutes: 45, active: true, sort_order: 1 },
+    { id: PAID_CONSULT, studio_id: STUDIO_ID, name: "Consultation", modality: "consultation", price_cents: 5_000, default_duration_minutes: 45, active: true, sort_order: 2 },
+    { id: TREATMENT, studio_id: STUDIO_ID, name: "Treatment", modality: "electrolysis", price_cents: 9_000, default_duration_minutes: 45, active: true, sort_order: 3 },
+  );
+  db.clients.push({ id: REGULAR_CLIENT, studio_id: STUDIO_ID, name: "Regular Client", email: REGULAR_EMAIL, normalized_email: REGULAR_EMAIL, phone: "+15550111", archived_at: null, sms_consent_at: null, sms_opted_out_at: null });
+  db.appointments.push({ id: uuid(), studio_id: STUDIO_ID, client_id: REGULAR_CLIENT, service_id: TREATMENT, status: "completed", starts_at: "2026-06-01T15:00:00Z", source: "staff" });
+});
+afterEach(() => {
+  delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
+});
+for (const mode of ["closed", "waitlist"] as const) {
+  describe(`stored ${mode.toUpperCase()}, slug not on the env list`, () => {
+    beforeEach(() => seedStudio(mode));
+    it("1. invited new client: a valid invitation books the free consultation through /book -> ALLOWED (invitation linked, entry converted, no portal involved)", async () => {
+      await inviteAndBook();
+      expect(rpcs.map((r) => r.fn)).toContain("create_public_appointment_for_new_client");
+      expect(scenario.session, "the portal plays no part").toBeNull();
+    });
+    describe("2. that client cancels the free consultation through the public token, then tries again", () => {
+      let clientId = "";
+      beforeEach(async () => {
+        const booked = await inviteAndBook();
+        clientId = booked.clientId;
+        cancelThroughPublicToken(booked.appointmentId);
+        expect(db.entries.every((e) => e.status === "converted"), "cancel leaves the entry converted; nothing rejoins").toBe(true);
+      });
+      it("2a. the portal free consultation -> REFUSED, before any appointment command, nothing written, and absent from the menu", async () => {
+        const out = await expectRefusedWithNothingWritten(() => viaPortal(clientId, FREE_CONSULT));
+        expect((out as { code?: string }).code).toBe("service_unavailable");
+        expect(await portalMenu(clientId)).not.toContain(FREE_CONSULT);
+      });
+      it("2b. /book with the same email and no invitation -> REFUSED (SEC-004 as a returning client; the admission gate as a 'new' one)", async () => {
+        const asExisting = await expectRefusedWithNothingWritten(() => viaPublicBook({ email: INVITEE_EMAIL, client_type: "existing" }));
+        expect(asExisting).toEqual({ ok: false, error: SEC_004_COPY });
+        await expectRefusedWithNothingWritten(() => viaPublicBook({ email: INVITEE_EMAIL }));
+      });
+      it("2b'. the SPENT invitation cannot be replayed -> REFUSED", async () => {
+        const spent = db.invitations[0].token as string;
+        await expectRefusedWithNothingWritten(() => viaPublicBook({ email: INVITEE_EMAIL, invitation_token: spent, invitation_capability: "cap" }));
+      });
+      it("2c. a NEW invitation -> ALLOWED, on the same client record", async () => {
+        const inv = issueInvitation(INVITEE_EMAIL);
+        const out = await viaPublicBook({ email: INVITEE_EMAIL, invitation_token: inv.token, invitation_capability: "cap" });
+        expect(out.ok, JSON.stringify(out)).toBe(true);
+        const appointment = db.appointments.at(-1)!;
+        expect(appointment.client_id).toBe(clientId);
+        expect(appointment.service_id).toBe(FREE_CONSULT);
+        expect(db.invitationBookings).toContainEqual({ invitation_id: inv.invitationId, appointment_id: appointment.id });
+      });
+    });
+    it("3. returning treatment client: the portal books an ordinary treatment and a paid consultation -> ALLOWED", async () => {
+      expect((await viaPortal(REGULAR_CLIENT, TREATMENT)).ok).toBe(true);
+      expect((await viaPortal(REGULAR_CLIENT, PAID_CONSULT)).ok).toBe(true);
+      expect(bookingCommands().map((r) => r.fn)).toEqual(["create_public_appointment", "create_public_appointment"]);
+      expect(await portalMenu(REGULAR_CLIENT)).toEqual(expect.arrayContaining([TREATMENT, PAID_CONSULT]));
+    });
+    it("4. existing client (never waitlisted, past treatments) asking for a free consultation: portal -> REFUSED [current rule; the open product question], /book without an invitation -> REFUSED", async () => {
+      await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));
+      expect(await portalMenu(REGULAR_CLIENT)).not.toContain(FREE_CONSULT);
+      const viaBook = await expectRefusedWithNothingWritten(() => viaPublicBook({ email: REGULAR_EMAIL, client_type: "existing" }));
+      expect(viaBook).toEqual({ ok: false, error: SEC_004_COPY });
+    });
+    it("an unreadable admission mode -> the portal answers unavailable, never a menu", async () => {
+      scenario.admissionReadFails = true;
+      scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId: REGULAR_CLIENT, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+      expect(await getPortalBookableServices(STUDIO_ID)).toBeNull();
+    });
+  });
+}
+describe("5. CONTROL: stored OPEN, slug not on the env list", () => {
+  beforeEach(() => seedStudio("open"));
+  it("5. the existing client's portal free consultation -> ALLOWED", async () => {
+    const out = await viaPortal(REGULAR_CLIENT, FREE_CONSULT);
+    expect(out.ok, JSON.stringify(out)).toBe(true);
+    expect(bookingCommands().map((r) => r.fn)).toEqual(["create_public_appointment"]);
+    expect(await portalMenu(REGULAR_CLIENT)).toContain(FREE_CONSULT);
+  });
+  it("5'. CONTROL: the same studio named on the env list -> the portal free consultation is REFUSED", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));
+  });
+});

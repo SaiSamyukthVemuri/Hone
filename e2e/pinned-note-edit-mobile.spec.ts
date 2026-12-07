@@ -144,3 +144,44 @@ test("cancel leaves the pinned note unchanged", async ({ browser }) => {
     await ctx.close();
   }
 });
+for (const width of [1280, 390]) {
+  test(`client profile at ${width}px: Delete note lives in the editor and confirms first`, async ({ browser }, testInfo) => {
+    const seed = await seedE2eStudio();
+    const { clientId } = await seedE2eClient(seed);
+    const text = "PINNEDDEL allergy: latex";
+    const noteId = await seedPinnedNote(seed.studioId, clientId, text);
+    const ctx = width === 390 ? await iphone(browser) : await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+      const page = await ctx.newPage();
+      await loginAsOwner(page, seed);
+      await page.goto(`/clients/${clientId}`);
+      const edit = page.getByRole("button", { name: "Edit pinned note" });
+      await expect(edit).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByRole("button", { name: /^(Delete note|Remove pinned note)$/ })).toHaveCount(0);
+      await page.getByText(text).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`profile-${width}-1-row.png`) });
+      await edit.click();
+      const del = page.getByRole("button", { name: "Delete note", exact: true });
+      await expect(del).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath(`profile-${width}-2-editor.png`) });
+      await del.click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText("Delete this pinned note?");
+      await page.screenshot({ path: testInfo.outputPath(`profile-${width}-3-confirm.png`) });
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      expect((await getPinnedNoteById(noteId))?.text).toBe(text);
+      await page.getByRole("textbox", { name: "Edit pinned note" }).fill("changed but cancelled");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(page.getByText(text)).toBeVisible();
+      expect((await getPinnedNoteById(noteId))?.text).toBe(text);
+      await page.getByRole("button", { name: "Edit pinned note" }).click();
+      await page.getByRole("button", { name: "Delete note", exact: true }).click();
+      await dialog.getByRole("button", { name: "Delete note", exact: true }).click();
+      await expect(dialog).toBeHidden({ timeout: 20_000 });
+      await expect.poll(async () => getPinnedNoteById(noteId), { timeout: 20_000 }).toBeNull();
+    } finally {
+      await ctx.close();
+    }
+  });
+}
