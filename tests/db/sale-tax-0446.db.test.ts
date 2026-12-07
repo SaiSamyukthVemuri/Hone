@@ -9,8 +9,10 @@ const EMAIL = "support@example.test";
 const REG = "123456789RT0001";
 const created: string[] = [];
 type Visit = PaymentScenario & { serviceId: string };
-type Q = (t: string, p?: unknown[]) => Promise<{ rows: Record<string, any>[] }>;
+// Rows from pg are untyped; the assertions below pin their shape.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
+type Q = (t: string, p?: unknown[]) => Promise<{ rows: Row[] }>;
 
 async function visit(o: { split?: boolean; taxes?: boolean; price?: number; at?: string } = {}): Promise<Visit> {
   const s = (await seedQuickCheckoutScenario({
@@ -73,7 +75,7 @@ const taxCols = (r: Row) => ({ subtotal_cents: r.subtotal_cents, tax_cents: r.ta
 const iso = (d: unknown) => (d instanceof Date ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : d);
 const UNTAXED = { subtotal_cents: null, tax_cents: null, tax_date: null, assessed: false };
 
-async function billed(s: Visit, final: number | null = null, reason: string | null = null) {
+async function billed(s: Visit, final: number | null = null, reason: string | null = null): Promise<Row> {
   const r = await ensure(s, final, reason);
   expect(r.result).toBe("created");
   const b = await bill(r.bill_id);
@@ -205,7 +207,7 @@ describe("0446 the owner's adjusted price is the pre-tax subtotal", () => {
     expect(b.total_cents).toBe(7700);
     expect(b.reference_fee_cents).toBe(8000);
     expect(taxCols(b)).toMatchObject({ subtotal_cents: 7000, tax_cents: 700 });
-    expect(b.lines.map((l) => [l.taxable_cents, l.tax_cents])).toEqual([[7000, 700]]);
+    expect(b.lines.map((l: Row) => [l.taxable_cents, l.tax_cents])).toEqual([[7000, 700]]);
   });
   it("a taxed total over the bill cap is refused with a closed result, never a raised check", async () => {
     const s = await visit({ price: 195000 });
@@ -427,7 +429,7 @@ describe("0446 a tax line is permanent, and a tax a sale used cannot be withdraw
     await at(s, `${tomorrow}T17:00:00Z`);
     const tax = await collecting(s, { from: tomorrow });
     const b = await billed(s);
-    expect(b.lines.map((l) => l.studio_tax_id)).toEqual([tax]);
+    expect(b.lines.map((l: Row) => l.studio_tax_id)).toEqual([tax]);
     expect(await choose(s, "exempt")).toBe("saved");
     expect(await withdraw(s, tax)).toBe("in_use");
     expect((await adminQuery(`select 1 from public.studio_taxes where id = $1`, [tax])).rowCount).toBe(1);
