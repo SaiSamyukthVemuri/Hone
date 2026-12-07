@@ -83,10 +83,17 @@ type RequestIdentity =
 const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
   const supabase = await createClient();
   const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) return { kind: "anonymous" };
+  // Security: getUser still verifies every request; rows are kept only for the user it returns.
+  const speculative = loadActiveMembershipRows(supabase, session.user.id);
+  speculative.catch(() => undefined);
+  const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser(session.access_token);
   if (!user) return { kind: "anonymous" };
-  const rows = await loadActiveMembershipRows(supabase, user.id);
+  const rows = user.id === session.user.id ? await speculative : await loadActiveMembershipRows(supabase, user.id);
   return {
     kind: "authenticated",
     userId: user.id,

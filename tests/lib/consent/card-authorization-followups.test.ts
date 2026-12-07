@@ -180,7 +180,10 @@ describe("F-2: an inactive owner never becomes the viewer", () => {
     vi.doMock("@/lib/supabase/selected-studio", () => ({ readSelectedStudioId: async () => null }));
     vi.doMock("@/lib/supabase/server", () => ({
       createClient: async () => ({
-        auth: { getUser: async () => ({ data: { user: { id: userId } }, error: null }) },
+        auth: {
+          getSession: async () => ({ data: { session: { access_token: "token", user: { id: userId } } }, error: null }),
+          getUser: async () => ({ data: { user: { id: userId } }, error: null }),
+        },
         from() {
           let rows = [...PRACTITIONERS];
           const q: Record<string, unknown> = {
