@@ -1,0 +1,607 @@
+{
+ "commit": "ae9733e6c",
+ "scope": "app lib components",
+ "config": "every @typescript-eslint strict-type-checked rule plus switch-exhaustiveness-check, consistent-type-assertions, strict-boolean-expressions, prefer-nullish-coalescing, no-unnecessary-type-conversion, explicit-module-boundary-types, complexity 15, max-depth 4, max-lines 400, max-lines-per-function 80, max-params 4, no-nested-ternary; all as warnings",
+ "rules": {
+  "@typescript-eslint/strict-boolean-expressions": {
+   "count": 3047,
+   "files": 710,
+   "topFiles": {
+    "app/(app)/records/page.tsx": 39,
+    "lib/email/templates/appointment.ts": 32,
+    "app/(app)/records/print/page.tsx": 29,
+    "components/before-today-card.tsx": 29,
+    "lib/record-keeping/queries.ts": 29,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": 26,
+    "components/machines/machine-first-setup-connected.tsx": 25,
+    "lib/billing/session-payment-charge.ts": 25,
+    "lib/email/templates/reminders.ts": 25,
+    "app/(app)/clients/[id]/intake/page.tsx": 23
+   }
+  },
+  "@typescript-eslint/no-confusing-void-expression": {
+   "count": 856,
+   "files": 220,
+   "topFiles": {
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": 28,
+    "components/log-electrolysis-entry-form.tsx": 21,
+    "app/book/[slug]/PublicBookForm.tsx": 20,
+    "components/client-form.tsx": 20,
+    "app/(app)/settings/availability/AvailabilityClient.tsx": 17,
+    "app/(app)/settings/availability/PractitionerWeekEditor.tsx": 17,
+    "app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx": 15,
+    "app/(app)/calendar/QuickBookDrawer.tsx": 14,
+    "app/(app)/settings/studio/client-portal/PortalEditor.tsx": 14,
+    "components/treatment-schedule-editor.tsx": 14
+   }
+  },
+  "@typescript-eslint/no-unnecessary-condition": {
+   "count": 822,
+   "files": 316,
+   "topFiles": {
+    "lib/supabase/queries.ts": 24,
+    "lib/billing/payment-webhook-reconciliation.ts": 17,
+    "lib/record-keeping/queries.ts": 16,
+    "lib/booking/waitlist-invitation.ts": 15,
+    "lib/portal/queries.ts": 15,
+    "lib/sessions/whole-session-copy-normalize.ts": 13,
+    "app/(app)/global-search-actions.ts": 12,
+    "app/(app)/settings/waitlist/page.tsx": 12,
+    "app/(app)/calendar/move-appointment-actions.ts": 11,
+    "lib/google-calendar/sync/reconcile-store.ts": 10
+   }
+  },
+  "@typescript-eslint/explicit-module-boundary-types": {
+   "count": 682,
+   "files": 547,
+   "topFiles": {
+    "app/_components/marketing/primitives.tsx": 11,
+    "lib/note-drafts/draft-saver.ts": 9,
+    "app/_components/marketing/sections.tsx": 8,
+    "app/(app)/records/record-forms.tsx": 7,
+    "app/(app)/dashboard/secondary-stack.tsx": 6,
+    "app/(app)/settings/services/ServiceFormControls.tsx": 6,
+    "lib/marketing/jsonld.ts": 6,
+    "app/(app)/financials/analytics/overview-screen.tsx": 5,
+    "app/_components/PolicyLayout.tsx": 5,
+    "components/checkout-fee-fields.tsx": 5
+   }
+  },
+  "@typescript-eslint/no-unsafe-assignment": {
+   "count": 610,
+   "files": 137,
+   "topFiles": {
+    "lib/billing/session-payment-charge.ts": 90,
+    "app/(app)/calendar/actions.ts": 37,
+    "app/(app)/settings/availability/actions.ts": 26,
+    "app/reschedule/[token]/actions.ts": 22,
+    "lib/billing/manual-fee-eligibility.ts": 20,
+    "lib/booking/waitlist-invitation.ts": 13,
+    "app/book/[slug]/actions.ts": 12,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts": 11,
+    "lib/billing/payment-webhook-reconciliation.ts": 11,
+    "lib/consent/current-card-authorization.ts": 11
+   }
+  },
+  "no-nested-ternary": {
+   "count": 488,
+   "files": 232,
+   "topFiles": {
+    "components/machines/machine-first-setup-panel.tsx": 12,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": 10,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts": 8,
+    "app/(app)/financials/analytics/overview-screen.tsx": 8,
+    "app/(app)/settings/launch/page.tsx": 8,
+    "app/admin/page.tsx": 8,
+    "lib/billing/payment-webhook-reconciliation.ts": 8,
+    "lib/cron/reminder-scan-coordinator.ts": 8,
+    "app/(app)/settings/waitlist/page.tsx": 7,
+    "lib/billing/visit-payments-core.ts": 7
+   }
+  },
+  "max-lines-per-function": {
+   "count": 451,
+   "files": 356,
+   "topFiles": {
+    "app/(app)/records/page.tsx": 7,
+    "lib/billing/session-payment-charge.ts": 6,
+    "app/(app)/settings/availability/AvailabilityClient.tsx": 5,
+    "components/session-payment-prepare-card.tsx": 5,
+    "app/(app)/calendar/actions.ts": 4,
+    "app/(app)/settings/consent/ConsentTemplatesEditor.tsx": 4,
+    "components/treatment-plans-card.tsx": 4,
+    "lib/billing/payment-webhook-reconciliation.ts": 4,
+    "app/(app)/calendar/DayColumn.tsx": 3,
+    "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx": 3
+   }
+  },
+  "complexity": {
+   "count": 446,
+   "files": 325,
+   "topFiles": {
+    "lib/billing/payment-webhook-reconciliation.ts": 8,
+    "lib/booking/waitlist-invitation.ts": 6,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": 5,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts": 4,
+    "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": 4,
+    "app/(app)/records/page.tsx": 4,
+    "components/session-payment-prepare-card.tsx": 4,
+    "lib/billing/session-payment-charge.ts": 4,
+    "lib/billing/visit-payments-core.ts": 4,
+    "lib/machines/legacy-area-shape.ts": 4
+   }
+  },
+  "@typescript-eslint/no-unsafe-member-access": {
+   "count": 260,
+   "files": 30,
+   "topFiles": {
+    "app/(desk)/desk/booking-actions.ts": 36,
+    "app/book/[slug]/actions.ts": 28,
+    "app/invitation/[token]/actions.ts": 20,
+    "app/api/stripe/webhook/route.ts": 14,
+    "lib/billing/stuck-fee-sweep.ts": 14,
+    "lib/email/send-appointment.ts": 13,
+    "app/(app)/settings/payments/PaymentsView.tsx": 12,
+    "app/reschedule/[token]/actions.ts": 12,
+    "lib/stripe/account.ts": 12,
+    "lib/stripe/setup-intent.ts": 12
+   }
+  },
+  "@typescript-eslint/no-unnecessary-type-assertion": {
+   "count": 257,
+   "files": 131,
+   "topFiles": {
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts": 13,
+    "app/(app)/global-search-actions.ts": 13,
+    "lib/record-keeping/queries.ts": 13,
+    "lib/logging/encoded-match.ts": 9,
+    "app/(app)/calendar/postcare-auto-send.ts": 8,
+    "app/portal/rebook-actions.ts": 6,
+    "lib/consent/queries.ts": 6,
+    "lib/sessions/use-unsaved-guard.ts": 5,
+    "lib/waitlist/entry-search.ts": 5,
+    "app/(app)/financials/statement/statement-view.tsx": 4
+   }
+  },
+  "@typescript-eslint/no-unsafe-argument": {
+   "count": 159,
+   "files": 53,
+   "topFiles": {
+    "app/(app)/settings/availability/page.tsx": 14,
+    "app/(app)/settings/availability/actions.ts": 8,
+    "app/(app)/settings/waitlist/page.tsx": 8,
+    "lib/business-analytics/server/overview-read.ts": 8,
+    "app/(app)/calendar/move-appointment-actions.ts": 7,
+    "app/(desk)/desk/booking-actions.ts": 7,
+    "lib/billing/session-payment-charge.ts": 7,
+    "lib/business-analytics/server/waitlist-read.ts": 7,
+    "app/(app)/clients/[id]/images/sign-treatment-image.ts": 6,
+    "app/reschedule/[token]/actions.ts": 6
+   }
+  },
+  "@typescript-eslint/prefer-nullish-coalescing": {
+   "count": 155,
+   "files": 88,
+   "topFiles": {
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": 7,
+    "components/before-today-card.tsx": 7,
+    "lib/record-keeping/queries.ts": 7,
+    "app/(app)/records/page.tsx": 5,
+    "app/(app)/calendar/[id]/page.tsx": 4,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts": 4,
+    "app/(app)/global-search-actions.ts": 4,
+    "app/(app)/settings/availability/PractitionerWeekEditor.tsx": 4,
+    "lib/ops/operator-only.ts": 4,
+    "app/(app)/calendar/AppointmentPreviewDrawer.tsx": 3
+   }
+  },
+  "@typescript-eslint/no-non-null-assertion": {
+   "count": 138,
+   "files": 75,
+   "topFiles": {
+    "lib/logging/encoded-match.ts": 9,
+    "lib/clients/directory-query.ts": 6,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts": 5,
+    "app/(app)/calendar/TimedBlockEditDrawer.tsx": 4,
+    "app/(app)/calendar/QuickBookDrawer.tsx": 3,
+    "app/(app)/records/page.tsx": 3,
+    "app/intake/[token]/IntakeWizard.tsx": 3,
+    "components/machines/machine-prior-setup.tsx": 3,
+    "components/machines/setting-draft-fields.tsx": 3,
+    "lib/analytics/client-boundary.ts": 3
+   }
+  },
+  "max-lines": {
+   "count": 105,
+   "files": 105,
+   "topFiles": {
+    "app/(app)/calendar/DayColumn.tsx": 1,
+    "app/(app)/calendar/MoveAppointmentDialog.tsx": 1,
+    "app/(app)/calendar/QuickBookDrawer.tsx": 1,
+    "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx": 1,
+    "app/(app)/calendar/[id]/manual-fee-actions.ts": 1,
+    "app/(app)/calendar/[id]/page.tsx": 1,
+    "app/(app)/calendar/actions.ts": 1,
+    "app/(app)/calendar/page.tsx": 1,
+    "app/(app)/clients/[id]/actions.ts": 1,
+    "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx": 1
+   }
+  },
+  "max-params": {
+   "count": 76,
+   "files": 53,
+   "topFiles": {
+    "lib/google-calendar/sync/operations.ts": 7,
+    "lib/google-calendar/sync/reconcile.ts": 5,
+    "lib/business-analytics/server/overview-read.ts": 3,
+    "lib/waitlist/over-invite-run.ts": 3,
+    "app/api/cron/appointment-reminders/route.ts": 2,
+    "lib/booking/practitioner-availability.ts": 2,
+    "lib/booking/public-slot-range.ts": 2,
+    "lib/business-analytics/chart-geometry.ts": 2,
+    "lib/calendar/day-availability.ts": 2,
+    "lib/clients/communication-name-loader.ts": 2
+   }
+  },
+  "@typescript-eslint/no-unnecessary-boolean-literal-compare": {
+   "count": 71,
+   "files": 46,
+   "topFiles": {
+    "lib/billing/payment-webhook-reconciliation.ts": 10,
+    "lib/email/send-appointment.ts": 4,
+    "lib/billing/refund-review-flag.ts": 3,
+    "lib/sms/send-appointment.ts": 3,
+    "app/(app)/settings/payments/PaymentsView.tsx": 2,
+    "app/(app)/settings/services/ServiceOrderList.tsx": 2,
+    "components/machines/machine-first-setup-panel.tsx": 2,
+    "components/quick-checkout-modal.tsx": 2,
+    "lib/admin/staff-sign-in.ts": 2,
+    "lib/billing/auto-payment-receipt.ts": 2
+   }
+  },
+  "@typescript-eslint/no-base-to-string": {
+   "count": 56,
+   "files": 28,
+   "topFiles": {
+    "app/(app)/clients/[id]/images/actions.ts": 8,
+    "app/(app)/appointment-settlement-actions.ts": 6,
+    "app/portal/consent-actions.ts": 6,
+    "app/(app)/calendar/calendar-block-actions.ts": 5,
+    "app/portal/portal-message-actions.ts": 3,
+    "app/(app)/calendar/check-practitioner/actions.ts": 2,
+    "app/(app)/clients/[id]/portal-messages-actions.ts": 2,
+    "app/(app)/records/page.tsx": 2,
+    "app/portal/login/actions.ts": 2,
+    "lib/billing/manual-fee-studio-setting.ts": 2
+   }
+  },
+  "@typescript-eslint/no-deprecated": {
+   "count": 48,
+   "files": 42,
+   "topFiles": {
+    "app/(auth)/login/LoginForm.tsx": 3,
+    "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx": 2,
+    "app/(app)/settings/availability/AvailabilityClient.tsx": 2,
+    "app/(desk)/desk/DeskBooking.tsx": 2,
+    "components/legal-identity-form.tsx": 2,
+    "app/(app)/calendar/AppointmentNotesEditor.tsx": 1,
+    "app/(app)/calendar/AppointmentOutcomeRepair.tsx": 1,
+    "app/(app)/calendar/PractitionerCancelForm.tsx": 1,
+    "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx": 1,
+    "app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx": 1
+   }
+  },
+  "@typescript-eslint/no-unused-vars": {
+   "count": 47,
+   "files": 33,
+   "topFiles": {
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": 4,
+    "app/(app)/dashboard/page.tsx": 3,
+    "app/(app)/calendar/[id]/page.tsx": 2,
+    "app/(app)/clients/[id]/actions.ts": 2,
+    "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx": 2,
+    "app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts": 2,
+    "app/book/[slug]/NewClientWaitlistForm.tsx": 2,
+    "components/waitlist/invite-composer.tsx": 2,
+    "lib/business-analytics/server/overview-read.ts": 2,
+    "lib/email/templates/payment-receipt.ts": 2
+   }
+  },
+  "@typescript-eslint/switch-exhaustiveness-check": {
+   "count": 45,
+   "files": 36,
+   "topFiles": {
+    "lib/booking/waitlist-invitation.ts": 9,
+    "app/(app)/calendar/calendar-block-actions.ts": 2,
+    "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx": 1,
+    "app/(app)/calendar/actions.ts": 1,
+    "app/(app)/calendar/check-practitioner/actions.ts": 1,
+    "app/(app)/calendar/move-appointment-actions.ts": 1,
+    "app/(app)/clients/[id]/intake/page.tsx": 1,
+    "app/(app)/clients/[id]/sessions/[sessionId]/whole-session-copy-actions.ts": 1,
+    "app/(app)/settings/availability/actions.ts": 1,
+    "app/(app)/settings/waitlist/over-invite/actions.ts": 1
+   }
+  },
+  "@typescript-eslint/require-await": {
+   "count": 42,
+   "files": 18,
+   "topFiles": {
+    "lib/sms/provider/fake-provider.ts": 11,
+    "lib/stripe/e2e-fake-stripe.ts": 5,
+    "lib/machines/selection-store.ts": 4,
+    "lib/waitlist/invite-to-book-adapter.ts": 3,
+    "components/client-budget-card.tsx": 2,
+    "components/clinical-notes-section.tsx": 2,
+    "lib/note-drafts/use-note-draft.ts": 2,
+    "lib/waitlist/mobile-verification/fail-closed-provider.ts": 2,
+    "lib/waitlist/mobile-verification/fake-provider.ts": 2,
+    "app/(app)/appointment-settlement-actions.ts": 1
+   }
+  },
+  "@typescript-eslint/no-unnecessary-type-conversion": {
+   "count": 39,
+   "files": 23,
+   "topFiles": {
+    "lib/email/e2e-fake-resend.ts": 7,
+    "app/(app)/settings/waitlist/over-invite/page.tsx": 5,
+    "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx": 3,
+    "app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts": 3,
+    "app/(auth)/login/actions.ts": 2,
+    "lib/db/missing-column.ts": 2,
+    "app/(app)/calendar/[id]/manual-fee-actions.ts": 1,
+    "app/(app)/clients/[id]/intake/actions.ts": 1,
+    "app/(app)/clients/[id]/intake/assist/page.tsx": 1,
+    "app/(app)/financials/analytics/clients/export.csv/route.ts": 1
+   }
+  },
+  "@typescript-eslint/no-unsafe-call": {
+   "count": 35,
+   "files": 12,
+   "topFiles": {
+    "lib/billing/stuck-fee-sweep.ts": 12,
+    "lib/billing/manual-fee-execute-guard.ts": 6,
+    "app/(app)/calendar/postcare-auto-send.ts": 4,
+    "app/(app)/calendar/actions.ts": 3,
+    "app/(desk)/desk/contact-actions.ts": 2,
+    "lib/portal/presentation.ts": 2,
+    "app/calendar-feed/[token]/route.ts": 1,
+    "app/cancel/[token]/actions.ts": 1,
+    "app/portal/login/actions.ts": 1,
+    "app/portal/portal-message-actions.ts": 1
+   }
+  },
+  "@typescript-eslint/consistent-type-assertions": {
+   "count": 28,
+   "files": 19,
+   "topFiles": {
+    "lib/business-analytics/overview-model.ts": 4,
+    "components/waitlist/over-invite-batches.tsx": 3,
+    "app/(app)/clients/[id]/page.tsx": 2,
+    "components/client-form.tsx": 2,
+    "lib/clients/profile-baseline.ts": 2,
+    "lib/sms/delivery-ledger.ts": 2,
+    "app/(app)/calendar/DayColumn.tsx": 1,
+    "app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm.tsx": 1,
+    "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx": 1,
+    "components/copy-draft-card.tsx": 1
+   }
+  },
+  "@typescript-eslint/return-await": {
+   "count": 27,
+   "files": 7,
+   "topFiles": {
+    "app/api/stripe/webhook/route.ts": 15,
+    "app/(app)/clients/[id]/images/actions.ts": 4,
+    "lib/billing/payment-receipt.ts": 3,
+    "app/(app)/dashboard/page.tsx": 2,
+    "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx": 1,
+    "app/(app)/clients/[id]/sessions/new/actions.ts": 1,
+    "lib/billing/receipt-pdf.ts": 1
+   }
+  },
+  "@typescript-eslint/no-misused-promises": {
+   "count": 26,
+   "files": 18,
+   "topFiles": {
+    "components/split-visit-payments.tsx": 4,
+    "app/(auth)/login/LoginForm.tsx": 3,
+    "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx": 2,
+    "app/(app)/settings/availability/AvailabilityClient.tsx": 2,
+    "app/portal/PortalPaymentMethodForm.tsx": 2,
+    "app/(app)/GlobalSearch.tsx": 1,
+    "app/(app)/clients/[id]/PortalAccessCard.tsx": 1,
+    "app/(app)/clients/[id]/sessions/[sessionId]/MultiplexPendingBanner.tsx": 1,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": 1,
+    "app/(app)/settings/import/QuickImport.tsx": 1
+   }
+  },
+  "react-hooks/exhaustive-deps": {
+   "count": 22,
+   "files": 17,
+   "topFiles": {
+    "app/(app)/calendar/QuickBookDrawer.tsx": 3,
+    "components/machines/machine-first-setup-connected.tsx": 2,
+    "components/machines/machine-setting-draft.tsx": 2,
+    "components/split-visit-payments.tsx": 2,
+    "app/(app)/NotificationsProvider.tsx": 1,
+    "app/(app)/calendar/CalendarSidebar.tsx": 1,
+    "app/(app)/calendar/MoveAppointmentDialog.tsx": 1,
+    "app/(app)/clients/DirectoryControls.tsx": 1,
+    "app/(app)/clients/[id]/BookAppointment.tsx": 1,
+    "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": 1
+   }
+  },
+  "max-depth": {
+   "count": 21,
+   "files": 10,
+   "topFiles": {
+    "lib/machines/catalogue.ts": 8,
+    "lib/cron/reminder-scan-coordinator.ts": 3,
+    "app/cancel/[token]/actions.ts": 2,
+    "lib/conversion/service.ts": 2,
+    "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx": 1,
+    "lib/dashboard/clients-needing-attention.ts": 1,
+    "lib/finance/statement-document-assemble.ts": 1,
+    "lib/probes.ts": 1,
+    "lib/stripe/e2e-fake-stripe.ts": 1,
+    "lib/waitlist/decline-owner-email.ts": 1
+   }
+  },
+  "@typescript-eslint/no-redundant-type-constituents": {
+   "count": 15,
+   "files": 7,
+   "topFiles": {
+    "lib/billing/visit-payments-core.ts": 4,
+    "lib/google-calendar/sync/link-transition-store.ts": 4,
+    "lib/sessions/block-areas.ts": 3,
+    "lib/dashboard/attention-identity.ts": 1,
+    "lib/machines/profile-contract.ts": 1,
+    "lib/sessions/point-of-care-memory.ts": 1,
+    "lib/types/database.ts": 1
+   }
+  },
+  "@typescript-eslint/no-dynamic-delete": {
+   "count": 12,
+   "files": 8,
+   "topFiles": {
+    "app/intake/[token]/IntakeWizard.tsx": 3,
+    "app/intake/[token]/actions.ts": 2,
+    "lib/billing/visit-payments-core.ts": 2,
+    "app/(app)/clients/[id]/intake/assist/AssistedIntakeEditor.tsx": 1,
+    "components/charting-visit-draft.tsx": 1,
+    "components/machines/draft-registry.tsx": 1,
+    "lib/finance/statement-read.ts": 1,
+    "lib/observability/sentry-scrub.ts": 1
+   }
+  },
+  "@typescript-eslint/no-misused-spread": {
+   "count": 11,
+   "files": 8,
+   "topFiles": {
+    "lib/calendar/practitioner-identity.ts": 2,
+    "lib/clients/name-search.ts": 2,
+    "lib/clients/profile-avatar.ts": 2,
+    "lib/billing/receipt-pdf.ts": 1,
+    "lib/business-analytics/chart-geometry.ts": 1,
+    "lib/machines/catalogue.ts": 1,
+    "lib/machines/validate-reading.ts": 1,
+    "lib/sms/templates.ts": 1
+   }
+  },
+  "@typescript-eslint/no-invalid-void-type": {
+   "count": 9,
+   "files": 7,
+   "topFiles": {
+    "app/api/cron/appointment-reminders/route.ts": 3,
+    "app/(app)/clients/[id]/actions.ts": 1,
+    "app/(app)/clients/new/actions.ts": 1,
+    "components/client-form.tsx": 1,
+    "components/confirm-action-form.tsx": 1,
+    "components/log-electrolysis-entry-form.tsx": 1,
+    "lib/clients/client-form-submit.ts": 1
+   }
+  },
+  "@typescript-eslint/unbound-method": {
+   "count": 9,
+   "files": 5,
+   "topFiles": {
+    "app/(app)/signout-flight.tsx": 3,
+    "lib/google-calendar/sync/reconcile-heartbeat.ts": 2,
+    "lib/google-calendar/sync/worker-heartbeat.ts": 2,
+    "app/(app)/settings/studio/PostcareEditingHelpers.tsx": 1,
+    "components/charting-state-provider.tsx": 1
+   }
+  },
+  "@typescript-eslint/no-useless-default-assignment": {
+   "count": 8,
+   "files": 6,
+   "topFiles": {
+    "lib/finance/statement-directory-read.ts": 3,
+    "lib/business-analytics/server/overview-read.ts": 1,
+    "lib/dashboard/owner-capacity.ts": 1,
+    "lib/finance/client-statement-read.ts": 1,
+    "lib/finance/financial-briefing.ts": 1,
+    "lib/finance/statement-read.ts": 1
+   }
+  },
+  "@next/next/no-img-element": {
+   "count": 5,
+   "files": 5,
+   "topFiles": {
+    "app/(app)/clients/[id]/ClientPortrait.tsx": 1,
+    "app/(app)/clients/[id]/images/GridPhoto.tsx": 1,
+    "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx": 1,
+    "app/(app)/clients/[id]/sessions/[sessionId]/SessionPhotos.tsx": 1,
+    "app/sms-consent/page.tsx": 1
+   }
+  },
+  "@typescript-eslint/no-unnecessary-type-parameters": {
+   "count": 4,
+   "files": 3,
+   "topFiles": {
+    "lib/sessions/last-treatment-loader.ts": 2,
+    "lib/export/provenance.ts": 1,
+    "lib/settings/nav.ts": 1
+   }
+  },
+  "@typescript-eslint/no-unsafe-return": {
+   "count": 2,
+   "files": 2,
+   "topFiles": {
+    "app/(app)/clients/[id]/sessions/[sessionId]/session-photos.ts": 1,
+    "app/(app)/settings/data/actions.ts": 1
+   }
+  },
+  "@typescript-eslint/no-floating-promises": {
+   "count": 2,
+   "files": 2,
+   "topFiles": {
+    "app/actions/demo.ts": 1,
+    "app/actions/waitlist.ts": 1
+   }
+  },
+  "@typescript-eslint/await-thenable": {
+   "count": 1,
+   "files": 1,
+   "topFiles": {
+    "app/(app)/calendar/find-time-actions.ts": 1
+   }
+  },
+  "@typescript-eslint/use-unknown-in-catch-callback-variable": {
+   "count": 1,
+   "files": 1,
+   "topFiles": {
+    "lib/billing/auto-payment-receipt.ts": 1
+   }
+  },
+  "@typescript-eslint/no-duplicate-type-constituents": {
+   "count": 1,
+   "files": 1,
+   "topFiles": {
+    "lib/billing/live-charge-reason-allowlist.ts": 1
+   }
+  },
+  "@typescript-eslint/restrict-template-expressions": {
+   "count": 1,
+   "files": 1,
+   "topFiles": {
+    "lib/export/provenance.ts": 1
+   }
+  },
+  "@typescript-eslint/prefer-promise-reject-errors": {
+   "count": 1,
+   "files": 1,
+   "topFiles": {
+    "lib/images/remint-controller.ts": 1
+   }
+  },
+  "@typescript-eslint/only-throw-error": {
+   "count": 1,
+   "files": 1,
+   "topFiles": {
+    "lib/portal/queries.ts": 1
+   }
+  }
+ }
+}
