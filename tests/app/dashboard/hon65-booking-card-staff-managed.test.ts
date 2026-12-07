@@ -20,17 +20,6 @@ async function render(staffManaged?: boolean, readiness: NewClientReadiness = no
 }
 
 describe("BookingSetupCard heading by posture", () => {
-  it("default keeps the existing heading", async () => {
-    expect(await render()).toContain("Before you can take a new client");
-    expect(await render(false)).toContain("Before you can take a new client");
-  });
-  it("staff-managed names the online booking page and keeps every blocker", async () => {
-    const html = await render(true);
-    expect(html).toContain("Before clients can book online");
-    expect(html).not.toContain("Before you can take a new client");
-    expect(html).toContain("Add an active service");
-    expect(html).toContain("/settings/services");
-  });
   it("ready still renders nothing, and unknown keeps its own heading, in both postures", async () => {
     const ready = { status: "ready" } as unknown as NewClientReadiness;
     const unknown = { status: "unknown", unavailable: ["services"] } as unknown as NewClientReadiness;

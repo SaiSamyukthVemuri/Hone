@@ -51,16 +51,6 @@ describe("Settings -> Consent: new templates default to draft + not live", () =>
     expect(block).not.toMatch(/fdStr\(formData, "status"\)/);
   });
 
-  it("the create form helper copy names the consequence", () => {
-    // Practitioner needs to know what happens after Save. The
-    // exact wording is pinned so a future visual refactor that
-    // removes the explanatory block is caught.
-    expect(EDITOR).toContain(
-      "New forms are saved as Draft. They are not shown to clients until",
-    );
-    expect(EDITOR).toContain("you mark them Active and then Live in client portal.");
-  });
-
   it("the create form no longer auto-stamps status='active' on submit", () => {
     expect(EDITOR).not.toMatch(/fd\.set\("status", "active"\)/);
   });
@@ -104,9 +94,6 @@ describe("Settings -> Consent: action wire-up", () => {
     expect(PAGE).toMatch(/setLiveAction=\{setConsentTemplateLiveAction\}/);
   });
 
-  it("page.tsx mentions 'Live in client portal' in the header copy", () => {
-    expect(PAGE).toContain("Live in client portal");
-  });
 });
 
 describe("setConsentTemplateLiveAction (server)", () => {

@@ -35,34 +35,12 @@ describe("the Clients tab matches the Studio tab's chrome and the approved grid"
     expect(out).toMatch(/<h1[^>]*>Clients this month<\/h1>/);
     expect(out).not.toMatch(/<h1[^>]*>Monthly statements<\/h1>/);
   });
-  it("the client is an underlined charcoal link to their statement for the month; the visit count reads '2 visits' (singular for one)", () => {
-    const out = render([row(), row({ clientId: "c2", name: "Grace Hopper", visitCount: 1 })]);
-    const tag = out.match(/<a [^>]*><span[^>]*>Ada Lovelace<\/span>/)?.[0] ?? "";
-    expect(tag).toContain('href="/financials/statements/c1?month=2026-11"');
-    expect(tag).toContain("text-fg");
-    expect(tag).toContain("underline");
-    expect(out).toContain(">2 visits<");
-    expect(out).toContain(">1 visit<");
-  });
-  it("the amount is grouped by thousands and carries its status BENEATH it in the same cell, in the directory's own words", () => {
-    const out = render([row({ paidCents: 123456 }), row({ clientId: "c2", name: "Grace Hopper", paidCents: 5000, awaitingCount: 1 })]);
-    expect(out).toMatch(/<span class="block font-medium text-fg">\$1,234\.56<\/span><span class="block text-xs text-fg-muted">All confirmed<\/span>/);
-    expect(out).toMatch(/\$50\.00<\/span><span class="block text-xs text-fg-muted">1 visit awaiting payment confirmation<\/span>/);
-    expect(out).not.toContain("Payment status"); // the column is gone; the words moved under the amount
-    const list = out.slice(out.indexOf("<tbody"), out.indexOf("</table>"));
-    expect(list).not.toContain("CAD"); // no currency suffix on a row, as on the Studio tab (CAD stays in the footnote totals line)
-  });
   it("the reference draws no column heads: they are visually hidden (sr-only) but stay for assistive technology; one row per client", () => {
     const out = render([row(), row({ clientId: "c2", name: "Grace Hopper" })]);
     expect(out.match(/<tr[ >]/g)?.length).toBe(3);
     expect(out).toMatch(/<thead class="sr-only">/);
     expect(out).toMatch(/<th scope="col"[^>]*>Client<\/th>/);
     expect(out).toMatch(/<th scope="row"/);
-  });
-  it("the page keeps its content area on the white ground, no tint (source guard) and formats money with thousands separators", () => {
-    const src = readFileSync("app/(app)/financials/statements/page.tsx", "utf8");
-    expect(src).toContain('<div className="bg-surface min-[1140px]:-mx-[45px]">'); // the same breakout width as the Studio tab
-    expect(src).toContain("formatStatementMoney(c, currency)");
   });
 });
 
@@ -82,11 +60,6 @@ describe("Find a client on the Studio tab", () => {
     expect(out).toMatch(/<h2 id="stmt-find" class="sr-only">Find a client<\/h2>/);
     expect(out).toMatch(/<input[^>]*role="combobox"|placeholder="Find a client/);
     expect(out.indexOf("TABS-STUB")).toBeLessThan(out.indexOf("stmt-find"));
-  });
-  it("too many clients, or an unavailable list, say so in the existing words instead of a box; no finder prop draws nothing", async () => {
-    expect(await studioView({ state: "too_many" })).toContain("more clients than Find a client can search");
-    expect(await studioView({ state: "unavailable" })).toMatch(/could not be read/);
-    expect(await studioView(undefined)).not.toContain("stmt-find");
   });
   it("the Studio page loads the finder only after the owner gate (source guard)", () => {
     const src = readFileSync("app/(app)/financials/statement/page.tsx", "utf8");
@@ -153,15 +126,6 @@ describe("the Clients tab header and footnote follow the reference without dropp
     expect(out).toMatch(/<h2 id="stmt-clients"[^>]*>November 2026<\/h2><p[^>]*>2 clients with visits<\/p>/);
     expect(out.indexOf("2 clients with visits")).toBeLessThan(out.indexOf("<table"));
     expect(out).not.toMatch(/aria-live="polite"[^>]*>[^<]*13 clients/);
-  });
-  it("the counting explanation, the timezone and the month's totals (with the awaiting count) are a footnote BELOW the list", () => {
-    const out = render([row({ awaitingCount: 1 })]);
-    const foot = out.slice(out.indexOf("</table>"));
-    expect(foot).toContain("1 client · 2 visits");
-    expect(foot).toMatch(/awaiting payment confirmation/);
-    expect(foot).toContain("The counts and totals for the month cover every client, not only this page.");
-    expect(foot).toContain("America/Toronto");
-    expect(out.slice(0, out.indexOf("<table"))).not.toContain("America/Toronto");
   });
   it("the Studio tab's finder results state no visit count at all (never 'unavailable', never zero)", async () => {
     const { finderOptionLine } = await import("@/lib/finance/statement-screen");

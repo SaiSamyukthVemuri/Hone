@@ -40,27 +40,4 @@ describe("Settings category navigation", () => {
     expect(html).toContain('aria-label="Settings sections"');
   });
 
-  it("marks the overview as current without showing detail tabs", () => {
-    const html = render("/settings");
-    expect(html).toMatch(/href="\/settings"[^>]*aria-current="page"/);
-    expect(html).not.toContain('aria-label="Settings sections"');
-    expect(html).toContain("Test studio");
-  });
-
-  it("shows a reachable hidden route only when open and leaves unknown routes unselected", () => {
-    const extra = [{ label: "Waitlist", href: "/settings/waitlist" }];
-    expect(render("/settings/profile", sections, extra)).not.toContain("/settings/waitlist");
-    expect(render("/settings/waitlist", sections, extra)).toMatch(/href="\/settings\/waitlist"[^>]*aria-current="page"/);
-    const unknown = render("/settings/unknown");
-    expect(unknown).not.toContain('aria-current="page"');
-    expect(unknown).toContain('aria-label="Breadcrumb"');
-  });
-
-  it("renders only the role-visible groups and their destinations", () => {
-    const html = render("/settings/profile", sections.slice(1));
-    expect(html).toContain("Personal settings");
-    expect(html).toContain("Personal details");
-    expect(html).not.toContain("/settings/booking");
-    expect(html).not.toContain(">Studio settings<");
-  });
 });

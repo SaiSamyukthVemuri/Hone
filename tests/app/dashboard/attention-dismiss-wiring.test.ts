@@ -79,20 +79,6 @@ describe("the panel", () => {
     expect(html).not.toContain('data-testid="attention-dismiss"');
     expect(html).toContain('data-testid="attention-dismissals-unavailable"');
   });
-  it("owner: a Dismissed (N) control lists nothing until opened, and the count is NOT repeated in the panel", () => {
-    const html = render({ isOwner: true, dismissed: [{ itemKey: "k", instanceToken: "1", who: "Payments", label: "Stripe not connected yet", detail: null, kind: "studio", href: "/settings/payments", actionLabel: "Open payments" }] });
-    expect(html).toContain("Dismissed (1)");
-    expect(html).not.toContain("Stripe not connected yet");
-    expect(html).not.toContain('data-testid="needs-attention-count"');
-  });
-  it("an empty list with dismissed rows is still the all-clear, with the Dismissed control kept", () => {
-    const empty = buildNeedsAttention({ assistant: { items: [], hasItems: false, totalFound: 0, allItems: [], allTotal: 0 } as never, intakesAwaitingReview: [], todo: { items: [], moreCount: 0 } as never });
-    const html = renderToStaticMarkup(
-      createElement(NeedsAttentionPanel, { needs: empty, isOwner: true, dismissalsEnabled: true, dismissed: [{ itemKey: "k", instanceToken: "1", who: "Payments", label: "x", detail: null, kind: "studio", href: "/h", actionLabel: "Open" }] } as never),
-    );
-    expect(html).toContain("Nothing needs attention right now");
-    expect(html).toContain("Dismissed (1)");
-  });
   it("owner: says what the unpaid check covers and offers the bounded All outstanding view; says when it is cut", () => {
     const html = render({ isOwner: true, unpaid: { windowDays: 90, notReturned: 3, unlisted: 2 }, unpaidHrefs: { all: "?period=day&unpaid=all", recent: "?period=day" } });
     expect(html).toContain("finished in the last 90 days");

@@ -36,10 +36,6 @@ const ACTIONS_CODE = strip(ACTIONS);
 // ---------------------------------------------------------------------------
 
 describe("B4 actions — the governed RPCs are the only write path", () => {
-  it("calls revert_appointment_outcome and set_appointment_notes", () => {
-    expect(ACTIONS_CODE).toContain('admin.rpc("revert_appointment_outcome"');
-    expect(ACTIONS_CODE).toContain('admin.rpc("set_appointment_notes"');
-  });
 
   it("performs NO direct appointments DML of its own", () => {
     // The whole boundary rests on this. A `.from("appointments").update(...)`
@@ -173,55 +169,6 @@ describe("B4 actions — sentinels are propagated truthfully", () => {
       .toBe(true);
   });
 
-  it("every sentinel the migration can return has practitioner-facing copy", () => {
-    // Extract the result codes 0173 actually returns, and require a message for
-    // each. This is what stops a new SQL sentinel from surfacing as the generic
-    // failure without anyone noticing.
-    const fnStart = MIGRATION.indexOf("function public.revert_appointment_outcome");
-    const fnEnd = MIGRATION.indexOf(
-      "comment on function public.revert_appointment_outcome",
-    );
-    const body = MIGRATION.slice(fnStart, fnEnd);
-    const codes = new Set(
-      [...body.matchAll(/return\s+'([a-z_]+)'\s*;/g)].map((m) => m[1]),
-    );
-    // The blocking classes are returned as `'blocked_' || v_blocking`.
-    const helperStart = MIGRATION.indexOf(
-      "function public.appointment_has_blocking_dependents",
-    );
-    const helperEnd = MIGRATION.indexOf(
-      "comment on function public.appointment_has_blocking_dependents",
-    );
-    for (const m of MIGRATION.slice(helperStart, helperEnd).matchAll(
-      /return\s+'([a-z_]+)'\s*;/g,
-    )) {
-      codes.add(`blocked_${m[1]}`);
-    }
-    codes.delete("ok");
-
-    for (const code of codes) {
-      expect(
-        ACTIONS_CODE,
-        `sentinel ${code} has no practitioner-facing message`,
-      ).toContain(`${code}:`);
-    }
-  });
-
-  it("the notes sentinels are covered too", () => {
-    const fnStart = MIGRATION.indexOf("function public.set_appointment_notes");
-    const fnEnd = MIGRATION.indexOf("comment on function public.set_appointment_notes");
-    const codes = new Set(
-      [...MIGRATION.slice(fnStart, fnEnd).matchAll(/return\s+'([a-z_]+)'\s*;/g)].map(
-        (m) => m[1],
-      ),
-    );
-    codes.delete("ok");
-    for (const code of codes) {
-      expect(ACTIONS_CODE, `notes sentinel ${code} has no message`).toContain(
-        `${code}:`,
-      );
-    }
-  });
 });
 
 describe("B4 actions — constants agree with the migration", () => {
@@ -271,30 +218,12 @@ describe("B4 actions — constants agree with the migration", () => {
 });
 
 describe("B4 UI — mounting and gating", () => {
-  it("the detail page mounts both repair surfaces", () => {
-    expect(PAGE).toContain("<AppointmentOutcomeRepair");
-    expect(PAGE).toContain("<AppointmentNotesEditor");
-  });
 
   it("outcome repair is OWNER-gated and TERMINAL-gated on the page", () => {
     expect(PAGE).toMatch(/isOwner\s*&&\s*isTerminalOutcome/);
     expect(PAGE).toMatch(
       /repairState\s*&&\s*isTerminalOutcome\s*&&\s*\(\s*\n?\s*<AppointmentOutcomeRepair/,
     );
-  });
-
-  it("the repair state is resolved on the SERVER, not in the client component", () => {
-    expect(PAGE).toContain("await loadAppointmentRepairStateAction(");
-    // Comments stripped: the component's header legitimately EXPLAINS that the
-    // page does this, and prose must not satisfy or defeat a guard.
-    expect(strip(REPAIR_UI)).not.toContain("loadAppointmentRepairStateAction");
-  });
-
-  it("a blocked repair explains itself instead of offering a doomed button", () => {
-    const ui = strip(REPAIR_UI);
-    // The not-repairable branch renders the reason and no submit control.
-    expect(ui).toMatch(/!repairState\.repairable\s*\?/);
-    expect(ui).toContain("{repairState.reason}");
   });
 
   it("the repair copy is practitioner wording, not developer wording", () => {

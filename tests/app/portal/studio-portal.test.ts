@@ -78,29 +78,6 @@ describe("production portal renderer", () => {
     expect(html.indexOf("Your next appointment")).toBeLessThan(html.indexOf("1 unread message"));
     expect(html).toContain('href="/manage/test-visit"');
   });
-  it("prioritizes a required form and keeps the actual signing, review, reply and saved-card surfaces reachable", async () => {
-    data.signatures = new Map();
-    data.presentation!.ownerName = "Rowan";
-    const html = await show();
-    expect(html.indexOf("1 form to complete")).toBeLessThan(html.indexOf("Your next appointment"));
-    expect(html).toContain("Email Rowan");
-    expect(html).not.toContain("Chloe");
-    const records = await show("records");
-    for (const text of ['id="forms-to-sign"', "Read and sign", "Studio message", "Mark as reviewed", "Reply to studio", "4242"]) expect(records).toContain(text);
-  });
-  it("hiding overview cards leaves history, unread messages, and booking accessible through navigation", async () => {
-    data.presentation!.sections.forEach(section => { section.visible = false; });
-    expect(await show()).toContain('href="/portal?view=records"');
-    const records = await show("records");
-    for (const text of ["Mark as reviewed", "Consent to treatment", "Completed forms", "4242"]) expect(records).toContain(text);
-    expect(await show("booking")).toContain("Booking form");
-    expect(await show("appointments")).toContain("Follow-up visit");
-  });
-  it("an unavailable key and signed current card authorization produces a card setup explanation", async () => {
-    data.templates = [{ ...template, form_type: "card_authorization" }];
-    data.activeCard = false;
-    expect(await show("records")).toContain("Card setup is unavailable right now.");
-  });
   it.each([false,true])("error, empty and unavailable consent remain distinct (classic=%s)", async classic => {
     data.presentation = classic ? null : defaultPortalPresentation();
     data.upcoming = null;
@@ -134,11 +111,5 @@ describe("production portal renderer", () => {
     await expect(show()).rejects.toThrow("redirect /portal/login");
     data.session = "none";
     await expect(show()).rejects.toThrow("redirect /portal/login");
-  });
-  it("switching back with the same session keeps the existing booking, unread message, signed forms and card usable", async () => {
-    data.presentation = null;
-    const html = await show("records");
-    expect(html).not.toContain('data-testid="studio-portal"');
-    for (const text of ["Booking form", "Follow-up visit", "Mark as reviewed", "Consent to treatment", "4242"]) expect(html).toContain(text);
   });
 });

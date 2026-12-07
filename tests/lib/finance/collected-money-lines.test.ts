@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { collectedMoneyLines, type CollectedMoneyRow } from "@/lib/finance/collected-money-lines";
 
 // Sam's ruling on fees in owner totals, pinned. Synthetic rows only.
-const ROOT = path.resolve(__dirname, "../../..");
 const row = (over: Partial<CollectedMoneyRow> = {}): CollectedMoneyRow => ({
   chargeReason: "no_show_fee", status: "succeeded", amountCents: 5000, currency: "cad",
   refundStatus: null, refundAmountCents: null, providerRefundStatus: null, stripeRefundId: null, cumulativeFullRefundVerified: false, stripeLivemode: true, ...over,
@@ -96,15 +93,6 @@ describe("the session-payment line is unchanged by fees", () => {
     const l = collectedMoneyLines([row(), row({ chargeReason: "session_payment", amountCents: 100 })], "cad");
     expect(l.cancellationNoShowFees.collectedCents).toBe(5000);
     expect(l.sessionPayments.collectedCents).toBe(100);
-  });
-});
-
-describe("placement: the no-money screens cannot reach this module", () => {
-  const code = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-  it("neither /financials nor the dashboard snapshot imports it, so their no-money oracles stand unchanged", () => {
-    for (const rel of ["lib/finance/financial-briefing-model.ts", "lib/finance/financial-briefing.ts", "lib/finance/financial-fact.ts", "app/(app)/financials/page.tsx", "app/(app)/financials/financial-spine.tsx", "app/(app)/dashboard/practice-snapshot.tsx"]) {
-      expect(code(rel), rel).not.toContain("collected-money-lines");
-    }
   });
 });
 

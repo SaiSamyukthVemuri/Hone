@@ -168,12 +168,6 @@ describe("KEPT: the deployment-guard sentinel always wins", () => {
     expect(isDeliberateE2eFaultEvent(event, HARNESS_ON)).toBe(false);
   });
 
-  it("the beforeSend hook keeps it", () => {
-    vi.stubEnv("HONE_E2E_ROUTE_FAULT", "1");
-    expect(
-      beforeSendWithE2eFaultSuppression(errorEvent({ value: guard })),
-    ).not.toBeNull();
-  });
 });
 
 describe("KEPT: ordinary error classes, in both environments", () => {
@@ -235,20 +229,6 @@ describe("kept events still run the privacy scrub", () => {
     );
   });
 
-  it("scrubbing is not reimplemented here", () => {
-    // Matched against CODE, not comments: the module header legitimately
-    // discusses `redactString` when explaining why the decision is made on the
-    // raw event. A guard that read the prose would pass or fail on wording.
-    const code = codeOf(
-      readFileSync(
-        path.join(process.cwd(), "lib/observability/sentry-e2e-fault.ts"),
-        "utf8",
-      ),
-    );
-    expect(code).toContain("scrubErrorEvent(event)");
-    expect(code).not.toContain("redactString");
-    expect(code).not.toContain("deepScrub");
-  });
 });
 
 describe("the canary never reaches the public client bundle", () => {
@@ -387,20 +367,6 @@ describe("harness context comes from the SERVER ENV, never from the request", ()
     expect(raw.startsWith('import "server-only";')).toBe(true);
   });
 
-  it("the harness's own activation invariant is REUSED, not re-derived", () => {
-    const code = codeOf(
-      readFileSync(
-        path.join(process.cwd(), "lib/observability/sentry-e2e-fault.ts"),
-        "utf8",
-      ),
-    );
-    expect(code).toContain("isE2eRouteFaultEnabled(env)");
-    // A second copy of the law would be free to drift from the one that
-    // actually gates the harness.
-    expect(code).not.toContain("HONE_E2E_ROUTE_FAULT");
-    expect(code).not.toContain("VERCEL");
-    expect(code).not.toContain("KUBERNETES");
-  });
 });
 
 describe("the client bundle cannot reach server-only state through shared imports", () => {

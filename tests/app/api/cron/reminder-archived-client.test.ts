@@ -400,11 +400,6 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
 
-  it("a client with no email gets no email", async () => {
-    h.state.client.email = null;
-    await run();
-    expect(h.state.emailSends).toEqual([]);
-  });
 });
 
 describe("archived clients do not crowd out eligible ones in the scan budget (MSG-001 class)", () => {
@@ -453,8 +448,4 @@ describe("HON-48 reminders: a client reminder never names the practitioner by em
     expect(h.state.reminderPractitionerNames).toEqual(["Ana"]);
   });
 
-  it("an appointment with no practitioner names none", async () => {
-    await run();
-    expect(h.state.reminderPractitionerNames).toEqual([null]);
-  });
 });

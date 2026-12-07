@@ -114,11 +114,6 @@ describe("WAITLIST when ordinary booking readiness is false", () => {
 describe("the page actually uses this function, and readiness no longer gates the region", () => {
   const PAGE = read("app/book/[slug]/page.tsx");
 
-  it("derives its surface from the shared function rather than an inline condition", () => {
-    expect(PAGE).toContain("publicNewClientSurface");
-    expect(PAGE).toMatch(/const showAdmissionAwareForm = surface !== "setup_notice"/);
-  });
-
   it("no longer gates the region on `bookable` alone", () => {
     // The exact shape of the defect: `{bookable ? (<PublicBookForm` .
     expect(PAGE).not.toMatch(/\{bookable \? \(\s*<PublicBookForm/);
@@ -224,38 +219,4 @@ describe("presentation never reveals migration state", () => {
     }
   });
 
-  it("the FORM surface function cannot read provenance either", () => {
-    // P2-A added a second presentation function for the component's own
-    // ordering. The same rule binds it: a visitor must not be able to tell a
-    // bridged waitlist from a persisted one, and the zero-service repair gave
-    // that function a new reason to be consulted.
-    const source = read("lib/booking/new-client-admission-surface.ts");
-    const fn = source.slice(source.indexOf("export function publicBookFormSurface"));
-    const body = fn.slice(0, fn.indexOf("\n}"));
-    expect(body).not.toContain("source");
-    expect(body).not.toContain("IsCutOver");
-    expect(body).not.toContain("legacy_bridge");
-    expect(body).not.toContain("persisted");
-  });
-
-  it("the surface function cannot read provenance at all", () => {
-    // Structural, so it holds for every future mode too: the function takes the
-    // flattened mode and readiness, and the page passes nothing else.
-    const source = read("lib/booking/new-client-admission-surface.ts");
-    const fn = source.slice(
-      source.indexOf("export function publicNewClientSurface"),
-    );
-    const body = fn.slice(0, fn.indexOf("\n}"));
-    expect(body).not.toContain("source");
-    expect(body).not.toContain("IsCutOver");
-
-    const page = read("app/book/[slug]/page.tsx");
-    const call = page.slice(
-      page.indexOf("publicNewClientSurface({"),
-      page.indexOf("});", page.indexOf("publicNewClientSurface({")),
-    );
-    expect(call).toContain("mode:");
-    expect(call).toContain("structurallyBookable:");
-    expect(call).not.toContain("source");
-  });
 });

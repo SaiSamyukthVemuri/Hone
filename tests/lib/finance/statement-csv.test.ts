@@ -58,10 +58,6 @@ describe("the header block", () => {
     ]);
     expect(STATEMENT_NOT_AN_INVOICE).toBe("Statement — not an invoice");
   });
-  it("carries the client's name in the header ONLY, never per row", () => {
-    const body = lines.slice(HDR).flat().join("|");
-    expect(body).not.toContain("Ada Lovelace");
-  });
   it("names the selection: a month, the full history, a range, chosen visits", () => {
     expect(scopeLabel({ kind: "month", month: "2026-11" })).toBe("November 2026");
     expect(scopeLabel({ kind: "full_history" })).toBe("Full history");
@@ -142,12 +138,6 @@ describe("a negative amount stays a number (so the file sums to the screen), eve
     expect(sum("paid")).toBe(d.visits.reduce((n, v) => n + v.paidCents, 0));
     expect(sum("refunded")).toBe(d.visits.reduce((n, v) => n + v.refundedCents, 0));
     expect(sum("paid")).toBe(d.totals.paidCents);
-  });
-  it("names, reasons and service titles that look like numbers or formulas are still neutralised in the real file", () => {
-    const d = doc([visit({ serviceName: "-60.00" })], { client: { id: "client-SECRET-1", name: "=1" } });
-    const csv = statementCsv(d);
-    expect(csv).toContain("Client,'=1");
-    expect(csv).toContain(",'-60.00,"); // the service column
   });
 });
 

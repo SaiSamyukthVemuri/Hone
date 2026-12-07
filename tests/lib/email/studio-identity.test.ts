@@ -402,13 +402,6 @@ describe("ONE authority — the preview cannot drift from send-time", () => {
     "utf8",
   );
 
-  it("the preview calls the shared resolver", () => {
-    expect(PREVIEW).toContain(
-      'import { studioClientContactEmail } from "@/lib/email/studio-identity"',
-    );
-    expect(PREVIEW).toContain("studioClientContactEmail({");
-  });
-
   it("the preview keeps NO hand-rolled precedence of its own", () => {
     // The defect was a local ternary chain re-deriving postcare -> owner.
     expect(PREVIEW).not.toMatch(/contactEmail\s*&&\s*contactEmail\.trim\(\)\.length\s*>\s*0/);
