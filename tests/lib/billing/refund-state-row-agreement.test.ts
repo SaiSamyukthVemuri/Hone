@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+vi.mock("@/components/checkout-button", async () => {
+  const { createElement: ce } = await import("react");
+  return { CheckoutButton: ({ label }: { label?: string }) => ce("button", null, label ?? "Checkout") };
+});
 import { deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { derivePaymentSummary, type PaymentSummary } from "@/lib/payments/payment-summary-presenter";
 import type { SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
@@ -39,10 +44,32 @@ function bothViews(c: Case) {
   const card = derivePaymentSummary(cardAttempt(c));
   return { row, card };
 }
+// One row state per card answer: a different refund answer is a disagreement.
 function rowFor(card: PaymentSummary): string {
-  if (card.kind === "paid" || card.kind === "paid_receipt_failed") return "paid";
-  if (card.kind === "refunded") return card.headline === "Refunded" ? "refunded_full" : "refunded";
-  return "refund_pending";
+  switch (card.kind) {
+    case "paid":
+    case "paid_receipt_failed":
+      return "paid";
+    case "refunded":
+      return card.headline === "Refunded" ? "refunded_full" : "refunded";
+    case "refund_pending":
+      return "refund_pending";
+    case "refund_action":
+      return "refund_action";
+    case "refund_review":
+      return "refund_needs_review";
+    default:
+      return `no row state for card ${card.kind}`;
+  }
+}
+const { renderToStaticMarkup } = await import("react-dom/server");
+const { createElement } = await import("react");
+const { AppointmentCheckoutCell } = await import("@/components/appointment-checkout-cell");
+function rowText(paymentState: string): string {
+  const html = renderToStaticMarkup(
+    createElement(AppointmentCheckoutCell, { appointmentId: "appt_test", status: "completed", paymentState } as never) as ReactNode,
+  );
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 const cases: Case[] = [];
 for (const refundStatus of ours)
@@ -103,6 +130,32 @@ describe("the appointment row and the payment card follow one refund rule", () =
       const { row, card } = bothViews(c);
       expect(row, label(c)).toBe("refunded_full");
       expect(card, label(c)).toMatchObject({ kind: "refunded", headline: "Refunded" });
+    }
+  });
+  it("a refund Stripe reports as failed or canceled reads Refund needs review on both, never Refund pending", () => {
+    // A charge Stripe has already confirmed fully refunded stays Refunded on both.
+    const chargeConfirmedFull = (c: Case) =>
+      c.cumulativeFullRefundVerified && c.refundStatus === "succeeded" && c.refundAmountCents === CHARGE;
+    const finished = cases.filter(
+      (c) => (c.providerRefundStatus === "failed" || c.providerRefundStatus === "canceled") && !chargeConfirmedFull(c),
+    );
+    expect(finished).toHaveLength(78);
+    const wrong = finished
+      .map((c) => ({ c, ...bothViews(c) }))
+      .filter(({ row, card }) => row !== "refund_needs_review" || card.headline !== "Refund needs review")
+      .map(({ c, row, card }) => `${label(c)}: row=${row} card=${card.kind}/${card.headline}`);
+    expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
+  });
+  it("the row shows the card's own words for every refund that is not settled", () => {
+    for (const c of [
+      { refundStatus: "failed", providerRefundStatus: "failed", refundAmountCents: null, cumulativeFullRefundVerified: false },
+      { refundStatus: null, providerRefundStatus: "canceled", refundAmountCents: null, cumulativeFullRefundVerified: false },
+      { refundStatus: "pending_stripe", providerRefundStatus: "succeeded", refundAmountCents: CHARGE, cumulativeFullRefundVerified: false },
+      { refundStatus: "pending_stripe", providerRefundStatus: "requires_action", refundAmountCents: CHARGE, cumulativeFullRefundVerified: false },
+      { refundStatus: "pending_stripe", providerRefundStatus: "pending", refundAmountCents: CHARGE, cumulativeFullRefundVerified: false },
+    ] as const) {
+      const { row, card } = bothViews(c);
+      expect(rowText(row), label(c)).toBe(card.headline);
     }
   });
 });

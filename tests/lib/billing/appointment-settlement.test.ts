@@ -374,13 +374,13 @@ describe("full and partial refunds are different row states", () => {
     ).toBe("refunded");
   });
 
-  it("C · succeeded + refund with NULL amount -> refund_pending, failing closed (the payment card asks for review)", () => {
+  it("C · succeeded + refund with NULL amount -> Refund needs review, as on the payment card (never pending, never refunded)", () => {
     // Cannot prove the money went back, so it is not treated as if it had.
     expect(
       deriveAppointmentPaymentState(true, [
         attempt({ refund_status: "succeeded", refund_amount_cents: null }),
       ]),
-    ).toBe("refund_pending");
+    ).toBe("refund_needs_review");
   });
 
   it("D · succeeded + FULL refund -> refunded_full (replacement route)", () => {
@@ -396,7 +396,7 @@ describe("full and partial refunds are different row states", () => {
       deriveAppointmentPaymentState(true, [
         attempt({ refund_status: "succeeded", refund_amount_cents: 12500 }),
       ]),
-    ).toBe("refund_pending");
+    ).toBe("refund_needs_review");
   });
 
   it("a caller that omits the cents gets the closed answer, never the open one", () => {
@@ -406,7 +406,7 @@ describe("full and partial refunds are different row states", () => {
       deriveAppointmentPaymentState(true, [
         { status: "succeeded", refund_status: "succeeded" },
       ]),
-    ).toBe("refund_pending");
+    ).toBe("refund_needs_review");
   });
 
   it("both refund states still rank above pricing, so neither becomes 'free'", () => {

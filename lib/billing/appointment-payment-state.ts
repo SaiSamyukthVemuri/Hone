@@ -15,6 +15,8 @@ export type AppointmentPaymentState =
   | "processing"
   | "refunded"
   | "refund_pending"
+  | "refund_action"
+  | "refund_needs_review"
   | "free"
   | "chargeable"
   | "no_session"
@@ -69,7 +71,13 @@ type AttemptRow = {
   cumulative_full_refund_verified?: boolean;
 };
 
-export type AppointmentRefundState = "paid" | "refund_pending" | "refunded" | "refunded_full";
+export type AppointmentRefundState =
+  | "paid"
+  | "refund_pending"
+  | "refund_action"
+  | "refund_needs_review"
+  | "refunded"
+  | "refunded_full";
 
 export function appointmentRefundState(a: AttemptRow): AppointmentRefundState {
   const refund = refundDisplayState({
@@ -88,10 +96,13 @@ export function appointmentRefundState(a: AttemptRow): AppointmentRefundState {
     case "refunded":
       return refund.remainingRefundableCents === 0 ? "refunded_full" : "refunded";
     case "pending":
+      return "refund_pending";
     case "needs_action":
+      return "refund_action";
+    // Constraint: Sam 7 Dec; a refund Stripe reports failed or canceled needs review, never pending.
     case "needs_review":
     case "unclear":
-      return "refund_pending";
+      return "refund_needs_review";
   }
 }
 
@@ -331,6 +342,8 @@ export async function getAppointmentPaymentStates(
       transactionOnly === "paid" ||
       transactionOnly === "refunded" ||
       transactionOnly === "refund_pending" ||
+      transactionOnly === "refund_action" ||
+      transactionOnly === "refund_needs_review" ||
       transactionOnly === "processing"
     ) {
       out.set(apptId, transactionOnly);
