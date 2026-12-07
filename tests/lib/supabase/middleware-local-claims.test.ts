@@ -45,11 +45,21 @@ function tokenFor(sub: string, exp = Math.floor(Date.now() / 1000) + 3600) {
 }
 
 let requested: string[] = [];
-let memberships: Array<{ studio_id: string }> = [{ studio_id: "studio-1" }];
+type Membership = { studio_id: string; user_id: string; active: boolean };
+const MEMBER: Membership = { studio_id: "studio-1", user_id: "user-1", active: true };
+let memberships: Membership[] = [MEMBER];
+
+function practitionerRows(url: string): Array<{ studio_id: string }> {
+  const params = new URL(url).searchParams;
+  return memberships
+    .filter((m) => params.get("user_id") === `eq.${m.user_id}`)
+    .filter((m) => params.get("active") !== "eq.true" || m.active)
+    .map(({ studio_id }) => ({ studio_id }));
+}
 
 beforeEach(() => {
   requested = [];
-  memberships = [{ studio_id: "studio-1" }];
+  memberships = [MEMBER];
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
@@ -73,7 +83,7 @@ beforeEach(() => {
       );
     }
     if (url.includes("/rest/v1/practitioners")) {
-      return new Response(JSON.stringify(memberships), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify(practitionerRows(url)), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify({ message: "unexpected" }), { status: 401, headers: { "content-type": "application/json" } });
   });
@@ -133,7 +143,7 @@ describe("middleware session check", () => {
     const before = await go("/clients", cookie);
     expect(before.location).toBeNull();
 
-    memberships = [];
+    memberships = [{ ...MEMBER, active: false }];
     requested = [];
     const after = await go("/clients", cookie);
 
