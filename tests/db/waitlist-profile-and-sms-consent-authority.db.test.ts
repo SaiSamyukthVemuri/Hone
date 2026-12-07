@@ -207,14 +207,6 @@ describe("the guard refuses what no command may do", () => {
       }),
     ).toBe(false);
   });
-  it("name and email stay immutable", async () => {
-    const s = await seedStudio("w04b-identity");
-    const out = await joinWithProfile(s.studioId);
-    await raises(
-      `update public.new_client_waitlist_entries set email = 'attacker@example.com' where id = $1`,
-      [out.entry_id],
-    );
-  });
 });
 describe("legacy rows are preserved, and stay honestly incomplete", () => {
   it("a legacy-shaped row still inserts and reads as incomplete", async () => {

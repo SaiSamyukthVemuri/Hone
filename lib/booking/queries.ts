@@ -12,7 +12,6 @@ import type {
   StudioAvailabilityOverride,
   StudioBlockout,
   StudioRecurringBreakOccurrence,
-  StudioRecurringBreakRule,
   StudioTimedBlock,
 } from "@/lib/types/database";
 import { dbErrorCode, dbFailureCode } from "@/lib/logging/error-class";
@@ -136,20 +135,6 @@ export async function getUpcomingTimedBlocks(
   if (error)
     throw new Error(`Failed to load timed blocks: ${dbErrorCode(error)}`);
   return (data ?? []) as StudioTimedBlock[];
-}
-
-export async function getRecurringBreakRules(
-  studioId: string,
-): Promise<StudioRecurringBreakRule[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("studio_recurring_break_rules")
-    .select("*")
-    .eq("studio_id", studioId)
-    .order("created_at");
-  if (error)
-    throw new Error(`Failed to load recurring breaks: ${dbErrorCode(error)}`);
-  return (data ?? []) as StudioRecurringBreakRule[];
 }
 
 export type RecurringBreakOccurrenceWithRule =
