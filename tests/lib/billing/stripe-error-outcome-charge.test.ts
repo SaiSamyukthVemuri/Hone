@@ -45,6 +45,8 @@ const h = vi.hoisted(() => ({
 }));
 
 const fakeStripe = {
+  on: (event: "request", handler: (e: Stripe.RequestEvent) => void) => h.sdk?.on(event, handler),
+  off: (event: "request", handler: (e: Stripe.RequestEvent) => void) => h.sdk?.off(event, handler),
   paymentIntents: {
     create: async (params: unknown, opts: { idempotencyKey: string }) => {
       h.createKeys.push(opts.idempotencyKey);
@@ -373,9 +375,9 @@ describe("NEGATIVE CONTROL: the retired rule fails these tests", () => {
 
 describe("source shape: the runner consults the classifier in its terminal branch", () => {
   const src = readFileSync(join(__dirname, "../../../lib/billing/session-payment-charge.ts"), "utf8");
-  it("the terminal branch is gated on isDefinitiveChargeRefusal (a 429 is not a refusal)", () => {
+  it("the terminal branch is gated on isDefinitiveChargeRefusal (a 429 is not a refusal) and on the send not being a resend", () => {
     expect(src).toMatch(
-      /if \(\s*err instanceof Stripe\.errors\.StripeError &&\s*isDefinitiveChargeRefusal\(err\)\s*\) \{/,
+      /if \(\s*err instanceof Stripe\.errors\.StripeError &&\s*isDefinitiveChargeRefusal\(err\) &&\s*!refusedRetry\s*\) \{/,
     );
     expect(src.match(/instanceof Stripe\.errors\.StripeError/g)).toHaveLength(1);
   });
@@ -712,14 +714,14 @@ describe("B3: a pending attempt with no PaymentIntent id is re-sent only while S
 // card. failed frees the session, a new attempt gets a new key, and a second run
 // charges the client again. Driven through the real SDK with a fake fetch.
 describe("B3: an SDK resend that is refused never frees an attempt whose first send was lost", () => {
-  function sdkWithLostFirstSend(refusal: { status: number; body: unknown }) {
+  function sdkWithLostFirstSend(refusal: { status: number; body: unknown }, lost: () => Error = () => new TypeError("fetch failed: the connection closed after Stripe accepted the request"), options: Stripe.StripeConfig = {}) {
     let sends = 0;
     const fetchFn = async () => {
       sends += 1;
-      if (sends === 1) throw new TypeError("fetch failed: the connection closed after Stripe accepted the request");
+      if (sends === 1) throw lost();
       return new Response(JSON.stringify(refusal.body), { status: refusal.status, headers: { "content-type": "application/json", "request-id": "req_test" } });
     };
-    const client = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+    const client = new Stripe("sk_test_synthetic", { ...options, httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
     return { client };
   }
   const REFUSALS: Array<[string, { status: number; body: unknown }]> = [
@@ -737,4 +739,20 @@ describe("B3: an SDK resend that is refused never frees an attempt whose first s
       }).toEqual({ outcome: "needs_manual_review", wroteFailed: false, recordedNoIntent: false });
     });
   }
+  it("an ECONNRESET first send is resent once even with maxNetworkRetries: 0 (the fee setting), and that refused resend frees nothing either", async () => {
+    const reset = () => Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+    h.sdk = sdkWithLostFirstSend(REFUSALS[0][1], reset, { maxNetworkRetries: 0 }).client;
+    const result = await run();
+    expect({ outcome: result.outcome, wroteFailed: wroteFailed() }).toEqual({ outcome: "needs_manual_review", wroteFailed: false });
+  });
+  it("control: a refusal of the ONLY send still records failed and the 'no intent' fact (HON-11 unchanged)", async () => {
+    const fetchFn = async () => new Response(JSON.stringify(REFUSALS[0][1].body), { status: 401, headers: { "content-type": "application/json" } });
+    h.sdk = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+    const result = await run();
+    expect({
+      outcome: result.outcome,
+      wroteFailed: wroteFailed(),
+      recordedNoIntent: h.updates.some((u) => u.stripe_status === STRIPE_NO_INTENT_CREATED),
+    }).toEqual({ outcome: "failed", wroteFailed: true, recordedNoIntent: true });
+  });
 });
