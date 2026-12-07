@@ -70,6 +70,28 @@ describe("pinned note: delete inside the Edit panel", () => {
     expect(fd.get("client_id")).toBe("c1");
   });
 
+  it("the editor's Delete note is the shared PinnedNoteDeleteButton the dashboard also uses", async () => {
+    await mount(OWNER);
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="Edit pinned note"]'));
+    expect(byText("Delete note")?.hasAttribute("data-pinned-note-delete")).toBe(true);
+  });
+
+  it("cancelling the editor leaves the note unchanged and calls no action", async () => {
+    const removeAction = await mount(OWNER);
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="Edit pinned note"]'));
+    const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit pinned note"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(field, "something else");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(byText("Cancel"));
+    expect(document.querySelector('textarea[aria-label="Edit pinned note"]')).toBeNull();
+    expect(removeAction).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Allergic to lidocaine");
+    expect(document.body.textContent).not.toContain("something else");
+  });
+
   it("permissions unchanged: a practitioner editing their own note sees no Delete note", async () => {
     await mount({ isOwner: false, practitionerId: "author-1" });
     await click(document.querySelector<HTMLButtonElement>('[aria-label="Edit pinned note"]'));
