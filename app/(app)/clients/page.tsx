@@ -84,6 +84,13 @@ export default async function ClientsPage({
   const selectedInSet = clientParamEarly ? identityRows.some((r) => r.id === clientParamEarly) : false;
   const pageIds = data.rows.map((r) => r.id);
   if (selectedInSet && clientParamEarly && !pageIds.includes(clientParamEarly)) pageIds.push(clientParamEarly);
+
+  const lastVisitsPromise = archived
+    ? Promise.resolve(null)
+    : wholeLastVisits !== null
+      ? Promise.resolve(wholeLastVisits)
+      : readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, pageIds, nowIso);
+  lastVisitsPromise.catch(() => undefined);
   if (!archived && (!needAllNext || !needAllIntake)) {
     const [pageNext, pageIntake] = await Promise.all([
       needAllNext ? Promise.resolve(wholeNext) : readNextAppointments(db, studio.id, nowIso, pageIds),
@@ -100,13 +107,7 @@ export default async function ClientsPage({
     ? buildDirectoryRows(identityRows, aggregates).find((r) => r.id === clientParam) ?? null
     : null;
 
-  const ids = data.rows.map((r) => r.id);
-  if (selected && !ids.includes(selected.id)) ids.push(selected.id);
-  const lastVisits = archived
-    ? null
-    : wholeLastVisits !== null
-      ? wholeLastVisits
-      : await readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, ids, nowIso);
+  const lastVisits = await lastVisitsPromise;
   const lastVisitMap = lastVisits && lastVisits.ok ? lastVisits.value : null;
   domain.end();
 
