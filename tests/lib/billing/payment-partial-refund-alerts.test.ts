@@ -73,6 +73,13 @@ describe("a partial card refund Hone cannot settle raises one critical alert in 
     expect(S.alerts[0].safeDetails).toMatchObject({ payment_refund_id: "rf-1", stripe_refund_id: "re_1" });
   });
 
+  it("Stripe reported the refund failed but the ledger write failed: alerted, so the reserved amount is not held silently", async () => {
+    S.retrieve.mockResolvedValue({ ...made, status: "failed", failure_reason: "lost_or_stolen_card" });
+    S.finishFails = true;
+    expect((await refundCardPaymentPartial({ row: row("re_1"), feeReturnedCents: null })).outcome).toBe("unknown");
+    expect(S.alerts.map((a) => a.event)).toEqual(["payment_refund_partial_failed_write_failed"]);
+  });
+
   it("a stored Stripe refund that names another charge is not trusted, and is alerted", async () => {
     S.retrieve.mockResolvedValue({ ...made, charge: "ch_other" });
     const out = await refundCardPaymentPartial({ row: row("re_1"), feeReturnedCents: null });
