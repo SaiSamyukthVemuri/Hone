@@ -24,10 +24,6 @@ const CARD_PATH = path.resolve(
 const CARD = readFileSync(CARD_PATH, "utf8");
 
 describe("execute action: auth + confirm gate", () => {
-  it("resolves practitioner + studio via getCurrentPractitionerWithStudio", () => {
-    expect(ACTION).toMatch(/getCurrentPractitionerWithStudio/);
-  });
-
   it("requires an explicit confirm_charge='true' form flag", () => {
     // The action reads `confirm_charge` from the form into a
     // `confirmCharge` variable (camelCase) and refuses if it

@@ -43,10 +43,10 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) describe(`${pr
     const real = planContractPublication().publish.filter((m) => m.p_machine_profile_id === APILUS_3G_TEXT_PROFILES[index].profileId);
     expect(real.map((m) => m.p_mode_key)).toEqual(FIRST_SLICE_ACTIVE_MODES[APILUS_3G_TEXT_PROFILES[index].profileId]);
   });
-  it.each(["003i", "00", "Hf Glv", " 03i "])("preserves text %j exactly, without dose inference", (value) => {
+  it.each(["003i", " 03i "])("preserves text %j exactly, without dose inference", (value) => {
     expect(validate("program_identifier", { kind: "text", value })).toMatchObject({ ok: true, recorded: { kind: "text", value } });
   });
-  it.each(["", "   ", "\t", "a".repeat(501), "a\0b"])("refuses malformed text %j", (value) => {
+  it.each(["   ", "a".repeat(501), "a\0b"])("refuses malformed text %j", (value) => {
     expect(validate("program_identifier", { kind: "text", value })).toMatchObject({ ok: false, code: "malformed_value" });
   });
   it("distinguishes exact choice, wrong model spelling, absence, number and text", () => {

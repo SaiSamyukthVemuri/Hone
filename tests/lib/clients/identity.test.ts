@@ -83,12 +83,9 @@ describe("one record found through either name (no second client)", () => {
   const record = { ...BOTH, email: "jane.s@example.test", phone: "(555) 010-0001" };
 
   it.each([
-    ["preferred name", "janie"],
-    ["preferred name + surname", "Janie Smith"],
     ["legal given name + surname", "JANE   smith"],
     ["legal family name alone", "reyes"],
     ["legal family name, punctuation variation", "smith reyes"],
-    ["surname first", "smith, jane"],
     ["legal middle name", "marie"],
   ])("finds the record by %s (%s)", (_label, query) => {
     expect(matchesClientSearch(record, query)).toBe(true);

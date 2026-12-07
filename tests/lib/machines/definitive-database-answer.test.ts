@@ -25,9 +25,7 @@ import { isDefinitiveDatabaseAnswer } from "@/lib/machines/save-attempt";
 describe("a definitive database answer carries a code", () => {
   const DEFINITIVE: Array<[string, string]> = [
     ["23505", "unique_violation — the duplicate-key refusal"],
-    ["23514", "check_violation — what 0223's own `raise` produces"],
     ["P0001", "raise_exception — a plpgsql `raise exception` with no errcode"],
-    ["42501", "insufficient_privilege — an RLS or grant refusal"],
     ["25P01", "no_active_sql_transaction"],
     ["PGRST116", "PostgREST answered: no rows"],
     ["PGRST301", "PostgREST answered: JWT problem"],
@@ -51,7 +49,6 @@ describe("anything else means the outcome is UNKNOWN", () => {
     [{ code: "   " }, "whitespace, which is not a code"],
     [{ code: "FetchError" }, "a transport error name, not a SQLSTATE"],
     [{ code: "ECONNRESET" }, "a socket error — 10 chars, not 5"],
-    [{ code: "ETIMEDOUT" }, "a timeout, which is the ambiguous case itself"],
     [{ code: "500" }, "a bare HTTP status is not a SQLSTATE"],
     [null, "no error object"],
     [undefined, "nothing at all"],

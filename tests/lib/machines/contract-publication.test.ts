@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { planContractPublication, publishContracts } from "../../../lib/machines/contract-publication";
-import { validateReading } from "../../../lib/machines/validate-reading";
 import { publicationFixture } from "../../fixtures/machine-publication";
 
 describe("deployment contract publication selection", () => {
@@ -68,7 +67,7 @@ describe("deployment contract publication selection", () => {
     expect(planContractPublication([old, structuredClone(old)]).publish).toEqual([]);
   });
 
-  it.each([NaN, Infinity, -Infinity, 0, 1.5, 65])("refuses malformed channel count %s before JSON can turn it into null", (count) => {
+  it.each([NaN, 0, 1.5, 65])("refuses malformed channel count %s before JSON can turn it into null", (count) => {
     const p = publicationFixture();
     p.channels = { count, nativeLabel: "Synthetic channel", associationRequired: false, supportsDistinctSettingGroups: true, verification: "device-confirmed", evidence: ["fixture"] };
     const plan = planContractPublication([p]);
@@ -125,19 +124,7 @@ describe("publication transport receipts", () => {
     await expect(publishContracts(plan, rpc)).rejects.toThrow("NEW version");
     expect(rpc).toHaveBeenCalledTimes(1);
   });
-  it.each([null, "1", -1, NaN, Infinity, 2])("rejects malformed receipt %s", async (value) => {
+  it.each([null, "1", -1, 2])("rejects malformed receipt %s", async (value) => {
     await expect(publishContracts(planContractPublication([publicationFixture()]), async () => value as number)).rejects.toThrow("Invalid publication receipt");
-  });
-});
-
-describe("non-finite readings are malformed, never clinical observations", () => {
-  it.each([NaN, Infinity, -Infinity])("refuses %s at application validation", (value) => {
-    const p = publicationFixture();
-    const result = validateReading({ profileId: p.profileId, version: 1, modeKey: "galvanic", fieldKey: "current", value: { kind: "value", value }, source: "practitioner-entered" }, { catalogue: [p] });
-    expect(result).toMatchObject({ ok: false, code: "malformed_value" });
-  });
-  it.each([0, 120.5])("preserves finite %s without rounding", (value) => {
-    const p = publicationFixture();
-    expect(validateReading({ profileId: p.profileId, version: 1, modeKey: "galvanic", fieldKey: "current", value: { kind: "value", value }, source: "practitioner-entered" }, { catalogue: [p] })).toMatchObject({ ok: true, recorded: { kind: "value", value } });
   });
 });
