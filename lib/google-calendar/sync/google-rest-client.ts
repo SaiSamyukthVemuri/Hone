@@ -7,18 +7,8 @@ import {
   type GoogleError,
 } from "./errors";
 
-// Google Calendar: Phase B2.1: server-side, fetch-only REST client for the
-// worker. Direct REST (no `googleapis`), consistent with Phase A. Every method
-// returns a typed result: success payload, or a normalized GoogleError. NO
-// token, event body, or PII is ever logged. Bounded per-request timeout via
-// AbortController; bounded response-body parsing.
-//
-// The event helpers (get/insert/patch/delete) are IMPLEMENTED and unit-tested
-// against mocked HTTP only. In B2.1 they are wired to NOTHING, no appointment
-// path, no production outbox, no live Google call.
-
 const DEFAULT_TIMEOUT_MS = 10_000;
-const MAX_BODY_BYTES = 256 * 1024; // defensive cap on parsed body size
+const MAX_BODY_BYTES = 256 * 1024;
 const EVENTS_BASE = "https://www.googleapis.com/calendar/v3/calendars";
 
 type FetchImpl = typeof fetch;
@@ -29,8 +19,6 @@ export type GoogleRestClientOptions = {
   now?: () => number;
 };
 
-// A Google Calendar event payload is produced by the (B2.3-c1) privacy serializer;
-// here it is an opaque JSON object the client transmits verbatim.
 export type GoogleEventPayload = Record<string, unknown>;
 export type GoogleEventResource = Record<string, unknown> & {
   id?: string;
@@ -83,9 +71,6 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const now = opts.now ?? Date.now;
 
-  // Perform one request with a bounded timeout + bounded body parse. Returns a
-  // RawResponse on any HTTP reply (2xx or not); THROWS only for transport
-  // failures (network/abort), which the caller classifies via classifyThrown.
   async function request(url: string, init: RequestInit): Promise<RawResponse> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -116,9 +101,6 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
     return eventId ? `${base}/${encodeURIComponent(eventId)}` : base;
   }
 
-  // Every WRITE (insert/patch/delete) suppresses guest notifications: Hone's
-  // appointment mirror is private and attendee-free, so sendUpdates=none
-  // guarantees no client-facing email/SMS is ever triggered by the worker.
   function writeUrl(calendarId: string, eventId?: string): string {
     return `${eventsUrl(calendarId, eventId)}?sendUpdates=none`;
   }
@@ -172,8 +154,6 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
       return sendEvent("GET", eventsUrl(calendarId, eventId), accessToken, undefined, undefined);
     },
     async insertEvent({ accessToken, calendarId, event }): Promise<EventSuccess | GoogleFailure> {
-      // The caller-supplied deterministic event id travels in the insert body
-      // (`event.id`); sendUpdates=none suppresses guest notifications.
       return sendEvent("POST", writeUrl(calendarId), accessToken, event, undefined);
     },
     async patchEvent({ accessToken, calendarId, eventId, event, etag }): Promise<EventSuccess | GoogleFailure> {
@@ -189,8 +169,6 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
       } catch (err) {
         return { ok: false, error: classifyThrown(err) };
       }
-      // Google returns 204 on delete, 404/410 when already gone (B2.3-c treats
-      // 404/410 as converged; here we surface the classification and let the handler decide).
       const error = classifyGoogleResponse({ ...raw, now: now() });
       if (error.kind === "success") return { ok: true, status: raw.status };
       return { ok: false, error };

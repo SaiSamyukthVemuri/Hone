@@ -1,7 +1,5 @@
 import { CLOCK_FALLBACK_NOTICE, isUsableTimeZone } from "@/lib/desk/time";
 
-// When the studio's zone is missing or unusable the formatters show UTC. Say so, visibly, rather than presenting a
-// wrong clock as the studio's own.
 export function ClockFallbackNotice({ timezones }: { timezones: ReadonlyArray<string | null | undefined> }) {
   if (timezones.every((tz) => isUsableTimeZone(tz))) return null;
   return (

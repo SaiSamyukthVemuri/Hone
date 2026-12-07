@@ -8,15 +8,12 @@ import {
   SAME_TYPE_ACTIVE_MESSAGE,
   type OneFeeAttempt,
 } from "@/lib/billing/manual-fee-one-per-appointment";
-
-// One manual fee per appointment, across both types. Synthetic rows; no Stripe, no database.
 const NOW = new Date("2026-11-12T12:00:00.000Z");
 const at = (i: number) => `2026-11-12T10:0${i}:00.000Z`;
 const PROVEN = { stripe_status: "canceled", stripe_payment_intent_id: "pi_x", charged_at: null, stripe_charge_id: null };
 function a(over: Partial<OneFeeAttempt> & { id: string }): OneFeeAttempt {
   return { charge_type: "late_cancel", status: "ready", created_at: at(0), updated_at: NOW.toISOString(), ...over };
 }
-
 describe("prepare: any fee of EITHER type that is open or taken blocks a new one", () => {
   it("a no-show after a SUCCEEDED late-cancel is refused", () => {
     expect(feePrepareBlock([a({ id: "1", status: "succeeded", charge_type: "late_cancel" })], "no_show", NOW)).toBe(ONE_FEE_PER_APPOINTMENT_MESSAGE);
@@ -42,7 +39,6 @@ describe("prepare: any fee of EITHER type that is open or taken blocks a new one
   it("only a failed or cancelled attempt frees the appointment: the other type is allowed", () => {
     expect(feePrepareBlock([a({ id: "1", status: "failed", failure_code: "card_declined", charge_type: "late_cancel", ...PROVEN })], "no_show", NOW)).toBeNull();
     expect(feePrepareBlock([a({ id: "1", status: "failed", failure_code: "requires_action_canceled", charge_type: "late_cancel", ...PROVEN })], "no_show", NOW)).toBeNull();
-    // the label alone never frees
     expect(feePrepareBlock([a({ id: "1", status: "failed", failure_code: "card_declined", charge_type: "late_cancel" })], "no_show", NOW)).toBe(ONE_FEE_PER_APPOINTMENT_MESSAGE);
     for (const stripe_status of ["requires_action", "requires_payment_method", "processing", "requires_capture", null]) {
       expect(feePrepareBlock([a({ id: "1", status: "failed", failure_code: "requires_action_canceled", charge_type: "late_cancel", ...PROVEN, stripe_status })], "no_show", NOW), String(stripe_status)).toBe(ONE_FEE_PER_APPOINTMENT_MESSAGE);
@@ -58,16 +54,14 @@ describe("prepare: any fee of EITHER type that is open or taken blocks a new one
     expect(feePrepareBlock(rows, "late_cancel", NOW)).not.toBeNull();
   });
 });
-
 describe("execute: the re-check just before the claim closes the two-tab race", () => {
   const lc = { id: "lc", created_at: at(1) };
   const ns = { id: "ns", created_at: at(2) };
   const rowOf = (x: { id: string; created_at: string }, type: OneFeeAttempt["charge_type"], status = "ready"): OneFeeAttempt =>
     a({ id: x.id, created_at: x.created_at, charge_type: type, status, ...(status === "failed" ? PROVEN : {}) });
-
   it("two prepares of different types raced: BOTH exist as ready; exactly one of them may execute", () => {
-    const first = feeExecuteBlock(lc, [rowOf(ns, "no_show")], NOW); // earlier attempt runs
-    const second = feeExecuteBlock(ns, [rowOf(lc, "late_cancel")], NOW); // later attempt is refused
+    const first = feeExecuteBlock(lc, [rowOf(ns, "no_show")], NOW);
+    const second = feeExecuteBlock(ns, [rowOf(lc, "late_cancel")], NOW);
     expect(first).toBeNull();
     expect(second).toBe(ONE_FEE_PER_APPOINTMENT_MESSAGE);
   });
@@ -96,7 +90,6 @@ describe("execute: the re-check just before the claim closes the two-tab race", 
     expect(feeExecuteBlock(lc, [rowOf(lc, "late_cancel")], NOW)).toBeNull();
   });
 });
-
 describe("wiring: the rule is used at prepare and re-checked before the claim", () => {
   const ROOT = path.resolve(__dirname, "../../..");
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
@@ -125,9 +118,6 @@ describe("wiring: the rule is used at prepare and re-checked before the claim", 
     expect(g).toMatch(/if \(res\.error \|\| !res\.data\) return ONE_FEE_UNREADABLE_MESSAGE;/);
   });
 });
-
-// R1 refresh (#1427 on production): the fee attempt read derives the cumulative-refund flag ON THE SERVER from
-// stripe_charge_refund_event_id, and the event id is never put on the attempt that reaches the card or the client.
 import { readFileSync as __rf } from "node:fs";
 import { join as __join } from "node:path";
 describe("fee attempt carries only the derived cumulative-refund boolean", () => {

@@ -4,14 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { MARKETING_CTA, MARKETING_NAV, MARKETING_PALETTE } from "./marketingNav";
 
-// Mobile-only nav: a "Menu" text trigger + a full-viewport overlay
-// holding the same four links stacked vertically. The overlay is always
-// rendered (never display:none) so SSR markup is identical to the
-// hydrated state; visibility is governed by opacity + pointer-events.
 export function MobileNav() {
   const [open, setOpen] = useState(false);
 
-  // Lock body scroll while the overlay is open.
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
@@ -21,7 +16,6 @@ export function MobileNav() {
     };
   }, [open]);
 
-  // Close on Escape.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -85,9 +79,6 @@ export function MobileNav() {
                 {item.label}
               </Link>
             ))}
-            {/* PR #242: the Book walkthrough CTA stays reachable on
-                phone and tablet, styled as a button at the bottom of
-                the overlay. */}
             <Link
               href={MARKETING_CTA.href}
               onClick={() => setOpen(false)}

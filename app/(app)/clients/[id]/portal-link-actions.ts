@@ -8,13 +8,6 @@ import { logPortalAccessEvent } from "@/lib/portal/access-events";
 
 export type SendPortalLinkResult = { ok: true } | { ok: false; error: string };
 
-// Practitioner "Send portal link": emails a KNOWN client a secure magic link to
-// THEIR studio's portal, reusing the shared hashed / single-use / 60-minute
-// issuance. STUDIO-SCOPED, the client is loaded WHERE studio_id = the
-// practitioner's studio, so a client in another studio is simply not found (no
-// cross-studio send). RATE-LIMITED (3/hour per practitioner+client). No
-// enumeration concern (the practitioner already sees this client). The email
-// carries no clinical/intake/payment data; the raw token is never logged.
 export async function sendPortalLinkAction(
   formData: FormData,
 ): Promise<SendPortalLinkResult> {
@@ -34,8 +27,6 @@ export async function sendPortalLinkAction(
     clientId,
   });
   if (!rl.allowed) {
-    // Record the throttled attempt (no token/email/URL, just the fact + a
-    // retry hint). Fail-soft: never blocks the response.
     await logPortalAccessEvent(admin, {
       studioId: studio.id,
       clientId,
@@ -50,7 +41,6 @@ export async function sendPortalLinkAction(
     };
   }
 
-  // Studio-scoped lookup: a client in another studio is not found here.
   const { data: client, error } = await admin
     .from("clients")
     .select("id, email")
@@ -73,7 +63,6 @@ export async function sendPortalLinkAction(
   });
   if (!result.ok) return { ok: false, error: result.error };
 
-  // Record the successful send (studio + client + practitioner + channel only).
   await logPortalAccessEvent(admin, {
     studioId: studio.id,
     clientId: client.id,

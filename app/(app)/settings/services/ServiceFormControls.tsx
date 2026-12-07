@@ -15,10 +15,6 @@ import { formatClockLabel, minutesToHHMM, type TimeFormat } from "@/lib/booking/
 
 const DURATION_PRESETS_MINUTES: ReadonlyArray<number> = [15, 30, 45, 60, 90];
 
-// Swatch dot per allowed color key (preview only; the real card bundle lives in
-// lib/calendar/service-colors.ts). No rose/red/pink, reserved for allergy and
-// clinical-caution signals. Tones mirror the palette's light/deep alternation so
-// the swatch previews the separation the calendar card will actually show.
 const COLOR_SWATCH: Record<ServiceColorKey, string> = {
   amber: "bg-amber-400",
   emerald: "bg-emerald-600",
@@ -57,8 +53,6 @@ export function CalendarColorField({
   const hidden = useRef<HTMLInputElement>(null);
   const previous = useRef(value);
 
-  // Buttons update the hidden field without a native input event. Notify the
-  // form's dirty guard after React commits the new FormData value.
   useEffect(() => {
     if (previous.current !== value) {
       previous.current = value;
@@ -66,8 +60,6 @@ export function CalendarColorField({
     }
   }, [value]);
 
-  // The service editor uses native inputs submitted directly to its server
-  // action. Observe the two fields used on a calendar card in this form only.
   useEffect(() => {
     const form = hidden.current?.form;
     if (!form) return;
@@ -78,7 +70,6 @@ export function CalendarColorField({
       if (field.name === "default_duration_minutes") setDuration(field.value);
     };
     const reset = () => {
-      // Existing service forms remount with the saved server values.
       if (form.elements.namedItem("id")) return;
       setServiceName(previewName);
       setDuration(String(previewDuration));
@@ -141,12 +132,6 @@ export function CalendarColorField({
   );
 }
 
-// Duration field. The presets sit as a tight pill row directly above
-// the number input. Clicking a preset sets the input value (and
-// dispatches an input event so any controlled-input watchers see the
-// change). Custom durations still work: the input is a normal
-// number field with min=5, max=480, step=5. FormData submits as
-// `default_duration_minutes` exactly as the unchanged action expects.
 export function DurationField({
   name,
   defaultValue,
@@ -252,11 +237,6 @@ export function ToggleActiveSubmitButton({ active, pending: pendingOverride }: {
   );
 }
 
-/**
- * Show/Hide in booking. HON-124 item 20: the page used to re-render silently (or throw a redacted message). Now the action's result is read:
- * a refusal shows its sentence and the button stays; a confirmation names the service and the booking effect ONLY after the server said ok.
- * Source of the effect claim: toggleServiceActiveAction sets services.active, and the booking menu lists active services (page.tsx: `s.active`).
- */
 export function ServiceVisibilityForm({ action, serviceId, serviceName, active }: {
   action: (formData: FormData) => Promise<ActionResult>;
   serviceId: string;
@@ -268,8 +248,6 @@ export function ServiceVisibilityForm({ action, serviceId, serviceName, active }
   const submitting = useRef(false);
   return (
     <form
-      // The server action stays attached DIRECTLY (before hydration or without JS the browser's own post still reaches it); with JS the submit handler
-      // below prevents that post, runs the action itself and reads the result.
       action={action as unknown as (formData: FormData) => Promise<void>}
       onSubmit={async (event) => {
         event.preventDefault();

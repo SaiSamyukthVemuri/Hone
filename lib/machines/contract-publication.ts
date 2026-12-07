@@ -1,4 +1,3 @@
-/** Deployment publication, never a practitioner command or an activation gate. */
 import { catalogueIntegrity, MACHINE_CATALOGUE, profileById } from "./catalogue";
 import { modeFields, type MachineProfile, type VerificationState } from "./profile-contract";
 
@@ -26,7 +25,6 @@ export type PublicationPlan = {
 const verified = (v: VerificationState) =>
   v === "manufacturer-documented" || v === "device-confirmed";
 
-/** All fields, including optional ones, must be verified. Never publish a partial mode. */
 export function planContractPublication(
   catalogue: readonly MachineProfile[] = MACHINE_CATALOGUE,
 ): PublicationPlan {
@@ -39,8 +37,6 @@ export function planContractPublication(
     if (profileById(p.profileId, catalogue)?.version !== p.version) profileReasons.push("superseded version; historical contracts are not newly published");
     if (p.channels?.associationRequired) profileReasons.push("0223 cannot enforce required channel association; a separate database change is required");
     if (p.channels && (!Number.isInteger(p.channels.count) || p.channels.count < 1 || p.channels.count > 64)) profileReasons.push("channel count cannot be represented by 0223");
-    // Reuse the canonical integrity gate; it checks identity, frequency,
-    // evidence references and required-field holds. Do not promote blocked modes.
     profileReasons.push(...catalogueIntegrity([p]).map((v) => v.problem));
     const duplicates = catalogue.filter((v) => v.profileId === p.profileId && v.version === p.version);
     if (duplicates.length !== 1) profileReasons.push("duplicate profile/version identity");
@@ -82,14 +78,13 @@ export function planContractPublication(
   return plan;
 }
 
-/** RPC owns immutable equality and privilege enforcement, including no-op replay. */
 export async function publishContracts(
   plan: PublicationPlan,
   publish: (contract: Publication) => Promise<number>,
 ): Promise<Array<{ profileId: string; version: number; mode: string; inserted: number }>> {
   const results = [];
   for (const contract of plan.publish) {
-    const inserted = await publish(contract); // Stop at first refusal; never retry uncertain writes.
+    const inserted = await publish(contract);
     if (!Number.isInteger(inserted) || (inserted !== 0 && inserted !== contract.p_fields.length)) throw new Error("Invalid publication receipt; inspect the target before retrying.");
     results.push({ profileId: contract.p_machine_profile_id, version: contract.p_machine_profile_version, mode: contract.p_mode_key, inserted });
   }

@@ -16,9 +16,6 @@ type Current = {
   tokenStatus: string;
 };
 
-// Owner-facing provider form. The token input is write-only: it is never
-// pre-filled (we never receive it back), and only the last4 + status of an
-// existing token are shown. Saving a blank token keeps the existing one.
 export function TrackingProviderForm({
   provider,
   providerLabel,
@@ -63,8 +60,6 @@ export function TrackingProviderForm({
     fd.set("test_event_code", testCode.trim());
     fd.set("enabled", enabled ? "true" : "false");
     if (token.trim()) fd.set("token", token.trim());
-    // What was SENT. Edits typed while the save is in flight must survive it:
-    // only a field still equal to what was sent is normalized or cleared.
     const sent = { enabled, pixelId: pixelId.trim(), testCode: testCode.trim() };
     const sentRawPixel = pixelId;
     const sentRawTest = testCode;
@@ -152,24 +147,10 @@ export function TrackingProviderForm({
       </label>
 
       <div className="flex flex-wrap items-center gap-2">
-        {/* UI-R01 PROOF CONTROL — save.
-            Previously a raw <button> with NO hover, NO :active and NO
-            focus-visible: three of the four states this PR exists to supply
-            were simply absent, and the fourth was a width-changing
-            "Save" -> "Saving…" swap. */}
         <Button variant="primary" size="sm" onClick={save} pending={pending}>
           Save
         </Button>
         {hasToken && (
-          /* UI-R01 PROOF CONTROL — destructive.
-             This is the one DELIBERATE VISUAL CHANGE in this PR. Removing a
-             provider token is destructive and was styled as an ordinary
-             neutral-bordered button, indistinguishable from Cancel. `danger`
-             is the variant the primitive already ships for "the destructive
-             confirms"; the point of a shared control layer is that
-             consequence is legible without the call site inventing a colour.
-             Still disabled while a save is in flight, so the two actions
-             cannot race. */
           <Button
             variant="danger"
             size="sm"

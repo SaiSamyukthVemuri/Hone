@@ -9,39 +9,17 @@ import {
   SMS_CONSENT_EVIDENCE_MAX,
 } from "@/lib/waitlist/prospect-sms-consent";
 
-/** The `(previousState, formData) => nextState` shape `useActionState` binds. */
 export type SmsConsentFormAction = (
   prev: WaitlistConsentActionResult | null,
   formData: FormData,
 ) => Promise<WaitlistConsentActionResult>;
-
-// ===========================================================================
-// 0208 — one person's SMS standing, on their own row, and the owner's way to
-// record consent they gave outside Hone.
-// ===========================================================================
-//
-// THE ROW SAYS ONLY WHAT IS ON RECORD. A consent the person gave on the form and
-// one the studio recorded are different facts with different evidence, so they
-// read differently. A recorded consent whose day is unknown says so, instead
-// of presenting the recording date as the day they agreed.
-//
-// NO DEFAULTS IN THE FORM. The attestation is an unticked box and the date
-// answer is a pair of unselected radios: a default would let a hurried press
-// record an agreement, or a day, that nobody stated.
-//
-// THE FORM APPEARS ONLY WHERE RECORDING IS VALID: no consent yet, no STOP, a
-// mobile on file, still on the waitlist. The command refuses every other case
-// anyway; hiding the control keeps the owner from being offered an action the
-// database will decline.
 
 export type SmsConsentView =
   | { kind: "opted_out" }
   | {
       kind: "consented";
       source: "public_form" | "prospect_link" | "practitioner";
-      /** When Hone came to hold the consent, in the studio's terms. */
       recordedOnLabel: string;
-      /** Practitioner records only: the day they agreed, or null when unknown. */
       agreedOnLabel: string | null;
     }
   | { kind: "none"; recordable: true }
@@ -76,7 +54,6 @@ export function EntrySmsConsent({
   initialState = null,
 }: {
   entryId: string;
-  /** Names the person in the controls' own labels, so a long queue stays distinguishable. */
   entryName: string;
   view: SmsConsentView;
   action: SmsConsentFormAction;

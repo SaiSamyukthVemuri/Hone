@@ -5,12 +5,7 @@ import {
   readLegalNamesForStudio,
 } from "@/lib/clients/legal-identity";
 import { parseLegalIdentity, parsePreferredName } from "@/lib/clients/identity";
-
-// HON-58: legal identity reads are signed-in reads that report "unavailable"
-// separately from "none", page by id, and never invent a name. Synthetic.
-
 type Row = { client_id: string; studio_id?: string; legal_given_name: string | null; legal_middle_name: string | null; legal_family_name: string | null };
-
 function fake(rows: Row[], opts: { failAfterPages?: number; maxRows?: number } = {}) {
   let pages = 0;
   const calls: string[] = [];
@@ -49,11 +44,9 @@ function fake(rows: Row[], opts: { failAfterPages?: number; maxRows?: number } =
   };
   return { supabase, calls };
 }
-
 const A = (id: string, given: string | null, family: string | null, middle: string | null = null, studio = "s1"): Row => ({
   client_id: id, studio_id: studio, legal_given_name: given, legal_middle_name: middle, legal_family_name: family,
 });
-
 describe("readLegalIdentity", () => {
   it("returns the row, or null when none is recorded", async () => {
     const { supabase } = fake([A("c1", "Dana", "Reyes")]);
@@ -61,28 +54,24 @@ describe("readLegalIdentity", () => {
     expect(await readLegalIdentity(supabase, "c2")).toEqual({ ok: true, value: null });
   });
 });
-
 describe("readLegalNamesForStudio", () => {
   it("maps client id to the combined legal name, only this studio's rows", async () => {
     const { supabase } = fake([A("c1", "Dana", "Reyes", "Marie"), A("c2", "Fiona", "Foreign", null, "s2"), A("c3", null, "Solo")]);
     const res = await readLegalNamesForStudio(supabase, "s1");
     expect(res.ok && [...res.value.entries()]).toEqual([["c1", "Dana Marie Reyes"], ["c3", "Solo"]]);
   });
-
   it("pages past a server row cap shorter than the page (a short page is not the end)", async () => {
     const rows = Array.from({ length: 25 }, (_, i) => A(`c${String(i).padStart(3, "0")}`, "G", `F${i}`));
     const { supabase } = fake(rows, { maxRows: 10 });
     const res = await readLegalNamesForStudio(supabase, "s1");
     expect(res.ok && res.value.size).toBe(25);
   });
-
   it("a failed page is unavailable, never a partial map", async () => {
     const rows = Array.from({ length: 25 }, (_, i) => A(`c${String(i).padStart(3, "0")}`, "G", `F${i}`));
     const { supabase } = fake(rows, { maxRows: 10, failAfterPages: 1 });
     expect(await readLegalNamesForStudio(supabase, "s1")).toEqual({ ok: false });
   });
 });
-
 describe("readLegalNamesForClients", () => {
   it("reads only the clients asked for, in chunks, de-duplicated", async () => {
     const { supabase } = fake([A("c1", "Dana", "Reyes"), A("c2", "Eli", "Stone"), A("c9", "Other", "Person")]);
@@ -94,7 +83,6 @@ describe("readLegalNamesForClients", () => {
     expect(await readLegalNamesForClients(supabase, ["c1"])).toEqual({ ok: false });
   });
 });
-
 describe("parsers", () => {
   it("parsePreferredName: blank is none, spaces collapse, over 200 is refused", () => {
     expect(parsePreferredName("  Janie   S ")).toEqual({ ok: true, value: "Janie S" });

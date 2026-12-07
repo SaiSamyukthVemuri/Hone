@@ -1,11 +1,6 @@
-// Display-only rectangles, in the calendar's existing vertical coordinate
-// system. This function grants no booking capacity and never edits a row.
 export type AppointmentRectangle = { id: string; top: number; height: number };
 export type AppointmentLane = { column: number; columns: number };
 
-// Reuse the existing chooser's 44px width floor rather than squeezing a
-// cluster below it. The lane's two existing four-pixel insets cost eight.
-// Unknown input/geometry stays on that safe full-width selection path.
 export function appointmentNeedsChooser({
   finePointer, anyCoarsePointer, columnWidth, columns,
 }: {
@@ -48,12 +43,8 @@ export function appointmentLanes(
   return result;
 }
 
-
 export type AppointmentCollisionGroup = { ids: string[]; top: number; height: number };
 
-// Coarse targets use their actual 44px rendered floor. Clinically adjacent
-// short appointments can therefore belong to one display group; this is not
-// a booking conflict classification. Keep the entire occupied vertical span.
 export function appointmentCollisionGroups(
   rectangles: ReadonlyArray<AppointmentRectangle>,
 ): AppointmentCollisionGroup[] {
@@ -72,9 +63,6 @@ export function appointmentCollisionGroups(
   return groups;
 }
 
-
-// Timed blocks share the same rendered 44px hit space as appointments. Keep
-// their keys distinct even if two tables happen to contain the same UUID.
 export function timedBlockCollisionId(id: string): string { return `block:${id}`; }
 export function calendarCollisionGroups(
   appointments: ReadonlyArray<AppointmentRectangle>,
@@ -86,24 +74,15 @@ export function calendarCollisionGroups(
   ]);
 }
 
-
 export function calendarGroupNeedsChooser(
   group: AppointmentCollisionGroup,
   layout: Omit<Parameters<typeof appointmentNeedsChooser>[0], "columns">,
   lanes: ReadonlyMap<string, AppointmentLane>,
 ): boolean {
-  // A full-width timed block cannot share appointment lanes. Mixed groups
-  // (and colliding blocks) use the same chooser even on a wide fine pointer.
   if (group.ids.some(id => id.startsWith("block:"))) return group.ids.length > 1;
   return group.ids.some(id => appointmentNeedsChooser({ ...layout, columns: lanes.get(id)?.columns ?? 0 }));
 }
 
-
-// A chooser button stands for several appointments. Its span is already drawn
-// at the real occupied height, so list who is inside it instead of a bare
-// count: the calendar itself then shows each client. Display only; selection
-// still goes through the chooser. Unknown or too-small geometry shows the
-// count alone, which is the safe path.
 export const CHOOSER_ROW_PX = 14;
 export const CHOOSER_PADDING_PX = 8;
 

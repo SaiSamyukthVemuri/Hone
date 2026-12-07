@@ -16,13 +16,6 @@ import { loadStudioActivity } from "@/lib/admin/studio-activity";
 import { loadStaffSignIns } from "@/lib/admin/staff-sign-in";
 import { StaffSignInSection, StudioActivitySection } from "./activity-sections";
 
-// PR #256: admin studio-detail privacy follow-up. Operator-only (the /admin
-// layout's isAdmin gate covers this page). Shows operational metadata +
-// AGGREGATE counts + setup-health flags ONLY. It deliberately does NOT select
-// or render raw client names/contacts, treatment notes, imported-memory
-// contents, exposure incidents, payment internals, Stripe ids, tokens, or
-// audit JSON: clients/appointments/imported memory appear as counts only.
-
 type OwnerInviteStatus = "accepted" | "pending" | "none";
 
 type StudioDetail = {
@@ -42,9 +35,6 @@ type StudioDetail = {
   onboarding: OnboardingAdminView;
 };
 
-// Onboarding-v2 status for the admin view (migration 0140). Send outcome only
-// (Sent / Failed / not sent), no delivered/opened tracking. requiredDone is a
-// coarse progress derived from the aggregate counts already loaded here.
 type OnboardingAdminView = {
   enabled: boolean;
   status: string;
@@ -61,12 +51,6 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
   const admin = createAdminClient();
 
   const [studioRes, invitesRes, onboardingRes, flagRes] = await Promise.all([
-    // Explicit columns + aggregate count embeds only (no row contents). Every
-    // embedded table (practitioners/clients/services/studio_availability_default/
-    // appointments/imported_treatment_memories) has a studio_id FK to studios.
-    // The onboarding-v2 flag + state are read SEPARATELY (below) so that a
-    // deployment where migration 0140 is not yet applied (or was rolled back)
-    // never breaks this core page: the onboarding section degrades to "off".
     admin
       .from("studios")
       .select(
@@ -79,8 +63,6 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
       .select("status")
       .eq("studio_id", id)
       .eq("role", "owner"),
-    // Skew-tolerant: a missing studio_onboarding table returns an error in the
-    // result (not a throw), so `ob` falls back to null -> "not started".
     admin
       .from("studio_onboarding")
       .select(
@@ -88,8 +70,6 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
       )
       .eq("studio_id", id)
       .maybeSingle(),
-    // Skew-tolerant: a missing onboarding_v2_enabled column returns an error in
-    // the result; we default the flag to false rather than throwing.
     admin
       .from("studios")
       .select("onboarding_v2_enabled")
@@ -130,8 +110,6 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
 
   const serviceCount = s.services?.[0]?.count ?? 0;
   const availabilityCount = s.studio_availability_default?.[0]?.count ?? 0;
-  // Coarse required-setup progress (service / availability / booking-page), the
-  // same three signals that gate a studio being bookable.
   const requiredDone =
     (serviceCount > 0 ? 1 : 0) +
     (availabilityCount > 0 ? 1 : 0) +
@@ -401,8 +379,6 @@ function Flag({ ok, label }: { ok: boolean; label: string }) {
   );
 }
 
-// PR B: one mode's payment posture. Redaction-first, the helper only ever
-// returns capability/status/counts plus a redacted account suffix.
 function PaymentModeCard({ label, row }: { label: "Live" | "Test"; row: StudioModeRow }) {
   return (
     <div className="min-w-[240px] rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
