@@ -267,7 +267,8 @@ describe("PR CI — path-aware lane selection", () => {
     ]) {
       expect(jobs, `${job} must still exist`).toContain(job);
     }
-    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(3);
+    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(4);
+    expect((CI.match(/^ {4}if: \$\{\{ github\.event_name == 'push' && needs\.changes\.result == 'success' && needs\.changes\.outputs\.docs_only != 'true' \}\}$/gm) ?? []).length).toBe(1);
     expect((CI.match(/^ {4}needs: \[changes, records-preflight, validate\]$/gm) ?? []).length).toBe(7);
     expect((CI.match(/^ {4}if: \$\{\{ needs\.changes\.outputs\./gm) ?? []).length).toBe(3);
     expect((CI.match(/^ {4}if: \$\{\{ !cancelled\(\) && [^\n]*? && github\.event\.pull_request\.draft != true && \( needs\.changes\.outputs\./gm) ?? []).length).toBe(7);
@@ -990,6 +991,8 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(SPEC).toContain(
       [
         "async function typeMondayChromium(page: Page, opens: Locator, closes: Locator) {",
+        "  // Keyboard only: focus the field and type into its segments (en-US hh mm",
+        "  // AM/PM in both Chromium and WebKit).",
         "  await opens.focus();",
         '  await page.keyboard.type("0830AM");',
         "  await closes.focus();",
@@ -1019,7 +1022,7 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(agg.name).toBe("browser e2e (local stack)");
     expect(agg.needs).toEqual(["changes", "browser-e2e-shard", "canonical-record"]);
     expect(Object.keys(jobs).sort()).toEqual(
-      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
+      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
     );
     for (const [name, def] of Object.entries(jobs)) {
       const needs = ([] as string[]).concat((def as Job).needs ?? []);
@@ -1331,6 +1334,22 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     return Object.keys(w).sort().join(",") === "password,registry,username" &&
       w.registry === "ghcr.io" && w.username === "${{ github.actor }}" && w.password === "${{ secrets.GITHUB_TOKEN }}";
   }
+  const PROOF_IF = "${{ github.event_name == 'push' && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}";
+  function isSanctionedProofStep(job: unknown, step: unknown): boolean {
+    if (!isRecord(job) || !isRecord(step) || !isRecord(step.env)) return false;
+    const perms = job.permissions;
+    if (!isRecord(perms) || Object.keys(perms).sort().join(",") !== "actions,contents,pull-requests") return false;
+    if (perms.contents !== "read" || perms.actions !== "read" || perms["pull-requests"] !== "read") return false;
+    if (job.if !== PROOF_IF) return false;
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    if (steps.some((s) => isRecord(s) && typeof s.uses === "string" && !s.uses.startsWith("actions/upload-artifact@"))) return false;
+    if (Object.keys(step).some((k) => !["name", "id", "continue-on-error", "env", "run"].includes(k))) return false;
+    if (step.env.PROOF_READ_TOKEN !== "${{ github.token }}") return false;
+    const others = Object.entries(step.env).filter(([k]) => k !== "PROOF_READ_TOKEN").map(([, v]) => String(v)).join("\n");
+    if (/token/i.test(others)) return false;
+    const run = typeof step.run === "string" ? step.run : "";
+    return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
+  }
   function withoutSanctionedLogins(doc: unknown): unknown {
     if (!isRecord(doc) || !isRecord(doc.jobs)) return doc;
     const jobs: Record<string, unknown> = {};
@@ -1338,7 +1357,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       jobs[k] = isRecord(job) && Array.isArray(job.steps)
         ? { ...job, steps: job.steps.map((s) => isSanctionedGhcrLogin(job, s) && isRecord(s) && isRecord(s.with)
             ? { ...s, with: { ...s.with, password: "<sanctioned ghcr.io token>" } }
-            : s) }
+            : isSanctionedProofStep(job, s) && isRecord(s) && isRecord(s.env)
+              ? { ...s, env: { ...s.env, PROOF_READ_TOKEN: "<sanctioned post-merge proof token>" } }
+              : s) }
         : job;
     }
     return { ...doc, jobs };
@@ -1350,6 +1371,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       const strings = taggedStrings(doc);
       const text = strings.map((s) => s.value).join("\n");
       if (/GITHUB_TOKEN/.test(text)) bad.push(`${file}: uses GITHUB_TOKEN`);
+      if (/\bgithub\s*\.\s*token\b|\bgithub\s*\[\s*['"]token['"]\s*\]/i.test(text)) bad.push(`${file}: uses github.token outside the sanctioned post-merge proof step`);
       if (/\bgit (push|tag)\b/.test(text)) bad.push(`${file}: pushes`);
       if (/\bgh (pr|release|issue|api)\b/.test(text)) bad.push(`${file}: calls a gh write`);
       const found = new Set<string>();
@@ -1407,6 +1429,34 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(writeCredentialViolations([wf(READ_PKGS, withIf)]).join("\n")).toMatch(/DEPLOY_PAT/);
     const withName = [LOGIN[0].replace("login", "login ${{ secrets.DEPLOY_PAT }}"), ...LOGIN.slice(1)];
     expect(writeCredentialViolations([wf(READ_PKGS, withName)]).join("\n")).toMatch(/DEPLOY_PAT/);
+  });
+  it("HON-73: the post-merge proof token is exempt only in its exact shape", () => {
+    const STEP = [
+      "      - name: proof",
+      "        id: proof",
+      "        continue-on-error: true",
+      "        env:",
+      "          PROOF_READ_TOKEN: ${{ github.token }}",
+      "          PROOF_SHA: ${{ github.sha }}",
+      "        run: node --input-type=module -e 1",
+    ];
+    const PERMS = ["    permissions:", "      contents: read", "      actions: read", "      pull-requests: read"];
+    const IF = [`    if: ${PROOF_IF}`];
+    const wf = (head: string[], steps: string[]): Workflow => [
+      "probe.yml",
+      ["permissions:", "  contents: read", "jobs:", "  j:", "    runs-on: ubuntu-latest", ...head, "    steps:", ...steps].join("\n"),
+    ];
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP)])).toEqual([]);
+    expect(writeCredentialViolations([wf(PERMS, STEP)]).join("\n"), "on every event").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf(IF, STEP)]).join("\n"), "no job-level scopes").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS, "      checks: read"], STEP)]).join("\n"), "a fourth scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS.map((l) => l.replace("actions: read", "packages: read"))], STEP)]).join("\n"), "another scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP.map((l) => l.replace("node --input-type=module -e 1", "curl -X POST https://api.github.com/x")))]).join("\n"), "a write verb").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], [...STEP, "        with:", "          x: y"])]).join("\n"), "an extra step key").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], ["      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "        with:", "          persist-credentials: false", ...STEP])]).join("\n"), "a checkout in the job").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP.map((l) => l.replace("PROOF_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], [...STEP, "      - name: second", "        env:", "          T: ${{ github.token }}", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([], ["      - run: echo ${{ github['token'] }}"])]).join("\n"), "index spelling").toMatch(/github\.token/);
   });
   const SETUP_CLI_SHA = "ab058987d8d6c725971f6cf9d0b5c98467e30bd1";
   const SETUP_CLI_TAG = "v1.7.1";

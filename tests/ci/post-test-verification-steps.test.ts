@@ -502,6 +502,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     const conds: string[] = [];
     let matrixUploads = 0;
     let egressUploads = 0;
+    let proofUploads = 0;
     const timingUploads: Record<string, string> = {};
     let diagnostics = 0;
     let cleanups = 0;
@@ -524,6 +525,12 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
               name: "sentry-egress-shard-${{ matrix.shard }}", path: "/tmp/hone-e2e-sentry-egress/*.jsonl",
               "if-no-files-found": "ignore", "retention-days": 7,
             });
+          } else if (jobId === "postmerge-proof") {
+            proofUploads++;
+            expect(s.if).toBe("always()");
+            expect(s.uses).toBe("actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a");
+            expect(s.with).toEqual({ name: "postmerge-proof", path: "postmerge-proof.json", "retention-days": 30, "if-no-files-found": "warn" });
+            expect((s as { env?: unknown }).env).toBeUndefined();
           } else if (n === "upload test timing report (junit)") {
             expect(s.if, `${jobId}: ${s.name}`).toBe("always()");
             expect(s.uses).toBe("actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a");
@@ -544,6 +551,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     }
     expect(matrixUploads).toBe(1);
     expect(egressUploads).toBe(1);
+    expect(proofUploads).toBe(1);
     expect(timingUploads).toEqual({
       validate: "junit-vitest-unit",
       "db-integration": "junit-vitest-db",
