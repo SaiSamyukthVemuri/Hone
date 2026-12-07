@@ -21,7 +21,7 @@ const STORED = "(604) 555-0199";
 const E164 = "+16045550199";
 const NOW = new Date("2026-12-07T12:00:00Z");
 const SENDER = "+16045550142";
-const SENDER_SHOWN = "+1 (604) 555-0142";
+const SENDER_SHOWN = "(604) 555-0142";
 
 const db = {
   state: {} as Record<string, unknown>,

@@ -64,6 +64,10 @@ export function appointmentSmsConsentWording(studioName: string): string {
 
 export const FREE_TEXT_STOP_REPLY = "You won't get more texts from this number. Reply START to resubscribe.";
 
+export function freeTextStopReply(startNumber: string | null): string {
+  return startNumber ? `You won't get more texts from this number. Reply START to ${startNumber} to resubscribe.` : FREE_TEXT_STOP_REPLY;
+}
+
 export const FREE_TEXT_STOP_EMAIL_REPLY = "You won't get more texts from this number. Appointment reminders will come by email.";
 
 export const START_RESUMED_REPLY = "Texting is back on for appointment messages from this number.";
@@ -152,7 +156,7 @@ export const PUBLIC_SMS_OPT_OUT_LINES: ReadonlyArray<string> = [
 export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
   "After an opt-out word, no reply of its own is sent from the studio's number; your mobile carrier or our provider, Twilio, may send a " +
     "standard confirmation.",
-  `After a plain request, the studio's number replies: "${FREE_TEXT_STOP_REPLY}" If a later START could not lift that opt-out, the ` +
+  `After a plain request, the studio's number replies: "${freeTextStopReply("[studio number]")}" If a later START could not lift that opt-out, the ` +
     `reply to the plain request is instead: "${FREE_TEXT_STOP_EMAIL_REPLY}"`,
 ];
 

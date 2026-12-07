@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import {
   FREE_TEXT_STOP_EMAIL_REPLY,
-  FREE_TEXT_STOP_REPLY,
+  freeTextStopReply,
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
   startBothResumedReply,
@@ -269,7 +269,8 @@ describe("row stamps follow the ledger STOP (Willow 3)", () => {
 describe("free-text opt-outs get Hone's own confirmation; keywords do not (Willow 4)", () => {
   it("'stop texting me' on a known sender with no legacy STOP: the 'Reply START' line", async () => {
     const xml = await (await say("stop texting me")).text();
-    expect(xml).toContain(`<Message>${FREE_TEXT_STOP_REPLY}</Message>`);
+    expect(xml).toContain(`<Message>${freeTextStopReply("(604) 555-0100")}</Message>`);
+    expect(xml).toContain("Reply START to (604) 555-0100 to resubscribe.");
   });
   it("with a legacy (unknown-sender) STOP standing, START could not lift it: the email line, no 'Reply START'", async () => {
     h.keywords = [{ sender: null, last_stop_at: "2026-09-01T00:00:00Z", last_start_at: null }];

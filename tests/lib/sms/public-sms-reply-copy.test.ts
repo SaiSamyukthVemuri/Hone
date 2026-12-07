@@ -5,6 +5,7 @@ import {
   appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
   FREE_TEXT_STOP_REPLY,
+  freeTextStopReply,
   PUBLIC_SMS_CLAUSE_BREAKS,
   PUBLIC_SMS_HELP_LINE,
   PUBLIC_SMS_OPT_OUT_LINES,
@@ -90,7 +91,7 @@ describe("where a plain request's first clause ends: the printed list is the spl
 describe("the printed replies are the replies the route sends", () => {
   it("the public lines quote the reply constants", () => {
     const optOut = PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ");
-    expect(optOut).toContain(`"${FREE_TEXT_STOP_REPLY}"`);
+    expect(optOut).toContain(`"${freeTextStopReply("[studio number]")}"`);
     expect(optOut).toContain(`If a later START could not lift that opt-out, the reply to the plain request is instead: "${FREE_TEXT_STOP_EMAIL_REPLY}"`);
     expect(optOut).toContain("no reply of its own is sent from the studio's number");
     const start = PUBLIC_SMS_START_LINES.join(" ");
@@ -107,7 +108,7 @@ describe("the printed replies are the replies the route sends", () => {
     const route = read("app/api/twilio/inbound-sms/route.ts");
     for (const name of [
       "appointmentSmsHelpReply",
-      "FREE_TEXT_STOP_REPLY",
+      "freeTextStopReply",
       "FREE_TEXT_STOP_EMAIL_REPLY",
       "START_RESUMED_REPLY",
       "START_STILL_BLOCKED_REPLY",

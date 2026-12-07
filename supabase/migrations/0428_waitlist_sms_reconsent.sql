@@ -305,7 +305,8 @@ end;
 $$;
 
 -- After the provider approved the code. recorded | used | number_changed | no_attempt | stopped_since | not_found | no_sender |
--- sender_changed (the wording shown does not contain the studio's current sending number) | invalid_input.
+-- sender_changed (the wording shown does not contain the studio's current sending number, as its ten North American digits: the page
+-- shows it as (NNN) NNN-NNNN) | invalid_input.
 create or replace function public.record_waitlist_sms_reconsent(
   p_studio_id       uuid,
   p_entry_id        uuid,
@@ -377,7 +378,7 @@ begin
   if v_sender is null then
     return 'no_sender';
   end if;
-  if pg_catalog.strpos(pg_catalog.regexp_replace(p_wording_text, '[^0-9]', '', 'g'), pg_catalog.substr(v_sender, 2)) = 0 then
+  if pg_catalog.strpos(pg_catalog.regexp_replace(p_wording_text, '[^0-9]', '', 'g'), pg_catalog.right(v_sender, 10)) = 0 then
     return 'sender_changed';
   end if;
 

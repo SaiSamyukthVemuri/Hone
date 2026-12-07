@@ -593,6 +593,15 @@ describe("Sam 7 Dec: written re-consent names the studio AND the sending number,
       expect(row).toMatchObject({ studio_id: A.studioId, sender_e164: OWN_SENDER.A, wording_text: wordingFor(OWN_SENDER.A) });
     });
   });
+  it("Sam 7 Dec: wording that shows the number as (NNN) NNN-NNNN, as the page does, is the studio's number", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      const n = nonce();
+      expect(await begin(q, A, e, n)).toBe("ok");
+      const shown = `(${OWN_SENDER.A.slice(2, 5)}) ${OWN_SENDER.A.slice(5, 8)}-${OWN_SENDER.A.slice(8)}`;
+      expect(await record(q, A, e, n, K1, PHONE, `Yes, Studio may text me from ${shown} about its waitlist. (test wording)`)).toBe("recorded");
+    });
+  });
   it("wording that does not show the studio's current sending number records nothing (sender_changed)", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);

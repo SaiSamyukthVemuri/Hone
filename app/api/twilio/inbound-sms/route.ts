@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
 import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
+import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   isHelpKeyword,
@@ -24,7 +25,7 @@ import {
   APPOINTMENT_SMS_HELP_REPLY,
   appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
-  FREE_TEXT_STOP_REPLY,
+  freeTextStopReply,
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
   startBothResumedReply,
@@ -219,7 +220,9 @@ export async function POST(req: Request): Promise<Response> {
       stopOnKnownSender,
       unknownSenderStopStands: keywords.ok ? unknownSenderStopStands(keywords.facts.keywords) : null,
     });
-    stopDoneTwiml = messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY);
+    stopDoneTwiml = messageTwiml(
+      choice === "start_can_lift" ? freeTextStopReply(formatSmsSenderNumber(normalizePhoneForSms(to) ?? "")) : FREE_TEXT_STOP_EMAIL_REPLY,
+    );
   }
   if (stopRecorded === "error") {
     logError("twilio_inbound_stop_record_failed", { messageSid });

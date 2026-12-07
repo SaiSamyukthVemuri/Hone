@@ -17,7 +17,7 @@ const STORED = "(604) 555-0199";
 const E164 = "+16045550199";
 const NOW = new Date("2026-12-06T12:00:00Z");
 const SENDER = "+16045550142";
-const SENDER_SHOWN = "+1 (604) 555-0142";
+const SENDER_SHOWN = "(604) 555-0142";
 type State = { paused: boolean; nonce_used: boolean; email_only: boolean };
 const db = {
   phone: STORED as string | null,
@@ -122,7 +122,7 @@ describe("the record, after the provider approved the code", () => {
     const wording = String(db.calls.find((c) => c.fn === "record_waitlist_sms_reconsent")!.args.p_wording_text);
     expect(wording).toContain("Glow Studio");
     expect(wording).toContain(SENDER_SHOWN);
-    expect(wording.replace(/\D/g, "")).toContain(SENDER.slice(1));
+    expect(wording.replace(/\D/g, "")).toContain(SENDER.slice(2));
     db.calls = [];
     db.senders = [];
     expect(await reconsentPromote(db, readStudio, t, NOW)(target!)).toBe("refused");

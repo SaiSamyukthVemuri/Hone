@@ -3,7 +3,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
-import { formatPhoneForDisplay } from "@/lib/waitlist/reply-contact-pure";
+import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import {
   beginReconsent,
@@ -40,13 +40,14 @@ async function resolveLink(db: Db, readStudio: StudioReader, token: string, now:
   const studio = await readStudio(v.studioId);
   if (!studio) return null;
   const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], v.studioId);
-  if (!sender.ok) return null;
+  const senderNumber = sender.ok ? formatSmsSenderNumber(sender.senderE164) : null;
+  if (!senderNumber) return null;
   return {
     studioId: v.studioId,
     entryId: entry.entryId,
     storedPhone: entry.phone,
     studioName: await resolveStudioSmsName(db, studio),
-    senderNumber: formatPhoneForDisplay(sender.senderE164),
+    senderNumber,
     nonceHash: v.nonceHash,
   };
 }
