@@ -66,4 +66,3 @@ export function buildIntakeRequestEmail(p: {
 
   return { subject, html: withPreheader(html, clientPreheader(null)), text: withTextPreheader(text, clientPreheader(null)) };
 }
-
