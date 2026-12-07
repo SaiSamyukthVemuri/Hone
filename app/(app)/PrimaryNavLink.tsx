@@ -26,9 +26,6 @@ const NAV_LINK_BASE = "rounded-md px-3 py-2";
 export const NAV_LINK_CURRENT = `bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100 ${NAV_ROW_FOCUS}`;
 const NAV_LINK_IDLE = NAV_ROW_FEEDBACK;
 
-// Constraint: the App Router <Link> reads this at runtime; next/link's public types omit it.
-export const PREFETCH_ON_INTENT = { unstable_dynamicOnHover: true } as Record<never, never>;
-
 export function PrimaryNavLink({
   href,
   match = "section",
@@ -47,7 +44,6 @@ export function PrimaryNavLink({
   return (
     <PendingLink
       href={href}
-      {...PREFETCH_ON_INTENT}
       data-testid={testId}
       pendingLabel={pendingLabel}
       aria-current={current ? "page" : undefined}

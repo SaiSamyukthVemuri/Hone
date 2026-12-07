@@ -63,6 +63,8 @@ const nextConfig: NextConfig = {
   // still validates MIME + size server-side; this only lifts the limit.
   experimental: {
     // Constraint: NAV-SPEED-01; never reuse visited dynamic pages, data must stay fresh.
+    // A FULL prefetch (prefetch={true}, unstable_dynamicOnHover, router.prefetch)
+    // is reused for the whole `static` window, so signed-in pages never get one.
     staleTimes: {
       static: 30,
     },

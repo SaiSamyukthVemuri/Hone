@@ -9,7 +9,9 @@ import { NAVIGATION_HELD_EVENT } from "@/lib/navigation/held-event";
 type Phase = "idle" | "loading" | "done";
 
 const SAFETY_MS = 12_000;
-const FADE_MS = 200;
+// Constraint: LAW 14; the finish uses --hone-duration-ui, and this timer must equal it.
+const FADE_MS = 180;
+const FINISH = "var(--hone-duration-ui)";
 
 function isInAppNavigation(event: MouseEvent): boolean {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
@@ -85,7 +87,7 @@ export function NavigationProgress() {
             phase === "loading"
               ? "width 8s cubic-bezier(0.1, 0.7, 0.2, 1), opacity 0ms"
               : phase === "done"
-                ? `width ${FADE_MS}ms ease-out, opacity ${FADE_MS}ms ease-out ${FADE_MS / 2}ms`
+                ? `width ${FINISH} ease-out, opacity ${FINISH} ease-out calc(${FINISH} / 2)`
                 : "none",
         }}
       />

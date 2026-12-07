@@ -12,7 +12,7 @@ import { SignOutFlightReporter } from "./SignOutFlightReporter";
 import { cx, NAV_ROW_FEEDBACK, PRESS_TRANSITION } from "@/components/ui/control-base";
 import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL } from "@/lib/nav/business-menu";
 import { spinnerClasses } from "@/components/ui/spinner";
-import { isCurrentSection, NAV_LINK_CURRENT, PREFETCH_ON_INTENT, type NavMatch } from "./PrimaryNavLink";
+import { isCurrentSection, NAV_LINK_CURRENT, type NavMatch } from "./PrimaryNavLink";
 
 export function MobileMenu({
   admin,
@@ -147,7 +147,6 @@ export function MobileMenu({
       <Link
         key={item.href}
         href={item.href}
-        {...PREFETCH_ON_INTENT}
         onClick={(e) => navigate(e, item.href, item.label)}
         aria-current={currentFor(item.href, item.match) ? "page" : undefined}
         className={cx(
@@ -270,7 +269,6 @@ export function MobileMenu({
                 <Link
                   key={item.href}
                   href={item.href}
-                  {...PREFETCH_ON_INTENT}
                   onClick={(e) => navigate(e, item.href, item.label)}
                   aria-current={currentFor(item.href) ? "page" : undefined}
                   className={cx(

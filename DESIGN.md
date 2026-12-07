@@ -133,7 +133,7 @@ beside them.
 | 8b | **Ordinary state change is expressed in CSS transitions**, and no animation library is installed. This is the current mechanism for LAW 12, not the law itself | LAW 12 |
 | 9 | `pointer-fine:` for density; `focus-visible:` not `focus:`; `outline-hidden` not `outline-none` | LAW 3, 6 |
 | 10 | `dark:` is remapped to a `.dark` class that is never applied — automatic dark mode is **off by pilot decision** | LAW 16 |
-| 11 | **App-shell header contract** (Sam, 23 Nov 2026; sequencing: the sidebar is last). The header's right-hand cluster is an ordered list of **slots, one owner file each**: search = `app/(app)/GlobalSearch.tsx`; notifications = `app/(app)/NotificationsBell.tsx`; account = `app/(app)/AccountMenu.tsx` plus the account sections of `MobileMenu.tsx`; primary navigation = the nav block of `layout.tsx`, `PrimaryNavLink.tsx`, `BusinessMenu.tsx` and the navigation section of `MobileMenu.tsx`. `layout.tsx` is composition only (it resolves data and renders `HeaderCluster`); changing slot **order, spacing or the `lg` boundary** is a shell-owner change. **Every header control renders twice** (desktop and compact), so anything that must exist once per page (a key listener, a subscription, a toast host) lives in a provider mounted once above both containers (`SearchProvider`, `NotificationsProvider`), never inside a control. Width budget at `lg` (1024 px, owner, Waitlist link, 12-character name): search up to 192 px but it **yields first** (floor 112 px), bell 44 px, account button 156 px and never shrinks; the page never scrolls sideways and the account button never clips (pinned by `e2e/header-cluster-fit.spec.ts`). 2c and 2d stay the only navigation-acknowledgement mechanisms: a surface that closes on press hosts the acknowledgement on its persistent trigger, input or drawer toggle, and no new mechanism is added for a sidebar, toast or team directory. Layers: header 30, header dropdowns and sheets 40, toasts 45, drawer or command overlay 48, `ConfirmDialog` 50. One shortcut registry in the shell: Cmd/Ctrl+K is reserved for search; a shortcut never fires in an editable field (except the search input) or while a dialog is open, and Escape closes only the topmost surface and returns focus to its trigger | LAW 2, 4, 6, 13, 14, 16 |
+| 11 | **App-shell header contract** (Sam, 23 Nov 2026; sequencing: the sidebar is last). The header's right-hand cluster is an ordered list of **slots, one owner file each**: search = `app/(app)/GlobalSearch.tsx`; notifications = `app/(app)/NotificationsBell.tsx`; account = `app/(app)/AccountMenu.tsx` plus the account sections of `MobileMenu.tsx`; primary navigation = the nav block of `layout.tsx`, `PrimaryNavLink.tsx`, `BusinessMenu.tsx` and the navigation section of `MobileMenu.tsx`. `layout.tsx` is composition only (it resolves data and renders `HeaderCluster`); changing slot **order, spacing or the `lg` boundary** is a shell-owner change. **Every header control renders twice** (desktop and compact), so anything that must exist once per page (a key listener, a subscription, a toast host) lives in a provider mounted once above both containers (`SearchProvider`, `NotificationsProvider`), never inside a control. Width budget at `lg` (1024 px, owner, Waitlist link, 12-character name): search up to 192 px but it **yields first** (floor 112 px), bell 44 px, account button 156 px and never shrinks; the page never scrolls sideways and the account button never clips (pinned by `e2e/header-cluster-fit.spec.ts`). 2c and 2d stay the only per-control navigation-acknowledgement mechanisms, beside NAV-SPEED-01's one shell-wide progress bar (`app/(app)/NavigationProgress.tsx`, `aria-hidden`, presentation only, never a replacement for 2c/2d): a surface that closes on press hosts the acknowledgement on its persistent trigger, input or drawer toggle, and no new mechanism is added for a sidebar, toast or team directory. Layers: header 30, header dropdowns and sheets 40, toasts 45, drawer or command overlay 48, `ConfirmDialog` 50, navigation progress bar 50 (a 2 px `pointer-events-none` strip at the top edge, so it never takes input from a dialog). One shortcut registry in the shell: Cmd/Ctrl+K is reserved for search; a shortcut never fires in an editable field (except the search input) or while a dialog is open, and Escape closes only the topmost surface and returns focus to its trigger | LAW 2, 4, 6, 13, 14, 16 |
 
 Three notes an agent will otherwise get wrong:
 
@@ -248,20 +248,30 @@ made.
 **NAV-SPEED-01 is AUTHORIZED** by owner product ruling of 2026-12-07 ("every
 interaction and button under 100 ms"). Like NAV-ACK-01 it is a **bounded**
 decision, and it does **not** adopt the rest of UX-03 Navigation Identity. Its
-entire scope is three mechanisms:
+entire scope is two mechanisms and one exclusion:
 
 - **One product-wide route-progress indicator**, `app/(app)/NavigationProgress.tsx`,
   mounted once in the app shell. It is a visual, `aria-hidden` acknowledgement
   painted on any in-app link click. It starts no navigation, and it replaces no
   control's own acknowledgement: contracts 2c and 2d remain the per-control
-  leaves and the screen-reader voice.
+  leaves and the screen-reader voice. Its finish uses `--hone-duration-ui`
+  (LAW 14); the slow crawl toward 85 % while a page loads is a progress
+  indicator, not a state change, so it has no token on the scale.
 - **A 30-second ceiling on prefetched pages** (`experimental.staleTimes`
   `static: 30` in `next.config.ts`; Next's default is 5 min). Visited dynamic
   pages are **not** reused (`dynamic` stays 0): a 30 s reuse was tried and broke
   flows that must show fresh data after a change (onboarding re-entry, Quick Book
   studio capacity), so freshness wins over a cached repaint.
-- **Hover/touch prefetch of the primary navigation** (`unstable_dynamicOnHover`
-  on `PrimaryNavLink` and the mobile menu's links).
+- **No hover/touch full prefetch of signed-in pages.** `unstable_dynamicOnHover`
+  is not used, and `experimental.dynamicOnHover` stays off (without the flag
+  the prop does nothing; with it, a hover makes a FULL prefetch that Next reuses
+  for the whole `static` window, so a page hovered before a change could be
+  served after it). Sam's decision of 2026-12-07 on #2071: the client router
+  cache never serves an out-of-date signed-in page. Invalidating on every change
+  cannot be proven, because a colleague's, a webhook's or another tab's write
+  never purges this tab's cache, so signed-in pages are not cached: primary
+  navigation keeps Next's default loading-boundary prefetch and fetches the data
+  on the click. Pinned by `tests/components/navigation-prefetch-guard.test.ts`.
 
 It creates no licence to convert other links, and no shell-level navigation
 provider.

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -135,5 +136,18 @@ describe("the navigation progress bar", () => {
       vi.advanceTimersByTime(12_000);
     });
     expect(phase()).toBe("idle");
+  });
+});
+
+describe("the bar's finish uses the shared timing scale (LAW 14)", () => {
+  it("transitions on --hone-duration-ui and its reset timer matches that token", () => {
+    const src = readFileSync("app/(app)/NavigationProgress.tsx", "utf8");
+    const css = readFileSync("app/globals.css", "utf8");
+    const token = Number(css.match(/--hone-duration-ui:\s*(\d+)ms/)?.[1]);
+    const fade = Number(src.match(/const FADE_MS = (\d+);/)?.[1]);
+    expect(token).toBeGreaterThan(0);
+    expect(fade).toBe(token);
+    expect(src).toContain('"var(--hone-duration-ui)"');
+    expect(src).not.toMatch(/\$\{FADE_MS\}ms/);
   });
 });

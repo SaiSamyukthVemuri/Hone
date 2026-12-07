@@ -319,10 +319,26 @@ test.describe("onboarding v2 — flag ON", () => {
     await sql(`update services set active = false where studio_id = $1`, [
       seed.studioId,
     ]);
+    // The stamp reads live readiness when it RUNS, so wait for its refusal to
+    // come back before setup turns green again. Polling celebrated_at for null
+    // alone passed before the stamp ran; a stamp that ran after the
+    // reactivation below succeeded and left nothing owed to the retry.
+    let stampRefused!: () => void;
+    const refused = new Promise<void>((resolve) => {
+      stampRefused = resolve;
+    });
+    await page.route("**/dashboard", async (route) => {
+      if (!route.request().headers()["next-action"]) return route.fallback();
+      const response = await route.fetch();
+      if ((await response.text()).includes('"not_ready"')) stampRefused();
+      await route.fulfill({ response });
+    });
     await wizard.getByRole("button", { name: "Skip for now" }).click();
     await expect(
       wizard.getByRole("heading", { name: "You're ready" }),
     ).toBeVisible();
+    await refused;
+    await page.unroute("**/dashboard");
     await expect
       .poll(async () => {
         const rows = await sql<{ celebrated_at: string | null }>(
@@ -639,3 +655,7 @@ test.describe("onboarding v2 — the wizard agrees with the canonical new-client
     await expect(page.getByText("Get your booking page ready")).toHaveCount(0);
   });
 });
+
+// Sam, 7 Dec (#2071): the client router cache must never serve an out-of-date
+// signed-in dashboard. A hover prefetch taken BEFORE a change must not be the
+// page the owner lands on AFTER it.
