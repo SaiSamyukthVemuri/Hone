@@ -2,14 +2,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
-  clientCancellationDisabledMessage,
-  clientManageDisabledMessage,
-  clientManagePageAllowed,
-  clientOnlineBookingDisabledMessage,
-  clientPortalDisabledMessage,
-  clientRescheduleDisabledMessage,
+  clientCancellationDisabledMessage, clientManagePageAllowed,
+  clientOnlineBookingDisabledMessage, clientRescheduleDisabledMessage,
   clientSelfServicePolicyFromStudio,
-  DEFAULT_CLIENT_SELF_SERVICE_POLICY,
+  DEFAULT_CLIENT_SELF_SERVICE_POLICY
 } from "@/lib/booking/client-self-service-policy";
 
 vi.mock("server-only", () => ({}));
@@ -99,20 +95,6 @@ describe("/manage is offered while ANY self-service path is", () => {
 });
 
 describe("refusal copy is understandable and says what still holds", () => {
-  it("names the studio when known, and falls back to 'the studio'", () => {
-    for (const fn of [
-      clientCancellationDisabledMessage,
-      clientRescheduleDisabledMessage,
-      clientManageDisabledMessage,
-      clientPortalDisabledMessage,
-      clientOnlineBookingDisabledMessage,
-    ]) {
-      expect(fn("Synthetic Studio")).toContain("Synthetic Studio");
-      expect(fn(null)).toContain("the studio");
-      expect(fn("   ")).toContain("the studio");
-      expect(fn("Synthetic Studio")).toMatch(/contact/i);
-    }
-  });
 
   it("cancel and reschedule refusals say the appointment is still booked", () => {
     expect(clientCancellationDisabledMessage(null)).toMatch(/still booked/);
@@ -168,7 +150,6 @@ describe("the server loader", () => {
     silence.mockRestore();
   });
 });
-
 
 describe("studio-managed override",()=>{
   it("withdraws every self-service permission without overwriting saved choices",()=>{

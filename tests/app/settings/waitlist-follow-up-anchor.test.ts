@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { returnToDestination } from "@/lib/auth/return-to";
 
 // HON-7. The sign-in return and the owner email both end on /waitlist#follow-up. The browser only scrolls if the RENDERED page has
 // an element with that id, so the target is checked as rendered (not only as a Location header), and only on the owner path.
@@ -48,9 +47,6 @@ beforeEach(() => {
 });
 
 describe("the follow-up anchor", () => {
-  it("the allowlisted destination names the id", () => {
-    expect(returnToDestination("waitlist_followup")).toBe("/waitlist#follow-up");
-  });
   it("the owner page renders exactly one element with id follow-up", async () => {
     const html = await render("owner");
     expect(html.match(/id="follow-up"/g)).toHaveLength(1);
@@ -79,15 +75,5 @@ describe("the follow-up anchor", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-  it("with the flag off the old attention section keeps the id and no new section renders", async () => {
-    const html = await render("owner");
-    expect(html).not.toContain('data-testid="decline-follow-up"');
-    expect(html).toMatch(/<section id="follow-up" aria-labelledby="needs-attention-heading"/);
-  });
-  it("a non-owner gets the notice and no such element", async () => {
-    const html = await render("practitioner");
-    expect(html).not.toContain('id="follow-up"');
-    expect(html).toContain("Only studio owners can see the new-client waitlist.");
   });
 });

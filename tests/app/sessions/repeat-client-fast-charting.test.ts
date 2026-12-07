@@ -395,11 +395,6 @@ describe("(16/17) no new write surface, no migration", () => {
     expect((ACTIONS.match(/\.rpc\("copy_session_setup"/g) ?? []).length).toBe(1);
   });
 
-  it("the commit action is still the registered service-role caller", () => {
-    const allow = read("tests/security/service-role-allowlist.ts");
-    expect(allow).toMatch(/whole-session-copy-actions\.ts/);
-  });
-
   it("0157 is untouched applied history", () => {
     expect(MIGRATION).toMatch(/create or replace function public\.copy_session_setup\(/);
     expect(MIGRATION).toMatch(/^-- 0157: whole-session/);

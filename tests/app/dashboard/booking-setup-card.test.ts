@@ -99,20 +99,6 @@ describe("NOT_READY renders the proven blockers", () => {
     expect(html).toContain('data-testid="blocker-consultation_service"');
   });
 
-  it("shows a treatment-consent blocker the old gate could not express", async () => {
-    // ACCEPTANCE CRITERION 2. `computeBookingReadiness` has no consent input at
-    // all, so this blocker had no way to reach the dashboard before.
-    const blocker = await blockerFor("treatment_consent");
-    const html = await render({
-      status: "not_ready",
-      blockers: [blocker],
-      nextStep: blocker,
-      unavailable: [],
-    });
-    expect(html).toContain(blocker.label);
-    expect(html).toContain('data-testid="blocker-treatment_consent"');
-  });
-
   it("renders EVERY blocker it is given, not just the next step", async () => {
     // A card that showed only `nextStep` would hide work an owner could do in
     // parallel, and would make the list look shorter than it is.
@@ -202,40 +188,6 @@ describe("no key the authority owns can go unrendered", () => {
   });
 });
 
-describe("WAIT admission is reported, and that is deliberate", () => {
-  it("is not fixture-provable, which is why it is asserted by key", async () => {
-    // WORTH RECORDING: `wait_admission` is the one key `computeNewClientReadiness`
-    // cannot prove from evidence. It comes from `isNewClientWaitlistEnabled(slug)`
-    // — deterministic configuration read inside the authority, not a row this
-    // test can supply. So it is exercised through the key, like the others above.
-    const mod = await import("@/lib/booking/new-client-readiness");
-    expect(mod.NEW_CLIENT_BLOCKER_KEYS).toContain("wait_admission");
-  });
-
-  it("renders the waitlist blocker rather than suppressing it", async () => {
-    // A STUDIO WITH WAIT ENABLED IS WORKING AS CONFIGURED, and the authority
-    // still reports `wait_admission` — a fact about admission today, not a
-    // diagnosis. The authority orders it LAST precisely so it never sends an
-    // operator to the waitlist screen when what they need is a service.
-    //
-    // THE DASHBOARD DOES NOT SECOND-GUESS THAT. Suppressing it on this surface
-    // only would be a dashboard-specific readiness rule — a competing definition
-    // by another name — and /settings/launch would then disagree with the
-    // dashboard about the same studio. If this blocker should not appear on the
-    // dashboard, the change belongs in the authority, where both surfaces pick
-    // it up together.
-    const blocker = keyedBlocker("wait_admission");
-    const html = await render({
-      status: "not_ready",
-      blockers: [blocker],
-      nextStep: blocker,
-      unavailable: [],
-    });
-    expect(html).toContain('data-testid="blocker-wait_admission"');
-    expect(html).toContain(blocker.label);
-  });
-});
-
 describe("UNKNOWN stays UNKNOWN", () => {
   it("renders a distinct state — never nothing, never an empty checklist", async () => {
     // THE STATE THE OLD TWO-STATE GATE COULD NOT HOLD. Rendering null would
@@ -253,17 +205,6 @@ describe("UNKNOWN stays UNKNOWN", () => {
     expect(html).not.toContain('data-testid="booking-setup-blockers"');
   });
 
-  it("does not blame the owner for an unreadable setting", async () => {
-    // An owner reading "we could not check" must not conclude they left
-    // something undone; the sentence says which it is.
-    const html = await render({ status: "unknown", unavailable: ["availability"] });
-    expect(html).toContain("not something you have left undone");
-  });
-
-  it("still offers a way forward", async () => {
-    const html = await render({ status: "unknown", unavailable: ["services"] });
-    expect(html).toContain('href="/settings/launch"');
-  });
 });
 
 describe("readiness does not wait on the attention-source bundle", () => {

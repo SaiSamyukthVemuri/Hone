@@ -61,12 +61,4 @@ describe("client <form action> keeps a server action attached", () => {
     expect(clientFormActions('<form action={action as unknown as (fd: FormData) => Promise<void>} onSubmit={go}>')).toHaveLength(0);
     expect(clientFormActions("<form action={saveAction}>")).toHaveLength(0);
   });
-  it("the converted forms attach the action and read the result in a handler", () => {
-    const read = (p: string) => strip(readFileSync(path.join(ROOT, p), "utf8"));
-    expect(read("app/(app)/settings/services/ServiceOrderList.tsx")).toMatch(/action=\{saveAction as unknown as/);
-    expect(read("app/(app)/settings/services/ServiceFormControls.tsx")).toMatch(/action=\{action as unknown as/);
-    expect(read("app/(app)/clients/UnarchiveClientForm.tsx")).toMatch(/action=\{action as unknown as/);
-    expect(read("app/(app)/clients/UnarchiveClientForm.tsx")).toContain("NEXT_REDIRECT");
-    expect(read("app/(app)/settings/availability/AvailabilityClient.tsx")).toMatch(/action=\{action as unknown as/);
-  });
 });

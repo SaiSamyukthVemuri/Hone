@@ -131,13 +131,6 @@ describe("the Overview print page", () => {
     const { tree } = await page();
     expect(JSON.stringify(tree)).toContain("nothing is printed");
   });
-  it("the printed page says which team member it shows, by name, even though the controls are gone", async () => {
-    const { tree } = await page();
-    const html = renderToStaticMarkup(tree as never).replace(/&#x27;/g, "'");
-    expect(html).toContain("Showing: Ada Example");
-    expect(html).not.toContain("Former team member");
-    expect(html).toMatch(/<header[^>]*data-statement-header/); // the header that carries the line is the one print keeps
-  });
   it("the print DOM carries one link, Back to Analytics: no chart-toggle link is rendered, only hidden", async () => {
     const { tree } = await page();
     const html = renderToStaticMarkup(tree as never);

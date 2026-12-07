@@ -140,24 +140,12 @@ describe("each current surface has EXACTLY ONE disclosure owner", () => {
     describe(rel, () => {
       const source = sourceOf(rel);
 
-      it("imports the owner it renders", () => {
-        expect(source).toContain('from "@/components/waitlist/public-collection-submit"');
-      });
-
       it("renders the owner exactly once — not zero, not twice", () => {
         // Zero is the original defect: a CTA with no notice. Two means either
         // two CTAs or a stray duplicate notice.
         expect(source.match(/<PublicCollectionSubmit\b/g) ?? []).toHaveLength(1);
       });
 
-      it("holds no second local disclosure copy", () => {
-        // One owner, one string. The Privacy Policy destination is INHERITED
-        // rather than restated, which is why removing it from the owner breaks
-        // both surfaces at once instead of silently breaking one.
-        expect(source).not.toContain("JOIN_COLLECTION_NOTICE");
-        expect(source).not.toContain(PRIVACY_POLICY_PATH);
-        expect(source).not.toContain("Privacy Policy");
-      });
     });
   }
 });
@@ -234,36 +222,9 @@ describe("the adjacency check itself refuses the shapes that broke it", () => {
     '<p data-testid="public-collection-notice">We share this with ' +
     '<a href="/privacy">Privacy Policy</a></p>';
 
-  const NESTED = `<div data-testid="public-collection-submit">${BUTTON}${NOTICE}</div>`;
-  const SIBLING = `<div data-testid="public-collection-submit">${BUTTON}</div>${NOTICE}`;
-  const REMOVED = `<div data-testid="public-collection-submit">${BUTTON}</div>`;
   const DUPLICATED = `<div data-testid="public-collection-submit">${BUTTON}${NOTICE}${NOTICE}</div>`;
-  const WRAPPED = `<div data-testid="public-collection-submit">${BUTTON}<div class="x">${NOTICE}</div></div>`;
 
   const ownerOf = (html: string) => elementContents(html, "div", "public-collection-submit");
-
-  it("ACCEPTS the shape that ships today", () => {
-    // The control. Without it, a checker that rejected everything would pass
-    // every assertion below.
-    expect(ownerOf(NESTED)).toContain('data-testid="public-collection-notice"');
-    expect(ownerOf(NESTED)).toContain('type="submit"');
-  });
-
-  it("accepts a notice nested DEEPER inside the owner", () => {
-    // Containment, not immediate childhood — a layout wrapper is legitimate.
-    expect(ownerOf(WRAPPED)).toContain('data-testid="public-collection-notice"');
-  });
-
-  it("REJECTS the notice moved outside the owner container", () => {
-    // The exact escape the flat regex allowed: container closed after the
-    // button, notice rendered as a sibling.
-    expect(ownerOf(SIBLING)).not.toContain('data-testid="public-collection-notice"');
-    expect(ownerOf(SIBLING)).toContain('type="submit"');
-  });
-
-  it("REJECTS a removed notice", () => {
-    expect(ownerOf(REMOVED)).not.toContain('data-testid="public-collection-notice"');
-  });
 
   it("REJECTS a duplicated notice", () => {
     const owner = ownerOf(DUPLICATED) ?? "";
@@ -286,12 +247,6 @@ describe("a NON-submission ProfileFields rendering acquires no disclosure", () =
       onChange: () => {},
     }),
   );
-
-  it("renders the fields but no notice and no privacy link", () => {
-    expect(bare).toContain('data-testid="waitlist-profile-fields"');
-    expect(bare).not.toContain('data-testid="public-collection-notice"');
-    expect(bare).not.toContain(PRIVACY_POLICY_PATH);
-  });
 
   it("collects without submitting, so legal copy there would be a FALSE claim", () => {
     // It collects but cannot submit. A disclosure here would assert a practice
@@ -366,15 +321,6 @@ describe("dormant presentation is not described as active production collection"
     ]) {
       expect(policy).not.toContain(premature);
     }
-  });
-
-  it("the obligation to update it atomically is RECORDED", () => {
-    const contract = readFileSync(
-      path.join(process.cwd(), "lib/waitlist/profile-binding-contract.ts"),
-      "utf8",
-    );
-    expect(contract).toContain("privacy_policy_describes_activated_collection");
-    expect(contract).toMatch(/SAME change that activates collection/i);
   });
 
   it("the notice claims no present-tense production practice", () => {

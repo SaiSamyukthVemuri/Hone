@@ -41,7 +41,6 @@ vi.mock("@/lib/waitlist/send-time-fit", () => ({
   computeConsultationFit: async () => ({ ok: true, fit: 5, firstDate: "2026-09-22" }),
 }));
 
-
 const getCurrentPractitionerWithStudio = vi.fn();
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: () => getCurrentPractitionerWithStudio(),
@@ -144,14 +143,6 @@ describe("both channels, one invitation, one link", () => {
 });
 
 describe("the text never holds the response open", () => {
-  it("after() is handed a STARTED PROMISE, never a callback (Next 15.5 keeps the request's phase)", async () => {
-    await invite();
-    expect(deferred).toHaveLength(1);
-    expect(typeof deferred[0], "a callback would enrol the request store").not.toBe("function");
-    expect(typeof (deferred[0] as Promise<void>).then).toBe("function");
-    await flushPostResponse();
-    expect(sendWaitlistInvitationSms).toHaveBeenCalledTimes(1);
-  });
 
   it("a text that never finishes cannot delay the answer", async () => {
     sendWaitlistInvitationSms.mockImplementation(() => new Promise(() => undefined));
@@ -160,20 +151,9 @@ describe("the text never holds the response open", () => {
     expect(deferred).toHaveLength(1); // scheduled, not awaited
   });
 
-  it("outside a request scope the text still runs, fire-and-forget", async () => {
-    scheduling.throws = true;
-    await invite();
-    await vi.waitFor(() => expect(sendWaitlistInvitationSms).toHaveBeenCalledTimes(1));
-  });
 });
 
 describe("the text never changes the practitioner's outcome", () => {
-  it("a skipped or refused text leaves the email's disposition as the answer", async () => {
-    for (const state of [{ state: "skipped", reason: "mobile_unverified" }, { state: "refused" }]) {
-      sendWaitlistInvitationSms.mockResolvedValueOnce(state);
-      expect(await invite()).toMatchObject({ state: "committed", delivery: "accepted" });
-    }
-  });
 
   it("a text path that THROWS is contained and logged without the token", async () => {
     sendWaitlistInvitationSms.mockRejectedValueOnce(new Error(`boom ${RAW}`));

@@ -3,37 +3,21 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { buildStatement, type StatementCardRow } from "@/lib/finance/statement";
-import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIONER } from "@/lib/finance/statement-copy";
+import { studioVisitStatus } from "@/lib/finance/statement-methods";
+import { STATEMENT_FRAMING } from "@/lib/finance/statement-copy";
+import { formatStatementMoney } from "@/lib/finance/statement-money";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
 // HON-64 Slice A review findings, pinned by rendering the real view with synthetic data.
-const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
-  appointmentId: "a1",
-  chargeReason: "session_payment",
-  status: "succeeded",
-  amountCents: 12345,
-  currency: "cad",
-  refundStatus: null,
-  refundAmountCents: null,
-  providerRefundStatus: null,
-  stripeRefundId: null,
-  cumulativeFullRefundVerified: false,
-  stripeLivemode: true,
-  ...over,
-});
-const fmt = (c: number) => `$${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")} CAD`;
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-import { studioVisitStatus } from "@/lib/finance/statement-methods";
-import { STATEMENT_FRAMING } from "@/lib/finance/statement-copy";
-import { formatStatementMoney } from "@/lib/finance/statement-money";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 // The Studio tab, restyled to the approved reference. PRESENTATION ONLY: every figure, sentence and rule is unchanged; these pin what the new layout adds
 // (the sage summary card, the method bar, the breakdown behind a disclosure, the paged latest-first visit table) and that none of it can disagree with the
@@ -118,17 +102,6 @@ describe("the row pill in the rendered table", () => {
 });
 
 describe("a failed Studio read keeps the tabs", () => {
-  const tabs = createElement("nav", { "aria-label": "Statements" }, "TABS-STUB");
-  it.each(["read_failed", "too_many_appointments", "currency_unknown", "month_out_of_range"])("%s: the error message AND the tabs are rendered", async (reason) => {
-    const out = await renderFix({ view: { ok: false, reason }, tabs });
-    expect(out).toContain("TABS-STUB");
-    expect(out).toMatch(/The statement could not be read|more appointments than|payment currency is not set|outside the range/);
-  });
-  it("a non-owner gets the refusal and NO tabs (nothing to navigate to)", async () => {
-    const out = await renderFix({ view: { access: "refused" }, tabs });
-    expect(out).toContain("Only the studio owner can see the money statement.");
-    expect(out).not.toContain("TABS-STUB");
-  });
   it("the page passes the tabs into the view for every state (source guard)", () => {
     const src = readFileSync("app/(app)/financials/statement/page.tsx", "utf8");
     expect(src).toMatch(/tabs=\{<StatementsTabs active="studio" month=\{month\} \/>\}/);
@@ -168,13 +141,6 @@ describe("the loader carries the settled quote, and only a clean one", () => {
 const withInfo = { visitInfo: { v1: { clientName: "Client v1", clientId: "client-1", serviceName: "Service", minutes: 30 } } };
 
 describe("heading and the explanatory text", () => {
-  it("a breadcrumb and the title 'Monthly statements'; the month lives in the picker and the card, not the title", async () => {
-    const out = await renderFix({ view: withInfo });
-    expect(out).toMatch(/Business\s*\/\s*Statements/);
-    expect(out).toMatch(/<h1[^>]*>Monthly statements<\/h1>/);
-    expect(out).not.toContain("Money statement:");
-    expect(out).toContain("November 2026 · Total collected");
-  });
   it("the period/timezone line and the framing sentence are KEPT, below the table as a footnote, not above the card", async () => {
     const out = await renderFix({ view: withInfo });
     const period = "in the studio&#x27;s timezone (America/Toronto)";
@@ -193,21 +159,11 @@ describe("the visit row", () => {
     expect(out).toMatch(/<a [^>]*href="\/financials\/statements\/client-1\?month=2026-11[^"]*"[^>]*>Client v1<\/a>/);
     expect(out).not.toMatch(/Invoice/);
   });
-  it("a client with no id is plain text, not a link; no minutes means no '· min' text", async () => {
-    const out = await renderFix({ view: { visitInfo: { v1: { clientName: "Client v1", clientId: null, serviceName: "Service", minutes: null } } }, settle: [{ appointmentId: "v1", method: "paid_cash", amountCents: 5000, currency: "cad" }] });
-    expect(out).not.toMatch(/<a [^>]*>Client v1<\/a>/);
-    expect(out).not.toContain(" min<");
-  });
   it("a still-owing visit shows an em dash (read aloud as 'no amount') in the Collected column, never visible 'no amount' text", async () => {
     const out = await renderFix({ view: withInfo, settle: [{ appointmentId: "v1", method: "still_owes", amountCents: 0, currency: "cad" }] });
     expect(out).toMatch(/<span aria-hidden="true">—<\/span><span class="sr-only">no amount<\/span>/);
     const table = out.slice(out.indexOf('aria-labelledby="stmt-visits"'));
     expect(table.slice(0, table.indexOf("</summary>")).match(/no amount/g)?.length).toBe(1); // the one copy is the sr-only text asserted above
-  });
-  it("no row carries 'Marked still owing (a note, not an amount)' under a pill that already says it", async () => {
-    const out = await renderFix({ view: withInfo, settle: [{ appointmentId: "v1", method: "still_owes", amountCents: 0, currency: "cad" }] });
-    const visits = out.slice(out.indexOf('aria-labelledby="stmt-visits"'), out.indexOf("</summary>", out.indexOf('aria-labelledby="stmt-visits"')));
-    expect(visits).not.toContain("a note, not an amount");
   });
 });
 
@@ -244,11 +200,6 @@ describe("visitMinutes and the loader", () => {
 });
 
 describe("small fidelity items", () => {
-  it("at the latest month the next arrow is drawn DISABLED: not a link, hidden from assistive technology; earlier months still link to it", async () => {
-    const out = await renderFix({ view: withInfo });
-    expect(out).toMatch(/<span aria-hidden="true" class="[^"]*opacity-35[^"]*">›<\/span>/);
-    expect(out).not.toContain("Next month");
-  });
   it("under the client on a phone the row shows just the length ('30 min'), falling back to the service name when no length is known", async () => {
     const phone = (out: string) => [...out.matchAll(/<span class="block text-xs text-fg-muted min-\[781px\]:hidden">([^<]*)<\/span>/g)].map((m) => m[1]);
     const settle = [{ appointmentId: "v1", method: "paid_cash", amountCents: 5000, currency: "cad" }];

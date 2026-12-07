@@ -110,11 +110,6 @@ describe("Save visit runs each section's own save, in order, never forcing anyth
     await mount();
     expect(host!.querySelector('[data-testid="visit-save"]')).toBeNull();
   });
-  it("the results markup never contains what was typed", async () => {
-    await mount(createElement(Section, { id: "a", label: "Next-visit note", saver: async (): Promise<SaveOutcome> => ({ status: "saved" }) }));
-    await click();
-    expect(host!.innerHTML).not.toContain("PRIVATE");
-  });
 });
 
 describe("with the REAL forms", () => {

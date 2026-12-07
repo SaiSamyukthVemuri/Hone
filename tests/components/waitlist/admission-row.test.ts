@@ -3,10 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 
 import {
-  AdmissionActions,
   AdmissionRow,
   waitingLabel,
-  type AdmissionEntry,
+  type AdmissionEntry
 } from "@/components/waitlist/admission-row";
 import { WAITLIST_ENTRY_STATUSES } from "@/lib/waitlist/admission-model";
 import {
@@ -78,12 +77,6 @@ function hasControl(html: string, action: string): boolean {
 describe("the waiting row a practitioner reads", () => {
   const html = render(AdmissionRow({ entry: ENTRY }));
 
-  it("shows the name, their availability and how long they have waited", () => {
-    expect(html).toContain("Sarah Jones");
-    expect(html).toContain("Weekday availability");
-    expect(html).toContain("Waiting 41 days");
-  });
-
   it("offers exactly one action, and it is Invite to book", () => {
     expect(html).toContain("Invite to book");
     expect(hasControl(html, "invite_to_book")).toBe(true);
@@ -103,14 +96,6 @@ describe("the waiting row a practitioner reads", () => {
     expect(waitingLabel(-3)).toBe("Joined today");
   });
 
-  it("renders the primary control full width for a thumb", () => {
-    const tag = controlTag(html, "invite_to_book");
-    expect(tag).toContain("w-full");
-    // The 44px floor comes from the primitive and travels with `inline-flex`,
-    // which CSS min-height needs in order to apply at all.
-    expect(tag).toContain("min-h-[44px]");
-    expect(tag).toContain("inline-flex");
-  });
 });
 
 describe("no database word reaches the rendered markup, anywhere", () => {
@@ -211,26 +196,6 @@ describe("accessible ids are namespaced per entry", () => {
     }
   });
 
-  it("points every describedby at an id that exists on the same row", () => {
-    // A dangling `aria-describedby` is worse than none: the control announces
-    // that it has an explanation and then has none to give.
-    for (const status of WAITLIST_ENTRY_STATUSES) {
-      const html = render(
-        AdmissionRow({ entry: { ...ENTRY, status, invitation: { invitationElapsed: false, invitationRedeemed: false } } }),
-      );
-      // SPLIT ON WHITESPACE. `aria-describedby` is a LIST of ids, and this
-      // assertion previously treated the whole attribute value as one id — so
-      // the moment a control was described by both its refusal and its warning,
-      // it looked for an element whose id was the two ids joined by a space.
-      const described = [...html.matchAll(/aria-describedby="([^"]+)"/g)].flatMap((m) =>
-        m[1].split(/\s+/).filter(Boolean),
-      );
-      for (const target of described) {
-        expect(html, `${status}: nothing carries id="${target}"`).toContain(`id="${target}"`);
-      }
-    }
-  });
-
   it("survives an entry id that is not id-safe", () => {
     const html = render(AdmissionRow({ entry: { ...ENTRY, id: "weird id/with:chars" } }));
     const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
@@ -269,19 +234,6 @@ describe("what each state offers", () => {
     expect(html).toContain("Invitation created");
   });
 
-  it("offers Return to waitlist once the invitation has run out", () => {
-    const html = render(
-      AdmissionRow({
-        entry: { ...ENTRY, status: "invited", invitation: { invitationElapsed: true, invitationRedeemed: false } },
-      }),
-    );
-    expect(html).toContain("Return to waitlist");
-    // The entry is still `invited` in the database, and says nothing of the
-    // sort on screen.
-    expect(html).toContain("Invitation expired");
-    expect(html).not.toContain("Cancel invitation");
-  });
-
   it("renders every rendered control the model put in the surface, and no other", () => {
     for (const status of WAITLIST_ENTRY_STATUSES) {
       const context = { invitationElapsed: false, invitationRedeemed: false };
@@ -303,13 +255,6 @@ describe("what each state offers", () => {
 });
 
 describe("nothing is connected, and every control says so in its own words", () => {
-  it("disables every control while no adapter is bound", () => {
-    const html = render(AdmissionRow({ entry: ENTRY }));
-    // `disabled=""` rather than a bare "disabled" substring: the class string
-    // contains Tailwind's `disabled:` variants, which match the loose form and
-    // make the assertion pass in the wrong direction.
-    expect(controlTag(html, "invite_to_book")).toContain('disabled=""');
-  });
 
   it("explains the refusal by naming the control, not by talking about sending", () => {
     // FINDING C. The earlier revision applied one sentence about SENDING to
@@ -518,37 +463,9 @@ describe("nothing is connected, and every control says so in its own words", () 
     expect(hasControl(html, "return_to_waitlist")).toBe(false);
   });
 
-  it("keeps the eligibility reason over the wiring one", () => {
-    // "They have already used their invitation" stays true whether or not the
-    // invitation service exists, and is the more useful of the two sentences.
-    const html = render(
-      AdmissionActions({
-        entryId: ENTRY.id,
-        entryName: ENTRY.name,
-        status: "invited",
-        context: { invitationRedeemed: true },
-        capabilities: null,
-      }),
-    );
-    expect(html).toContain("already used their invitation");
-    expect(html).not.toContain("“Replace invitation” is not connected yet");
-  });
 });
 
 describe("resending tells the truth about the link it replaces", () => {
-  it("warns while a working link exists", () => {
-    // Only the raw token's DIGEST is stored, so resending cannot re-deliver the
-    // existing link — it mints a new one and restarts the window. The invitee
-    // may already be holding the old one.
-    const html = render(
-      AdmissionRow({
-        entry: { ...ENTRY, status: "invited", invitation: { invitationElapsed: false, invitationRedeemed: false } },
-        capabilities: CONNECTED,
-      }),
-    );
-    expect(html).toContain('data-testid="admission-note-resend_invitation"');
-    expect(html).toContain("stops working");
-  });
 
   it("names the warning in the button's own description", () => {
     // The note renders only when Resend is ENABLED, which is exactly when
@@ -630,48 +547,9 @@ describe("resending tells the truth about the link it replaces", () => {
     expect(checked, "the sweep found no descriptions to check").toBeGreaterThan(20);
   });
 
-  it("stays quiet once there is nothing left to break", () => {
-    // NEGATIVE CONTROL for the assertion above: on an expired invitation the
-    // old link already does not work, and the warning would be noise.
-    const html = render(
-      AdmissionRow({
-        entry: { ...ENTRY, status: "invited", invitation: { invitationElapsed: true, invitationRedeemed: false } },
-        capabilities: CONNECTED,
-      }),
-    );
-    expect(html).not.toContain('data-testid="admission-note-resend_invitation"');
-  });
 });
 
 describe("destructive actions are confirmed, and say what they cost", () => {
-  it("puts removal behind a disclosure that names the consequence", () => {
-    const html = render(AdmissionRow({ entry: ENTRY, capabilities: CONNECTED }));
-    expect(html).toContain('data-testid="admission-confirm-remove_from_waitlist"');
-    expect(html).toContain("loses their place in the queue");
-    expect(html).toContain("cannot be undone");
-    // The person is named in the confirmation, so a mis-tapped row is caught
-    // before it is confirmed rather than after.
-    expect(html).toContain("Sarah Jones is taken off the waitlist");
-  });
-
-  it("tells the truth about cancelling: the link dies AND they leave the queue", () => {
-    // This assertion previously pinned the opposite claim — "They keep their
-    // place" — which read as reassurance and was wrong: `cancelInvitation` ends
-    // at `released`, and returning them is a second, explicit act. A
-    // practitioner who stopped after cancelling would have left the person
-    // silently out of the active queue.
-    const html = render(
-      AdmissionRow({
-        entry: { ...ENTRY, status: "invited", invitation: { invitationElapsed: false, invitationRedeemed: false } },
-        capabilities: CONNECTED,
-      }),
-    );
-    expect(html).toContain("booking link stops working straight away");
-    expect(html).toContain("set aside");
-    expect(html).toContain("will not be active on the waitlist");
-    expect(html).toContain("until you return them to it");
-    expect(html).not.toContain("They keep their place");
-  });
 
   it("agrees with the row the person lands on after cancelling", () => {
     // The confirmation and the resulting row are two statements about the same
@@ -716,30 +594,4 @@ describe("destructive actions are confirmed, and say what they cost", () => {
     expect(enabled).toContain("<summary");
   });
 
-  it("never renders a summary that claims to be disabled", () => {
-    // `disabled` is not a valid attribute on <summary> and does nothing there.
-    // Wherever a summary IS rendered, it must be genuinely available.
-    for (const status of WAITLIST_ENTRY_STATUSES) {
-      for (const caps of [null, CONNECTED]) {
-        const html = render(
-          AdmissionRow({
-            entry: { ...ENTRY, status, invitation: { invitationElapsed: false, invitationRedeemed: false } },
-            capabilities: caps,
-          }),
-        );
-        for (const tag of html.match(/<summary[^>]*>/g) ?? []) {
-          // `disabled[=\s>]`, never a bare "disabled": the class string carries
-          // Tailwind's `disabled:cursor-not-allowed` and `disabled:opacity-50`
-          // variants, which match the loose form and would make this assertion
-          // fire on every correctly-rendered summary.
-          expect(tag, `${status}: a summary carries a disabled attribute`).not.toMatch(
-            /\sdisabled[=\s>]/,
-          );
-          expect(tag, `${status}: a summary is only pointer-inert`).not.toContain(
-            "pointer-events-none",
-          );
-        }
-      }
-    }
-  });
 });

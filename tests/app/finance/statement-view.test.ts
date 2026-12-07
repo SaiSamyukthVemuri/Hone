@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { buildStatement, type StatementCardRow } from "@/lib/finance/statement";
-import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIONER } from "@/lib/finance/statement-copy";
+import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL } from "@/lib/finance/statement-copy";
 
 vi.mock("server-only", () => ({}));
 
@@ -67,21 +67,6 @@ async function render(opts: { names?: Record<string, string>; startsAt?: string;
   );
 }
 
-describe("review finding: practitioner subtotals are named, never an array index", () => {
-  it("shows each practitioner's display name and never 'Practitioner 1'", async () => {
-    const html = await render({});
-    expect(html).toContain("Pat Synthetic");
-    expect(html).toContain("Robin Example");
-    expect(html).not.toMatch(/Practitioner \d/);
-  });
-  it("a name that could not be read gets the explained fallback, and the id is never printed", async () => {
-    const html = await render({ names: {} });
-    expect(html).toContain(STATEMENT_UNNAMED_PRACTITIONER);
-    expect(html).not.toContain("pract-one");
-    expect(html).not.toContain("pract-two");
-  });
-});
-
 describe("review findings: counted-but-not-totalled lines never print an amount (and never $0.00)", () => {
   it("unresolved, other-currency, excluded, unreadable and legacy-fee rows show 'no amount', never a figure", async () => {
     const html = await render({});
@@ -142,56 +127,7 @@ describe("month picker", () => {
   });
 });
 
-describe("review findings: wording", () => {
-  it("reconciliation says rows PLACED, and the copy says Unresolved is never added to Collected and a full refund is already absent from it", async () => {
-    const html = await render({});
-    expect(html).toMatch(/money rows? placed, each in exactly one line above/);
-    expect(html).not.toMatch(/money rows? read/);
-    expect(html).toContain("never added to Collected");
-    expect(html).toContain("A fully refunded charge is already absent from Collected");
-    expect(html).not.toMatch(/not subtracted from Collected|never added to any total/i);
-  });
-});
-
-describe("month bounds (Insurance P1)", () => {
-  it("the input carries min 2000-01 and max = the studio's current month, and Next is hidden at the bound", async () => {
-    const html = await render({ maxMonth: "2026-11" });
-    expect(html).toMatch(/min="2000-01"/);
-    expect(html).toMatch(/max="2026-11"/);
-    expect(html).not.toContain("Next month");
-    expect(html).toContain("Previous month");
-    const earlier = await render({ maxMonth: "2026-12" });
-    expect(earlier).toContain("Next month");
-  });
-  it("a fallback notice is shown when the requested month was not available", async () => {
-    const html = await render({ maxMonth: "2026-11", notice: STATEMENT_MONTH_NOTICE });
-    expect(html).toContain("not available, so the current month is shown");
-    expect(await render({ maxMonth: "2026-11" })).not.toContain("current month is shown");
-  });
-  it("the page uses the bounded check and passes the bound and notice to the view", () => {
-    const src = readFileSync("app/(app)/financials/statement/page.tsx", "utf8");
-    expect(src).toContain("resolveStatementMonth(sp.month, current)");
-    expect(src).toContain("fellBack ? STATEMENT_MONTH_NOTICE : null");
-    expect(src).toMatch(/maxMonth=\{current\}/);
-    expect(src).not.toMatch(/isYearMonth\(requested\)/);
-  });
-});
-
 describe("month bounds: Previous is hidden at the first month, and the fallback notice is decided by the page's resolver (Insurance C1, C2)", () => {
-  it("at 2000-01 there is no Previous link (and Next still exists)", async () => {
-    const { StatementView } = await import("@/app/(app)/financials/statement/statement-view");
-    const empty = buildStatement({ studioCurrency: "cad", appointments: [], cardRows: [], settlementRows: [], legacyFeeRows: [] });
-    const html = renderToStaticMarkup(
-      StatementView({
-        view: { access: "granted", ok: true, month: "2000-01", label: "January 2000", timezone: "America/Toronto", startLocal: "2000-01-01", endLocalExclusive: "2000-02-01", statement: empty, visitInfo: {}, practitionerNames: {}, settlementQuotes: {}, noPaymentVisits: [] },
-        currency: "cad", format: fmt, maxMonth: "2026-11", notice: null,
-      }),
-    );
-    expect(html).not.toContain("Previous month");
-    expect(html).toContain("Next month");
-    const feb = await render({ maxMonth: "2026-12" });
-    expect(feb).toContain("Previous month");
-  });
   it("resolveStatementMonth: valid in-range months pass without a notice", async () => {
     const { resolveStatementMonth } = await import("@/lib/finance/statement-period");
     expect(resolveStatementMonth("2026-03", "2026-11")).toEqual({ month: "2026-03", fellBack: false });

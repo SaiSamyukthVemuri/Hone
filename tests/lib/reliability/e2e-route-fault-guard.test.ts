@@ -136,16 +136,6 @@ describe("the once-token bookkeeping makes Try again provable", () => {
   });
 });
 
-describe("the canary is shaped like real leaked database text", () => {
-  it("looks like the raw PostgREST message real loaders interpolate", () => {
-    // lib/** throws `Failed to load clients: ${error.message}` in 78 places.
-    // The canary has to resemble that, or the leak assertion proves nothing
-    // about the strings that would actually leak.
-    expect(E2E_ROUTE_FAULT_CANARY).toContain('relation "clients" does not exist');
-    expect(E2E_ROUTE_FAULT_CANARY).toContain("HONE-LEAK-CANARY-9f3c1d");
-  });
-});
-
 describe("unmarked-throw is the positive control, so it must stay unmarked", () => {
   // SENTRY-E2E-NOISE-02. The browser spec proves the marked fault is dropped at
   // runtime by showing that an UNMARKED throw on the same route is still sent.

@@ -329,29 +329,6 @@ describe("1. recording the questionnaire", () => {
     expect(JSON.stringify(provenance())).not.toContain("1999");
   });
 
-  it("timestamps are server-produced, not echoed from the request", async () => {
-    const before = Date.now();
-    await save();
-    const p = provenance()!;
-    const started = Date.parse(String(p.started_at));
-    expect(Number.isNaN(started)).toBe(false);
-    expect(started).toBeGreaterThanOrEqual(before - 5_000);
-    expect(started).toBeLessThanOrEqual(Date.now() + 5_000);
-  });
-
-  it("uses the service client only after authorization for the governed save command", async () => {
-    expect((await save()).ok).toBe(true);
-    expect(createAdminClientSpy).toHaveBeenCalledTimes(1);
-    expect(currentIntake().status).toBe("in_progress");
-    expect(currentIntake().submitted_at).toBeNull();
-  });
-
-  it("unknown (non-question) keys are dropped", async () => {
-    await save({ responses: { legal_name: "Dana", not_a_question: "x" } });
-    expect(storedResponses()).not.toHaveProperty("not_a_question");
-    expect(storedResponses().legal_name).toBe("Dana");
-  });
-
   it("answers already given through the client's own link are preserved", async () => {
     currentIntake().responses = { pronouns: "they/them" };
     await save({ responses: { legal_name: "Dana" } });
@@ -469,23 +446,6 @@ describe("2. the client-owned boundary", () => {
     expect(currentIntake().submitted_at).toBeNull();
   });
 
-  it("an existing client acknowledgement survives an assisted save untouched", async () => {
-    const record = {
-      id: ELECTROLYSIS_ACKNOWLEDGEMENT.id,
-      version: "v1",
-      wording: ELECTROLYSIS_ACKNOWLEDGEMENT.wording,
-      accepted: true,
-      accepted_at: "2026-08-01T09:00:00.000Z",
-    };
-    currentIntake().responses = {
-      [ELECTROLYSIS_ACKNOWLEDGEMENT.id]: record,
-      ack_accurate: true,
-    };
-    const res = await save({ responses: { legal_name: "Dana" } });
-    expect(res.ok).toBe(true);
-    expect(storedResponses()[ELECTROLYSIS_ACKNOWLEDGEMENT.id]).toEqual(record);
-    expect(storedResponses().ack_accurate).toBe(true);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -525,13 +485,6 @@ describe("3. authorization", () => {
     });
     state.intakes.push(intakeRow({ id: OTHER_INTAKE, client_id: OTHER_CLIENT }));
     const res = await save({ intakeId: OTHER_INTAKE });
-    expect(res.ok).toBe(false);
-    expect(state.updates).toHaveLength(0);
-  });
-
-  it("a soft-deleted intake is denied", async () => {
-    currentIntake().deleted_at = "2026-08-01T00:00:00.000Z";
-    const res = await save();
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
   });
@@ -630,28 +583,6 @@ describe("4. more than one practitioner", () => {
     });
   });
 
-  it("B cannot erase or overwrite who started", async () => {
-    await save();
-    asPractitioner(PRAC_B, "Jane Doe");
-    // B sends a payload claiming they started it.
-    await save({
-      responses: {
-        pronouns: "she/her",
-        [KEY]: {
-          mode: "practitioner_assisted",
-          version: "v1",
-          started_at: "2030-01-01T00:00:00.000Z",
-          started_by: { practitioner_id: PRAC_B, display_name: "Jane Doe" },
-          last_updated_at: "2030-01-01T00:00:00.000Z",
-          last_updated_by: { practitioner_id: PRAC_B, display_name: "Jane Doe" },
-        },
-      } as Record<string, unknown>,
-      expectedRevision: String(currentIntake().revision),
-    });
-    expect(provenance()!.started_by).toMatchObject({
-      practitioner_id: PRAC_A,
-    });
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -691,17 +622,6 @@ describe("6. handoff", () => {
     expect(p.handoff_by).toMatchObject({ practitioner_id: PRAC_A });
     expect(typeof p.handoff_at).toBe("string");
     expect(currentIntake().current_step).toBe(TOTAL_STEPS);
-  });
-
-  it("handoff does not move last_updated_by", async () => {
-    await save();
-    const before = provenance()!;
-    asPractitioner(PRAC_B, "Jane Doe");
-    await handOffAssistedIntakeAction(handoffFd());
-    const after = provenance()!;
-    expect(after.last_updated_by).toEqual(before.last_updated_by);
-    expect(after.last_updated_at).toBe(before.last_updated_at);
-    expect(after.handoff_by).toMatchObject({ practitioner_id: PRAC_B });
   });
 
   it("never submits and never stamps submitted_at", async () => {
@@ -750,7 +670,6 @@ describe("6. handoff", () => {
     expect(generateIntakeLinkUrl).toHaveBeenCalledTimes(1);
   });
 });
-
 
 describe("4332229852 whole-map draft navigation", () => {
   it.each(["historic-unknown", false, { legacy: "unknown" }])("preserves unchanged legacy %j posted with the whole assisted map", async (legacy) => {

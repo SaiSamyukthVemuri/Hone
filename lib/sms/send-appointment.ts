@@ -29,6 +29,28 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
+import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
+
+/** The phone-wide STOP read. Defaults to the database lookup; tests inject one. */
+type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
+
+// STOP IS PHONE-WIDE FOR APPOINTMENT TEXTS TOO (0208, same law as the waitlist sends). An inbound STOP stamps every
+// client row that has the number when it arrives; a row created later (a booking at another studio, an owner adding the
+// client) carries no stamp, and fresh consent on it must not reopen the number. So after the row's own gate, the send
+// asks whether the NUMBER is on the STOP list anywhere in Hone, at ANY sender (a STOP to one number blocks every number).
+// A read that fails or cannot be shown complete does not send. Nothing here restores consent: only an explicit START on the
+// number that received the STOP lifts it (lib/sms/phone-suppression-lookup.ts, appointment scope).
+// Checked AFTER the 0409/0410 permission check (so its specific reasons survive) and BEFORE the claim, so a refusal spends
+// no attempt and raises no alert.
+async function phoneWideStopSkip(
+  admin: SupabaseClient,
+  normalizedPhone: string,
+  read: PhoneSuppressionRead | undefined,
+): Promise<"phone_opted_out" | "suppression_check_failed" | null> {
+  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment" })))(normalizedPhone);
+  if (!answer.ok) return "suppression_check_failed";
+  return answer.suppressed ? "phone_opted_out" : null;
+}
 
 // SMS send helpers used by the booking, reschedule, and reminder cron
 // paths. Each top-level function follows the strict claim-then-send-
@@ -320,6 +342,8 @@ type SendConfirmationInput = {
   // pre-date the PR 0025 token backfill); in that case the SMS omits
   // the manage line entirely.
   manageUrl: string | null;
+  /** Test seam: the phone-wide STOP read. Defaults to the database lookup. */
+  phoneSuppression?: PhoneSuppressionRead;
 };
 
 // HON-47. The SMS carries one link, /manage, which exists to reach cancel,
@@ -355,6 +379,7 @@ export async function sendBookingConfirmationSmsToClient(
         manageUrl: smsManageUrlFor(input.studio, input.manageUrl),
       }),
     to: (normalizedPhone) => normalizedPhone,
+    phoneSuppression: input.phoneSuppression,
   });
 }
 
@@ -403,6 +428,8 @@ export type SendReminderInput = {
    * the booking confirmation's are.
    */
   ledgerBudget?: LedgerBudget;
+  /** Test seam: the phone-wide STOP read. Defaults to the database lookup. */
+  phoneSuppression?: PhoneSuppressionRead;
 };
 
 export async function send24hReminderSmsToClient(
@@ -538,10 +565,17 @@ async function sendReminder(
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
     rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
+    rowConsentAt: args.client.sms_consent_at ?? null,
     smsType,
+    appointmentId: args.appointmentId,
   });
   if (!permission.ok) {
     return { ok: false, skipped: true, reason: permission.reason };
+  }
+
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
+  if (stopSkip) {
+    return { ok: false, skipped: true, reason: stopSkip };
   }
 
   // (1) Validate and claim in ONE transaction. A refusal spends no attempt;
@@ -813,6 +847,7 @@ type SendOneArgs = {
   client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
   buildBody: (normalizedPhone: string) => string;
   to: (normalizedPhone: string) => string;
+  phoneSuppression?: PhoneSuppressionRead;
 };
 
 /**
@@ -852,10 +887,17 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
     rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
+    rowConsentAt: args.client.sms_consent_at ?? null,
     smsType: args.smsType,
+    appointmentId: args.appointmentId,
   });
   if (!permission.ok) {
     return { ok: false, skipped: true, reason: permission.reason };
+  }
+
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
+  if (stopSkip) {
+    return { ok: false, skipped: true, reason: stopSkip };
   }
 
   const claimed = await claimSmsSend(args.admin, args.appointmentId, args.smsType);

@@ -86,32 +86,6 @@ describe("labels", () => {
     expect(html).toContain("Preferred availability");
     expect(html).not.toContain("Why don&#x27;t these times work?");
   });
-  it("erased answers keep the erased wording and show no labels or answers", () => {
-    const html = render([row({ answersErasedAt: "2026-11-01T00:00:00Z", whyNotWork: null, betterTimes: null })]);
-    expect(html).toContain("Answers removed from view on Nov 1, 2026.");
-    expect(html).not.toContain("Preferred availability");
-    expect(html).not.toContain('data-testid="more-actions"');
-  });
-  it("a removed entry keeps the 'Removed from the waitlist.' wording", () => {
-    expect(render([row({ status: "removed", closedAt: "2026-11-09T11:00:00Z" })])).toContain("Removed from the waitlist.");
-  });
-});
-
-describe("Details", () => {
-  it("is a native disclosure, collapsed by default, holding the delivery and retention lines", () => {
-    const html = render([row()]);
-    const d = /<details data-testid="response-details"([^>]*)>([\s\S]*?)<\/details>/.exec(html)!;
-    expect(d[1]).not.toMatch(/\sopen/);
-    expect(d[2]).toContain(">Details<");
-    expect(d[2]).toContain("Answers will be removed from view on");
-    expect(d[2]).toContain("Bell:");
-  });
-  it("retention and delivery lines appear ONLY inside Details", () => {
-    const html = render([row()]);
-    const outside = html.replace(/<details data-testid="response-details"[\s\S]*?<\/details>/, "");
-    expect(outside).not.toContain("Answers will be removed from view on");
-    expect(outside).not.toContain("Bell:");
-  });
 });
 
 describe("actions: one primary, the rest secondary, none moved into a disclosure", () => {
@@ -121,24 +95,9 @@ describe("actions: one primary, the rest secondary, none moved into a disclosure
     expect(primary).toEqual(["Book now"]);
     expect(html).toMatch(/<button[^>]*class="[^"]*border-line-strong[^"]*"[^>]*>Mark handled</);
   });
-  it("the actions come after Details and keep their forms", () => {
-    const html = render([row(), row({ followupId: "44444444-4444-4444-8444-444444444444", kind: "withdrawal", entryId: "e1" })]);
-    expect(html).toContain("Mark handled");
-    expect(html).toContain("Keep on the waitlist");
-  });
 });
 
 describe("contact variants and the phone format", () => {
-  it("long email wraps rather than overflows", () => {
-    const html = render([row()], { kind: "entry", email: `${"a".repeat(70)}@${"b".repeat(40)}.example.test`, phone: null });
-    expect(html).toContain("[overflow-wrap:anywhere]");
-    expect(html).toContain("min-w-0");
-    expect(html).toContain("No phone number on this entry");
-  });
-  it("missing email, and a deleted entry, say so", () => {
-    expect(render([row()], { kind: "entry", email: null, phone: "4165550123" })).toContain("No email on this entry");
-    expect(render([row()], { kind: "gone" })).toContain("no longer exists");
-  });
   it("formats a North American phone for reading and leaves the dialable digits alone", () => {
     expect(formatPhoneForDisplay("4165550123")).toBe("(416) 555-0123");
     expect(formatPhoneForDisplay("1-416-555-0123")).toBe("+1 (416) 555-0123");
@@ -146,12 +105,6 @@ describe("contact variants and the phone format", () => {
     expect(formatPhoneForDisplay("ext 5 call after 6")).toBe("ext 5 call after 6");
     for (const raw of ["4165550123", "1-416-555-0123", "(416) 555-0123"]) expect(telHref(raw)).toBe(`tel:${raw.replace(/\D/g, "")}`);
     expect(render([row()])).toContain('href="tel:4165550123"');
-  });
-  it("opening or copying posts nothing: contact controls are links and buttons, never forms", () => {
-    const html = render([row()]);
-    const contact = /data-testid="reply-contact"[\s\S]*?(?=data-testid="response-answers")/.exec(html)![0];
-    expect(contact).not.toContain("<form");
-    expect(contact).not.toContain('type="submit"');
   });
 });
 

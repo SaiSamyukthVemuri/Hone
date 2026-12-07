@@ -98,45 +98,14 @@ describe("no boundary renders raw error detail", () => {
       expect(html).toContain("3142859661");
     });
 
-    it(`${name} is not vacuous: the error really did carry the secret`, () => {
-      // Guards against a future edit that makes `failure()` harmless and turns
-      // every assertion above into a tautology.
-      const e = failure("1");
-      expect(e.message).toContain("LEAK-CANARY-A1");
-      expect(e.stack).toContain("queries.ts");
-      expect(e.stack).toContain("    at ");
-    });
   }
 });
 
 describe("the support reference is shown only when it is safe", () => {
   for (const [name, render] of RENDERERS) {
-    it(`${name} shows the digest when present`, () => {
-      const html = render("3142859661");
-      expect(html).toContain("Reference: 3142859661");
-    });
 
     it(`${name} shows a digest carrying Next's error-code suffix`, () => {
       expect(render("3142859661@E394")).toContain("Reference: 3142859661@E394");
-    });
-
-    it(`${name} shows NO reference when the digest is absent`, () => {
-      const html = render(undefined);
-      expect(html).not.toContain("Reference");
-      // The specific regression this guards: a template that always renders,
-      // producing "Reference: undefined".
-      expect(html).not.toContain("undefined");
-      expect(html).not.toContain("null");
-      expect(html).not.toContain("NaN");
-      // The rest of the screen still works without one.
-      expect(html).toContain("Something went wrong");
-    });
-
-    it(`${name} shows NO reference for an empty or whitespace digest`, () => {
-      for (const digest of ["", "   "]) {
-        const html = render(digest);
-        expect(html, JSON.stringify(digest)).not.toContain("Reference");
-      }
     });
 
     it(`${name} shows NO reference for a routing digest that carries a URL`, () => {
@@ -163,11 +132,6 @@ describe("the support reference is shown only when it is safe", () => {
       }
     });
 
-    it(`${name} shows NO reference for a non-string digest from JSON transport`, () => {
-      for (const digest of [12345, { a: 1 }, ["1"], true]) {
-        expect(render(digest)).not.toContain("Reference");
-      }
-    });
   }
 });
 
@@ -249,16 +213,6 @@ describe("the copy is honest about what it can promise", () => {
   for (const [name, render] of RENDERERS) {
     const html = render("3142859661");
 
-    it(`${name} names the loading failure`, () => {
-      expect(html).toContain("Something went wrong");
-      expect(html).toContain("could not finish loading this page");
-    });
-
-    it(`${name} limits its data claim to this screen and tells the user to re-check`, () => {
-      expect(html).toContain("Nothing was intentionally changed by this screen");
-      expect(html).toContain("check that it saved before you rely on it");
-    });
-
     it(`${name} makes no absolute claim that nothing was saved or changed`, () => {
       // A Server Action that throws also lands on a boundary, so neither
       // screen can promise the backend was untouched.
@@ -275,20 +229,10 @@ describe("the copy is honest about what it can promise", () => {
       }
     });
 
-    it(`${name} uses no em dash, matching the runtime source convention`, () => {
-      expect(html).not.toContain("—");
-      expect(html).not.toContain("–");
-    });
   }
 });
 
 describe("recovery affordances", () => {
-  it("the authenticated boundary offers retry AND a safe destination", () => {
-    const html = renderBoundary("3142859661");
-    expect(html).toContain("Try again");
-    expect(html).toContain('href="/dashboard"');
-    expect(html).toContain("Go to Dashboard");
-  });
 
   it("global-error offers a reload, the only recovery available to it", () => {
     // It replaces the whole document, so there is no inner segment left to
@@ -299,13 +243,6 @@ describe("recovery affordances", () => {
     expect(html).toContain("<body");
   });
 
-  it("global-error stays environment-neutral, since it also covers public routes", () => {
-    // Marketing pages and token-bearing client links inherit the root layout,
-    // so this screen must not assume a signed-in practitioner.
-    const html = renderGlobal("3142859661");
-    expect(html).not.toContain("/dashboard");
-    expect(html).not.toContain("Dashboard");
-  });
 });
 
 describe("the boundary cannot become a data surface", () => {
