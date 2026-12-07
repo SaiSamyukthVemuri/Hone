@@ -13,9 +13,9 @@ export const MERGED_OBSERVATION_CHIPS: ReadonlyArray<string> = (() => {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const c of [...COMMON_COMMENTS, ...REACTION_CHIP_LABELS]) {
-    const k = c.trim().toLowerCase();
-    if (!seen.has(k)) {
-      seen.add(k);
+    const key = c.trim().toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
       out.push(c);
     }
   }
