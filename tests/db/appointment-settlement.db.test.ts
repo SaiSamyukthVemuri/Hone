@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import {
   adminQuery,
@@ -15,6 +15,7 @@ import {
   seedEligibleQuickCheckoutScenario,
   type PaymentScenario,
 } from "./helpers/payment-seed";
+import { expectBlockedOn } from "./helpers/waitlist-concurrency";
 
 // PAY-SETTLE / 0187 — the BEHAVIOURAL half.
 //
@@ -26,6 +27,12 @@ import {
 
 const LIVE = true;
 const TEST_MODE = false;
+
+// The concurrency proofs below SEE the waiting side parked on a lock, rather
+// than inferring it from 400ms in which nothing resolved.
+async function backendPid(c: PoolClient): Promise<number> {
+  return (await c.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+}
 
 const created: string[] = [];
 async function scenario(opts = {}): Promise<PaymentScenario> {
@@ -670,6 +677,7 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
 
     const claimer = await pool.connect();
     await claimer.query("begin");
+    const claimerPid = await backendPid(claimer);
     let claimResolved = false;
     const claimPromise = claimer
       .query(`select result from public.claim_session_payment_charge_attempt($1,$2,$3)`, [
@@ -683,7 +691,8 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
       });
 
     // It must BLOCK on the advisory key rather than proceed on a stale read.
-    await new Promise((r) => setTimeout(r, 400));
+    // Seen parked on a lock, rather than inferred from 400ms of silence.
+    await expectBlockedOn(claimerPid, "the card claim must wait on the settlement's key");
     expect(claimResolved).toBe(false);
 
     await settler.query("commit");
@@ -719,6 +728,7 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
     expect(claim.rows[0].result).toBe("claimed");
 
     const settler = await openAsUser(s.practitionerUserId);
+    const settlerPid = await backendPid(settler);
     let settleResolved = false;
     const settlePromise = settler
       .query(`select * from public.record_appointment_settlement($1,$2,'paid_cash',4500,null,$3)`, [
@@ -731,7 +741,7 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
         return r;
       });
 
-    await new Promise((r) => setTimeout(r, 400));
+    await expectBlockedOn(settlerPid, "the settlement must wait on the card claim's key");
     expect(settleResolved).toBe(false);
 
     await claimer.query("commit");
@@ -913,6 +923,7 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
       await settler.query("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: s.practitionerUserId, role: "authenticated" }),
       ]);
+      const settlerPid = await backendPid(settler);
       let resolved = false;
       const settle = settler
         .query(`select * from public.record_appointment_settlement($1,$2,'paid_cash',4500,null,$3)`, [
@@ -925,7 +936,7 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
           return r;
         });
 
-      await new Promise((r) => setTimeout(r, 400));
+      await expectBlockedOn(settlerPid, "the settlement must wait on the claim's key");
       expect(resolved).toBe(false); // blocked on the shared key
 
       await claimer.query("commit");
@@ -1259,6 +1270,7 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
 
     const hook = await pool.connect();
     await hook.query("begin");
+    const hookPid = await backendPid(hook);
     let done = false;
     const hookPromise = hook
       .query(`select * from public.reconcile_card_payment_succeeded($1,$2,$3)`, [
@@ -1271,7 +1283,7 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
         return r;
       });
 
-    await new Promise((r) => setTimeout(r, 400));
+    await expectBlockedOn(hookPid, "the webhook must wait on the settlement's key");
     expect(done).toBe(false); // genuinely blocked on the shared key
 
     await settler.query("commit");
@@ -1313,6 +1325,7 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
     await settler.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify({ sub: s.practitionerUserId, role: "authenticated" }),
     ]);
+    const settlerPid = await backendPid(settler);
     let done = false;
     const settlePromise = settler
       .query(`select * from public.record_appointment_settlement($1,$2,'paid_cash',4500,null,$3)`, [
@@ -1325,7 +1338,7 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
         return r;
       });
 
-    await new Promise((r) => setTimeout(r, 400));
+    await expectBlockedOn(settlerPid, "the settlement must wait on the webhook's key");
     expect(done).toBe(false);
 
     await hook.query("commit");
