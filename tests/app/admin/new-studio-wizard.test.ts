@@ -13,6 +13,7 @@ function codeOnly(src: string): string {
 }
 const ACTION = read("app/admin/studios/new/actions.ts");
 const ACTION_CODE = codeOnly(ACTION);
+const INVITE_SQL = read("supabase/migrations/0430_paid_signup_another_studio_and_period_end_cancel.sql");
 const PAGE = read("app/admin/studios/new/page.tsx");
 const MIDDLEWARE = read("lib/supabase/middleware.ts");
 describe("operator-only access (reuses the existing isAdmin gate)", () => {
@@ -40,20 +41,24 @@ describe("the wizard uses the existing privileged commands", () => {
     expect(ACTION_CODE).toMatch(/slug:/);
     expect(ACTION_CODE).toMatch(/timezone:/);
   });
-  it("inserts an owner pending_invitation", () => {
-    expect(ACTION_CODE).toMatch(/\.from\("pending_invitations"\)\s*\n?\s*\.insert\(/);
-    expect(ACTION_CODE).toMatch(/role: "owner"/);
+  it("invites the owner through the locked owner check-and-invite command, never a direct insert", () => {
+    expect(ACTION_CODE).toMatch(/rpc\("hone_admin_invite_studio_owner", \{\s*p_studio: studio\.id,\s*p_email: input\.ownerEmail,\s*p_display_name: input\.ownerDisplayName,\s*p_second_studio: secondStudioConfirmed,\s*\}\)/);
+    expect(ACTION_CODE).not.toMatch(/\.from\("pending_invitations"\)\s*\n?\s*\.(insert|upsert|update)\(/);
+    const fn = INVITE_SQL.slice(INVITE_SQL.indexOf("create function public.hone_admin_invite_studio_owner"));
+    const body = fn.slice(0, fn.indexOf("end $$;"));
+    expect(body).toMatch(/perform public\.hone_lock_owner_signup\(v_email\);[\s\S]*insert into public\.pending_invitations\(studio_id, email, role, display_name\) values \(p_studio, p_email, 'owner', p_display_name\);/);
   });
   it("NEVER inserts a practitioners row directly (owner is provisioned at sign-in)", () => {
     expect(ACTION_CODE).not.toMatch(/\.from\("practitioners"\)/);
   });
-  it("compensating-deletes the studio if the invitation insert fails (no orphan)", () => {
-    expect(ACTION_CODE).toMatch(/if \(inviteErr\)/);
+  it("compensating-deletes the studio unless the owner was invited (no orphan)", () => {
+    expect(ACTION_CODE).toMatch(/if \(inviteErr \|\| invited !== "invited"\) \{\s*return failSetup\(studio\.id,/);
+    expect(ACTION_CODE).toMatch(/invited === "needs_confirmation"\) \{\s*return failSetup\(\s*studio\.id,/);
     expect(ACTION_CODE).toMatch(/\.from\("studios"\)\s*\n?\s*\.delete\(\)/);
   });
   it("records payment jurisdiction through the guarded command before inviting the owner", () => {
     const jurisdictionWrite = ACTION_CODE.indexOf('rpc("set_studio_payment_jurisdiction"');
-    const inviteWrite = ACTION_CODE.lastIndexOf('.from("pending_invitations")');
+    const inviteWrite = ACTION_CODE.indexOf('rpc("hone_admin_invite_studio_owner"');
     expect(jurisdictionWrite).toBeGreaterThan(-1);
     expect(jurisdictionWrite).toBeLessThan(inviteWrite);
     expect(ACTION_CODE).not.toMatch(/\.from\("studio_payment_jurisdictions"\)/);
@@ -91,7 +96,17 @@ describe("PR #253 invite-only gate stays closed for non-operators", () => {
   it("introduces NO public self-serve studio-creation route", () => {
     expect(existsSync(path.join(ROOT, "app/studios"))).toBe(false);
     expect(existsSync(path.join(ROOT, "app/(auth)/signup"))).toBe(false);
-    expect(existsSync(path.join(ROOT, "app/signup"))).toBe(false);
+    for (const f of ["page.tsx", "actions.ts", "SignupForm.tsx"]) {
+      const p = path.join(ROOT, "app/signup", f);
+      if (!existsSync(p)) continue;
+      const s = readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^\s*\/\/.*$/gm, " ");
+      expect(s, f).not.toMatch(/create_self_serve_studio|from\(["']studios["']\)|createAdminClient|handle_new_user/);
+    }
+    if (existsSync(path.join(ROOT, "app/signup/page.tsx"))) {
+      expect(readFileSync(path.join(ROOT, "app/signup/page.tsx"), "utf8")).toMatch(
+        /if \(!isSelfServeCheckoutEnabled\(process\.env\)\) notFound\(\)/,
+      );
+    }
     expect(existsSync(path.join(ROOT, "app/admin/studios/new/page.tsx"))).toBe(true);
   });
 });

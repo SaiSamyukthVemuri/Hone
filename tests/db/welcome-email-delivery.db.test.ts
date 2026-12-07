@@ -53,9 +53,13 @@ function deliver(studioId: string) {
   return deliverWelcomeEmail(admin, {
     studioId,
     ownerDisplayName: null,
-    ownerEmail: "owner@harness.local",
+    // A resend.dev test inbox: outside the production origin the welcome sender mails nothing else (#1878 recipient guard).
+    // The transport is mocked above, so nothing leaves the process.
+    ownerEmail: "delivered+race@resend.dev",
     studioName: "Delivery Race",
-    bookingUrl: "",
+    plan: null,
+    invited: true,
+    origin: "http://localhost:3000",
   });
 }
 describe("deliverWelcomeEmail — one provider delivery under concurrency", () => {

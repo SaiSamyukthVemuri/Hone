@@ -2,6 +2,8 @@ import "server-only";
 
 import { dbErrorCode } from "@/lib/logging/error-class";
 
+import { BILLING_LOCK_STAFF_MESSAGE } from "@/lib/subscriptions/lock-message";
+
 export type RpcError = {
   message?: string | null;
   code?: string | null;
@@ -87,6 +89,9 @@ const KNOWN: ReadonlyArray<{ raised: string; safe: string }> = [
     raised: "An explicit aftercare value is required.",
     safe: "Something went wrong saving this session. Please reload and try again.",
   },
+
+  { raised: "subscription_payment_required", safe: BILLING_LOCK_STAFF_MESSAGE },
+  { raised: "subscription_canceled", safe: BILLING_LOCK_STAFF_MESSAGE },
 
   {
     raised: "finalized",

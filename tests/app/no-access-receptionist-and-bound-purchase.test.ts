@@ -1,0 +1,247 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// /no-access with self-serve checkout on (HON-70, Sam's rules of 6 Dec 2026).
+//  1. A receptionist always follows their role-specific invitation and Front Desk journey and is NEVER offered owner signup or payment,
+//     whatever the state of their receptionist row (active, ended, refused) or invitation (pending). A user with no studio still gets the form.
+//     The page reads only the signed-in user's own rows: studio_receptionists (self select, 0216) and my_pending_invitation() (0141).
+//  2. 0424 binds a first payment to the studio the operator already made for this owner (a pending OWNER invitation). The owner has no
+//     membership until they accept it, so the page stops "confirming" and sends them to /accept-invitation.
+// Synthetic users and studios only.
+
+class Redirected extends Error {}
+type Row = { id: string; user_id: string; active: boolean };
+const S = vi.hoisted(() => ({
+  rows: [] as Row[],
+  invitation: { status: "no_invitation" } as Record<string, unknown>,
+  readFails: false,
+  paid: false,
+  paidAsked: [] as string[],
+  memberships: [] as { studioId: string; studioName: string; role: string }[],
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Redirected(to);
+  },
+  useRouter: () => ({ refresh: () => {} }),
+}));
+vi.mock("@/lib/supabase/queries", () => ({ listActiveStudioMemberships: async () => S.memberships }));
+vi.mock("@/app/(auth)/no-access/actions", () => ({ signOutFromGate: async () => {}, switchStudioAction: async () => {} }));
+vi.mock("@/app/(auth)/no-access/checkout-action", () => ({ beginStudioCheckout: async () => {} }));
+vi.mock("@/components/billing/payment-confirmation", () => ({ PaymentConfirmation: () => "PAYMENT-CONFIRMATION-POLLING" }));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({
+    rpc: async (fn: string, args: { p_email: string }) => {
+      if (fn !== "hone_owner_signup_state") return { data: null, error: { message: `unexpected ${fn}` } };
+      S.paidAsked.push(args.p_email);
+      return { data: { owned_studios: 1, open_attempt: false, held_attempt: false, paid_attempt: S.paid }, error: null };
+    },
+  }),
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    auth: {
+      getUser: async () => ({ data: { user: { id: "u1", email: "owner-1@example.test", email_confirmed_at: "2026-12-06T00:00:00Z" } } }),
+    },
+    rpc: async (fn: string) =>
+      fn === "my_pending_invitation"
+        ? S.readFails
+          ? { data: null, error: { message: "x" } }
+          : { data: S.invitation, error: null }
+        : { data: null, error: { message: `unexpected ${fn}` } },
+    from: (table: string) => {
+      let rows = table === "studio_receptionists" ? S.rows.filter((r) => r.user_id === "u1") : [];
+      const q = {
+        select: () => q,
+        eq: (c: string, v: unknown) => {
+          rows = rows.filter((r) => (r as Record<string, unknown>)[c] === v);
+          return q;
+        },
+        limit: async () => (S.readFails ? { data: null, error: { message: "x" } } : { data: rows, error: null }),
+      };
+      return q;
+    },
+  }),
+}));
+
+import NoAccessPage from "@/app/(auth)/no-access/page";
+
+const render = async (params: Record<string, string> = {}) =>
+  renderToStaticMarkup(await NoAccessPage({ searchParams: Promise.resolve(params) }));
+const PURCHASE = /Start your studio|Continue to Stripe/;
+const row = (active: boolean): Row => ({ id: "r1", user_id: "u1", active });
+
+beforeEach(() => {
+  S.rows = [];
+  S.invitation = { status: "no_invitation" };
+  S.readFails = false;
+  S.paid = false;
+  S.paidAsked = [];
+  S.memberships = [];
+  vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
+  vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("with self-serve checkout on, a receptionist never sees the paid-signup form", () => {
+  it("an active receptionist with the desk on: no form, and the way into the desk", async () => {
+    S.rows = [row(true)];
+    const html = await render({ plan: "solo" });
+    expect(html).not.toMatch(PURCHASE);
+    expect(html).toMatch(/href="\/desk"/);
+  });
+
+  it("an active receptionist with the desk flag off: no form", async () => {
+    vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
+    S.rows = [row(true)];
+    const html = await render({ plan: "studio" });
+    expect(html).not.toMatch(PURCHASE);
+    expect(html).toContain("front desk account");
+  });
+
+  it("a receptionist whose row has ended: no form", async () => {
+    S.rows = [row(false)];
+    expect(await render()).not.toMatch(PURCHASE);
+  });
+
+  it("a pending receptionist invitation (not yet joined, or refused by the Front Desk gate): no form", async () => {
+    S.invitation = { status: "ok", role: "receptionist", studio_name: "Twin Studio" };
+    const html = await render({ plan: "solo" });
+    expect(html).not.toMatch(PURCHASE);
+    expect(html).toContain("front desk invitation");
+  });
+
+  it("several pending invitations, one of which may be a receptionist's: no form", async () => {
+    S.invitation = { status: "ambiguous" };
+    expect(await render({ plan: "solo" })).not.toMatch(PURCHASE);
+  });
+
+  it("a failed read never opens the form", async () => {
+    S.readFails = true;
+    expect(await render({ plan: "solo" })).not.toMatch(PURCHASE);
+  });
+
+  it("a user with no studio, no receptionist row and no invitation still gets the form", async () => {
+    const html = await render({ plan: "solo" });
+    expect(html).toMatch(/Start your studio/);
+    expect(html).toContain("Continue to Stripe");
+    expect(S.paidAsked).toEqual([]);
+  });
+
+  // Codex P2 4817689370: the purchase form asks for the current policies exactly as the owner invitation does.
+  it("the purchase form has the unchecked, required current-policies box, with the acceptance page's wording and links", async () => {
+    const html = await render({ plan: "solo" });
+    const form = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe"));
+    const box = form.match(/<input[^>]*name="consent"[^>]*>/)?.[0] ?? "";
+    expect(box).toMatch(/type="checkbox"/);
+    expect(box).toMatch(/required/);
+    expect(box).not.toMatch(/checked/);
+    expect(form.replace(/<[^>]+>/g, "")).toContain("I agree to the current Terms of Service and Privacy Policy.");
+    expect(form).toContain('href="/terms"');
+    expect(form).toContain('href="/privacy"');
+  });
+
+  it("a purchase refused for a missing acceptance says why", async () => {
+    const html = await render({ plan: "solo", reason: "checkout-consent" });
+    expect(html).toContain("Please confirm you agree to the current Terms of Service and Privacy Policy.");
+  });
+});
+
+describe("a payment bound to the studio the operator made first (0424): the page stops waiting", () => {
+  it("paid, no membership, a pending OWNER invitation: the studio is ready, go to /accept-invitation", async () => {
+    S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
+    S.paid = true;
+    const html = await render({ reason: "confirming-payment" });
+    expect(html).toContain("Your studio is ready");
+    expect(html).toContain("Twin Operator Studio");
+    expect(html).toMatch(/href="\/accept-invitation"/);
+    expect(html).not.toContain("Confirming your payment");
+    expect(html).not.toContain("PAYMENT-CONFIRMATION-POLLING");
+    expect(html).not.toMatch(PURCHASE);
+    // The service-role read is asked about the signed-in user's own verified email only.
+    expect(S.paidAsked).toEqual(["owner-1@example.test"]);
+  });
+
+  it("the same without the confirming reason (a later visit): still the ready state, never the form", async () => {
+    S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
+    S.paid = true;
+    const html = await render();
+    expect(html).toContain("Your studio is ready");
+    expect(html).not.toMatch(PURCHASE);
+  });
+
+  it("an owner invitation but no paid purchase yet: confirming as before", async () => {
+    S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
+    const html = await render({ reason: "confirming-payment" });
+    expect(html).toContain("Confirming your payment");
+    expect(html).toContain("PAYMENT-CONFIRMATION-POLLING");
+    expect(html).not.toContain("Your studio is ready");
+  });
+
+  it("no owner invitation: confirming as before, and the paid state is not read", async () => {
+    S.paid = true;
+    const html = await render({ reason: "confirming-payment" });
+    expect(html).toContain("Confirming your payment");
+    expect(S.paidAsked).toEqual([]);
+  });
+});
+
+// Sam (6 Dec): an owner who chose a plan (for example, signing in from /signup?plan=studio) is never returned to their
+// studio silently: the plan sends them to the explicit choice on /signup. Without a plan, membership still means /dashboard.
+describe("an existing owner arriving with a plan", () => {
+  const redirectOf = async (params: Record<string, string>) => {
+    try {
+      await render(params);
+    } catch (e) {
+      if (e instanceof Redirected) return e.message;
+      throw e;
+    }
+    return null;
+  };
+  it("goes to the explicit choice with the plan, not to the dashboard", async () => {
+    S.memberships = [{ studioId: "s1", studioName: "Twin Solo Studio", role: "owner" }];
+    expect(await redirectOf({ plan: "studio" })).toBe("/signup?plan=studio");
+    S.memberships.push({ studioId: "s2", studioName: "Twin Other", role: "practitioner" });
+    expect(await redirectOf({ plan: "solo" })).toBe("/signup?plan=solo");
+  });
+  it("keeps today's routing without a plan, or for a member who owns no studio", async () => {
+    S.memberships = [{ studioId: "s1", studioName: "Twin Solo Studio", role: "owner" }];
+    expect(await redirectOf({})).toBe("/dashboard");
+    S.memberships = [{ studioId: "s3", studioName: "Twin Other", role: "practitioner" }];
+    expect(await redirectOf({ plan: "studio" })).toBe("/dashboard");
+  });
+});
+
+// Sam (6 Dec): the purchase step asks only for the plan; the studio details come after payment, in onboarding.
+describe("the purchase form", () => {
+  it("asks for no names and offers both plans in place, with the chosen one selected", async () => {
+    const html = await render({ plan: "studio" });
+    expect(html).toContain("Continue to Stripe");
+    expect(html).not.toMatch(/name="owner"|name="studio"/);
+    const radio = (plan: string) => html.match(new RegExp(`<input[^>]*type="radio"[^>]*value="${plan}"[^>]*>`))?.[0] ?? "";
+    expect(radio("studio")).toContain('checked=""');
+    expect(radio("solo")).not.toBe("");
+    expect(radio("solo")).not.toContain("checked");
+    expect(html).toContain("You add your studio details after payment.");
+  });
+});
+
+// Twin, 7 Dec: an account the operator invited as an owner (a pending OWNER invitation, nothing paid) that submits the purchase
+// form is refused by claim_hone_signup (state 'ineligible', reason=another-ineligible). The page used to return the same form
+// with no message at all. It must say why, and send an invited owner to their invitation instead of leaving them stuck.
+describe("a purchase refused because the account may not buy a new studio (reason=another-ineligible)", () => {
+  it("an invited owner is told why and sent to accept their invitation", async () => {
+    S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
+    const html = await render({ plan: "solo", reason: "another-ineligible" });
+    expect(html).toMatch(/<p role="alert">[^<]*invitation to Twin Operator Studio[^<]*<\/p>/);
+    expect(html).toMatch(/href="\/accept-invitation"[^>]*>Accept your invitation</);
+  });
+
+  it("any other refused account is told it can't start a new studio and whom to contact, with no invitation link", async () => {
+    const html = await render({ plan: "solo", reason: "another-ineligible" });
+    expect(html).toContain('<p role="alert">This account can’t start a new studio. Email hello@hone.care.</p>');
+    expect(html).not.toContain('href="/accept-invitation"');
+  });
+});

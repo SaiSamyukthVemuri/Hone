@@ -1,3 +1,4 @@
+import { StaffWelcome } from "@/components/onboarding/staff-welcome";
 import { Suspense } from "react";
 import { SummaryStrip } from "./summary-strip";
 import { dashboardRebookCalendarHref } from "@/lib/calendar/dashboard-rebook";
@@ -196,7 +197,7 @@ const DAY_NAV_DIVIDE = " border-l border-neutral-300 dark:border-neutral-700";
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[] }>;
+  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[]; setup?: string }>;
 }) {
   const sp = await searchParams;
   const period: ReportingPeriod = isReportingPeriod(sp.period)
@@ -233,7 +234,7 @@ export default async function DashboardPage({
           ]);
           const model = buildOnboardingModel(signals, toPersisted(row));
 
-          const initialOpen = !model.dismissed && !model.isComplete;
+          const initialOpen = !model.isComplete && (!model.dismissed || sp.setup === "resume");
           return { model, initialOpen };
         })()
       : Promise.resolve(null),
@@ -568,11 +569,15 @@ export default async function DashboardPage({
         </Link>
       </header>
 
+      {practitioner.role === "practitioner" && <StaffWelcome role="practitioner" membershipId={practitioner.id} />}
+
       {onboarding && (
         <div className="min-w-0 lg:col-span-2">
           <OnboardingSurface
             model={onboarding.model}
             initialOpen={onboarding.initialOpen}
+            studioName={studio.name}
+            ownerName={practitioner.display_name ?? ""}
           />
         </div>
       )}

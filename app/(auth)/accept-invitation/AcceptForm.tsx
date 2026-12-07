@@ -6,9 +6,11 @@ import { acceptInvitationAction } from "./actions";
 export function AcceptForm({
   studioName,
   role,
+  studio,
 }: {
   studioName: string;
   role: string;
+  studio?: string;
 }) {
   const [state, formAction, pending] = useActionState(
     acceptInvitationAction,
@@ -18,6 +20,7 @@ export function AcceptForm({
 
   return (
     <form action={formAction} className="mt-6 flex flex-col gap-4">
+      {studio && <input type="hidden" name="studio" value={studio} />}
       <label className="flex items-start gap-3 text-sm text-neutral-700 dark:text-neutral-200">
         <input
           type="checkbox"

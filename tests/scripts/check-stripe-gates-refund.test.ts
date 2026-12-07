@@ -15,7 +15,7 @@ const GATE = readFileSync(GATE_PATH, "utf8");
 describe("check-stripe-gates: refunds.create allowlist", () => {
   it("the allowlist contains exactly the two reviewed refund files and no other", () => {
     const refundBlock =
-      GATE.match(/name:\s*"refunds\.create"[\s\S]{0,2600}exactly:\s*2/)?.[0] ??
+      GATE.match(/name:\s*"refunds\.create"[\s\S]{0,2600}?exactly:\s*2/)?.[0] ??
       "";
     const allowlistPaths = refundBlock.match(/^\s*"lib\/[^"]+",/gm)?.map((x) => x.trim()) ?? [];
     expect(allowlistPaths).toEqual(['"lib/billing/payment-refund.ts",', '"lib/billing/payment-partial-refund.ts",']);
@@ -26,6 +26,12 @@ describe("check-stripe-gates: other gates unchanged in PR #178", () => {
   it("paymentIntents.create declares exactly 1 (PR #218 removed the legacy fee executor)", () => {
     expect(GATE).toMatch(
       /name:\s*"paymentIntents\.create"[\s\S]{0,3000}exactly:\s*1/,
+    );
+  });
+
+  it("checkout.sessions declares exactly 1, only in the HON-70 billing adapter (PROPOSED, pending Sam)", () => {
+    expect(GATE).toMatch(
+      /name:\s*"checkout\.sessions"[\s\S]{0,1200}?"lib\/subscriptions\/billing-client\.ts",\s*\],\s*exactly:\s*1/,
     );
   });
 

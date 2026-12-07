@@ -23,8 +23,8 @@ const audit = () => adminQuery(`select actor_user_id, actor_email, actor_role, s
 beforeAll(async () => {
   const have = await adminQuery(`select to_regclass('public.platform_rollouts') as t`);
   if (!have.rows[0].t) await adminQuery(readFileSync(SQL_PATH, "utf8"));
-  A = await seedStudio("rollout-a");
-  B = await seedStudio("rollout-b");
+  A = await seedStudio("rollout-a", { frontDesk: false });
+  B = await seedStudio("rollout-b", { frontDesk: false });
   created.push(A.studioId, B.studioId);
   await adminQuery(`delete from public.platform_rollout_studios`);
   await adminQuery(`update public.platform_rollouts set mode='off', updated_by=null`);
@@ -69,7 +69,7 @@ describe("the resolver (fails closed)", () => {
     await setMode("off");
   });
   it("deleting a pilot studio removes its membership (cascade)", async () => {
-    const S = await seedStudio("rollout-del");
+    const S = await seedStudio("rollout-del", { frontDesk: false });
     await setMode("pilot");
     await add(S.studioId);
     expect((await adminQuery(`select count(*)::int n from public.platform_rollout_studios where studio_id=$1`, [S.studioId])).rows[0].n).toBe(1);
@@ -213,11 +213,16 @@ describe("rollback", () => {
     await adminQuery(RB);
     expect((await adminQuery(`select to_regclass('public.platform_rollouts') as t`)).rows[0].t).toBeNull();
     await adminQuery(readFileSync(SQL_PATH, "utf8"));
-    if ((await adminQuery(`select to_regprocedure('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)') as f`)).rows[0].f) {
+    const has390 = !!(await adminQuery(`select to_regclass('public.studio_front_desk_seats') as t`)).rows[0].t;
+    const has394 = !!(await adminQuery(`select to_regprocedure('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)') as f`)).rows[0].f;
+    if (has390 || has394) {
+      const keys = ["charting_new_view_xcell", "front_desk", ...(has394 ? ["split_payments"] : [])];
       await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments'));
-        alter table public.platform_rollouts add constraint platform_rollouts_split_payments_mode_check check (key <> 'split_payments' or mode in ('off', 'pilot'));
-        insert into public.platform_rollouts (key) values ('split_payments') on conflict do nothing;`);
+        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keys.map((k) => `'${k}'`).join(", ")}));`);
+      for (const k of [...(has390 ? ["front_desk"] : []), ...(has394 ? ["split_payments"] : [])]) {
+        await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${k}_mode_check check (key <> '${k}' or mode in ('off', 'pilot'));
+          insert into public.platform_rollouts (key) values ('${k}') on conflict do nothing;`);
+      }
     }
     if ((await adminQuery(`select to_regclass('public.studio_tax_settings') as t`)).rows[0].t) {
       await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;

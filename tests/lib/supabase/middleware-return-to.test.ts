@@ -39,7 +39,23 @@ describe("signed-out redirect", () => {
   it("the plain page remembers the plain key", async () => {
     expect((await updateSession(req("/waitlist"))).headers.get("set-cookie") ?? "").toContain("hone_return_to=waitlist;");
   });
+  // #1878, found on the Twin: deployed, the middleware sees the billing link's query re-serialized
+  // (`next=%2Fsettings%2Fsubscription`), so the encoded spelling must be remembered too, as the same key.
   it.each([
+    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=/settings/subscription",
+    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=%2Fsettings%2Fsubscription",
+  ])("the billing link %s remembers the billed studio's subscription page", async (target) => {
+    const res = await updateSession(req(target));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/login");
+    expect(res.headers.get("set-cookie") ?? "").toContain(
+      "hone_return_to=open_studio_subscription_0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b;",
+    );
+  });
+  it.each([
+    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=%2F%2Fevil.example",
+    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=%2Fdashboard",
+    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=%2Fsettings%2Fsubscription&x=1",
     "/settings/team",
     "/dashboard",
     "/waitlist?followup=1&x=//evil.com",

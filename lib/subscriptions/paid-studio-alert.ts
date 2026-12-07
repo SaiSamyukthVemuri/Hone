@@ -1,0 +1,92 @@
+import { escapeHtml } from "@/lib/email/markdown-lite";
+import type { SignupAlertMessage, SignupAlertSummary } from "@/lib/platform-alerts/signup-alert";
+import { PLANS, parsePlanKey } from "./plans";
+import type { PaidInvoiceCommand } from "./paid-signup";
+
+export type PaidSignupAlertClaim = { attempt: string; studio: string; plan: string; created: string };
+export type PaidSignupAlertStore = {
+  claim(attempt: string | null): Promise<PaidSignupAlertClaim | null>;
+  finish(attempt: string, settled: boolean): Promise<void>;
+};
+export type PaidSignupAlertDeps = {
+  store: PaidSignupAlertStore;
+  send: (studioId: string, render: () => SignupAlertMessage) => Promise<SignupAlertSummary>;
+  origin: string;
+};
+export type PaidSignupAlertDrain = "settled" | "retry" | "none";
+
+export function renderPaidStudioAlert(alert: { plan: string; created: string }, origin: string): Required<SignupAlertMessage> {
+  const key = parsePlanKey(alert.plan);
+  const plan = key ? PLANS[key] : null;
+  const amount = plan ? `$${(plan.unitAmount / 100).toFixed(2)} USD per month` : "amount unavailable";
+  const created = new Date(alert.created).toISOString();
+  let base = origin;
+  while (base.endsWith("/")) base = base.slice(0, -1);
+  const link = base + "/admin/studios";
+  const lines = [
+    "Paid studio created: payment was confirmed for a verified paid signup and its Hone studio was created.",
+    "",
+    `Plan: ${plan?.label ?? "Unknown"}, ${amount}`,
+    `Created: ${created} (UTC)`,
+    "",
+    "Find it in Admin, Studios (sign-in required):",
+    link,
+  ];
+  const html = lines
+    .filter((l) => l !== "")
+    .map((l) => (l === link ? `<p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>` : `<p>${escapeHtml(l)}</p>`))
+    .join("");
+  const subject = `Paid Hone studio created (${plan?.label ?? "Unknown"}, ${created.slice(0, 16).replace("T", " ")} UTC)`;
+  return { subject, text: lines.join("\n"), html };
+}
+
+export function paidSignupAlertSettled(summary: SignupAlertSummary): boolean {
+  return summary.sent === 1 || (summary.claimed === 0 && !summary.skipped);
+}
+
+export async function drainPaidSignupAlert(attempt: string | null, deps: PaidSignupAlertDeps): Promise<PaidSignupAlertDrain> {
+  let claim: PaidSignupAlertClaim | null;
+  try {
+    claim = await deps.store.claim(attempt);
+  } catch {
+    return "retry";
+  }
+  if (!claim) return "none";
+  let settled = false;
+  try {
+    const owed = claim;
+    settled = paidSignupAlertSettled(await deps.send(owed.studio, () => renderPaidStudioAlert(owed, deps.origin)));
+  } catch {
+    settled = false;
+  }
+  try {
+    await deps.store.finish(claim.attempt, settled);
+  } catch {
+  }
+  return settled ? "settled" : "retry";
+}
+
+export async function alertAfterBillingApply(
+  command: PaidInvoiceCommand,
+  result: string,
+  drain: (attempt: string | null) => Promise<PaidSignupAlertDrain>,
+): Promise<void> {
+  if (command.p_kind !== "initial_paid" || command.p_restart) return;
+  if (result === "held") {
+    console.error(
+      JSON.stringify({
+        event: "paid_signup_held_for_operator",
+        ops_alert: true,
+        severity: "high",
+        attempt_id: command.p_attempt,
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return;
+  }
+  if (!["provisioned", "bound_existing", "already_provisioned", "duplicate"].includes(result)) return;
+  try {
+    await drain(command.p_attempt);
+  } catch {
+  }
+}

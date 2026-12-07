@@ -142,7 +142,7 @@ export type MinimalEmailTransport = {
       text: string;
       replyTo?: string;
       attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
-    }) => Promise<{
+    }, options?: { idempotencyKey: string }) => Promise<{
       data?: { id?: string } | null;
       error: { message: string; name?: string; statusCode?: number } | null;
     }>;

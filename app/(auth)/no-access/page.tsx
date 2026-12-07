@@ -1,9 +1,24 @@
+import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
+import { beginStudioCheckout } from "./checkout-action";
+import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
+import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
+import {
+  isSelfServeCheckoutEnabled,
+  PLAN_KEYS,
+  parsePlanKey,
+  PLANS,
+  teamAllowance,
+} from "@/lib/subscriptions/plans";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import Link from "next/link";
 import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
+import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-account";
+import { paidAwaitingAcceptance } from "@/lib/subscriptions/paid-awaiting-acceptance";
 import { signOutFromGate, switchStudioAction } from "./actions";
+
+export const maxDuration = 45;
 
 export const metadata = {
   title: "No studio access yet",
@@ -20,18 +35,23 @@ const PALETTE = {
 export default async function NoAccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string }>;
+  searchParams: Promise<{ reason?: string; plan?: string }>;
 }) {
-  const { reason } = await searchParams;
+  const { reason, plan: queryPlan } = await searchParams;
+  const plan = parsePlanKey(queryPlan);
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
+    if (plan && isSelfServeCheckoutEnabled(process.env)) redirect("/signup?plan=" + plan);
     redirect("/login");
   }
 
   const memberships = await listActiveStudioMemberships();
+  if (plan && isSelfServeCheckoutEnabled(process.env) && memberships.some((m) => m.role === "owner")) {
+    redirect("/signup?plan=" + plan);
+  }
   if (memberships.length === 1) {
     redirect("/dashboard");
   }
@@ -54,6 +74,36 @@ export default async function NoAccessPage({
         ? "There is more than one pending invitation for your account. Please contact the studio or Hone support so it can be resolved."
         : "Hone is currently invite-only for supervised studios. Use the email address your studio invitation was sent to, or contact Hone if you believe you should have access.";
 
+  const selfServe = !multiple && !inviteIssue && isSelfServeCheckoutEnabled(process.env);
+  const gate = selfServe ? await readGateAccount(supabase as unknown as GateSupabase, user.id) : null;
+  const receptionistPage = !!gate?.receptionist;
+  const readyStudio =
+    selfServe && !receptionistPage && gate?.ownerInvitationStudio && user.email && user.email_confirmed_at &&
+    (await paidAwaitingAcceptance(user.email))
+      ? gate.ownerInvitationStudio
+      : null;
+  const purchase = selfServe && !receptionistPage && readyStudio === null;
+  const pending = purchase && reason === "confirming-payment";
+  const receptionistBody =
+    gate?.receptionistKind === "row"
+      ? "This is a studio's front desk account. Your studio owner manages its access."
+      : gate?.receptionistKind === "invitation"
+        ? "You have a front desk invitation from a studio. Your studio owner manages your access."
+        : null;
+  const checkoutMessage: Record<string, string> = {
+    "checkout-input": "Choose Solo or Studio.",
+    "checkout-open":
+      "Another plan already has an open checkout. Resume that plan or try again after it expires.",
+    "checkout-expired":
+      "Your previous checkout expired. Choose your plan again.",
+    "checkout-unavailable":
+      "Checkout is temporarily unavailable. Please try again.",
+    "checkout-consent": POLICY_CONSENT_REQUIRED,
+    "another-ineligible": gate?.ownerInvitationStudio
+      ? `You have an invitation to ${gate.ownerInvitationStudio}, so this account can’t buy a new studio. Accept your invitation to open it.`
+      : "This account can’t start a new studio. Email hello@hone.care.",
+  };
+
   return (
     <main
       style={{
@@ -75,16 +125,82 @@ export default async function NoAccessPage({
           className="font-[var(--font-fraunces)] mb-6 text-[32px] font-bold leading-[1.05]"
           style={{ letterSpacing: "-0.02em", color: PALETTE.ink }}
         >
-          {heading}
+          {readyStudio !== null
+            ? "Your studio is ready"
+            : pending
+              ? "Confirming your payment"
+              : purchase
+                ? "Start your studio"
+                : heading}
         </h1>
 
         <p
           className="mb-10 text-[16px] leading-[1.6]"
           style={{ color: PALETTE.muted }}
         >
-          {body}
+          {readyStudio !== null
+            ? `Your payment is confirmed and ${readyStudio} is ready. Accept your owner invitation to open it.`
+            : pending
+              ? "Once Stripe confirms your payment, Hone will open your studio setup automatically."
+              : purchase
+                ? "Choose your plan and pay with Stripe. You add your studio details after payment."
+                : (receptionistBody ?? body)}
         </p>
 
+        {readyStudio !== null && (
+          <div className="mb-8 flex flex-col items-center gap-3">
+            <Link
+              href="/accept-invitation"
+              prefetch={false}
+              className="inline-flex items-center justify-center px-7 py-3 text-[14px] font-medium"
+              style={{ backgroundColor: PALETTE.ink, color: PALETTE.bg }}
+            >
+              Accept your invitation
+            </Link>
+            <p className="text-[14px]" style={{ color: PALETTE.muted }}>
+              If Hone emailed you an invitation, its link opens the same page.
+            </p>
+          </div>
+        )}
+        {pending && (
+          <PaymentConfirmation />
+        )}
+        {purchase && !pending && (
+          <form
+            action={beginStudioCheckout}
+            className="mb-8 grid gap-4 text-left"
+          >
+            <fieldset className="grid gap-2">
+              <legend className="font-medium">Your plan</legend>
+              {PLAN_KEYS.map((key) => (
+                <label key={key} className="flex items-start gap-2 rounded border p-3">
+                  <input type="radio" name="plan" value={key} defaultChecked={plan === key} required />
+                  <span>
+                    <strong>
+                      {PLANS[key].label} · US${PLANS[key].unitAmount / 100}/month
+                    </strong>
+                    <span className="block text-sm">{teamAllowance(key)}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <PolicyConsentCheckbox />
+            {reason && checkoutMessage[reason] && (
+              <p role="alert">{checkoutMessage[reason]}</p>
+            )}
+            {reason === "another-ineligible" && gate?.ownerInvitationStudio && (
+              <Link href="/accept-invitation" prefetch={false} className="text-center underline">
+                Accept your invitation
+              </Link>
+            )}
+            <button
+              className="rounded bg-neutral-900 p-3 text-white"
+              type="submit"
+            >
+              Continue to Stripe
+            </button>
+          </form>
+        )}
         {multiple && (
           <div className="mb-10 flex flex-col items-stretch gap-3">
             {memberships.map((m) => (
@@ -101,7 +217,10 @@ export default async function NoAccessPage({
                   >
                     {m.studioName}
                   </span>
-                  <span className="text-[13px]" style={{ color: PALETTE.muted }}>
+                  <span
+                    className="text-[13px]"
+                    style={{ color: PALETTE.muted }}
+                  >
                     {m.role === "owner" ? "Owner" : "Practitioner"}
                   </span>
                 </button>

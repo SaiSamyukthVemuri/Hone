@@ -160,10 +160,10 @@ describe("one filled button per view", () => {
     expect(header).not.toMatch(/bg-mineral/);
     expect(header).toMatch(/sticky top-0[^"]*\bbg-paper\b(?!\/)/);
   });
-  it("only the homepage turns the header's request off", () => {
+  it("the homepage hides the walkthrough in the header and can offer sandbox signup", () => {
     const header = read("app/_components/marketing/SiteHeader.tsx");
     expect(header).toMatch(/export function SiteHeader\(\{ cta = true \}/);
-    expect(header).toMatch(/\{cta \? \(\s*<CTAButton/);
+    expect(header).toMatch(/\{cta \|\| selfServe \? \(\s*<CTAButton/);
     expect(read("app/page.tsx")).toMatch(/<SiteHeader cta=\{false\} \/>/);
     const others = [...PAGE_FILES.filter((p) => p !== "app/page.tsx"), "app/_components/PolicyLayout.tsx"];
     for (const f of others) {

@@ -157,6 +157,7 @@ export const BROWSER_GROUPS = {
       "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",
+      "studio-signup-alert.spec.ts",
       "practitioner-journey.spec.ts",
       "practitioner-settings-boundary.spec.ts",
       "fett-photos-thumbnail-recovery.spec.ts",

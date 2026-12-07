@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
+import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 
 export type AcceptState = { error: string } | null;
 
@@ -49,6 +51,8 @@ export async function acceptInvitationAction(
     return { error: "Something went wrong. Please try again." };
   }
 
+  scheduleOwnerSignupAlerts(user.id);
+
   if (res.role === "receptionist" && isDeskEnabled()) {
     if (res.choose_studio === true) {
       await clearSelectedStudioId();
@@ -60,5 +64,7 @@ export async function acceptInvitationAction(
   if (res.choose_studio === true) {
     await clearSelectedStudioId();
   }
+  const studio = formData.get("studio");
+  if (typeof studio === "string" && STUDIO_ID_SHAPE.test(studio)) redirect("/open-studio?studio=" + studio);
   redirect("/dashboard");
 }

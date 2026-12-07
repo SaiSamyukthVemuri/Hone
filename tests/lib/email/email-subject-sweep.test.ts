@@ -18,7 +18,7 @@ import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-li
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
-import { buildWelcomeEmail } from "@/lib/email/templates/welcome";
+import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
 import { buildWaitlistDeclineOwnerEmail } from "@/lib/email/templates/waitlist-decline-owner";
@@ -208,9 +208,9 @@ const DECISIONS: Record<string, Decision[]> = {
     kind: "SUPERSEDES", why: "One per studio membership; a re-invite replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
     build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner" }),
   }],
-  buildWelcomeEmail: [{
-    kind: "SUPERSEDES", why: "One per new studio owner; a resend replaces the previous one. Staff-facing; takes no client data.",
-    build: (s) => buildWelcomeEmail({ ownerDisplayName: "Synthetic Owner", ownerEmail: "owner@synthetic.invalid", studioName: s, bookingUrl: "" }),
+  buildStudioWelcomeEmail: [{
+    kind: "SUPERSEDES", why: "One per new studio (0430's durable claim); an operator's resend replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
+    build: (s) => buildStudioWelcomeEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerName: "Synthetic Owner", plan: "studio", invited: true, paid: false, origin: "https://hone.care" }),
   }],
   buildWaitlistRecipientProofEmail: [{
     kind: "SUPERSEDES", why: "A new code makes every earlier code stop working, and the body says so (template header, 'KNOWN LIMITATION').",
@@ -244,7 +244,8 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
     "buildPostcareEmail", "buildIntakeRequestEmail",
   ],
   "lib/email/notify-appointment-moved.ts": ["buildAppointmentMovedEmail"],
-  "lib/email/send-welcome.ts": ["buildWelcomeEmail"],
+  "lib/email/send-welcome.ts": ["buildStudioWelcomeEmail"],
+  "lib/email/send-studio-welcome.ts": ["buildStudioWelcomeEmail"],
   "lib/email/new-client-waitlist-send.ts": { inline: "transport wrapper: sends what its callers built" },
   "lib/waitlist/delivery/send.ts": ["buildWaitlistInvitationEmail", "buildWaitlistRecipientProofEmail"],
   "lib/waitlist/decline-owner-email.ts": ["buildWaitlistDeclineOwnerEmail"],
@@ -255,8 +256,14 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "app/(app)/clients/[id]/portal-messages-actions.ts": ["buildPortalMessageNotificationEmail"],
   "app/(app)/settings/team/actions.ts": ["buildInvitationEmail"],
   "lib/billing/payment-receipt.ts": ["buildPaymentReceiptEmail"],
+  "app/api/cron/subscription-emails/route.ts": {
+    inline: "sandbox owner billing notices, restricted to the configured acceptance inbox; production subject/threading review belongs to HON-89 before activation",
+  },
   "lib/ops/alert-email.ts": {
     inline: "operator alert; subject is `[Hone CRITICAL] <event slug>`: grouping one failure class in one thread is intended, and it names no client, record or time",
+  },
+  "lib/platform-alerts/signup-alert.ts": {
+    inline: "HON-84 internal signup alert to Hone's own operator, one per new studio; subject is `[Hone] New studio owner activated` (or #1878's paid-studio subject on the paid path) and names no studio, owner, client or record",
   },
   "lib/platform-leads/alert-delivery.ts": {
     inline: "LEAD-ALERT-01 operator alert to Hone's own operator about a Hone sales lead (never a studio's client); subject is `New Hone <demo request|early-access signup> (<received time>)`, rendered by lib/platform-leads/alert-email.ts, and names no person",

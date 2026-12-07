@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { AcceptForm } from "./AcceptForm";
 
 export const metadata: Metadata = {
@@ -8,7 +9,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AcceptInvitationPage() {
+export default async function AcceptInvitationPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ studio?: string | string[] }>;
+}) {
+  const sp = (await searchParams) ?? {};
+  const studio = typeof sp.studio === "string" && STUDIO_ID_SHAPE.test(sp.studio) ? sp.studio : undefined;
   const supabase = await createClient();
   const {
     data: { user },
@@ -42,6 +49,7 @@ export default async function AcceptInvitationPage() {
             <AcceptForm
               studioName={info.studio_name}
               role={info.role ?? "practitioner"}
+              studio={studio}
             />
           </>
         ) : info.status === "ambiguous" ? (
