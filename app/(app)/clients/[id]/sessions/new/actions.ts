@@ -18,13 +18,21 @@ import type { Modality } from "@/lib/types/database";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { billingLockMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
 
 const COALESCE_MINUTES = 90;
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function startSessionAction(formData: FormData): Promise<void> {
+export type StartSessionRefusal = {
+  ok: false;
+  reason: "billing_paused";
+  message: string;
+  billingHref: string | null;
+};
+
+export async function startSessionAction(formData: FormData): Promise<StartSessionRefusal | void> {
   const clientId = formData.get("client_id");
   const modality = formData.get("modality");
   const appointmentIdRaw = formData.get("appointment_id");
@@ -95,6 +103,14 @@ export async function startSessionAction(formData: FormData): Promise<void> {
   rpcSpan.end();
 
   if (startErr) {
+    if (isBillingLockError(startErr)) {
+      return {
+        ok: false,
+        reason: "billing_paused",
+        message: billingLockMessage(practitioner.role),
+        billingHref: practitioner.role === "owner" ? "/settings/subscription" : null,
+      };
+    }
     if (appointmentId && mapSessionCommandError(startErr) === ASSIGNED_ELSEWHERE_RAISED) {
       redirect(sessionStartRefusalHref(clientId, appointmentId, "assigned_elsewhere"));
     }

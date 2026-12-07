@@ -1,14 +1,15 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { useSyncExternalStore } from "react";
+import { useActionState, useSyncExternalStore } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import {
   cx,
   CONTROL_DISABLED,
   FOCUS_RING,
 } from "@/components/ui/control-base";
-import { startSessionAction } from "./actions";
+import { startSessionAction, type StartSessionRefusal } from "./actions";
+import { StartSessionRefusalNotice } from "./StartSessionRefusalNotice";
 
 type Modality = "electrolysis" | "laser";
 
@@ -47,9 +48,15 @@ export function ModalityPicker({
   appointmentId: string | null;
 }) {
   const hydrated = useHydrated();
+  const [refusal, startAction] = useActionState(
+    async (_previous: StartSessionRefusal | null, formData: FormData) => (await startSessionAction(formData)) ?? null,
+    null,
+  );
   return (
+    <>
+    {refusal && <StartSessionRefusalNotice refusal={refusal} />}
     <form
-      action={startSessionAction}
+      action={startAction}
       className="grid gap-4 md:grid-cols-2"
       data-hydrated={hydrated ? "true" : undefined}
     >
@@ -61,6 +68,7 @@ export function ModalityPicker({
         <ModalityCard key={m.modality} {...m} />
       ))}
     </form>
+    </>
   );
 }
 
