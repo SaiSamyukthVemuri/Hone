@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 305,
+    "count": 306,
     "last": "0432_studio_taxes.sql",
-    "sha256": "80240a6b6574256ed368e54259708a599d8ac4c3723c8c8618baa6eb2d53e026"
+    "sha256": "c5c277afdabc9f3e8a2e9963bfb4dc44541b1729f8c7a3e09e6c3ee835c51907"
   },
   "public": {
     "tables": [
@@ -639,6 +639,7 @@
       "set_own_default_machine_frequency",
       "set_platform_rollout_mode",
       "set_practitioner_active_locked",
+      "set_practitioner_hours_enabled",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
@@ -685,6 +686,7 @@
       "studio_has_gone_live",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
+      "studio_practitioner_hours_on",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
       "studio_sms_lease_window",

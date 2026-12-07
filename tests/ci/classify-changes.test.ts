@@ -918,7 +918,8 @@ describe("classifier - the public booking surface selects every spec that books 
   };
 
   it("a change to the public booking ACTION selects all audited public-booking specs", () => {
-    expect(PUBLIC_BOOKING_SPECS).toHaveLength(25);
+    // 26 with HON-48's public-practitioner-choice.spec.ts (the public form's practitioner picker).
+    expect(PUBLIC_BOOKING_SPECS).toHaveLength(26);
     const selected = new Set(specsFor("app/book/[slug]/actions.ts"));
     const missing = PUBLIC_BOOKING_SPECS.filter((s: string) => !selected.has(s));
     expect(missing, "public-booking specs not selected for a change to the action").toEqual([]);

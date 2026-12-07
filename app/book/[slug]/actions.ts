@@ -16,10 +16,17 @@ import {
 } from "@/lib/rate-limit/public";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import {
+  PRACTITIONER_CHOICE_REFUSALS,
+  PRACTITIONER_UNAVAILABLE_MESSAGE,
+  loadPractitionerChoices,
+  parseChosenPractitionerId,
+} from "@/lib/booking/practitioner-choice";
 import { throwIfSlotReadFaulted } from "@/lib/booking/e2e-slot-read-fault";
+import { getPublicSlots, publicRangeContext } from "@/lib/booking/public-slots";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import {
   filterFutureSlots,
-  getAvailableSlots,
   type Slot,
 } from "@/lib/booking/slots";
 import {
@@ -133,6 +140,7 @@ export async function fetchPublicSlotsAction(params: {
   slug: string;
   serviceId: string;
   date: string;
+  practitionerId?: string | null;
 }): Promise<{ ok: true; slots: Slot[] } | { ok: false; error: string }> {
   const slotGate = await limitPublicSlots({
     headers: await headers(),
@@ -177,19 +185,23 @@ export async function fetchPublicSlotsAction(params: {
   }
   if (!service) return { ok: false, error: "Service not found." };
 
+  const chosen = parseChosenPractitionerId(params.practitionerId);
+  if (!chosen.ok) return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+  if (chosen.id) {
+    const offered = await loadPractitionerChoices(admin, studio.id, params.serviceId);
+    if (!offered.some((o) => o.id === chosen.id)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+    }
+  }
+
   try {
     throwIfSlotReadFaulted(params.slug);
-    const slots = await getAvailableSlots(
+    const slots = await getPublicSlots(
       admin,
-      {
-        id: studio.id,
-        timezone: studio.timezone,
-        default_appointment_duration_minutes:
-          studio.default_appointment_duration_minutes,
-        buffer_minutes: studio.buffer_minutes,
-      },
+      studio,
       params.date,
       service.default_duration_minutes,
+      chosen.id,
     );
     return { ok: true, slots: filterFutureSlots(slots) };
   } catch (err) {
@@ -205,6 +217,7 @@ export async function fetchNextAvailableDateAction(params: {
   slug: string;
   serviceId: string;
   fromDate: string;
+  practitionerId?: string | null;
 }): Promise<
   { ok: true; date: string | null } | { ok: false; error: string }
 > {
@@ -243,6 +256,15 @@ export async function fetchNextAvailableDateAction(params: {
   }
   if (!service) return { ok: false, error: "Service not found." };
 
+  const chosen = parseChosenPractitionerId(params.practitionerId);
+  if (!chosen.ok) return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+  if (chosen.id) {
+    const offered = await loadPractitionerChoices(admin, studio.id, params.serviceId);
+    if (!offered.some((o) => o.id === chosen.id)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+    }
+  }
+
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
     studio.timezone,
@@ -266,13 +288,7 @@ export async function fetchNextAvailableDateAction(params: {
 
   const range = await loadPublicSlotsByDate(
     admin,
-    {
-      studioId: studio.id,
-      timezone: studio.timezone,
-      publicBookingHorizonMonths: studio.public_booking_horizon_months,
-      bufferMinutes: studio.buffer_minutes,
-      serviceDurationMinutes: service.default_duration_minutes,
-    },
+    publicRangeContext(studio, service.default_duration_minutes, chosen.id),
     dates,
     nowRef,
     { stopAfterFirstMatch: true },
@@ -314,6 +330,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const slug = trimmed(formData.get("slug"));
   const serviceId = trimmed(formData.get("service_id"));
   const startsAtRaw = trimmed(formData.get("starts_at"));
+  const chosenPractitioner = parseChosenPractitionerId(formData.get("practitioner_id"));
   const name = trimmed(formData.get("name"));
   const email = trimmed(formData.get("email")).toLowerCase();
   const smsConsent = formData.get("sms_consent") === "true";
@@ -469,19 +486,25 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     return { ok: false, error: NEW_CLIENT_MUST_BOOK_CONSULTATION_ERROR };
   }
 
+  if (!chosenPractitioner.ok) {
+    return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+  }
+  const practitionerChoiceId = chosenPractitioner.id;
+  if (practitionerChoiceId) {
+    const offered = await loadPractitionerChoices(admin, studio.id, serviceId);
+    if (!offered.some((o) => o.id === practitionerChoiceId)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+    }
+  }
+
   const dateStr = localDateString(start, studio.timezone);
   try {
-    const slots = await getAvailableSlots(
+    const slots = await getPublicSlots(
       admin,
-      {
-        id: studio.id,
-        timezone: studio.timezone,
-        default_appointment_duration_minutes:
-          studio.default_appointment_duration_minutes,
-        buffer_minutes: studio.buffer_minutes,
-      },
+      studio,
       dateStr,
       service.default_duration_minutes,
+      practitionerChoiceId,
     );
     const free = slots.some((s) => new Date(s.start).getTime() === start.getTime());
     if (!free) {
@@ -704,7 +727,11 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         p_referral_source: referralSource,
       })
     : clientType === "new"
-    ? await admin.rpc("create_public_appointment_for_new_client", {
+    ? await admin.rpc(
+        practitionerChoiceId
+          ? "create_public_appointment_for_new_client_v2"
+          : "create_public_appointment_for_new_client",
+        {
         ...commitArgs,
         p_client_name: clientName,
         p_client_email: email,
@@ -712,11 +739,17 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         p_sms_consent_at: resolvedClientId ? null : clientSmsConsentAt,
         p_legacy_bridge_waitlist: newClientAdmissionLegacyBridgeWaitlist(studio.slug),
         p_entry_id: atomicEntryId,
+        ...(practitionerChoiceId ? { p_practitioner_id: practitionerChoiceId } : {}),
       })
     : atomicEntryId
     ? await admin.rpc("create_waitlist_public_appointment", {
         ...commitArgs,
         p_entry_id: atomicEntryId,
+      })
+    : practitionerChoiceId
+    ? await admin.rpc("create_public_appointment_v2", {
+        ...commitArgs,
+        p_practitioner_id: practitionerChoiceId,
       })
     : await admin.rpc("create_public_appointment", commitArgs);
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
@@ -809,6 +842,15 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     return { ok: false, error: archivedClientCollisionError(studio.name) };
   }
 
+  if (
+    !rpcErr &&
+    !invitedCommand &&
+    rawCommandResult !== null &&
+    PRACTITIONER_CHOICE_REFUSALS.has(rawCommandResult)
+  ) {
+    return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
+  }
+
   const committedClientId =
     (commandRow?.client_id as string | undefined) ?? resolvedClientId;
   if (!rpcErr && !committedClientId) {
@@ -885,6 +927,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     }
     if (commandResult === "invalid_service") {
       return { ok: false, error: "Service no longer available." };
+    }
+    if (PRACTITIONER_CHOICE_REFUSALS.has(commandResult)) {
+      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
     }
     logInternalBookingError("public_booking_command_refused", {
       code: failureCode(null, commandResult),
@@ -1204,18 +1249,9 @@ async function loadPublicReadiness(
         .select("id", { count: "exact", head: true })
         .eq("studio_id", studioId)
         .eq("active", true),
-      admin
-        .from("studio_availability_default")
-        .select("is_open,open_time,close_time")
-        .eq("studio_id", studioId)
-        .eq("is_open", true),
+      readOpenStudioWideWeeklyDays(admin, studioId),
     ]);
-  const openAvailabilityDaysCount = (availabilityRows ?? []).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRows);
   return {
     bookable: isPubliclyBookable({
       activeServicesCount: activeServicesCount ?? 0,

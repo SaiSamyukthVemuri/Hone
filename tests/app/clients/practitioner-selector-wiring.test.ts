@@ -11,7 +11,7 @@ describe("target-aware slot loader + eligible-practitioners action", () => {
     expect(ACTIONS).toMatch(/practitionerId\?: string \| null/);
     expect(ACTIONS).toMatch(/practitioner_capacity_enabled: studio\.practitioner_capacity_enabled/);
     expect(ACTIONS).toMatch(/practitioner\.role === "owner" && params\.practitionerId/);
-    expect(ACTIONS).toMatch(/capacityOn \? target : null/);
+    expect(ACTIONS).toMatch(/practitionerHoursOn\(studio\) \? target : null/);
   });
   it("the slot loader never leaks a raw DB message", () => {
     expect(ACTIONS).not.toMatch(/error:\s*serviceErr\.message/);

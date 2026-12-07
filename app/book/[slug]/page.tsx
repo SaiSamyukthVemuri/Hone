@@ -1,3 +1,4 @@
+import { loadPractitionerChoices, type PractitionerChoice } from "@/lib/booking/practitioner-choice";
 import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
@@ -18,6 +19,7 @@ import {
   isPubliclyBookable,
   UNAVAILABLE_PUBLIC_BOOKING_MESSAGE,
 } from "@/lib/booking/readiness";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
 export default async function PublicBookingPage({
@@ -41,11 +43,7 @@ export default async function PublicBookingPage({
         .order("sort_order", { ascending: true })
         .order("name")
         .order("id"),
-      admin
-        .from("studio_availability_default")
-        .select("day_of_week,is_open,open_time,close_time")
-        .eq("studio_id", studio.id)
-        .eq("is_open", true),
+      readOpenStudioWideWeeklyDays(admin, studio.id),
     ]);
   if (servicesRes.error) {
     throw new Error(`Failed to load services: ${dbErrorCode(servicesRes.error)}`);
@@ -56,12 +54,7 @@ export default async function PublicBookingPage({
     );
   }
   const services = (servicesRes.data ?? []) as Service[];
-  const openAvailabilityDaysCount = (availabilityRes.data ?? []).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRes.data);
 
   const publicAdmission = await getNewClientAdmissionMode(studio);
 
@@ -76,6 +69,16 @@ export default async function PublicBookingPage({
     structurallyBookable: bookable,
   });
   const showAdmissionAwareForm = surface !== "setup_notice";
+
+  const practitionerChoices: Record<string, PractitionerChoice[]> = {};
+  if (studio.public_practitioner_choice_enabled === true) {
+    const lists = await Promise.all(
+      services.map((svc) => loadPractitionerChoices(admin, studio.id, svc.id)),
+    );
+    services.forEach((svc, i) => {
+      if (lists[i].length > 0) practitionerChoices[svc.id] = lists[i];
+    });
+  }
 
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
@@ -125,6 +128,7 @@ export default async function PublicBookingPage({
               clientPortalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
               studioAddress={studio.address ?? null}
               services={services}
+              practitionerChoices={practitionerChoices}
               defaultDate={today}
               minDate={horizon.minDateStr}
               maxDate={horizon.maxDateStr}

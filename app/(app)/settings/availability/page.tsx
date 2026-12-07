@@ -28,6 +28,8 @@ import type {
 } from "./ScopeField";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
+import { practitionerHoursOn, savedPersonalHoursExist } from "@/lib/booking/practitioner-hours";
+import { PractitionerHoursSwitch } from "./PractitionerHoursSwitch";
 
 function toScopeProps(dir: PractitionerDirectory): {
   selectable: ScopeSelectable[];
@@ -99,21 +101,26 @@ export default async function AvailabilitySettingsPage({
   const ninetyDaysOut = addDays(today, 90);
   const nowIso = new Date().toISOString();
   const capacityOn = studio.practitioner_capacity_enabled === true;
+  const hoursOn = practitionerHoursOn(studio);
+  const hoursSwitch = capacityOn ? null : <PractitionerHoursSwitch enabled={hoursOn} />;
 
-  if (!capacityOn) {
+  if (!hoursOn) {
     const supabase = await createClient();
     const legacyScope: ScopeLoad = { mode: "legacy" };
-    const [defaults, overrides, blockouts, recurringRules, timedBlocks] =
+    const [defaults, overrides, blockouts, recurringRules, timedBlocks, savedKept] =
       await Promise.all([
         studioWideDefaults(supabase, studio.id),
         studioWideOverrides(supabase, studio.id, today, ninetyDaysOut),
         getBlockouts(studio.id),
         getScopedRecurringBreakRulesSafe(supabase, studio.id, legacyScope),
         getScopedUpcomingTimedBlocksSafe(supabase, studio.id, nowIso, legacyScope),
+        savedPersonalHoursExist(supabase, studio.id, null, today),
       ]);
     return (
       <section className="flex flex-col gap-10">
         <Header />
+        {}
+        <PractitionerHoursSwitch enabled={false} savedHoursKept={savedKept} />
         <AvailabilityClient
           studioSlug={studio.slug}
           appOrigin={getRequiredAppOrigin()}
@@ -148,7 +155,7 @@ export default async function AvailabilitySettingsPage({
   );
 
   if (scope.kind === "studio") {
-    const studioScopeLoad: ScopeLoad = { mode: "studio-default" };
+    const studioScopeLoad: ScopeLoad = capacityOn ? { mode: "studio-default" } : { mode: "legacy" };
     const [defaults, overrides, blockouts, recurringRules, timedBlocks, dir] =
       await Promise.all([
         studioWideDefaults(supabase, studio.id),
@@ -163,6 +170,7 @@ export default async function AvailabilitySettingsPage({
     return (
       <section className="flex flex-col gap-10">
         <Header />
+        {hoursSwitch}
         {scopeSelector}
         <AvailabilityClient
           studioSlug={studio.slug}
@@ -174,7 +182,7 @@ export default async function AvailabilitySettingsPage({
         <RecurringBreaksSection
           rules={recurringRules}
           timeFormat={resolveTimeFormat(studio)}
-          capacityOn
+          capacityOn={capacityOn}
           viewScope={viewScope}
           selectable={scopeProps.selectable}
           directory={scopeProps.directory}
@@ -184,7 +192,7 @@ export default async function AvailabilitySettingsPage({
           timeFormat={resolveTimeFormat(studio)}
           todayLocal={today}
           blocks={timedBlocks}
-          capacityOn
+          capacityOn={capacityOn}
           viewScope={viewScope}
           selectable={scopeProps.selectable}
           directory={scopeProps.directory}
@@ -210,18 +218,34 @@ export default async function AvailabilitySettingsPage({
     kind: "practitioner",
     practitionerId: current.id,
   };
+  const weekEditor = (
+    <PractitionerWeekEditor
+      practitionerId={current.id}
+      practitionerName={current.display_name}
+      practitionerColor={current.color}
+      timeFormat={resolveTimeFormat(studio)}
+      week={week}
+      overrides={overrides}
+    />
+  );
+  if (!capacityOn) {
+    return (
+      <section className="flex flex-col gap-10">
+        <Header />
+        {hoursSwitch}
+        {scopeSelector}
+        {weekEditor}
+        <p data-testid="hours-only-blocks-note" className="text-sm text-neutral-500">
+          Repeating breaks and blocked time apply to the whole studio. Manage them under Studio default.
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="flex flex-col gap-10">
       <Header />
       {scopeSelector}
-      <PractitionerWeekEditor
-        practitionerId={current.id}
-        practitionerName={current.display_name}
-        practitionerColor={current.color}
-        timeFormat={resolveTimeFormat(studio)}
-        week={week}
-        overrides={overrides}
-      />
+      {weekEditor}
       <RecurringBreaksSection
         rules={recurringRules}
         timeFormat={resolveTimeFormat(studio)}

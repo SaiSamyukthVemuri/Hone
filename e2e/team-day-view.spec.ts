@@ -681,7 +681,7 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
     });
   });
 });
-test.describe("capacity-off Day: each column shows that practitioner's own hours", () => {
+test.describe("capacity-off Day: studio hours while individual hours are off, each practitioner's own while on", () => {
   let own: E2eSeed;
   let ownDay: string;
   let team: Array<{ id: string; name: string; color: string; open: string; close: string; source: "own" | "studio"; text: string }>;
@@ -729,32 +729,35 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
   ]) {
     test.describe(vp.label, () => {
       test.use({ viewport: vp.viewport, hasTouch: vp.touch });
-      test(`${vp.label}: each column's band and header match that practitioner's own hours; the tint stays booking's`, async ({ page }) => {
-        await loginAsOwner(page, own);
-        await page.goto(`/calendar?view=day&day=${ownDay}`);
-        await expect(page.getByTestId("team-day-column")).toHaveCount(team.length);
-        const bands = new Set<string>();
-        for (const p of team) {
+      test(`${vp.label}: switch off shows the studio's hours in every column; switch on shows each practitioner's own`, async ({ page }) => {
+        const setSwitch = (on: boolean) =>
+          sql("update public.studios set practitioner_hours_enabled=$2 where id=$1", [own.studioId, on]);
+        const expectColumn = async (p: (typeof team)[number], open: string, close: string, text: string, source: "own" | "studio") => {
           const h = header(page, p.id);
-          await expect(h.getByTestId("team-day-column-hours")).toHaveText(p.text);
-          await expect(h.getByTestId("team-day-column-hours")).toHaveAttribute("data-hours-source", p.source);
-          await expect(h.getByTestId("team-day-column-hours-source")).toHaveCount(p.source === "studio" ? 1 : 0);
-          if (p.source === "studio") await expect(h.getByTestId("team-day-column-hours-source")).toHaveText("Studio hours");
-          await expect(h.getByTestId("team-day-booking-note")).toHaveCount(p.source === "own" ? 1 : 0);
-          if (p.source === "own") await expect(h.getByTestId("team-day-booking-note")).toHaveText("Booking follows studio hours");
+          await expect(h.getByTestId("team-day-column-hours")).toHaveText(text);
+          await expect(h.getByTestId("team-day-column-hours")).toHaveAttribute("data-hours-source", source);
+          await expect(h.getByTestId("team-day-column-hours-source")).toHaveCount(source === "studio" ? 1 : 0);
+          if (source === "studio") await expect(h.getByTestId("team-day-column-hours-source")).toHaveText("Studio hours");
+          await expect(h.getByTestId("team-day-booking-note")).toHaveCount(0);
           const band = column(page, p.id).getByTestId("team-day-working-band");
           await expect(band).toHaveCount(1);
           const span = await band.evaluate((el) => `${(el as HTMLElement).style.top}+${(el as HTMLElement).style.height}`);
-          expect(span).toBe(`${offset(p.open)}px+${offset(p.close) - offset(p.open)}px`);
-          bands.add(span);
+          expect(span).toBe(`${offset(open)}px+${offset(close) - offset(open)}px`);
           const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
           expect(await band.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(headerBg);
           expect(await tints(column(page, p.id))).toEqual([
-            `0px+${offset("09:00")}px`,
-            `${offset("17:00")}px+${(23 - GRID_START_HOUR) * 60 - offset("17:00")}px`,
+            `0px+${offset(open)}px`,
+            `${offset(close)}px+${(23 - GRID_START_HOUR) * 60 - offset(close)}px`,
           ]);
-        }
-        expect(bands.size).toBe(team.length);
+          return span;
+        };
+        await setSwitch(false);
+        await loginAsOwner(page, own);
+        await page.goto(`/calendar?view=day&day=${ownDay}`);
+        await expect(page.getByTestId("team-day-column")).toHaveCount(team.length);
+        for (const p of team) await expectColumn(p, "09:00", "17:00", "9:00 AM – 5:00 PM", "studio");
+        await expect(page.getByText("7:00 AM – 1:00 PM")).toHaveCount(0);
+        await expect(page.getByText("12:00 PM – 8:00 PM")).toHaveCount(0);
         const rae = team[1];
         for (const p of team) {
           await expect(column(page, p.id).getByTestId("team-day-unenforced-block")).toHaveCount(p.id === rae.id ? 1 : 0);
@@ -767,7 +770,19 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
         await expect(column(page, rae.id).getByRole("button", { name: `Open quick-book draft for ${rae.name} on ${ownDay}` })).toHaveCount(1);
         expect(blockId).toBeTruthy();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        await page.screenshot({ path: test.info().outputPath(`hon48-own-hours-${vp.label}.png`) });
+        await page.screenshot({ path: test.info().outputPath(`hon48-own-hours-off-${vp.label}.png`) });
+        await setSwitch(true);
+        try {
+          await page.reload();
+          await expect(page.getByTestId("team-day-column")).toHaveCount(team.length);
+          const bands = new Set<string>();
+          for (const p of team) bands.add(await expectColumn(p, p.open, p.close, p.text, p.source));
+          expect(bands.size).toBe(team.length);
+          await expect(column(page, rae.id).getByTestId("team-day-unenforced-block")).toHaveCount(1);
+          await page.screenshot({ path: test.info().outputPath(`hon48-own-hours-on-${vp.label}.png`) });
+        } finally {
+          await setSwitch(false);
+        }
       });
     });
   }

@@ -29,6 +29,7 @@ export const STUDIO_SETTINGS = {
   practitioner_capacity_enabled: { default: false, kind: "preference", readAt: "action" },
   practitioner_capacity_booking_enabled: { default: false, kind: "rollout", readAt: "action" },
   public_practitioner_choice_enabled: { default: false, kind: "preference", readAt: "action" },
+  practitioner_hours_enabled: { default: false, kind: "preference", readAt: "action" },
   late_cancel_fee_enabled: { default: false, kind: "preference", readAt: "action" },
   no_show_fee_enabled: { default: false, kind: "preference", readAt: "action" },
   google_calendar_connection_enabled: { default: false, kind: "preference", readAt: "action" },
