@@ -67,6 +67,7 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/invitation/") ||
     pathname.startsWith("/text-consent/") ||
     pathname.startsWith(`${WAITLIST_TEXTS_RECONSENT_PATH}/`) ||
+    // Security: portal routes are a separate auth realm; their pages check the portal session server-side.
     pathname === "/portal" ||
     pathname === "/portal/login" ||
     pathname.startsWith("/portal/verify/") ||
@@ -97,6 +98,7 @@ export async function updateSession(request: NextRequest) {
 
   const isDeskRoute = isDeskEnabled() && isDeskPath(pathname);
 
+  // Security: an authenticated user with no active practitioner row is not admitted (invite-only).
   if (
     user &&
     !isPublicRoute &&
@@ -131,6 +133,7 @@ export async function updateSession(request: NextRequest) {
           url.searchParams.set("reason", "multiple-studios");
         }
         const redirectResponse = NextResponse.redirect(url);
+        // Security: clear a stale or forged studio selection.
         if (selectedStudioId != null && !hasValidSelection) {
           redirectResponse.cookies.delete("hone_selected_studio");
         }
