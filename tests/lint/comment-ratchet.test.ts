@@ -13,6 +13,7 @@ import {
   deleteComments,
   fileComments,
   firstDifference,
+  listSourceFiles,
   readBaseline,
   ratchetViolations,
 } from "../../scripts/comments/census.mjs";
@@ -179,6 +180,25 @@ describe("comment deletion codemod", () => {
     writeFileSync(path.join(dir, file), `doIt(); ${original}`);
     expect(() => applyDeletions(dir, [{ file, frozen: false, parts }])).toThrow(/stale inventory/);
     expect(readFileSync(path.join(dir, file), "utf8")).toBe(`doIt(); ${original}`);
+  });
+});
+
+describe("file listing", () => {
+  it("lists a file with an unresolved merge conflict once, not once per conflict stage", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "comment-conflict-"));
+    const run = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: dir, stdio: "pipe" });
+    run("init", "-q", "-b", "main");
+    writeFileSync(path.join(dir, "a.ts"), "const a = 0;\n");
+    run("add", "a.ts");
+    run("commit", "-qm", "base");
+    run("checkout", "-qb", "side");
+    writeFileSync(path.join(dir, "a.ts"), "const a = 1;\n");
+    run("commit", "-qam", "side");
+    run("checkout", "-q", "main");
+    writeFileSync(path.join(dir, "a.ts"), "const a = 2;\n");
+    run("commit", "-qam", "main");
+    expect(() => run("merge", "-q", "side")).toThrow();
+    expect(listSourceFiles(dir)).toEqual(["a.ts"]);
   });
 });
 

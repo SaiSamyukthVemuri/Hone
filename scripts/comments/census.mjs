@@ -10,9 +10,8 @@ import { exemptionReason, isExcludedPath, isFrozenPath, isSourcePath } from "./p
 export const BASELINE_PATH = "scripts/comments/baseline.json";
 
 export function listSourceFiles(root) {
-  return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 })
-    .split("\0")
-    .filter((p) => p && isSourcePath(p) && !isExcludedPath(p));
+  const paths = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0");
+  return [...new Set(paths)].filter((p) => p && isSourcePath(p) && !isExcludedPath(p));
 }
 
 function scriptComments(path, code) {
