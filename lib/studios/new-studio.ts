@@ -1,8 +1,3 @@
-// PR #254: pure input validation/normalization for the internal New Studio
-// Wizard (app/admin/studios/new). No I/O, the operator gate (isAdmin) and the
-// service-role inserts live in the server action. Kept pure so the rules are
-// unit-tested directly without mocking Supabase.
-
 export type NewStudioInput = {
   name: string;
   slug: string;
@@ -17,16 +12,9 @@ export type ParseResult =
   | { ok: true; value: NewStudioInput }
   | { ok: false; error: string };
 
-// Mirrors app/(app)/settings/booking/actions.ts SLUG_RE so wizard-created
-// slugs obey the same rules as the booking surface: lowercase alnum + hyphens,
-// no leading/trailing hyphen, 1–64 chars. Kept local (not shared) to avoid
-// modifying the booking action in this PR.
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Routes the marketing/app/admin surface owns; a studio booking slug may not
-// collide with one. Superset of the booking action's reserved list (adds the
-// routes introduced since: demo, manage, no-access, portal, records).
 const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "admin",
   "api",
@@ -50,9 +38,6 @@ const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "terms",
 ]);
 
-// IANA time-zone validation. There is no canonical zone list or validator
-// anywhere in the codebase (the booking action accepts the raw string), so the
-// wizard validates here: Intl throws RangeError for an unknown zone.
 export function isValidTimeZone(tz: string): boolean {
   if (!tz) return false;
   try {
@@ -107,7 +92,6 @@ export function parseNewStudioInput(raw: {
     return { ok: false, error: `Booking slug "${slug}" is reserved.` };
   }
 
-  // Default matches the manual runbook and studios.timezone column default.
   const timezone = str(raw.timezone) || "America/Toronto";
   if (!isValidTimeZone(timezone)) {
     return { ok: false, error: `"${timezone}" is not a valid IANA time zone.` };

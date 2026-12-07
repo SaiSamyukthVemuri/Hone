@@ -2,10 +2,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DECLINE_READ_PAGE, type DeclineRecords, type EntryFacts } from "@/lib/waitlist/decline-visibility";
 import { readFollowUps, type FollowUpList } from "@/lib/waitlist/followups-owner";
 
-// The owner's own session reads (RLS decides); the only other read is the existing owner follow-up command, which re-derives the owner itself. Reads ids, times and (for the section only) names and statuses.
-// Contact details are NOT read here: they come only from the existing contact read, for the rows shown. Nothing is logged but a code.
-
-/** Every declined invitation of the studio. Trusted only when the exact count equals the rows returned (the Data API cuts a response at 1000 rows). */
 export async function loadDeclineRecords(db: SupabaseClient, studioId: string): Promise<DeclineRecords> {
   try {
     const r = await db
@@ -24,7 +20,6 @@ export async function loadDeclineRecords(db: SupabaseClient, studioId: string): 
 
 const CHUNK = 100;
 
-/** Name and state for exactly the entries shown. Null when unreadable (the rows then say so). */
 export async function loadDeclinedEntryFacts(db: SupabaseClient, studioId: string, entryIds: readonly string[]): Promise<Map<string, EntryFacts> | null> {
   const out = new Map<string, EntryFacts>();
   try {
@@ -52,21 +47,11 @@ async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>
   return out;
 }
 
-/**
- * Each shown invitation's OWN follow-ups through the existing owner command's invitation-scoped form, which includes closed follow-ups whose
- * answers were erased or are past retention (the page list leaves those out). At most the people shown, ten at a time. A read that fails is
- * `unknown` for that invitation only.
- */
 export async function loadScopedFollowUps(studioId: string, actorUserId: string | null, invitationIds: readonly string[]): Promise<Map<string, FollowUpList>> {
   const results = await inBatches(invitationIds, (id) => readFollowUps(studioId, actorUserId, id));
   return new Map(invitationIds.map((id, i) => [id, results[i]!]));
 }
 
-/**
- * The queue page each entry sits on, so the link lands on a page that contains it: its position in its own status section under the SAME total
- * order the queue uses (joined_at, then id), as a head-only count of the entries ahead of it. An entry whose count cannot be read is simply
- * absent from the result, and the caller then offers no link for it.
- */
 export async function loadEntryQueuePages(
   db: SupabaseClient,
   studioId: string,

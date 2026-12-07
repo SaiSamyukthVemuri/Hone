@@ -1,14 +1,5 @@
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
 import { withReference } from "@/lib/email/subject-reference";
-// Practitioner-triggered intake reissue email (PR: intake reissue +
-// history). Sent when the practitioner clicks "Request intake update"
-// from the client profile. Distinct from the booking-confirmation
-// intake link block, which is appended to the booking confirmation
-// itself and is not a standalone email.
-//
-// Copy is deliberately neutral. No mention of internal testing, no
-// mention of deletion, no overclaiming. The practitioner can give the
-// client a reason in person if relevant.
 
 export type IntakeRequestEmail = {
   subject: string;
@@ -19,16 +10,10 @@ export type IntakeRequestEmail = {
 export function buildIntakeRequestEmail(p: {
   studioName: string;
   intakeUrl: string;
-  // Per-intake-form label (emailIntakeReference): each reissue creates a new
-  // intake row, so two requests must not thread together
-  // (tests/lib/email/email-subject-sweep.test.ts).
   intakeReference: string;
 }): IntakeRequestEmail {
   const studioName = p.studioName.trim() || "Your studio";
   const subject = withReference("Please complete your updated intake form", p.intakeReference);
-  // PREVIEW RULE (HIPAA-READY-01, #828): this sentence opens the body, so a
-  // client that strips the preheader filler previews it. "visit", not
-  // "treatment": the opening states no treatment fact.
 
   const text = [
     `${studioName} is asking you to complete an updated intake form before your appointment or next visit.`,

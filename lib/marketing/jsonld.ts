@@ -1,16 +1,9 @@
-// Pure JSON-LD builders (no React) so structured data is unit-testable and can
-// never drift from the visible content it is derived from. Rendered by the
-// <JsonLd> component. No aggregateRating, no review, no fabricated data
-// (addendum §7). Visible prices must equal the offer prices, both come from the
-// same PRICING_PLANS source of truth.
-
 import { CANONICAL_HOST, CONTACT_EMAIL, CURRENCY, MARKETING_PAGES, PRICING_PLANS } from "./content";
 import type { ResourceArticle } from "./resources";
 
 const abs = (path: string): string =>
   path === "/" ? CANONICAL_HOST : `${CANONICAL_HOST}${path}`;
 
-/** Parse the numeric monthly price from a "US$49" label. */
 export function priceValue(label: string): number {
   return Number(/\d+(?:\.\d+)?/.exec(label)?.[0] ?? Number.NaN);
 }
@@ -36,16 +29,6 @@ export function webSiteLd() {
   };
 }
 
-/** SoftwareApplication with an OfferCatalog of the published plans (USD; "Contact us" plans carry no price and no Offer). */
-/**
- * The homepage's own declared description, or a hard failure.
- *
- * THROWS RATHER THAN FALLING BACK. A silent `?? ""` would emit structured data
- * with an empty description if the route were ever renamed — invisible to every
- * test that only checks the shape, and read by search engines. The route is
- * declared in the same module, so its absence is a programming error and should
- * read like one.
- */
 function homeDescription(): string {
   const home = MARKETING_PAGES.find((p) => p.path === "/");
   if (!home?.description) {
@@ -70,15 +53,6 @@ export function softwareApplicationLd() {
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     url: CANONICAL_HOST,
-    // REUSES THE ROUTE'S OWN DESCRIPTION — deck §2: "OG description and JSON-LD
-    // description reuse the description".
-    //
-    // THIS FILE'S HEADER ALREADY PROMISED THIS AND THE CODE DID NOT KEEP IT.
-    // It says structured data "can never drift from the visible content it is
-    // derived from", while this field held a SECOND, independently written
-    // homepage description. That is exactly how it came to still emit retired
-    // copy after the route metadata was updated: nothing compared the two. One
-    // source now, so the drift is not merely fixed but unrepresentable.
     description: homeDescription(),
     offers: {
       "@type": "OfferCatalog",
@@ -119,7 +93,6 @@ export function articleLd(a: ResourceArticle) {
   };
 }
 
-/** FAQPage, must be built from the SAME questions shown visibly on the page. */
 export function faqPageLd(faq: { q: string; a: string }[]) {
   return {
     "@context": "https://schema.org",

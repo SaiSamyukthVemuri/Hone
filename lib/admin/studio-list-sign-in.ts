@@ -6,7 +6,6 @@ export type StudioListSignIn = Exclude<StaffSignInState, { state: "account_remov
 type Membership = { id: string; studio_id: string; user_id: string };
 type StaffTable = "practitioners" | "studio_receptionists";
 
-// Bound the studio_id filter URL and page memberships independently of roster size.
 const STUDIO_BATCH_SIZE = 50;
 const PAGE_SIZE = 500;
 
@@ -27,8 +26,6 @@ async function readMemberships(admin: SupabaseClient, table: StaffTable, studioI
       if (error || !data) return null;
       if (data.length === 0) return count ? null : members;
       members.push(...data);
-      // count covers the remaining filtered rows, even when the API row cap
-      // is smaller than PAGE_SIZE. A short page alone never proves completion.
       if (count === data.length) return members;
       const last = data[data.length - 1].id;
       if (!last || (after && last <= after)) return null;

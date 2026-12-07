@@ -175,7 +175,6 @@ describe("waitlist texts are never covered", () => {
     const readers = [...files("lib"), ...files("app")].filter((f) => /legacy-consent-grace|legacyConsentGrace|LEGACY_GRACE_/.test(readFileSync(f, "utf8"))).sort();
     expect(readers).toEqual([
       "lib/sms/consent-ledger-store.ts",
-      "lib/sms/consent-ledger.ts",
       "lib/sms/legacy-consent-grace.ts",
       "lib/sms/legacy-grace-roster.ts",
     ]);

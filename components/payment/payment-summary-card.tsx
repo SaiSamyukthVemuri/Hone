@@ -1,9 +1,3 @@
-// Compact, practitioner-facing payment summary header. Answers the only
-// questions Chloe needs during charting (is it paid? how much?) in one line,
-// without processor internals. Presentation only: it derives nothing and calls
-// no action; the caller passes the derived summary + slots the existing actions
-// and the owner-only technical disclosure as children.
-
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import type { PaymentSummary } from "@/lib/payments/payment-summary-presenter";
 
@@ -23,9 +17,7 @@ export function PaymentSummaryCard({
 }: {
   summary: PaymentSummary;
   heading?: string;
-  // e.g. "Jul 12, 2026 at 3:03 PM" or a receipt line: small secondary text.
   subLine?: React.ReactNode;
-  // actions, receipt status, technical disclosure.
   children?: React.ReactNode;
 }) {
   const amount = summary.amountCents == null ? "" : formatMoney(summary.amountCents, summary.currency);
@@ -44,7 +36,6 @@ export function PaymentSummaryCard({
             aria-hidden
             className={`inline-block h-2 w-2 shrink-0 rounded-full ${TONE_DOT[summary.tone]}`}
           />
-          {/* status is in the words, not just the dot colour */}
           <span>
             {summary.headline}
             {amount ? ` · ${amount}` : ""}

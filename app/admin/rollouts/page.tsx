@@ -5,10 +5,6 @@ import { CHARTING_ROLLOUT_KEY } from "@/lib/rollouts/charting-rollout";
 import { ALL_CONFIRM_PHRASE } from "@/lib/rollouts/admin-commands";
 import { addPilotStudioAction, removePilotStudioAction, setRolloutModeAction, type RolloutActionResult } from "./actions";
 
-// Operator control for the xCell MultiPlex and New view rollout. Admin-only: the layout redirects non-admins, this page re-checks, and every
-// action re-checks again. It shows studio NAMES only (never an id, owner email, client or machine data); an id travels only in a form's hidden
-// value. Turning it on creates nothing in any studio: it changes only what the existing code offers.
-
 export const dynamic = "force-dynamic";
 
 type Row = { mode: string; updated_by: string | null; updated_at: string | null; studio_id: string | null; studio_name: string | null; added_by: string | null; added_at: string | null };
@@ -36,7 +32,6 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
   const lastBy = rows ? await operatorLabel(admin, rows[0]?.updated_by ?? null) : null;
   const addedBy = new Map<string, string>();
   for (const id of new Set(pilots.map((p) => p.added_by).filter((x): x is string => !!x))) addedBy.set(id, await operatorLabel(admin, id));
-  // The picker: names only, studios not already in the pilot.
   const { data: studios } = await admin.from("studios").select("id, name").order("name", { ascending: true }).limit(500);
   const inPilot = new Set(pilots.map((p) => p.studio_id));
   const choices = ((studios ?? []) as { id: string; name: string }[]).filter((s) => !inPilot.has(s.id));

@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { aggregatorSteps, runAggregatorSteps } from "./helpers/aggregator-steps";
+// @ts-expect-error - .mjs utilities ship without type declarations
+import { EXTENDED_SHARDS as untypedExtendedShards } from "../../scripts/browser-groups.mjs";
+
+// The aggregator job has no checkout, so its "exactly N shards" is a literal.
+// This file pins that literal to the one source of truth.
+const EXTENDED_SHARDS = untypedExtendedShards as number;
+const ALL_EXTENDED = `[${Array.from({ length: EXTENDED_SHARDS }, (_, i) => i + 1).join(",")}]`;
 
 // THE FAIL-CLOSED CONTRACT of the stable required browser check.
 //
@@ -90,14 +97,15 @@ function runAggregate(over: Partial<GateEnv>): { code: number; out: string } {
   return { code: r.code, out: r.out };
 }
 
-// A healthy extended run, as observed on run 31123533948 attempt 2.
+// A healthy extended run, as observed on run 31123533948 attempt 2 (then four
+// shards; now EXTENDED_SHARDS).
 const HEALTHY_EXTENDED: GateEnv = {
   CHANGES_RESULT: "success",
   SHARD_RESULT: "success",
   BROWSER_RUN: "true",
   FULL_MATRIX: "true",
   EXTENDED: "true",
-  SHARDS: "[1,2,3,4]",
+  SHARDS: ALL_EXTENDED,
 };
 
 describe("the extracted script is the real one", () => {
@@ -232,20 +240,26 @@ describe("gate SUCCESS behaviour is unchanged", () => {
     expect(r.code).toBe(0);
   });
 
-  it("extended coverage must declare exactly four shards", () => {
+  it("extended coverage must declare exactly EXTENDED_SHARDS shards", () => {
+    expect(EXTENDED_SHARDS, "saturate-then-shard: 3 shards at 2 workers").toBe(3);
     expect(runAggregate(HEALTHY_EXTENDED).code).toBe(0);
     const short = runAggregate({ ...HEALTHY_EXTENDED, SHARDS: "[1]" });
     expect(short.code).not.toBe(0);
-    expect(short.out).toContain("exactly 4 shards");
+    expect(short.out).toContain(`exactly ${EXTENDED_SHARDS} shards`);
+    // The old width is refused too: a run planned before the change cannot pass.
+    expect(runAggregate({ ...HEALTHY_EXTENDED, SHARDS: "[1,2,3,4]" }).code).not.toBe(0);
+    // The literal in the workflow IS the module constant, in both places it appears.
+    expect(SCRIPT).toContain(`[ "$EXPECTED" -ne ${EXTENDED_SHARDS} ]`);
+    expect(SCRIPT).toContain(`exactly ${EXTENDED_SHARDS} shards, got $EXPECTED`);
   });
 
   it("reproduces the healthy attempt-2 verdict of run 31123533948", () => {
-    // gate success · required true · extended true · 4 shards → real-plan pass.
+    // gate success · required true · extended true · EXTENDED_SHARDS shards → real-plan pass.
     const r = runAggregate(HEALTHY_EXTENDED);
     expect(r.code).toBe(0);
     expect(r.out).toContain("gate result      : success");
     expect(r.out).toContain("browser required : true");
-    expect(r.out).toContain("expected shards  : 4");
-    expect(r.out).toContain("all 4 browser shard(s) passed");
+    expect(r.out).toContain(`expected shards  : ${EXTENDED_SHARDS}`);
+    expect(r.out).toContain(`all ${EXTENDED_SHARDS} browser shard(s) passed`);
   });
 });

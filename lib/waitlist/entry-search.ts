@@ -1,7 +1,4 @@
 import "server-only";
-// Name search across the owner's waitlist entries: Active, Released and Archived. OWNER ONLY, read-only, through the owner's own
-// session (RLS), scoped to the studio. Matches the NAME only, never contact details. Every result carries its own section label,
-// derived from the entry's recorded status, so two people with one name stay two results.
 import { createClient } from "@/lib/supabase/server";
 
 export const SEARCH_MIN = 2;
@@ -20,13 +17,11 @@ export const SECTION_OF_STATUS: Readonly<Record<string, EntrySection>> = {
   converted: "Booked",
 };
 
-/** Trim, collapse spaces, bound the length. Null when too short to search. */
 export function normalizeQuery(raw: string | null | undefined): string | null {
   const q = (raw ?? "").replace(/\s+/g, " ").trim().slice(0, SEARCH_MAX);
   return q.length >= SEARCH_MIN ? q : null;
 }
 
-/** Escape LIKE wildcards so a typed % or _ is matched literally. */
 export function likePattern(q: string): string {
   return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
@@ -34,7 +29,6 @@ export function likePattern(q: string): string {
 export type SearchHit = { id: string; name: string; status: string; section: EntrySection | null; joinedAt: string };
 export type SearchResult = { kind: "unknown" } | { kind: "ok"; hits: SearchHit[]; capped: boolean };
 
-/** One row to one hit, or null when the row is malformed. The single place a row's validity is decided. */
 export function hitFromRow(r: Record<string, unknown>): SearchHit | null {
   if (typeof r.id !== "string" || typeof r.name !== "string" || typeof r.status !== "string") return null;
   return {
@@ -76,14 +70,7 @@ export type ReleasedList = { kind: "unknown" } | { kind: "ok"; hits: SearchHit[]
 
 type RowWithTime = Record<string, unknown>;
 
-/**
- * Merge the expired and the released entries into ONE list, newest outcome first, capped.
- * The time is the entry's own recorded outcome time for the state it is in now: `expired_at` for an expired entry, `released_at` for a
- * released one (a person's decline also releases the entry, so it is the decline time too). An entry whose time is missing sorts last.
- * `capped` is true when anything was left out, so the cut is always the OLDEST outcomes.
- */
 export function mergeReleased(expiredRows: ReadonlyArray<RowWithTime>, releasedRows: ReadonlyArray<RowWithTime>, limit: number = RELEASED_LIMIT): { hits: SearchHit[]; capped: boolean } {
-  // The hit and its time are produced from the SAME row, so a malformed row that is dropped cannot shift any later row's time.
   const withTime = (rows: ReadonlyArray<RowWithTime>, col: string) =>
     rows.flatMap((r) => {
       const h = hitFromRow(r);
@@ -96,10 +83,6 @@ export function mergeReleased(expiredRows: ReadonlyArray<RowWithTime>, releasedR
   return { hits: all.slice(0, limit).map((x) => x.h), capped: all.length > limit };
 }
 
-/**
- * Entries whose status is expired or released, the MOST RECENT outcomes first, capped at RELEASED_LIMIT. Each state is read newest-first
- * with one extra row, so anything cut off is always older than everything shown. Read-only, owner session, studio-scoped.
- */
 export async function listReleasedEntries(studioId: string): Promise<ReleasedList> {
   try {
     const supabase = await createClient();
@@ -146,7 +129,6 @@ export function archivedFromRows(rows: ReadonlyArray<Record<string, unknown>>): 
   return out;
 }
 
-/** Removed (Archived) entries, most recently removed first. Read-only, owner session, studio-scoped. */
 export async function listArchivedEntries(studioId: string): Promise<ArchivedList> {
   try {
     const { data, error } = await (await createClient())

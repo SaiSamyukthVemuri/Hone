@@ -73,7 +73,7 @@ test("owner books for B: B is emailed, the owner is not, and the detail page nam
   // The assigned practitioner was emailed. The send happens after the commit,
   // so poll the ledger rather than assume it has landed.
   const toB = () =>
-    readResendLedger(mark).filter((r) => r.to.toLowerCase() === B.email.toLowerCase());
+    readResendLedger(mark, { to: B.email });
   await expect.poll(() => toB().length, { timeout: 20_000, message: "no email to the assigned practitioner" }).toBeGreaterThan(0);
   // The ledger records an attempt BEFORE its outcome is decided, so a row alone
   // proves only recipient selection. Every attempt to B must have been run in
@@ -84,9 +84,7 @@ test("owner books for B: B is emailed, the owner is not, and the detail page nam
   ).toEqual(toB().map(() => "success"));
 
   // The owner who made the booking did NOT receive the practitioner notification.
-  const ownerSubjects = readResendLedger(mark)
-    .filter((r) => r.to.toLowerCase() === seed.ownerEmail.toLowerCase())
-    .map((r) => r.subject);
+  const ownerSubjects = readResendLedger(mark, { to: seed.ownerEmail }).map((r) => r.subject);
   for (const record of toB()) {
     expect(ownerSubjects, "the owner received B's notification").not.toContain(record.subject);
   }
