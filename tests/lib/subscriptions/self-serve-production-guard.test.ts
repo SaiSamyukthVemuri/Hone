@@ -17,6 +17,11 @@ describe("self-serve at Hone's canonical production address", () => {
     ["the upper-case app origin", { NEXT_PUBLIC_APP_ORIGIN: "https://HONE.care" }],
     ["Vercel's production domain for the project", { VERCEL_PROJECT_PRODUCTION_URL: "hone.care" }],
     ["either signal, even when the other names staging", { NEXT_PUBLIC_APP_ORIGIN: "https://staging.hone.care", VERCEL_PROJECT_PRODUCTION_URL: "hone.care" }],
+    ["the app origin with a trailing dot", { NEXT_PUBLIC_APP_ORIGIN: "https://hone.care." }],
+    ["Vercel's production domain with a trailing dot", { VERCEL_PROJECT_PRODUCTION_URL: "hone.care." }],
+    ["nothing at all, on Vercel production (fails closed)", { VERCEL: "1", VERCEL_ENV: "production" }],
+    ["nothing usable at all, on Vercel (fails closed)", { VERCEL: "1", NEXT_PUBLIC_APP_ORIGIN: "not a url" }],
+    ["the app origin, even on a preview", { VERCEL: "1", VERCEL_ENV: "preview", NEXT_PUBLIC_APP_ORIGIN: "https://hone.care" }],
   ])("is refused with a test key, named by %s", (_label, where) => {
     expect(isSelfServeCheckoutEnabled({ ...ON, ...TEST_KEY, ...where })).toBe(false);
   });
@@ -36,8 +41,9 @@ describe("self-serve at Hone's canonical production address", () => {
 
 describe("CONTROL: everywhere else the flag alone decides", () => {
   it.each([
-    ["staging deployed with --prod", { VERCEL_ENV: "production", NEXT_PUBLIC_APP_ORIGIN: "https://staging.hone.care", VERCEL_PROJECT_PRODUCTION_URL: "staging.hone.care" }],
-    ["a preview", { VERCEL_ENV: "preview", VERCEL_URL: "hone-git-x.vercel.app" }],
+    // Staging is assumed to be a separate Vercel project, so its production domain is staging's own.
+    ["staging deployed with --prod", { VERCEL: "1", VERCEL_ENV: "production", NEXT_PUBLIC_APP_ORIGIN: "https://staging.hone.care", VERCEL_PROJECT_PRODUCTION_URL: "staging.hone.care" }],
+    ["a preview of the production project", { VERCEL: "1", VERCEL_ENV: "preview", VERCEL_URL: "hone-git-x.vercel.app", VERCEL_PROJECT_PRODUCTION_URL: "hone.care" }],
     ["local development", {}],
     ["a lookalike host", { NEXT_PUBLIC_APP_ORIGIN: "https://hone.care.example.test" }],
   ])("%s with a test key is allowed when the flag is on", (_label, where) => {

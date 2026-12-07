@@ -60,16 +60,19 @@ const CANONICAL_HOSTNAME = new URL(CANONICAL_HOST).hostname;
 function hostnameOf(raw: string | undefined): string | null {
   if (!raw) return null;
   try {
-    return new URL(raw.includes("://") ? raw : `https://${raw}`).hostname.toLowerCase().replace(/^www\./, "");
+    const host = new URL(raw.includes("://") ? raw : `https://${raw}`).hostname.toLowerCase();
+    return host.replace(/\.+$/, "").replace(/^www\./, "") || null;
   } catch {
     return null;
   }
 }
 
 function servesCanonicalProductionHost(env: SubscriptionEnv): boolean {
-  return [env.NEXT_PUBLIC_APP_ORIGIN, env.VERCEL_PROJECT_PRODUCTION_URL].some(
-    (raw) => hostnameOf(raw) === CANONICAL_HOSTNAME,
-  );
+  const appHost = hostnameOf(env.NEXT_PUBLIC_APP_ORIGIN);
+  const projectHost = hostnameOf(env.VERCEL_PROJECT_PRODUCTION_URL);
+  if (appHost === CANONICAL_HOSTNAME) return true;
+  if (projectHost === CANONICAL_HOSTNAME && env.VERCEL_ENV !== "preview") return true;
+  return Boolean(env.VERCEL) && appHost === null && projectHost === null;
 }
 
 export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
