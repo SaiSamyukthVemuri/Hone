@@ -3,30 +3,20 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compile } from "tailwindcss";
 import { appointmentLanes, appointmentCollisionGroups, appointmentNeedsChooser, calendarCollisionGroups, calendarGroupNeedsChooser, chooserSummaryRows } from "@/lib/calendar/appointment-lanes";
-
-// PR B — calendar layout usability (layout-only; no booking logic). The calendar
-// body now scrolls INTERNALLY (fits the viewport) with a sticky day header and a
-// sticky-left time rail so hour labels stay visible while scrolling across days.
-// vitest env is "node" (no DOM) → verified by source pins. Drag/positioning math
-// lives in DayColumn and is unchanged (viewport-relative getBoundingClientRect).
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const PAGE = read("app/(app)/calendar/page.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
-
 describe("A. desktop — calendar body scrolls internally (not the whole page)", () => {
   it("the grid scroll container is height-bounded + ONE clean vertical scroll (no horizontal)", () => {
-    // PR B: single vertical scroll; the horizontal-scroll machinery is gone.
     expect(PAGE).toMatch(/max-h-\[calc\(100dvh-13rem\)\][^"]*overflow-y-auto/);
     expect(PAGE).not.toMatch(/max-h-\[calc\(100dvh-13rem\)\][^"]*overflow-x-auto/);
   });
   it("the day-of-week header row is sticky at the top", () => {
-    // PR B: no more min-w-[760px] forcing — columns flex (minmax(0,1fr)).
     expect(PAGE).toMatch(/className="sticky top-0 z-20 grid grid-cols-\[60px_repeat\(7/);
   });
 });
-
 describe("B. mobile — time rail stays visible while scrolling across days", () => {
   it("the time rail is sticky-left with an opaque background + z above cards", () => {
     expect(PAGE).toMatch(/className="sticky left-0 z-30 border-r border-neutral-200 bg-white/);
@@ -35,13 +25,10 @@ describe("B. mobile — time rail stays visible while scrolling across days", ()
     expect(PAGE).toMatch(/<div className="sticky left-0 z-30 border-r[^"]*bg-neutral-50[^"]*" \/>/);
   });
   it("the sticky rail still establishes the positioning context for absolute hour labels", () => {
-    // sticky (a positioned value) preserves the containing block; the hour-label
-    // top offsets are UNCHANGED (same row math as DayColumn).
     expect(PAGE).toMatch(/top: \(h - HOUR_START\) \* 2 \* ROW_HEIGHT_PX/);
     expect(PAGE).toMatch(/style=\{\{ height: GRID_HEIGHT \}\}/);
   });
 });
-
 describe("drag / positioning math is preserved (DayColumn untouched)", () => {
   it("pointer math still reads viewport-relative getBoundingClientRect", () => {
     expect(DAYCOL).toMatch(/getBoundingClientRect\(\)/);
@@ -51,14 +38,11 @@ describe("drag / positioning math is preserved (DayColumn untouched)", () => {
     expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\);/);
   });
 });
-
 describe("layout-only: no booking/server logic in the calendar page change", () => {
   it("the page change does not add booking/action/slot logic", () => {
-    // page.tsx renders the grid; the layout change must not introduce booking calls
     expect(PAGE).not.toMatch(/bookAppointmentForClientAction|getAvailableSlots|allow_outside_availability|fetchSlotsForClientBookingAction/);
   });
 });
-
 describe("fine-pointer appointment collision layout", () => {
   it("gives five same-instant cards distinct nonoverlapping horizontal lanes", () => {
     const cards = Array.from({ length: 5 }, (_, index) => ({ id: String(index), top: 840, height: 28 }));
@@ -110,7 +94,6 @@ describe("fine-pointer appointment collision layout", () => {
     expect(css).toMatch(/@media \(pointer: fine\) \{\s+right: var\(--appointment-lane-right\);\s+\}/);
   });
 });
-
 describe("coarse-pointer rendered collision ranges", () => {
   it("groups five equal appointments into one full-height target with every original id", () => {
     expect(appointmentCollisionGroups(Array.from({ length: 5 }, (_, i) => ({ id: String(i), top: 840, height: 28 })))).toEqual([
@@ -137,7 +120,6 @@ describe("coarse-pointer rendered collision ranges", () => {
     expect(appointmentCollisionGroups([])).toEqual([]);
   });
 });
-
 describe("hybrid input and dense-lane chooser safety", () => {
   const fine = { finePointer: true, anyCoarsePointer: false, columnWidth: 500, columns: 5 };
   it("keeps the chooser available on a hybrid fine-primary touchscreen even when lanes are wide", () => {
@@ -163,7 +145,6 @@ describe("hybrid input and dense-lane chooser safety", () => {
     expect(appointmentNeedsChooser({ ...fine, columnWidth })).toBe(true);
   });
 });
-
 describe("appointment and timed-block rendered hit collisions", () => {
   const appointments = [{ id: "same-id", top: 120, height: 28 }];
   const blocks = [{ id: "same-id", top: 150, height: 28 }];
@@ -193,7 +174,6 @@ describe("appointment and timed-block rendered hit collisions", () => {
     ]);
   });
 });
-
 describe("chooser button names the clients it stands for (iPad visibility)", () => {
   it("lists every client when the occupied span has room: three back-to-back 15-minute items", () => {
     const [group] = appointmentCollisionGroups([
@@ -207,7 +187,6 @@ describe("chooser button names the clients it stands for (iPad visibility)", () 
     expect(chooserSummaryRows(3, 44)).toEqual({ shown: 1, more: 2 });
   });
   it("count equal to capacity shows every row and never a '+1 more' (the exact-fit boundary)", () => {
-    // height 74 leaves 66 px = 4 rows of 14 px; 44 leaves 36 px = 2 rows.
     expect(chooserSummaryRows(4, 74)).toEqual({ shown: 4, more: 0 });
     expect(chooserSummaryRows(2, 44)).toEqual({ shown: 2, more: 0 });
     expect(chooserSummaryRows(5, 74)).toEqual({ shown: 3, more: 2 });

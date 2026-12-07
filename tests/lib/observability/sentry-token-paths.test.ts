@@ -11,22 +11,6 @@ import {
   TOKEN_PLACEHOLDER,
   canonicalizeTokenPaths,
 } from "@/lib/security/token-routes";
-
-// F-PRIV-001 — bearer credentials in token-bearing URL PATHS must never reach
-// Sentry.
-//
-// The pre-existing scrubbers already handled query strings, cookies, headers,
-// emails, phones, JWTs, `Bearer ` prefixes and Supabase token shapes. None of
-// those can see an ARBITRARY OPAQUE credential sitting in a path segment:
-// /intake/9f3a...  is not JWT-shaped, carries no `Bearer ` prefix, and is not
-// PII, so every existing pattern passes it straight through.
-//
-// The oracle throughout is deliberately brutal: serialize the ENTIRE scrubbed
-// event and assert the raw canary appears nowhere in it. That catches a leak in
-// any field, including ones added to Sentry's schema after this was written.
-
-// Synthetic canaries. High-entropy, obviously fake, never a real credential.
-// One per route family so a failure names the family that leaked.
 const CANARY: Record<string, string> = {
   "/portal/verify": "CANARYPORTALq7Wm2xR8vLbT4nZpK6sJdH3gYcF9eA",
   "/cancel": "CANARYCANCEL5tGvB1nMxQ7wZrY2kLpD8fJsH4cVeR",
@@ -36,16 +20,11 @@ const CANARY: Record<string, string> = {
   "/calendar-feed": "CANARYFEED2mQxJ7bWvD4tNpL9gYkR6hZfC3sVeA8u",
   "/invitation": "CANARYINVITE4kTq8wNz2vXc7bLm5hRy9pGd3sFjUe",
 };
-
 const ALL_CANARIES = Object.values(CANARY);
-
-/** The real oracle: nothing token-derived survives anywhere in the payload. */
 function expectNoCanary(payload: unknown, note: string) {
   const serialized = JSON.stringify(payload);
   for (const canary of ALL_CANARIES) {
     expect(serialized, `${note}: raw canary survived`).not.toContain(canary);
-    // No prefix/suffix fingerprint either — a head or tail of a bearer token is
-    // a brute-force head start, not a redaction.
     expect(serialized, `${note}: canary prefix survived`).not.toContain(
       canary.slice(0, 12),
     );
@@ -54,11 +33,9 @@ function expectNoCanary(payload: unknown, note: string) {
     );
   }
 }
-
 function errorEvent(over: Partial<ErrorEvent> = {}): ErrorEvent {
   return { event_id: "e1", ...over } as ErrorEvent;
 }
-
 describe("F-PRIV-001 A. request.url — every route family, every URL form", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     const token = CANARY[prefix];
@@ -77,17 +54,14 @@ describe("F-PRIV-001 A. request.url — every route family, every URL form", () 
       it(`${prefix} :: request.url :: ${url.slice(0, 46)}`, () => {
         const out = scrubErrorEvent(errorEvent({ request: { url } }));
         expectNoCanary(out, `request.url ${url}`);
-        // Diagnostics are PRESERVED: the route family still identifies where.
         expect(String(out.request?.url)).toContain(prefix);
         expect(String(out.request?.url)).toContain(TOKEN_PLACEHOLDER);
-        // Query and fragment are gone with the credential.
         expect(String(out.request?.url)).not.toContain("?");
         expect(String(out.request?.url)).not.toContain("#");
       });
     }
   }
 });
-
 describe("F-PRIV-001 B. event.transaction — the surface with NO prior scrub", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     const token = CANARY[prefix];
@@ -112,17 +86,13 @@ describe("F-PRIV-001 B. event.transaction — the surface with NO prior scrub", 
       });
     }
   }
-
   it("an HTTP method prefix is preserved — it is diagnostic, not secret", () => {
     const out = scrubErrorEvent(
       errorEvent({ transaction: `GET /intake/${CANARY["/intake"]}` }),
     );
     expect(out.transaction).toBe(`GET /intake/${TOKEN_PLACEHOLDER}`);
   });
-
   it("an already-safe framework template canonicalizes to the same value", () => {
-    // /intake/[token] leaks nothing, but must not become a SECOND distinct
-    // shape, or grouping splits and reviewers cannot tell safe from unsafe.
     expect(canonicalizeTokenPaths("/intake/[token]")).toBe(
       `/intake/${TOKEN_PLACEHOLDER}`,
     );
@@ -131,7 +101,6 @@ describe("F-PRIV-001 B. event.transaction — the surface with NO prior scrub", 
     );
   });
 });
-
 describe("F-PRIV-001 C. breadcrumbs", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     const token = CANARY[prefix];
@@ -148,7 +117,6 @@ describe("F-PRIV-001 C. breadcrumbs", () => {
         message: `navigated to https://hone.care${prefix}/${token} ok`,
       } as Breadcrumb);
       expectNoCanary(msg, "breadcrumb message");
-
       const nested = scrubBreadcrumb({
         category: "ui.click",
         data: { detail: { href: `${prefix}/${token}` } },
@@ -156,14 +124,7 @@ describe("F-PRIV-001 C. breadcrumbs", () => {
       expectNoCanary(nested, "nested breadcrumb data");
     });
   }
-
   it("fetch/xhr breadcrumb URLs still lose their query and fragment", () => {
-    // Token removal on this surface is defended TWICE (the explicit URL
-    // sanitize, and deepScrub routing every string through redactString), so a
-    // token canary cannot prove the explicit call is doing anything. Its
-    // unique contribution is stripping query/fragment from ORDINARY URLs —
-    // Supabase/Stripe filters embed identifiers there. Asserted directly so
-    // removing that call is caught.
     for (const category of ["fetch", "xhr"]) {
       const out = scrubBreadcrumb({
         category,
@@ -176,7 +137,6 @@ describe("F-PRIV-001 C. breadcrumbs", () => {
       expect(url).not.toContain("abc123");
     }
   });
-
   it("breadcrumbs attached to an event are scrubbed too", () => {
     const out = scrubErrorEvent(
       errorEvent({
@@ -189,7 +149,6 @@ describe("F-PRIV-001 C. breadcrumbs", () => {
     expectNoCanary(out, "in-event breadcrumbs");
   });
 });
-
 describe("F-PRIV-001 D. errors, spans and recursive containers", () => {
   for (const prefix of TOKEN_ROUTE_PREFIXES) {
     const token = CANARY[prefix];
@@ -206,7 +165,6 @@ describe("F-PRIV-001 D. errors, spans and recursive containers", () => {
       );
       expectNoCanary(out, `error surfaces ${prefix}`);
     });
-
     it(`${prefix} :: span description and span data`, () => {
       const out = scrubTransactionEvent({
         type: "transaction",
@@ -218,10 +176,7 @@ describe("F-PRIV-001 D. errors, spans and recursive containers", () => {
     });
   }
 });
-
 describe("F-PRIV-001 E. credential shapes — independence from token syntax", () => {
-  // The defect is precisely that the old value patterns only knew STRUCTURED
-  // credentials. These are all opaque.
   const shapes: Record<string, string> = {
     base64url: "aGVsbG8td29ybGQtdG9rZW4tdmFsdWU_LWFiYw",
     uuid: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
@@ -249,7 +204,6 @@ describe("F-PRIV-001 E. credential shapes — independence from token syntax", (
     });
   }
 });
-
 describe("F-PRIV-001 F. non-regression — diagnostics stay useful", () => {
   it("ordinary routes keep their identifiers", () => {
     for (const url of [
@@ -257,12 +211,11 @@ describe("F-PRIV-001 F. non-regression — diagnostics stay useful", () => {
       "https://hone.care/calendar/appt-8821",
       "https://hone.care/clients/client-4471",
       "https://hone.care/api/records",
-      "https://hone.care/intake-forms/list", // sibling: NOT a token route
+      "https://hone.care/intake-forms/list",
     ]) {
       expect(canonicalizeTokenPaths(url)).toBe(url);
     }
   });
-
   it("existing email / JWT / Bearer / Supabase / phone redaction still works", () => {
     expect(redactString("mail chloe@example.com here")).not.toContain(
       "chloe@example.com",
@@ -276,9 +229,7 @@ describe("F-PRIV-001 F. non-regression — diagnostics stay useful", () => {
     expect(redactString("sb-abcdef-auth-token")).toContain(TOKEN_PLACEHOLDER);
     expect(redactString("call 416 555 1234 now")).not.toContain("416 555 1234");
   });
-
 });
-
 describe("F-PRIV-001 G. idempotence", () => {
   it("scrubbing twice equals scrubbing once, for every family and surface", () => {
     for (const prefix of TOKEN_ROUTE_PREFIXES) {
@@ -300,13 +251,10 @@ describe("F-PRIV-001 G. idempotence", () => {
     }
   });
 });
-
 describe("F-PRIV-001 H. generated-token matrix (deterministic)", () => {
-  // Bounded, seeded, reproducible in CI — no Math.random.
   const ALPHABET =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~";
   function generated(seed: number): string {
-    // Deterministic LCG. Same sequence on every machine and every run.
     let state = (seed * 1103515245 + 12345) >>> 0;
     const len = 8 + (seed % 56);
     let out = "";
@@ -316,7 +264,6 @@ describe("F-PRIV-001 H. generated-token matrix (deterministic)", () => {
     }
     return out;
   }
-
   it("100+ generated credentials never survive any surface, and never throw", () => {
     let checked = 0;
     for (let seed = 1; seed <= 120; seed += 1) {
@@ -343,13 +290,11 @@ describe("F-PRIV-001 H. generated-token matrix (deterministic)", () => {
           token.slice(-8),
         );
       }
-      // Route family remains visible for diagnostics.
       expect(String(out.transaction)).toContain(prefix);
       checked += 1;
     }
     expect(checked).toBe(120);
   });
-
   it("malformed and hostile inputs do not throw", () => {
     for (const bad of [
       "/intake/",
@@ -366,13 +311,10 @@ describe("F-PRIV-001 H. generated-token matrix (deterministic)", () => {
     }
   });
 });
-
 describe("F-PRIV-001 I. no token-derived hash or fingerprint is emitted", () => {
   it("the placeholder is a fixed constant, identical for every credential", () => {
     const a = canonicalizeTokenPaths(`/intake/${"A".repeat(40)}`);
     const b = canonicalizeTokenPaths(`/intake/${"B".repeat(40)}`);
-    // Two different credentials produce the SAME output: no correlatable
-    // identifier, so telemetry cannot be used to track or brute-force a token.
     expect(a).toBe(b);
     expect(a).toBe(`/intake/${TOKEN_PLACEHOLDER}`);
   });

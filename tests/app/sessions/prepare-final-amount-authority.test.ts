@@ -1,35 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// F-PAY-002 (Chloe P1: "I can't do a custom price"). THE PREPARE-TIME AMOUNT
-// AUTHORITY BOUNDARY, exercised for real.
-//
-// WHY THIS FILE IS BEHAVIOURAL AND NOT ANOTHER SOURCE PIN
-// tests/app/sessions/prepare-session-payment-action.test.ts pins the prepare
-// action by grepping its source. That could prove the old F-PAY-001 posture
-// ("the browser amount is not read") only as text, and it cannot prove the
-// property this change turns on:
-//
-//     the row that lands in payment_charge_attempts carries the
-//     OPERATOR-CONFIRMED final amount, and NOTHING ELSE reaches it.
-//
-// So this file invokes the REAL server action against recording stubs and
-// asserts on the insert payload it actually produced, plus the number of
-// inserts it produced — zero is the only acceptable answer for every rejection.
-//
-// The mock shape mirrors tests/app/sessions/execute-pricing-permission.test.ts
-// (the existing behavioural precedent for this action file) so there is one
-// idiom for "run the real action against stubs", not two.
-
-// ---------------------------------------------------------------------------
-// Identity. `practitionerRole` is flipped per test; the action must derive the
-// owner decision from THIS value (the authenticated practitioner) and never
-// from anything in the FormData.
-// ---------------------------------------------------------------------------
 const identity = {
   practitioner: { id: "prac-1", role: "owner" as string, active: true },
   studio: { id: "studio-1", timezone: "America/Toronto" },
 };
-
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: identity.practitioner,
@@ -39,23 +12,13 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-
-// PAY-SETTLE / 0187. Prepare now asks whether this visit already carries an
-// attested outcome, so that a practitioner is told BEFORE a `ready` attempt is
-// created rather than at Run charge. Default: nothing is settled, which is the
-// shape every pre-existing case in this file assumes. `settlements` is
-// overridden by the one case that exercises the refusal.
 const settlements = vi.hoisted(() => ({
   load: { ok: true, byAppointmentId: new Map() } as unknown,
 }));
 vi.mock("@/lib/billing/appointment-settlement", () => ({
   getAppointmentSettlements: async () => settlements.load,
 }));
-
-// THE ORACLE. Every rejection must leave this at zero calls; every success
-// must leave exactly one payload whose amount_cents is asserted explicitly.
 const inserted: Array<Record<string, unknown>> = [];
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
@@ -68,8 +31,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           }),
         };
       };
-      // The execute path's attempt lookup; unused here but kept so the module
-      // under test can never reach an undefined method by accident.
       const chain = () => q;
       q.select = chain;
       q.eq = chain;
@@ -78,9 +39,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
-// Eligibility: always eligible, with fixed server-resolved lineage. Every id
-// here is one the browser must NOT be able to influence.
 const ELIGIBLE = {
   eligible: true as const,
   session: {
@@ -102,20 +60,12 @@ const ELIGIBLE = {
   stripeCustomerId: "cus_SERVER",
   stripePaymentMethodId: "pm_SERVER",
   existingAttempts: [],
-  // #1035 P1-C: the jurisdiction eligibility read, and the only source of the
-  // prepared attempt's currency.
   jurisdiction: { country: "CA", currency: "cad" },
 };
-
 let eligibility: unknown = ELIGIBLE;
-
 vi.mock("@/lib/billing/session-payment-eligibility", () => ({
   getSessionPaymentEligibility: async () => eligibility,
 }));
-
-// The authoritative re-resolve. This is the REFERENCE price, and the whole
-// point of the change is that it is no longer the same thing as the amount
-// that gets charged.
 let referenceLoad: unknown = {
   ok: true,
   result: {
@@ -128,7 +78,6 @@ let referenceLoad: unknown = {
   },
   appointmentId: "appt-1",
 };
-
 vi.mock("@/lib/billing/authoritative-session-payment", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return {
@@ -136,33 +85,27 @@ vi.mock("@/lib/billing/authoritative-session-payment", async (importOriginal) =>
     getAuthoritativeSessionPaymentAmount: async () => referenceLoad,
   };
 });
-
 const { prepareSessionPaymentChargeAction } = await import(
   "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions"
 );
-
 type FormFields = {
   expected?: string;
   final?: string;
   reason?: string;
   note?: string;
   session?: string;
-  // The currency the card DISPLAYED (posted as expected_currency); default cad.
   shownCurrency?: string | null;
 };
-
 function form(fields: FormFields = {}): FormData {
   const fd = new FormData();
   fd.set("session_id", fields.session ?? "sess-1");
   fd.set("expected_amount_cents", fields.expected ?? "12000");
-  // The currency the card displayed (the verified jurisdiction's).
   if (fields.shownCurrency !== null) fd.set("expected_currency", fields.shownCurrency ?? "cad");
   if (fields.final !== undefined) fd.set("final_amount_dollars", fields.final);
   if (fields.reason !== undefined) fd.set("adjustment_reason", fields.reason);
   if (fields.note !== undefined) fd.set("internal_note", fields.note);
   return fd;
 }
-
 beforeEach(() => {
   inserted.length = 0;
   identity.practitioner = { id: "prac-1", role: "owner", active: true };
@@ -183,10 +126,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks();
 });
-
-// ---------------------------------------------------------------------------
-// A. NORMAL PRICE. The overwhelmingly common path must stay a two-tap.
-// ---------------------------------------------------------------------------
 describe("A · final equals the current reference", () => {
   it("prepares at the reference amount with no adjustment reason", async () => {
     const res = await prepareSessionPaymentChargeAction(
@@ -195,10 +134,8 @@ describe("A · final equals the current reference", () => {
     expect(res.ok).toBe(true);
     expect(inserted).toHaveLength(1);
     expect(inserted[0].amount_cents).toBe(12_000);
-    // No adjustment happened, so no adjustment audit context is fabricated.
     expect(inserted[0].internal_note).toBeNull();
   });
-
   it("leaves every payment lineage field server-derived", async () => {
     const res = await prepareSessionPaymentChargeAction(
       form({ final: "120.00" }),
@@ -218,7 +155,6 @@ describe("A · final equals the current reference", () => {
       currency: "cad",
     });
   });
-
   it("a non-owner can no longer prepare a charge at all (HON-44, Sam decision 12: card charges are owner-only)", async () => {
     identity.practitioner = { id: "prac-2", role: "practitioner", active: true };
     const res = await prepareSessionPaymentChargeAction(
@@ -228,11 +164,6 @@ describe("A · final equals the current reference", () => {
     expect(inserted).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// B + C. THE REGRESSION CHLOE REPORTED. A deliberately authored total must be
-// the amount that lands on the row.
-// ---------------------------------------------------------------------------
 describe("B · owner-authored discount", () => {
   it("persists $100 against a $120 reference", async () => {
     const res = await prepareSessionPaymentChargeAction(
@@ -242,9 +173,7 @@ describe("B · owner-authored discount", () => {
     expect(inserted).toHaveLength(1);
     expect(inserted[0].amount_cents).toBe(10_000);
   });
-
 });
-
 describe("C · owner-authored add-on", () => {
   it("persists $145 against a $120 reference", async () => {
     const res = await prepareSessionPaymentChargeAction(
@@ -254,17 +183,11 @@ describe("C · owner-authored add-on", () => {
     expect(inserted).toHaveLength(1);
     expect(inserted[0].amount_cents).toBe(14_500);
   });
-
   it("writes exactly the known columns — no itemisation is smuggled in", async () => {
     await prepareSessionPaymentChargeAction(
       form({ final: "145.00", reason: "Aftercare product" }),
     );
     expect(inserted).toHaveLength(1);
-    // NOT `not.toContain("line_items")`: asserting the absence of columns that
-    // never existed is a test that cannot fail. The meaningful claim is the
-    // POSITIVE one — the insert payload is exactly this set — which does fail
-    // if a later change starts writing a product/line-item/discount field, and
-    // which is what "no itemisation is claimed" actually means.
     expect(Object.keys(inserted[0]).sort()).toEqual(
       [
         "amount_cents",
@@ -287,17 +210,12 @@ describe("C · owner-authored add-on", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// D. A changed amount without an explanation is not an auditable money fact.
-// ---------------------------------------------------------------------------
 describe("D · changed amount with no reason", () => {
   it("rejects and inserts nothing", async () => {
     const res = await prepareSessionPaymentChargeAction(form({ final: "100.00" }));
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
   it("rejects a whitespace-only reason", async () => {
     const res = await prepareSessionPaymentChargeAction(
       form({ final: "100.00", reason: "   " }),
@@ -306,12 +224,7 @@ describe("D · changed amount with no reason", () => {
     expect(inserted).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// E. OWNER-ONLY, SERVER-SIDE. The FormData cannot vote on this.
-// ---------------------------------------------------------------------------
 describe("E · non-owner direct post of a changed amount", () => {
-
   it("cannot be unlocked by a forged is_owner field", async () => {
     identity.practitioner = { id: "prac-2", role: "practitioner", active: true };
     const fd = form({ final: "100.00", reason: "Client discount" });
@@ -322,12 +235,7 @@ describe("E · non-owner direct post of a changed amount", () => {
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
 });
-
-// ---------------------------------------------------------------------------
-// F. STALE REFERENCE. A custom total does not buy a bypass.
-// ---------------------------------------------------------------------------
 describe("F · the displayed reference no longer matches the current one", () => {
   beforeEach(() => {
     referenceLoad = {
@@ -343,7 +251,6 @@ describe("F · the displayed reference no longer matches the current one", () =>
       appointmentId: "appt-1",
     };
   });
-
   it("rejects an unchanged final of $120 against a moved reference", async () => {
     const res = await prepareSessionPaymentChargeAction(
       form({ expected: "12000", final: "120.00" }),
@@ -351,7 +258,6 @@ describe("F · the displayed reference no longer matches the current one", () =>
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
   it("rejects a custom final of $100 against a moved reference", async () => {
     const res = await prepareSessionPaymentChargeAction(
       form({ expected: "12000", final: "100.00", reason: "Client discount" }),
@@ -359,7 +265,6 @@ describe("F · the displayed reference no longer matches the current one", () =>
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
   it("rejects a missing expected reference outright", async () => {
     const fd = form({ final: "130.00" });
     fd.delete("expected_amount_cents");
@@ -368,10 +273,6 @@ describe("F · the displayed reference no longer matches the current one", () =>
     expect(inserted).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// G. STRICT MONEY. Coercion is not parsing.
-// ---------------------------------------------------------------------------
 describe("G · strict final-amount parsing", () => {
   const REJECTED = [
     ["blank", ""],
@@ -379,7 +280,6 @@ describe("G · strict final-amount parsing", () => {
     ["rounding bait", "10.999"],
     ["above ceiling", "2000.01"],
   ] as const;
-
   for (const [label, raw] of REJECTED) {
     it(`rejects ${label} (${JSON.stringify(raw)}) and inserts nothing`, async () => {
       const res = await prepareSessionPaymentChargeAction(
@@ -389,18 +289,15 @@ describe("G · strict final-amount parsing", () => {
       expect(inserted).toHaveLength(0);
     });
   }
-
   it("rejects a missing final_amount_dollars field outright", async () => {
     const res = await prepareSessionPaymentChargeAction(form({}));
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
   const ACCEPTED: Array<[string, string, number]> = [
     ["bare integer", "120", 12_000],
     ["exactly the ceiling", "2000.00", 200_000],
   ];
-
   for (const [label, raw, cents] of ACCEPTED) {
     it(`accepts ${label} (${JSON.stringify(raw)}) as ${cents} cents`, async () => {
       referenceLoad = {
@@ -422,11 +319,6 @@ describe("G · strict final-amount parsing", () => {
       expect(inserted[0].amount_cents).toBe(cents);
     });
   }
-
-  // NAMED for what it proves: the OUTPUT is exact. It does not prove the
-  // implementation avoids floating point — a Math.round(Number(x) * 100) parser
-  // returns 1010 here too. That property is pinned structurally in
-  // tests/lib/billing/cad-amount.test.ts, for the reasons set out there.
   it("produces exactly 1010 cents for a float-hostile amount", async () => {
     referenceLoad = {
       ok: true,
@@ -440,7 +332,6 @@ describe("G · strict final-amount parsing", () => {
       },
       appointmentId: "appt-1",
     };
-    // 10.10 * 100 is 1009.9999999999999 in IEEE-754 doubles.
     const res = await prepareSessionPaymentChargeAction(
       form({ expected: "1010", final: "10.10" }),
     );
@@ -448,10 +339,6 @@ describe("G · strict final-amount parsing", () => {
     expect(inserted[0].amount_cents).toBe(1_010);
   });
 });
-
-// ---------------------------------------------------------------------------
-// ZERO. A comped visit is not a $0 chargeable row.
-// ---------------------------------------------------------------------------
 describe("zero final charge", () => {
   it("creates no attempt and says so calmly", async () => {
     const res = await prepareSessionPaymentChargeAction(
@@ -461,13 +348,7 @@ describe("zero final charge", () => {
     expect(inserted).toHaveLength(0);
     expect(res.ok === false && res.error).toMatch(/No charge is required/i);
   });
-
 });
-
-// ---------------------------------------------------------------------------
-// H. TENANCY / LINEAGE. A custom total is a business decision, never a licence
-// to name somebody else's records.
-// ---------------------------------------------------------------------------
 describe("H · lineage cannot be substituted through the form", () => {
   it("ignores forged studio, client, card, practitioner and stripe fields", async () => {
     const fd = form({ final: "100.00", reason: "Client discount" });
@@ -484,7 +365,6 @@ describe("H · lineage cannot be substituted through the form", () => {
     fd.set("currency", "usd");
     fd.set("status", "succeeded");
     fd.set("amount_cents", "1");
-
     const res = await prepareSessionPaymentChargeAction(fd);
     expect(res.ok).toBe(true);
     expect(inserted[0]).toMatchObject({
@@ -503,11 +383,6 @@ describe("H · lineage cannot be substituted through the form", () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Pricing states that were never chargeable stay unchargeable, whatever total
-// the operator authored.
-// ---------------------------------------------------------------------------
 describe("a custom total does not unlock a non-chargeable session", () => {
   it("a free service still prepares nothing", async () => {
     referenceLoad = {
@@ -521,7 +396,6 @@ describe("a custom total does not unlock a non-chargeable session", () => {
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
   it("an unresolved price still prepares nothing", async () => {
     referenceLoad = {
       ok: true,
@@ -534,7 +408,6 @@ describe("a custom total does not unlock a non-chargeable session", () => {
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
   it("a failed pricing read still prepares nothing", async () => {
     referenceLoad = { ok: false, failure: { kind: "read_failed", stage: "session" } };
     const res = await prepareSessionPaymentChargeAction(
@@ -543,7 +416,6 @@ describe("a custom total does not unlock a non-chargeable session", () => {
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
   it("an ineligible session still prepares nothing", async () => {
     eligibility = {
       eligible: false,
@@ -562,11 +434,6 @@ describe("a custom total does not unlock a non-chargeable session", () => {
     expect(inserted).toHaveLength(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// The audit note has to hold BOTH the practitioner's own note and the
-// adjustment context, or fail loudly. It must never silently drop either.
-// ---------------------------------------------------------------------------
 describe("adjustment audit context and the internal note share one column", () => {
   it("preserves an independent note alongside the adjustment context", async () => {
     await prepareSessionPaymentChargeAction(
@@ -582,7 +449,6 @@ describe("adjustment audit context and the internal note share one column", () =
     expect(note).toContain("$100.00");
     expect(note).toContain("Client discount");
   });
-
   it("rejects rather than truncating when the two cannot both fit", async () => {
     const res = await prepareSessionPaymentChargeAction(
       form({
@@ -594,13 +460,6 @@ describe("adjustment audit context and the internal note share one column", () =
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
   });
-
-  // F-PAY-002 / Codex P2. THE SERVER is the authority on "a reason was given".
-  //
-  // The form's `required` attribute is satisfied by a zero-width character, so
-  // this is not merely a crafted-POST concern — pasting one into the real field
-  // reaches the action too. These run the REAL action and assert the oracle
-  // that matters: zero rows.
   const INVISIBLE_ONLY_REASONS: Array<[string, string]> = [
     ["U+200B zero width space", "\u200B"],
     ["U+200C + U+200D", "\u200C\u200D"],
@@ -610,7 +469,6 @@ describe("adjustment audit context and the internal note share one column", () =
     ["combining marks only", "\u0301\u0308"],
     ["bidi isolate only", "\u2066\u2069"],
   ];
-
   for (const [label, reason] of INVISIBLE_ONLY_REASONS) {
     it(`refuses a direct post whose reason is only ${label}`, async () => {
       const res = await prepareSessionPaymentChargeAction(
@@ -620,7 +478,6 @@ describe("adjustment audit context and the internal note share one column", () =
       expect(inserted).toHaveLength(0);
     });
   }
-
   it("still accepts a non-English reason", async () => {
     const res = await prepareSessionPaymentChargeAction(
       form({ final: "100.00", reason: "R\u00E9duction client" }),
@@ -628,11 +485,6 @@ describe("adjustment audit context and the internal note share one column", () =
     expect(res.ok).toBe(true);
     expect(String(inserted[0].internal_note)).toContain("R\u00E9duction client");
   });
-
-  // F-PAY-002 / Codex P2 round 2. THE SERVER decides sufficiency, and a blank
-  // FILLER is the case that survived the first repair: U+2800 is a Symbol and
-  // the Hangul fillers are Letters, so a category-based rule waved them
-  // through. Proved here through the REAL action, with zero rows as the oracle.
   const BLANK_FILLER_REASONS: Array<[string, string]> = [
     ["U+2800 braille pattern blank", "\u2800"],
     ["U+3164 hangul filler", "\u3164"],
@@ -642,7 +494,6 @@ describe("adjustment audit context and the internal note share one column", () =
     ["a bare emoji", "\u{1F642}"],
     ["a bare hyphen", "-"],
   ];
-
   for (const [label, reason] of BLANK_FILLER_REASONS) {
     it(`refuses a direct post whose reason is only ${label}`, async () => {
       const res = await prepareSessionPaymentChargeAction(
@@ -652,16 +503,12 @@ describe("adjustment audit context and the internal note share one column", () =
       expect(inserted).toHaveLength(0);
     });
   }
-
-  // F-PAY-002 / Codex P2 round 3. A compatibility SYMBOL whose NFKC form is text
-  // must not buy an adjusted charge. Proved through the REAL action, zero rows.
   const NFKC_SYMBOL_REASONS: Array<[string, string]> = [
     ["U+2122 trade mark sign", "\u2122"],
     ["U+2116 numero sign", "\u2116"],
     ["U+2103 degree celsius", "\u2103"],
     ["U+33D2 square log", "\u33D2"],
   ];
-
   for (const [label, reason] of NFKC_SYMBOL_REASONS) {
     it(`refuses a direct post whose reason is only ${label}`, async () => {
       const res = await prepareSessionPaymentChargeAction(
@@ -671,7 +518,6 @@ describe("adjustment audit context and the internal note share one column", () =
       expect(inserted).toHaveLength(0);
     });
   }
-
   it("bounds the adjustment reason itself", async () => {
     const res = await prepareSessionPaymentChargeAction(
       form({ final: "100.00", reason: "y".repeat(5000) }),
@@ -680,10 +526,6 @@ describe("adjustment audit context and the internal note share one column", () =
     expect(inserted).toHaveLength(0);
   });
 });
-
-// PAY-SETTLE / 0187. The pre-flight is mocked away above so the rest of this
-// file stays about amount authority — which would leave the new behaviour
-// untested. These two cases arm it.
 describe("prepare refuses a visit that already has an attested outcome", () => {
   const settled = (method: string) => ({
     ok: true,
@@ -702,25 +544,18 @@ describe("prepare refuses a visit that already has an attested outcome", () => {
       ],
     ]),
   });
-
   afterEach(() => {
     settlements.load = { ok: true, byAppointmentId: new Map() };
   });
-
   it("creates NO attempt when the visit was recorded as paid in cash", async () => {
     settlements.load = settled("paid_cash");
     const before = inserted.length;
-    // An otherwise PERFECTLY VALID prepare — same form every passing case in
-    // this file uses. The only reason it is refused is the recorded outcome.
     const r = await prepareSessionPaymentChargeAction(form({ final: "120.00" }));
     expect(r.ok).toBe(false);
     expect(inserted.length).toBe(before);
     if (!r.ok) expect(r.error).toMatch(/already has a recorded outcome/);
   });
-
   it("still allows a charge when the visit is only recorded as still owing", async () => {
-    // A debt followed by a card payment is the ordinary progression, so this
-    // must NOT be blocked — the SQL claim command agrees.
     settlements.load = settled("still_owes");
     const before = inserted.length;
     const r = await prepareSessionPaymentChargeAction(form({ final: "120.00" }));
@@ -728,12 +563,6 @@ describe("prepare refuses a visit that already has an attested outcome", () => {
     expect(inserted.length).toBe(before + 1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// #1035 Codex P1 4352197754 (P1-C). The attempt is prepared in the studio's
-// CURRENCY, read by eligibility from its payment jurisdiction. A hard-coded
-// "cad" is refused by the 0214 insert guard for every US studio.
-// ---------------------------------------------------------------------------
 describe("P1-C · the prepared attempt carries the jurisdiction's currency", () => {
   it("a US/usd eligible session inserts usd", async () => {
     eligibility = { ...ELIGIBLE, jurisdiction: { country: "US", currency: "usd" } };
@@ -742,7 +571,6 @@ describe("P1-C · the prepared attempt carries the jurisdiction's currency", () 
     expect(inserted).toHaveLength(1);
     expect(inserted[0].currency).toBe("usd");
   });
-
   it("a forged currency field cannot move a US studio to cad", async () => {
     eligibility = { ...ELIGIBLE, jurisdiction: { country: "US", currency: "usd" } };
     const fd = form({ final: "120.00", shownCurrency: "usd" });
@@ -751,10 +579,6 @@ describe("P1-C · the prepared attempt carries the jurisdiction's currency", () 
     expect(inserted[0].currency).toBe("usd");
   });
 });
-
-// #1035 Codex P1 #4369182087. What the card DISPLAYED must equal the currency
-// the server prepares in. The posted expected_currency can only cause a
-// refusal; it is never used as a currency.
 describe("P1 #4369182087 · displayed currency must equal the verified jurisdiction currency", () => {
   const US = { country: "US", currency: "usd" };
   it.each([

@@ -1,11 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { copyPatchForMachine, copySourceMatchesMachine } from "@/lib/machines/pending-setup";
-
 const native = { studio_machine_id: "m1" };
 const legacy = { studio_machine_id: null };
-
 describe("copy settings never crosses machine kinds", () => {
   it("native selected: a native source copies, a legacy source is refused", () => {
     expect(copySourceMatchesMachine("native", native)).toBe(true);
@@ -20,7 +17,6 @@ describe("copy settings never crosses machine kinds", () => {
     expect(copySourceMatchesMachine("none", legacy)).toBe(true);
   });
 });
-
 describe("copyPatchForMachine (behavioural: what the form would submit)", () => {
   const patch = { mode: "thermo", apilusModality: "blend", energyLevel: "5", machineFrequency: "13", probeKey: "p1", probeLotNumber: "L1", thermolysisIntensityPercent: "40", unitsOfLye: "2", pulseCount: "3", pulseDelay: "1", galvanicMa: "1", galvanicDurationSeconds: "9", thermolysisDurationSeconds: "2" };
   it("native: every legacy field is blank, the shared probe and lot survive", () => {
@@ -32,7 +28,6 @@ describe("copyPatchForMachine (behavioural: what the form would submit)", () => 
     expect(copyPatchForMachine("none", patch)).toEqual(patch);
   });
 });
-
 const form = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
 const copyBody = form.slice(form.indexOf("function copySettings()"), form.indexOf("EVERY GATE THAT HOLDS THE SAVE"));
 describe("the form's copy path", () => {

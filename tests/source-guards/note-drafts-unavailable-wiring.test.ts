@@ -1,11 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
-// HON-130 r4 (Codex P2): a failed draft read must reach BOTH editors as "unavailable" and withhold the draft actions from them, so no autosave
-// begins on a key whose stored draft could not be read. The final Save is independent of the draft actions and stays allowed.
 const page = readFileSync(join(process.cwd(), "app/(app)/clients/[id]/page.tsx"), "utf8");
-
 describe("the client page treats a failed draft read as unavailable, not as no drafts", () => {
   it("derives the unavailable flag from the loader's typed result", () => {
     expect(page).toMatch(/const draftsUnavailable = noteDraftLoad\.status === "unavailable"/);
@@ -16,7 +12,6 @@ describe("the client page treats a failed draft read as unavailable, not as no d
     expect(page.match(/noteDraftsEnabledFor\(studio\.id\) && !draftsUnavailable \?/g)?.length).toBe(2);
   });
 });
-
 describe("a budget draft is passed to the unavailable card too", () => {
   it("ClientBudgetCardUnavailable receives the budget draft", () => {
     expect(page).toMatch(/<ClientBudgetCardUnavailable draft=\{noteDrafts\.find\(\(d\) => d\.key\.kind === "budget"\) \?\? null\} \/>/);

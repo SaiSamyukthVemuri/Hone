@@ -1,16 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import { OverviewScreen } from "@/app/(app)/financials/analytics/overview-screen";
 import { FIGURE_UNAVAILABLE_COPY, type ReadFailure } from "@/lib/business-analytics/figure";
 import { buildOverview, type OverviewInput, type OverviewView } from "@/lib/business-analytics/overview-model";
 import type { OverviewParams } from "@/lib/business-analytics/overview-params";
 import { resolvePeriod } from "@/lib/business-analytics/period";
-
-// Synthetic appointments and money, classified by the real finance code. Ids are recognisable so a leak can be found by searching for them.
 const NOW = "2026-11-30T20:00:00Z";
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `client-${id}`) => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
 const appointments = [
@@ -54,8 +50,6 @@ const fmt = (c: number) => `$${(c / 100).toFixed(2)}`;
 const render = (view: OverviewView, over: Partial<Parameters<typeof OverviewScreen>[0]> = {}) =>
   renderToStaticMarkup(createElement(OverviewScreen, { view, params, notices: [], practitionerOptions: [{ id: "pr-1", label: "Ada Example" }], format: fmt, ...over }));
 const healthy = () => buildOverview(input());
-
-/** Every card on the page, with the view key that feeds it. A key may feed more than one card. */
 const CARDS: ReadonlyArray<readonly [string, string]> = [
   ["collected", "ov-collected-total"],
   ["completedVisits", "ov-visits"],
@@ -81,10 +75,8 @@ const CARDS: ReadonlyArray<readonly [string, string]> = [
 const NAMED_IDS = ["ov-top-spenders", "ov-most-visits", "ov-frequent-returns"];
 const CARD_IDS = CARDS.map(([, id]) => id).sort();
 const card = (html: string, id: string) => html.match(new RegExp(`<section[^>]*data-figure="${id}"[^>]*>([\\s\\S]*?)</section>`))?.[1] ?? null;
-/** React writes an apostrophe as an entity, so the expected sentence is escaped the same way. */
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/'/g, "&#x27;").replace(/"/g, "&quot;");
 const REASONS: ReadFailure[] = ["too_many_appointments", "read_failed", "currency_unknown", "not_reconciled", "no_evidence_read"];
-
 describe("the Overview screen renders the view it is given", () => {
   const html = render(healthy());
   it("the unread online-booking class is shown as not available, never as zero", () => {
@@ -93,10 +85,9 @@ describe("the Overview screen renders the view it is given", () => {
     expect(sv).toMatch(/Price shown at online booking:<\/span> Not available\./);
   });
   it("the owner-only note is on the page and in the definitions", () => {
-    expect(html.match(/Only the studio owner is shown this page/g)?.length).toBe(2); // the definitions and the footer
+    expect(html.match(/Only the studio owner is shown this page/g)?.length).toBe(2);
   });
 });
-
 describe("every unavailable figure renders its reason sentence, never a blank, a zero or a dropped card", () => {
   it("every card on the page has a case here, so a new card without a test fails first", () => {
     const ids = [...render(healthy()).matchAll(/data-figure="([^"]+)"/g)].map((m) => m[1]).sort();
@@ -109,7 +100,7 @@ describe("every unavailable figure renders its reason sentence, never a blank, a
         const c = card(render(view), id);
         expect(c, "the card must still be there").not.toBeNull();
         expect(c).toContain(esc(FIGURE_UNAVAILABLE_COPY[reason]));
-        expect(c).not.toMatch(/\$\s?\d|>\s*0\s*</); // no amount and no bare 0 inside an unavailable card
+        expect(c).not.toMatch(/\$\s?\d|>\s*0\s*</);
         expect(c).not.toContain("<svg");
       });
     }
@@ -120,7 +111,6 @@ describe("every unavailable figure renders its reason sentence, never a blank, a
     for (const id of CARD_IDS) expect(card(html, id) ?? "", id).toContain(esc(FIGURE_UNAVAILABLE_COPY.read_failed));
   });
 });
-
 describe("charts are server-rendered with their data in a table", () => {
   const html = render(healthy());
   it("has SVG with a title and description, no script, and the same rows in a table", () => {
@@ -128,7 +118,7 @@ describe("charts are server-rendered with their data in a table", () => {
     expect(html).not.toContain("<script");
     const series = card(html, "ov-series") ?? "";
     expect(series).toMatch(/<title id="ov-series-chart-title">Collected by visit date<\/title>/);
-    expect((series.match(/<path (?![^>]*data-area)/g) ?? []).length).toBe(1); // the previous period could not be read: one line, not an empty second one
+    expect((series.match(/<path (?![^>]*data-area)/g) ?? []).length).toBe(1);
     expect(series).not.toContain("<rect ");
     expect((series.match(/<tr class="border-b border-line\/60"/g) ?? []).length).toBe(30);
   });
@@ -138,10 +128,9 @@ describe("charts are server-rendered with their data in a table", () => {
     expect(team).toContain("Former team member");
     expect(team).not.toContain("Grace");
     expect(team).not.toMatch(/data-key|pr-1|pr-2/);
-    expect(team).toContain("$"); // each row carries its amount as text, not only as a bar
+    expect(team).toContain("$");
   });
 });
-
 describe("what the page may and may not carry", () => {
   it("no appointment id, client id or practitioner id appears anywhere except the filter's own option value", () => {
     const html = render(healthy(), { practitionerOptions: [{ id: "pr-1", label: "Ada Example" }] });
@@ -154,10 +143,9 @@ describe("what the page may and may not carry", () => {
     expect(c).toMatch(/<p class="[^"]*">\d+<\/p>/);
     expect(c).not.toMatch(/<a |<li|href=/);
     expect(html).not.toMatch(/client-[a-z]/);
-    expect(html).not.toMatch(/href="[^"]*client-/i); // no link carries a client (the Clients tab link carries none)
+    expect(html).not.toMatch(/href="[^"]*client-/i);
   });
 });
-
 describe("downloads and print", () => {
   it("the printable form drops the controls, the toggle and the download links, and keeps every card", () => {
     const html = render(healthy(), { print: true });
@@ -165,13 +153,12 @@ describe("downloads and print", () => {
     expect(html).not.toContain("export.csv");
     expect(html).toContain("data-print-footer");
     const ids = [...html.matchAll(/data-figure="([^"]+)"/g)].map((m) => m[1]).sort();
-    expect(ids).toEqual(CARD_IDS.filter((id) => !NAMED_IDS.includes(id))); // the named lists are not printed
+    expect(ids).toEqual(CARD_IDS.filter((id) => !NAMED_IDS.includes(id)));
     expect(html).toContain("Client names are left off the printed page.");
     expect(html).not.toContain("aria-label=\"Analytics sections\"");
     expect(html).not.toContain("Export data");
   });
 });
-
 describe("the chart's left margin follows its longest axis label", () => {
   it("a long money label is never cut off, and short ones keep the minimum margin", async () => {
     const { tickMargin } = await import("@/app/(app)/financials/analytics/charts");
@@ -181,7 +168,6 @@ describe("the chart's left margin follows its longest axis label", () => {
     expect(tickMargin([])).toBe(64);
   });
 });
-
 describe("the filter in force is always stated (U1)", () => {
   const showing = (html: string) => (html.match(/data-showing="">([^<]*)</)?.[1] ?? "").replace(/&#x27;/g, "'");
   const withFilter = (practitioner: OverviewParams["practitioner"]) => render(healthy(), { params: { ...params, practitioner } });
@@ -192,7 +178,6 @@ describe("the filter in force is always stated (U1)", () => {
     expect(showing(withFilter({ kind: "unattributed" }))).toBe("Showing: Unattributed");
   });
 });
-
 describe("an unknown figure is never drawn as a zero (U3)", () => {
   const text = (html: string, id: string) => (card(html, id) ?? "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
   it("an unavailable comparison says so, not +0.0%", () => {
@@ -205,7 +190,6 @@ describe("an unknown figure is never drawn as a zero (U3)", () => {
     expect(html).not.toMatch(/[+−]0\.0%/);
   });
 });
-
 describe("the collected figure states its basis (U4), beside the cards", () => {
   it("carries the money basis note and the Statements sentence on the page, outside the cards so the four stay level", async () => {
     const { MONEY_BASIS_NOTE } = await import("@/lib/business-analytics/money-metrics");
@@ -216,7 +200,6 @@ describe("the collected figure states its basis (U4), beside the cards", () => {
     expect(card(html, "ov-collected-total") ?? "").not.toContain(MONEY_BASIS_NOTE);
   });
 });
-
 describe("a period with no visits at all draws no false zero (U3, through the real model)", () => {
   it("returning, visits per client, average paid and the comparisons say why instead of 0", () => {
     const empty = { cardRows: [], settlementRows: [], legacyFeeRows: [] };
@@ -227,7 +210,6 @@ describe("a period with no visits at all draws no false zero (U3, through the re
     expect(t("ov-avgpaid")).not.toContain("$0.00");
   });
 });
-
 describe("the Overview layout", () => {
   const html = render(healthy());
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
@@ -240,7 +222,7 @@ describe("the Overview layout", () => {
     const links = [...tabs.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
     expect(links).toHaveLength(2);
     expect(links).toContain("/financials/analytics/waitlist");
-    expect(links[0].startsWith("/financials/analytics/clients")).toBe(true); // the period and team member travel with it, nothing personal
+    expect(links[0].startsWith("/financials/analytics/clients")).toBe(true);
     expect(text(tabs)).toMatch(/Capacity.*not available yet.*Treatments.*not available yet.*Team.*not available yet/);
   });
   it("Export data and Print / Save PDF are the existing routes; no explore links to unbuilt pages", () => {
@@ -281,7 +263,6 @@ describe("the Overview layout", () => {
     expect(text(card(render(view), "ov-avgpaid") ?? "")).not.toMatch(/compared with/);
   });
 });
-
 describe("chart markers, the money difference, month wording and the beyond-usual scope note", () => {
   const oneDay = (): OverviewView => {
     const view = healthy();
@@ -296,7 +277,6 @@ describe("chart markers, the money difference, month wording and the beyond-usua
     expect(c).toContain("$90.00");
   });
 });
-
 describe("period line, axis labels and chart-data row labels", () => {
   it("the period line is said once, not again in the notes", () => {
     const html = render(healthy());
@@ -307,10 +287,9 @@ describe("period line, axis labels and chart-data row labels", () => {
     const labels = (html: string) => [...(card(html, "ov-series") ?? "").matchAll(/<text[^>]*text-anchor="(?:start|middle|end)"[^>]*font-size="11"[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]).filter((t) => /\d+ [A-Z][a-z]{2}/.test(t));
     const l = labels(render(healthy()));
     expect(l.at(-1)).toBe("30 Nov");
-    expect(l.at(-2)).not.toBe("29 Nov"); // the label before the last is far enough from it
+    expect(l.at(-2)).not.toBe("29 Nov");
   });
 });
-
 describe("compact controls, whole-dollar headline figures and the area under the line", () => {
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
   it("the form submits exactly the names the strict parser reads, by GET to the same path", () => {
@@ -326,7 +305,6 @@ describe("compact controls, whole-dollar headline figures and the area under the
     expect(c.split.totalCents).toBe(c.headlineCents);
     const shown = Number((text(card(render(view), "ov-collected-total") ?? "").match(/\$([\d,]+)/) ?? [])[1].split(",").join(""));
     expect(Math.abs(shown * 100 - c.headlineCents)).toBeLessThanOrEqual(50);
-    // a figure that is not a whole dollar rounds on the card but is unchanged in the view
     const odd = { ...view, collected: { available: true, value: { ...(view.collected as { value: object }).value, headlineCents: 26549 } } } as unknown as OverviewView;
     expect(text(card(render(odd), "ov-collected-total") ?? "")).toMatch(/\$265 CAD/);
     expect((odd.collected as { value: { headlineCents: number } }).value.headlineCents).toBe(26549);
@@ -335,15 +313,14 @@ describe("compact controls, whole-dollar headline figures and the area under the
     const view = healthy();
     const day = (n: number, cents: number) => ({ key: `2026-02-${String(n).padStart(2, "0")}`, collectedCents: cents, completedVisits: 1 });
     const current = { available: true, value: { unit: "day", points: Array.from({ length: 28 }, (_, i) => day(i + 1, 10000)) } };
-    // January has 31 days: the last three carry a huge amount that the 28-day chart never shows.
     const previous = { available: true, value: { unit: "day", points: Array.from({ length: 31 }, (_, i) => ({ key: `2026-01-${String(i + 1).padStart(2, "0")}`, collectedCents: i >= 28 ? 5_000_000 : 10000, completedVisits: 1 })) } };
     const c = card(render({ ...view, series: current, previousSeries: previous } as unknown as OverviewView), "ov-series") ?? "";
     const ticks = [...c.matchAll(/<text[^>]*text-anchor="end"[^>]*font-size="11"[^>]*>(\$[\d,.]+)<\/text>/g)].map((m) => m[1]);
     expect(ticks.length).toBeGreaterThan(1);
     const top = Number((ticks.at(-1) ?? "").split("$").join("").split(",").join(""));
-    expect(top).toBeGreaterThanOrEqual(100); // every drawn day is $100
-    expect(top).toBeLessThanOrEqual(200); // and the axis stops near it, not near the $50,000 days that are cut off
-    expect(c).not.toContain("50,000"); // the cut-off amounts are not in the table either
+    expect(top).toBeGreaterThanOrEqual(100);
+    expect(top).toBeLessThanOrEqual(200);
+    expect(c).not.toContain("50,000");
   });
   it("the current line has a faint neutral area under it", () => {
     const c = card(render(healthy()), "ov-series") ?? "";
@@ -351,7 +328,6 @@ describe("compact controls, whole-dollar headline figures and the area under the
     expect(c).toMatch(/data-area="current"[^>]*fill-opacity="0\.06"/);
   });
 });
-
 describe("the named client lists on the page", () => {
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
   const named = (names: Record<string, string>) => buildOverview(input({ names: { ok: true, names: new Map(Object.entries(names)) } }));
@@ -363,10 +339,10 @@ describe("the named client lists on the page", () => {
     expect(s).toContain("Client rankings");
     const spend = card(html, "ov-top-spenders") ?? "";
     expect(spend.indexOf("Olive Over")).toBeGreaterThan(-1);
-    expect(spend.indexOf("Olive Over")).toBeLessThan(spend.indexOf("Quinn Quoted")); // $95.00 before $90.00
+    expect(spend.indexOf("Olive Over")).toBeLessThan(spend.indexOf("Quinn Quoted"));
     expect(spend.indexOf("Quinn Quoted")).toBeLessThan(spend.indexOf("Nia Noprice"));
     expect(text(s)).toContain("All 3 clients seen in this period.");
-    expect(s).not.toContain("Nora Noshow"); // no completed visit
+    expect(s).not.toContain("Nora Noshow");
   });
   it("lists carry no link and no client id anywhere in the markup or the view", () => {
     const view = named(NAMES);
@@ -417,14 +393,14 @@ describe("the named client lists on the page", () => {
     expect(html).toMatch(/<section[^>]*class="[^"]*print:hidden[^"]*"[^>]*data-figure="ov-highest-spend"/);
     const note = html.match(/<p[^>]*data-print-only-note=""[^>]*>([^<]*)<\/p>/);
     expect(note?.[1]).toBe("Client names are left off the printed page.");
-    expect(html).toMatch(/<p[^>]*class="[^"]*\bhidden\b[^"]*print:block[^"]*"[^>]*data-print-only-note=""/); // invisible on screen, shown in print
+    expect(html).toMatch(/<p[^>]*class="[^"]*\bhidden\b[^"]*print:block[^"]*"[^>]*data-print-only-note=""/);
   });
   it("without history the returns card is unavailable and no fewer-than-two-visit-dates count is shown", () => {
     const view = buildOverview(input({ history: { ok: false, reason: "too_many_appointments" }, names: { ok: true, names: new Map(Object.entries(NAMES)) } }));
     const html = render(view);
     expect(card(html, "ov-frequent-returns") ?? "").toContain(esc(FIGURE_UNAVAILABLE_COPY.too_many_appointments));
     const foot = html.match(/<div[^>]*data-named-footnotes=""[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";
-    expect(foot).toContain("clients seen in this period"); // the footnotes are there
+    expect(foot).toContain("clients seen in this period");
     expect(foot).not.toMatch(/fewer than two visit dates/);
   });
   it("the printed page leaves the names off and says so", () => {
@@ -441,7 +417,7 @@ describe("the named client lists on the page", () => {
   it("under a team-member filter the candidates are only the clients that team member was seen by in the period", async () => {
     const { candidateClientIds } = await import("@/lib/business-analytics/overview-model");
     const one = candidateClientIds(input({ filter: { kind: "one", practitionerId: "pr-1" } })).sort();
-    expect(one).toEqual(["client-done-over", "client-done-quoted"]); // client-done-noprice was seen by pr-2
+    expect(one).toEqual(["client-done-over", "client-done-quoted"]);
     expect(candidateClientIds(input({ filter: { kind: "one", practitionerId: "pr-2" } }))).toEqual(["client-done-noprice"]);
     expect(candidateClientIds(input({ filter: { kind: "unattributed" } }))).toEqual([]);
   });

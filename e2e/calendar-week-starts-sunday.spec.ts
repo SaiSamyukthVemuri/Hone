@@ -14,24 +14,7 @@ import {
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
-// The practitioner working calendar runs SUNDAY → SATURDAY, and the same
-// Sunday boundary drives the DATA RANGE, not just the headers.
-//
-// THE FAILURE THIS EXISTS TO CATCH is not a mis-ordered header — that is
-// obvious the moment anyone looks. It is the silent one: a grid that starts
-// Sunday while the query still starts Monday. The header reads correctly, the
-// page looks perfect, and the practitioner's Sunday appointment is simply
-// GONE. Nothing on screen says anything is wrong.
-//
-// So every assertion below binds a rendered COLUMN to the local DATE it
-// claims to be (data-date), and then asserts what is inside that exact
-// column. A cosmetic reorder cannot satisfy it.
-
 const T = 20_000;
-
-// Seeded calendar selection only, not public booking or physical-device UAT.
-// Managed page fixtures retain the normal CI failure trace and screenshot.
 for (const mode of [
   { name: "dense mouse week", width: 1280, coarse: false },
   { name: "coarse tablet week", width: 768, coarse: true },
@@ -39,7 +22,6 @@ for (const mode of [
 ]) {
   test.describe("five coincident practitioner cards — " + mode.name, () => {
     test.use({ viewport: { width: mode.width, height: 900 }, hasTouch: mode.coarse });
-
     test("normal selection opens each own client and practitioner without creating a session", async ({ page }) => {
       const seed = await seedE2eStudio();
       const tz = "America/Los_Angeles";
@@ -65,7 +47,7 @@ for (const mode of [
         "select name, default_duration_minutes as minutes from public.services where studio_id=$1 and id=$2 and active",
         [seed.studioId, serviceId],
       );
-      expect(service.minutes).toBe(30); // The existing synthetic consultation.
+      expect(service.minutes).toBe(30);
       const bookings: Array<{ id: string; clientId: string; clientName: string; practitionerName: string }> = [];
       for (const id of ids) {
         await seedPractitionerDefault(seed.studioId, id, dow, true, "06:00", "22:00");
@@ -74,8 +56,6 @@ for (const mode of [
         const [client] = await sql<{ name: string }>(
           "select name from public.clients where studio_id=$1 and id=$2", [seed.studioId, clientId],
         );
-        // Future LA interval, actual service duration, distinct eligible
-        // practitioners/clients. Existing DB guards remain enabled.
         const [appointment] = await sql<{ id: string }>(
           "insert into public.appointments " +
           "(id,studio_id,client_id,practitioner_id,service_id,starts_at,ends_at," +
@@ -115,7 +95,6 @@ for (const mode of [
         expect(target.origin).toBe(new URL(page.url()).origin);
         expect(target.pathname).toBe("/calendar/" + id);
       };
-      // The owner overview must expose every simultaneous visit without opening a chooser.
       await page.goto("/calendar?view=week&day=" + day);
       const board = page.getByTestId("practitioner-week");
       for (const booking of bookings) {
@@ -152,15 +131,11 @@ for (const mode of [
         if (mode.width >= 768) await expect(page.getByTestId("week-day-column")).toHaveCount(7);
         expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(mode.coarse);
         if (mode.width >= 768) {
-          // The existing max-w-5xl seven-day grid cannot provide five 44px
-          // lanes after their 8px insets; mouse must get the same chooser.
           const available = await surface.evaluate(el => el.clientWidth / 5 - 8);
           expect(available).toBeLessThan(44);
         }
         const group = surface.getByRole("button", { name: "Choose from 5 appointments", exact: true });
         await expect(group).toHaveCount(1);
-        // No client has a card of its own in the group's span: a button is NAMED by its client only for an individual card (the
-        // group's accessible name is its count). The group itself now shows who is inside it, so look at buttons by accessible name.
         for (const expected of bookings) await expect(surface.getByRole("button", { name: expected.clientName })).toHaveCount(0);
         await group.scrollIntoViewIfNeeded();
         const bounds = await group.boundingBox();
@@ -207,13 +182,10 @@ for (const mode of [
       expect(await readAppointments()).toEqual(before);
       expect(await readSessions()).toEqual([]);
     });
-
     test("adjacent short appointment and timed block remain selectable by normal input", async ({ page }) => {
       const seed = await seedE2eStudio();
       const tz = "America/Los_Angeles";
       await setStudioTimezone(seed.studioId, tz);
-      // The 0135 guard refuses a practitioner-scoped weekday unless capacity
-      // is on; same studio shape as the five-card test above.
       await setStudioCapacityEnabled(seed.studioId, true);
       await setStudioCapacityBookingEnabled(seed.studioId, true);
       const practitionerId = await getOwnerPractitionerId(seed.studioId);
@@ -223,8 +195,6 @@ for (const mode of [
       );
       await seedPractitionerDefault(seed.studioId, practitionerId, dow, true, "06:00", "22:00");
       const serviceId = await getE2eServiceId(seed.studioId);
-      // This fresh run owns this synthetic service. Its actual duration must
-      // match the appointment, rather than bypassing a 30-minute service guard.
       await sql("update public.services set default_duration_minutes=15 where id=$1 and studio_id=$2", [serviceId, seed.studioId]);
       await seedServiceEligibility(seed.studioId, serviceId, practitionerId);
       const [{ minutes }] = await sql<{ minutes: number }>(
@@ -258,8 +228,6 @@ for (const mode of [
         "join public.studio_timed_blocks b on b.studio_id=a.studio_id where a.id=$1 and b.id=$2", [appointment.id, block.id],
       );
       expect({ disjoint, appointment_minutes, service_minutes }).toEqual({ disjoint: true, appointment_minutes: 15, service_minutes: 15 });
-      // Nonoverlapping DB intervals still collide as rendered targets: the
-      // appointment's 44px floor reaches past the adjacent block at +15px.
       const readAppointment = () => sql(
         "select id,client_id,practitioner_id,service_id,duration_minutes,status,starts_at::text,ends_at::text,blocked_ends_at::text " +
         "from public.appointments where studio_id=$1 and id=$2", [seed.studioId, appointment.id],
@@ -302,8 +270,6 @@ for (const mode of [
       await expect(chooser).toHaveCount(0);
       const edit = page.getByRole("dialog", { name: "Blocked time", exact: true });
       await expect(edit).toBeVisible();
-      // Not exact: each control sits inside its <label>, so the label's text also
-      // carries the textarea's content and every <option>. The values prove it.
       await expect(edit.getByLabel("Private note (optional)")).toHaveValue(marker);
       await expect(edit.getByLabel("Category")).toHaveValue("break");
       await expect(edit.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
@@ -345,32 +311,19 @@ for (const mode of [
     });
   });
 }
-
-// A fixed timezone and a fixed week, so this spec does not drift with the
-// calendar date of the run. America/Toronto is the repo's established DST
-// fixture zone (lib/booking/tz.ts's two-pass correction was written for it).
-// 2026-08-09 is a Sunday; the whole week is EDT (UTC-4), so local→UTC is a
-// flat +4h and the seeded instants stay readable.
 const TZ = "America/Toronto";
 const SUNDAY = "2026-08-09";
 const MONDAY = "2026-08-10";
 const SATURDAY = "2026-08-15";
 const NEXT_SUNDAY = "2026-08-16";
-// Opened with a MIDWEEK date on purpose: the page must resolve Wed → its
-// Sunday, rather than starting the grid on whatever day was clicked.
 const MIDWEEK = "2026-08-12";
-
-// EDT is UTC-4 for this entire week.
 function edt(date: string, hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number);
   return new Date(`${date}T${String(h + 4).padStart(2, "0")}:${String(m).padStart(2, "0")}:00.000Z`).toISOString();
 }
-
 async function seedWeek(seed: Awaited<ReturnType<typeof seedE2eStudio>>) {
   await setStudioTimezone(seed.studioId, TZ);
   const practitionerId = await getOwnerPractitionerId(seed.studioId);
-  // seedE2eStudio does NOT create a client row (its clientName/clientEmail are
-  // the values the public booking flow would use), so seed one here.
   const clientId = (
     await sql<{ id: string }>(
       `insert into public.clients (id, studio_id, name, email)
@@ -378,7 +331,6 @@ async function seedWeek(seed: Awaited<ReturnType<typeof seedE2eStudio>>) {
       [seed.studioId, seed.clientName, seed.clientEmail],
     )
   )[0].id;
-
   const mk = async (date: string, hhmm: string) =>
     seedConfirmedAppointment(
       seed.studioId,
@@ -387,33 +339,24 @@ async function seedWeek(seed: Awaited<ReturnType<typeof seedE2eStudio>>) {
       edt(date, hhmm),
       edt(date, `${String(Number(hhmm.split(":")[0]) + 1).padStart(2, "0")}:00`),
     );
-
   return {
     clientId,
-    // First column of the week under test.
     sundayAppt: await mk(SUNDAY, "09:00"),
-    // Second column.
     mondayAppt: await mk(MONDAY, "10:00"),
-    // EXCLUSION CONTROL: belongs to the NEXT week. If the range were
-    // inclusive of the following Sunday, this would leak in.
     nextSundayAppt: await mk(NEXT_SUNDAY, "11:00"),
   };
 }
-
 async function openWeek(page: Page, anchor: string) {
   await page.goto(`/calendar?view=week&week=${anchor}`);
   await expect(page.getByTestId("week-day-header").first()).toBeVisible({
     timeout: T,
   });
 }
-
-// The dates of the seven rendered columns, in visual order.
 async function headerDates(page: Page): Promise<string[]> {
   return page
     .getByTestId("week-day-header")
     .evaluateAll((els) => els.map((e) => e.getAttribute("data-date") ?? ""));
 }
-
 async function headerWeekdayLabels(page: Page): Promise<string[]> {
   return page
     .getByTestId("week-day-header")
@@ -421,13 +364,10 @@ async function headerWeekdayLabels(page: Page): Promise<string[]> {
       els.map((e) => (e.firstElementChild?.textContent ?? "").trim()),
     );
 }
-
-// Independent weekday naming — never ask the code under test what "Sunday" is.
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function weekdayOf(dateStr: string): string {
   return DOW[new Date(`${dateStr}T12:00:00Z`).getUTCDay()];
 }
-
 test.describe("practitioner calendar — week starts Sunday", () => {
   test("a midweek date opens the Sunday→Saturday week, with the data range to match", async ({
     page,
@@ -436,23 +376,15 @@ test.describe("practitioner calendar — week starts Sunday", () => {
     const seeded = await seedWeek(seed);
     await loginAsOwner(page, seed);
     await openWeek(page, MIDWEEK);
-
     await test.step("the seven columns run Sunday → Saturday", async () => {
       const dates = await headerDates(page);
       expect(dates).toHaveLength(7);
-      // The selected date was a WEDNESDAY; the grid still begins on its Sunday.
       expect(dates[0]).toBe(SUNDAY);
       expect(dates[6]).toBe(SATURDAY);
       expect(dates.map(weekdayOf)).toEqual(DOW);
-      // ...and the printed labels agree with the real weekday of each date,
-      // which is what a cosmetic-only reorder would break.
       expect(await headerWeekdayLabels(page)).toEqual(DOW);
     });
-
     await test.step("the SUNDAY appointment is in the FIRST column", async () => {
-      // This is the anti-cosmetic assertion. If the fetch range still began
-      // Monday, this column would render empty while the header still said
-      // "Sun".
       const sundayCol = page.locator(
         `[data-testid="week-day-column"][data-date="${SUNDAY}"]`,
       );
@@ -461,7 +393,6 @@ test.describe("practitioner calendar — week starts Sunday", () => {
         timeout: T,
       });
     });
-
     await test.step("the MONDAY appointment is in the SECOND column, not the first", async () => {
       const cols = page.getByTestId("week-day-column");
       expect(
@@ -476,10 +407,7 @@ test.describe("practitioner calendar — week starts Sunday", () => {
           .first(),
       ).toBeVisible();
     });
-
     await test.step("the FOLLOWING Sunday is NOT in this week's grid", async () => {
-      // Half-open range: [Sunday, next Sunday). The exclusion control must not
-      // appear as a column at all.
       expect(await headerDates(page)).not.toContain(NEXT_SUNDAY);
       await expect(
         page.locator(
@@ -489,7 +417,6 @@ test.describe("practitioner calendar — week starts Sunday", () => {
       expect(seeded.nextSundayAppt.length).toBeGreaterThan(0);
     });
   });
-
   test("Next week advances to the FOLLOWING Sunday and picks up its appointment", async ({
     page,
   }) => {
@@ -497,29 +424,22 @@ test.describe("practitioner calendar — week starts Sunday", () => {
     await seedWeek(seed);
     await loginAsOwner(page, seed);
     await openWeek(page, MIDWEEK);
-
     expect((await headerDates(page))[0]).toBe(SUNDAY);
-
     await page.getByRole("link", { name: "Next", exact: true }).first().click();
     await page.waitForURL(`**/calendar?week=${NEXT_SUNDAY}`, { timeout: T });
     await expect(page.getByTestId("week-day-header").first()).toBeVisible({
       timeout: T,
     });
-
     const dates = await headerDates(page);
     expect(dates[0]).toBe(NEXT_SUNDAY);
     expect(dates.map(weekdayOf)).toEqual(DOW);
-    // The appointment excluded from the previous week now appears — proving the
-    // boundary MOVED the appointment rather than dropping it.
     await expect(
       page
         .locator(`[data-testid="week-day-column"][data-date="${NEXT_SUNDAY}"]`)
         .getByText(seed.clientName)
         .first(),
     ).toBeVisible({ timeout: T });
-    // ...and the previous week's Sunday is gone from this grid.
     expect(dates).not.toContain(SUNDAY);
-
     await test.step("Previous week returns to the original Sunday, without drift", async () => {
       await page
         .getByRole("link", { name: "Previous", exact: true })

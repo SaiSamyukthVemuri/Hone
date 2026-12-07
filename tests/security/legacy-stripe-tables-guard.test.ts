@@ -1,13 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-// Privacy R1b on #1356. Five legacy Stripe tables are listed `not_checked` in the dashboard's money-form inventory
-// (lib/dashboard/other-money-forms.ts) because an owner session cannot read them (RLS on, no policy) and no app code touches them.
-// That is only honest while it stays true. This guard fails if any app code starts reading or writing them, or calls one of the
-// database functions that write them, or if one of those functions becomes callable by a browser role. At that point the inventory
-// (and the label "Hone can see") must be revisited deliberately, not by accident.
-
 const TABLES = ["appointment_payments", "stripe_charge_attempts", "stripe_refund_attempts", "stripe_refunds", "stripe_disputes"];
 const WRITER_FUNCTIONS = [
   "_recompute_payment_status",
@@ -20,9 +13,7 @@ const WRITER_FUNCTIONS = [
   "reconcile_refund_event",
   "resolve_double_charge_incident",
 ];
-// The ONLY files allowed to NAME these: the inventory itself, and the export registry that classifies tables.
 const ALLOWED_NAMING = ["lib/dashboard/other-money-forms.ts", "lib/export/resource-registry.ts"];
-
 function filesNaming(names: string[]): string[] {
   const pattern = names.map((n) => `\\b${n}\\b`).join("|");
   try {
@@ -31,10 +22,9 @@ function filesNaming(names: string[]): string[] {
       .filter(Boolean)
       .sort();
   } catch {
-    return []; // grep exits 1 on no match
+    return [];
   }
 }
-
 describe("the five legacy Stripe tables stay untouched by app code", () => {
   it("no app or lib file reads or writes them, other than the inventory and the export registry", () => {
     const offenders = filesNaming(TABLES).filter((f) => !ALLOWED_NAMING.includes(f));

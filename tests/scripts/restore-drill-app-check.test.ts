@@ -8,16 +8,9 @@ import { isLegacyProfileTab, resolveProfileTab } from "@/lib/clients/profile-tab
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { RECORD_TAB, SEED, answered, appEnv, assertDrillOnly, clientListShowsClient, controlVerdict, localDemoKeys, originalSha256, photoBytesMatch, providerFenceViolations, recordRendersFields, signIn, uncontainedSentryRecords } from "../../scripts/ops/restore-drill-app-check.mjs";
-
-// DR-01A. The application-readability check runs only in its own CI job
-// (.github/workflows/restore-drill.yml), against a real restored stack. These
-// cases pin what can be proved without one: the closed server environment, the
-// three read verdicts, the sign-in cookie, and the drill's exit-code contract.
-
 const API = "http://127.0.0.1:56521";
 const env = () =>
   appEnv({ api: API, anonKey: "anon", serviceKey: "service", egressLog: "/tmp/x.jsonl", runId: "drill-abcdef123456" });
-
 describe("the server environment is closed and every provider is fenced", () => {
   it("is fenced as built: no Twilio, no Google, fakes armed, guard preloaded", () => {
     const e = env();
@@ -25,7 +18,6 @@ describe("the server environment is closed and every provider is fenced", () => 
     expect(Object.keys(e).filter((k) => /TWILIO|GOOGLE/.test(k))).toEqual([]);
     expect(e.NODE_OPTIONS).toContain("e2e/helpers/sentry-egress-guard.cjs");
   });
-
   it("inherits nothing from the shell but PATH and HOME", () => {
     vi.stubEnv("TWILIO_ACCOUNT_SID", "AC0");
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_x");
@@ -36,7 +28,6 @@ describe("the server environment is closed and every provider is fenced", () => 
       vi.unstubAllEnvs();
     }
   });
-
   it.each([
     ["Twilio set", { TWILIO_ACCOUNT_SID: "AC0" }, /TWILIO_ACCOUNT_SID is set/],
     ["a Google credential", { GOOGLE_CLIENT_SECRET: "x" }, /GOOGLE_CLIENT_SECRET is set/],
@@ -50,26 +41,21 @@ describe("the server environment is closed and every provider is fenced", () => 
     expect(providerFenceViolations({ ...env(), ...override }).join("\n")).toMatch(message);
   });
 });
-
 describe("the three reads", () => {
   const listHtml = `<a href="/clients/${SEED.clientId}" class="x"><div class="truncate font-medium">${SEED.clientName}</div></a>`;
   const recordHtml = `<h1 class="break-words">${SEED.clientName}</h1><p class="mt-1">${SEED.note}</p>`;
-
   it("client list: the seeded client's link and rendered name", () => {
     expect(clientListShowsClient(200, listHtml)).toBeNull();
     expect(clientListShowsClient(307, "")).toMatch(/answered 307/);
     expect(clientListShowsClient(200, "<p>No clients yet.</p>")).toMatch(/no link/);
-    // The name only inside a serialized payload is not a rendered row.
     expect(clientListShowsClient(200, `href="/clients/${SEED.clientId}" {"name":"${SEED.clientName}"}`)).toMatch(/not rendered/);
   });
-
   it("client record: the heading and the restored clinical note", () => {
     expect(recordRendersFields(200, recordHtml)).toBeNull();
     expect(recordRendersFields(404, recordHtml)).toMatch(/answered 404/);
     expect(recordRendersFields(200, `<h1>Someone else</h1><p>${SEED.note}</p>`)).toMatch(/heading/);
     expect(recordRendersFields(200, `<h1>${SEED.clientName}</h1>`)).toMatch(/clinical note/);
   });
-
   it("photo: the app-signed URL's bytes hash equal to the original", () => {
     const bytes = Buffer.from("synthetic bytes");
     const sha = createHash("sha256").update(bytes).digest("hex");
@@ -81,7 +67,6 @@ describe("the three reads", () => {
     expect(photoBytesMatch(200, "https://elsewhere.example/x", 200, bytes, sha)).toMatch(/not the drill's storage/);
     expect(photoBytesMatch(200, url, 400, bytes, sha)).toMatch(/signed URL answered 400/);
   });
-
   it("reads the original hash of obj-1.bin from the drill's evidence", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "drill-sha-"));
     try {
@@ -92,14 +77,12 @@ describe("the three reads", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   it("Sentry guard records count as contained only when sunk or refused", () => {
     const log = [{ kind: "envelope" }, { kind: "refused" }].map((r) => JSON.stringify(r)).join("\n") + "\n";
     expect(uncontainedSentryRecords(log)).toEqual([]);
     expect(uncontainedSentryRecords(`${log}{"kind":"forwarded"}\n`)).toEqual([{ kind: "forwarded" }]);
   });
 });
-
 describe("local demo keys", () => {
   it("are read from e2e/helpers/local-env.ts, as the CLI's fixed consumer keys", () => {
     const keys = localDemoKeys();
@@ -108,15 +91,12 @@ describe("local demo keys", () => {
     expect(source).toContain(`"${keys.serviceKey}"`);
     expect(keys.anonKey).not.toBe(keys.serviceKey);
   });
-
   it("fail closed when the source no longer records them", () => {
     expect(() => localDemoKeys("export const nothing = 1;")).toThrow(/were not found/);
   });
 });
-
 describe("sign-in", () => {
   afterEach(() => vi.unstubAllGlobals());
-
   it("exchanges GoTrue's magic-link token for the app's session cookie", async () => {
     const calls: string[] = [];
     const access = "header.payload.signature";
@@ -140,17 +120,11 @@ describe("sign-in", () => {
     });
     const session = await signIn(API, "anon", "service");
     expect(session.error).toBeUndefined();
-    // @supabase/ssr names the cookie after the API host's first label.
     expect(session.cookie).toMatch(/^sb-127-auth-token(\.0)?=base64-/);
     expect(calls).toEqual(["/auth/v1/admin/generate_link", "/auth/v1/verify"]);
   });
-
   it("constructs the client on a runtime WITHOUT a WebSocket (Node 20, as in ci.yml)", async () => {
-    // Node 24 has a native WebSocket, so the runner's crash cannot reproduce
-    // here unless it is removed first: supabase-js builds a realtime client on
-    // construction and refuses to without one.
     vi.stubGlobal("WebSocket", undefined);
-    // generate_link must succeed so signIn reaches the client construction.
     vi.stubGlobal("fetch", async (input: string | URL | Request) =>
       String(input instanceof Request ? input.url : input).endsWith("/admin/generate_link")
         ? Response.json({ hashed_token: "h", verification_type: "magiclink" })
@@ -159,21 +133,17 @@ describe("sign-in", () => {
     const result = await signIn(API, "anon", "service");
     expect(result.error).toMatch(/^verifyOtp: /);
   });
-
   it("fails as a MISS, not a crash, when the user does not exist (the negative control)", async () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
     expect((await signIn(API, "anon", "service")).error).toMatch(/generate_link answered 404/);
   });
 });
-
 describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exactly 1 WITH the check's own MISS line", () => {
   const script = readFileSync("scripts/ops/restore-drill.sh", "utf8");
   const appCheck = script.match(/^app_check\(\) \{.*\}$/m)?.[0];
   const preCase = script.match(/^ {2}case "\$\(app_check pre-restore\)" in .*esac$/m)?.[0];
   const postCase = script.match(/^ {2}case "\$\(app_check post-restore\)" in .*esac$/m)?.[0];
   const gate = script.match(/^ {2}if \[ "\$APP_NEGATIVE" = failed \] && ! control_reasons_ok .*; then APP_NEGATIVE=error; fi$/m)?.[0];
-
-  /** Run the drill's own hook lines against a fake check that prints `text` and exits `exitCode`. */
   function outcome(lines: Array<string | undefined>, exitCode: number, text = ""): string {
     const dir = mkdtempSync(path.join(tmpdir(), "drill-hook-"));
     try {
@@ -192,9 +162,7 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  // The gate reads the pre-restore log, which the check's stdout lands in.
   const pre = (code: number, text?: string) => outcome([preCase, gate], code, text);
-
   it("the hook lines exist", () => {
     expect(appCheck).toBeDefined();
     expect(preCase).toBeDefined();
@@ -203,7 +171,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
     expect(script).toMatch(/\[ "\$APP_READ" = passed \] \|\| \{ RESULT=FAIL;/);
     expect(script).toMatch(/\[ "\$APP_NEGATIVE" = failed \] \|\| \{ RESULT=FAIL;/);
   });
-
   it.each([
     [0, "passed"],
     [1, "failed"],
@@ -211,18 +178,14 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
   ])("post-restore: exit %i maps to %s", (code, expected) => {
     expect(outcome([postCase], code)).toBe(expected);
   });
-
   const ABSENT = "307 -> /no-access";
   const miss = (a = ABSENT, b = ABSENT, c = ABSENT) =>
     `app check MISS: client list: GET /clients answered ${a}; client record: GET /clients/<id> answered ${b}; photo bytes: the signed-URL route answered ${c}`;
   const GOOD = ["[pre-restore] reads ok: 0/3; sign-in: ok", "app check CONTROL: signed in, data absent (3/3 reads)", miss()].join("\n");
-
   it("negative control: exit 1 with 'signed in, data absent' and the three named reads is the only accepted outcome", () => {
     expect(pre(1, GOOD)).toBe("failed");
-    // 404 is also a data-absent result, for any of the three reads
     expect(pre(1, ["[pre-restore] reads ok: 0/3; sign-in: ok", "app check CONTROL: signed in, data absent (3/3 reads)", miss("404", ABSENT, "404")].join("\n"))).toBe("failed");
   });
-
   it.each([
     ["exit 1 with no MISS line (a crash, sudo or a bad import)", 1, "Error: Node.js 20 detected without native WebSocket support."],
     ["exit 1 with a HARNESS line", 1, "app check HARNESS ERROR: uncaught: boom"],
@@ -231,7 +194,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
   ])("negative control: %s is an error, never a valid control", (_name, code, text) => {
     expect(pre(code, text)).toBe(code === 0 ? "passed" : "error");
   });
-
   it.each([
     ["a sign-in failure recorded as a miss (the old shape)", ["[pre-restore] reads ok: 0/3; sign-in: failed", "app check MISS: sign-in: generate_link answered 502; client list: GET /clients answered 307 -> /login"].join("\n")],
     ["the MISS line without the CONTROL line", ["[pre-restore] reads ok: 0/3; sign-in: ok", miss()].join("\n")],
@@ -244,7 +206,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
   ])("negative control: exit 1 with %s is an error", (_name, text) => {
     expect(pre(1, text)).toBe("error");
   });
-
   it("the drill derives objects_compared from the hash file and compares the storage.objects projection", () => {
     expect(script).toContain('. "$REPO_ROOT/scripts/ops/restore-drill-lib.sh"');
     expect(script).not.toMatch(/objects_compared=3/);
@@ -252,12 +213,10 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
     expect(script).toMatch(/objects_projection >"\$EVIDENCE\/objects-meta-before\.txt"/);
     expect(script).toMatch(/objects_projection >"\$EVIDENCE\/objects-meta-after\.txt"/);
     expect(script).toMatch(/compare_objects_projection "\$EVIDENCE\/objects-meta-before\.txt" "\$EVIDENCE\/objects-meta-after\.txt" "\$OBJECTS_N"/);
-    // before the destroy, after the restore
     expect(script.indexOf("objects-meta-before.txt")).toBeLessThan(script.indexOf("destroying the drill project"));
     expect(script.indexOf("objects-meta-after.txt")).toBeGreaterThan(script.indexOf("starting a fresh project from migrations"));
   });
 });
-
 describe("restore-drill-lib.sh: storage.objects projection and object count (F2)", () => {
   const lib = (body: string, files: Record<string, string>) => {
     const dir = mkdtempSync(path.join(tmpdir(), "drill-lib-"));
@@ -271,17 +230,14 @@ describe("restore-drill-lib.sh: storage.objects projection and object count (F2)
   };
   const ROWS = "treatment-images|d0/c0/synthetic-1.png|4096|image/png\ntreatment-images|d0/c0/synthetic-2.png|8192|image/png\ntreatment-images|d0/c0/synthetic-3.png|12288|image/png\n";
   const HASHES = `${"a".repeat(64)}  obj-1.bin\n${"b".repeat(64)}  obj-2.bin\n${"c".repeat(64)}  obj-3.bin\n`;
-
   it("objects_hashed counts the hash file's lines, not a constant", () => {
     expect(lib("objects_hashed h", { h: HASHES }).out.trim()).toBe("3");
     expect(lib("objects_hashed h", { h: HASHES.split("\n").slice(0, 2).join("\n") + "\n" }).out.trim()).toBe("2");
     expect(lib("objects_hashed h", { h: "" }).out.trim()).toBe("0");
   });
-
   it("identical projections of the expected size pass", () => {
     expect(lib("compare_objects_projection b a 3", { b: ROWS, a: ROWS }).code).toBe(0);
   });
-
   it.each([
     ["a changed size", ROWS.replace("|8192|", "|8191|"), /differs/],
     ["a changed mimetype", ROWS.replace("image/png\ntreatment-images|d0/c0/synthetic-2", "image/jpeg\ntreatment-images|d0/c0/synthetic-2"), /differs/],
@@ -294,13 +250,11 @@ describe("restore-drill-lib.sh: storage.objects projection and object count (F2)
     expect(r.code).toBe(1);
     expect(r.out).toMatch(message);
   });
-
   it("an empty projection, or one that disagrees with the hashed count, fails", () => {
     expect(lib("compare_objects_projection b a 0", { b: "", a: "" }).code).toBe(1);
     expect(lib("compare_objects_projection b a 4", { b: ROWS, a: ROWS }).out).toMatch(/3 row\(s\) before, but 4 object\(s\) were hashed/);
   });
 });
-
 describe("the negative control's reasons (F3)", () => {
   it("answered() names a redirect's destination path and nothing else", () => {
     expect(answered(307, "http://127.0.0.1:3197/no-access")).toBe("307 -> /no-access");
@@ -309,18 +263,15 @@ describe("the negative control's reasons (F3)", () => {
     expect(answered(200, "http://x/y")).toBe("200");
     expect(answered(307, null)).toBe("307");
   });
-
   it("the read reasons carry the destination", () => {
     expect(clientListShowsClient(307, "", "http://127.0.0.1:3197/no-access")).toBe("GET /clients answered 307 -> /no-access");
     expect(recordRendersFields(404, "", null)).toBe("GET /clients/<id> answered 404");
     expect(photoBytesMatch(307, undefined, 0, Buffer.alloc(0), null, "http://127.0.0.1:3197/no-access")).toBe("the signed-URL route answered 307 -> /no-access");
   });
-
   const ABSENT = "GET /clients answered 307 -> /no-access";
   it("controlVerdict accepts only 'signed in, data absent' on all three reads", () => {
     expect(controlVerdict(null, [ABSENT, "GET /clients/<id> answered 404", "the signed-URL route answered 307 -> /no-access"]).ok).toBe(true);
   });
-
   it.each([
     ["a sign-in error", "generate_link answered 502", [ABSENT, ABSENT, ABSENT], /sign-in failed/],
     ["a read that succeeded", null, [null, ABSENT, ABSENT], /client list unexpectedly succeeded/],
@@ -332,26 +283,18 @@ describe("the negative control's reasons (F3)", () => {
     expect(v.ok).toBe(false);
     expect(v.why).toMatch(why);
   });
-
   it("a sign-in failure is a HARNESS error in every phase, never a recorded read miss", () => {
     const code = readFileSync(SCRIPT_PATH, "utf8");
     expect(code).toMatch(/if \(session\.error\) return fail\(HARNESS, `sign-in failed: \$\{session\.error\}`\);/);
     expect(code).not.toMatch(/misses\.push\(`sign-in/);
-    // the control prints its own line only through the verdict
     expect(code).toMatch(/if \(!verdict\.ok\) return fail\(HARNESS, `the negative control is not valid: \$\{verdict\.why\}`\);/);
   });
 });
-
-// A closed environment, so a stray variable from the shell cannot change an exit code.
 const SCRIPT_PATH = "scripts/ops/restore-drill-app-check.mjs";
 const CLEAN_ENV = Object.assign(Object.create(null), { PATH: process.env.PATH ?? "" }) as NodeJS.ProcessEnv;
-
 describe("the check never exits 1 for anything but a read MISS", () => {
   const SCRIPT = "scripts/ops/restore-drill-app-check.mjs";
   const API = "http://127.0.0.1:56521";
-
-  /** The real script, copied into a scratch tree so its repo root is the scratch dir. */
-  // realpath on each copied root: the script runs only when argv[1] equals its own resolved path, and macOS tmpdir() is a symlink.
   function run(args: string[], stamp?: string): { code: number | null; stderr: string } {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-entry-")));
     try {
@@ -370,14 +313,12 @@ describe("the check never exits 1 for anything but a read MISS", () => {
       rmSync(root, { recursive: true, force: true });
     }
   }
-
   it("an UNCAUGHT error (a corrupt build stamp) exits 2 with the error logged", () => {
     const r = run(["post-restore", API, tmpdir()], "{ not json");
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/HARNESS ERROR: uncaught: /);
     expect(r.stderr).not.toMatch(/app check MISS/);
   });
-
   it.each([
     ["no build", ["post-restore", API, tmpdir()], undefined],
     ["a wrong API", ["pre-restore", "https://x.supabase.co", tmpdir()], undefined],
@@ -388,13 +329,11 @@ describe("the check never exits 1 for anything but a read MISS", () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toMatch(/HARNESS ERROR/);
   });
-
   it("an error thrown OUTSIDE main() still exits 2, not Node's own 1", () => {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-late-")));
     try {
       mkdirSync(path.join(root, "scripts", "ops"), { recursive: true });
       const copy = path.join(root, "scripts", "ops", "restore-drill-app-check.mjs");
-      // A throw on a microtask runs before main() returns, outside its try/catch.
       const source = readFileSync(SCRIPT, "utf8");
       const entry = "  process.exit(await main(process.argv.slice(2)));";
       expect(source).toContain(entry);
@@ -406,15 +345,7 @@ describe("the check never exits 1 for anything but a read MISS", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// TOKEN ISOLATION (Sam, decision 11). The restore-check sign-in token is minted
-// by the disposable stack's GoTrue with the CLI's PUBLIC demo JWT secret and is
-// confined to loopback. These cases prove that from configuration and code
-// alone: nothing here, and nothing in the job, ever sends it anywhere else.
-// ---------------------------------------------------------------------------
 describe("token isolation: the API must be exactly the drill's loopback stack", () => {
-
   it.each([
     ["a hosted Supabase URL", "https://abcdefghij.supabase.co"],
     ["a hosted pooler URL", "https://aws-0-us-east-1.pooler.supabase.com"],
@@ -432,7 +363,6 @@ describe("token isolation: the API must be exactly the drill's loopback stack", 
   ])("refuses %s", (_name, api) => {
     expect(() => assertDrillOnly(api)).toThrow(/refusing/);
   });
-
   it("signIn refuses a hosted URL BEFORE any network call (nothing is minted or sent)", async () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", async (input: string | URL | Request) => {
@@ -446,7 +376,6 @@ describe("token isolation: the API must be exactly the drill's loopback stack", 
       vi.unstubAllGlobals();
     }
   });
-
   it("every entry point exits 2 for a hosted URL with ZERO network attempts (real child process, traps on fetch, net, tls, dns, http)", () => {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-trap-")));
     try {
@@ -480,16 +409,13 @@ describe("token isolation: the API must be exactly the drill's loopback stack", 
     }
   });
 });
-
 describe("token isolation: the credentials are the CLI's PUBLIC demo keys, never a project's", () => {
   const jwt = (claims: object) => `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
   const source = (anon: object, service: object) =>
     `const LOCAL_ANON_KEY =\n  "${jwt(anon)}";\nconst LOCAL_SERVICE_ROLE_KEY =\n  "${jwt(service)}";\n`;
-
   it("the repository's keys are issued by supabase-demo with no project ref", () => {
     expect(() => localDemoKeys()).not.toThrow();
   });
-
   it.each([
     ["a hosted issuer", { iss: "supabase", ref: "abcdefghij", role: "service_role" }],
     ["a project ref under the demo issuer", { iss: "supabase-demo", ref: "abcdefghij", role: "service_role" }],
@@ -499,59 +425,48 @@ describe("token isolation: the credentials are the CLI's PUBLIC demo keys, never
     expect(() => localDemoKeys(source(claims, { iss: "supabase-demo", role: "service_role" }))).toThrow(/not the CLI's public demo key/);
   });
 });
-
 describe("token isolation: the code can only send the token to loopback", () => {
   const code = readFileSync(SCRIPT_PATH, "utf8").replace(/^\s*\/\/.*$/gm, "");
-
   it("every fetch targets the drill API, the app on loopback, or a URL pre-checked to be on the drill API", () => {
     const targets = [...code.matchAll(/\bfetch\(\s*([^,)]+)/g)].map((m) => m[1].trim());
     expect(targets.sort()).toEqual(
       ["`${APP_ORIGIN}${p}`", "`${APP_ORIGIN}/login`", "`${api}/auth/v1/admin/generate_link`", "signed.url"].sort(),
     );
-    // signed.url is fetched only inside the branch that checked its prefix.
     expect(code).toMatch(/signed\.url\.startsWith\(`\$\{DRILL_API\}\/`\)\) \{\s+const bytes = await fetch\(signed\.url\);/);
   });
-
   it("the session cookie is attached to exactly one request helper, which targets APP_ORIGIN", () => {
     expect([...code.matchAll(/cookie/g)].length).toBeGreaterThan(0);
     expect(code).toMatch(/const get = \(p\) => fetch\(`\$\{APP_ORIGIN\}\$\{p\}`, \{ headers, redirect: "manual" \}\);/);
-    // The cookie header object is built once, and `headers` is passed to fetch in that helper only.
     expect(code.match(/\{ cookie: session\.cookie \}/g)?.length).toBe(1);
     expect(code.match(/\bheaders\b(?!\s*=)(?=[^\n]*(fetch|redirect|\}))/g)?.filter((m) => m).length).toBeGreaterThan(0);
     expect([...code.matchAll(/\{ headers[,\s}]/g)].length).toBe(1);
   });
-
   it("APP_ORIGIN and DRILL_API are loopback literals, and nothing else names a host", () => {
     expect(code).toMatch(/const APP_ORIGIN = `http:\/\/127\.0\.0\.1:\$\{APP_PORT\}`;/);
     expect(code).toMatch(/const DRILL_API = "http:\/\/127\.0\.0\.1:56521";/);
     expect([...code.matchAll(/https?:\/\/[^\s"'`)]+/g)].map((m) => m[0]).filter((u) => !/^http:\/\/127\.0\.0\.1/.test(u))).toEqual([]);
   });
-
   it("the server environment cannot carry a hosted Supabase URL or a non-demo key (closed env)", () => {
     const e = appEnv({ api: "http://127.0.0.1:56521", ...localDemoKeys(), egressLog: "/tmp/x", runId: "drill-abcdef123456" });
     expect(providerFenceViolations(e)).toEqual([]);
     expect(providerFenceViolations({ ...e, NEXT_PUBLIC_SUPABASE_URL: "https://abcdefghij.supabase.co" }).join()).toMatch(/hosted Supabase/);
   });
 });
-
 describe("the egress fence probes IPv6 through the same fenced process, or says it did not (F1)", () => {
   const wf = readFileSync(".github/workflows/restore-drill.yml", "utf8");
   const fence = wf.slice(wf.indexOf("- name: Fence the check's egress"), wf.indexOf("- name: Restore drill with the application check"));
   const assertStep = wf.slice(wf.indexOf("- name: Assert zero real egress from the check"), wf.indexOf("- name: Upload drill evidence"));
-
   it("both probes run through one fenced() helper (setpriv, the check's gid, no supplementary groups)", () => {
     expect(fence).toMatch(/fenced\(\) \{ sudo -n setpriv --reuid="\$\(id -u\)" --regid="\$GID" --clear-groups -- "\$@"; \}/);
     expect(fence).toMatch(/fenced curl -sS -m 5 -o \/dev\/null https:\/\/1\.1\.1\.1\//);
     expect(fence).toMatch(/fenced curl -6 -sS -m 5 -o \/dev\/null "\$probe6"/);
   });
-
   it("the IPv6 probe has a route on any runner (a dummy interface) and leaves on a non-loopback interface", () => {
     expect(fence).toMatch(/ip link add hone-probe0 type dummy/);
     expect(fence).toMatch(/ip -6 addr add fd00:dead:beef::1\/64 dev hone-probe0/);
     expect(fence).toMatch(/probe6="http:\/\/\[fd00:dead:beef::2\]:9\/"/);
     expect(fence).toMatch(/ip link del hone-probe0/);
   });
-
   it("the ip6 LOG counter is read BEFORE ip6tables -Z, and the outcome is never silent", () => {
     const read = fence.indexOf('p6="$(counter ip6tables)"');
     const zero = fence.indexOf("sudo ip6tables -Z OUTPUT");
@@ -561,15 +476,12 @@ describe("the egress fence probes IPv6 through the same fenced process, or says 
     expect(fence).toMatch(/v6_state="UNPROBED"\s+echo "::warning::IPv6 fence UNPROBED:/);
     expect(fence).toMatch(/ipv6 fence: \$\{v6_state\}/);
     expect(fence).toMatch(/GITHUB_STEP_SUMMARY/);
-    // a probe that gets through is a hard failure
     expect(fence).toMatch(/the fence let an IPv6 probe connection through"; exit 1/);
   });
-
   it("the final assertion repeats how much of the IPv6 zero is evidence", () => {
     expect(assertStep).toMatch(/grep '\^ipv6 fence:' "\$RUNNER_TEMP\/drill-evidence\/egress\.txt"/);
     expect(assertStep).toMatch(/\[ "\$v4" = 0 \] && \[ "\$v6" = 0 \]/);
   });
-
   it("the runbook states what the IPv6 half and the DNS path do and do not prove", () => {
     const runbook = readFileSync("docs/runbooks/restore-drill.md", "utf8");
     expect(runbook).toMatch(/IPv6 probe/);
@@ -577,21 +489,15 @@ describe("the egress fence probes IPv6 through the same fenced process, or says 
     expect(runbook).toMatch(/loopback (stub )?resolver/i);
   });
 });
-
 describe("the record read asks for a tab the app serves, not a redirected alias", () => {
-  // 2026-11-03: a5c8c87bb made ?tab=consultation a legacy alias (307 to ?tab=treatment); the check does
-  // not follow redirects, so the drill went red on a restore that was fine. The drill must request a
-  // CURRENT tab, for a non-owner too (the seeded user is a practitioner).
   it("RECORD_TAB is not a legacy alias and resolves to itself for a practitioner", () => {
     expect(isLegacyProfileTab(RECORD_TAB)).toBe(false);
     expect(resolveProfileTab(RECORD_TAB, { isOwner: false })).toEqual({ tab: RECORD_TAB, denied: false });
   });
-
   it("the previous request value would be refused by this guard", () => {
     expect(isLegacyProfileTab("consultation")).toBe(true);
     expect(isLegacyProfileTab("personal")).toBe(true);
   });
-
   it("the script builds the record URL from RECORD_TAB and names no other ?tab= literal", () => {
     const src = readFileSync("scripts/ops/restore-drill-app-check.mjs", "utf8");
     expect(src).toContain("?tab=${RECORD_TAB}");

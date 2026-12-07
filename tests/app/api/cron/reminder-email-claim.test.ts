@@ -1,14 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
-// PR #189. The email reminder pass previously did select -> send ->
-// record with no reservation between the select and the send, so two
-// overlapping cron runs could both email the same appointment. These
-// tests pin the claimed shape of the cron route: claim BEFORE send,
-// skip on a lost claim, record via record_email_result (which clears
-// the claim and does not double-increment attempts).
-
 const ROUTE = readFileSync(
   path.resolve(
     __dirname,
@@ -16,7 +8,6 @@ const ROUTE = readFileSync(
   ),
   "utf8",
 );
-
 function codeOnly(src: string): string {
   return src
     .split("\n")
@@ -24,23 +15,11 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 const CODE = codeOnly(ROUTE);
-// MSG-ARCH-01: the selection query lives in lib/cron/reminder-candidate-query.ts.
-
-// The appointment email pass is sendReminderPass only; scope assertions there
-// so the SMS pass (which has its own claim_sms_send slot) cannot satisfy them.
-// Since 0186 the separate intake-reminder pass is gone - the intake nudge is
-// composed INTO this pass under this pass's single claim - so the slice now
-// ends at the SMS pass. The lookup is kept tolerant of either name so the
-// slice can never silently become the whole file.
-
 describe("PR #189 boundaries (cron route)", () => {
-
   it("cron auth gate unchanged", () => {
     expect(CODE).toMatch(/if \(!isAuthorizedCronRequest\(req\)\)/);
   });
 });
-
-// Exercise the real route across the query/claim boundary with synthetic rows.
 const race = vi.hoisted(() => ({
   start: "2026-10-22T12:00:00.000Z",
   freshStart: "2026-10-22T12:00:00.000Z" as string | null,
@@ -102,8 +81,6 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
     },
   }) };
 });
-// 0247 compatibility: these suites drive the PRE-0247 (legacy claim) email path. The
-// operation-authority path and the mode choice are proved in reminder-authority-dispatch.test.ts.
 vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => { race.probe(); return race.authority; } }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => { if (race.originThrown !== undefined) throw race.originThrown; return "https://example.invalid"; } }));
@@ -188,7 +165,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             if (!answer) throw new Error("Synthetic intake fixture exhausted");
             return answer;
           }
-          // HON-13: the email pass re-reads the studio's switches at send time.
           if (table === "studios") return { data: row("00000000-0000-4000-8000-000000000001").studio, error: null };
           return ({
           data: race.freshMissing || (race.readError && !race.readErrorWithData) ? null : { ...row("00000000-0000-4000-8000-000000000001"), starts_at: race.freshStart },
@@ -205,10 +181,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }); },
 }));
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
 import { ReminderScanReadFailure } from "@/lib/cron/reminder-scan-coordinator";
-
 describe("MSG-001 candidate eligibility and keyset paging", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -228,7 +202,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     race.record.mockReset().mockImplementation(async () => undefined);
   });
   afterEach(() => { vi.useRealTimers(); });
-
   it.each([["probe", false], ["live", false], ["probe", true], ["live", true]] as const)("INTAKE_AUTH %s error with data=%s cannot masquerade as submitted", async (stage, withData) => {
     race.intakeOnly = true;
     const incomplete = { data: { id: "synthetic-intake", status: "in_progress" }, error: null };
@@ -249,7 +222,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     }) }));
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("SYNTHETIC_PRIVATE");
   });
-
   it("INTAKE_AUTH known incomplete standalone intake still sends once", async () => {
     race.intakeOnly = true;
     race.intakeReads = Array.from({ length: 2 }, () => ({ data: { id: "synthetic-intake", status: "in_progress" }, error: null }));
@@ -259,7 +231,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", true);
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("INTAKE_AUTH known submission after probe retains existing no-send settlement", async () => {
     race.intakeOnly = true;
     race.intakeReads = [{ data: { id: "synthetic-intake", status: "in_progress" }, error: null },
@@ -270,7 +241,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", false);
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("INTAKE_AUTH plain appointment reminder keeps no-CTA error degradation", async () => {
     race.intakeEnabled = true;
     race.intakeReads = [{ data: null, error: { message: "SYNTHETIC_PRIVATE intake error" } }];
@@ -279,7 +249,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.send).toHaveBeenCalledWith(expect.objectContaining({ intakeUrl: null }));
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("INTAKE_AUTH SMS keeps no-CTA error degradation", async () => {
     race.intakeEnabled = true;
     race.backlog = { channel: "sms", reason: "toggle", skipped: 0, eligible: 1 };
@@ -291,7 +260,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.record).not.toHaveBeenCalled();
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("POSTCLAIM_READ failure must not become a healthy completed scan", async () => {
     race.readError = true;
     const response = await GET(new Request("https://example.invalid"));
@@ -308,7 +276,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.heartbeat).not.toHaveBeenCalled();
     if (checkpoint) expect(checkpoint.complete).toBe(false);
   });
-
   it("POSTCLAIM_READ error with returned data remains unavailable", async () => {
     race.readError = true;
     race.readErrorWithData = true;
@@ -322,7 +289,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     }) }));
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("synthetic read failure");
   });
-
   it("POSTCLAIM_READ definite missing row without error remains an ordinary skip", async () => {
     race.freshMissing = true;
     expect((await GET(new Request("https://example.invalid"))).status).toBe(200);
@@ -331,7 +297,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.record).not.toHaveBeenCalled();
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("POSTCLAIM_READ known successful current read retains normal send and heartbeat", async () => {
     const response = await GET(new Request("https://example.invalid"));
     expect(response.status).toBe(200);
@@ -340,7 +305,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", true);
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it.each([
     ["moved outside window", "2026-10-23T12:00:00.000Z"],
     ["moved within window", "2026-10-22T12:15:00.000Z"],
@@ -355,7 +319,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.record).not.toHaveBeenCalled();
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("MSG002 accepts an unchanged instant with an equivalent timezone offset", async () => {
     race.freshStart = "2026-10-22T08:00:00-04:00";
     expect((await GET(new Request("https://example.invalid"))).status).toBe(200);
@@ -363,7 +326,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", true);
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it.each([
     ["email", "toggle"], ["email", "destination"],
     ["sms", "toggle"], ["sms", "destination"], ["sms", "consent"],
@@ -377,12 +339,10 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.pages[1].cursor).toBe("00000000-0000-4000-8000-000000000050");
     expect(race.pages.every((p) => p.orders.join(",") === "starts_at,id")).toBe(true);
   });
-
   it("does not skip unsent rows when earlier successful sends leave the selection", async () => {
     race.backlog = { channel: "email", reason: "claim", skipped: 50, eligible: 1 };
     race.claim.mockImplementation(async (_admin?: unknown, id?: string) => {
       const n = Number(id?.slice(-12));
-      // Half the first page succeeds and disappears; half loses its claim.
       return n > 50 || n % 2 === 0;
     });
     race.record.mockImplementation(async (_admin?: unknown, id?: string, _kind?: unknown, success?: boolean) => {
@@ -394,7 +354,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.claim).toHaveBeenCalledTimes(51);
     expect(race.pages).toHaveLength(2);
   });
-
   it.each(["email", "sms"] as const)("caps actual %s attempts at 50 despite a larger eligible backlog", async (channel) => {
     race.backlog = { channel, reason: "toggle", skipped: 0, eligible: 120 };
     const response = await GET(new Request("https://example.invalid/api/cron/appointment-reminders"));
@@ -403,7 +362,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(channel === "email" ? race.send : race.smsSend).toHaveBeenCalledTimes(50);
     expect(race.pages).toHaveLength(1);
   });
-
   it.each([["email", "toggle"], ["sms", "consent"], ["email", "claim"]] as const)("#995 bounded continuation reaches the tail behind 1000 %s %s skips", async (channel, reason) => {
     race.backlog = { channel, reason, skipped: 1000, eligible: 1 };
     if (reason === "claim") race.claim.mockImplementation(async (_admin?: unknown, id?: string) => Number(id?.slice(-12)) > 1000);
@@ -422,7 +380,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("00000000-");
   });
-
   it("#995 unavailable claim stops after one row and rotates to the other passes next invocation", async () => {
     race.backlog = { channel: "sms", reason: "toggle", skipped: 0, eligible: 1001 };
     race.smsSend.mockResolvedValueOnce({ ok: false, skipped: true, reason: "reminder_claim_unavailable" } as never);
@@ -434,12 +391,11 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(checkpoint.after).toBeNull();
     expect(JSON.parse(race.store.get("reminder_scan:v1:rotation")!.value).next).toBe("sms2h");
     const retried = await GET(new Request("https://example.invalid"));
-    expect(retried.status).toBe(500); // still a bounded, unfinished backlog
+    expect(retried.status).toBe(500);
     expect(race.smsSend).toHaveBeenNthCalledWith(2, expect.objectContaining({ appointmentId: "00000000-0000-4000-8000-000000000001" }));
-    expect(race.smsSend).toHaveBeenCalledTimes(51); // one refused claim + max50 attempts
+    expect(race.smsSend).toHaveBeenCalledTimes(51);
     expect(race.heartbeat).not.toHaveBeenCalled();
   });
-
   it("#995 overlapping GET cannot read candidates or dispatch while the first lease is held", async () => {
     let entered!: () => void; let release!: () => void;
     const gate = new Promise<void>((resolve) => { entered = resolve; });
@@ -455,14 +411,12 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     release(); expect((await first).status).toBe(200);
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("#995 corrupt cursor refuses dispatch, success heartbeat and private diagnostic data", async () => {
     race.store.set("reminder_scan:v1:checkpoint:email24h", { value: "PRIVATE malformed cursor", expiry: Date.now() + 10800000 });
     expect((await GET(new Request("https://example.invalid"))).status).toBe(500);
     expect(race.pages).toEqual([]); expect(race.send).not.toHaveBeenCalled(); expect(race.heartbeat).not.toHaveBeenCalled();
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("PRIVATE");
   });
-
   it("#995 storage outage is fail closed before any query, claim or provider dispatch", async () => {
     race.failStore = true;
     expect((await GET(new Request("https://example.invalid"))).status).toBe(500);
@@ -472,7 +426,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.pages).toEqual([]); expect(race.claim).not.toHaveBeenCalled();
     expect(race.send).not.toHaveBeenCalled(); expect(race.smsSend).not.toHaveBeenCalled(); expect(race.heartbeat).not.toHaveBeenCalled();
   });
-
   it("#995 all-state expiry after unfinished work cannot become a healthy empty-window run", async () => {
     race.backlog = { channel: "email", reason: "toggle", skipped: 1000, eligible: 1 };
     expect((await GET(new Request("https://example.invalid"))).status).toBe(500);
@@ -486,7 +439,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect((await GET(new Request("https://example.invalid"))).status).toBe(200);
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("#995 a definite fake email failure preserves its counted result and subsequent work", async () => {
     race.send.mockResolvedValueOnce({ ok: false, error: "synthetic refusal" } as never);
     const response = await GET(new Request("https://example.invalid"));
@@ -494,7 +446,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect((await response.json()).reminder_24h).toMatchObject({ attempted: 1, failed: 1, succeeded: 0 });
     expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", false);
   });
-
   it.each(["db_error", "timeout"] as const)("16:15 incident signature: first-page %s fails before any claim/SDK and a later healthy fake run recovers without resets", async (failure) => {
     race.incidentRead = failure;
     const pending = GET(new Request("https://example.invalid/api/cron/appointment-reminders"));
@@ -518,8 +469,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.store.has("reminder_scan:v1:checkpoint:email24h")).toBe(false);
     expect(race.store.has("reminder_scan:v1:lock")).toBe(false);
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("SYNTHETIC_PRIVATE");
-    // Synthetic subsequent invocation only, NOT the production cron. Keep
-    // all persisted fixture state; no cursor/claim reset or alert resolution.
     race.incidentRead = "none";
     const recovered = await GET(new Request("https://example.invalid/api/cron/appointment-reminders"));
     expect(recovered.status).toBe(200);
@@ -527,7 +476,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
     expect(race.alerts).toHaveBeenCalledTimes(1);
   });
-
   it("16:15 incident ambiguity: a first-row handler can throw after fake acceptance with the same zero-attempt aggregate", async () => {
     race.record.mockRejectedValueOnce(Object.assign(new Error("SYNTHETIC_PRIVATE settlement transport exception"), { code: "40001" }));
     const response = await GET(new Request("https://example.invalid/api/cron/appointment-reminders"));
@@ -539,15 +487,12 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
       },
     }));
     expect(race.claim).toHaveBeenCalledTimes(1);
-    expect(race.send).toHaveBeenCalledTimes(1); // fake only; aggregate is NOT a no-send proof
+    expect(race.send).toHaveBeenCalledTimes(1);
     expect(race.record).toHaveBeenCalledTimes(1);
     expect(race.heartbeat).not.toHaveBeenCalled();
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("SYNTHETIC_PRIVATE");
     expect(race.store.has("reminder_scan:v1:checkpoint:email24h")).toBe(false);
-    // Deliberately no subsequent fake retry in this case: a possible accepted
-    // effect requires independent claim/result reconciliation before resend.
   });
-
   it("incident diagnostics distinguish invalid rows from reads without exposing the rejected cursor", async () => {
     race.incidentRead = "invalid_row";
     expect((await GET(new Request("https://example.invalid"))).status).toBe(500);
@@ -558,7 +503,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.heartbeat).not.toHaveBeenCalled();
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("SYNTHETIC_PRIVATE");
   });
-
   it.each(["PGRST200", "SYNTHETIC_PRIVATE", "42703 private suffix"])("incident diagnostics withhold non-allowlisted SQLSTATE %s", async (code) => {
     race.incidentRead = "db_error"; race.incidentSqlState = code;
     expect((await GET(new Request("https://example.invalid"))).status).toBe(500);
@@ -570,7 +514,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain(code);
     expect(race.claim).not.toHaveBeenCalled(); expect(race.heartbeat).not.toHaveBeenCalled();
   });
-
   it.each(["read", "rotation", "timedOut"] as const)("Privacy incident diagnostics contain hostile %s classification without raw outer-route alerts", async (boundary) => {
     const hostile = new Proxy({}, { getPrototypeOf() { throw new Error("SYNTHETIC_PRIVATE getPrototypeOf classifier failure"); } });
     if (boundary === "rotation") race.incidentCoordinationError = hostile;
@@ -594,7 +537,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.claim).not.toHaveBeenCalled(); expect(race.send).not.toHaveBeenCalled();
     expect(race.smsSend).not.toHaveBeenCalled(); expect(race.heartbeat).not.toHaveBeenCalled();
   });
-
   it.each(["admin", "origin", "heartbeat"] as const)("MSG007 outer catch contains hostile %s rejection with fixed diagnostics", async (boundary) => {
     const inspected = vi.fn(() => { throw new Error("SYNTHETIC_PRIVATE rejection inspected"); });
     const hostile = new Proxy({}, { getPrototypeOf: inspected, get: inspected });
@@ -622,7 +564,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
       expect(race.heartbeat).toHaveBeenCalledTimes(1);
     }
   });
-
   it.each(["admin", "heartbeat"] as const)("MSG007 outer catch preserves 500 when %s diagnostic writer rejects", async (boundary) => {
     if (boundary === "admin") race.setupThrown = new Error("SYNTHETIC_PRIVATE admin setup");
     else race.heartbeat.mockRejectedValueOnce(new Error("SYNTHETIC_PRIVATE heartbeat"));
@@ -647,7 +588,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("SYNTHETIC_PRIVATE");
   });
-
   it.each(["error", "throw", "malformed"] as const)("email claim %s keeps the candidate unacknowledged and heartbeat unhealthy", async (mode) => {
     race.claimRpcMode = mode;
     const response = await GET(new Request("https://example.invalid"));
@@ -665,7 +605,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.claimRpc).toHaveBeenCalledTimes(1); expect(race.send).not.toHaveBeenCalled(); expect(race.record).not.toHaveBeenCalled();
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("an unavailable second claim preserves the already-handled prefix without acknowledging that row", async () => {
     race.backlog = { channel: "email", reason: "toggle", skipped: 0, eligible: 3 };
     race.claim.mockImplementationOnce(async () => { race.claimRpcMode = "error"; return true; });
@@ -675,13 +614,7 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     const saved = race.store.get("reminder_scan:v1:checkpoint:email24h"); expect(saved).toBeDefined();
     expect(JSON.parse(saved!.value).after.id).toBe("00000000-0000-4000-8000-000000000001");
   });
-
 });
-
-// ---------------------------------------------------------------------------
-// 0247 COMPATIBILITY: the route picks ONE email authority per run from what the
-// database actually has, and never mixes the two.
-// ---------------------------------------------------------------------------
 describe("0247 compatibility: email authority dispatch", () => {
   const accepted = { kind: "dispatched", observation: { kind: "accepted", messageId: "m1" }, persistence: "recorded", projection: "current", attemptNumber: 1, intakeId: null };
   beforeEach(() => {
@@ -698,7 +631,6 @@ describe("0247 compatibility: email authority dispatch", () => {
     race.authority = "legacy"; race.probe.mockReset(); race.op.mockReset().mockResolvedValue(accepted);
   });
   afterEach(() => { vi.useRealTimers(); });
-
   it("OPERATION database: the operation authority serves the row and no legacy RPC is ever called", async () => {
     race.authority = "operation";
     const response = await GET(new Request("https://example.invalid"));
@@ -711,7 +643,6 @@ describe("0247 compatibility: email authority dispatch", () => {
     const body = await response.json();
     expect(body.reminder_24h).toMatchObject({ attempted: 1, succeeded: 1, failed: 0 });
   });
-
   it("OPERATION database: a held operation sends nothing and counts as skipped", async () => {
     race.authority = "operation";
     race.op.mockResolvedValue({ kind: "held" });
@@ -722,7 +653,6 @@ describe("0247 compatibility: email authority dispatch", () => {
     expect((await response.json()).reminder_24h).toMatchObject({ attempted: 0, skipped: 1 });
     expect(race.heartbeat, "an authoritative hold is a normal skip: the pass completes").toHaveBeenCalledTimes(1);
   });
-
   it("OPERATION database: an unavailable operation RPC keeps the candidate, sends nothing and fails the run (Codex P2, PR 1219)", async () => {
     race.authority = "operation";
     race.op.mockResolvedValue({ kind: "unavailable" });
@@ -735,7 +665,6 @@ describe("0247 compatibility: email authority dispatch", () => {
     if (saved) expect(JSON.parse(saved.value).after, "the candidate is retained, the cursor is not advanced").toBeNull();
     expect(race.alerts).toHaveBeenCalledWith(expect.objectContaining({ safeDetails: expect.objectContaining({ reason: "claim_unavailable", attempted: 0 }) }));
   });
-
   it("OPERATION database: an accepted send whose persistence is unconfirmed still completes the pass, alerts, and lets the heartbeat land", async () => {
     race.authority = "operation";
     race.op.mockResolvedValue({ ...accepted, persistence: "unconfirmed" });
@@ -746,7 +675,6 @@ describe("0247 compatibility: email authority dispatch", () => {
     expect(race.alerts).toHaveBeenCalledWith(expect.objectContaining({ event: "reminder_email_accounting_failed" }));
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
-
   it("LEGACY database (pre-0247): the existing claim path runs and the operation authority is never touched", async () => {
     race.authority = "legacy";
     const response = await GET(new Request("https://example.invalid"));
@@ -755,7 +683,6 @@ describe("0247 compatibility: email authority dispatch", () => {
     expect(race.send).toHaveBeenCalledTimes(1);
     expect(race.op).not.toHaveBeenCalled();
   });
-
   it("UNAVAILABLE (inconclusive probe): nothing is sent from either path, the run is incomplete, and an alert names it", async () => {
     race.authority = "unavailable";
     const response = await GET(new Request("https://example.invalid"));
@@ -765,5 +692,4 @@ describe("0247 compatibility: email authority dispatch", () => {
     expect(race.send).not.toHaveBeenCalled();
     expect(race.alerts).toHaveBeenCalledWith(expect.objectContaining({ event: "reminder_email_authority_unavailable" }));
   });
-
 });

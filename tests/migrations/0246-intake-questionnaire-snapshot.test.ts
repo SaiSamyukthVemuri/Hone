@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-
 const sql = readFileSync("supabase/migrations/0246_intake_questionnaire_snapshot.sql", "utf8");
 const code = sql.replace(/^\s*--.*$/gm, "");
-
 describe("0246 prospective-only snapshot boundary", () => {
-  // Kept: the sole guard of the trigger function's EXECUTE revoke. Control PR
-  // #1588 removed that revoke and no database test noticed.
   it("pins exact issue content and guards every update, including NULL adoption and service-role writes", () => {
     expect(code).toContain("approved constant jsonb := $catalogue$");
     expect(code).toContain("new.questionnaire_snapshot <> approved");

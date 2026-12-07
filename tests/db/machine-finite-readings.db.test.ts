@@ -3,16 +3,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { publicationFixture } from "../fixtures/machine-publication";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio } from "./helpers/harness";
-
 afterAll(closePool);
-
-// Requires allocated 0235's finite-value repair applied by the slot owner to the
-// isolated lane stack. Intentionally RED on frozen 0223 alone; never self-applies SQL.
 describe("direct RPC callers cannot persist non-finite clinical readings", () => {
   it.each(["NaN", "Infinity", "-Infinity"])("refuses %s with zero persisted capture/reading delta", async (value) => {
     const p = publicationFixture(`synthetic:finite-${randomUUID()}`);
-    // preset-identifier is not covered by the non-negative quantity check.
-    // This ensures negative infinity reaches the finiteness boundary too.
     p.modes[0].fields[0] = { ...p.modes[0].fields[0], key: "preset", quantity: "preset-identifier", unit: "none", decimals: 0 };
     const c = planContractPublication([p]).publish[0];
     const studio = await seedStudio("finite");

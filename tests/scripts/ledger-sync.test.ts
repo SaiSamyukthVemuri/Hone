@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 import { getMigrationState } from "../../scripts/migration-state.mjs";
 // @ts-expect-error plain .mjs without types
 import { MARKER, markedRows, renderDerivedRows, syncLedgerText } from "../../scripts/ledger-sync.mjs";
-
-// The ledger's repo-max and next-free rows are DERIVED: written only by `npm run ledger:sync`, marked, and equal to what the script writes.
 const LEDGER = readFileSync("docs/production/migration-ledger.md", "utf8");
 const state = (max: string, next: number, file = `${max}_x.sql`) => ({ repo_migration_max: max, next_free_migration_number: next, files: ["0001_a.sql", file] });
 const SAMPLE = [
@@ -17,7 +15,6 @@ const SAMPLE = [
   "## Previous state",
   "| **Repo migration max** | **0100** |",
 ].join("\n");
-
 describe("syncLedgerText (pure)", () => {
   it("rewrites exactly the two derived rows of the CURRENT block and leaves earlier blocks and other rows alone", () => {
     const { text, changed } = syncLedgerText(SAMPLE, state("0310", 311));
@@ -39,7 +36,6 @@ describe("syncLedgerText (pure)", () => {
     expect(() => syncLedgerText("# nothing", state("0310", 311))).toThrow(/Current state/);
   });
 });
-
 describe("the committed ledger", () => {
   const s = getMigrationState();
   it("both derived rows carry the marker", () => {

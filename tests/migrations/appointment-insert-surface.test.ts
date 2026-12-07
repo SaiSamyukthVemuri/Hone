@@ -1,23 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { appointmentCreationSurface, buildCensus, insertsAppointment, sameArityGroups, scan, unknownInserters, type Census } from "./helpers/function-census";
-
-// ===========================================================================
-// WHICH FUNCTIONS CREATE AN APPOINTMENT: pinned, and fail closed.
-// ===========================================================================
-//
-// The booking request key (a later change) has to be carried by EVERY command that can create an appointment. This test finds those commands from the
-// migrations as they stand at the latest one and pins the list, so a new command that inserts an appointment (or one that calls an existing one) fails
-// here until it is reviewed and either carries the key or is named on purpose.
-//
-// FAIL CLOSED. A function whose latest definition the scanner cannot read counts as an UNKNOWN INSERTER, never as absent; a drop it cannot match keeps the
-// function; a rename, a function created inside a string, and two live definitions with one name and arity are all reported and must be empty or named.
-//
-// SCOPE HONESTY. This is a census of FUNCTION definitions in the migration files. It does not see: a top-level `insert into appointments` in a data
-// migration (a one-time backfill, not a command), a direct insert from application code (a different guard covers the routes), or the hosted database's
-// actual state (the migration files are the source of truth only until the hosted apply record says otherwise).
-
 const DIR = "supabase/migrations";
 const files = readdirSync(DIR)
   .filter((f) => f.endsWith(".sql"))
@@ -25,26 +8,21 @@ const files = readdirSync(DIR)
   .map((name) => ({ name, sql: readFileSync(`${DIR}/${name}`, "utf8") }));
 const census = buildCensus(files);
 const surface = appointmentCreationSurface(census);
-
 describe("the real migrations", () => {
   it("the census read the whole chain (so an empty result cannot pass on a missing directory)", () => {
     expect(files.length).toBeGreaterThan(200);
     expect(census.functions.size).toBeGreaterThan(300);
     expect(files[0].name < files[files.length - 1].name).toBe(true);
   });
-
   it("nothing is unreadable, unmatched, renamed or dynamic: there is no UNKNOWN inserter", () => {
     expect(unknownInserters(census)).toEqual([]);
   });
-
   it("no two live definitions share a name and arity (a real overload must be named here; today there is none)", () => {
     expect(sameArityGroups(census)).toEqual([]);
   });
-
   it("the functions that INSERT an appointment themselves are exactly these", () => {
     expect(surface.direct).toEqual(["create_appointment_core/11", "create_public_appointment/7", "create_public_appointment_v2/8", "reschedule_appointment_v3/6"]);
   });
-
   it("the functions that reach an insert only by calling another command are exactly these (the booking request key has to be threaded through each)", () => {
     expect(surface.viaCalls).toEqual([
       "create_internal_appointment_v2/10",
@@ -57,7 +35,6 @@ describe("the real migrations", () => {
       "reschedule_appointment_v2/6",
     ]);
   });
-
   it("the legacy commands stay gone: no un-versioned reschedule, no un-versioned internal create, and no other reschedule-named function appears", () => {
     const names = [...census.functions.values()].map((f) => f.name);
     expect(names).not.toContain("reschedule_appointment");
@@ -65,23 +42,17 @@ describe("the real migrations", () => {
     expect(names.filter((n) => /reschedule_appointment/.test(n)).sort()).toEqual(["reschedule_appointment_v2", "reschedule_appointment_v3"]);
     expect(names.filter((n) => /^create_internal_appointment/.test(n)).sort()).toEqual(["create_internal_appointment_v2"]);
   });
-
   it("the one command that inserts a replacement appointment sets the lineage column in its insert", () => {
     const v3 = [...census.functions.values()].find((f) => f.name === "reschedule_appointment_v3");
     expect(v3 && insertsAppointment(v3)).toBe(true);
     expect(v3?.body).toMatch(/rescheduled_from_appointment_id/);
-    // and the insert statement itself carries it (not just a comment or a read)
     const insert = /insert\s+into\s+(?:public\.)?appointments(?:\s+as\s+\w+)?\s*\(([\s\S]*?)\)\s*(?:values|select)/i.exec(v3?.body ?? "");
     expect(insert?.[1]).toMatch(/rescheduled_from_appointment_id/);
   });
 });
-
-// ---- the census itself, on synthetic SQL: each case is a shape the real files could take tomorrow ----------------------------------------------------
-
 const run = (...sqls: string[]) => buildCensus(sqls.map((sql, i) => ({ name: `${String(i + 1).padStart(4, "0")}_t.sql`, sql })));
 const fn = (name: string, body: string, args = "p uuid") => `create or replace function public.${name}(${args}) returns void language plpgsql as $$ begin ${body} end; $$;`;
 const direct = (c: Census) => appointmentCreationSurface(c).direct;
-
 describe("what counts as an insert", () => {
   it("a plain insert, an unqualified one, a quoted one and an `only` one all count", () => {
     for (const stmt of ["insert into public.appointments (id) values (1);", "insert into appointments(id) values (1);", 'insert into "public"."appointments" (id) values (1);', "insert into only public.appointments select 1;", "INSERT\n INTO\n public.appointments select 1;", "merge into public.appointments a using t on true when not matched then insert default values;"]) {
@@ -95,7 +66,7 @@ describe("what counts as an insert", () => {
   });
   it("an insert written inside a string (dynamic SQL) DOES count", () => {
     expect(direct(run(fn("f", "execute 'insert into public.appointments (id) values (1)';")))).toEqual(["f/1"]);
-    expect(direct(run(fn("f", "execute format('insert into %I.appointments select 1', 'public');")))).toEqual([]); // honest limit: a name built at run time is not visible; see SCOPE HONESTY
+    expect(direct(run(fn("f", "execute format('insert into %I.appointments select 1', 'public');")))).toEqual([]);
   });
   it("a `--` inside a string literal does not hide the insert after it", () => {
     expect(direct(run(fn("f", "perform '--'; insert into public.appointments (id) values (1);")))).toEqual(["f/1"]);
@@ -105,7 +76,6 @@ describe("what counts as an insert", () => {
     expect(direct(run(sql))).toEqual(["g/1"]);
   });
 });
-
 describe("the LATEST definition wins", () => {
   it("a later create-or-replace that no longer inserts removes the function from the inserters", () => {
     expect(direct(run(fn("f", "insert into public.appointments (id) values (1);"), fn("f", "perform 1;")))).toEqual([]);
@@ -142,7 +112,6 @@ describe("the LATEST definition wins", () => {
     expect(direct(run(a, b))).toEqual([]);
   });
 });
-
 describe("drops", () => {
   it("drop function removes it, with or without if exists, schema or cascade", () => {
     const ins = fn("f", "insert into public.appointments (id) values (1);");
@@ -157,7 +126,6 @@ describe("drops", () => {
     expect(sameArityGroups(c)).toEqual(["f/1"]);
   });
 });
-
 describe("a drop names a SIGNATURE: a different one drops nothing", () => {
   const ins = fn("f", "insert into public.appointments (id) values (1);", "p uuid");
   it("a drop of another signature with the same arity keeps the function and is reported, never deleted", () => {
@@ -186,7 +154,6 @@ describe("a drop names a SIGNATURE: a different one drops nothing", () => {
     expect(c.ambiguousDrops).toEqual([]);
   });
 });
-
 describe("a SQL-standard begin atomic body is kept whole", () => {
   const atomic = (body: string, name = "f") => `create or replace function public.${name}(p uuid) returns void language sql begin atomic ${body} end;`;
   it("an insert AFTER an inner semicolon is seen", () => {
@@ -219,7 +186,6 @@ describe("a SQL-standard begin atomic body is kept whole", () => {
     expect(unknownInserters(c)).not.toEqual([]);
   });
 });
-
 describe("a quoted, schema-qualified PERFORM reaches the insert", () => {
   it('PERFORM public."create_appointment_core"(...) reaches the insert', () => {
     const core = fn("create_appointment_core", "insert into public.appointments (id) values (1);");
@@ -227,7 +193,6 @@ describe("a quoted, schema-qualified PERFORM reaches the insert", () => {
     expect(appointmentCreationSurface(run(core, caller))).toEqual({ direct: ["create_appointment_core/1"], viaCalls: ["wrapper/1"] });
   });
 });
-
 describe("FAIL CLOSED: what the scanner cannot read is an unknown inserter, never absent", () => {
   it("a create function with no readable body", () => {
     const c = run("create function public.f(p uuid) returns void language plpgsql;");
@@ -241,7 +206,7 @@ describe("FAIL CLOSED: what the scanner cannot read is an unknown inserter, neve
   it("a LATEST body that cannot be read, after an earlier one that could, still fails (the older one is not trusted as current)", () => {
     const c = run(fn("f", "perform 1;"), "create or replace function public.f(p uuid) returns void language plpgsql;");
     expect(unknownInserters(c)).toHaveLength(1);
-    expect(direct(c)).toEqual([]); // the readable older body inserts nothing: the unknown list is what catches the unreadable newer one
+    expect(direct(c)).toEqual([]);
   });
   it("a file that ends inside a dollar quote, a string or a comment", () => {
     for (const tail of ["create function public.f(p uuid) returns void language plpgsql as $$ begin insert into public.appointments (id) values (1);", "select 'unclosed", "select 1; /* never closed"]) {
@@ -290,13 +255,11 @@ describe("FAIL CLOSED: what the scanner cannot read is an unknown inserter, neve
     expect(unknownInserters(run(fn("f", "perform 1;"), fn("g", "insert into public.appointments (id) values (1);")))).toEqual([]);
   });
 });
-
 describe("callers: reaching an insert by calling a command counts", () => {
   const core = fn("core", "insert into public.appointments (id) values (1);");
   it("a direct caller and a caller of that caller are both on the surface", () => {
     const c = run(core, fn("mid", "perform core(p);"), fn("top", "perform public.mid(p);"));
     expect(appointmentCreationSurface(c)).toEqual({ direct: ["core/1"], viaCalls: ["mid/1", "top/1"] });
-    // the OUTER caller defined first, a chain three deep: only a closure that repeats until nothing new is found reaches the top
     const deep = run(fn("top", "perform public.mid(p);"), fn("mid", "perform low(p);"), fn("low", "perform core(p);"), core);
     expect(appointmentCreationSurface(deep).viaCalls).toEqual(["low/1", "mid/1", "top/1"]);
   });

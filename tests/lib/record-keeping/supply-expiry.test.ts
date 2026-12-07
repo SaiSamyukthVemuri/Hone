@@ -7,13 +7,7 @@ import {
   summarizeSupplyExpiry,
   supplyExpiryHorizon,
 } from "@/lib/record-keeping/expiry";
-
-// PR #316. Pure sterile-item / probe-lot expiry state (Chloe feedback:
-// expired = red, within 30 days = amber). Display-only over the existing
-// expiry_date column; deterministic (today passed in).
-
 const TODAY = "2026-07-02";
-
 describe("supplyExpiryState", () => {
   it("null / blank expiry is neutral", () => {
     expect(supplyExpiryState(null, TODAY)).toBe("neutral");
@@ -30,17 +24,16 @@ describe("supplyExpiryState", () => {
   });
   it("within 30 days (inclusive) is expiring", () => {
     expect(supplyExpiryState("2026-07-10", TODAY)).toBe("expiring");
-    expect(supplyExpiryState("2026-08-01", TODAY)).toBe("expiring"); // +30 exactly
+    expect(supplyExpiryState("2026-08-01", TODAY)).toBe("expiring");
   });
   it("beyond 30 days is neutral", () => {
-    expect(supplyExpiryState("2026-08-02", TODAY)).toBe("neutral"); // +31
+    expect(supplyExpiryState("2026-08-02", TODAY)).toBe("neutral");
     expect(supplyExpiryState("2027-01-01", TODAY)).toBe("neutral");
   });
   it("tolerates timestamp-form dates by taking the date part", () => {
     expect(supplyExpiryState("2026-07-01T00:00:00Z", TODAY)).toBe("expired");
   });
 });
-
 describe("supplyExpiryLabel + supplyExpiryPrintMarker (PR #317)", () => {
   it("labels each state (null for neutral)", () => {
     expect(supplyExpiryLabel("expired")).toBe("Expired");
@@ -56,16 +49,15 @@ describe("supplyExpiryLabel + supplyExpiryPrintMarker (PR #317)", () => {
     expect(supplyExpiryPrintMarker(null, TODAY)).toBe("");
   });
 });
-
 describe("summarizeSupplyExpiry (banner counts)", () => {
   it("counts expired and expiring separately; 'today' folds into expiring; ignores neutral/null", () => {
     const rows = [
-      { expiry_date: "2026-06-01" }, // expired
-      { expiry_date: "2026-07-01" }, // expired
-      { expiry_date: "2026-07-02" }, // today → counts as expiring (within 30d)
-      { expiry_date: "2026-07-15" }, // expiring
-      { expiry_date: "2027-01-01" }, // neutral
-      { expiry_date: null }, // neutral
+      { expiry_date: "2026-06-01" },
+      { expiry_date: "2026-07-01" },
+      { expiry_date: "2026-07-02" },
+      { expiry_date: "2026-07-15" },
+      { expiry_date: "2027-01-01" },
+      { expiry_date: null },
     ];
     expect(summarizeSupplyExpiry(rows, TODAY)).toEqual({ expired: 2, expiring: 2 });
   });
@@ -75,7 +67,6 @@ describe("summarizeSupplyExpiry (banner counts)", () => {
     ).toEqual({ expired: 0, expiring: 0 });
   });
 });
-
 describe("supplyExpiryHorizon", () => {
   it("is today + N days (the query upper bound)", () => {
     expect(SUPPLY_EXPIRING_WITHIN_DAYS).toBe(30);

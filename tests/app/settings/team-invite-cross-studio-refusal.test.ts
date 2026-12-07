@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-
 const INVITEE = "invitee.synthetic@example.test";
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/email/client", () => ({ getResendTransport: () => null, FROM_ADDRESS: "Hone <hello@hone.care>" }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
@@ -20,9 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
     return { from: () => chain };
   }),
 }));
-
 import { invitePractitionerAction } from "@/app/(app)/settings/team/actions";
-
 async function inviteRefusedByAnotherStudiosPendingInvite(): Promise<string> {
   const fd = new FormData();
   fd.set("email", INVITEE);
@@ -31,13 +27,11 @@ async function inviteRefusedByAnotherStudiosPendingInvite(): Promise<string> {
   if (result.ok) throw new Error("expected a refusal");
   return result.error;
 }
-
 describe("inviting someone who holds an unanswered invitation at another studio", () => {
   it("does not tell this studio's owner that another studio invited the person", async () => {
     const message = await inviteRefusedByAnotherStudiosPendingInvite();
     expect(message).not.toMatch(/another studio|other studio/i);
   });
-
   it("gives a next step the owner can act on, not one the invitee cannot perform", async () => {
     const message = await inviteRefusedByAnotherStudiosPendingInvite();
     expect(message).not.toMatch(/revoke/i);

@@ -1,22 +1,3 @@
-// START_SESSION — REAL TWO-CONNECTION CONCURRENCY (0181).
-//
-// 0167 asserted, in a comment carried into 0181, that
-// "FOR UPDATE closes the read-then-insert race that could produce two sessions
-// for one visit". That is only true when the coalesce window ALREADY CONTAINS a
-// row: `for update` locks rows, and an EMPTY result set locks nothing. Two
-// overlapping FIRST taps therefore both observed an empty window and both
-// inserted, and no unique constraint stops them — the guarantee failed in
-// exactly the double-tap case coalescing exists to prevent.
-//
-// Raised by Codex on PR #573, which also correctly noted that the sequential
-// DB6 cases in multi-studio-session-authority.db.test.ts cannot reach this: two
-// awaited calls never overlap. This file uses TWO REAL CONNECTIONS, in the same
-// shape as tests/db/whole-session-copy-concurrency.db.test.ts.
-//
-// 0181 takes a transaction-scoped advisory lock keyed on the coalesce
-// dimensions before the lookup, so the read and the insert are one atomic
-// decision per visit.
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -27,15 +8,12 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
 const COALESCE_MINUTES = 90;
 const CALL = "select * from public.start_session($1,$2,$3,$4,$5)";
-
 let A: SeededStudio;
 let B: SeededStudio;
 let sharedUser: string;
 let practInB: string;
-
 beforeAll(async () => {
   A = await seedStudio("conc-a");
   B = await seedStudio("conc-b");
@@ -48,12 +26,9 @@ beforeAll(async () => {
     [practInB, B.studioId, sharedUser, `conc-${practInB.slice(0, 8)}@harness.local`],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
-/** Two independent connections, each presenting the same authenticated user. */
 async function withTwoUserClients<T>(
   userId: string,
   fn: (ca: Client, cb: Client) => Promise<T>,
@@ -76,7 +51,6 @@ async function withTwoUserClients<T>(
     await cb.end();
   }
 }
-
 async function liveSessionCount(clientId: string): Promise<number> {
   const r = await adminQuery(
     `select count(*)::int n from public.sessions where client_id=$1 and deleted_at is null`,
@@ -84,11 +58,9 @@ async function liveSessionCount(clientId: string): Promise<number> {
   );
   return (r.rows[0] as { n: number }).n;
 }
-
 async function purge(clientId: string): Promise<void> {
   await adminQuery(`delete from public.sessions where client_id=$1`, [clientId]);
 }
-
 describe("start_session — overlapping first taps (empty coalesce window)", () => {
   it("two RACING starts for one visit produce exactly ONE session, no deadlock", async () => {
     await purge(B.clientId);
@@ -99,29 +71,22 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
       ]);
       return { settled: results, count: await liveSessionCount(B.clientId) };
     });
-
-    // Neither caller may fail, and certainly not with a deadlock.
     for (const r of settled) {
       if (r.status === "rejected") {
         expect((r.reason as { code?: string }).code).not.toBe("40P01");
         throw new Error(`racing start rejected: ${String(r.reason)}`);
       }
     }
-    // THE ASSERTION. Before the advisory lock this was 2.
     expect(count).toBe(1);
-
-    // Both callers must have been handed the SAME session id — one visit.
     const ids = (settled as PromiseFulfilledResult<{ rows: { session_id: string }[] }>[]).map(
       (r) => r.value.rows[0].session_id,
     );
     expect(ids[0]).toBe(ids[1]);
-    // Exactly one of them created it; the other reused.
     const reused = (
       settled as PromiseFulfilledResult<{ rows: { reused: boolean }[] }>[]
     ).map((r) => r.value.rows[0].reused);
     expect(reused.filter(Boolean)).toHaveLength(1);
   });
-
   it("racing starts in DIFFERENT studios do not block each other or merge", async () => {
     await purge(A.clientId);
     await purge(B.clientId);
@@ -140,11 +105,8 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
       },
     );
     expect(settled.every((r) => r.status === "fulfilled")).toBe(true);
-    // The lock is keyed on the coalesce identity, so two different visits are
-    // independent — one session each, never merged, never serialized away.
     expect(aCount).toBe(1);
     expect(bCount).toBe(1);
-
     const rows = await adminQuery(
       `select studio_id, practitioner_id, client_id from public.sessions
         where client_id = any($1) and deleted_at is null`,
@@ -160,7 +122,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
     expect(byClient.get(B.clientId)!.studio_id).toBe(B.studioId);
     expect(byClient.get(B.clientId)!.practitioner_id).toBe(practInB);
   });
-
   it("racing starts of DIFFERENT modalities stay distinct", async () => {
     await purge(B.clientId);
     const { settled, count } = await withTwoUserClients(sharedUser, async (ca, cb) => {
@@ -171,13 +132,9 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
       return { settled: results, count: await liveSessionCount(B.clientId) };
     });
     expect(settled.every((r) => r.status === "fulfilled")).toBe(true);
-    // Modality is part of the coalesce identity, so these are two visits.
     expect(count).toBe(2);
   });
-
   it("the LEGACY four-argument signature is serialized too", async () => {
-    // The compatibility wrapper delegates into the explicit command, so it
-    // inherits the lock rather than needing its own.
     await purge(B.clientId);
     const LEGACY = "select * from public.start_session($1,$2,$3,$4)";
     const { settled, count } = await withTwoUserClients(sharedUser, async (ca, cb) => {
@@ -196,10 +153,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
     expect(count).toBe(1);
   });
 });
-
-// 0241/CLN-002: the same existing two-connection fixture, appointment identity
-// added to the lookup decision without narrowing the coarse advisory lock.
-// Prepared only until executed against an aligned target under an OPS grant.
 describe("0241 — appointment identity under the existing coalesce lock", () => {
   let slot = 1000;
   async function appointment() {
@@ -213,7 +166,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
   }
   const args = (appointmentId: string | null) => [B.clientId, "electrolysis", appointmentId, COALESCE_MINUTES, B.studioId];
   const links = () => adminQuery(`select id,appointment_id from public.sessions where client_id=$1 and deleted_at is null order by id`, [B.clientId]);
-
   it("A then B produce distinct charts and neither appointment link is overwritten", async () => {
     await purge(B.clientId);
     const a = await appointment();
@@ -230,7 +182,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect(await liveSessionCount(B.clientId)).toBe(2);
     });
   });
-
   it("two overlapping same-B starts create one B chart and reuse its identity", async () => {
     await purge(B.clientId);
     const b = await appointment();
@@ -241,7 +192,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect((await links()).rows).toEqual([{ id: first.rows[0].session_id, appointment_id: b }]);
     });
   });
-
   it("promotes an eligible NULL chart once for concurrent B requests", async () => {
     await purge(B.clientId);
     const b = await appointment();
@@ -252,7 +202,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect((await links()).rows).toEqual([{ id: unlinked, appointment_id: b }]);
     });
   });
-
   it("prefers an eligible exact B chart over a newer NULL chart", async () => {
     await purge(B.clientId);
     const b = await appointment();
@@ -271,7 +220,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect(await liveSessionCount(B.clientId)).toBe(2);
     });
   });
-
   it("preserves no-appointment recent-chart reuse without relinking A", async () => {
     await purge(B.clientId);
     const a = await appointment();
@@ -281,7 +229,6 @@ describe("0241 — appointment identity under the existing coalesce lock", () =>
       expect((await links()).rows).toEqual([{ id: exact, appointment_id: a }]);
     });
   });
-
   it("keeps the original coalesce window even for an exact appointment", async () => {
     await purge(B.clientId);
     const b = await appointment();

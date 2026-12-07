@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-// 0404 (#1821 Codex P2 u7OT). Source contract; behaviour is proved in tests/db/complete-stripe-account-provisioning-platform-0404.db.test.ts.
 const UP = readFileSync("supabase/migrations/0404_complete_stripe_account_provisioning_records_platform.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0404_complete_stripe_account_provisioning_records_platform.down.sql", "utf8");
 const ORIGINAL = readFileSync("supabase/migrations/0103_mode_scoped_stripe_connect_provisioning.sql", "utf8");
 const code = (s: string) => s.replace(/--[^\n]*/g, "");
-
 describe("0404 is shaped like a sealed migration", () => {
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {
     for (const f of [UP, DOWN]) {
@@ -44,8 +41,8 @@ describe("0404 is shaped like a sealed migration", () => {
     const i = ORIGINAL.indexOf("create or replace function public.complete_stripe_account_provisioning(");
     const block = ORIGINAL.slice(i, ORIGINAL.indexOf("\n$$;\n", i) + "\n$$;\n".length);
     expect(block.length).toBeGreaterThan(1000);
-    expect(DOWN.split(block)).toHaveLength(2); // present exactly once, unchanged
-    expect(DOWN).toContain("-- Reject blank-string Stripe Account IDs"); // a 0103 comment survived
+    expect(DOWN.split(block)).toHaveLength(2);
+    expect(DOWN).toContain("-- Reject blank-string Stripe Account IDs");
   });
   it("the down file keeps the 0103 service_role-only grants and never mentions the platform argument in the function", () => {
     const c = code(DOWN);

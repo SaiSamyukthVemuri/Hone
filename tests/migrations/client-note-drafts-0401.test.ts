@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
-// Migration 0401 r2 source contract (HON-130): it re-creates three functions and nothing else, and everything outside the new guards is 0399's body.
 const root = process.cwd();
 const sql = readFileSync(join(root, "supabase/migrations/0401_client_note_drafts_budget_stale_save.sql"), "utf8");
 const m0399 = readFileSync(join(root, "supabase/migrations/0399_client_note_drafts.sql"), "utf8");
@@ -15,7 +13,6 @@ const code = (s: string) => s.split("\n").filter((l) => !l.trimStart().startsWit
 const GUARD = /      -- 0401[\s\S]*?        exit;\n      end if;\n/;
 const NO_GEN = /  -- 0401 r2 \(HON-130\): a Save that names no generation[^\n]*\n  if v_set is null then\n    return new;\n  end if;\n/;
 const TS_GUARD = /  -- 0401 \(HON-130\): an update that changes NOTHING[\s\S]*?refreshed\n  end if;\n/;
-
 describe("0401 source contract", () => {
   it("opens its own transaction with a local lock_timeout and commits", () => {
     expect(sql).toMatch(/^begin;\nset local lock_timeout = '5s';/m);

@@ -9,15 +9,9 @@ import {
 } from "@/lib/google-calendar/sync/token-manager";
 import { createRefreshCoordinator, type RefreshLockRedis } from "@/lib/google-calendar/sync/upstash-refresh-coordinator";
 import type { GoogleFailure, GoogleRestClient, RefreshTokenSuccess } from "@/lib/google-calendar/sync/google-rest-client";
-
 type RefreshFn = (rt: string) => Promise<RefreshTokenSuccess | GoogleFailure>;
-
-// Phase B2.1 — token refresh lifecycle: rotation persistence (the live-defect
-// fix), fail-closed encryption, invalid_grant, single-flight, and caching.
-
 const CONN = "conn-1";
 const STUDIO = "studio-1";
-
 function baseRow(overrides: Partial<ConnectionAuthRow> = {}): ConnectionAuthRow {
   return {
     id: CONN,
@@ -32,9 +26,6 @@ function baseRow(overrides: Partial<ConnectionAuthRow> = {}): ConnectionAuthRow 
     ...overrides,
   };
 }
-
-// In-memory store that records mutations and updates its own ciphertext so a
-// "next refresh uses the rotated token" assertion is meaningful.
 function makeStore(initialCipher: string, row = baseRow()) {
   const state = { cipher: initialCipher, status: row.connectionStatus, reconnectCode: null as string | null, expiry: null as string | null };
   const store: ConnectionStore = {
@@ -55,9 +46,6 @@ function makeStore(initialCipher: string, row = baseRow()) {
   };
   return { store, state };
 }
-
-// Trivial reversible crypto: "enc:<secret>". Toggle `failEncrypt` to force a
-// fail-closed path.
 function makeCrypto(failEncrypt = false): TokenCrypto {
   return {
     encrypt: (raw) =>
@@ -68,7 +56,6 @@ function makeCrypto(failEncrypt = false): TokenCrypto {
       blob && blob.startsWith("enc:") ? { ok: true, secret: blob.slice(4) } : { ok: false, reason: "decrypt_failed" },
   };
 }
-
 type RefreshResult = Awaited<ReturnType<GoogleRestClient["refreshToken"]>>;
 function makeClient(results: RefreshResult[], delayMs = 0) {
   const calls: string[] = [];
@@ -82,11 +69,9 @@ function makeClient(results: RefreshResult[], delayMs = 0) {
   };
   return { client, calls };
 }
-
 function ok(accessToken: string, expiresIn = 3600, rotated: string | null = null): RefreshResult {
   return { ok: true, accessToken, expiresInSeconds: expiresIn, rotatedRefreshToken: rotated };
 }
-
 describe("token rotation persistence", () => {
   it("persists a rotated refresh token and the NEXT refresh uses it", async () => {
     const { store, state } = makeStore("enc:rt1");
@@ -94,19 +79,16 @@ describe("token rotation persistence", () => {
     const cache = createAccessTokenCache();
     let clock = 1_000_000;
     const tm = createTokenManager({ store, crypto: makeCrypto(), client, cache, now: () => clock });
-
     const r1 = await tm.ensureAccessToken(CONN, STUDIO);
     expect(r1.ok && r1.accessToken).toBe("at1");
     expect(store.storeRotatedToken).toHaveBeenCalledTimes(1);
-    expect(state.cipher).toBe("enc:rt2"); // persisted
-
-    clock += 4_000_000; // beyond expiry -> forces a real refresh
+    expect(state.cipher).toBe("enc:rt2");
+    clock += 4_000_000;
     cache.clear(CONN);
     const r2 = await tm.ensureAccessToken(CONN, STUDIO);
     expect(r2.ok && r2.accessToken).toBe("at2");
-    expect(calls[1]).toBe("rt2"); // next refresh used the rotated token
+    expect(calls[1]).toBe("rt2");
   });
-
   it("absent rotation preserves the existing token (no store write)", async () => {
     const { store, state } = makeStore("enc:rt1");
     const { client } = makeClient([ok("at1", 3600, null)]);
@@ -115,7 +97,6 @@ describe("token rotation persistence", () => {
     expect(store.storeRotatedToken).not.toHaveBeenCalled();
     expect(state.cipher).toBe("enc:rt1");
   });
-
   it("encryption failure FAILS CLOSED: refresh reported failed, old token intact", async () => {
     const { store, state } = makeStore("enc:rt1");
     const { client } = makeClient([ok("at1", 3600, "rt2")]);
@@ -124,10 +105,9 @@ describe("token rotation persistence", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe("rotation_encrypt_failed");
     expect(store.storeRotatedToken).not.toHaveBeenCalled();
-    expect(state.cipher).toBe("enc:rt1"); // unchanged
+    expect(state.cipher).toBe("enc:rt1");
   });
 });
-
 describe("auth failures", () => {
   it("invalid_grant marks reconnect_required + clears cache", async () => {
     const { store, state } = makeStore("enc:rt1");
@@ -143,7 +123,6 @@ describe("auth failures", () => {
     expect(state.status).toBe("reconnect_required");
     expect(cache.get(CONN, Date.now())).toBeNull();
   });
-
   it("insufficient_scope is a distinct terminal kind", async () => {
     const { store } = makeStore("enc:rt1");
     const client: Pick<GoogleRestClient, "refreshToken"> = {
@@ -153,7 +132,6 @@ describe("auth failures", () => {
     const r = await tm.ensureAccessToken(CONN, STUDIO);
     expect(r.ok === false && r.kind).toBe("insufficient_scope");
   });
-
   it("transient carries the retry-after and does not mark reconnect", async () => {
     const { store } = makeStore("enc:rt1");
     const client: Pick<GoogleRestClient, "refreshToken"> = {
@@ -168,7 +146,6 @@ describe("auth failures", () => {
     }
     expect(store.markReconnectRequired).not.toHaveBeenCalled();
   });
-
   it("a reconnect_required connection is not refreshed", async () => {
     const { store } = makeStore("enc:rt1", baseRow({ connectionStatus: "reconnect_required" }));
     const { client, calls } = makeClient([ok("at1")]);
@@ -178,7 +155,6 @@ describe("auth failures", () => {
     expect(calls.length).toBe(0);
   });
 });
-
 describe("single-flight + cache", () => {
   it("collapses concurrent same-connection calls into one refresh", async () => {
     const { store } = makeStore("enc:rt1");
@@ -186,35 +162,30 @@ describe("single-flight + cache", () => {
     const tm = createTokenManager({ store, crypto: makeCrypto(), client, cache: createAccessTokenCache() });
     const [a, b] = await Promise.all([tm.ensureAccessToken(CONN, STUDIO), tm.ensureAccessToken(CONN, STUDIO)]);
     expect(a).toEqual(b);
-    expect(calls.length).toBe(1); // exactly one refresh
+    expect(calls.length).toBe(1);
   });
-
   it("a cached token within skew avoids a second refresh", async () => {
     const { store } = makeStore("enc:rt1");
     const { client, calls } = makeClient([ok("at1", 3600)]);
     let clock = 1_000_000;
     const tm = createTokenManager({ store, crypto: makeCrypto(), client, cache: createAccessTokenCache(), now: () => clock });
     await tm.ensureAccessToken(CONN, STUDIO);
-    clock += 60_000; // still well inside the 3600s validity minus 60s skew
+    clock += 60_000;
     await tm.ensureAccessToken(CONN, STUDIO);
     expect(calls.length).toBe(1);
   });
-
   it("expiry skew forces a refresh when within 60s of expiry", async () => {
     const { store } = makeStore("enc:rt1");
-    const { client, calls } = makeClient([ok("at1", 30), ok("at2", 30)]); // 30s tokens < 60s skew
+    const { client, calls } = makeClient([ok("at1", 30), ok("at2", 30)]);
     let clock = 1_000_000;
     const tm = createTokenManager({ store, crypto: makeCrypto(), client, cache: createAccessTokenCache(), now: () => clock });
     await tm.ensureAccessToken(CONN, STUDIO);
     clock += 1000;
     await tm.ensureAccessToken(CONN, STUDIO);
-    expect(calls.length).toBe(2); // never cacheable under skew
+    expect(calls.length).toBe(2);
   });
 });
-
 describe("refresh-secret read failure is preserved (not forced reconnect)", () => {
-  // A store whose loadRefreshCiphertext behaviour is fully controllable; the other
-  // methods are spies so we can assert what a secret-read failure does NOT trigger.
   function secretStore(loadImpl: () => Promise<string | null>) {
     const markReconnectRequired = vi.fn(async () => {});
     const storeRotatedToken = vi.fn(async () => {});
@@ -227,7 +198,6 @@ describe("refresh-secret read failure is preserved (not forced reconnect)", () =
     };
     return { store, markReconnectRequired, storeRotatedToken };
   }
-
   it("1. genuinely-absent secret (no query error) -> markReconnectRequired + no_refresh_token", async () => {
     const { store, markReconnectRequired } = secretStore(async () => null);
     const { client } = makeClient([ok("x")]);
@@ -240,7 +210,6 @@ describe("refresh-secret read failure is preserved (not forced reconnect)", () =
     }
     expect(markReconnectRequired).toHaveBeenCalledWith(CONN, STUDIO, "no_refresh_token");
   });
-
   it("2. secret READ ERROR (RefreshSecretReadError) -> transient, NO reconnect, token untouched, safe code only", async () => {
     const { store, markReconnectRequired, storeRotatedToken } = secretStore(async () => {
       throw new RefreshSecretReadError();
@@ -251,23 +220,19 @@ describe("refresh-secret read failure is preserved (not forced reconnect)", () =
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.kind).toBe("transient");
-      expect(r.code).toBe("refresh_secret_read_error"); // safe code, no raw detail
+      expect(r.code).toBe("refresh_secret_read_error");
     }
-    expect(markReconnectRequired).not.toHaveBeenCalled(); // never forced reconnect
-    expect(storeRotatedToken).not.toHaveBeenCalled(); // stored token untouched
-    expect(calls.length).toBe(0); // never attempted a Google refresh
+    expect(markReconnectRequired).not.toHaveBeenCalled();
+    expect(storeRotatedToken).not.toHaveBeenCalled();
+    expect(calls.length).toBe(0);
   });
-
   it("3. secret read THROW behaves identically (transient, no reconnect)", async () => {
-    // At the token-manager boundary a returned Supabase error and a thrown transport
-    // error both surface as RefreshSecretReadError (the store maps both) -> same path.
     const { store, markReconnectRequired } = secretStore(() => Promise.reject(new RefreshSecretReadError()));
     const tm = createTokenManager({ store, crypto: makeCrypto(), client: makeClient([ok("x")]).client, cache: createAccessTokenCache() });
     const r = await tm.ensureAccessToken(CONN, STUDIO);
     expect(r.ok === false && r.kind).toBe("transient");
     expect(markReconnectRequired).not.toHaveBeenCalled();
   });
-
   it("4. successful secret read still refreshes normally", async () => {
     const { store } = secretStore(async () => "enc:rt1");
     const { client, calls } = makeClient([ok("at-ok", 3600)]);
@@ -277,10 +242,7 @@ describe("refresh-secret read failure is preserved (not forced reconnect)", () =
     if (r.ok) expect(r.accessToken).toBe("at-ok");
     expect(calls.length).toBe(1);
   });
-
   it("5. the Upstash refresh lock is still RELEASED after a secret-read failure", async () => {
-    // A fake redis modelling SET NX EX + compare-and-delete release, so we can prove
-    // the lock is released even when the protected callback ends in a transient.
     const kv = new Map<string, string>();
     const evals: string[] = [];
     const redis: RefreshLockRedis = {
@@ -302,11 +264,10 @@ describe("refresh-secret read failure is preserved (not forced reconnect)", () =
     const tm = createTokenManager({ store, crypto: makeCrypto(), client: makeClient([ok("x")]).client, cache: createAccessTokenCache(), coordinator });
     const r = await tm.ensureAccessToken(CONN, STUDIO);
     expect(r.ok === false && r.kind).toBe("transient");
-    expect(evals).toContain("release"); // lock released in finally
-    expect(kv.size).toBe(0); // no lock left held
+    expect(evals).toContain("release");
+    expect(kv.size).toBe(0);
   });
 });
-
 describe("store WRITE failures (real ConnectionWriteError shape)", () => {
   it("a rotated token that could not be stored is NOT success: transient rotation_store_failed, no cached access token, fixed log string", async () => {
     const { ConnectionWriteError } = await import("@/lib/google-calendar/store-write-error");
@@ -328,7 +289,6 @@ describe("store WRITE failures (real ConnectionWriteError shape)", () => {
     expect(spy).toHaveBeenCalledWith("google_calendar_error:token_refresh:store_rotated_token");
     spy.mockRestore();
   });
-
   it("a failed reconnect mark is logged with a fixed string and the invalid_grant outcome is still reported", async () => {
     const { ConnectionWriteError } = await import("@/lib/google-calendar/store-write-error");
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -345,7 +305,6 @@ describe("store WRITE failures (real ConnectionWriteError shape)", () => {
     expect(spy).toHaveBeenCalledWith("google_calendar_error:token_refresh:mark_reconnect_required");
     spy.mockRestore();
   });
-
   it("a failed touch of the expiry column does not fail a refresh that succeeded", async () => {
     const { ConnectionWriteError } = await import("@/lib/google-calendar/store-write-error");
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -360,7 +319,6 @@ describe("store WRITE failures (real ConnectionWriteError shape)", () => {
     expect(spy).toHaveBeenCalledWith("google_calendar_error:token_refresh:touch_token_expiry");
     spy.mockRestore();
   });
-
   it("a non-ConnectionWriteError is not mistaken for a write error: nothing is logged as a store step and the refresh is not reported as success", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const { store } = makeStore("enc:rt1");
