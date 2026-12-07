@@ -2,7 +2,11 @@ import "server-only";
 
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-import { BILLING_LOCK_STAFF_MESSAGE } from "@/lib/subscriptions/lock-message";
+import { BILLING_LOCK_STAFF_MESSAGE, billingLockMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
+
+export function billingLockRefusalMessage(error: RpcError | null | undefined, role: string | null | undefined): string | null {
+  return isBillingLockError(error) ? billingLockMessage(role, error) : null;
+}
 
 export type RpcError = {
   message?: string | null;

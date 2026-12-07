@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import {
+  billingLockRefusalMessage,
   mapSessionCommandError,
   GENERIC_SESSION_COMMAND_ERROR,
 } from "@/lib/sessions/session-command-errors";
@@ -18,7 +19,6 @@ import type { Modality } from "@/lib/types/database";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { billingLockMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
 
 const COALESCE_MINUTES = 90;
 
@@ -103,11 +103,12 @@ export async function startSessionAction(formData: FormData): Promise<StartSessi
   rpcSpan.end();
 
   if (startErr) {
-    if (isBillingLockError(startErr)) {
+    const lockMessage = billingLockRefusalMessage(startErr, practitioner.role);
+    if (lockMessage) {
       return {
         ok: false,
         reason: "billing_paused",
-        message: billingLockMessage(practitioner.role),
+        message: lockMessage,
         billingHref: practitioner.role === "owner" ? "/settings/subscription" : null,
       };
     }

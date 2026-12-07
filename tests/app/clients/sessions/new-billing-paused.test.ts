@@ -52,6 +52,8 @@ import { ModalityPicker } from "@/app/(app)/clients/[id]/sessions/new/ModalityPi
 const CLIENT = "11111111-1111-4111-8111-111111111111";
 const APPOINTMENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OWNER = "New bookings and chart entries are paused until your Hone subscription is paid. Open Settings, Subscription to pay.";
+const OWNER_CANCELED =
+  "New bookings and chart entries are paused because your Hone subscription was canceled. Open Settings, Subscription to restart it.";
 const STAFF = "Hone can't add new records right now. Please ask the studio owner.";
 
 function form(appointmentId?: string) {
@@ -70,15 +72,29 @@ beforeEach(() => {
 });
 
 describe("starting a chart while the studio is paused", () => {
-  it.each(["subscription_payment_required", "subscription_canceled", "ERROR: subscription_payment_required (P0001)"])(
-    "%s is returned to the owner as the pause refusal, never thrown",
-    async (message) => {
-      runtime.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message } });
-      await expect(startSessionAction(form())).resolves.toEqual({
-        ok: false, reason: "billing_paused", message: OWNER, billingHref: "/settings/subscription",
-      });
-    },
-  );
+  it.each([
+    ["subscription_payment_required", OWNER],
+    ["ERROR: subscription_payment_required (P0001)", OWNER],
+    ["subscription_canceled", OWNER_CANCELED],
+  ])("%s is returned to the owner as the pause refusal, never thrown", async (message, text) => {
+    runtime.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message } });
+    await expect(startSessionAction(form())).resolves.toEqual({
+      ok: false, reason: "billing_paused", message: text, billingHref: "/settings/subscription",
+    });
+  });
+
+  it("a canceled studio's owner is told to restart, never to pay, matching the Subscription page's Restart", async () => {
+    runtime.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "subscription_canceled" } });
+    const r = await startSessionAction(form());
+    expect(r?.message).toMatch(/restart/i);
+    expect(r?.message).not.toMatch(/\bpai?d?\b|\bpay\b/i);
+  });
+
+  it.each(["subscription_canceled", "subscription_payment_required"])("staff get the same staff wording for %s", async (message) => {
+    runtime.role = "practitioner";
+    runtime.rpc.mockResolvedValue({ data: null, error: { code: "P0001", message } });
+    expect((await startSessionAction(form()))?.message).toBe(STAFF);
+  });
 
   it.each(["practitioner", "receptionist"])("a %s gets the staff wording and no billing link, also from an appointment", async (role) => {
     runtime.role = role;

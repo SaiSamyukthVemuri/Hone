@@ -124,11 +124,13 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
 // result, which the booking drawers render as text: the owner is pointed to billing, staff to the studio owner.
 describe("a booking refused while the studio is paused", () => {
   it.each([
-    ["owner", "New bookings and chart entries are paused until your Hone subscription is paid. Open Settings, Subscription to pay."],
-    ["practitioner", "Hone can't add new records right now. Please ask the studio owner."],
-  ])("the %s gets the pause message, never a generic error", async (role, text) => {
+    ["owner", "subscription_payment_required", "New bookings and chart entries are paused until your Hone subscription is paid. Open Settings, Subscription to pay."],
+    ["owner", "subscription_canceled", "New bookings and chart entries are paused because your Hone subscription was canceled. Open Settings, Subscription to restart it."],
+    ["practitioner", "subscription_payment_required", "Hone can't add new records right now. Please ask the studio owner."],
+    ["practitioner", "subscription_canceled", "Hone can't add new records right now. Please ask the studio owner."],
+  ])("the %s refused with %s gets the pause message, never a generic error", async (role, code, text) => {
     booking.role = role;
-    booking.rpcError = { code: "P0001", message: "subscription_payment_required" };
+    booking.rpcError = { code: "P0001", message: code };
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       expect(await bookFor("A")).toEqual({ ok: false, error: text });
