@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "count": 305,
+    "last": "0442_studio_named_taxes.sql",
+    "sha256": "a1e9da55e92a1edeeca13c0808ea749adfe77465cf078abf1521763030da9f75"
   },
   "public": {
     "tables": [
@@ -134,6 +134,7 @@
       "studio_sms_senders",
       "studio_tax_services",
       "studio_tax_settings",
+      "studio_taxes",
       "studio_timed_blocks",
       "studio_tracking_providers",
       "studio_waitlist_admission_policy",
@@ -318,6 +319,7 @@
       "create_public_appointment_v2",
       "create_recurring_break_rule_and_materialize",
       "create_session_block_with_areas",
+      "create_studio_tax",
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",
@@ -346,6 +348,7 @@
       "email_outbound_messages_server_timestamps",
       "email_provider_events_identity_guard",
       "email_provider_events_server_defaults",
+      "end_studio_tax",
       "enforce_appointment_buffer",
       "enforce_appointment_transition",
       "enforce_intake_terminal_immutability",
@@ -646,7 +649,7 @@
       "set_studio_receptionist_active",
       "set_studio_require_card_on_file",
       "set_studio_tax_collection",
-      "set_studio_tax_service",
+      "set_studio_tax_service_choice",
       "set_studio_tax_settings",
       "set_studio_waitlist_admission_policy",
       "set_treatment_image_capture_stage",
@@ -689,6 +692,7 @@
       "studio_tax_active",
       "studio_tax_current",
       "studio_tax_settings_guard",
+      "studio_taxes_guard",
       "studios_admission_mode_guard",
       "studios_manual_fee_setting_audit",
       "supersede_appointment_settlement",

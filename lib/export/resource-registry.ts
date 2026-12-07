@@ -1272,7 +1272,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "The studio's tax settings history (migration 0432), one append-only version per change: tax name and rate, registration number, start date, pricing mode, the accountant-confirmed rules with who confirmed them and a reference, and whether collection was on. Customer-owned tax record. NOT included in this CSV export yet: field review first, together with the tax columns on the sale and refund tables, so a studio's taxes are exported as one coherent set.",
+      "The studio's tax settings history (migrations 0432 and 0442), one append-only version per change: registration number, start date, the accountant-confirmed rules with who confirmed them and a reference, and whether collection was on. Customer-owned tax record. NOT included in this CSV export yet: field review first, together with the tax columns on the sale and refund tables, so a studio's taxes are exported as one coherent set.",
   },
   studio_tax_services: {
     kind: "pending",
@@ -1280,7 +1280,15 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Which of the studio's services are taxed (migration 0432), with who decided and when. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+      "Each service's tax choice (migrations 0432 and 0442): exempt, or one of the studio's named taxes added to or included in the price, with who decided and when. A service with no row has no tax configured. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+  },
+  studio_taxes: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The studio's own named taxes (migration 0442): the label and rate the studio entered, the period each applies, and who created and ended it. Insert-only apart from a one-time end date. Customer-owned tax record. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
   },
   studios: {
     kind: "pending",

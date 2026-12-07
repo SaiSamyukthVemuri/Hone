@@ -29,13 +29,19 @@ type Q = (t: string, p?: unknown[]) => Promise<{ rows: Record<string, unknown>[]
 const asOwner = <T,>(s: PaymentScenario, fn: (q: Q) => Promise<T>) => asUser(s.practitionerUserId, fn);
 const current = (s: PaymentScenario) =>
   adminQuery(`select * from public.studio_tax_settings where studio_id = $1 order by version desc limit 1`, [s.studioId]).then((r) => r.rows[0]);
-const ownerSettings = (s: PaymentScenario, version: number, reg = REG, from = "2027-01-01", mode = "exclusive") =>
-  asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,$2,$3,$4::date,$5)`, [s.studioId, version, reg, from, mode])).then((r) => r.rows[0]);
+const ownerSettings = (s: PaymentScenario, version: number, reg = REG, from = "2027-01-01") =>
+  asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,$2,$3,$4::date)`, [s.studioId, version, reg, from])).then((r) => r.rows[0]);
 const rules = (s: PaymentScenario, version: number, point = "visit_date") =>
   adminQuery(`select * from public.record_studio_tax_rules($1,$2,$3,false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$4,$5)`,
     [s.studioId, version, point, ACTOR, EMAIL]).then((r) => r.rows[0]);
 const service = (s: PaymentScenario & { serviceId: string }, taxable: boolean) =>
-  asOwner(s, (q) => q(`select * from public.set_studio_tax_service($1,$2,$3)`, [s.studioId, s.serviceId, taxable])).then((r) => r.rows[0]);
+  asOwner(s, async (q) => {
+    const tax = taxable
+      ? (await q(`select * from public.create_studio_tax($1,'Synthetic tax',10000,'2027-01-01'::date)`, [s.studioId])).rows[0].studio_tax_id
+      : null;
+    return (await q(`select * from public.set_studio_tax_service_choice($1,$2,$3,$4,$5)`,
+      [s.studioId, s.serviceId, taxable ? "named_tax" : "exempt", tax, taxable ? "exclusive" : null])).rows[0];
+  });
 const collection = (s: PaymentScenario, version: number, on: boolean) =>
   asOwner(s, (q) => q(`select * from public.set_studio_tax_collection($1,$2,$3)`, [s.studioId, version, on])).then((r) => r.rows[0]);
 const active = (s: PaymentScenario) => adminQuery(`select public.studio_tax_active($1) as on`, [s.studioId]).then((r) => r.rows[0].on as boolean);
@@ -91,7 +97,7 @@ describe("0432 settings history and collection", () => {
     expect(await active(s)).toBe(true);
     const row = await current(s);
     expect(row).toMatchObject({
-      version: 3, collection: "on", tax_name: "HST", rate_milli_pct: 13000, registration_number: REG, pricing_mode: "exclusive",
+      version: 3, collection: "on", registration_number: REG,
       tax_point: "visit_date", late_cancellation_fee_taxed: false, no_show_fee_taxed: false, rules_reference: "REF-1",
     });
     const audit = await adminQuery(`select action from public.admin_action_events where studio_id = $1 and target_type = 'studio_tax_settings'`, [s.studioId]);
@@ -117,9 +123,9 @@ describe("0432 settings history and collection", () => {
     expect(await ownerSettings(s, 0, "12345")).toMatchObject({ result: "invalid_input" });
     const other = await studio();
     await expect(asUser(other.practitionerUserId, (q) =>
-      q(`select * from public.set_studio_tax_settings($1,0,$2,'2027-01-01'::date,'exclusive')`, [s.studioId, REG]))).rejects.toThrow();
+      q(`select * from public.set_studio_tax_settings($1,0,$2,'2027-01-01'::date)`, [s.studioId, REG]))).rejects.toThrow();
     for (const call of [
-      `select * from public.set_studio_tax_service($1, gen_random_uuid(), true)`,
+      `select * from public.set_studio_tax_service_choice($1, gen_random_uuid(), 'exempt', null, null)`,
       `select * from public.set_studio_tax_collection($1, 1, true)`,
     ]) {
       await expect(asUser(other.practitionerUserId, (q) => q(call, [s.studioId]))).rejects.toThrow();
@@ -128,15 +134,15 @@ describe("0432 settings history and collection", () => {
   });
   it("settings history is append-only, even for the service role", async () => {
     const s = await readyStudio();
-    await expect(adminQuery(`update public.studio_tax_settings set rate_milli_pct = 1 where studio_id = $1`, [s.studioId])).rejects.toThrow(/append-only/);
+    await expect(adminQuery(`update public.studio_tax_settings set effective_from = '2027-03-01' where studio_id = $1`, [s.studioId])).rejects.toThrow(/append-only/);
     await expect(adminQuery(`delete from public.studio_tax_settings where studio_id = $1`, [s.studioId])).rejects.toThrow(/append-only/);
   });
   it("the table check refuses collection on without the accountant rules, whatever writes it", async () => {
     const s = await studio();
     await expect(adminQuery(
-      `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id, tax_name, rate_milli_pct,
-         registration_number, effective_from, pricing_mode, collection, collection_confirmed_by_practitioner_id, collection_confirmed_at)
-       values ($1, 1, 'owner', $2, 'HST', 13000, $3, '2027-01-01', 'exclusive', 'on', $2, now())`,
+      `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id,
+         registration_number, effective_from, collection, collection_confirmed_by_practitioner_id, collection_confirmed_at)
+       values ($1, 1, 'owner', $2, $3, '2027-01-01', 'on', $2, now())`,
       [s.studioId, s.practitionerId, REG])).rejects.toThrow(/studio_tax_settings_collection_state_check/);
   });
 });
@@ -152,7 +158,7 @@ describe("0432 privileges and RLS", () => {
   it("no client role can write the tables directly", async () => {
     const s = await studio();
     for (const role of ["anon", "authenticated", "service_role"] as const) {
-      await expect(asRole(role, (q) => q(`insert into public.studio_tax_services (studio_id, service_id, taxable, set_by_practitioner_id) values ($1, $2, true, $3)`,
+      await expect(asRole(role, (q) => q(`insert into public.studio_tax_services (studio_id, service_id, choice, set_by_practitioner_id) values ($1, $2, 'exempt', $3)`,
         [s.studioId, randomUUID(), s.practitionerId]))).rejects.toThrow(/permission denied/);
     }
   });
