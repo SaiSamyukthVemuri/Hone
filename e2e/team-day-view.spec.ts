@@ -225,7 +225,7 @@ test.describe("desktop", () => {
   test("a member sees the same columns and may create only in their own column", async ({ page }) => {
     const bo = byKey("bo");
     await loginByMagicLink(page, bo.email!);
-    await page.goto(`/calendar?view=day&day=${day}`);
+    await page.goto(`/calendar?view=day&day=${day}&people=${roster.map((p) => p.id).join(",")}`);
     await expect(page.getByTestId("team-day-column")).toHaveCount(5);
     for (const p of roster) {
       await expect(card(column(page, p.id), booking.get(p.id)!.clientName)).toHaveCount(1);
@@ -243,12 +243,17 @@ test.describe("initial view", () => {
     await expect(page.getByTestId("calendar-view-day")).toHaveAttribute("aria-current", "page");
     await expect(page.getByTestId("team-day-column")).toHaveCount(5);
   });
-  test("a member's bare /calendar shows the same five columns as the owner", async ({ page }) => {
+  test("a member's bare /calendar opens the team Day view on their own column; the other four stay selectable (#1424)", async ({ page }) => {
     const bo = byKey("bo");
     await loginByMagicLink(page, bo.email!);
     await page.goto("/calendar");
+    await expect(page).toHaveURL((url) => url.searchParams.get("people") === bo.id);
     await expect(page.getByTestId("team-day-view")).toBeVisible();
-    await expect(page.getByTestId("team-day-column")).toHaveCount(5);
+    await expect(page.getByTestId("team-day-column")).toHaveCount(1);
+    await expect(column(page, bo.id)).toHaveCount(1);
+    const listed = page.getByRole("region", { name: "Practitioners" }).getByRole("checkbox");
+    await expect(listed).toHaveCount(5);
+    await expect(page.getByRole("checkbox", { name: bo.name })).toBeChecked();
   });
   test("explicit links keep their meaning: ?view=week, ?week=, ?day= and ?view=month are not sent to Day", async ({ page }) => {
     await loginAsOwner(page, seed);
@@ -657,7 +662,7 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
     test("a member creates only in their own column on a capacity-off Day", async ({ page }) => {
       const rae = people[1];
       await loginByMagicLink(page, rae.email!);
-      await page.goto(`/calendar?view=day&day=${offDay}`);
+      await page.goto(`/calendar?view=day&day=${offDay}&people=${people.map((p) => p.id).join(",")}`);
       await expect(page.getByTestId("team-day-column")).toHaveCount(people.length);
       for (const p of people) {
         await expect(column(page, p.id).getByRole("button", { name: /^Open quick-book draft for / })).toHaveCount(p.id === rae.id ? 1 : 0);
