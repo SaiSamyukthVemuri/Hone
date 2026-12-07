@@ -339,6 +339,20 @@ Playwright job's hard timeout clears its measured time plus that ceiling
 (targeted 15 -> 19 for this reason); `tests/ci/ci-config.test.ts` derives both
 from the script's constants.
 
+**Test time has its own budget, separate from the timeouts.** Each timed lane's
+`Lane time budget (<lane>)` step (`scripts/ci/lane-time-budget.mjs`) fails when the
+lane's test execution, read from the JUnit the job already wrote, is more than 20%
+over `scripts/ci/lane-time-baseline.json` for the same Vitest files or Playwright
+tests. Setup is never timed. On an unchanged tree runner speed moved whole lanes by up
+to 1.5x, so the median per-unit ratio is factored out first (bounded to 0.9-1.5). A
+single Vitest file also fails once it is 20% and 5 s over its adjusted baseline;
+Playwright lanes are judged whole, because a retried test's JUnit time sums both
+attempts. A slowdown spread evenly over a whole lane passes until it exceeds 1.8x, and
+tests new since the baseline are listed, not budgeted. **Refresh the baseline
+deliberately** after a merge that changes lane speed (a speed-up, a worker or shard
+change): `git fetch origin main && node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`.
+It replays every run it used against the others and warns if any would fail.
+
 ---
 
 ## 5. Production safety

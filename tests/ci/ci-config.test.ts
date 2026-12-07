@@ -15,6 +15,8 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import * as untypedBrowserGroups from "../../scripts/browser-groups.mjs";
+// @ts-expect-error - .mjs utilities ship without type declarations
+import * as untypedLaneBudget from "../../scripts/ci/lane-time-budget.mjs";
 
 // Real-time bound, intrinsic: these cases spawn real `git`/`node` subprocesses
 // and scan the checkout, which measured 5-11 s each on a loaded host against
@@ -36,6 +38,8 @@ const BG = untypedBrowserGroups as {
   BROWSER_GROUPS: Record<string, { specs: string[] }>;
   specsForGroups: (groups: string[]) => string[];
 };
+
+const LANE_BUDGET = untypedLaneBudget as { laneForArtifact: (artifact: string) => string | null };
 
 const WORKFLOW_DIR = ".github/workflows";
 
@@ -3421,5 +3425,63 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     expect(claude).toContain("`@exclusive`");
     expect(claude).toContain("BROWSER_RUNNER_VCPUS");
     expect(claude).toMatch(/re-measure `EXTENDED_SHARDS` and the shard ceilings/);
+  });
+});
+
+describe("lane time budget: every timed lane checks its test time from the JUnit it already wrote", () => {
+  type BudgetStep = { name?: string; id?: string; if?: string; run?: string; uses?: string; env?: unknown; with?: Record<string, unknown>; "continue-on-error"?: unknown };
+  const doc = yaml.load(CI) as { jobs: Record<string, { steps?: BudgetStep[] }> };
+  const LANE_OF_JOB: Record<string, { lane: string; tests: string[] }> = {
+    validate: { lane: "unit", tests: ["unit_tests"] },
+    "db-integration": { lane: "db", tests: ["db_tests"] },
+    "browser-e2e-shard": { lane: "browser", tests: ["e2e"] },
+    "payment-browser-e2e": { lane: "payment", tests: ["payment_e2e"] },
+    "mobile-completion-e2e": { lane: "mobile", tests: ["mobile_e2e"] },
+    "google-browser-e2e": { lane: "google", tests: ["google_e2e"] },
+    "storage-photos": { lane: "storage-photos", tests: ["photo_db_cases", "photo_e2e"] },
+    "webkit-hon-62": { lane: "webkit", tests: ["webkit_e2e", "webkit_payment_e2e"] },
+  };
+
+  it("sits in exactly the jobs that upload a timing report, just before the upload, gated on every test step passing", () => {
+    const timed = Object.entries(doc.jobs).filter(([, j]) => (j.steps ?? []).some((s) => s.name === "Upload test timing report (JUnit)"));
+    expect(timed.map(([id]) => id).sort()).toEqual(Object.keys(LANE_OF_JOB).sort());
+    for (const [jobId, job] of Object.entries(doc.jobs)) {
+      const steps = job.steps ?? [];
+      const found = steps.filter((s) => (s.run ?? "").includes("lane-time-budget"));
+      const want = LANE_OF_JOB[jobId];
+      if (!want) {
+        expect(found, jobId).toEqual([]);
+        continue;
+      }
+      expect(found, jobId).toHaveLength(1);
+      const [step] = found;
+      expect(step.name).toBe(`Lane time budget (${want.lane})`);
+      expect(step.run).toBe(`node scripts/ci/lane-time-budget.mjs --lane ${want.lane} junit-results`);
+      expect(step.uses ?? step.env ?? step.with ?? step["continue-on-error"], `${jobId}: a plain node step that can fail the job`).toBeUndefined();
+      expect(step.if, jobId).toMatch(/^\$\{\{ !cancelled\(\) && /);
+      for (const id of want.tests) {
+        expect(step.if, `${jobId}: gated on ${id}`).toContain(`steps.${id}.outcome == 'success'`);
+        const test = steps.findIndex((s) => s.id === id);
+        expect(test, `${jobId}: step id ${id}`).toBeGreaterThanOrEqual(0);
+        expect(steps.indexOf(step)).toBeGreaterThan(test);
+      }
+      const upload = steps.find((s) => s.name === "Upload test timing report (JUnit)")!;
+      expect(steps.indexOf(step), jobId).toBe(steps.indexOf(upload) - 1);
+      const artifact = String(upload.with?.name).replace("${{ matrix.shard }}", "1");
+      expect(LANE_BUDGET.laneForArtifact(artifact), `${jobId}: ${artifact}`).toBe(want.lane);
+    }
+    const browser = doc.jobs["browser-e2e-shard"].steps!.find((s) => s.name === "Lane time budget (browser)")!;
+    expect(browser.if).toContain("steps.native3g.outcome != 'failure'");
+  });
+
+  it("reads local files only: the checker imports no process, network or GitHub client", () => {
+    const src = readFileSync("scripts/ci/lane-time-budget.mjs", "utf8");
+    const imports = [...src.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+    expect(imports.sort()).toEqual(["node:fs", "node:path", "node:url"]);
+    expect(src).not.toMatch(/\bfetch\(|https?:|child_process|\bgh\b/);
+  });
+
+  it("nightly is not budgeted: its shard count differs from the PR lanes the baseline was built from", () => {
+    expect(NIGHTLY).not.toContain("lane-time-budget");
   });
 });
