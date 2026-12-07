@@ -10,15 +10,6 @@ import type {
   StudioReconcileResult,
 } from "./reconcile";
 
-// Google Calendar: Phase B2.3-b: the PRODUCTION ReconcileStore over the
-// service-role Supabase (PostgREST) client. The admin client exposes NO raw SQL,
-// so every read is a query-builder chain and every actuation is an .rpc() to the
-// EXISTING repair functions. There is NO new DB function and NO migration.
-//
-// TENANT ISOLATION: every tenant read/write is scoped with .eq("studio_id", …) for
-// a studio derived SERVER-SIDE by listEligibleStudioIds(); a browser-supplied id is
-// never trusted. The dead-row inventory reads only aggregate studio_id + count.
-
 type Admin = ReturnType<typeof createAdminClient>;
 
 const IN_CHUNK = 100;
@@ -27,6 +18,17 @@ function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
+}
+
+const LINK_COLUMNS = "id, hone_entity_id, google_event_id, last_hone_version";
+
+function toLinkRow(r: Record<string, unknown>): ReconcileLinkRow {
+  return {
+    id: r.id as string,
+    honeEntityId: r.hone_entity_id as string,
+    googleEventId: (r.google_event_id as string | null) ?? null,
+    lastHoneVersion: Number(r.last_hone_version),
+  };
 }
 
 function toVersion(raw: unknown): number | null {
@@ -38,8 +40,6 @@ function toVersion(raw: unknown): number | null {
 export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
   return {
     async listEligibleStudioIds(): Promise<string[]> {
-      // INTENT eligibility = studio outbound flag ON ∩ an owner connection with a
-      // chosen write calendar. Two scoped reads intersected in app code.
       const [flagRes, connRes] = await Promise.all([
         admin.from("studios").select("id").eq("google_calendar_outbound_sync_enabled", true),
         admin
@@ -60,8 +60,6 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     },
 
     async isStudioIntentEligible(studioId): Promise<boolean> {
-      // Same INTENT gate as the enqueue trigger, for ONE studio: flag ON + an owner
-      // connection with a chosen write calendar. Re-checked immediately before a bump.
       const [flagRes, connRes] = await Promise.all([
         admin.from("studios").select("id").eq("id", studioId).eq("google_calendar_outbound_sync_enabled", true).maybeSingle(),
         admin
@@ -96,7 +94,7 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     async pageActiveAppointmentLinks(studioId, afterId, limit) {
       let q = admin
         .from("calendar_event_links")
-        .select("id, hone_entity_id, google_event_id, last_hone_version")
+        .select(LINK_COLUMNS)
         .eq("studio_id", studioId)
         .eq("hone_entity_type", "appointment")
         .is("deleted_at", null)
@@ -105,36 +103,21 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
       if (afterId) q = q.gt("id", afterId);
       const { data, error } = await q;
       if (error) throw error;
-      return (data ?? []).map(
-        (r): ReconcileLinkRow => ({
-          id: r.id as string,
-          honeEntityId: r.hone_entity_id as string,
-          googleEventId: (r.google_event_id as string | null) ?? null,
-          lastHoneVersion: Number(r.last_hone_version),
-        }),
-      );
+      return (data ?? []).map(toLinkRow);
     },
 
     async getActiveLinksForEntities(studioId, appointmentIds) {
       const map = new Map<string, ReconcileLinkRow>();
       for (const ids of chunk(appointmentIds, IN_CHUNK)) {
-        if (ids.length === 0) continue;
         const { data, error } = await admin
           .from("calendar_event_links")
-          .select("id, hone_entity_id, google_event_id, last_hone_version")
+          .select(LINK_COLUMNS)
           .eq("studio_id", studioId)
           .eq("hone_entity_type", "appointment")
           .is("deleted_at", null)
           .in("hone_entity_id", ids);
         if (error) throw error;
-        for (const r of data ?? []) {
-          map.set(r.hone_entity_id as string, {
-            id: r.id as string,
-            honeEntityId: r.hone_entity_id as string,
-            googleEventId: (r.google_event_id as string | null) ?? null,
-            lastHoneVersion: Number(r.last_hone_version),
-          });
-        }
+        for (const r of data ?? []) map.set(r.hone_entity_id as string, toLinkRow(r));
       }
       return map;
     },
@@ -142,26 +125,19 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     async getActiveLinkById(studioId, linkId) {
       const { data, error } = await admin
         .from("calendar_event_links")
-        .select("id, hone_entity_id, google_event_id, last_hone_version")
+        .select(LINK_COLUMNS)
         .eq("studio_id", studioId)
         .eq("id", linkId)
         .eq("hone_entity_type", "appointment")
         .is("deleted_at", null)
         .maybeSingle();
       if (error) throw error;
-      if (!data) return null;
-      return {
-        id: data.id as string,
-        honeEntityId: data.hone_entity_id as string,
-        googleEventId: (data.google_event_id as string | null) ?? null,
-        lastHoneVersion: Number(data.last_hone_version),
-      };
+      return data ? toLinkRow(data) : null;
     },
 
     async getAppointmentStates(studioId, appointmentIds) {
       const map = new Map<string, ReconcileApptState>();
       for (const ids of chunk(appointmentIds, IN_CHUNK)) {
-        if (ids.length === 0) continue;
         const { data, error } = await admin
           .from("appointments")
           .select("id, status, sync_version, cancellation_kind")
@@ -181,12 +157,8 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     },
 
     async getOpenJobsForEntities(studioId, appointmentIds) {
-      // Per-entity outbox job metadata (op class + payload sync_version + status),
-      // including terminal 'dead' rows so the classifier can distinguish an
-      // abandoned create from a terminally-dead one (§3 placeholder review).
       const map = new Map<string, OpenJob[]>();
       for (const ids of chunk(appointmentIds, IN_CHUNK)) {
-        if (ids.length === 0) continue;
         const { data, error } = await admin
           .from("calendar_sync_outbox")
           .select("hone_entity_id, op_type, status, payload")
@@ -226,8 +198,6 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     },
 
     async pageStudiosWithDeadOutbox(afterStudioId, limit) {
-      // Bounded, cursor-paginated read from the pre-aggregated queue-health view
-      // (per-studio `dead` count), NOT a raw 10k-row scan. PHI-free: studio_id + count.
       let q = admin
         .from("calendar_sync_queue_health")
         .select("studio_id, dead")
@@ -242,10 +212,6 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Metric-events retention (delete grant added by 0125) + a PHI-free per-studio
-// observability sink. Both are best-effort / fail-open.
-// ---------------------------------------------------------------------------
 export async function pruneMetricEvents(admin: Admin, cutoffIso: string, limit: number): Promise<number> {
   const { data, error } = await admin
     .from("calendar_sync_metric_events")
@@ -293,7 +259,6 @@ export function createReconcileObservability(admin: Admin): ReconcileObservabili
           });
         }
       } catch {
-        // Observability is fail-open; never abort the sweep.
       }
     },
   };

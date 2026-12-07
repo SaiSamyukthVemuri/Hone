@@ -7,18 +7,8 @@ import {
   type GoogleError,
 } from "./errors";
 
-// Google Calendar: Phase B2.1: server-side, fetch-only REST client for the
-// worker. Direct REST (no `googleapis`), consistent with Phase A. Every method
-// returns a typed result: success payload, or a normalized GoogleError. NO
-// token, event body, or PII is ever logged. Bounded per-request timeout via
-// AbortController; bounded response-body parsing.
-//
-// The event helpers (get/insert/patch/delete) are IMPLEMENTED and unit-tested
-// against mocked HTTP only. In B2.1 they are wired to NOTHING, no appointment
-// path, no production outbox, no live Google call.
-
 const DEFAULT_TIMEOUT_MS = 10_000;
-const MAX_BODY_BYTES = 256 * 1024; // defensive cap on parsed body size
+const MAX_BODY_BYTES = 256 * 1024;
 const EVENTS_BASE = "https://www.googleapis.com/calendar/v3/calendars";
 
 type FetchImpl = typeof fetch;
@@ -29,8 +19,6 @@ export type GoogleRestClientOptions = {
   now?: () => number;
 };
 
-// A Google Calendar event payload is produced by the (B2.3-c1) privacy serializer;
-// here it is an opaque JSON object the client transmits verbatim.
 export type GoogleEventPayload = Record<string, unknown>;
 export type GoogleEventResource = Record<string, unknown> & {
   id?: string;
@@ -72,6 +60,7 @@ export type GoogleRestClient = {
 };
 
 type RawResponse = {
+  ok: true;
   status: number;
   retryAfterHeader: string | null;
   parsedBody: unknown;
@@ -83,13 +72,11 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const now = opts.now ?? Date.now;
 
-  // Perform one request with a bounded timeout + bounded body parse. Returns a
-  // RawResponse on any HTTP reply (2xx or not); THROWS only for transport
-  // failures (network/abort), which the caller classifies via classifyThrown.
-  async function request(url: string, init: RequestInit): Promise<RawResponse> {
+  async function request(make: () => RequestInit & { url: string }): Promise<RawResponse | GoogleFailure> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const { url, ...init } = make();
       const res = await doFetch(url, { ...init, signal: controller.signal });
       const retryAfterHeader = res.headers.get("retry-after");
       let text = "";
@@ -105,7 +92,9 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
       } catch {
         bodyParseFailed = true;
       }
-      return { status: res.status, retryAfterHeader, parsedBody, bodyParseFailed };
+      return { ok: true, status: res.status, retryAfterHeader, parsedBody, bodyParseFailed };
+    } catch (err) {
+      return { ok: false, error: classifyThrown(err) };
     } finally {
       clearTimeout(timer);
     }
@@ -116,9 +105,6 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
     return eventId ? `${base}/${encodeURIComponent(eventId)}` : base;
   }
 
-  // Every WRITE (insert/patch/delete) suppresses guest notifications: Hone's
-  // appointment mirror is private and attendee-free, so sendUpdates=none
-  // guarantees no client-facing email/SMS is ever triggered by the worker.
   function writeUrl(calendarId: string, eventId?: string): string {
     return `${eventsUrl(calendarId, eventId)}?sendUpdates=none`;
   }
@@ -135,21 +121,18 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
       if (!client) {
         return { ok: false, error: { kind: "config_error", status: null, code: "oauth_client_unavailable", retryAfterSeconds: null } };
       }
-      let raw: RawResponse;
-      try {
-        raw = await request(GOOGLE_TOKEN_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            grant_type: "refresh_token",
-            refresh_token: refreshToken,
-            client_id: client.clientId,
-            client_secret: client.clientSecret,
-          }),
-        });
-      } catch (err) {
-        return { ok: false, error: classifyThrown(err) };
-      }
+      const raw = await request(() => ({
+        url: GOOGLE_TOKEN_ENDPOINT,
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          client_id: client.clientId,
+          client_secret: client.clientSecret,
+        }),
+      }));
+      if (!raw.ok) return raw;
       const error = classifyRefreshResponse({ ...raw, now: now() });
       if (error.kind !== "success") return { ok: false, error };
       const body = (raw.parsedBody ?? {}) as {
@@ -172,25 +155,18 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
       return sendEvent("GET", eventsUrl(calendarId, eventId), accessToken, undefined, undefined);
     },
     async insertEvent({ accessToken, calendarId, event }): Promise<EventSuccess | GoogleFailure> {
-      // The caller-supplied deterministic event id travels in the insert body
-      // (`event.id`); sendUpdates=none suppresses guest notifications.
       return sendEvent("POST", writeUrl(calendarId), accessToken, event, undefined);
     },
     async patchEvent({ accessToken, calendarId, eventId, event, etag }): Promise<EventSuccess | GoogleFailure> {
       return sendEvent("PATCH", writeUrl(calendarId, eventId), accessToken, event, etag ?? undefined);
     },
     async deleteEvent({ accessToken, calendarId, eventId, etag }): Promise<DeleteSuccess | GoogleFailure> {
-      let raw: RawResponse;
-      try {
-        raw = await request(writeUrl(calendarId, eventId), {
-          method: "DELETE",
-          headers: authHeaders(accessToken, etag ?? undefined),
-        });
-      } catch (err) {
-        return { ok: false, error: classifyThrown(err) };
-      }
-      // Google returns 204 on delete, 404/410 when already gone (B2.3-c treats
-      // 404/410 as converged; here we surface the classification and let the handler decide).
+      const raw = await request(() => ({
+        url: writeUrl(calendarId, eventId),
+        method: "DELETE",
+        headers: authHeaders(accessToken, etag ?? undefined),
+      }));
+      if (!raw.ok) return raw;
       const error = classifyGoogleResponse({ ...raw, now: now() });
       if (error.kind === "success") return { ok: true, status: raw.status };
       return { ok: false, error };
@@ -204,19 +180,16 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
     event: GoogleEventPayload | undefined,
     etag: string | undefined,
   ): Promise<EventSuccess | GoogleFailure> {
-    let raw: RawResponse;
-    try {
-      raw = await request(url, {
-        method,
-        headers: {
-          ...authHeaders(accessToken, etag),
-          ...(event ? { "Content-Type": "application/json" } : {}),
-        },
-        body: event ? JSON.stringify(event) : undefined,
-      });
-    } catch (err) {
-      return { ok: false, error: classifyThrown(err) };
-    }
+    const raw = await request(() => ({
+      url,
+      method,
+      headers: {
+        ...authHeaders(accessToken, etag),
+        ...(event ? { "Content-Type": "application/json" } : {}),
+      },
+      body: event ? JSON.stringify(event) : undefined,
+    }));
+    if (!raw.ok) return raw;
     const error = classifyGoogleResponse({ ...raw, now: now() });
     if (error.kind !== "success") return { ok: false, error };
     const resource = extractEvent(raw);

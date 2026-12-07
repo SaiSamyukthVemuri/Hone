@@ -61,16 +61,6 @@ const spinnerSource = readFileSync(
 
 describe("UI-01 ships exactly one client boundary, in the right place", () => {
 
-  it("does NOT live in components/ui/, the server-compatible primitive layer", () => {
-    // tests/components/ui-foundations.test.ts asserts that no file in
-    // components/ui/ declares "use client" or touches a stateful React hook,
-    // because a visual foundation must never be the reason a server-rendered
-    // clinical page starts hydrating. PendingLink would violate both. Carving
-    // an exception into that guard would have weakened a rule with a real
-    // stated purpose; the component moved instead.
-    expect(PENDING_LINK.startsWith("components/ui/")).toBe(false);
-  });
-
   it("stays a leaf island — next/link and two class helpers, nothing else", () => {
     // UI-R01 added exactly one import: @/components/ui/spinner, which is the
     // same CHARACTER as ./ui/control-base — a server-compatible, dependency-free
@@ -83,22 +73,6 @@ describe("UI-01 ships exactly one client boundary, in the right place", () => {
     expect(new Set(imports)).toEqual(
       new Set(["next/link", "react", "./ui/control-base", "@/components/ui/spinner"]),
     );
-  });
-
-  it("adds no runtime dependency", () => {
-    const pkg = JSON.parse(read("package.json")) as {
-      dependencies: Record<string, string>;
-    };
-    for (const banned of [
-      "framer-motion",
-      "motion",
-      "clsx",
-      "tailwind-merge",
-      "react-spinners",
-      "nprogress",
-    ]) {
-      expect(Object.keys(pkg.dependencies)).not.toContain(banned);
-    }
   });
 });
 

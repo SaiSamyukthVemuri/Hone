@@ -6,11 +6,6 @@ import {
   isCanonicalTreatmentArea,
 } from "@/lib/sessions/area-validation";
 import { AREAS } from "@/lib/constants";
-
-// Charting Validation PR 2: server-side canonical-or-explicit-custom treatment
-// area validation against the FLAT AREAS list (incl. "Full face" + "Other"),
-// never AREA_REGIONS alone. Legacy rows are never validated on read.
-
 describe("validateTreatmentArea — canonical / Full face / Other / custom", () => {
   it("accepts a canonical area", () => {
     const r = validateTreatmentArea("Chin", false);
@@ -58,7 +53,6 @@ describe("validateTreatmentArea — canonical / Full face / Other / custom", () 
     }
   });
 });
-
 describe("write paths use the shared validator (source pins)", () => {
   function read(rel: string): string {
     return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
@@ -66,19 +60,14 @@ describe("write paths use the shared validator (source pins)", () => {
   const BLOCK = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
   const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
   const PICKER = read("components/area-picker.tsx");
-
   it("normalizeStructuredArea validates canonical-or-explicit-custom", () => {
     expect(BLOCK).toMatch(/validateTreatmentArea\(\s*input\.primaryArea,\s*input\.areaIsCustom/);
   });
   it("both block write paths carry areaIsCustom into the normalizer", () => {
-    // create/update treatment-area (input.*); the legacy block-only
-    // create/update actions were removed.
     expect((BLOCK.match(/areaIsCustom: input\.areaIsCustom \?\? false/g) ?? []).length)
       .toBeGreaterThanOrEqual(2);
   });
   it("copyPreviousSessionAreasAction is contained: it validates/copies no area (zero writes)", () => {
-    // The whole-session copy is temporarily paused; it no longer maps or
-    // validates any source area — it returns a fixed unavailable result.
     const copyBlock = BLOCK.slice(
       BLOCK.indexOf("copyPreviousSessionAreasAction"),
       BLOCK.indexOf("softDeleteSessionBlockAction"),
@@ -93,7 +82,6 @@ describe("write paths use the shared validator (source pins)", () => {
   });
   it("the picker canonical check uses flat AREAS (fixes the Full face trap)", () => {
     expect(PICKER).toMatch(/isCanonicalTreatmentArea/);
-    // no longer keys canonicality off AREA_REGIONS.areas alone
     expect(PICKER).not.toMatch(/for \(const group of AREA_REGIONS\)\s*\{\s*if \(group\.areas\.includes/);
   });
 });

@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-
 const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
 const book = readFileSync("app/(app)/clients/[id]/BookAppointment.tsx", "utf8");
-
 describe("?book=1 opens the existing booking flow (directory contract)", () => {
   it("the profile passes the param to BookAppointment for its own client", () => {
     expect(page).toMatch(/book\?: string/);

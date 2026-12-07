@@ -9,8 +9,6 @@ export type PreviousVisitProbe = {
   inventoryId: string | null;
 };
 
-// The prior visit loader supplies blocks in treatment order. Use the last
-// recorded probe and its own lot snapshot, including its original provenance.
 export function previousVisitProbe(
   blocks: readonly PointOfCareBlock[],
   inventory: readonly ProbeLotOption[],

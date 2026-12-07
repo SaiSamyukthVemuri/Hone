@@ -6,19 +6,12 @@ import { XCELL_PUR_PROFILES, XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-p
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
-
-// HON-8 (Chloe, 27 Nov): new MultiPlex charting no longer offers or writes UL, and the long blurbs under EL and UL are gone. EL stays.
-// A reading a visit recorded BEFORE this keeps showing exactly as recorded: the contract itself is untouched, so history, the last-visit
-// summary and exports (which read the stored rows and the contract) are unchanged. Only the ENTRY projection and the submit path change.
-
 const runtimeCatalogue = vi.hoisted(() => ({ value: [] as MachineProfile[] }));
 vi.mock("@/lib/machines/synthetic-profile", () => ({ catalogueForRuntime: () => runtimeCatalogue.value }));
 const { validateSubmittedReadings } = await import("@/lib/machines/validate-submitted-readings");
-
 const xcell = XCELL_PUR_PROFILES[0]!;
 const multiplex = xcell.modes.find((m) => m.key === "multiplex")!;
 const entryKeys = () => nativeFieldGroups(xcell, multiplex).flatMap((g) => g.fields.map((f) => f.key));
-
 describe("new MultiPlex entry offers EL and not UL, with no blurb under either", () => {
   it("the entry projection keeps EL and every other MultiPlex field, and drops only UL", () => {
     const keys = entryKeys();
@@ -44,7 +37,6 @@ describe("new MultiPlex entry offers EL and not UL, with no blurb under either",
     expect(sent).toEqual(["displayed_el"]);
   });
 });
-
 describe("the server refuses a new UL reading and still accepts EL", () => {
   const device = { deviceId: "d1", profileId: XCELL_PUR_PROFILE_ID, profileVersion: xcell.version, installedOptions: [] } as unknown as StudioDevice;
   const text = (v: string) => ({ kind: "text" as const, value: v });
@@ -59,7 +51,6 @@ describe("the server refuses a new UL reading and still accepts EL", () => {
     expect("rows" in out).toBe(true);
   });
 });
-
 describe("a visit that recorded UL still shows it exactly as recorded", () => {
   it("the next-visit / last-visit view labels and prints the recorded UL and EL", () => {
     const view = priorSetupView({

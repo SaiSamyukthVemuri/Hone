@@ -1,16 +1,3 @@
-// HON-58 — the names a printed clinical record carries, for a batch of clients.
-//
-// A printed clinical record (the invasive-procedure register, a chart) carries
-// the LEGAL identity with the preferred name beside it in parentheses (OPS Q2).
-// The record rows already hold the stored name; this reads the other two for
-// the clients on the page with the SIGNED-IN client only (client_legal_identities
-// is readable by an active owner or practitioner and nobody else), and works
-// before migration 0258 exists (preferred_name is read through
-// readWithPreferredName, and a missing legal table reads as "unavailable").
-//
-// `ok: false` means at least one read failed. The caller then prints the stored
-// names and SAYS SO on the page; it never claims a legal name it could not read.
-
 import { readLegalNamesForClients } from "@/lib/clients/legal-identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 

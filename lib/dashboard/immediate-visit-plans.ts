@@ -13,7 +13,6 @@ type Visit = {
 };
 const WINDOW = 48;
 
-// Keep PostgreSQL's microseconds when comparing equivalent offsets.
 function instant(value: string): string {
   const time = Date.parse(value);
   if (!Number.isFinite(time)) return "";
@@ -21,8 +20,6 @@ function instant(value: string): string {
   return new Date(time).toISOString().slice(0, 23) + remainder.padEnd(3, "0") + "Z";
 }
 
-/** An ordered page either reaches the target, proves a prior treatment
- * already used its note, or needs the next page. */
 export function planTargetOnPage(target: Appointment, plan: Plan, visits: Visit[]): "target" | "consumed" | "unseen" {
   const from = instant(plan.startedAt);
   const until = instant(target.starts_at);
@@ -37,9 +34,6 @@ export function planTargetOnPage(target: Appointment, plan: Plan, visits: Visit[
   return visits.some(visit => visit.id === target.id) ? "target" : "unseen";
 }
 
-/** A one-visit plan belongs to the first treatment after its source. The history
- * loader knows about sessions; the schedule also knows about visits with no
- * chart at all. Use a bounded, studio-scoped batch for only clients with a plan. */
 export async function immediateVisitPlans(
   supabase: Awaited<ReturnType<typeof createClient>>,
   studioId: string,

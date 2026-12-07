@@ -20,7 +20,8 @@ describe("guard integrity", () => {
     const hits = (re: RegExp, s: string) => (s.match(new RegExp(re.source, re.flags)) ?? []).length;
     for (const s of ["// eslint-disable-next-line x", "/* eslint-disable */", "// @ts-ignore", "// @ts-expect-error", "// @ts-nocheck"]) expect(hits(MARKERS.suppression, s), s).toBe(1);
     for (const s of ["it.skip(", "test.skip(", "describe.skip(", "it.todo(", "it.fails(", "test.fixme(", "test.describe.skip(", "xit(", "xdescribe("]) expect(hits(MARKERS.skip, s), s).toBe(1);
-    for (const s of ["it.only(", "test.only(", "describe.only(", "test.describe.only("]) expect(hits(MARKERS.focus, s), s).toBe(1);
+    for (const s of ["it.only(", "test.only(", "describe.only(", "test.describe.only(", "it.only.each([1])(", "it.only.each`x`"]) expect(hits(MARKERS.focus, s), s).toBe(1);
+    expect(hits(MARKERS.focus, "RuleTester.itOnly = it.only;")).toBe(0);
     for (const s of ["continue-on-error: true", "npm test || true", "vitest run --passWithNoTests", "git commit --no-verify", "eslint --max-warnings 50"]) expect(hits(BYPASS, s), s).toBe(1);
     for (const s of ["continue-on-error: false", "eslint --max-warnings 0", "it(\"x\")", "skipped"]) expect(hits(BYPASS, s) + hits(MARKERS.skip, s) + hits(MARKERS.focus, s), s).toBe(0);
   });

@@ -2,18 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/financials/statements", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-
 import { ClientsView } from "@/app/(app)/financials/statements/clients-view";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
-
-// The Clients tab, restyled to the approved layout: the same chrome as the Studio tab, a spacious grid, green client links, the visit count in words, and the
-// amount with its payment status beneath. Presentation only: every figure and every status sentence is the directory's own. Synthetic records only.
 const row = (over = {}) => ({ clientId: "c1", name: "Ada Lovelace", visitCount: 2, paidCents: 123456, awaitingCount: 0, unconfirmedFeeCount: 0, ...over });
 const reconciliation = { clientsSpendCents: 0, offDocumentCollectedCents: 0, studioCollectedCents: 0, offDocumentWithMoney: 0, reconciled: true };
 const dir = (rows = [row()]) => ({
@@ -27,7 +22,6 @@ const render = (rows = [row()]) =>
       format: (c: number) => formatStatementMoney(c, "cad"), directory: dir(rows), finder: { state: "ok", clients: [], lastVisits: null },
     }),
   );
-
 describe("the Clients tab matches the Studio tab's chrome and the approved grid", () => {
   it("breadcrumb and the title 'Clients this month' (the Studio tab keeps 'Monthly statements')", () => {
     const out = render();
@@ -43,7 +37,6 @@ describe("the Clients tab matches the Studio tab's chrome and the approved grid"
     expect(out).toMatch(/<th scope="row"/);
   });
 });
-
 describe("Find a client on the Studio tab", () => {
   const studioView = async (finder: unknown) => {
     const { StatementView } = await import("@/app/(app)/financials/statement/statement-view");
@@ -71,7 +64,6 @@ describe("Find a client on the Studio tab", () => {
     expect(src).toMatch(/<ClientFinder[^>]*monthVisits=\{null\}[^>]*showMonthCount=\{false\}/);
   });
 });
-
 describe("each client row has a real document action", () => {
   it("'Statement' opens that client's statement for the month (where Print and Export already work), styled as the reference's row button; there is no Invoice wording", () => {
     const out = render([row(), row({ clientId: "c2", name: "Grace Hopper" })]);
@@ -84,7 +76,6 @@ describe("each client row has a real document action", () => {
     expect(out).not.toMatch(/Invoice/);
   });
 });
-
 describe("the shared finder loader keeps its size cap and its states", () => {
   const load = async (clients: { id: string; name: string; preferredName: string | null; archived: boolean }[], over: Record<string, unknown> = {}) => {
     vi.resetModules();
@@ -119,7 +110,6 @@ describe("the shared finder loader keeps its size cap and its states", () => {
     expect(over.lastVisits).not.toHaveBeenCalled();
   });
 });
-
 describe("the Clients tab header and footnote follow the reference without dropping the explanation", () => {
   it("the header is the month then 'N clients with visits'; no tinted summary strip above the table", () => {
     const out = render([row(), row({ clientId: "c2", name: "Grace Hopper" })]);
@@ -131,7 +121,6 @@ describe("the Clients tab header and footnote follow the reference without dropp
     const { finderOptionLine } = await import("@/lib/finance/statement-screen");
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: false, lastVisit: undefined, lastVisitsLoaded: false, showMonthCount: false })).toBe("");
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: true, lastVisit: undefined, lastVisitsLoaded: false, showMonthCount: false })).toBe("Same name as another client");
-    // unchanged where counts are loaded: an unreadable month still says so on the Clients tab
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: false, lastVisit: undefined, lastVisitsLoaded: false })).toBe("Visit count for November 2026 unavailable");
   });
 });

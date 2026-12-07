@@ -1,25 +1,4 @@
 #!/usr/bin/env node
-// ---------------------------------------------------------------------------
-// GOLDEN PATHS: the one registry of the user flows that must always work.
-//
-// Each entry names the files that own the flow, its formal model, the code that
-// model describes (the "modeled surface"), its one end-to-end spec, the test that
-// records real DB writes against the model, and its fuzz suite.
-//
-// Consumers (there is no second map):
-//   scripts/browser-groups.mjs   a changed owner file always selects its path's golden spec group
-//   scripts/classify-changes.mjs a changed owner file always starts its path's lane, and emits golden_paths
-//   tests/golden/**              registry integrity, drift lock, models, fuzz, guard ratchet
-//
-// CLI:
-//   node scripts/golden-paths.mjs check            exit 1 when a modeled surface drifted from its model
-//   node scripts/golden-paths.mjs lock             re-record tests/golden/drift-lock.json (refuses a surface
-//                                                  change whose model was not touched)
-//   node scripts/golden-paths.mjs paths <files..>  which golden paths a diff touches
-//
-// ADRs: docs/decisions/adr-golden-0001..0004. Audit evidence: docs/golden-paths/audit-2026-12-07.md.
-// ---------------------------------------------------------------------------
-
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -32,11 +11,6 @@ const sqlFn = (name) => ({ kind: "sql-fn", name });
 const sqlCheck = (constraint, table, column = "status") => ({ kind: "sql-check", constraint, table, column });
 const tsDecl = (file, name) => ({ kind: "ts-decl", file, name });
 
-/**
- * lane: "browser" runs `spec` through the local-stack browser lane (its group in BROWSER_GROUPS);
- *       "payment" runs it through the fake-Stripe payment lane.
- * owners: regexes over repo-relative paths. A match ADDS coverage; it never narrows a selection.
- */
 export const GOLDEN_PATHS = [
   {
     id: "auth",
@@ -184,13 +158,6 @@ export const GOLDEN_PATHS = [
   },
 ];
 
-/** The golden path ids a set of changed files touches: owner files, the path's own proofs, and its modeled surface. */
-/**
- * ONE OWNER PER CONCEPT (ADR golden-0002). Each golden-path concept is declared in exactly one file;
- * every other file imports it. Enforced by the `hone-golden/one-owner` lint rule (scripts/eslint/golden-one-owner.mjs).
- * `retired` names are never declared again anywhere: they were duplicates whose callers moved to `name`.
- * `recorded` lists copies that predate the rule and need an owner decision before they move; the list only shrinks.
- */
 export const CONCEPT_OWNERS = [
   { name: "resolvePostSignInDestination", owner: "lib/auth/post-sign-in.ts" },
   { name: "sameOriginDestination", owner: "lib/auth/post-sign-in.ts" },
@@ -204,17 +171,11 @@ export const CONCEPT_OWNERS = [
   {
     name: "clientIpFromHeaders",
     owner: "lib/rate-limit/public.ts",
-    // Auth-path copies that read x-forwarded-for BEFORE x-real-ip and fall back differently. Moving them changes the
-    // stored IP fingerprint on portal sign-in and consent signing, so the move waits for the owner's decision.
+    // Constraint: these read x-forwarded-for first; moving them changes the stored sign-in IP fingerprint.
     recorded: ["app/portal/login/actions.ts", "app/portal/consent-actions.ts"],
   },
 ];
 
-/**
- * Which golden paths a diff touches.
- * code: owner files, modeled TS files, and any changed migration that (re)defines a modeled SQL function or constraint.
- * proofs (unless { code: true }): the path's e2e spec, model, DB-write test and fuzz suite.
- */
 export function goldenPathsFor(files, { paths = GOLDEN_PATHS, codeOnly = false, root = REPO_ROOT } = {}) {
   const list = (files ?? []).map((f) => f.trim()).filter(Boolean);
   const migrationText = new Map();
@@ -242,11 +203,6 @@ export function goldenPathsFor(files, { paths = GOLDEN_PATHS, codeOnly = false, 
   return [...hit].sort();
 }
 
-// ---------------------------------------------------------------------------
-// Modeled-surface extraction. Every anchor must resolve: a renamed function or
-// constraint fails loudly instead of silently dropping out of the lock.
-// ---------------------------------------------------------------------------
-
 const migrationFiles = (root) =>
   readdirSync(path.join(root, "supabase/migrations"))
     .filter((f) => /^\d{4}_.+\.sql$/.test(f))
@@ -265,7 +221,6 @@ function balanced(text, openIdx) {
   return null;
 }
 
-/** Latest `create [or replace] function public.<name>(` definition across migrations, comments stripped. */
 export function latestSqlFunction(name, root = REPO_ROOT) {
   let found = null;
   const head = new RegExp(`create\\s+(?:or\\s+replace\\s+)?function\\s+public\\.${name}\\s*\\(`, "gi");
@@ -283,7 +238,6 @@ export function latestSqlFunction(name, root = REPO_ROOT) {
   return found;
 }
 
-/** Allowed values of the latest CHECK named `constraint` (or the inline column check in `create table`). */
 export function latestCheckValues({ constraint, table, column }, root = REPO_ROOT) {
   let found = null;
   const named = new RegExp(`add\\s+constraint\\s+${constraint}\\s+check\\s*\\(`, "gi");
@@ -311,7 +265,6 @@ async function typescript() {
   return ts;
 }
 
-/** A top-level declaration's text with comments removed, so a comment edit never trips the lock. */
 export async function tsDeclaration(file, name, root = REPO_ROOT) {
   const t = await typescript();
   const abs = path.join(root, file);
@@ -327,7 +280,7 @@ export async function tsDeclaration(file, name, root = REPO_ROOT) {
 
 export async function resolveAnchor(anchor, root = REPO_ROOT) {
   if (anchor.kind === "sql-fn") {
-    // A function a later migration DROPPED still has a create statement on disk; the derived snapshot knows it is gone.
+    // Constraint: a function a later migration dropped still has a create statement on disk.
     const snapshot = JSON.parse(readFileSync(path.join(root, "supabase/schema-snapshot.json"), "utf8"));
     if (!snapshot.public.functions.includes(anchor.name)) return null;
     const f = latestSqlFunction(anchor.name, root);
@@ -347,7 +300,6 @@ export async function resolveAnchor(anchor, root = REPO_ROOT) {
 export const anchorLabel = (a) => (a.kind === "ts-decl" ? `${a.file}#${a.name}` : a.kind === "sql-fn" ? `sql:${a.name}` : `check:${a.constraint}`);
 const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
-/** The model file is the spec. */
 export function modelHash(p, root = REPO_ROOT) {
   return sha(readFileSync(path.join(root, p.model), "utf8"));
 }
@@ -368,7 +320,6 @@ export function readLock(root = REPO_ROOT) {
   return existsSync(abs) ? JSON.parse(readFileSync(abs, "utf8")) : { paths: {} };
 }
 
-/** Every drift problem, each with the fix in its message. Empty means the lock holds. */
 export async function driftProblems(root = REPO_ROOT) {
   const lock = readLock(root);
   const problems = [];
@@ -391,7 +342,6 @@ export async function driftProblems(root = REPO_ROOT) {
   return problems;
 }
 
-/** Re-record the lock. Refuses any path whose modeled surface moved while its model stayed byte-identical. */
 export async function writeLock(root = REPO_ROOT) {
   const lock = readLock(root);
   const refused = [];

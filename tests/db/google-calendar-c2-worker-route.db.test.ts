@@ -15,23 +15,9 @@ import { buildEventMarker, deriveEventId } from "@/lib/google-calendar/sync/even
 import type { ClaimedJob, JobResult } from "@/lib/google-calendar/sync/job-result";
 import type { ConnectionAuthRow, ConnectionStore, TokenManager } from "@/lib/google-calendar/sync/token-manager";
 import type { AppointmentState, LinkRow, OpsLinkStore, TransitionArgs, TransitionResult } from "@/lib/google-calendar/sync/link-transition-store";
-
-// Google Calendar — Phase B2.3-c2. LOCAL disposable Supabase ONLY (the harness
-// enforces localhost; CI's db-integration lane). Proves, against the DEPLOYED
-// 0124/0125/0132 RPCs:
-//   §23 two concurrent authorized drains race the SAME claim RPC (no new route
-//       lock) and cannot dispatch/record a row twice (FOR UPDATE SKIP LOCKED);
-//   §24 the real claim -> handleCalendarSyncJob -> c1 operations map -> ACTUAL REST
-//       client over FAKE transport -> transactional link transition -> real record
-//       RPC (success, retry, provider-success-then-record-failure recovery);
-//   §25 worker_enabled=false => claim returns zero rows and performs zero mutation.
-// No hosted DB is reachable; NO real Google call is ever made.
-
 const APP_CREATED = "https://www.googleapis.com/auth/calendar.app.created";
-
 let studio: SeededStudio;
 let connId: string;
-
 async function seedConn(): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -48,11 +34,7 @@ async function seedConn(): Promise<string> {
   await adminQuery(`update public.studios set google_calendar_outbound_sync_enabled=true where id=$1`, [studio.studioId]);
   return id;
 }
-
 let slotSeq = 0;
-// Inserting a confirmed appointment with an eligible connection auto-enqueues (via
-// the deployed trigger) a placeholder calendar_event_links row + a pending
-// event.create outbox row — exactly the production create lifecycle.
 async function insertAppt(): Promise<string> {
   const id = randomUUID();
   const base = Date.now() + 86_400_000 + slotSeq++ * 3_600_000;
@@ -66,7 +48,6 @@ async function insertAppt(): Promise<string> {
   );
   return id;
 }
-
 async function pendingOutbox(apptId: string) {
   const r = await adminQuery(
     `select * from public.calendar_sync_outbox where hone_entity_id=$1 and status='pending' order by created_at limit 1`,
@@ -80,8 +61,6 @@ async function outboxRow(id: string) {
 async function placeholderLink(apptId: string) {
   return (await adminQuery(`select * from public.calendar_event_links where hone_entity_id=$1 order by created_at limit 1`, [apptId])).rows[0];
 }
-
-// --- adminQuery-backed production-shaped adapters (pg, not the supabase client) ---
 function adminConnStore(): ConnectionStore {
   return {
     async loadConnection(id, s) {
@@ -110,9 +89,6 @@ function adminConnStore(): ConnectionStore {
     markReconnectRequired: async () => {},
   };
 }
-
-// Stub token manager (no real Google refresh — the refresh path + its Upstash
-// mutex are covered by the coordinator unit tests + the token-refresh db test).
 function stubTokenManager(store: ConnectionStore): TokenManager {
   return {
     async ensureAccessToken(id, s) {
@@ -121,7 +97,6 @@ function stubTokenManager(store: ConnectionStore): TokenManager {
     },
   };
 }
-
 function toLinkRow(row: Record<string, unknown>): LinkRow {
   return {
     id: row.id as string,
@@ -140,7 +115,6 @@ function toLinkRow(row: Record<string, unknown>): LinkRow {
 }
 const LINK_COLS =
   "id, studio_id, connection_id, hone_entity_type, hone_entity_id, google_calendar_id, google_event_id, google_ical_uid, google_etag, last_hone_version, sync_status, deleted_at";
-
 function adminOpsStore(): OpsLinkStore {
   return {
     async loadActiveLinkByEntity(s, t, e) {
@@ -187,16 +161,12 @@ function adminOpsStore(): OpsLinkStore {
     },
   };
 }
-
 function claimAdapter(): ClaimPort {
   return async (n) => {
     const r = await adminQuery(`select * from public.claim_calendar_sync_op($1)`, [n]);
     return r.rows.map((row) => toClaimedJob(row as Record<string, unknown>));
   };
 }
-// §23 asserts over the rows IT created only. claim_calendar_sync_op drains the GLOBAL queue, so a claimable row left by an earlier file
-// (pending, or a lease that expired) is claimed by these drains too and used to make exact global counts flaky (claimed 3, expected 1).
-// A scoped port set records, per invocation, only the claims, executions and recordings whose outbox id is in `own`.
 function scopedPorts(own: Set<string>) {
   const claimed: string[] = [];
   const executions: string[] = [];
@@ -218,7 +188,6 @@ function scopedPorts(own: Set<string>) {
   };
   return { ports: { claim, handle, record }, claimed, executions, recorded };
 }
-
 function recordAdapter(): RecordPort {
   return async (p) => {
     const r = await adminQuery(`select public.record_calendar_sync_result($1,$2,$3,$4,$5,$6) as s`, [
@@ -227,8 +196,6 @@ function recordAdapter(): RecordPort {
     return r.rows[0].s as string;
   };
 }
-
-// A guarded FAKE fetch (never a real Google call).
 type Req = { method: string; url: string; body: unknown };
 function fakeFetch(handler: (req: Req) => { status: number; body?: unknown }) {
   const calls: Req[] = [];
@@ -240,7 +207,6 @@ function fakeFetch(handler: (req: Req) => { status: number; body?: unknown }) {
   });
   return { impl, calls };
 }
-
 function c1Handle(fetchImpl: typeof fetch): HandlePort {
   const store = adminConnStore();
   const rest = createGoogleRestClient({ fetchImpl });
@@ -248,9 +214,7 @@ function c1Handle(fetchImpl: typeof fetch): HandlePort {
   return (job: ClaimedJob): Promise<JobResult> =>
     handleCalendarSyncJob(job, { store, tokenManager: stubTokenManager(store), isStudioOutboundEnabled: async () => true, operations });
 }
-
 const NOW_OPTS = () => ({ startedAt: Date.now(), deadlineMs: Date.now() + 30_000, now: () => Date.now() });
-
 beforeAll(async () => {
   studio = await seedStudio("gcalC2Worker");
   connId = await seedConn();
@@ -270,24 +234,20 @@ beforeEach(async () => {
   await adminQuery(`delete from public.calendar_event_links where studio_id=$1`, [studio.studioId]);
   await adminQuery(`update public.calendar_sync_control set worker_enabled=true`);
 });
-
 describe("environment pin", () => {
   it("targets a LOCAL database only", () => {
     expect(resolveLocalDbUrl()).toMatch(/127\.0\.0\.1|localhost/);
   });
 });
-
 describe("§25 worker-off dormancy proof", () => {
   it("worker_enabled=false: claim returns zero, no reap/attempt/claim-token/lease mutation, no handle/record", async () => {
     const appt = await insertAppt();
     const ob = await pendingOutbox(appt);
     expect(ob).toBeTruthy();
     await adminQuery(`update public.calendar_sync_control set worker_enabled=false`);
-
     const handle = vi.fn<HandlePort>(async () => ({ code: "ok" }));
     const record = vi.fn<RecordPort>(async () => "done");
     const r = await drainCalendarSyncQueue({ claim: claimAdapter(), handle, record }, NOW_OPTS());
-
     expect(r.claimed).toBe(0);
     expect(handle).not.toHaveBeenCalled();
     expect(record).not.toHaveBeenCalled();
@@ -300,7 +260,6 @@ describe("§25 worker-off dormancy proof", () => {
     expect(new Date(after.next_attempt_at).getTime()).toBe(new Date(ob.next_attempt_at).getTime());
   });
 });
-
 describe("§23 concurrent invocations race the claim RPC (no new route lock)", () => {
   it("two concurrent drains: a single row is claimed + executed + recorded exactly once; the other sees no work", async () => {
     const appt = await insertAppt();
@@ -309,34 +268,29 @@ describe("§23 concurrent invocations race the claim RPC (no new route lock)", (
     const A = scopedPorts(own);
     const B = scopedPorts(own);
     await Promise.all([drainCalendarSyncQueue(A.ports, NOW_OPTS()), drainCalendarSyncQueue(B.ports, NOW_OPTS())]);
-
-    expect([...A.claimed, ...B.claimed]).toEqual([ob.id]); // exactly one invocation claimed OUR row, exactly once
-    expect([A.claimed.length, B.claimed.length].sort()).toEqual([0, 1]); // the other invocation saw no work FOR THAT ROW
-    expect([...A.executions, ...B.executions]).toEqual([ob.id]); // exactly one provider execution of it
-    expect([...A.recorded, ...B.recorded]).toEqual([ob.id]); // exactly one durable transition of it
+    expect([...A.claimed, ...B.claimed]).toEqual([ob.id]);
+    expect([A.claimed.length, B.claimed.length].sort()).toEqual([0, 1]);
+    expect([...A.executions, ...B.executions]).toEqual([ob.id]);
+    expect([...A.recorded, ...B.recorded]).toEqual([ob.id]);
     expect((await outboxRow(ob.id)).status).toBe("done");
   });
-
   it("multiple rows: SKIP LOCKED partitions across two invocations — each row processed exactly once", async () => {
     const appts = [] as string[];
     for (let i = 0; i < 6; i++) appts.push(await insertAppt());
     const obIds = new Set<string>();
     for (const a of appts) obIds.add((await pendingOutbox(a)).id);
-
     const A = scopedPorts(obIds);
     const B = scopedPorts(obIds);
     await Promise.all([drainCalendarSyncQueue(A.ports, NOW_OPTS()), drainCalendarSyncQueue(B.ports, NOW_OPTS())]);
-
     const executions = [...A.executions, ...B.executions];
     expect([...A.claimed, ...B.claimed].length).toBe(6);
-    expect(new Set(executions).size).toBe(6); // no row executed twice
+    expect(new Set(executions).size).toBe(6);
     expect(executions.length).toBe(6);
     expect([...new Set(executions)].sort()).toEqual([...obIds].sort());
     const dead = await adminQuery(`select count(*)::int c from public.calendar_sync_outbox where studio_id=$1 and status<>'done'`, [studio.studioId]);
-    expect(dead.rows[0].c).toBe(0); // every row converged to done
+    expect(dead.rows[0].c).toBe(0);
   });
 });
-
 describe("§24 claim -> handle -> record integration (real RPCs + real REST over fake transport)", () => {
   it("success: create executes once, the link binds transactionally, the record RPC marks the outbox done", async () => {
     const appt = await insertAppt();
@@ -349,29 +303,25 @@ describe("§24 claim -> handle -> record integration (real RPCs + real REST over
         : { status: 404 },
     );
     const r = await drainCalendarSyncQueue({ claim: claimAdapter(), handle: c1Handle(f.impl as never), record: recordAdapter() }, NOW_OPTS());
-
     expect(r.recorded_done).toBe(1);
-    expect(f.calls.filter((c) => c.method === "POST")).toHaveLength(1); // exactly one create
+    expect(f.calls.filter((c) => c.method === "POST")).toHaveLength(1);
     const bound = await placeholderLink(appt);
     expect(bound.google_event_id).toBe(expectedId);
     expect(bound.sync_status).toBe("synced");
     expect((await outboxRow(ob.id)).status).toBe("done");
   });
-
   it("retry: a transient provider failure returns the row to pending with a bounded backoff (never bound)", async () => {
     const appt = await insertAppt();
     const ob = await pendingOutbox(appt);
     const f = fakeFetch((req) => (req.method === "POST" ? { status: 503, body: { error: { message: "backend" } } } : { status: 404 }));
     const r = await drainCalendarSyncQueue({ claim: claimAdapter(), handle: c1Handle(f.impl as never), record: recordAdapter() }, NOW_OPTS());
-
     expect(r.recorded_pending).toBe(1);
     const row = await outboxRow(ob.id);
     expect(row.status).toBe("pending");
     expect(new Date(row.next_attempt_at).getTime()).toBeGreaterThan(new Date(ob.next_attempt_at).getTime());
     const stillPlaceholder = await placeholderLink(appt);
-    expect(stillPlaceholder.google_event_id).toBeNull(); // never bound on a failed create
+    expect(stillPlaceholder.google_event_id).toBeNull();
   });
-
   it("provider success then record failure: the link state applies, the row is NOT falsely done, and reclaim converges with NO second provider event", async () => {
     const appt = await insertAppt();
     const ob = await pendingOutbox(appt);
@@ -383,27 +333,19 @@ describe("§24 claim -> handle -> record integration (real RPCs + real REST over
         : { status: 404 },
     );
     const handle = c1Handle(f.impl as never);
-
-    // First drain: the provider create + link bind apply, but recording throws.
     const sabotagedRecord: RecordPort = async () => {
       throw new Error("record_rpc_error");
     };
     const first = await drainCalendarSyncQueue({ claim: claimAdapter(), handle, record: sabotagedRecord }, NOW_OPTS());
     expect(first.outcome).toBe("error");
     expect(first.record_errors).toBe(1);
-    // Link IS bound (provider effect applied); the outbox row was NOT marked done.
     const boundAfterFail = await placeholderLink(appt);
     expect(boundAfterFail.google_event_id).toBe(expectedId);
     expect((await outboxRow(ob.id)).status).toBe("processing");
-
-    // Simulate lease expiry so the claim RPC reclaims the row.
     await adminQuery(`update public.calendar_sync_outbox set lease_expires_at = now() - interval '1 minute' where id=$1`, [ob.id]);
-
-    // Second drain (record works): reclaim sees the applied link state -> the fence
-    // proves completion -> ok_noop_superseded -> recorded done. NO second create.
     const second = await drainCalendarSyncQueue({ claim: claimAdapter(), handle, record: recordAdapter() }, NOW_OPTS());
     expect(second.recorded_done).toBe(1);
-    expect(f.calls.filter((c) => c.method === "POST")).toHaveLength(1); // still exactly one create
+    expect(f.calls.filter((c) => c.method === "POST")).toHaveLength(1);
     expect((await outboxRow(ob.id)).status).toBe("done");
   });
 });

@@ -3,9 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createElement, act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ChartingVisitDraftProvider, useReportVisitDraft, useVisitDraftSummary, type VisitDraftReport } from "@/components/charting-visit-draft";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const base: VisitDraftReport = { machine: null, draftAreas: [], unsaved: false, attention: false };
 function Form({ id, report }: { id: string; report: VisitDraftReport }) {
   useReportVisitDraft(id, report);
@@ -17,7 +15,6 @@ function Reader() {
   lastSummary = s;
   return createElement("output", { "data-m": s.machine ?? "", "data-a": s.draftAreas.join("|"), "data-u": String(s.unsaved) });
 }
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -31,7 +28,6 @@ async function render(children: ReactNode) {
   await act(async () => root!.render(createElement(ChartingVisitDraftProvider, null, children, createElement(Reader))));
 }
 const out = () => host!.querySelector("output")!;
-
 describe("a closed form's report", () => {
   it("is removed when the form unmounts, so nothing lingers in This visit", async () => {
     await render(createElement(Form, { id: "block:a", report: { ...base, machine: "Dectro xCell", draftAreas: ["Chin"], unsaved: true } }));
@@ -44,7 +40,6 @@ describe("a closed form's report", () => {
     expect(out().dataset.u).toBe("false");
   });
 });
-
 describe("with several open forms the Machine row follows the one most recently EDITED", () => {
   const form = (id: string, machine: string, activity: string) =>
     createElement(Form, { key: id, id: `block:${id}`, report: { ...base, machine, unsaved: true, activity } });
@@ -76,7 +71,6 @@ describe("with several open forms the Machine row follows the one most recently 
     expect(out().dataset.m).toBe("Unit A");
   });
 });
-
 describe("the summary never carries draft content", () => {
   it("the activity token holds the draft, but the summary object does not expose it", async () => {
     const SECRET = "SYNTHETIC-READING-9.87 and a private note";

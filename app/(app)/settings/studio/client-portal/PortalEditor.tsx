@@ -55,7 +55,6 @@ export function PortalEditor({ studioId, studioName, timezone, initial, initialR
     if (pending || mustReload) return;
     setError(""); setMessage("");
     const copy = parsePortalPresentation(draft);
-    // With nothing saved yet, switching to classic saves the current copy too.
     const sendsCopy = operation === "save" || (operation === "classic" && revision === 0);
     if (sendsCopy && !copy) {
       setError("Give the welcome message and each overview section a heading before saving.");

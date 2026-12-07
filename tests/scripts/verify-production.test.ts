@@ -1,21 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-// PR #308. Read-only production verification script. The script is an
-// operator-run tool (it shells `supabase db query --linked`, which CI can't do),
-// so these are source-grep guards that pin its READ-ONLY, no-secret, fail-closed
-// contract + that it covers every required check. Behavioral end-to-end runs
-// happen on the production-linked Mac, not in CI.
-
 const SCRIPT = readFileSync(
   join(process.cwd(), "scripts/verify-production.mjs"),
   "utf8",
 );
-// Strip // and /* */ comments so the doc-comment (which names the forbidden
-// operations to say it avoids them) can't satisfy or trip the greps.
 const CODE = SCRIPT.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
 const DOC16 = readFileSync(
   join(process.cwd(), "docs/16_LIVE_PAYMENTS_READINESS.md"),
   "utf8",
@@ -24,7 +14,6 @@ const DOC10 = readFileSync(
   join(process.cwd(), "docs/10_DEPLOYMENT_AND_ENV.md"),
   "utf8",
 );
-
 describe("verify-production: read-only DB access", () => {
   it("reads via `supabase db query --linked`", () => {
     expect(CODE).toMatch(/"db",\s*"query",\s*"--linked"/);
@@ -39,15 +28,12 @@ describe("verify-production: read-only DB access", () => {
   });
   it("selects scalars only — never `select *` or client PII columns", () => {
     expect(CODE).not.toMatch(/select\s+\*/i);
-    // No PII columns pulled from any table.
     expect(CODE).not.toMatch(/select[^;]*\b(name|email|phone|first_name|last_name|responses|practitioner_note|token)\b/i);
   });
 });
-
 describe("verify-production: no Stripe writes / no email / no cron", () => {
   it("touches Stripe only by spawning the local source-gate script", () => {
     expect(CODE).toMatch(/check-stripe-gates\.mjs/);
-    // No Stripe SDK / write API usage.
     expect(CODE).not.toMatch(/require\(['"]stripe['"]\)|from\s+['"]stripe['"]|new\s+Stripe\(/);
     expect(CODE).not.toMatch(/paymentIntents|charges\.create|refunds\.create|checkout\.sessions/);
   });
@@ -58,7 +44,6 @@ describe("verify-production: no Stripe writes / no email / no cron", () => {
     expect(CODE).not.toMatch(/\/api\/cron|appointment-reminders|CRON_SECRET|fire.*cron/i);
   });
 });
-
 describe("verify-production: no secrets / no PII in output", () => {
   it("never console-logs the service-role key or Upstash token", () => {
     expect(CODE).not.toMatch(/console\.[a-z]+\([^)]*(SERVICE_ROLE|process\.env\.UPSTASH|token|SUPABASE_SERVICE)/i);
@@ -71,20 +56,14 @@ describe("verify-production: no secrets / no PII in output", () => {
     expect(CODE).toMatch(/process\.env\.UPSTASH_REDIS_REST_TOKEN/);
   });
 });
-
 describe("verify-production: covers every required check", () => {
   it("derives the expected migration max from the repo (no hardcoded literal)", () => {
-    // PR #314: the expected max must NOT be a hardcoded literal (it went stale
-    // at "0099" while prod/repo was 0100). It is derived from supabase/
-    // migrations/ at run time, and the remote value is read from
-    // schema_migrations.
     expect(CODE).not.toMatch(/EXPECTED_MIGRATION_MAX\s*=\s*"\d{4}"/);
     expect(CODE).toMatch(/function deriveExpectedMigrationMax/);
     expect(CODE).toMatch(/EXPECTED_MIGRATION_MAX\s*=\s*deriveExpectedMigrationMax\(\)/);
     expect(CODE).toMatch(/getMigrationState\(\)\.repo_migration_max/);
     expect(CODE).toMatch(/schema_migrations/);
   });
-
   it("0093 bucket private + policies/trigger", () => {
     expect(CODE).toMatch(/treatment-images/);
     expect(CODE).toMatch(/public = false/);
@@ -125,7 +104,6 @@ describe("verify-production: covers every required check", () => {
     expect(CODE).toMatch(/from ops_alerts/);
     expect(CODE).toMatch(/severity = 'critical'/);
     expect(CODE).toMatch(/resolved_at is null/);
-    // count(*) only — never selects the message/detail columns.
     expect(CODE).not.toMatch(/select[^;]*ops_alerts[^;]*\b(message|detail|safe_details|payload)\b/i);
   });
   it("reminder heartbeat with the mirrored 45-minute threshold", () => {
@@ -133,7 +111,6 @@ describe("verify-production: covers every required check", () => {
     expect(CODE).toMatch(/REMINDER_STALE_AFTER_MINUTES\s*=\s*45/);
   });
 });
-
 describe("verify-production: fail-closed", () => {
   it("exits non-zero when any required check FAILs or is INCOMPLETE", () => {
     expect(CODE).toMatch(/failed\.length > 0 \|\| incompletes\.length > 0/);
@@ -152,40 +129,29 @@ describe("verify-production: fail-closed", () => {
     expect(CODE).toMatch(/MANUAL checks still required/);
     expect(CODE).toMatch(/PRODUCTION VERIFIED/);
   });
-
   it("the printed manual checks include the storage.objects policy check (PR #315)", () => {
-    // storage.objects policies are not introspectable from the linked query
-    // role, so the operator must confirm them in the Supabase dashboard: no
-    // authenticated/anon access to treatment-images (0093 dropped those; objects
-    // are service-role-only) + no foreign-bucket policy OR-combining onto it.
     expect(CODE).toMatch(/storage\.objects/);
     expect(CODE).toMatch(/service-role-only/);
     expect(CODE).toMatch(/no authenticated\/anon policy granting access to treatment-images/);
     expect(CODE).toMatch(/foreign-bucket policy OR-combines onto storage\.objects/);
   });
 });
-
 describe("verify-production: post-live report section (not gates)", () => {
   it("has a non-gate report() helper that does not push to results", () => {
     expect(CODE).toMatch(/function report\(name, detail\)/);
-    // report() console.logs an INFO line; it must NOT call record()/results.push.
     const body = /function report\(name, detail\) \{([\s\S]*?)\n\}/.exec(CODE)?.[1] ?? "";
     expect(body).toMatch(/INFO/);
     expect(body).not.toMatch(/results\.push|record\(/);
   });
-
   it("reports runtime Stripe mode by SHAPE only — never prints the secret value", () => {
     expect(CODE).toMatch(/function reportRuntimeMode/);
     expect(CODE).toMatch(/startsWith\("sk_live_"\)/);
-    // restricted keys are reported by their own shape, not as "unknown-prefix"
     expect(CODE).toMatch(/startsWith\("rk_live_"\)\s*\?\s*"rk_live_"/);
     expect(CODE).toMatch(/startsWith\("rk_test_"\)\s*\?\s*"rk_test_"/);
     expect(CODE).toMatch(/STRIPE_ALLOW_LIVE_MODE === "true"/);
-    // The secret value must never be interpolated into any console/report output.
     expect(CODE).not.toMatch(/console\.[a-z]+\([^)]*STRIPE_SECRET_KEY/);
-    expect(CODE).not.toMatch(/report\([^)]*\$\{key\}/); // only the derived `shape`, never `key`
+    expect(CODE).not.toMatch(/report\([^)]*\$\{key\}/);
   });
-
   it("reports the required mode-separated posture counts", () => {
     expect(CODE).toMatch(/function reportPaymentsPosture/);
     expect(CODE).toMatch(/from studio_payment_settings/);
@@ -194,26 +160,20 @@ describe("verify-production: post-live report section (not gates)", () => {
     expect(CODE).toMatch(/from client_payment_methods where status = 'active'/);
     expect(CODE).toMatch(/from payment_charge_attempts/);
     expect(CODE).toMatch(/from stripe_events/);
-    expect(CODE).toMatch(/severity = 'warning'/); // warning ops alerts reported
-    // Wired into main() as reports, distinct from the gate section.
+    expect(CODE).toMatch(/severity = 'warning'/);
     expect(CODE).toMatch(/reportRuntimeMode\(\);/);
     expect(CODE).toMatch(/reportPaymentsPosture\(\);/);
   });
-
   it("redaction: never selects or prints a full Stripe/card identifier", () => {
-    // Reads only presence (is not null) / counts / booleans of id columns —
-    // never the id VALUE — and never prints a full acct_/pi_/cus_/sk_ token.
     expect(CODE).not.toMatch(/select[^;]*\b(stripe_account_id|stripe_customer_id|stripe_payment_method_id|stripe_payment_intent_id|stripe_setup_intent_id)\b(?!\s+is\s+(not\s+)?null)/i);
     expect(CODE).not.toMatch(/console\.[a-z]+\([^)]*(acct_|pi_|cus_|sk_live_|sk_test_|whsec_)/);
   });
-
   it("no stale live-disabled / test-only assumption remains in the script", () => {
     expect(CODE).not.toMatch(/STRIPE_ALLOW_LIVE_MODE unset\/false/);
     expect(CODE).not.toMatch(/keys test-mode|no live keys in use/i);
     expect(CODE).not.toMatch(/before enabling live payments/i);
   });
 });
-
 describe("verify-production: runbook + cross-reference", () => {
   it("docs/16 §17.13 documents the command + manual checks", () => {
     expect(DOC16).toMatch(/17\.13/);
@@ -227,12 +187,7 @@ describe("verify-production: runbook + cross-reference", () => {
   it("docs/10 cross-references the script", () => {
     expect(DOC10).toMatch(/verify-production\.mjs/);
   });
-
   it("docs/16 states the current post-live truth, not stale live-disabled claims", () => {
-    // Scope the stale-claim check to the sections this PR owns (the §17.13
-    // verification section + its current-state callout). Historical/rollback
-    // sections elsewhere legitimately reference the flag being unset/false as
-    // mechanics — they are clearly dated/labeled historical.
     const section = DOC16.slice(
       DOC16.indexOf("### 17.13"),
       DOC16.indexOf("### 17.14"),
@@ -241,15 +196,12 @@ describe("verify-production: runbook + cross-reference", () => {
     expect(section).not.toMatch(/STRIPE_ALLOW_LIVE_MODE.*unset\/false/);
     expect(section).not.toMatch(/no live keys in use/i);
     expect(section).not.toMatch(/before enabling live payments/i);
-    // The current-state callout is present and truthful.
     expect(section).toMatch(/Current production state \(post-live-proof\)/);
     expect(section).toMatch(/Production is LIVE-CAPABLE/);
     expect(section).toMatch(/Live billing is PROVEN on a controlled test studio/);
     expect(section).toMatch(/Willow still requires her OWN onboarding/);
     expect(section).toMatch(/Public booking card collection is OFF/);
     expect(section).toMatch(/Manual no-show \/ late-cancellation fees remain a supervised HOLD/);
-    // §17.1 "Current status" carries the post-live UPDATE (not a bare
-    // "live payments are DISABLED" current claim).
     const current = DOC16.slice(
       DOC16.indexOf("### 17.1 Current status"),
       DOC16.indexOf("### 17.2"),

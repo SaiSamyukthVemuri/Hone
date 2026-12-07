@@ -6,12 +6,10 @@
 //   * return-to (lib/auth/return-to.ts): a cookie or query can only ever select a row of RETURN_TARGETS, never supply a path.
 //
 // NOT covered here, and why:
-//   * BUG (audit-2026-12-07 auth "Duplicates"): requestPractitionerMagicLinkAction (app/(auth)/login/actions.ts) looks up the pending invite with
-//     `.ilike("email", normalized)` and no escaping. EMAIL_RE admits `_` and `%`, so `a_b@example.com` matches an invite for `axb@example.com`
-//     and turns signup on for an address that was never invited. There is no escaping helper to fuzz; the lookup lives inside a server action
-//     that needs the admin client. Reported, not tested here. The same unescaped `.ilike("email", email)` is used for the duplicate checks in
-//     app/(app)/settings/team/actions.ts (owner-only; a `_` can only cause a false "already invited" refusal). Contrast likePattern in
-//     lib/waitlist/entry-search.ts, which escapes and is fuzzed in waitlist.fuzz.test.ts.
+//   * The sign-in invitation lookup is now lib/auth/pending-invitation-lookup.ts (exact match, #2052): fuzzed below with
+//     LIKE metacharacters, so `a_b@example.com` never finds an invite for `axb@example.com`. The owner-only duplicate checks in
+//     app/(app)/settings/team/actions.ts still use an unescaped `.ilike("email", email)` (a `_` can only cause a false
+//     "already invited" refusal). Contrast likePattern in lib/waitlist/entry-search.ts, which escapes and is fuzzed in waitlist.fuzz.test.ts.
 //   * EMAIL_RE and CODE_RE in the same file are module-private in a "use server" module, so they cannot be imported without an app change.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,7 +24,8 @@ import {
   returnToKeyFor,
   returnToKeyFromCookieHeader,
 } from "@/lib/auth/return-to";
-import { CORPUS, CRLF, NON_STRINGS, PATHS, counterexample, hostileVariants, rng, show } from "./corpus";
+import { findPendingInvitationId, invitationEmailKey } from "@/lib/auth/pending-invitation-lookup";
+import { CORPUS, CRLF, LIKE, NON_STRINGS, PATHS, counterexample, hostileVariants, rng, show } from "./corpus";
 
 const ORIGINS = ["http://hone.invalid", "https://app.hone.example", "http://localhost:3000"];
 
@@ -206,5 +205,66 @@ describe("auth fuzz: return-to keys", () => {
       expect(returnToDestination(t.key)).toBe(t.destination);
       expect(returnToKeyFromCookieHeader(`x=1; ${RETURN_TO_COOKIE}=${t.key}`)).toBe(t.key);
     }
+  });
+});
+
+type InviteRow = { id: string; email: string; status: string };
+
+function inviteTable(rows: InviteRow[], match: (stored: string, wanted: string) => boolean = (a, b) => a === b) {
+  const calls: string[] = [];
+  const client = {
+    from(table: string) {
+      calls.push(`from:${table}`);
+      const filters: Array<[string, string]> = [];
+      const q = {
+        select: () => q,
+        eq: (col: string, val: string) => (calls.push(`eq:${col}`), filters.push([col, val]), q),
+        maybeSingle: async () => {
+          const hits = rows.filter((r) => filters.every(([c, v]) => (c === "email" ? match(r.email, v) : r[c as keyof InviteRow] === v)));
+          if (hits.length > 1) return { data: null, error: { message: "multiple rows" } };
+          return { data: hits[0] ? { id: hits[0].id } : null, error: null };
+        },
+      };
+      return q;
+    },
+  };
+  return { client: client as unknown as Parameters<typeof findPendingInvitationId>[0], calls };
+}
+
+const likeMatch = (stored: string, pattern: string) =>
+  new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".")}$`, "i").test(stored);
+
+function likeAddresses(): string[] {
+  const r = rng(0x1d6);
+  const out: string[] = [...LIKE.filter((l) => l.includes("@")), "a_b@example.com", "A_B@Example.com ", "%@%", "_@example.com"];
+  for (let i = 0; i < 300; i++) out.push(`${r.string(1 + r.int(6), "ab_%x")}@${r.string(1 + r.int(4), "ex_%.")}example.com`);
+  return out;
+}
+
+describe("auth fuzz: pending invitation lookup", () => {
+  const stored = (wanted: string) => wanted.trim().toLowerCase().replace(/[_%]/g, "x");
+
+  it("an address with LIKE metacharacters never finds another address's invite", async () => {
+    const bad: string[] = [];
+    for (const email of likeAddresses()) {
+      const other = stored(email);
+      if (other === invitationEmailKey(email)) continue;
+      const { client, calls } = inviteTable([{ id: "other", email: other, status: "pending" }]);
+      const found = await findPendingInvitationId(client, email);
+      if (found.id !== null || found.failed || !calls.includes("eq:email")) bad.push(email);
+    }
+    expect(bad, show(bad)).toEqual([]);
+  });
+
+  it("the invited address itself is still found, case and whitespace normalised", async () => {
+    for (const email of likeAddresses()) {
+      const { client } = inviteTable([{ id: "own", email: invitationEmailKey(email), status: "pending" }]);
+      expect(await findPendingInvitationId(client, ` ${email.toUpperCase()} `), email).toEqual({ id: "own", failed: false });
+    }
+  });
+
+  it("non-vacuity: a LIKE-pattern lookup is caught", async () => {
+    const { client } = inviteTable([{ id: "other", email: "axb@example.com", status: "pending" }], likeMatch);
+    expect((await findPendingInvitationId(client, "a_b@example.com")).id).toBe("other");
   });
 });

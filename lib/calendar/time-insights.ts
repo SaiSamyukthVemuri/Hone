@@ -1,26 +1,5 @@
 import { isSelected, type PractitionerSelection } from "@/lib/calendar/practitioner-selection";
 
-// HON-48 sidebar "Time insights": BOOKED APPOINTMENT HOURS and APPOINTMENT COUNT for the displayed
-// period and the selected practitioners. ONE pure module: every rule lives here and nowhere else.
-//
-// RULES (Sam's spec):
-//  * Counted: appointments that are not cancelled or voided. Scheduled (confirmed), completed and
-//    no-show all count, because they were booked.
-//  * Never counted: timed blocks, breaks, blockouts and closures. They are not appointments and this
-//    module has no input for them.
-//  * The period is a half-open instant range [start, end) in the STUDIO timezone (the caller builds it
-//    from studio-local midnights, so a 23 or 25 hour DST day is exactly that long). Day = that local
-//    day; Week = the displayed 7 days; Month = the calendar month ONLY (the spill-over days of the
-//    neighbouring months drawn in the grid are not in the period).
-//  * An appointment that crosses a period boundary contributes only the minutes inside the period and
-//    is counted once if any part of it is inside.
-//  * Only the selected practitioners (lib/calendar/practitioner-selection.ts): the same rows the view
-//    draws, from data the view already holds. Nothing here reads or widens access.
-//  * Zero is shown as zero. No averages, estimates or comparisons.
-//
-// Minutes are the booked interval (starts_at to ends_at): buffers (blocked_ends_at) are not booked
-// time. Two overlapping appointments both count (each is booked time); the total is a sum.
-
 export const EXCLUDED_STATUSES: ReadonlySet<string> = new Set(["cancelled", "voided"]);
 
 export type InsightAppointment = {
@@ -31,7 +10,6 @@ export type InsightAppointment = {
   practitioner_id: string | null;
 };
 
-/** Half-open [startMs, endMs) in epoch milliseconds. */
 export type InsightPeriod = { startMs: number; endMs: number };
 
 export function insightPeriod(start: Date, end: Date): InsightPeriod {
@@ -65,14 +43,12 @@ export function computeTimeInsights(args: {
       ms += inside;
       count += 1;
     } else if (end === start && start >= period.startMs && start < period.endMs) {
-      // A zero-length appointment inside the period: counted, adds no time.
       count += 1;
     }
   }
   return { minutes: Math.round(ms / 60_000), count };
 }
 
-/** "0 h", "45 min", "3 h", "2 h 15 min". */
 export function formatInsightHours(minutes: number): string {
   const total = Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : 0;
   const h = Math.floor(total / 60);
@@ -83,16 +59,13 @@ export function formatInsightHours(minutes: number): string {
   return `${h} h ${m} min`;
 }
 
-/** "0 h · 0 appointments", "1 h · 1 appointment". */
 export function formatInsightSummary(t: TimeInsightsTotals): string {
   return `${formatInsightHours(t.minutes)} · ${t.count} ${t.count === 1 ? "appointment" : "appointments"}`;
 }
 
-/** The rule, for the tooltip and the screen-reader description. */
 export const INSIGHTS_RULE =
   "Booked appointment time. Cancelled and voided appointments are not counted; scheduled, completed and no-show are. Blocks, breaks and closures are never counted. An appointment crossing the period's edge counts only its minutes inside the period.";
 
-/** "all selected", "Sam selected", "3 practitioners selected", "no practitioner selected". */
 export function selectionPhrase(args: {
   mode: PractitionerSelection["mode"];
   selectedNames: ReadonlyArray<string>;
@@ -111,7 +84,6 @@ export type TimeInsightsModel = TimeInsightsTotals & {
   summary: string;
 };
 
-/** Everything the sidebar section shows, labelled with the displayed period and the selection. */
 export function buildTimeInsights(args: {
   appointments: ReadonlyArray<InsightAppointment>;
   period: InsightPeriod;

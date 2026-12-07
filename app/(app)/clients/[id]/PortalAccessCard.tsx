@@ -7,8 +7,6 @@ import { PORTAL_OFF_STAFF_MESSAGE } from "@/lib/booking/client-self-service-poli
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import type { PortalPendingTasks } from "@/lib/portal/pending-tasks";
 
-// Minimal, safe-to-render shape of a portal access event (structurally
-// satisfied by lib/portal/queries PortalAccessEventRow). No token/URL/PII.
 type RecentPortalEvent = {
   id: string;
   eventType: string;
@@ -23,11 +21,6 @@ const EVENT_LABELS: Record<string, string> = {
   portal_session_seen: "Portal opened",
 };
 
-// Practitioner-side card: get a client into the existing secure portal without
-// crafting instructions. "Send portal link" emails a secure magic link (reuses
-// the shared hashed/single-use/60-min issuance). "Copy login URL" copies the
-// studio portal address (NO token), safe to paste anywhere. Simple access
-// hints (last link sent / last sign-in) read from existing tables.
 export function PortalAccessCard({
   clientId,
   portalLoginUrl,
@@ -39,14 +32,12 @@ export function PortalAccessCard({
   portalEnabled = true,
 }: {
   clientId: string;
-  portalLoginUrl: string; // /portal/login?studio=SLUG, no token
+  portalLoginUrl: string;
   clientHasEmail: boolean;
   lastLinkSentAt: string | null;
   lastSeenAt: string | null;
   pendingTasks?: PortalPendingTasks;
   recentEvents?: RecentPortalEvent[];
-  // HON-47. False when the studio turned client portal access off. Absent means
-  // on, so a caller that predates the flag is unchanged.
   portalEnabled?: boolean;
 }) {
   const [pending, startTransition] = useTransition();

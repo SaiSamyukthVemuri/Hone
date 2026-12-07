@@ -9,13 +9,6 @@ import {
 } from "@/lib/booking/studio-wide-availability";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// Server-side per-practitioner availability model (PR B Part 2). Everything
-// here is reached ONLY when studio.practitioner_capacity_enabled === true; the
-// flag-OFF path continues to use the studio-wide queries in lib/booking/queries
-// and never references practitioner_id. Studio-wide rows carry
-// practitioner_id IS NULL; a practitioner row (practitioner_id = P) overrides
-// the studio-wide fallback for P only.
-
 export type ScheduleScope =
   | { kind: "studio"; practitionerId: null }
   | { kind: "practitioner"; practitionerId: string };
@@ -27,14 +20,11 @@ export type ScopePractitioner = {
   role: string;
 };
 
-// The effective schedule for one weekday, with its SOURCE and whether the
-// selected practitioner has a persisted row (so the UI never shows an inherited
-// value as if it were custom).
 export type EffectiveDay = {
   day_of_week: number;
   is_open: boolean;
-  open_time: string | null; // "HH:MM"
-  close_time: string | null; // "HH:MM"
+  open_time: string | null;
+  close_time: string | null;
   source: "studio_default" | "practitioner";
   hasCustom: boolean;
 };
@@ -46,12 +36,11 @@ export type EffectiveOverride = {
   close_time: string | null;
   note: string | null;
   source: "studio_override" | "practitioner_override";
-  hasCustom: boolean; // the selected practitioner has a persisted row for this date
+  hasCustom: boolean;
 };
 
 const hhmm = (t: string | null): string | null => (t ? t.slice(0, 5) : null);
 
-/** Active practitioners for the scope selector (owner first, then by name). */
 export async function getActivePractitioners(
   supabase: SupabaseClient,
   studioId: string,
@@ -61,18 +50,12 @@ export async function getActivePractitioners(
     .select("id, display_name, color, role")
     .eq("studio_id", studioId)
     .eq("active", true)
-    .order("role", { ascending: true }) // 'owner' < 'practitioner'
+    .order("role", { ascending: true })
     .order("display_name", { ascending: true });
   if (error) throw new Error(`Failed to load practitioners: ${dbErrorCode(error)}`);
   return (data ?? []) as ScopePractitioner[];
 }
 
-/**
- * Resolve a requested practitioner id (e.g. from the URL) to a valid scope.
- * NEVER trusts the id: it must be an active practitioner of THIS studio.
- * Anything else (missing, malformed, inactive, cross-studio) falls back to the
- * studio scope: without revealing whether the id belongs to another studio.
- */
 export function resolveScope(
   requested: string | null | undefined,
   activePractitioners: ScopePractitioner[],
@@ -84,11 +67,6 @@ export function resolveScope(
     : { kind: "studio", practitionerId: null };
 }
 
-/**
- * Studio-wide weekly rows (practitioner_id IS NULL). Delegates to the
- * migration-order-safe loader so a rolled-back studio (retained practitioner
- * rows) never surfaces mixed rows here.
- */
 export async function studioWideDefaults(
   supabase: SupabaseClient,
   studioId: string,
@@ -141,12 +119,6 @@ async function practitionerOverrides(
   return (data ?? []) as StudioAvailabilityOverride[];
 }
 
-/**
- * Effective weekly schedule for a scope. For the studio scope it is just the
- * studio-wide rows. For a practitioner scope, a persisted practitioner row wins
- * over the studio-wide fallback for that weekday; otherwise the day inherits the
- * studio default (source = studio_default, hasCustom = false).
- */
 export function computeEffectiveWeek(
   studioDefaults: StudioAvailabilityDefault[],
   practitionerDefaults: StudioAvailabilityDefault[] | null,
@@ -182,11 +154,6 @@ export function computeEffectiveWeek(
   return week;
 }
 
-/**
- * Effective overrides for a scope: the union of studio-wide and (for a
- * practitioner scope) that practitioner's overrides, keyed by date. A
- * practitioner date override wins over the studio date override for that date.
- */
 export function computeEffectiveOverrides(
   studioOverrides: StudioAvailabilityOverride[],
   practitionerOverrides: StudioAvailabilityOverride[] | null,
@@ -204,7 +171,6 @@ export function computeEffectiveOverrides(
     });
   }
   for (const p of practitionerOverrides ?? []) {
-    // Practitioner override wins over the studio override for the same date.
     byDate.set(p.effective_date, {
       effective_date: p.effective_date,
       is_open: p.is_open,
@@ -220,7 +186,6 @@ export function computeEffectiveOverrides(
   );
 }
 
-/** Load everything the owner UI needs for the selected scope, in parallel. */
 export async function loadScopedAvailability(
   supabase: SupabaseClient,
   studioId: string,

@@ -1,8 +1,3 @@
-/**
- * ADR golden-0002: one owner per concept. A golden-path concept (scripts/golden-paths.mjs CONCEPT_OWNERS) may be
- * declared only in its owner file. A second declaration is how duplicate sources of truth start: the copy drifts,
- * and the golden path's proofs keep testing the original while production runs the copy.
- */
 import path from "node:path";
 import { CONCEPT_OWNERS } from "../golden-paths.mjs";
 

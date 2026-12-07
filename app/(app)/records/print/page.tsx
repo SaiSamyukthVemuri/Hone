@@ -37,19 +37,6 @@ import {
   loadLinkedPhotoCounts,
 } from "@/lib/images/linked-photo-counts";
 
-// PR #207: inspector-friendly print view for the Record Keeping
-// module. One protected route (inside the authenticated (app) layout,
-// so anonymous requests redirect to login exactly like /records) that
-// renders ONE section as a clean, print-first document:
-//   /records/print?section=sterile|disinfectants|incidents|procedures
-//   &history=1 optionally appends the PR #206 audit history per record
-//   (default OFF; Chloe opts in).
-// The app chrome is print:hidden, so window.print() on iPad emits
-// only the header (studio, section, generated timestamp) + records.
-// Missing values render "Not recorded"; nothing is invented. This is
-// inspection-support tooling, NOT a legal compliance guarantee. No
-// public export links, no file storage, no email.
-
 const SECTION_TITLES = {
   sterile: "Sterile Items Records",
   disinfectants: "Disinfectant Records",
@@ -76,8 +63,6 @@ function dateOnly(d: string | null): string {
   return d ? d.slice(0, 10) : "Not recorded";
 }
 
-// Deterministic UTC stamp; the printed page is a record and must be
-// unambiguous regardless of device timezone.
 function utcStamp(d: Date): string {
   return d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }
@@ -90,10 +75,6 @@ const AUDIT_ACTION_LABELS: Record<RecordKeepingAuditEvent["action"], string> = {
   probe_lot_updated: "Probe lot number updated",
 };
 
-// On a PRINTED inspection document, silence is the same lie as "no history" —
-// an inspector cannot tell an omitted History block from a record that never
-// had one. So an unreadable history prints a line saying so, and only a history
-// that was actually read and is actually empty prints nothing.
 function HistoryLines({
   events,
   unavailable = false,
@@ -151,12 +132,8 @@ export default async function RecordKeepingPrintPage({
   const section: SectionKey = isSection(sp.section) ? sp.section : "sterile";
   const includeHistory = sp.history === "1";
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  // PR #222: exposure incident history is owner-only (RLS, migration
-  // 0088); the print surface mirrors that with an explicit note.
   const isOwner = practitioner.role === "owner";
   const generatedAt = utcStamp(new Date());
-  // PR #223: the procedures section accepts the same per-client
-  // filter as the Records page so a printed pull matches the screen.
   const procedureFilter = normalizeProcedureRecordFilter({
     clientId: sp.clientId,
     from: sp.from,
@@ -167,12 +144,6 @@ export default async function RecordKeepingPrintPage({
     procedureFilter.from ? `&from=${procedureFilter.from}` : "",
     procedureFilter.to ? `&to=${procedureFilter.to}` : "",
   ].join("");
-  // RECORDS-SECTION-RECOVERY: print KEEPS failing closed, but onto a page that
-  // cannot be mistaken for a log. Every read this document needs runs here,
-  // before anything is rendered; the section is called directly (not as
-  // <Section />) so its throw is caught on this page. On any failure the page
-  // has no document header, no studio name, no generated stamp and no Print
-  // button, so no empty printout can exist.
   const loaded = await recoverRecordsRead("records_print", section, async () => {
     const filteredClient =
       section === "procedures" && procedureFilter.clientId
@@ -314,7 +285,6 @@ async function SterilePrint({
   timezone: string;
 }) {
   const records = await getSterileItemRecords(studioId);
-  // PR #317: studio-local "today" for the print-safe expiry marker.
   const today = todayInTz(timezone);
   const audit = includeHistory
     ? await getAuditEventsByRecord(
@@ -334,17 +304,7 @@ async function SterilePrint({
           <FieldLine label="Manufacturer" value={notRecorded(r.manufacturer_name)} />
           <FieldLine label="Amount purchased" value={notRecorded(r.amount_purchased)} />
           <FieldLine label="Lot #" value={notRecorded(r.lot_number)} />
-          {/* PR #317: plain-text expiry marker so a printed/exported inspection
-              record flags expired / expires-today / expires-soon (color won't
-              print). Only appended when an expiry date is recorded.
 
-              Migration 0182: the ACTION marker is suppressed once the stock is
-              recorded as discarded. The marker exists to flag supplies that
-              need attention, and an inspector reading "(expired)" against a box
-              that was thrown away weeks ago would be chasing a resolved item.
-              The expiry DATE itself is still printed — no fact is hidden — and
-              the discard line below states what happened to it. The record
-              itself is never omitted from the printed log. */}
           <FieldLine
             label="Expiry date"
             value={
@@ -394,10 +354,6 @@ async function DisinfectantsPrint({
     : EMPTY_AUDIT_HISTORY;
   if (records.length === 0)
     return <p className="text-sm">No disinfectant records.</p>;
-  // PR #295: read-time discard / replace-by status, computed against the
-  // studio's "today" (the same deterministic todayInTz the in-app Records
-  // screen uses) so the printed inspection log matches what staff see on
-  // screen. Display-only, nothing is stored or sent.
   const today = todayInTz(timezone);
   return (
     <ul className="flex flex-col divide-y divide-neutral-300 text-sm">
@@ -523,12 +479,6 @@ async function ProceduresPrint({
         records.map((r) => r.sessionId),
       )
     : EMPTY_AUDIT_HISTORY;
-  // HON-46 (photos): on a per-client pull, say on SCREEN how many photos are
-  // linked to each visit. Never printed, never an image: whether photo consent
-  // covers an insurer packet is not decided (lib/images/linked-photo-counts.ts).
-  // HON-58 (OPS Q2): this register is a clinical record, so each client prints
-  // as the LEGAL name with the preferred name in parentheses; a client with no
-  // legal identity prints the name on file, exactly as before. Signed-in read.
   const identities = await readPrintIdentities(await createClient(), records.map((r) => r.clientId));
   const printedName = (r: { clientId: string; clientName: string }) => {
     const id = identities.byClient.get(r.clientId);
@@ -549,9 +499,6 @@ async function ProceduresPrint({
           : "No sessions recorded."}
       </p>
     );
-  // PR #318: an unfiltered (studio-wide) pull is capped at the most recent N.
-  // When that cap is hit, say so plainly: otherwise the inspection artifact
-  // silently looks complete. Filtering by client raises the cap to 200.
   const cappedUnfiltered =
     !filter.clientId && records.length >= UNFILTERED_PROCEDURE_RECORD_LIMIT;
   return (

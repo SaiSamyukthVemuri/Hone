@@ -74,11 +74,19 @@ jobs:
             needs_browsers: false
             timeout: 30
           # Browser ceilings are FAILURE CEILINGS sized to setup plus tests, not
-          # targets. Each shard runs the same quarter of the full suite as ci.yml's
+          # targets. Each shard runs the same third of the full suite as ci.yml's
           # extended shard; payment matches ci.yml's 23.
+          # SATURATE THEN SHARD (4 -> 3 shards at 2 workers), consistent with ci.yml:
+          # the shard count, --workers and runner_vcpus are literals here (nightly has
+          # no changes job), pinned by tests/ci to EXTENDED_SHARDS, BROWSER_WORKERS and
+          # BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs. The whole suite at 2
+          # workers took 40.8-56.9 min of tests on one runner, so a third is at most
+          # ~19 min + the 8.7 min nightly setup below = ~27.7, under the same 35.
+          # @exclusive specs change stack-global state: every core lane skips them and
+          # lane 1 alone runs them afterwards on one worker (exclusive_pass).
           # CORE SHARDS 25 -> 35 and PAYMENT 18 -> 23 (2026-11-23). ci.yml's extended
           # shards have a 35 min ceiling because they also run the native 3G proof;
-          # these four do not, but their quarter-suite work is the same and nightly
+          # these do not, but their share of the suite is the same and nightly
           # SETUP is slower than PR CI's. Evidence, scheduled nightlies 11-17..11-22:
           #  - run 44344780024 shard 2 was CANCELLED at 25.2 min with 212 of 243 tests
           #    passed and ZERO failures, after 8.7 min of setup before the first test;
@@ -94,30 +102,28 @@ jobs:
           # At 15, runs 39602074266 and 39781365862 cancelled shards 1 and 3 and
           # google at the ceiling with no assertion failure (google spent 12 of
           # its 15 minutes before the lane step started).
-          - lane: "core browser e2e (shard 1/4)"
-            command: "npx playwright test --shard=1/4"
+          - lane: "core browser e2e (shard 1/3)"
+            command: "npx playwright test --shard=1/3 --workers=2 --grep-invert @exclusive"
             needs_supabase: true
             needs_browsers: true
+            runner_vcpus: 4
+            exclusive_pass: true
             timeout: 35
             timing_artifact: junit-nightly-playwright-shard-1
-          - lane: "core browser e2e (shard 2/4)"
-            command: "npx playwright test --shard=2/4"
+          - lane: "core browser e2e (shard 2/3)"
+            command: "npx playwright test --shard=2/3 --workers=2 --grep-invert @exclusive"
             needs_supabase: true
             needs_browsers: true
+            runner_vcpus: 4
             timeout: 35
             timing_artifact: junit-nightly-playwright-shard-2
-          - lane: "core browser e2e (shard 3/4)"
-            command: "npx playwright test --shard=3/4"
+          - lane: "core browser e2e (shard 3/3)"
+            command: "npx playwright test --shard=3/3 --workers=2 --grep-invert @exclusive"
             needs_supabase: true
             needs_browsers: true
+            runner_vcpus: 4
             timeout: 35
             timing_artifact: junit-nightly-playwright-shard-3
-          - lane: "core browser e2e (shard 4/4)"
-            command: "npx playwright test --shard=4/4"
-            needs_supabase: true
-            needs_browsers: true
-            timeout: 35
-            timing_artifact: junit-nightly-playwright-shard-4
           - lane: "payment e2e (fake stripe)"
             command: "npm run test:e2e:payment"
             needs_supabase: true
@@ -325,6 +331,21 @@ jobs:
         if: matrix.needs_supabase && steps.sb_start.outcome == 'failure'
         run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start
 
+      # SATURATE THEN SHARD: --workers=2 assumes the declared runner size; a smaller
+      # runner would oversubscribe its CPUs and time out. After the ghcr.io window.
+      - name: Runner size guard (Playwright workers need the declared vCPUs)
+        if: matrix.runner_vcpus
+        env:
+          WANT_VCPUS: ${{ matrix.runner_vcpus }}
+        run: |
+          set -euo pipefail
+          HAVE_VCPUS="$(nproc)"
+          if [ "$HAVE_VCPUS" -lt "$WANT_VCPUS" ]; then
+            echo "::error::this runner has $HAVE_VCPUS vCPUs but the lane declares $WANT_VCPUS. Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs, RE-MEASURE EXTENDED_SHARDS and the ceilings at the new worker count (3 shards is valid only at 2 workers; 2-vCPU evidence: PR 2019), then match this lane runner_vcpus, --workers and shard count."
+            exit 1
+          fi
+          echo "runner vCPUs $HAVE_VCPUS >= declared $WANT_VCPUS"
+
       - name: Install dependencies
         run: npm ci
 
@@ -379,10 +400,23 @@ jobs:
           key: pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
       - name: Run lane
+        id: lane
         run: ${{ matrix.command }}
         env:
           # The nightly production check ENFORCES canonical freshness (A3/A5).
           CANONICAL_FRESHNESS: enforce
+
+      # The @exclusive specs, alone on one worker, on core lane 1 only: every core
+      # lane excluded them above, so the suite still runs each test exactly once.
+      # Runs even when the parallel pass failed, reuses its build, and keeps its
+      # own output and report dirs so the parallel pass keeps its traces.
+      - name: Run @exclusive specs alone (one worker)
+        if: ${{ !cancelled() && matrix.exclusive_pass && steps.lane.outcome != 'skipped' }}
+        run: npx playwright test --workers=1 --grep @exclusive --output=test-results/exclusive
+        env:
+          CANONICAL_FRESHNESS: enforce
+          HONE_E2E_REUSE_BUILD: "1"
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-exclusive
 
       # Traces are large; upload them only when there is a failure to inspect.
       - name: Upload traces on failure
@@ -393,6 +427,7 @@ jobs:
           path: |
             test-results/
             playwright-report/
+            playwright-report-exclusive/
           retention-days: 7
           if-no-files-found: ignore
 

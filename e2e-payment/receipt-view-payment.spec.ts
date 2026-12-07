@@ -76,11 +76,11 @@ function expectExactlyOneCharge(s: PaymentSeed): void {
 
 // The outbox stays EMPTY since `mark`, sampled across a window, so a late send
 // triggered by the view would still be caught.
-async function expectNoMailSince(page: Page, mark: ResendLedgerMark): Promise<void> {
+async function expectNoMailSince(page: Page, mark: ResendLedgerMark, runId: string): Promise<void> {
   const samples: number[] = [];
   const until = Date.now() + 3_000;
   do {
-    samples.push(readResendLedger(mark).length);
+    samples.push(readResendLedger(mark, { runId }).length);
     await page.waitForTimeout(250);
   } while (Date.now() < until);
   expect(samples.length).toBeGreaterThan(5);
@@ -164,7 +164,7 @@ test("the owner views a Canadian card receipt from the visit on desktop and iPad
   await page.screenshot({ path: path.join(SHOTS, "visit-view-receipt-ipad-portrait.png") });
 
   // Nothing was sent, nothing moved.
-  await expectNoMailSince(page, mark);
+  await expectNoMailSince(page, mark, seed.scenario.runId);
   expect(await receiptStatus(attemptId)).toBe(statusBefore);
   expectExactlyOneCharge(seed);
   expect(await getSessionPaymentAttemptRows(seed.sessionId)).toHaveLength(1);
@@ -175,13 +175,13 @@ test("the owner views a Canadian card receipt from the visit on desktop and iPad
   await page.reload();
   await page.getByRole("button", { name: /^send receipt$/i }).click();
   await expect(page.getByText(/^Receipt sent to /)).toBeVisible({ timeout: 20_000 });
-  await expect.poll(() => readResendLedger(mark).map((m) => m.to)).toEqual([email]);
+  await expect.poll(() => readResendLedger(mark, { runId: seed.scenario.runId }).map((m) => m.to)).toEqual([email]);
 
   // Viewing again after the send still sends nothing more.
   const afterSend = markResendLedger();
   await page.getByTestId("view-receipt").click();
   await expectReceipt(page, seed);
-  await expectNoMailSince(page, afterSend);
+  await expectNoMailSince(page, afterSend, seed.scenario.runId);
   expectExactlyOneCharge(seed);
 });
 
@@ -199,5 +199,5 @@ test("a practitioner who is not the owner is refused the receipt page", async ({
   expect(wire).not.toContain("$225.00 CAD");
   expect(wire).not.toMatch(/pi_test_e2e_/);
   await page.screenshot({ path: path.join(SHOTS, "receipt-refused-practitioner.png"), fullPage: true });
-  await expectNoMailSince(page, mark);
+  await expectNoMailSince(page, mark, seed.scenario.runId);
 });

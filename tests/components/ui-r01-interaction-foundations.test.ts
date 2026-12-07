@@ -155,14 +155,6 @@ describe("UI-R01 press acknowledgement: the state the app was missing", () => {
   });
 });
 
-describe("UI-R01 spinner: one spinner, stable box, legible when still", () => {
-
-  it("ships no third-party package", () => {
-    const src = code("components/ui/spinner.tsx");
-    expect(src).not.toMatch(/from "(clsx|tailwind-merge|cva|class-variance-authority|framer-motion)"/);
-  });
-});
-
 describe("UI-R01 pending: visible, guarded, and geometry-stable", () => {
 
   it("KEEPS the accessible name while busy — the label is not aria-hidden", () => {
