@@ -209,12 +209,15 @@ describe("0446 no tax unless collection is on, the rollout is on and the service
     expect(taxCols(b)).toMatchObject({ subtotal_cents: 8000, tax_cents: 0, assessed: true });
     expect(b.lines).toEqual([]);
   });
-  it("a service whose named tax is included in the price is refused, never charged as added on top", async () => {
+  it("a service cannot carry tax included in the price, so a bill is only ever taxed on top", async () => {
     const s = await visit();
     const tax = await collecting(s, { from: "2020-01-01" });
-    expect(await choose(s, "named_tax", tax, "inclusive")).toBe("saved");
-    expect((await ensure(s)).result).toBe("tax_unavailable");
-    expect((await adminQuery(`select 1 from public.visit_bills where studio_id = $1`, [s.studioId])).rowCount).toBe(0);
+    expect(await choose(s, "named_tax", tax, "inclusive")).toBe("invalid_input");
+    await expect(adminQuery(`update public.studio_tax_services set pricing_mode = 'inclusive' where studio_id = $1`, [s.studioId]))
+      .rejects.toThrow(/studio_tax_services_pricing_mode_check/);
+    const b = await billed(s);
+    expect(b.total_cents).toBe(8800);
+    expect(b.lines.map((l: Row) => l.pricing_mode)).toEqual(["exclusive"]);
   });
 });
 
