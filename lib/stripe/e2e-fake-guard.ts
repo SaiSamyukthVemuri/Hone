@@ -42,6 +42,7 @@ export function isE2eFakeStripeEnabled(
   }
 }
 
+// Security: fail loud if the fake processor is requested in a deployed environment.
 export function assertFakeStripeNotRequestedInDeployment(
   env: NodeJS.ProcessEnv = process.env,
 ): void {

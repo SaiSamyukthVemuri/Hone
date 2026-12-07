@@ -64,6 +64,7 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/intake/") ||
     pathname.startsWith("/manage/") ||
     pathname.startsWith("/invitation/") ||
+    // Security: portal routes are a separate auth realm; their pages check the portal session server-side.
     pathname === "/portal" ||
     pathname === "/portal/login" ||
     pathname.startsWith("/portal/verify/") ||
@@ -94,6 +95,7 @@ export async function updateSession(request: NextRequest) {
 
   const isDeskRoute = isDeskEnabled() && isDeskPath(pathname);
 
+  // Security: an authenticated user with no active practitioner row is not admitted (invite-only).
   if (
     user &&
     !isPublicRoute &&
@@ -104,6 +106,7 @@ export async function updateSession(request: NextRequest) {
     const isAdminRoute =
       pathname === "/admin" || pathname.startsWith("/admin/");
     if (!(isAdminRoute && isAdmin(user.email))) {
+      // Constraint: a user may be active in several studios; never use maybeSingle here.
       const { data: memberships } = await supabase
         .from("practitioners")
         .select("studio_id")
@@ -127,6 +130,7 @@ export async function updateSession(request: NextRequest) {
           url.searchParams.set("reason", "multiple-studios");
         }
         const redirectResponse = NextResponse.redirect(url);
+        // Security: clear a stale or forged studio selection.
         if (selectedStudioId != null && !hasValidSelection) {
           redirectResponse.cookies.delete("hone_selected_studio");
         }

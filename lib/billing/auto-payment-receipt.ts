@@ -168,6 +168,7 @@ export async function autoSendReceiptAfterCharge(args: {
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    // Constraint: bounded wait; the charge is already committed and must not be delayed by email.
     const timeout = new Promise<typeof TIMEOUT>((resolve) => {
       timer = setTimeout(() => resolve(TIMEOUT), budgetMs);
     });

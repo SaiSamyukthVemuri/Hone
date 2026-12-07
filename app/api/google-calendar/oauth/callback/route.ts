@@ -39,6 +39,7 @@ function redirect(path: string, gcal: string): NextResponse {
   return res;
 }
 
+// Security: never log the OAuth code, tokens or PKCE verifier.
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const params = request.nextUrl.searchParams;
 
@@ -93,6 +94,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const boundMode = consumed.destinationMode;
   if (boundMode !== null) {
+    // Security: the destination must not change between start and callback.
     if (!existing || existing.destinationMode !== boundMode) {
       return redirect(consumed.redirectPath, "destination_changed");
     }

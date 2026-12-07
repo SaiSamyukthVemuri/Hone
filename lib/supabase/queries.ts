@@ -187,6 +187,7 @@ export async function getPractitionersForStudio(
   return (data ?? []) as Practitioner[];
 }
 
+// Constraint: page by immutable id so the directory never stops at PostgREST's row ceiling.
 export const CLIENT_DIRECTORY_COLUMNS =
   "id, name, pronouns, email, phone, address, archived_at";
 export type DirectoryClient = Pick<
@@ -293,6 +294,7 @@ async function getStudioRosters(studioId: string): Promise<{
   };
 }
 
+// Constraint: a voided pass must never appear in an active view.
 function stripDeletedEntries(session: SessionWithEntries): SessionWithEntries {
   return {
     ...session,
@@ -748,6 +750,7 @@ export async function getSessionBlockAreasByBlockIds(
         .from("session_block_areas")
         .select("*")
         .in("session_block_id", chunk);
+      // Security: explicit studio filter as defence in depth alongside RLS.
       if (studioId) query = query.eq("studio_id", studioId);
       const { data, error } = await query
         .order("display_order", { ascending: true })

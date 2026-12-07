@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
+// Security: studioId and clientId must come from the practitioner session, never from input.
 export type ActiveCardSummary = {
   id: string;
   brand: string;

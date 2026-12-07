@@ -5,6 +5,7 @@ import {
   type StudioPaymentJurisdiction,
 } from "@/lib/billing/payment-jurisdiction";
 
+// Security: the studio id comes from the server-resolved studio, never from a form.
 export type JurisdictionRead =
   | { ok: true; jurisdiction: StudioPaymentJurisdiction }
   | { ok: false; reason: "read_failed" | "missing" | "invalid" };

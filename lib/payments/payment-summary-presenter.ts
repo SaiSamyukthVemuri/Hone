@@ -145,6 +145,7 @@ export function derivePaymentSummary(
   return { kind: "not_charged", headline: "Not charged", tone: "neutral", amountCents, currency };
 }
 
+// Security: these raw identifiers must not appear in the practitioner view.
 export function technicalRowsForAttempt(
   attempt: SessionPaymentExistingAttemptSummary,
 ): Array<{ label: string; value: string | null }> {

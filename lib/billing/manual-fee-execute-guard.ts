@@ -1,3 +1,4 @@
+// Constraint: runs immediately before the claim so every charge path allows one manual fee per appointment.
 import { feeExecuteBlock, type OneFeeAttempt } from "@/lib/billing/manual-fee-one-per-appointment";
 
 export const ONE_FEE_UNREADABLE_MESSAGE =

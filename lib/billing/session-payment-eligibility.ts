@@ -134,6 +134,7 @@ export async function getSessionPaymentEligibility(
     });
     switch (status.kind) {
       case "authorization_unverified":
+        // Constraint: a failed card-authorization read means authority is unknown; refuse.
         reasons.push(
           "Card authorization could not be verified. Refresh and try again.",
         );
@@ -236,6 +237,7 @@ export async function getSessionPaymentEligibility(
       .eq("charge_reason", "session_payment")
       .eq("stripe_livemode", livemode)
       .order("created_at", { ascending: false });
+    // Constraint: a failed history read must not become empty history; that would allow a duplicate attempt.
     if (attemptsErr) {
       pushReadFailure(reasons);
     }

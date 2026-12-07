@@ -28,6 +28,7 @@ async function callerIsPlatformAdmin(): Promise<boolean> {
   }
 }
 
+// Security: every refusal is the same empty 404; never return version data or error text to a non-admin.
 export async function GET(): Promise<NextResponse> {
   if (!(await callerIsPlatformAdmin())) return refuse();
 

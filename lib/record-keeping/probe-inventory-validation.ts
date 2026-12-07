@@ -81,6 +81,7 @@ export async function resolveProbeInventorySelection(
       error: "Could not verify that inventory lot. Please try again.",
     };
   }
+  // Security: no row means missing or another studio's id hidden by RLS; reject, never use the client's text.
   if (!data) {
     return {
       ok: false,

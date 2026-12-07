@@ -19,6 +19,7 @@ export const PORTAL_ACCESS_CHANNELS = [
 ] as const;
 export type PortalAccessChannel = (typeof PORTAL_ACCESS_CHANNELS)[number];
 
+// Security: only these metadata keys are persisted, so no token, email or clinical value can leak.
 const METADATA_ALLOWLIST = new Set(["retry_after_seconds", "reason"]);
 
 function sanitizeMetadata(input: Record<string, unknown> | undefined): Record<string, string | number | boolean> {

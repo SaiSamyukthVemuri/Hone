@@ -304,6 +304,7 @@ export function refundSendable(selected: { cents: number } | undefined, cents: n
   return !!selected && cents !== null && cents > 0 && cents <= selected.cents && reason.trim() !== "";
 }
 
+// Constraint: start a new charge only from idle or after a definite result.
 export const unresolvedCardAttempt = (l: VisitLedger): string | null => l.cards.find((c) => c.status === "pending_stripe")?.id ?? null;
 export const canStartCharge = (s: CardPhase) => s.phase === "idle" || s.phase === "failed" || s.phase === "succeeded";
 export const showCheckingStatus = (s: CardPhase) => s.phase === "unknown";
@@ -355,6 +356,7 @@ export const keepsRefundForBilledVisit = (r: { legacy: boolean; attemptId: strin
   !r.legacy || (r.attemptId !== null && billedAttemptIds.has(r.attemptId));
 
 type ReadResult = { error?: unknown; data?: unknown };
+// Security: ledger tables are owner-only under RLS, so an empty read from anyone else proves nothing; refuse.
 export function splitMoneyFound(r: { owner: ReadResult; bill: ReadResult; external: ReadResult; card: ReadResult }): boolean {
   if (r.owner.error || r.owner.data !== true) return true;
   for (const x of [r.bill, r.external, r.card]) {

@@ -270,6 +270,7 @@ export async function findCalendarsByDescriptionToken(
   accessToken: string,
   attemptToken: string,
 ): Promise<ReconcileResult> {
+  // Security: a blank or short token must never match everything; fail closed.
   if (!attemptToken || attemptToken.length < 16) {
     return { ok: false, reason: "reconcile_token_invalid" };
   }

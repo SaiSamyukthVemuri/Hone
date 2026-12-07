@@ -13,6 +13,7 @@ function logInternal(event: string, detail: unknown) {
   try { console.error(JSON.stringify({ event, detail, timestamp: new Date().toISOString() })); } catch { console.error(event); }
 }
 
+// Constraint: the Stripe idempotency key is the refund row id.
 async function createStripeRefund(
   stripe: Stripe,
   a: { chargeId: string; amountCents: number; accountId: string | null; idempotencyKey: string; metadata: Record<string, string> },
@@ -30,8 +31,10 @@ export function buildPartialRefundIdempotencyKey(refundRowId: string): string {
 export type PartialCardRefundOutcome =
   | { outcome: "succeeded" | "failed" | "already_settled" | "unknown" | "blocked"; message: string };
 
+// Constraint: a row with a stored Stripe id is settled by retrieving that refund, never by creating another.
 export type PendingRefundRow = { id: string; studioId: string; attemptId: string; amountCents: number; status: string; source: string; requestedAt: string; stripeRefundId: string | null };
 
+// Constraint: Stripe's 24h idempotency window, less a margin.
 export const IDEMPOTENCY_SAFE_MS = 23 * 3600 * 1000;
 
 export const DEFINITIVE_REFUND_REFUSAL_CODES: ReadonlySet<string> = new Set(["charge_already_refunded", "amount_too_large", "charge_disputed", "refund_disputed_payment"]);
@@ -51,6 +54,7 @@ export async function findExistingStripeRefund(
 }
 
 export async function refundCardPaymentPartial(args: { row: PendingRefundRow; feeReturnedCents: number | null }): Promise<PartialCardRefundOutcome> {
+  // Security: everything Stripe is told comes from the owner-read row, never from the browser.
   const admin = createAdminClient();
   const livemode = inferStripeLivemode();
   const row = args.row;
@@ -129,6 +133,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
     return settle(refund);
   }
 
+  // Constraint: past the idempotency window, look up an existing refund before any create.
   const ageMs = Date.now() - Date.parse(row.requestedAt);
   if (!Number.isFinite(ageMs) || ageMs >= IDEMPOTENCY_SAFE_MS) {
     const found = await lookup();

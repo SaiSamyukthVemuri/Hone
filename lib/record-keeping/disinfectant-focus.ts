@@ -2,6 +2,7 @@ export function disinfectantRecordAnchor(recordId: string): string {
   return `disinfectant-${recordId}`;
 }
 
+// Security: the id is a URL parameter; tenancy is enforced by RLS and the studio filter.
 export function disinfectantNoticeHref(recordId: string): string {
   return `/records?section=disinfectants&record=${encodeURIComponent(recordId)}#${disinfectantRecordAnchor(recordId)}`;
 }

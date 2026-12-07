@@ -1,5 +1,6 @@
 export type ManualFeeChargeType = "late_cancel" | "no_show";
 
+// Security: narrower than the live-mode allowlist; only these reasons may run from a manual-fee endpoint.
 export const MANUAL_FEE_CHARGE_REASONS = [
   "no_show_fee",
   "late_cancellation_fee",

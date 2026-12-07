@@ -58,6 +58,7 @@ function logError(event: string, fields: Record<string, unknown>): void {
   );
 }
 
+// Security: unauthenticated route; the Twilio signature check below is the only gate.
 export async function POST(req: Request): Promise<Response> {
   const authToken = process.env.TWILIO_AUTH_TOKEN;
   if (!authToken) {
@@ -159,6 +160,7 @@ export async function POST(req: Request): Promise<Response> {
 
   const optedAt = new Date().toISOString();
 
+  // Constraint: a partial opt-out failure must not return 200, or Twilio will not retry.
   const successfullyOptedOutClients: Array<{ id: string; studio_id: string }> = [];
   let optOutErrors = 0;
   for (const matched of matchedClients) {
@@ -276,6 +278,7 @@ export async function POST(req: Request): Promise<Response> {
       .from("audit_logs")
       .insert(prospectAuditRows);
     if (prospectAuditErr) {
+      // Constraint: an audit failure never undoes the opt-out.
       logError("twilio_inbound_prospect_audit_insert_failed", {
         successfulCount: successfullyOptedOutProspects.length,
         code: dbErrorCode(prospectAuditErr),

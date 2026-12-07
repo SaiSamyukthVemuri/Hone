@@ -82,6 +82,7 @@ export async function getOrCreateStripeCustomerForCardOnFile(params: {
     return { ok: false, error: "provisioning_in_flight" };
   }
 
+  // Security: description and metadata carry opaque ids only.
   const stripe = await requireStripeForStudio(studioId, "existing_account");
   let stripeCustomerId: string;
   try {
@@ -138,6 +139,7 @@ export type SetupIntentResult =
     }
   | { ok: false; error: string };
 
+// Security: metadata carries the full identity tuple so the webhook can validate every dimension.
 export async function createCardOnFileSetupIntent(params: {
   studioId: string;
   clientId: string;

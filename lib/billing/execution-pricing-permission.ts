@@ -26,6 +26,7 @@ export function decideExecutionPricingPermission(
     case "resolved":
       return { allow: true };
 
+    // Constraint: a currently free visit must never be charged, whatever was prepared.
     case "free":
       return {
         allow: false,

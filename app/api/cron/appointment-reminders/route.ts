@@ -255,6 +255,7 @@ async function sendReminderPass(opts: {
     return;
   }
 
+  // Constraint: re-read the reminder switches at send time; a switch turned off mid-run stops the send.
   const { data: liveStudio, error: liveStudioError } = await admin
     .from("studios")
     .select(`${studioToggle}, send_intake_reminders`)
@@ -367,6 +368,7 @@ async function sendReminderPass(opts: {
 
   await recordEmailResult(admin, appt.id, emailType, result.ok);
   if (result.ok) {
+    // Constraint: stamp intake-link metadata only when the sent email actually carried the link.
     if (intakeUrl && intake) {
       await stampIntakeLinkIssued(admin, intake.id, { emailed: true });
       stats.intakeCtaIncluded += 1;
@@ -495,6 +497,7 @@ async function sendSmsReminderPass(opts: {
     stats.failed += 1;
     linkMayHaveGone = result.possiblySent === true && result.intakeLinkIncluded;
   }
+  // Constraint: stamp intake-link metadata only when the sent SMS actually carried the link.
   if (linkMayHaveGone && smsIntake) {
     await stampIntakeLinkIssued(admin, smsIntake.id, { emailed: false });
     stats.intakeCtaIncluded += 1;
@@ -657,6 +660,7 @@ export async function GET(req: Request) {
       lead_alerts,
     });
   } catch {
+    // Security: rejection values may hold private data or hostile getters; never inspect them.
     try {
       await recordOpsAlert({
         severity: "critical",

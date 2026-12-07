@@ -133,6 +133,7 @@ function drawParagraph(
   }
 }
 
+// Constraint: reject rather than return a partial PDF; never send a receipt email without it.
 export async function renderReceiptPdf(doc: ReceiptDocument): Promise<Uint8Array> {
   assertReceiptTextSupported([
     { text: doc.studioDisplayName, role: "serifBold" },

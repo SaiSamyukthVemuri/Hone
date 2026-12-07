@@ -59,6 +59,7 @@ export async function resolveQuickCheckoutContext(
 ): Promise<QuickCheckoutContext> {
   const supabase = await createClient();
 
+  // Security: no client-supplied studio, amount or status is trusted; everything comes from the row.
   const { data: appt, error: appointmentError } = await supabase
     .from("appointments")
     .select(

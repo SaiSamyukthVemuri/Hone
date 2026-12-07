@@ -7,6 +7,7 @@ import {
 } from "@/lib/stripe/e2e-fake-guard";
 import { createFakeStripe } from "@/lib/stripe/e2e-fake-stripe";
 
+// Security: the only place the fake processor can be substituted.
 export async function getSessionPaymentStripe(studioId: string, purpose: PlatformPurpose, payment?: PaymentIdentity): Promise<Stripe> {
   assertFakeStripeNotRequestedInDeployment();
   if (isE2eFakeStripeEnabled()) {

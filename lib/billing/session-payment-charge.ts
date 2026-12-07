@@ -287,6 +287,7 @@ type SuccessPersistenceResult =
   // was written; the row stays `pending_stripe` for manual review.
   | { persisted: false; reason: "db_error" | "zero_rows" | "provider_money_mismatch" };
 
+// Constraint: report success only if the outcome was durably persisted.
 async function classifyZeroRowSuccessWrite(args: {
   attemptId: string;
   studioId: string;
@@ -744,6 +745,7 @@ async function finalizeRequiresActionPaymentIntent(args: {
   }
 }
 
+// Constraint: recover a stale pending row by reading the PaymentIntent back, never by re-creating it.
 async function refuseOnProviderMoneyMismatch(args: {
   pi: Stripe.PaymentIntent;
   expectedAmountCents: number | null;
@@ -1179,6 +1181,7 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
+  // Constraint: the idempotency key is deterministic so a retry reuses it.
   const idempotencyKey = buildIdempotencyKey(attemptRow.id, attemptRow.charge_reason ?? "session_payment");
   const { data: claimRows, error: claimErr } = await admin.rpc(
     "claim_session_payment_charge_attempt",
@@ -1401,6 +1404,7 @@ export async function runSessionPaymentCharge(args: {
         return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE,
           attemptId: attemptRow.id, ...(piId ? { stripePaymentIntentId: piId } : {}) };
       }
+      // Constraint: record "no PaymentIntent created" only on a definitive non-card refusal that carries no intent.
       const noIntentProven =
         claim.result === "claimed" && !piId && !piStatus && !(err instanceof Stripe.errors.StripeCardError);
       const failedPersisted = await writeFailedOutcome({
@@ -1472,6 +1476,7 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
+  // Constraint: check the money before any status branch.
   const moneyRefusal = await refuseOnProviderMoneyMismatch({
     pi,
     expectedAmountCents: attemptRow.amount_cents,

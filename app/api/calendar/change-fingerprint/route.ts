@@ -13,6 +13,7 @@ function json(status: number, body: Record<string, string>) {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
+// Security: return only the hash, never a row, name, note or count.
 export async function GET(request: NextRequest) {
   const view = request.nextUrl.searchParams.get("view");
   const anchor = request.nextUrl.searchParams.get("anchor");

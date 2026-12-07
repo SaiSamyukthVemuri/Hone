@@ -23,6 +23,7 @@ type Row = {
   supersedes_id: string | null;
 };
 
+// Constraint: non-owners get zero rows with no error under RLS; do not read that as no settlement.
 export async function getAppointmentSettlements(
   studioId: string,
   appointmentIds: ReadonlyArray<string>,
@@ -92,6 +93,7 @@ export async function resolveAppointmentQuotedAmountCents(
   if (!svc?.name) return null;
 
   const clientId = (appt as { client_id: string | null }).client_id;
+  // Security: service-role read; studio and client come from the RLS-scoped rows above, never from arguments.
   const { data: pricingRows, error: pricingError } = clientId
     ? await createAdminClient()
         .from("client_pricing")

@@ -238,6 +238,7 @@ export async function refundPaymentChargeAttempt(args: {
     };
   }
 
+  // Constraint: this conditional UPDATE is the atomic claim; only one concurrent refund wins.
   let stripe: Awaited<ReturnType<typeof getSessionPaymentStripe>>;
   try {
     stripe = await getSessionPaymentStripe(args.studioId, "existing_account", { accountId: attempt.stripe_account_id, livemode: attempt.stripe_livemode });
@@ -417,6 +418,7 @@ export async function refundPaymentChargeAttempt(args: {
       };
     }
 
+    // Constraint: on a network error the row stays pending_stripe; reconciliation reuses the idempotency key.
     const safeMessage = "Refund Stripe call did not return a response.";
     logInternal("payment_refund_stripe_unknown_outcome", {
       attemptId: attempt.id,

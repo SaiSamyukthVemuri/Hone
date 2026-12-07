@@ -93,11 +93,13 @@ export async function getAuthoritativeSessionPaymentAmount(args: {
   const serviceInput =
     svc && svc.name ? { name: svc.name, price_cents: svc.price_cents ?? null } : null;
 
+  // Security: service-role read; studio and client come from the RLS-scoped rows above, never from arguments.
   const { data: pricingRows, error: pricingError } = await createAdminClient()
     .from("client_pricing")
     .select("service_name, price_cents, notes, effective_from")
     .eq("studio_id", args.studioId)
     .eq("client_id", sessionRow.client_id as string);
+  // Constraint: never price with an incomplete set; a failed read is not zero rows.
   if (pricingError) {
     return {
       ok: false,

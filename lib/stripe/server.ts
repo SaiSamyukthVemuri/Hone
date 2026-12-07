@@ -8,6 +8,7 @@ const STRIPE_API_VERSION = "2026-04-22.dahlia" as const;
 
 const cached: Partial<Record<StripePlatform, Stripe>> = {};
 
+// Security: centralised so nothing can bypass the live-mode gate by calling new Stripe() directly.
 export function assertStripeKeyAllowed(raw: string): void {
   const shape = parseStripeSecretKey(raw);
   const isTestKey = shape?.mode === "test";

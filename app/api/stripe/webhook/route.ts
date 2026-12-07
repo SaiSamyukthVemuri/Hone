@@ -118,6 +118,7 @@ export async function POST(req: Request): Promise<Response> {
     }
   }
 
+  // Constraint: the event claim is idempotent; a duplicate delivery is acked 200 so Stripe stops retrying.
   const admin = createAdminClient();
   const { data: claimRows, error: claimErr } = await admin.rpc(
     "claim_stripe_event",
@@ -291,6 +292,7 @@ async function handleStripeEvent(
       });
 
       if (snapshot.chargesEnabled) {
+        // Constraint: an analytics failure must never 500 this webhook, or Stripe retries it.
         captureServerEvent({
           actor: { kind: "studio", id: ctx.studioId },
           event: "stripe_account_connected",
@@ -394,6 +396,7 @@ async function handleSetupIntentSucceeded(
 ): Promise<Record<string, unknown>> {
   const si = event.data.object as Stripe.SetupIntent;
 
+  // Security: a live-mode event must not write a card while live mode is disabled.
   if (await shouldIgnoreLiveModeEvent(event, ctx, "setup_intent.succeeded")) {
     return {
       eventType: event.type,
@@ -419,6 +422,7 @@ async function handleSetupIntentSucceeded(
 
   const admin = createAdminClient();
 
+  // Security: forged metadata studio or client ids fail this lineage check.
   if (typeof si.customer !== "string" || si.customer.length === 0) {
     return await terminalCardRejection(event, ctx, si, "missing_customer");
   }
@@ -440,6 +444,7 @@ async function handleSetupIntentSucceeded(
     return await terminalCardRejection(event, ctx, si, "customer_lineage_mismatch");
   }
 
+  // Security: a signature id from another studio or client is rejected.
   const { data: signature, error: signatureErr } = await admin
     .from("client_consent_signatures")
     .select("id")
@@ -487,6 +492,7 @@ async function handleSetupIntentSucceeded(
     return await terminalCardRejection(event, ctx, si, "non_card_payment_method");
   }
 
+  // Constraint: persist the card in one transaction; separate writes could leave no active card.
   const { data: saveRows, error: saveErr } = await admin.rpc(
     "save_client_card_on_file_ordered",
     {

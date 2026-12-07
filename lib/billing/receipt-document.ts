@@ -103,6 +103,7 @@ export class UnapprovedReceiptCopyError extends Error {
 export function buildReceiptDocument(facts: ReceiptFacts): ReceiptDocument {
   const livemode = facts.livemode === true;
 
+  // Constraint: refuse a live receipt for a method with no approved wording.
   if (livemode && facts.settlement.kind === "external") {
     throw new UnapprovedReceiptCopyError(facts.settlement.method);
   }

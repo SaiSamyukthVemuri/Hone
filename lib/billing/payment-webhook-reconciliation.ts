@@ -582,6 +582,7 @@ export async function handlePaymentIntentSucceeded(
     };
   }
 
+  // Security: a PaymentIntent for different money must not lend this row its charge id.
   if (
     !(await verifyProviderMoneyAgainstRow({
       attempt,
@@ -609,6 +610,7 @@ export async function handlePaymentIntentSucceeded(
     | null;
   const reconcileResult = outcome?.result ?? null;
   if (!["reconciled", "already_succeeded", "zero_rows", "not_found", "terminal_mismatch", "settled_externally_conflict"].includes(reconcileResult ?? "")) {
+    // Constraint: a refused or malformed command response is never a successful write; send no receipt.
     return { eventType: event.type, attemptId: attempt.id, commandRefused: true };
   }
 

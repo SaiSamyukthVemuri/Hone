@@ -320,6 +320,7 @@ export async function getManualFeeChargeEligibility(
         serverChargeType === "late_cancel"
           ? cancellationRate?.value
           : studioRow.no_show_fee_cents;
+      // Constraint: a $0 fee must never become a ready attempt.
       const centsIssue = fixedFeeCentsIssue(cents);
       if (centsIssue === "not_configured") {
         reasons.push(

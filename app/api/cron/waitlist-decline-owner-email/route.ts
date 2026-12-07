@@ -11,6 +11,7 @@ export async function GET(req: Request) {
   if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
+  // Constraint: erasing overdue answers always runs, whatever the email flag says.
   const [retention, sweep] = await Promise.all([
     runRetentionForCron(),
     dispatchDeclineOwnerEmail({ admin: createAdminClient() }).then(

@@ -87,6 +87,7 @@ export async function createOrLoadConnectedAccountForStudio(
   }
   const stripe = platform.stripe;
 
+  // Constraint: create with the RPC-supplied idempotency key so retries collapse on Stripe's side.
   let accountId: string;
   let account: Stripe.Account | null = null;
   try {

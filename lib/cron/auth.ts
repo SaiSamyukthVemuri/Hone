@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "crypto";
 
+// Security: constant-time comparison; do not replace with !==.
 export function isAuthorizedCronRequest(req: Request): boolean {
   const secret = process.env.CRON_SECRET;
   if (!secret) return false;

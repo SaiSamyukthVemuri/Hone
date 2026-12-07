@@ -43,6 +43,7 @@ export function resolveProbeLotAutofill(args: {
   const suggestion = resolveProbeLotSuggestion(probeKey, suggestions);
   const lot = (suggestion?.lastCharted ?? "").trim();
   if (lot) {
+    // Constraint: never auto-fill an unusable lot as free text; that bypasses the linked-lot gate.
     if (matchesNonCurrentProbeLot(inventory, probeKey, lot)) return { kind: "choose" };
 
     const chartedId = (suggestion?.lastChartedInventoryItemId ?? "").trim();

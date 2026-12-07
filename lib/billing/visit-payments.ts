@@ -29,6 +29,7 @@ export async function visitIsBilled(studioId: string, appointmentId: string): Pr
 }
 
 export async function visitHasSplitMoney(studioId: string, appointmentId: string, practitioner: { role: string | null; active?: boolean | null; studio_id?: string | null }): Promise<boolean> {
+  // Security: ownership comes from the loaded practitioner row, not the anon-executable ownership RPC.
   const isOwner = practitioner.role === "owner" && practitioner.active !== false && (practitioner.studio_id === undefined || practitioner.studio_id === null || practitioner.studio_id === studioId);
   try {
     const supabase = await createClient();

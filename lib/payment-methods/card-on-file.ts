@@ -75,6 +75,7 @@ export async function loadCardOnFileForStudio(
 
   const capability = await studioOffersCardOnFile(studioId);
 
+  // Constraint: an unknown capability read is not "off"; do not hide the card UX.
   if (!capability.ok) return { ok: false };
 
   if (!capability.enabled) return null;

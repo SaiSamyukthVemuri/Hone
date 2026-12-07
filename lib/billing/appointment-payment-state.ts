@@ -140,6 +140,7 @@ async function getFreeAppointmentIds(
   if (appointmentIds.length === 0) return { ok: true, freeAppointmentIds: free };
   const supabase = await createClient();
 
+  // Constraint: a failed read is never treated as no rows; that would invert a price.
   const { data: apptRows, error: apptError } = await supabase
     .from("appointments")
     .select("id, client_id, service_id, duration_minutes")
@@ -174,6 +175,7 @@ async function getFreeAppointmentIds(
     serviceById.set(r.id, { name: r.name, price_cents: r.price_cents });
   }
 
+  // Security: service-role read; studio and client come from the RLS-scoped rows above, never from arguments.
   const { data: pricingRows, error: pricingError } = clientIds.length
     ? await createAdminClient()
         .from("client_pricing")

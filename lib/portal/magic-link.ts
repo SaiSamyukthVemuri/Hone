@@ -13,6 +13,7 @@ type PortalAdmin = { from: (table: string) => any }; // eslint-disable-line @typ
 
 export type IssuePortalMagicLinkResult = { ok: true } | { ok: false; error: string };
 
+// Security: 256-bit token, stored only as a SHA-256 hash, single use.
 export async function issuePortalMagicLink(
   admin: PortalAdmin,
   input: {

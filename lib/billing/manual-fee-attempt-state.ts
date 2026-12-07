@@ -44,6 +44,7 @@ export function feeAttemptState(a: FeeAttemptStateInput, now: Date): FeeAttemptS
     case "cancelled":
       return { kind: "cancelled", label: "Cancelled before charging", blocksNewCharge: false, mayRefreshCharge: false };
     case "failed": {
+      // Constraint: free the appointment only when stored provider facts prove nothing can collect.
       const uncaptured = !a.charged_at && !a.stripe_charge_id;
       const proven =
         uncaptured &&

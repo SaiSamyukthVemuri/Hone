@@ -278,6 +278,7 @@ type ClientRow = {
   email: string | null;
 };
 
+// Security: legal names are read with the signed-in session; no service role has a grant.
 async function readSignedInLegalName(clientId: string): Promise<string | null> {
   try {
     const read = await readLegalIdentity(await createSignedInClient(), clientId);
@@ -412,6 +413,7 @@ export async function sendPaymentChargeReceipt(args: {
   }
   const studio = studioRow as StudioRow;
 
+  // Constraint: this conditional UPDATE is the atomic claim; a row already sending or sent refuses it.
   const claimQuery = admin
     .from("payment_charge_attempts")
     .update({

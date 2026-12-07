@@ -67,6 +67,7 @@ export function decideCheckoutFinalAmount(input: {
   requestedFinalRaw: string;
   adjustmentReasonRaw: string;
   internalNoteRaw: string;
+  // Security: derived server-side; never accept this from a form field.
   actorIsOwner: boolean;
 }): CheckoutFinalAmountDecision {
   const {

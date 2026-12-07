@@ -7,6 +7,7 @@ import {
   type RuntimeMode,
 } from "@/lib/payments/payment-status-presenter";
 
+// Security: select capability, status and count columns only; never ids, tokens or fingerprints.
 export function redactAccountId(accountId: string | null): string | null {
   if (!accountId) return null;
   return `acct_…${accountId.slice(-4)}`;
