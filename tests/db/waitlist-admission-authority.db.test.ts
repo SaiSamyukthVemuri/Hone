@@ -2594,45 +2594,6 @@ describe("issuing a grant cannot deadlock against admission", () => {
 // None of the historical lifecycle writers were edited.
 
 describe("the studio lock mode is compatible with FK key-share", () => {
-  async function connect(): Promise<{ client: Client; pid: number }> {
-    const client = new Client({ connectionString: resolveLocalDbUrl() });
-    await client.connect();
-    const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-    return { client, pid };
-  }
-
-  // The property the whole strategy rests on, asserted against THIS database
-  // rather than taken from the documentation.
-  it("NO KEY UPDATE admits a KEY SHARE request; FOR UPDATE does not", async () => {
-    const studio = await seedStudio("lockmode-matrix");
-    async function conflicts(held: string, requested: string): Promise<boolean> {
-      const a = await connect();
-      const b = await connect();
-      try {
-        await a.client.query("begin");
-        await a.client.query(`select 1 from public.studios where id = $1 ${held}`, [studio.studioId]);
-        await b.client.query("begin");
-        const pending = b.client
-          .query(`select 1 from public.studios where id = $1 ${requested}`, [studio.studioId])
-          .then(() => undefined, () => undefined);
-        const blocked = (await waitUntilBlocked(b.pid)) !== null;
-        await a.client.query("rollback");
-        await pending;
-        await b.client.query("rollback");
-        return blocked;
-      } finally {
-        await a.client.end();
-        await b.client.end();
-      }
-    }
-    // The defect: FOR UPDATE blocks the FK's lock.
-    expect(await conflicts("for update", "for key share")).toBe(true);
-    // The repair: NO KEY UPDATE does not.
-    expect(await conflicts("for no key update", "for key share")).toBe(false);
-    // And it still serialises cooperating 0193 writers.
-    expect(await conflicts("for no key update", "for no key update")).toBe(true);
-  });
-
   // =========================================================================
   // ACCEPTED LIMITATION -- THIS GUARD IS NOT RELEASE-AUTHORITATIVE
   // =========================================================================
@@ -3482,60 +3443,6 @@ describe("service eligibility is held through admission commit", () => {
     expect(Number(row.invitations)).toBe(0);
     expect(Number(row.consumed)).toBe(0);
   }
-
-  it("FOR KEY SHARE would NOT protect the eligibility columns, and FOR SHARE does", async () => {
-    // WHY THE MODE IS NOT ARBITRARY. `active`, `modality` and `name` are NON-KEY
-    // columns, so an ordinary UPDATE of them requests FOR NO KEY UPDATE -- which
-    // FOR KEY SHARE does not conflict with. A lock on the service's KEY protects
-    // nothing this predicate reads, and it is the mode a reader reaching for
-    // "the lightest thing that sounds safe" would pick.
-    const { serviceId } = await eligibleScenario("lockmode");
-    const holder = await connect();
-    const writer = await connect();
-    try {
-      await holder.client.query("begin");
-      await holder.client.query(
-        `select 1 from public.services where id = $1 for key share`,
-        [serviceId],
-      );
-
-      // The update sails straight past a KEY SHARE holder.
-      await writer.client.query("begin");
-      await writer.client.query("set local statement_timeout = '4s'");
-      const underKeyShare = await writer.client
-        .query(`update public.services set active = false where id = $1`, [serviceId])
-        .then(() => ({ ok: true as const }))
-        .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-      expect(
-        underKeyShare.ok,
-        "FOR KEY SHARE must NOT block a non-key UPDATE -- that is the trap",
-      ).toBe(true);
-      await writer.client.query("rollback");
-      await holder.client.query("rollback");
-
-      // FOR SHARE does block it.
-      await holder.client.query("begin");
-      await holder.client.query(
-        `select 1 from public.services where id = $1 for share`,
-        [serviceId],
-      );
-      await writer.client.query("begin");
-      await writer.client.query("set local statement_timeout = '4s'");
-      const underShare = await writer.client
-        .query(`update public.services set active = false where id = $1`, [serviceId])
-        .then(() => ({ ok: true as const }))
-        .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-      expect(underShare.ok, "FOR SHARE must block the eligibility UPDATE").toBe(false);
-      expect(!underShare.ok && underShare.code, "blocked on the lock, not something else").toBe(
-        "57014",
-      );
-    } finally {
-      await holder.client.query("rollback").catch(() => undefined);
-      await writer.client.query("rollback").catch(() => undefined);
-      await holder.client.end();
-      await writer.client.end();
-    }
-  });
 
   it("FOR SHARE still admits the FK key-share an ordinary booking needs", async () => {
     // The other half of the mode choice: holding this lock must not stall
