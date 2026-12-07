@@ -327,6 +327,7 @@ describe("EMAIL ONLY (Sam, 7 Dec 2026)", () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
       for (const [choice, method] of [["email_only", "sms_otp"], ["texts", "signed_link"]]) {
+        await q(`savepoint tie`);
         await expect(
           q(
             `insert into public.waitlist_sms_reconsent_events
@@ -335,8 +336,56 @@ describe("EMAIL ONLY (Sam, 7 Dec 2026)", () => {
             [A.studioId, e, `\\x${randomBytes(32).toString("hex")}`, OWN_SENDER.A, choice, method],
           ),
         ).rejects.toMatchObject({ code: "23514" });
+        await q(`rollback to savepoint tie`);
       }
     });
+  });
+});
+describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happened)", () => {
+  type Row = { studio_id: string; phone: string; texts_agreed: boolean; email_only: boolean };
+  const read = async (q: UserQuery, sender: string) =>
+    (await q(`select * from public.waitlist_start_reply_entries($1)`, [sender])).rows as Row[];
+  const verify = async (q: UserQuery, id: string) => {
+    await q(`set local session_replication_role = replica`);
+    await q(`update public.new_client_waitlist_entries set mobile_verified_at = now() where id = $1`, [id]);
+    await q(`set local session_replication_role = origin`);
+  };
+  it("the studio holding the number: its open entries, texts agreed only with consent AND a verified mobile, the latest choice", async () => {
+    await rolledBack(async (q) => {
+      const verified = await entry(q, A);
+      await verify(q, verified);
+      const unverified = await entry(q, A, "+16045550612");
+      const noConsent = await entry(q, A, "+16045550613", false);
+      await verify(q, noConsent);
+      const removed = await entry(q, A, "+16045550614");
+      await q(`set local session_replication_role = replica`);
+      await q(`update public.new_client_waitlist_entries set status = 'removed' where id = $1`, [removed]);
+      await q(`set local session_replication_role = origin`);
+      await entry(q, B);
+      const rows = await read(q, OWN_SENDER.A);
+      expect(rows.every((r) => r.studio_id === A.studioId)).toBe(true);
+      const byPhone = Object.fromEntries(rows.map((r) => [r.phone, r]));
+      expect(byPhone[PHONE]).toMatchObject({ texts_agreed: true, email_only: false });
+      expect(byPhone["+16045550612"]).toMatchObject({ texts_agreed: false });
+      expect(byPhone["+16045550613"]).toMatchObject({ texts_agreed: false });
+      expect(byPhone["+16045550614"]).toBeUndefined();
+      expect(unverified).toBeTruthy();
+      expect(await emailOnly(q, A, verified)).toBe("recorded");
+      expect((await read(q, OWN_SENDER.A)).find((r) => r.phone === PHONE)).toMatchObject({ texts_agreed: true, email_only: true });
+    });
+  });
+  it("a number no studio holds, or the shared number: nothing", async () => {
+    await rolledBack(async (q) => {
+      await entry(q, A);
+      expect(await read(q, SHARED)).toEqual([]);
+      expect(await read(q, "+15555550698")).toEqual([]);
+    });
+  });
+  it("service_role only", async () => {
+    for (const role of ["anon", "authenticated"]) {
+      const r = await adminQuery(`select has_function_privilege($1, 'public.waitlist_start_reply_entries(text)', 'execute') as ok`, [role]);
+      expect(r.rows[0].ok, role).toBe(false);
+    }
   });
 });
 describe("APPOINTMENT TEXTS are untouched", () => {

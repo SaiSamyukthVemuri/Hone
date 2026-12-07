@@ -157,6 +157,14 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     expect(start).toContain("It turns back on only texts from that number that you had already agreed to: appointment texts, and that studio's own waitlist texts unless you chose email only for its waitlist.");
     expect(start).not.toContain("it does not turn waitlist texts back on");
     expect(start).not.toContain("shared number");
+    expect(flat("app/sms-consent/page.tsx")).toContain(
+      "Reply START to a studio's number to ask for the texts you agreed to from it, appointment and waitlist, to resume.",
+    );
+    expect(start).toContain(`Appointment texts: "${START_RESUMED_REPLY}"`);
+    expect(start).toContain('The studio\'s waitlist texts: "Texts from [studio] are back on for its waitlist."');
+    expect(start).toContain('Both: "Texts from [studio] are back on, for appointments and its waitlist."');
+    expect(start).toContain(`it replies: "${START_STILL_BLOCKED_REPLY}"`);
+    expect(start).toContain("if we cannot check, no reply is sent.");
     const t = flat("app/privacy/page.tsx");
     expect(t).toContain("Reply STOP at any time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages. See section 9 for what we keep so that we can honour it.");
   });

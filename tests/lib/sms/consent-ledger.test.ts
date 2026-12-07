@@ -306,14 +306,30 @@ describe("parse and sender", () => {
 });
 describe("what Hone may say (Sam, 4 Dec 2026): never more than is true", () => {
   it("START: 'resumed' only when restored AND the read-back verdict is ok", () => {
-    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: true, stillBlocked: false } })).toBe("resumed");
-    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: false, stillBlocked: true } })).toBe("still_blocked");
-    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: false, stillBlocked: false } })).toBe("still_blocked");
-    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: true, stillBlocked: true } })).toBe("still_blocked");
-    expect(chooseStartReply({ outcome: "noop", readBack: { resumes: false, stillBlocked: true } })).toBe("still_blocked");
-    expect(chooseStartReply({ outcome: "noop", readBack: { resumes: true, stillBlocked: false } })).toBe("none");
-    expect(chooseStartReply({ outcome: "duplicate", readBack: { resumes: true, stillBlocked: false } })).toBe("none");
-    expect(chooseStartReply({ outcome: "restored", readBack: null })).toBe("none");
+    const none = { resumed: false, emailOnly: false };
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: true, stillBlocked: false }, waitlist: none })).toBe("resumed");
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: false, stillBlocked: true }, waitlist: none })).toBe("still_blocked");
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: false, stillBlocked: false }, waitlist: none })).toBe("still_blocked");
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: true, stillBlocked: true }, waitlist: none })).toBe("still_blocked");
+    expect(chooseStartReply({ outcome: "noop", readBack: { resumes: false, stillBlocked: true }, waitlist: null })).toBe("still_blocked");
+    expect(chooseStartReply({ outcome: "noop", readBack: { resumes: true, stillBlocked: false }, waitlist: null })).toBe("none");
+    expect(chooseStartReply({ outcome: "duplicate", readBack: { resumes: true, stillBlocked: false }, waitlist: none })).toBe("none");
+    expect(chooseStartReply({ outcome: "restored", readBack: null, waitlist: none })).toBe("none");
+  });
+  it("START (Sam, 7 Dec 2026): the reply says what the START did to appointment AND waitlist texts", () => {
+    const appt = { resumes: true, stillBlocked: false };
+    const noAppt = { resumes: false, stillBlocked: false };
+    const wl = { resumed: true, emailOnly: false };
+    const emailOnly = { resumed: false, emailOnly: true };
+    const nothing = { resumed: false, emailOnly: false };
+    expect(chooseStartReply({ outcome: "restored", readBack: noAppt, waitlist: wl })).toBe("waitlist");
+    expect(chooseStartReply({ outcome: "restored", readBack: appt, waitlist: nothing })).toBe("resumed");
+    expect(chooseStartReply({ outcome: "restored", readBack: appt, waitlist: wl })).toBe("both");
+    expect(chooseStartReply({ outcome: "restored", readBack: noAppt, waitlist: nothing })).toBe("still_blocked");
+    expect(chooseStartReply({ outcome: "restored", readBack: noAppt, waitlist: emailOnly })).toBe("email_only");
+    expect(chooseStartReply({ outcome: "restored", readBack: appt, waitlist: emailOnly })).toBe("resumed_email_only");
+    expect(chooseStartReply({ outcome: "restored", readBack: { resumes: true, stillBlocked: true }, waitlist: wl })).toBe("waitlist");
+    expect(chooseStartReply({ outcome: "restored", readBack: appt, waitlist: null })).toBe("none");
   });
   it("free-text STOP: 'Reply START' only when a START to this number could lift it", () => {
     expect(chooseFreeTextStopReply({ stopOnKnownSender: true, unknownSenderStopStands: false })).toBe("start_can_lift");

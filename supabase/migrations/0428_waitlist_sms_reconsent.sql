@@ -23,7 +23,7 @@
 -- choice is email only, and the waitlist send paths then skip the text (the invitation email goes regardless). No STOP fact is returned.
 --
 -- PRIVILEGES. Both tables: RLS forced, every privilege revoked from public, anon, authenticated and service_role. The internal assessor
--- and the guard: no EXECUTE for anyone. The five service_role functions are revoked from all four roles by name and granted back to
+-- and the guard: no EXECUTE for anyone. The six service_role functions are revoked from all four roles by name and granted back to
 -- service_role only.
 -- ===========================================================================
 
@@ -194,6 +194,38 @@ begin
         order by r.verified_at desc, r.id desc
         limit 1), false));
 end;
+$$;
+
+-- What an inbound START to this number did to waitlist texts (Sam, 7 Dec 2026: the START reply says exactly what happened). The studio
+-- is the one holding exactly one ACTIVE sender with this number (as sms_help_studio_for_number). One row per open entry with a number;
+-- the application matches the number (one TypeScript law) and reads the STOP ledger itself. texts_agreed: consent given and the mobile
+-- verified. email_only: the entry's latest choice. No STOP fact.
+create or replace function public.waitlist_start_reply_entries(
+  p_sender text
+) returns table (studio_id uuid, phone text, texts_agreed boolean, email_only boolean)
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select e.studio_id,
+         e.phone,
+         e.sms_consent_at is not null and e.mobile_verified_at is not null,
+         coalesce((
+           select r.choice = 'email_only'
+             from public.waitlist_sms_reconsent_events r
+            where r.studio_id = e.studio_id and r.entry_id = e.id
+            order by r.verified_at desc, r.id desc
+            limit 1), false)
+    from public.new_client_waitlist_entries e
+   where e.phone is not null
+     and e.status not in ('removed', 'converted')
+     and e.studio_id = (
+           select (pg_catalog.array_agg(s.studio_id))[1]
+             from public.studio_sms_senders s
+            where s.phone_number = p_sender
+              and s.status = 'active'
+           having pg_catalog.count(*) = 1);
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -451,6 +483,12 @@ revoke execute on function public.record_waitlist_sms_email_only(uuid, uuid, tex
 revoke execute on function public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text) from service_role;
 grant execute on function public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text) to service_role;
 
+revoke execute on function public.waitlist_start_reply_entries(text) from public;
+revoke execute on function public.waitlist_start_reply_entries(text) from anon;
+revoke execute on function public.waitlist_start_reply_entries(text) from authenticated;
+revoke execute on function public.waitlist_start_reply_entries(text) from service_role;
+grant execute on function public.waitlist_start_reply_entries(text) to service_role;
+
 comment on function public.waitlist_sms_reconsent_state(uuid, uuid, bytea) is
   'HON-93 (0428). {paused, nonce_used, email_only} for one studio''s waitlist and one entry; no STOP fact. Read only by the waitlist send paths, the waitlist emails and the choice page; never by the appointment verdict. service_role only.';
 comment on function public.begin_waitlist_sms_reconsent(uuid, uuid, jsonb, text[], text, bytea) is
@@ -459,6 +497,8 @@ comment on function public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb
   'HON-93 (0428). Writes a texts choice to waitlist_sms_reconsent_events after the provider approved the code: compare-and-set on the stored number, single use per link, refuses when a STOP arrived after the code was requested. Lifts no STOP. service_role only.';
 comment on function public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text) is
   'HON-93 (0428). Writes an email-only choice to waitlist_sms_reconsent_events from the signed link: compare-and-set on the stored number, single use per link. Never an opt-out stamp. service_role only.';
+comment on function public.waitlist_start_reply_entries(text) is
+  'HON-93 (0428). For the START reply only: the open waitlist entries (studio, number, texts agreed, latest choice email only) of the studio holding exactly one active sender with this number. No STOP fact. service_role only.';
 
 -- ---------------------------------------------------------------------------
 -- In-file self-check
@@ -474,7 +514,8 @@ begin
     'public.waitlist_sms_reconsent_state(uuid, uuid, bytea)',
     'public.begin_waitlist_sms_reconsent(uuid, uuid, jsonb, text[], text, bytea)',
     'public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb, text[], text, bytea, text, text)',
-    'public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text)'] loop
+    'public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text)',
+    'public.waitlist_start_reply_entries(text)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0428 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';

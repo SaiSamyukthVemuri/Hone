@@ -5,6 +5,9 @@ import {
   FREE_TEXT_STOP_REPLY,
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
+  startBothResumedReply,
+  startEmailOnlyKeptReply,
+  startWaitlistResumedReply,
 } from "@/lib/sms/appointment-sms-copy";
 const h = vi.hoisted(() => ({
   validSignature: true,
@@ -25,6 +28,9 @@ const h = vi.hoisted(() => ({
   purposesByStudio: {} as Record<string, string[]>,
   senders: {} as Record<string, string | "fail">,
   notAllowlisted: new Set<string>(),
+  waitlistRows: [] as Array<Record<string, unknown>>,
+  waitlistError: false,
+  helpStudio: null as string | null,
 }));
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
@@ -85,6 +91,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return Promise.resolve({ data: number ? [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: number }] : [], error: null });
         }
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
+        if (fn === "waitlist_start_reply_entries") {
+          return Promise.resolve(h.waitlistError ? { data: null, error: { code: "XX" } } : { data: h.waitlistRows, error: null });
+        }
+        if (fn === "sms_help_studio_for_number") {
+          return Promise.resolve({ data: h.helpStudio ? [{ studio_name: h.helpStudio, display_name: null, help_contact: null }] : [], error: null });
+        }
         if (fn === "suppress_waitlist_prospects") {
           h.suppressArgs.push(args);
           if (h.suppressError) return Promise.resolve({ data: null, error: { code: "08006" } });
@@ -144,6 +156,9 @@ beforeEach(() => {
   h.keywords = [];
   h.purposesByStudio = {};
   h.senders = { s1: TO };
+  h.waitlistRows = [];
+  h.waitlistError = false;
+  h.helpStudio = null;
   process.env.TWILIO_FROM_NUMBER = TO;
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -441,5 +456,85 @@ describe("START", () => {
     h.validSignature = false;
     expect((await say("START")).status).toBe(403);
     expect(h.calls).toEqual([]);
+  });
+});
+
+describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned back on", () => {
+  const STOP_AT = "2026-12-01T10:00:00Z";
+  const lifted = { sender: TO, last_stop_at: STOP_AT, last_start_at: "2026-12-05T10:00:00Z" };
+  const entry = (extra: Record<string, unknown> = {}) => ({ studio_id: "s1", phone: "(647) 555-1234", texts_agreed: true, email_only: false, ...extra });
+  const client = {
+    studio_id: "s1",
+    sms_consent_at: "2026-11-01T00:00:00Z",
+    sms_opted_out_at: STOP_AT,
+    sms_opt_out_source: "twilio_stop",
+    archived_at: null,
+  };
+  const reply = async () => (await say("START")).text();
+  beforeEach(() => {
+    h.keywordAnswer = "restored";
+    h.keywords = [lifted];
+    h.helpStudio = "Glow Studio";
+    h.prospects = [{ id: "e1", studio_id: "s1", phone: FROM, sms_opted_out_at: STOP_AT }];
+  });
+  it("waitlist only, restored: 'Texts from Glow Studio are back on for its waitlist.'", async () => {
+    h.waitlistRows = [entry()];
+    expect(await reply()).toContain(`<Message>${startWaitlistResumedReply("Glow Studio")}</Message>`);
+    expect(startWaitlistResumedReply("Glow Studio")).toBe("Texts from Glow Studio are back on for its waitlist.");
+  });
+  it("appointment only: the appointment line, nothing about a waitlist", async () => {
+    h.prospects = [];
+    h.phoneRows = [client];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await reply();
+    expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+    expect(xml).not.toContain("waitlist");
+  });
+  it("both: one line naming both", async () => {
+    h.waitlistRows = [entry()];
+    h.phoneRows = [client];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    expect(await reply()).toContain(`<Message>${startBothResumedReply("Glow Studio")}</Message>`);
+  });
+  it("neither, permanent block: an unknown-number STOP still stands, so nothing is back on", async () => {
+    h.waitlistRows = [entry()];
+    h.phoneRows = [client];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    h.keywords = [lifted, { sender: null, last_stop_at: "2026-09-01T00:00:00Z", last_start_at: null }];
+    const xml = await reply();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(xml).not.toContain("back on for");
+  });
+  it("neither, unknown number: no studio holds this number, so no waitlist is read as back on", async () => {
+    h.helpStudio = null;
+    h.waitlistRows = [];
+    expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("neither: a later STOP to another studio's number still blocks this studio's waitlist texts", async () => {
+    h.waitlistRows = [entry()];
+    h.keywords = [lifted, { sender: "+16045550999", last_stop_at: "2026-12-06T00:00:00Z", last_start_at: null }];
+    expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("email only chosen, no appointment texts: says the waitlist stays by email", async () => {
+    h.waitlistRows = [entry({ email_only: true })];
+    const xml = await reply();
+    expect(xml).toContain(`<Message>${startEmailOnlyKeptReply("Glow Studio")}</Message>`);
+    expect(xml).not.toContain("back on");
+  });
+  it("email only chosen, appointment texts back on: both facts, in one reply", async () => {
+    h.waitlistRows = [entry({ email_only: true })];
+    h.phoneRows = [client];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    expect(await reply()).toContain(`<Message>${START_RESUMED_REPLY} ${startEmailOnlyKeptReply("Glow Studio")}</Message>`);
+  });
+  it("a waitlist entry without agreed texts, or another phone's entry, is not counted", async () => {
+    h.waitlistRows = [entry({ texts_agreed: false }), entry({ phone: "+16475559999" })];
+    expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("an unreadable waitlist read says nothing rather than guess", async () => {
+    h.waitlistError = true;
+    h.phoneRows = [client];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    expect(await reply()).not.toContain("<Message>");
   });
 });

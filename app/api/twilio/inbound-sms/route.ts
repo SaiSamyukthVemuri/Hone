@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
+import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   isHelpKeyword,
@@ -26,6 +27,9 @@ import {
   FREE_TEXT_STOP_REPLY,
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
+  startBothResumedReply,
+  startEmailOnlyKeptReply,
+  startWaitlistResumedReply,
 } from "@/lib/sms/appointment-sms-copy";
 import {
   readSmsPermissionFacts,
@@ -166,14 +170,29 @@ export async function POST(req: Request): Promise<Response> {
       return twimlResponse(EMPTY_TWIML);
     }
     const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, normalizePhoneForSms(to)) : null;
+    const waitlist = recorded === "restored" ? await readWaitlistStartOutcome(startAdmin, from, to) : null;
     const reply = chooseStartReply({
       outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
       readBack: readBack && readBack.ok ? { resumes: readBack.resumes, stillBlocked: readBack.stillBlocked } : null,
+      waitlist: waitlist && waitlist.ok ? { resumed: waitlist.resumed, emailOnly: waitlist.emailOnly } : null,
     });
     logEvent("twilio_inbound_start", { messageSid, outcome: recorded, reply });
-    if (reply === "resumed") return twimlResponse(messageTwiml(START_RESUMED_REPLY));
-    if (reply === "still_blocked") return twimlResponse(messageTwiml(START_STILL_BLOCKED_REPLY));
-    return twimlResponse(EMPTY_TWIML);
+    const studio = waitlist && waitlist.ok ? waitlist.studioName ?? "" : "";
+    const text =
+      reply === "resumed"
+        ? START_RESUMED_REPLY
+        : reply === "waitlist"
+          ? startWaitlistResumedReply(studio)
+          : reply === "both"
+            ? startBothResumedReply(studio)
+            : reply === "email_only"
+              ? startEmailOnlyKeptReply(studio)
+              : reply === "resumed_email_only"
+                ? `${START_RESUMED_REPLY} ${startEmailOnlyKeptReply(studio)}`
+                : reply === "still_blocked"
+                  ? START_STILL_BLOCKED_REPLY
+                  : null;
+    return twimlResponse(text === null ? EMPTY_TWIML : messageTwiml(text));
   }
 
   if (!isStopKeyword(body)) {

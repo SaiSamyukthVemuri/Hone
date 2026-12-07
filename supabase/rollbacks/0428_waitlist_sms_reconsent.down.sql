@@ -6,6 +6,7 @@
 begin;
 set local lock_timeout = '5s';
 
+drop function if exists public.waitlist_start_reply_entries(text);
 drop function if exists public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text);
 drop function if exists public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb, text[], text, bytea, text, text);
 drop function if exists public.begin_waitlist_sms_reconsent(uuid, uuid, jsonb, text[], text, bytea);

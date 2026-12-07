@@ -3,7 +3,7 @@
   "migrations": {
     "count": 310,
     "last": "0432_studio_taxes.sql",
-    "sha256": "3bd8ed14da10b8c697cf1e14aa5a3c8241a6eaa8d7c7de10fae16d233e95325e"
+    "sha256": "c198a52340d280fbcd54d942ab9563d5bff0611848b1cc57d3dc6cb1ab66f2d0"
   },
   "public": {
     "tables": [
@@ -773,6 +773,7 @@
       "waitlist_sms_reconsent_entry",
       "waitlist_sms_reconsent_guard",
       "waitlist_sms_reconsent_state",
+      "waitlist_start_reply_entries",
       "waive_appointment_fee",
       "whole_session_copy_source_descriptor",
       "withdraw_client_id_photo_consent",

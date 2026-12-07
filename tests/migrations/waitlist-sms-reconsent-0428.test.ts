@@ -16,6 +16,7 @@ const SERVICE_FNS = [
   "public.begin_waitlist_sms_reconsent(uuid, uuid, jsonb, text[], text, bytea)",
   "public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb, text[], text, bytea, text, text)",
   "public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text)",
+  "public.waitlist_start_reply_entries(text)",
 ];
 const TABLES = ["public.waitlist_sms_reconsent_attempts", "public.waitlist_sms_reconsent_events"];
 describe("0428 up", () => {
@@ -115,7 +116,10 @@ describe("0428 up", () => {
   it("touches neither the STOP ledger, the consent ledger nor the appointment verdict", () => {
     expect(code(UP)).not.toMatch(/(insert into|update|delete from) public\.(sms_keyword_events|sms_consent_events|clients|new_client_waitlist_entries)\b/);
     expect(code(UP)).not.toMatch(/function public\.sms_send_permission_facts/);
-    expect(code(UP)).not.toMatch(/phone_verified_at|mobile_verified_at/);
+    expect(code(UP)).not.toMatch(/phone_verified_at/);
+    expect(code(UP)).not.toMatch(/(set\s+|,\s*)mobile_verified_at\s*=|mobile_verified_at\s*:=/);
+    expect(code(UP).match(/mobile_verified_at/g)).toEqual(["mobile_verified_at"]);
+    expect(code(UP)).toContain("e.mobile_verified_at is not null");
   });
   it("carries an in-file privilege self-check", () => {
     const check = UP.slice(UP.indexOf("-- In-file self-check"));
