@@ -2,33 +2,11 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 
-// ===========================================================================
-// SYNTAX-AWARE Supabase write census (Chloe Session 1A amendment)
-// ===========================================================================
-//
-// WHY THIS EXISTS. The first version of the `skin_notes` retirement guard was
-// named "the whole app tree has ZERO skin_notes write expressions" but looped
-// over FIVE hand-listed files. That name was false: a writer added to any other
-// server action, an onboarding helper, an import path, a script, middleware, or
-// behind a variable table expression would have survived while the test stayed
-// green. A census is only worth its name if it walks the tree.
-//
-// It is also the same failure mode this repository has already been bitten by
-// twice — a static guard that matched only the shapes it happened to think of,
-// reported zero, and was believed. So this analyzer:
-//
-//   * walks the real runtime tree (app, lib, components, scripts, middleware);
-//   * parses with the TypeScript compiler API, not proximity regexes;
-//   * resolves the table expression AND the DML payload through same-scope
-//     bindings, so `const patch = { skin_notes }` is caught as readily as an
-//     inline object literal;
-//   * FAILS CLOSED. Anything it cannot resolve — a computed table, a spread it
-//     cannot follow, a chained factory receiver, a conditional or template
-//     target, an opaque helper-returned patch — is reported as UNRESOLVED
-//     rather than skipped. Silence is never treated as absence.
-//
-// Reads are untouched: `.select(...)`, display, exports and type declarations
-// are not writes and are not reported.
+// Syntax-aware Supabase write census over the runtime tree (app, lib, components, scripts, middleware).
+// Constraint: it parses with the TypeScript compiler API, resolves the table and the DML payload through same-scope bindings,
+// and FAILS CLOSED: anything it cannot resolve (a computed table, an unfollowable spread, a chained factory receiver, a
+// conditional or template target, an opaque helper-returned patch) is reported UNRESOLVED, never skipped.
+// Reads (`.select(...)`, display, exports, type declarations) are not writes and are not reported.
 
 const REPO_ROOT = join(__dirname, "..", "..", "..");
 
@@ -251,7 +229,6 @@ function resolvePayloadColumns(
   if (ts.isCallExpression(arg) && ts.isIdentifier(arg.expression)) {
     const helper = resolveImportedFunctionReturn(sf, arg.expression.text);
     if (helper) return resolvePayloadColumns(helper.sf, helper.expr, depth + 1);
-    // Same-file helper?
     const local = localFunctionReturn(sf, arg.expression.text);
     if (local) return resolvePayloadColumns(sf, local, depth + 1);
     return { columns: [], resolved: false };
@@ -449,11 +426,6 @@ export function writesToColumn(
 
   // Could this site be targeting the table in question? A RESOLVED name answers
   // it exactly; an UNRESOLVED table could be anything, including this one.
-  //
-  // This used to ask whether the raw expression text "looked like" a table name
-  // — and a one-letter parameter (`.from(t)`) passes that shape test, so a
-  // variable table target writing skin_notes slipped straight through. The
-  // negative control caught it. Resolution is now tracked explicitly.
   const mayTargetTable = (s: WriteSite) => !s.tableResolved || s.table === table;
 
   // DEFINITE: the payload NAMES the column, on a site that may target the table.
@@ -492,17 +464,8 @@ export function describeSites(sites: WriteSite[]): string {
     .join("\n");
 }
 
-// ===========================================================================
-// IMPORT-SOURCE + RECEIVER PROOFS (Chloe Session 1A amendment)
-// ===========================================================================
-//
-// A guard that asserts `!src.includes("createAdminClient")` proves nothing
-// about where a factory came from. This evades it completely:
-//
-//     import { createAdminClient as createClient } from "@/lib/supabase/admin-server";
-//
-// So these read the import graph and the receiver's data flow instead of the
-// file's characters.
+// Import-source and receiver proofs: these read the import graph and the receiver's data flow, not the file's characters,
+// because `import { createAdminClient as createClient } from "@/lib/supabase/admin-server"` evades a text check.
 
 export type ClientFactoryProof = {
   /** Local binding used in the file, e.g. `createClient`. */

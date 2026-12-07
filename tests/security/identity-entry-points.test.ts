@@ -2,9 +2,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Identity readiness (Privacy R3/R5, Insurance C-1/C-7), app side. Source contracts: they pin who may WRITE a
-// client's identity, where the studio comes from, and that no app code reads a legal name on a receptionist's
-// behalf. The database-level cross-studio and receptionist proofs need a local stack and run in the DB lane.
+// Identity readiness, app side. Source contracts: they pin who may WRITE a client's identity, where the studio comes from,
+// and that no app code reads a legal name on a receptionist's behalf. The database-level cross-studio and receptionist
+// proofs need a local stack and run in the DB lane.
 
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");

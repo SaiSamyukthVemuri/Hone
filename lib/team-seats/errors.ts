@@ -12,7 +12,3 @@ export function seatRefusalMessage(error: { message?: string } | null | undefine
   if (m.includes(FRONT_DESK_NOT_ENABLED)) return FRONT_DESK_OFF_MESSAGE;
   return null;
 }
-
-export function seatsNoticeMessage(code: unknown): string | null {
-  return code === "off" ? FRONT_DESK_OFF_MESSAGE : code === "full" ? FRONT_DESK_FULL_MESSAGE : null;
-}
