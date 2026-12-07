@@ -11,7 +11,7 @@ const COMMANDS: Array<[string, string, string[]]> = [
   ["set_studio_tax_settings", "uuid,integer,text,date", ["authenticated"]],
   ["record_studio_tax_rules", "uuid,integer,text,boolean,boolean,text,date,text,uuid,text", ["service_role"]],
   ["set_studio_tax_collection", "uuid,integer,boolean", ["authenticated"]],
-  ["create_studio_tax", "uuid,text,integer,date", ["authenticated"]],
+  ["create_studio_tax", "uuid,text,integer,date,boolean", ["authenticated"]],
   ["end_studio_tax", "uuid,uuid,date", ["authenticated"]],
   ["withdraw_studio_tax", "uuid,uuid", ["authenticated"]],
   ["set_studio_tax_service_choice", "uuid,uuid,text,uuid,text", ["authenticated"]],
@@ -45,7 +45,7 @@ describe("0442 studio named taxes", () => {
   it("seeds no tax and hard-codes no rate", () => {
     const c = normalizeSql(stripComments(UP));
     expect(c.match(/insert into public\.studio_taxes\b/g)).toHaveLength(1);
-    expect(c).toMatch(/insert into public\.studio_taxes\([^)]*\)\s*values\(p_studio_id,v_label,p_rate_milli_pct,p_effective_from,actor\)/);
+    expect(c).toMatch(/insert into public\.studio_taxes\([^)]*\)\s*values\(p_studio_id,v_label,p_rate_milli_pct,p_effective_from,actor,actor,now\(\)\)/);
     expect(c).not.toContain("'HST'");
     expect(c).not.toContain("13000");
     expect(c).toContain("alter table public.studio_tax_settings drop column tax_name,drop column rate_milli_pct,drop column pricing_mode;");
