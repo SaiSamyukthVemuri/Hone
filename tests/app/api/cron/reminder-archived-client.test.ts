@@ -508,11 +508,12 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
   });
 
-  it("legacy STOP + a later VERIFIED consent for reminders lifts it: the reminder SMS goes", async () => {
+  it("legacy STOP + a later VERIFIED consent for reminders lifts nothing (Sam, 7 Dec 2026: an unknown-sender STOP stays until its scope is resolved)", async () => {
     legacyStop();
     h.state.consents = [{ purpose: "appointment_reminders", last_at: "2026-10-01T00:00:00Z", last_verified_at: "2026-10-01T00:00:00Z" }];
     await run();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
 
   it("legacy STOP + a VERIFIED consent for ANOTHER purpose (confirmations) lifts nothing for reminders", async () => {
