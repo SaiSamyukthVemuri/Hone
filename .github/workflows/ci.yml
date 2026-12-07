@@ -506,8 +506,7 @@ jobs:
   # still runs both files in `npm test` on every non-docs run, so whenever these
   # assertions fail here they fail there too. The required checks, the aggregator and its inputs are
   # unchanged. A skipped heavy lane that its diff needs still fails closed: the
-  # aggregator on skipped shards, ENG-LOOP's REQUIRED_JOB_TABLE on skipped
-  # db/payment/mobile/google.
+  # aggregator on skipped shards.
   #
   # PRs only. On a production push CANONICAL_FRESHNESS is `enforce`, and a stale
   # record there must not cost the merge commit its browser and DB proof. So on
@@ -534,7 +533,7 @@ jobs:
   # for validate to finish and then run WHATEVER its result, for the reason given
   # above: a stale record or a red unit lane there must not cost the merge commit
   # its browser and DB proof. A skipped heavy lane that its diff needs fails
-  # closed as before (the aggregator, ENG-LOOP's REQUIRED_JOB_TABLE), and validate
+  # closed as before (the aggregator), and validate
   # itself is red on that head.
   #
   # Cost: the heavy lanes of a PR run start after validate (p50 9 min, p90 11 min
@@ -597,11 +596,10 @@ jobs:
     #
     # G4 widens WHEN it runs, not what the record step does. A docs-only change
     # to a document a unit test reads (the ledger wording 0179 pins, the
-    # AGENTS.md text the OpenWiki guards read) ran no test at all and broke
+    # AGENTS.md text pstack-hook reads) ran no test at all and broke
     # first on the production push. The classifier names exactly those readers
     # and the second step runs them: unit-only, no build, no DB, no browser.
-    # The job id and name are unchanged because required checks and ENG-LOOP
-    # tables pin them.
+    # The job id and name are unchanged because required checks pin them.
     name: canonical production record (docs-only)
     needs: changes
     if: ${{ needs.changes.outputs.docs_only == 'true' && (needs.changes.outputs.production_record == 'true' || needs.changes.outputs.docs_consistency == 'true') }}
