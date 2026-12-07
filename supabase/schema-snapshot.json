@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 305,
-    "last": "0436_studio_identity_guard.sql",
-    "sha256": "d6a67be76ee947903111b8faf73c3e4e8de1d02bb97394b8dd229ca593aeead7"
+    "count": 306,
+    "last": "0440_consent_signatures_immutable.sql",
+    "sha256": "fbad87ea9aecaa2f16656049bf052965d0a73513da0ec8b1f6819d5878dfd55a"
   },
   "public": {
     "tables": [
@@ -260,6 +260,7 @@
       "client_budget_context_set_studio_id",
       "client_clinical_notes_before_insert",
       "client_clinical_notes_no_update",
+      "client_consent_signatures_immutable",
       "client_id_photo_actor",
       "client_id_photo_can_read",
       "client_id_photo_consent_granted",
