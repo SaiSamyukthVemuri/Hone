@@ -6,11 +6,6 @@ import {
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
 } from "@/lib/sms/appointment-sms-copy";
-
-// 0410 at the inbound route: STOP is recorded in the keyword ledger keyed (To, From) BEFORE the existing row stamps, and START is ONE
-// ledger call that touches no client or waitlist row and creates no consent. A STOP ledger failure is a 500 so Twilio retries (the
-// MessageSid makes the retry one event); a START ledger failure answers 200 (a late retry must not lift a newer STOP). Real: keyword parsing and the route. Substituted: the signature check and the database.
-
 const h = vi.hoisted(() => ({
   validSignature: true,
   keywordAnswer: "recorded" as string | null,
@@ -21,23 +16,18 @@ const h = vi.hoisted(() => ({
   alertThrows: false,
   clients: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
   stamps: [] as Array<Record<string, unknown>>,
-  /** Waitlist prospect rows (waitlist_prospect_suppression_candidates) and the suppress_waitlist_prospects calls. */
   prospects: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
   suppressArgs: [] as Array<Record<string, unknown>>,
   suppressError: false,
   stopState: { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: false } as { occurred_at: string; lifted: boolean } | null,
-  /** Client rows holding the phone, as readTextingResumes reads them (by sms_phone). */
   phoneRows: [] as Array<Record<string, unknown>>,
-  /** The ledger's per-sender keyword facts for the phone, and the purposes each studio holds a worded consent for. */
   keywords: [] as Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>,
   purposesByStudio: {} as Record<string, string[]>,
 }));
-
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
   return { ...real, validateTwilioFormRequest: () => h.validSignature };
 });
-
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
     h.alerts.push(input);
@@ -45,7 +35,6 @@ vi.mock("@/lib/ops/alerts", () => ({
     return Promise.resolve();
   },
 }));
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     const page = () => {
@@ -112,10 +101,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     };
   },
 }));
-
 const FROM_E164 = "+16475551234";
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
-
 const FROM = "+16475551234";
 const TO = "+16045550100";
 const say = (Body: string, MessageSid = "SM1") =>
@@ -126,7 +113,6 @@ const say = (Body: string, MessageSid = "SM1") =>
       body: new URLSearchParams({ From: FROM, To: TO, Body, MessageSid }).toString(),
     }) as never,
   );
-
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
   h.validSignature = true;
@@ -145,13 +131,11 @@ beforeEach(() => {
   h.phoneRows = [];
   h.keywords = [];
   h.purposesByStudio = {};
-  // Today's outbound sender is the number the client writes to.
   process.env.TWILIO_FROM_NUMBER = TO;
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
-
 describe("STOP", () => {
   for (const body of ["STOP", "Stop.", "STOP!", "optout", "REVOKE"]) {
     it(`"${body}" is recorded for (To, From) with its MessageSid FIRST, then the existing row stamps run`, async () => {
@@ -162,14 +146,12 @@ describe("STOP", () => {
       expect(h.calls).toContain("from:clients");
     });
   }
-
   it("a ledger failure is a 500 before any row is read or stamped (Twilio retries)", async () => {
     h.keywordError = true;
     const res = await say("STOP");
     expect(res.status).toBe(500);
     expect(h.calls).toEqual(["rpc:record_sms_keyword"]);
   });
-
   it("a retried STOP (duplicate MessageSid) still runs the row stamps, so a failed first pass is completed", async () => {
     h.keywordAnswer = "duplicate";
     const res = await say("STOP");
@@ -177,17 +159,14 @@ describe("STOP", () => {
     expect(h.calls).toContain("from:clients");
   });
 });
-
 describe("row stamps follow the ledger STOP (Willow 3)", () => {
   const row = () => ({ id: "c1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null });
-
   it("a client row is stamped with the ledger STOP's own time, not the request time", async () => {
     h.clients = [row()];
     const res = await say("STOP");
     expect(res.status).toBe(200);
     expect(h.stamps).toEqual([{ sms_opted_out_at: "2026-12-05T10:00:00.123Z", sms_opt_out_source: "twilio_stop" }]);
   });
-
   it("a Twilio retry of a STOP that a later START already lifted stamps no client row", async () => {
     h.clients = [row()];
     h.keywordAnswer = "duplicate";
@@ -196,9 +175,6 @@ describe("row stamps follow the ledger STOP (Willow 3)", () => {
     expect(res.status).toBe(200);
     expect(h.stamps).toEqual([]);
   });
-
-  // Codex P2 4817943154: the STOP's first attempt recorded the ledger but its stamps failed (500); the person's START landed before
-  // Twilio's retry. START never restores waitlist texts, so the retry must still finish the waitlist suppression, at the STOP's own time.
   it("a retry of a lifted STOP still finishes the waitlist suppression, at the STOP's own time, and stamps no client row", async () => {
     const prospect = { id: "p1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null };
     h.clients = [row()];
@@ -210,7 +186,6 @@ describe("row stamps follow the ledger STOP (Willow 3)", () => {
     expect(h.stamps).toEqual([]);
     expect(h.suppressArgs).toEqual([{ p_entry_ids: ["p1"], p_opted_at: "2026-12-05T10:00:00.123Z" }]);
   });
-
   it("a lifted STOP whose waitlist suppression fails answers 500, so Twilio retries it", async () => {
     h.prospects = [{ id: "p1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null }];
     h.keywordAnswer = "duplicate";
@@ -219,20 +194,17 @@ describe("row stamps follow the ledger STOP (Willow 3)", () => {
     expect((await say("STOP")).status).toBe(500);
   });
 });
-
 describe("free-text opt-outs get Hone's own confirmation; keywords do not (Willow 4)", () => {
   it("'stop texting me' on a known sender with no legacy STOP: the 'Reply START' line", async () => {
     const xml = await (await say("stop texting me")).text();
     expect(xml).toContain(`<Message>${FREE_TEXT_STOP_REPLY}</Message>`);
   });
-
   it("with a legacy (unknown-sender) STOP standing, START could not lift it: the email line, no 'Reply START'", async () => {
     h.keywords = [{ sender: null, last_stop_at: "2026-09-01T00:00:00Z", last_start_at: null }];
     const xml = await (await say("stop texting me")).text();
     expect(xml).toContain(`<Message>${FREE_TEXT_STOP_EMAIL_REPLY}</Message>`);
     expect(xml).not.toContain("Reply START");
   });
-
   it("on an unusable To (sender unknown): the email line", async () => {
     const res = await POST(
       new Request("https://hone.care/api/twilio/inbound-sms", {
@@ -243,12 +215,10 @@ describe("free-text opt-outs get Hone's own confirmation; keywords do not (Willo
     );
     expect(await res.text()).toContain(`<Message>${FREE_TEXT_STOP_EMAIL_REPLY}</Message>`);
   });
-
   it("the keyword STOP keeps the empty response (the carrier confirms it)", async () => {
     expect(await (await say("STOP")).text()).not.toContain("<Message>");
   });
 });
-
 describe("STOP from a From the ledger cannot normalize (required test b)", () => {
   it("still stops: the ledger answers nothing_to_stop, the row stamps still run, and the send gate treats that stamp as a STOP", async () => {
     h.keywordAnswer = "nothing_to_stop";
@@ -262,15 +232,12 @@ describe("STOP from a From the ledger cannot normalize (required test b)", () =>
     expect(res.status).toBe(200);
     expect(h.calls[0]).toBe("rpc:record_sms_keyword");
     expect(h.calls).toContain("from:clients");
-    // The stamp then blocks at send time with no ledger event (tests/lib/sms/consent-ledger.test.ts, "a stamp with NO ledger event").
   });
-
   it("a free-text opt-out ('Stop texting me') is a STOP and reaches the ledger", async () => {
     await say("Stop texting me");
     expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" }]);
   });
 });
-
 describe("START", () => {
   const consentingRow = (studio = "s1", extra: Record<string, unknown> = {}) => ({
     studio_id: studio,
@@ -281,7 +248,6 @@ describe("START", () => {
     ...extra,
   });
   const lifted = { sender: TO, last_stop_at: "2026-12-01T10:00:00Z", last_start_at: "2026-12-05T10:00:00Z" };
-
   for (const body of ["START", "unstop", "Start."]) {
     it(`"${body}" writes one ledger START for (To, From) and touches no row (reads only), creates no consent`, async () => {
       h.keywordAnswer = "restored";
@@ -292,7 +258,6 @@ describe("START", () => {
       expect(h.calls).not.toContain("rpc:record_sms_consent");
     });
   }
-
   it("restored AND the send verdict reads ok for an agreed purpose: 'Texting is back on'", async () => {
     h.keywordAnswer = "restored";
     h.phoneRows = [consentingRow()];
@@ -301,7 +266,6 @@ describe("START", () => {
     const xml = await (await say("START")).text();
     expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
   });
-
   it("restored but a legacy (unknown-sender) STOP still stands: the email line, never 'back on'", async () => {
     h.keywordAnswer = "restored";
     h.phoneRows = [consentingRow()];
@@ -311,7 +275,6 @@ describe("START", () => {
     expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
     expect(xml).not.toContain(START_RESUMED_REPLY);
   });
-
   it("restored but no previously agreed (worded) purpose anywhere: the email line", async () => {
     h.keywordAnswer = "restored";
     h.phoneRows = [consentingRow()];
@@ -319,21 +282,18 @@ describe("START", () => {
     const xml = await (await say("START")).text();
     expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
   });
-
   it("documented: nothing was stopped (noop, nothing standing) -> an EMPTY reply (Twilio's own opt-in reply, if any, is the only one)", async () => {
     h.keywordAnswer = "noop";
     const res = await say("START");
     expect(res.status).toBe(200);
     expect(await res.text()).not.toContain("<Message>");
   });
-
   it("noop because only a legacy STOP stands (START cannot lift it): the email line", async () => {
     h.keywordAnswer = "noop";
     h.keywords = [{ sender: null, last_stop_at: "2026-09-01T00:00:00Z", last_start_at: null }];
     const xml = await (await say("START")).text();
     expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
   });
-
   it("noop with a row-only stamp (old route) still standing: the email line", async () => {
     h.keywordAnswer = "noop";
     h.phoneRows = [consentingRow()];
@@ -341,23 +301,19 @@ describe("START", () => {
     const xml = await (await say("START")).text();
     expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
   });
-
   it("a retried START (duplicate) says nothing again", async () => {
     h.keywordAnswer = "duplicate";
     expect(await (await say("START")).text()).not.toContain("<Message>");
   });
-
   it("a ledger failure answers 200, not 500: a Twilio retry could land after a newer STOP and lift it (fails closed)", async () => {
     h.keywordError = true;
     const res = await say("START");
     expect(res.status).toBe(200);
     expect(await res.text()).not.toContain("<Message>");
-    // ...and an operator SEES it: one durable ops alert, no number in it.
     expect(h.alerts).toHaveLength(1);
     expect(h.alerts[0]).toMatchObject({ severity: "warning", event: "twilio_inbound_start_record_failed", safeDetails: { twilio_message_sid: "SM1" } });
     expect(JSON.stringify(h.alerts[0])).not.toContain(FROM.slice(2));
   });
-
   it("an alert that throws does not change the answer", async () => {
     h.keywordError = true;
     h.alertThrows = true;
@@ -365,19 +321,16 @@ describe("START", () => {
     expect(res.status).toBe(200);
     expect(h.alerts).toHaveLength(1);
   });
-
   it("a recorded START raises no alert", async () => {
     h.keywordAnswer = "restored";
     await say("START");
     expect(h.alerts).toEqual([]);
   });
-
   it("YES is not a START (Sam: START and UNSTOP only): nothing is read or written", async () => {
     const res = await say("YES");
     expect(res.status).toBe(200);
     expect(h.calls).toEqual([]);
   });
-
   it("an invalid signature is refused before any keyword", async () => {
     h.validSignature = false;
     expect((await say("START")).status).toBe(403);

@@ -17,9 +17,6 @@ import {
   type SmsVerdictReason,
 } from "./consent-ledger";
 
-// The database side of lib/sms/consent-ledger.ts: one reader and two writers, each a service_role-only definer (0409 / 0410). Never throws;
-// a failed or malformed read is `{ ok: false }` and every caller fails CLOSED (no SMS; email is a separate channel and is unaffected).
-// Nothing here logs a number.
 
 export type FactsRead = { ok: true; facts: SmsPermissionFacts } | { ok: false };
 
@@ -27,7 +24,6 @@ export async function readSmsPermissionFacts(
   admin: SupabaseClient,
   studioId: string | null,
   phone: string,
-  /** The client row's Twilio-STOP stamp, when there is one: SQL compares it to STARTs and consents at microsecond precision. */
   rowStopAt: string | null = null,
 ): Promise<FactsRead> {
   try {
@@ -46,11 +42,6 @@ export async function readSmsPermissionFacts(
 
 export type AppointmentSmsPermission = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
 
-/**
- * THE appointment-text verdict for one studio, purpose and sender, with that studio's legacy-consent grace decided here and only here.
- * The send check and the START read-back both call it, so the reply to START can never disagree with what the send path will do
- * (Codex P2 4818636602 on #1941: the read-back once omitted the grace).
- */
 export function appointmentSendVerdict(
   facts: SmsPermissionFacts,
   input: {
@@ -58,7 +49,6 @@ export function appointmentSendVerdict(
     purpose: SmsConsentPurpose;
     sender: string | null;
     rowStopAt: string | null;
-    /** The client row's sms_consent_at: the grace covers only a consent recorded before the grace started. */
     rowConsentAt: string | null;
     now?: Date;
   },
@@ -71,7 +61,6 @@ export function appointmentSendVerdict(
   });
 }
 
-/** The send-time check for one appointment SMS: consent for its purpose at this studio and phone, and no standing STOP. */
 export async function checkAppointmentSmsPermission(
   admin: SupabaseClient,
   input: {
@@ -79,11 +68,8 @@ export async function checkAppointmentSmsPermission(
     phone: string;
     smsType: SmsType;
     sender?: string | null;
-    /** The client row's Twilio-STOP stamp (sms_opted_out_at when sms_opt_out_source is 'twilio_stop'); it stands until a later START. */
     rowStopAt?: string | null;
-    /** The client row's sms_consent_at. Required: a legacy-consent grace is decided from it (only a consent before the grace start). */
     rowConsentAt: string | null;
-    /** For the log lines only. */
     appointmentId?: string | null;
   },
 ): Promise<AppointmentSmsPermission> {
@@ -98,14 +84,12 @@ export async function checkAppointmentSmsPermission(
         rowStopAt: input.rowStopAt ?? null,
         rowConsentAt: input.rowConsentAt,
       });
-  // Never silent, never a phone: a grace send is counted (one line per send), and every refusal says why.
   const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
   if (verdict.ok && verdict.grace) console.log(JSON.stringify({ event: "sms_legacy_consent_grace_send", ...line }));
   if (!verdict.ok) console.log(JSON.stringify({ event: "sms_send_permission_skip", reason: verdict.reason, ...line }));
   return verdict;
 }
 
-/** Whether the keyword ledger holds a standing STOP for this phone against today's sender. `{ ok: false }` = unknown (fail closed). */
 export async function ledgerStopStands(
   admin: SupabaseClient,
   phone: string,
@@ -116,7 +100,6 @@ export async function ledgerStopStands(
   return { ok: true, stopped: stopBlocks(read.facts.keywords, currentSmsSender()) };
 }
 
-/** What 0410 record_sms_keyword answered (see decideStop / decideStart), or "error" when it could not be reached. */
 export type KeywordRecord = "recorded" | "restored" | "duplicate" | "nothing_to_stop" | "noop" | "error";
 const KEYWORD_RECORDS: ReadonlySet<string> = new Set(["recorded", "restored", "duplicate", "nothing_to_stop", "noop"]);
 
@@ -138,13 +121,11 @@ export async function recordSmsKeyword(
   }
 }
 
-/** Records a booking's SMS consent, one ledger row per purpose, with the exact wording shown. */
 export async function recordSmsConsent(
   admin: SupabaseClient,
   input: {
     studioId: string;
     clientId: string;
-    /** The phone the client agreed WITH (the submitted number). 0409 records nothing when it is no longer the client's stored number. */
     agreedPhone: string;
     purposes: ReadonlyArray<SmsConsentPurpose>;
     wordingText: string;
@@ -167,7 +148,6 @@ export async function recordSmsConsent(
   }
 }
 
-/** The STOP with this MessageSid: its ledger time and whether a later START on its sender lifted it (0410 sms_stop_event_state). */
 export async function readStopEventState(
   admin: SupabaseClient,
   messageSid: string,
@@ -184,15 +164,8 @@ export async function readStopEventState(
   }
 }
 
-/** Twilio's "attempt to send to unsubscribed recipient": the carrier or Twilio already blocks this (sender, phone). */
 export const PROVIDER_UNSUBSCRIBED_ERROR = 21610;
 
-/**
- * Sam (4 Dec 2026): a 21610 refusal means Twilio blocks this (sender, phone) until the phone sends START to that sender, so Hone records it
- * as a STOP on that sender (0410 record_sms_provider_stop, idempotent: a retry while it stands writes nothing), even where Hone's own
- * consent would allow the text. The sender is the one this deployment sends from (null with a Messaging Service: an unknown-sender STOP).
- * Never throws; a failed write is retried by the next refusal.
- */
 export async function noteProviderOptOut(
   admin: SupabaseClient,
   to: string,
@@ -202,16 +175,9 @@ export async function noteProviderOptOut(
   try {
     await admin.rpc("record_sms_provider_stop", { p_sender: currentSmsSender(), p_phone: to });
   } catch {
-    // best effort: Twilio itself still blocks the pair
   }
 }
 
-/**
- * The read-back behind Hone's START reply. For this phone and the number the START was sent to: does at least one previously agreed purpose, at
- * any studio holding the number, now pass the full send verdict (`resumes`)? And does a block still stand (`stillBlocked`: an
- * unknown-sender STOP, or a Twilio-STOP row stamp the ledger has not lifted)? `{ ok: false }` when anything could not be read: the caller
- * then says nothing rather than guess.
- */
 export async function readTextingResumes(
   admin: SupabaseClient,
   phone: string,
@@ -219,7 +185,6 @@ export async function readTextingResumes(
 ): Promise<{ ok: true; resumes: boolean; stillBlocked: boolean } | { ok: false }> {
   const e164 = normalizePhoneForSms(phone);
   if (!e164) return { ok: true, resumes: false, stillBlocked: false };
-  // START restores only the number that received it (Sam, 7 Dec 2026), so "back on" is judged for texts FROM that number.
   const sender = normalizePhoneForSms(startedNumber);
   try {
     const base = await readSmsPermissionFacts(admin, null, e164);
@@ -241,13 +206,12 @@ export async function readTextingResumes(
     let rowStampStands = false;
     for (const row of rows) {
       if (row.archived_at || !row.sms_consent_at) continue;
-      if (row.sms_opted_out_at && row.sms_opt_out_source !== "twilio_stop") continue; // a practitioner's withdrawal
+      if (row.sms_opted_out_at && row.sms_opt_out_source !== "twilio_stop") continue;
       const rowStopAt = row.sms_opt_out_source === "twilio_stop" ? row.sms_opted_out_at : null;
       const facts = await readSmsPermissionFacts(admin, row.studio_id, e164, rowStopAt);
       if (!facts.ok) return { ok: false };
       if (rowStopStands(facts.facts.keywords, sender, rowStopAt)) rowStampStands = true;
       for (const purpose of SMS_CONSENT_PURPOSES) {
-        // The send path's own verdict, grace included, for this row's studio.
         if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt, rowConsentAt: row.sms_consent_at }).ok) {
           resumes = true;
         }

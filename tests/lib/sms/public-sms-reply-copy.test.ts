@@ -28,10 +28,6 @@ import {
 } from "@/lib/sms/keywords";
 import { stopBlocks } from "@/lib/sms/consent-ledger";
 import { isFreeTextOptOut, isHelpKeyword, isOptOutKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
-
-// HON-93: the public pages say ONLY what the inbound route does. The pages print constants built from the arrays the route matches on and
-// the replies it sends; this file pins both directions so a word or a reply cannot drift between the code and the page.
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const flat = (p: string) =>
   read(p)
@@ -40,9 +36,7 @@ const flat = (p: string) =>
     .replace(/\{" "\}/g, " ")
     .replace(/<\/?strong>/g, "")
     .replace(/\s+/g, " ");
-
 const PAGES = ["app/privacy/page.tsx", "app/terms/page.tsx", "app/sms-terms/page.tsx", "app/sms-consent/page.tsx"];
-
 describe("the listed words are exactly the words the inbound route acts on", () => {
   it("every listed opt-out word opts out, and is printed", () => {
     for (const w of SMS_OPT_OUT_KEYWORDS) {
@@ -76,7 +70,6 @@ describe("the listed words are exactly the words the inbound route acts on", () 
     expect(isFreeTextOptOut("stop by the front desk")).toBe(false);
   });
 });
-
 describe("where a plain request's first clause ends: the printed list is the splitter's list", () => {
   it("every printed break ends the clause, and the page names exactly those breaks", () => {
     expect(PUBLIC_SMS_CLAUSE_BREAKS).toBe("full stop, exclamation mark, question mark, comma, semicolon or line break");
@@ -96,7 +89,6 @@ describe("where a plain request's first clause ends: the printed list is the spl
     expect(read("lib/sms/twilio.ts")).toContain("body.split(FREE_TEXT_CLAUSE_SPLIT, 1)");
   });
 });
-
 describe("the printed replies are the replies the route sends", () => {
   it("the public lines quote the reply constants", () => {
     const optOut = PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ");
@@ -123,7 +115,6 @@ describe("the printed replies are the replies the route sends", () => {
     expect(read("lib/sms/twilio.ts")).toMatch(/from "\.\/keywords"/);
   });
 });
-
 describe("each public page prints the constants and none of the stale claims", () => {
   it("/sms-terms and /sms-consent print every opt-out, reply and START line", () => {
     for (const f of ["app/sms-terms/page.tsx", "app/sms-consent/page.tsx"]) {
@@ -150,18 +141,12 @@ describe("each public page prints the constants and none of the stale claims", (
     }
   });
 });
-
 describe("the shared-sender pilot wording (Sam, 5 Dec 2026) and Privacy's reviewed wording (4a / A / B / 4b / 4c)", () => {
-  // SHARED-SENDER DEPENDENCY. The scope sentence says a STOP blocks texts from Hone's SHARED number, for every studio using it. That is
-  // true only while every text leaves from ONE Hone-wide sender. Before studio-specific numbers go live (the per-studio senders PR, migration 0423) this wording,
-  // the START lines and /privacy's opt-out record paragraph must be rewritten for per-number behaviour, with tests that prove it, and
-  // re-reviewed by Privacy. The guard below fails the moment a send path resolves a studio's own sender, so that cannot be skipped.
   it("the scope sentence describes the shared sender only", () => {
     expect(PUBLIC_SMS_STOP_SCOPE).toBe(
       "This stops texts from Hone's shared number to that phone, for every studio that uses it, including for client or waitlist records added later and any reminder already queued.",
     );
     expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("to Hone's shared number");
-    // START does not lift a waitlist row's stamp (lib/sms/phone-suppression-lookup.ts: "START does not restore waitlist texts").
     expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("It turns back on only appointment texts you had already agreed to");
     const t = flat("app/privacy/page.tsx");
     expect(t).toContain("Reply STOP at any time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages. See section 9 for what we keep so that we can honour it.");
@@ -170,7 +155,6 @@ describe("the shared-sender pilot wording (Sam, 5 Dec 2026) and Privacy's review
     expect(PUBLIC_SMS_START_LINES.join(" ")).toContain(PUBLIC_SMS_START_NUMBER_SCOPE);
     expect(PUBLIC_SMS_START_NUMBER_SCOPE).toBe("A START turns texts back on only from the number you send it to.");
     expect(flat("app/sms-consent/page.tsx")).toContain("Reply START to the same number to ask for texts from that number to resume.");
-    // the behaviour behind the sentence: a STOP to X, then START to X, lifts X and not Y; START to Y then lifts Y
     const X = "+15550000101";
     const Y = "+15550000102";
     const startedX = [{ sender: X, lastStopAt: "2026-12-01T00:00:00Z", lastStartAt: "2026-12-02T00:00:00Z" }];
