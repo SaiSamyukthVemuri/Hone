@@ -1328,3 +1328,9 @@ deployment, route smoke and human acceptance.
 | **#2130** | `01-ops/2130-release-receipt.json` | Squash-merged | Final team-invitation status (migration not applied to production) | `e9deb88d8`, READY on Vercel Production (`dpl_4mJUjPkxLJ8kwbFmim4N5q4JznSq`). |
 | **#2126** | `01-ops/2126-release-receipt.json` | Squash-merged | Unit-lane compile cache | `015ff4409`, READY on Vercel Production (`dpl_6StY14obhWDeuaFBPw3z8ohS3E8U`). |
 | **#2141** | none | Squash-merged | Production record refresh 124 | `2fd3467bc`, READY on Vercel Production (`dpl_ETA3WnaEeBVHHLGSsLYb8RmNu2Lm`). |
+| **#2150** | none | Squash-merged | Production record refresh 125 | `3ce4d4992`, READY on Vercel Production (`dpl_6hJzdFr8fgmuWdpKNn4xPmS1kHGw`). |
+| **#2154** | `01-ops/2154-release-receipt.json` | Squash-merged | Production apply record for 0387 | `00d735050`, READY on Vercel Production (`dpl_4o8wGHrXjSjPdKUSJwTGMeXaFBGM`). |
+| **#2134** | `01-ops/2134-release-receipt.json` | Squash-merged | Re-invite after revoke test | `d179dabd2`, READY on Vercel Production (`dpl_HhdASUY3mWD4cDXxro8t8dHPeZxs`). |
+| **#2143** | `01-ops/2143-release-receipt.json` | Squash-merged | Incremental typecheck | `6ac62da27`, READY on Vercel Production (`dpl_FYbpbCSyX4ZvaRFxQyWQQoFADs3F`). |
+| **#2156** | `01-ops/2156-release-receipt.json` | Squash-merged | Production apply record for 0388 | `2cf4006f7`, READY on Vercel Production (`dpl_3v2zcDgHCFwkdQepJfXuiMAYVBPM`). |
+| **#2116** | `01-ops/2116-release-receipt.json` | Squash-merged | Membership read during token verification | `8c2b5ab54`, READY on Vercel Production (`dpl_6xnyLwsSMzbbpBedeU6BhMvL2R8A`). |
