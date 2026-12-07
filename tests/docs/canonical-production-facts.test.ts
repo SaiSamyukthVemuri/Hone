@@ -131,8 +131,6 @@ const NON_SHIPPING_ROOTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^playwright(\.[\w.-]+)?\.config\./, "test-runner configuration"],
   [/^vitest(\.[\w.-]+)?\.config\./, "test-runner configuration"],
   [/^eslint\.config\./, "linter configuration: gates the build, never served by it"],
-  [/^openwiki\//, "OpenWiki generated docs, Claim sidecars and run metadata: never built or served"],
-  [/^\.openwikiignore$/, "OpenWiki read-boundary configuration: never built or served"],
 ];
 function productionBuildScripts(): string[] {
   const pkg = JSON.parse(read("package.json")) as { scripts?: Record<string, string> };
@@ -1439,10 +1437,6 @@ describe("RULE A — current-state.md pins a real, current production SHA", () =
       "vitest.config.ts",
       "docs/production/current-state.md",
       "README.md",
-      "openwiki/.claims/payments/stripe-payments-and-settlement.json",
-      "openwiki/.last-update.json",
-      "openwiki/.page-manifest.json",
-      ".openwikiignore",
     ]) {
       expect(deployed(f), `${f} must NOT count as deployed runtime`).toBe(false);
     }

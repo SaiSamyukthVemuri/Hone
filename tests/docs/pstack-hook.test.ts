@@ -57,11 +57,11 @@ describe("pstack-required hook", () => {
       expect(ctx).not.toContain("Before acting");
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
-  it("AGENTS.md keeps the pstack default and the Codex/OpenWiki instructions", () => {
+  it("AGENTS.md keeps the pstack default and the DRAFT-DEFERRED instructions", () => {
     const a = read("AGENTS.md");
     expect(a).toContain("Use pstack for all Hone development work.");
     expect(a).toContain("[Hone's pstack workflow](docs/engineering/pstack.md)");
-    expect(a).toContain("## OpenWiki");
+    expect(a).not.toContain("OpenWiki");
     expect(a).toContain("## DRAFT-DEFERRED");
   });
 });
