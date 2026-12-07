@@ -206,3 +206,38 @@ export async function updateNewClientAdmissionModeAction(
   revalidatePath("/settings/booking", "layout");
   redirect(failureCode ? bookingSettingsErrorUrl(failureCode, "link") : "/settings/booking/link?saved=1");
 }
+
+export async function updatePublicPractitionerChoiceAction(
+  formData: FormData,
+): Promise<void> {
+  let failureCode: BookingSettingsErrorCode | null = null;
+  try {
+    const { studioId } = await assertOwner();
+    const enabled = formData.get("public_practitioner_choice_enabled") === "on";
+    const supabase = await createClient();
+    const { error } = await supabase
+      .from("studios")
+      .update({ public_practitioner_choice_enabled: enabled })
+      .eq("id", studioId);
+    if (error) {
+      console.error(
+        JSON.stringify({
+          event: "practitioner_choice_update_failed",
+          code: dbErrorCode(error),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      failureCode = "practitioner_choice_save_failed";
+    }
+  } catch (err) {
+    failureCode =
+      err instanceof BookingSettingsError ? err.code : "practitioner_choice_save_failed";
+  }
+
+  revalidatePath("/settings/booking", "layout");
+  redirect(
+    failureCode
+      ? bookingSettingsErrorUrl(failureCode, "link")
+      : "/settings/booking/link?saved=1",
+  );
+}

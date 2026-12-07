@@ -130,6 +130,7 @@ describe("Settings R2: the remaining edit-then-save forms are guarded (Insurance
     ["app/(app)/settings/booking/BookingView.tsx", "booking-window"],
     ["app/(app)/settings/booking/BookingView.tsx", "booking-link"],
     ["app/(app)/settings/booking/BookingView.tsx", "booking-new-clients"],
+    ["app/(app)/settings/booking/BookingView.tsx", "booking-practitioner-choice"],
     ["app/(app)/settings/services/page.tsx", "service-edit-"],
     ["app/(app)/settings/services/page.tsx", "service-create"],
     ["app/(app)/settings/availability/AvailabilityClient.tsx", "availability-day"],
@@ -181,7 +182,7 @@ describe("Insurance #1301 G1-G3 (1 Nov)", () => {
     expect(src).toMatch(/awaiting\.current = true/);
   });
   it.each([
-    ["app/(app)/settings/booking/BookingView.tsx", 3],
+    ["app/(app)/settings/booking/BookingView.tsx", 4],
     ["app/(app)/settings/services/page.tsx", 2],
   ])("G1: %s passes a per-render token to every FormDirtyGuard", (file, n) => {
     const src = read(file);
