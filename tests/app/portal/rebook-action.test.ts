@@ -21,6 +21,9 @@ const INACTIVE_SERVICE = "77777777-7777-4777-8777-777777777777";
 const PRACTITIONER_ID = "88888888-8888-4888-8888-888888888888";
 const APPOINTMENT_ID = "99999999-9999-4999-8999-999999999999";
 const SLUG = "waitlisted-studio";
+const FREE_CONSULT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PAID_CONSULT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const NAMED_FREE_CONSULT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const START = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
 START.setUTCSeconds(0, 0);
 const START_ISO = START.toISOString();
@@ -64,6 +67,9 @@ const scenario = {
   studioMissing: false,
   sendConfirmationEmails: true,
   policyFlags: {} as Record<string, boolean>,
+  admissionMode: null as string | null,
+  admissionSetAt: null as string | null,
+  admissionReadError: null as { code: string } | null,
   notifyPractitioner: true,
   serviceReadError: null as { code: string } | null,
   rangeReadFails: false,
@@ -94,6 +100,33 @@ const SERVICE_ROWS = [
     active: false,
   },
   {
+    id: FREE_CONSULT_ID,
+    studio_id: SESSION_STUDIO,
+    name: "Consultation",
+    modality: "consultation",
+    price_cents: 0,
+    default_duration_minutes: 30,
+    active: true,
+  },
+  {
+    id: PAID_CONSULT_ID,
+    studio_id: SESSION_STUDIO,
+    name: "Consultation",
+    modality: "consultation",
+    price_cents: 5_000,
+    default_duration_minutes: 30,
+    active: true,
+  },
+  {
+    id: NAMED_FREE_CONSULT_ID,
+    studio_id: SESSION_STUDIO,
+    name: "NEW CLIENT Consultation",
+    modality: null,
+    price_cents: 0,
+    default_duration_minutes: 30,
+    active: true,
+  },
+  {
     id: OTHER_STUDIO_SERVICE,
     studio_id: OTHER_STUDIO,
     name: "Another studio's service",
@@ -102,7 +135,7 @@ const SERVICE_ROWS = [
     active: true,
   },
 ];
-function resolveRow(table: string, f: Record<string, unknown>) {
+function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
   if (table === "clients") {
     if (scenario.clientReadError) return { data: null, error: scenario.clientReadError };
     if (f.id !== SESSION_CLIENT || f.studio_id !== SESSION_STUDIO) {
@@ -123,6 +156,9 @@ function resolveRow(table: string, f: Record<string, unknown>) {
   }
   if (table === "studios") {
     if (scenario.studioReadError) return { data: null, error: scenario.studioReadError };
+    if (scenario.admissionReadError && columns.includes("new_client_admission_mode")) {
+      return { data: null, error: scenario.admissionReadError };
+    }
     if (scenario.studioMissing || f.id !== SESSION_STUDIO) {
       return { data: null, error: null };
     }
@@ -138,6 +174,8 @@ function resolveRow(table: string, f: Record<string, unknown>) {
         public_booking_horizon_months: scenario.horizonMonths,
         send_confirmation_emails: scenario.sendConfirmationEmails,
         ...scenario.policyFlags,
+        new_client_admission_mode: scenario.admissionMode,
+        new_client_admission_mode_set_at: scenario.admissionSetAt,
         show_treatment_time_to_clients: false,
         notify_practitioner_on_new_booking: scenario.notifyPractitioner,
       },
@@ -189,8 +227,12 @@ function makeChain(table: string) {
   const filters: Record<string, unknown> = {};
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
+  let columns = "";
   Object.assign(chain, {
-    select: self,
+    select: (value: string) => {
+      columns = value;
+      return chain;
+    },
     order: self,
     limit: self,
     is: (col: string, val: unknown) => {
@@ -203,7 +245,7 @@ function makeChain(table: string) {
     },
     maybeSingle: async () => {
       reads.push({ table, filters: { ...filters } });
-      return resolveRow(table, filters);
+      return resolveRow(table, filters, columns);
     },
     single: async () => {
       reads.push({ table, filters: { ...filters } });
@@ -437,6 +479,9 @@ beforeEach(() => {
     studioMissing: false,
     sendConfirmationEmails: true,
     policyFlags: {},
+    admissionMode: null,
+    admissionSetAt: null,
+    admissionReadError: null,
     notifyPractitioner: true,
     serviceReadError: null,
     rangeReadFails: false,
@@ -817,6 +862,123 @@ describe("K. a WAIT-enabled studio still lets an authenticated returning client 
       "@/lib/booking/new-client-waitlist"
     );
     expect(isNewClientWaitlistEnabled(SLUG)).toBe(true);
+  });
+});
+describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable from the portal", () => {
+  it("refuses to book the free consultation, before any appointment command", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    if (out.ok) throw new Error("unreachable");
+    expect(out.code).toBe("service_unavailable");
+    expect(commits(), "no appointment command for a waitlist-only consultation").toHaveLength(0);
+  });
+  it("refuses the name-only free consultation the same way", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: NAMED_FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+  it("offers no times and no next-available day for it", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const slots = await loadPortalRebookSlotsAction({
+      serviceId: FREE_CONSULT_ID,
+      date: START_ISO.slice(0, 10),
+    });
+    expect(slots.ok).toBe(false);
+    if (slots.ok) throw new Error("unreachable");
+    expect(slots.code).toBe("service_unavailable");
+    const next = await loadPortalRebookNextAvailableAction({
+      serviceId: FREE_CONSULT_ID,
+      fromDate: START_ISO.slice(0, 10),
+    });
+    expect(next.ok).toBe(false);
+    if (next.ok) throw new Error("unreachable");
+    expect(next.code).toBe("service_unavailable");
+  });
+  it("leaves it off the portal menu", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    expect(ids).not.toContain(FREE_CONSULT_ID);
+    expect(ids).not.toContain(NAMED_FREE_CONSULT_ID);
+    expect(ids).toEqual(expect.arrayContaining([SERVICE_ID, PAID_CONSULT_ID]));
+  });
+  it("CONTROL: an ordinary treatment still books at the same studio", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form());
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+  });
+  it("CONTROL: a PAID consultation still books (the rule is free consultations only)", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: PAID_CONSULT_ID }));
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+  });
+  const STAMPED = "2026-01-01T00:00:00Z";
+  it("stored CLOSED, slug NOT on the env list: the free consultation is refused", async () => {
+    scenario.admissionMode = "closed";
+    scenario.admissionSetAt = STAMPED;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    if (out.ok) throw new Error("unreachable");
+    expect(out.code).toBe("service_unavailable");
+    expect(commits()).toHaveLength(0);
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    expect(ids).not.toContain(FREE_CONSULT_ID);
+    expect(ids).not.toContain(NAMED_FREE_CONSULT_ID);
+  });
+  it("stored WAITLIST, slug NOT on the env list: the free consultation is refused", async () => {
+    scenario.admissionMode = "waitlist";
+    scenario.admissionSetAt = STAMPED;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+  it("CONTROL: stored OPEN, slug NOT on the env list: the free consultation still books", async () => {
+    scenario.admissionMode = "open";
+    scenario.admissionSetAt = STAMPED;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+  });
+  it("stored OPEN but the slug IS on the env list: still refused (either authority suffices)", async () => {
+    scenario.admissionMode = "open";
+    scenario.admissionSetAt = STAMPED;
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+  it("CONTROL: a treatment and a paid consultation still book at a CLOSED studio", async () => {
+    scenario.admissionMode = "closed";
+    scenario.admissionSetAt = STAMPED;
+    expect((await bookAnotherAppointmentAction(form())).ok).toBe(true);
+    expect((await bookAnotherAppointmentAction(form({ serviceId: PAID_CONSULT_ID }))).ok).toBe(true);
+    expect(commits()).toHaveLength(2);
+  });
+  it("an unreadable admission mode is 'unavailable', never a menu", async () => {
+    scenario.admissionReadError = { code: "57014" };
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    expect(await getPortalBookableServices(SESSION_STUDIO)).toBeNull();
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+  it("an unreadable studio row is 'unavailable', never a menu", async () => {
+    scenario.studioReadError = { code: "57014" };
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    expect(await getPortalBookableServices(SESSION_STUDIO)).toBeNull();
+  });
+  it("CONTROL: the free consultation still books at a studio that is not waitlisted", async () => {
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    expect(ids).toContain(FREE_CONSULT_ID);
   });
 });
 describe("the portal confirmation follows the studio's cancel/reschedule flags", () => {

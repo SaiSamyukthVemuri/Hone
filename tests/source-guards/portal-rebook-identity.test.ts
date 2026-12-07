@@ -431,6 +431,25 @@ describe("P1-1. services come from the portal-authorized admin read", () => {
     );
     expect(loader).toMatch(/if\s*\(error\)\s*\{[\s\S]*?return null;/);
   });
+  it("EMERG-01: the loader drops a waitlist-only free consultation through the canonical predicate", () => {
+    const loader = queries.slice(
+      queries.indexOf("export async function getPortalBookableServices"),
+      queries.indexOf("export function pickPortalBookableService"),
+    );
+    const canonical = /!isFreeConsultWaitlistOnlyReschedule\(/;
+    expect(loader).toMatch(canonical);
+    expect(queries).toMatch(/from\s+["']@\/lib\/booking\/free-consult-reschedule-policy["']/);
+    expect(`.filter((s) => s.price_cents !== 0)`).not.toMatch(canonical);
+  });
+  it("the loader also asks the canonical new-client admission reader", () => {
+    const loader = queries.slice(
+      queries.indexOf("export async function getPortalBookableServices"),
+      queries.indexOf("export function pickPortalBookableService"),
+    );
+    expect(loader).toMatch(/getNewClientAdmissionMode\(\{\s*id:\s*studioId/);
+    expect(loader).toMatch(/newClientMayBook\(admission\)/);
+    expect(loader).not.toMatch(/new_client_admission_mode/);
+  });
   it("the menu, the validation and the duration all come from that one read", () => {
     expect(CODE).toContain("getPortalBookableServices");
     expect(CODE).toContain("pickPortalBookableService");
