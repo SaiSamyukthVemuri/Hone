@@ -64,9 +64,29 @@ function isAncestor(since, sha) {
   }
 }
 
+// Constraint: a main run that failed only on lane time budgets ran every test green, so it counts.
+// Constraint: the JUnit upload runs always(), so a run with any other failed step is refused.
+export const BUDGET_STEP = /^Lane time budget \(/;
+// Constraint: the aggregator fails with its shards, so it counts only beside a budget-only shard.
+export const BROWSER_AGGREGATOR = "browser e2e (local stack)";
+export const BROWSER_SHARD = /^browser shard /;
+
+/** @param {Array<{ name: string, conclusion: string | null, steps?: Array<{ name: string, conclusion: string | null }> }>} jobs */
+export function failedOnlyOnBudget(jobs) {
+  const ok = (c) => c === "success" || c === "skipped" || c === "neutral";
+  const failedJobs = jobs.filter((j) => !ok(j.conclusion));
+  const own = failedJobs.filter((j) => j.name !== BROWSER_AGGREGATOR);
+  const budgetOnly = (j) => {
+    const failed = (j.steps ?? []).filter((s) => !ok(s.conclusion));
+    return j.conclusion === "failure" && failed.length > 0 && failed.every((s) => s.conclusion === "failure" && BUDGET_STEP.test(s.name));
+  };
+  if (own.length === 0 || !own.every(budgetOnly)) return false;
+  return own.length === failedJobs.length || own.some((j) => BROWSER_SHARD.test(j.name));
+}
+
 function fetchRuns({ since, maxRuns, scan }) {
   const listed = JSON.parse(
-    gh(["api", `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=${scan}`]),
+    gh(["api", `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=${scan}`]),
   ).workflow_runs;
   const work = mkdtempSync(path.join(tmpdir(), "lane-time-baseline-"));
   const runs = [];
@@ -75,6 +95,13 @@ function fetchRuns({ since, maxRuns, scan }) {
     for (const run of listed) {
       if (Object.values(counts).every((n) => n >= maxRuns)) break;
       if (since && !isAncestor(since, run.head_sha)) continue;
+      let note = "";
+      if (run.conclusion !== "success") {
+        if (run.conclusion !== "failure") continue;
+        const jobs = JSON.parse(gh(["api", `repos/{owner}/{repo}/actions/runs/${run.id}/jobs?per_page=100`])).jobs;
+        if (!failedOnlyOnBudget(jobs)) continue;
+        note = " (failed only on a lane time budget; every test step passed)";
+      }
       const dir = path.join(work, String(run.id));
       try {
         gh(["run", "download", String(run.id), "--repo", repoSlug(), "--pattern", "junit-*", "--dir", dir]);
@@ -84,7 +111,7 @@ function fetchRuns({ since, maxRuns, scan }) {
       const parsed = readRunDir(dir, String(run.id));
       for (const lane of Object.keys(parsed.lanes)) counts[lane]++;
       runs.push(parsed);
-      console.error(`run ${run.id} (${run.head_sha.slice(0, 9)}): ${Object.keys(parsed.lanes).join(", ") || "no timing artifacts"}`);
+      console.error(`run ${run.id} (${run.head_sha.slice(0, 9)}): ${Object.keys(parsed.lanes).join(", ") || "no timing artifacts"}${note}`);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -125,7 +152,8 @@ function main(argv) {
   console.log("\nleave-one-out replay (each run against a baseline built from the others):");
   for (const r of rows) {
     const pct = r.ratio === null ? "n/a" : `${((r.ratio - 1) * 100).toFixed(1)}%`.padStart(6);
-    console.log(`  ${r.lane.padEnd(15)} ${r.run}  factor ${r.measuredFactor === null ? "  n/a" : r.measuredFactor.toFixed(3)}  ${pct}  excess ${r.excessSeconds.toFixed(1)}s  ${r.verdict}`);
+    const factors = r.measuredFactor === null ? "runner n/a  upper n/a" : `runner ${r.measuredFactor.toFixed(3)}  upper ${r.upperMeasuredFactor.toFixed(3)}`;
+    console.log(`  ${r.lane.padEnd(15)} ${r.run}  ${factors}  ${pct}  excess ${r.excessSeconds.toFixed(1)}s  files over ${r.overUnits.length}  ${r.verdict}`);
   }
   const reds = rows.filter((r) => r.verdict !== "within-budget" && r.verdict !== "no-comparable-time");
   if (reds.length) console.log(`\nWARNING: ${reds.length} unchanged main runs would fail against their peers. Check runner noise before committing.`);

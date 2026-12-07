@@ -343,18 +343,25 @@ from the script's constants.
 `Lane time budget (<lane>)` step (`scripts/ci/lane-time-budget.mjs`) compares the
 lane's test execution, read from the JUnit the job already wrote, with
 `scripts/ci/lane-time-baseline.json` for the same Vitest files or Playwright tests.
+The unit lane's step runs in its own `lane time budget (unit)` job, because every
+heavy lane needs `validate` to succeed and a timing red there skipped them all.
 Setup is never timed. Its limits are `POLICY` and `LANES` in that script, not restated
-here. Runner speed alone moved whole unchanged lanes by up to 1.5x, so the median
-per-unit ratio is divided out first, within a band: a slowdown spread evenly over a
-whole lane reads as runner speed until it leaves the band. Vitest files are also judged
-one by one; Playwright tests are not, because a retried test's JUnit time sums both
-attempts. Tests new since the baseline are listed, not budgeted, but new cases in an
-existing Vitest file count. For an intended slowdown, set that unit's entry in the
-baseline to the seconds the step printed, in the same PR. **Refresh the whole baseline
-deliberately** after a merge that changes lane speed (a speed-up, a worker or shard
-change): `node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`, after
-fetching main. It replays every run it used against the others and warns if any would
-fail.
+here. Runner speed alone moved whole unchanged lanes by up to 1.5x, so it is read
+from the per-unit time ratios and divided out, within a band. The median judges the
+lane total. The upper quartile judges each Vitest file, and a failing lane total must
+exceed it too, so a PR that speeds up most files cannot make the unchanged ones read
+slow. A slowdown spread over more than a quarter of a lane's units reads as runner
+speed until it leaves the band. Playwright tests are judged only as a lane total, and
+a test that passed on retry counts only its passing attempt (`includeRetries` on each
+Playwright config's JUnit reporter). Tests new since the baseline are listed, not
+budgeted, but new cases in an existing Vitest file count. For an intended slowdown,
+set that unit's entry in the baseline to the "set to" seconds the step printed, in
+the same PR; a renamed key is a hand edit too, since the generator reads only main
+runs. **Refresh the whole baseline deliberately** after a merge that changes lane
+speed (a speed-up, a worker or shard change):
+`node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`, after fetching main.
+It also counts main runs that failed only on a budget, replays every run it used
+against the others and warns if any would fail.
 
 ---
 

@@ -6,15 +6,20 @@ import { fileURLToPath } from "node:url";
 
 export const BASELINE_PATH = fileURLToPath(new URL("./lane-time-baseline.json", import.meta.url));
 
-// Constraint: runners moved unchanged lanes 0.84-1.50x (Dec 2026); the median per-unit ratio is divided out.
+// Constraint: unchanged lanes ran 0.84-1.50x apart by runner (Dec 2026); per-unit ratios divide it out.
+// Constraint: the lane total uses the median ratio; the upper quartile alone hid +30-100% slowdowns.
+// Constraint: files use the upper quartile, since sped-up files drag the median down (PR #2107 review).
+// Constraint: a lane total also fails only above the upper quartile, for the same speed-up reason.
 export const POLICY = Object.freeze({
   threshold: 0.2,
   floorSeconds: 1,
   minFactorKeys: 10,
+  runnerQuantile: 0.5,
+  upperQuantile: 0.75,
   factorBand: Object.freeze([0.9, 1.5]),
 });
 
-// Constraint: a retried Playwright test's JUnit time sums both attempts, so only Vitest files are judged alone.
+// Constraint: Playwright tests are judged as a lane total only; one test moved 61 s between green runs.
 // Constraint: only the browser lane's specs vary by PR; elsewhere a run matching no baselined unit is a broken key.
 export const LANES = Object.freeze({
   unit: { artifact: /^junit-vitest-unit$/, minDeltaSeconds: 30, unitMinDeltaSeconds: 5, selectsPerPr: false },
@@ -95,11 +100,18 @@ export function readLaneReports(dir) {
   return { files, units, testcases, skipped };
 }
 
-export const median = (values) => {
+/**
+ * @param {number[]} values
+ * @param {number} q linear interpolation between the nearest ranks (numpy's default), so 0.5 is the median
+ * @returns {number}
+ */
+export const quantile = (values, q) => {
   const s = [...values].sort((a, b) => a - b);
-  const mid = s.length >> 1;
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  const at = (s.length - 1) * q;
+  const lo = Math.floor(at);
+  return lo + 1 < s.length ? s[lo] + (s[lo + 1] - s[lo]) * (at - lo) : s[lo];
 };
+export const median = (values) => quantile(values, 0.5);
 
 /**
  * @param {Record<string, number>} baseline seconds per unit
@@ -122,17 +134,27 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
     currentSeconds += cur;
   }
   const ratios = matched.filter((m) => m.base >= policy.floorSeconds).map((m) => m.cur / m.base);
-  const measuredFactor = ratios.length >= policy.minFactorKeys ? median(ratios) : null;
+  const measure = (q) => (ratios.length >= policy.minFactorKeys ? quantile(ratios, q) : null);
   const [lo, hi] = policy.factorBand;
-  const factor = measuredFactor === null ? hi : Math.min(hi, Math.max(lo, measuredFactor));
+  const clamp = (f) => (f === null ? hi : Math.min(hi, Math.max(lo, f)));
+  const measuredFactor = measure(policy.runnerQuantile);
+  const factor = clamp(measuredFactor);
+  const upperMeasuredFactor = measure(policy.upperQuantile);
+  const upperFactor = clamp(upperMeasuredFactor);
   const expectedSeconds = baseSeconds * factor;
+  const upperExpectedSeconds = baseSeconds * upperFactor;
   const excessSeconds = currentSeconds - expectedSeconds;
   const ratio = baseSeconds > 0 ? currentSeconds / expectedSeconds : null;
-  const byExcess = matched.map((m) => ({ ...m, excess: m.cur - m.base * factor })).sort((a, b) => b.excess - a.excess);
+  const normalised = (cur) => cur / (measuredFactor ?? 1);
+  const against = (f) =>
+    matched.map((m) => ({ ...m, excess: m.cur - m.base * f, normalised: normalised(m.cur) })).sort((a, b) => b.excess - a.excess);
+  const byExcess = against(factor);
   const overUnits =
     lane.unitMinDeltaSeconds === null
       ? []
-      : byExcess.filter((m) => m.cur > m.base * factor * (1 + policy.threshold) && m.excess >= lane.unitMinDeltaSeconds);
+      : against(upperFactor).filter((m) => m.cur > m.base * upperFactor * (1 + policy.threshold) && m.excess >= lane.unitMinDeltaSeconds);
+  const laneOver =
+    ratio !== null && ratio > 1 + policy.threshold && excessSeconds >= lane.minDeltaSeconds && currentSeconds > upperExpectedSeconds;
   const facts = {
     matched: matched.length,
     minDeltaSeconds: lane.minDeltaSeconds,
@@ -143,17 +165,20 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
     factorKeys: ratios.length,
     measuredFactor,
     factor,
+    upperMeasuredFactor,
+    upperFactor,
     expectedSeconds,
+    upperExpectedSeconds,
     excessSeconds,
     ratio,
+    laneOver,
     overUnits,
     worst: byExcess.slice(0, 10),
   };
-  if (![baseSeconds, currentSeconds, factor, excessSeconds].every(Number.isFinite) || (ratio !== null && !Number.isFinite(ratio))) {
+  if (![baseSeconds, currentSeconds, factor, upperFactor, excessSeconds].every(Number.isFinite) || (ratio !== null && !Number.isFinite(ratio))) {
     return { verdict: "invalid", ...facts };
   }
   if (ratio === null) return { verdict: lane.selectsPerPr ? "no-comparable-time" : "unmatched", ...facts };
-  const laneOver = ratio > 1 + policy.threshold && excessSeconds >= lane.minDeltaSeconds;
   return { verdict: laneOver || overUnits.length > 0 ? "over-budget" : "within-budget", ...facts };
 }
 
@@ -162,19 +187,24 @@ const fmt = (s) => `${s.toFixed(1)}s`;
 export function describe(laneName, result, policy = POLICY) {
   const lines = [];
   const pct = result.ratio === null ? "n/a" : `${((result.ratio - 1) * 100).toFixed(1)}%`;
+  const limit = `+${policy.threshold * 100}%`;
   lines.push(`lane time budget [${laneName}]: ${result.verdict.toUpperCase()}`);
   lines.push(
-    `  ${result.matched} baselined units: ${fmt(result.currentSeconds)} now vs ${fmt(result.baseSeconds)} baseline` +
-      ` x runner factor ${result.factor.toFixed(3)} (${result.measuredFactor === null ? "not measurable" : `measured ${result.measuredFactor.toFixed(3)}`} over ${result.factorKeys} units >= ${policy.floorSeconds}s, band ${policy.factorBand.join("-")})` +
-      ` = ${fmt(result.expectedSeconds)} expected; ${pct} (limit +${policy.threshold * 100}% and +${result.minDeltaSeconds}s), excess ${fmt(result.excessSeconds)}`,
+    result.measuredFactor === null
+      ? `  runner factor ${result.factor.toFixed(3)}, assumed: only ${result.factorKeys} baselined units take >= ${policy.floorSeconds}s, fewer than the ${policy.minFactorKeys} needed to measure it, so the slowest runner in the band ${policy.factorBand.join("-")} is assumed`
+      : `  runner factor ${result.factor.toFixed(3)} (median ratio ${result.measuredFactor.toFixed(3)}) and upper-quartile factor ${result.upperFactor.toFixed(3)} (${result.upperMeasuredFactor.toFixed(3)}), over ${result.factorKeys} units >= ${policy.floorSeconds}s, each kept within ${policy.factorBand.join("-")}`,
   );
-  if (result.overUnits.length) {
-    lines.push(`  ${result.overUnits.length} files over +${policy.threshold * 100}% and +${result.unitMinDeltaSeconds}s on their own:`);
-    for (const u of result.overUnits) lines.push(`    ${fmt(u.excess).padStart(8)}  ${fmt(u.cur)} vs ${fmt(u.base)} x ${result.factor.toFixed(3)}  ${u.key}`);
+  lines.push(
+    `  lane: ${fmt(result.currentSeconds)} now over ${result.matched} baselined units vs ${fmt(result.baseSeconds)} baseline x ${result.factor.toFixed(3)} = ${fmt(result.expectedSeconds)}: ${pct}, excess ${fmt(result.excessSeconds)}.` +
+      ` Fails above ${limit} and +${result.minDeltaSeconds}s while also above ${fmt(result.baseSeconds)} x ${result.upperFactor.toFixed(3)} = ${fmt(result.upperExpectedSeconds)}${result.laneOver ? ": OVER" : ""}`,
+  );
+  if (result.unitMinDeltaSeconds !== null) {
+    lines.push(`  each file fails above ${limit} and +${result.unitMinDeltaSeconds}s over its baseline x ${result.upperFactor.toFixed(3)}: ${result.overUnits.length} over`);
+    for (const u of result.overUnits) lines.push(`    ${fmt(u.excess).padStart(8)}  ${fmt(u.cur)} vs ${fmt(u.base)} x ${result.upperFactor.toFixed(3)}  set to ${fmt(u.normalised)}  ${u.key}`);
   }
   if (result.worst.length) {
-    lines.push("  largest excess over the runner-adjusted baseline:");
-    for (const w of result.worst.slice(0, 10)) lines.push(`    ${fmt(w.excess).padStart(8)}  ${fmt(w.cur)} vs ${fmt(w.base)}  ${w.key}`);
+    lines.push(`  largest excess over baseline x ${result.factor.toFixed(3)}; "set to" is the seconds now / ${result.measuredFactor === null ? "1 (runner not measured)" : `${result.measuredFactor.toFixed(3)} (measured runner)`}:`);
+    for (const w of result.worst.slice(0, 10)) lines.push(`    ${fmt(w.excess).padStart(8)}  ${fmt(w.cur)} vs ${fmt(w.base)}  set to ${fmt(w.normalised)}  ${w.key}`);
   }
   if (result.unbaselined.length) {
     const total = result.unbaselined.reduce((a, u) => a + u.cur, 0);
@@ -183,12 +213,17 @@ export function describe(laneName, result, policy = POLICY) {
   }
   if (result.verdict === "no-comparable-time") lines.push("  nothing that ran has a baseline yet; refresh the baseline once these tests are on main.");
   if (result.verdict === "unmatched") {
-    lines.push("  This lane runs a fixed set, yet no unit matches the baseline: the JUnit key format or the baseline is wrong. Regenerate it.");
+    lines.push(
+      "  This lane runs a fixed set, yet no unit matches the baseline: the JUnit key format or the baseline keys are wrong." +
+        " Before merge the fix is a hand edit: rename this lane's keys in scripts/ci/lane-time-baseline.json to the units above, in this PR." +
+        " The generator reads green main runs only, so it can refresh the lane only after merge.",
+    );
   }
   if (result.verdict === "over-budget") {
     lines.push(
-      "  This lane's tests take more than the budget allows. Make them faster. When the slowdown is intended, set each" +
-        " unit's entry in scripts/ci/lane-time-baseline.json to its seconds now, shown above, in this PR.",
+      `  ${result.laneOver ? "The lane total is over budget. " : ""}${result.overUnits.length ? `${result.overUnits.length} files are over budget on their own. ` : ""}` +
+        "Make them faster. When the slowdown is intended, set each slowed unit's entry in scripts/ci/lane-time-baseline.json" +
+        " to its \"set to\" seconds above, in this PR.",
     );
   }
   return lines.join("\n");

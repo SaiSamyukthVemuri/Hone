@@ -813,7 +813,7 @@ describe("the JUnit timing reports", () => {
   it("every CI Playwright config writes JUnit beside list and html, and Vitest writes JUnit only when CI is set", () => {
     for (const f of ["playwright.config.ts", "playwright.google.config.ts", "playwright.mobile.config.ts", "playwright.payment.config.ts"]) {
       const src = readFileSync(path.join(ROOT, f), "utf8");
-      expect(src, f).toMatch(/process\.env\.CI \? \[\["list"\], \["html", \{ open: "never" \}\], \["junit", \{ outputFile: `junit-results\/playwright-\$\{process\.pid\}\.xml`, includeProjectInTestName: true \}\]\] : "list"/);
+      expect(src, f).toMatch(/process\.env\.CI \? \[\["list"\], \["html", \{ open: "never" \}\], \["junit", \{ outputFile: `junit-results\/playwright-\$\{process\.pid\}\.xml`, includeProjectInTestName: true, includeRetries: true \}\]\] : "list"/);
     }
     for (const f of ["vitest.config.ts", "vitest.db.config.ts"]) {
       const src = readFileSync(path.join(ROOT, f), "utf8");
