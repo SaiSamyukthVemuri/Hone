@@ -9,5 +9,6 @@ export function generateAppointmentToken(): string {
 }
 
 export function hashAppointmentToken(token: string): string {
-  return createHash("sha256").update(token, "utf8").digest("hex");
+  const digest = createHash("sha256").update(token, "utf8");
+  return digest.digest("hex");
 }
