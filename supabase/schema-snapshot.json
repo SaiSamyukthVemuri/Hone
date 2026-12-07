@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "count": 307,
+    "last": "0441_team_invitations_final.sql",
+    "sha256": "25ce1eca20be7516eebd808985870dac1e0e366bada4d94badd26574358ae059"
   },
   "public": {
     "tables": [
@@ -260,6 +260,7 @@
       "client_budget_context_set_studio_id",
       "client_clinical_notes_before_insert",
       "client_clinical_notes_no_update",
+      "client_consent_signatures_immutable",
       "client_id_photo_actor",
       "client_id_photo_can_read",
       "client_id_photo_consent_granted",
@@ -399,6 +400,8 @@
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hone_studio_name_is_reserved",
+      "hone_studio_slug_is_reserved",
       "import_legacy_waitlist_entry",
       "imported_treatment_memory_audit_row",
       "initialize_studio_payment_jurisdiction_from_history",
@@ -473,6 +476,7 @@
       "payment_refunds_mirror_attempt",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
+      "pending_invitations_final_status_guard",
       "platform_lead_alerts_guard",
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",
@@ -690,6 +694,7 @@
       "studio_tax_current",
       "studio_tax_settings_guard",
       "studios_admission_mode_guard",
+      "studios_identity_guard",
       "studios_manual_fee_setting_audit",
       "supersede_appointment_settlement",
       "support_delivery_concerns",
