@@ -9,6 +9,28 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 export const dynamic = "force-dynamic";
 
+type ScheduleCommand = {
+  p_subscription: string; p_customer: string; p_attempt: string; p_user: string; p_cancel_at: string | null;
+};
+
+const sameInstant = (a: string | null, b: string | null) =>
+  a === null || b === null ? a === b : Date.parse(a) === Date.parse(b);
+
+// Constraint: an in-app cancel echo is timed in whole seconds, so 0430 refuses it as older.
+async function alreadyHoldsSchedule(admin: ReturnType<typeof createAdminClient>, command: ScheduleCommand): Promise<boolean> {
+  const { data, error } = await admin
+    .from("hone_signup_attempts")
+    .select("cancel_at, canceled_at")
+    .eq("id", command.p_attempt)
+    .eq("user_id", command.p_user)
+    .eq("subscription_id", command.p_subscription)
+    .eq("customer_id", command.p_customer)
+    .eq("state", "paid")
+    .maybeSingle();
+  if (error || !data || data.canceled_at !== null) return false;
+  return sameInstant(data.cancel_at, command.p_cancel_at);
+}
+
 export async function POST(request: Request): Promise<Response> {
   if (!isSelfServeCheckoutEnabled(process.env))
     return new Response(null, { status: 404 });
@@ -43,9 +65,10 @@ export async function POST(request: Request): Promise<Response> {
         return data === true;
       },
       async (command) => {
-        const { data, error } = await createAdminClient().rpc("record_hone_cancel_schedule", command);
+        const admin = createAdminClient();
+        const { data, error } = await admin.rpc("record_hone_cancel_schedule", command);
         if (error) throw new Error("billing_store_unavailable");
-        return data === true;
+        return data === true || (await alreadyHoldsSchedule(admin, command));
       },
     );
     return new Response(null, { status });
