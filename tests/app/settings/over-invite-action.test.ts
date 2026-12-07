@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   role: "owner" as string,
   fit: { ok: true as boolean, fit: 5 },
@@ -11,7 +10,6 @@ const h = vi.hoisted(() => ({
   createArgs: null as Record<string, unknown> | null,
   logs: [] as string[],
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
@@ -40,9 +38,7 @@ vi.mock("@/lib/waitlist/over-invite-port", () => ({
   settleItem: async () => ({ ok: true, result: "settled" }),
   replaceInvitation: async () => ({ ok: true, result: "no_live_invitation" }),
 }));
-
 import { sendOverInviteAction } from "@/app/(app)/settings/waitlist/over-invite/actions";
-
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const KEY = "33333333-3333-4333-8333-333333333333";
 function form(over: Record<string, string | string[]> = {}) {
@@ -55,7 +51,6 @@ function form(over: Record<string, string | string[]> = {}) {
   return f;
 }
 const run = (f: FormData) => sendOverInviteAction({ state: "idle" }, f);
-
 beforeEach(() => {
   h.role = "owner";
   h.fit = { ok: true, fit: 5 };
@@ -65,7 +60,6 @@ beforeEach(() => {
   h.calls = []; h.createArgs = null; h.logs = [];
   for (const m of ["log", "error", "warn"] as const) vi.spyOn(console, m).mockImplementation((...a) => { h.logs.push(a.join(" ")); });
 });
-
 describe("over-invite action", () => {
   it("refuses when not confirmed, and says so nothing is created", async () => {
     const r = await run(form({ confirmed: "" }));
@@ -190,9 +184,6 @@ describe("over-invite action", () => {
     expect(r).toMatchObject({ state: "notice" });
     expect(h.logs.join("\n")).not.toMatch(/@|token|TOKEN/);
   });
-
-  // A key is canonical or it is refused BEFORE any lookup or command: no trimming, no Unicode whitespace, so the app and the database can never
-  // disagree about whether two spellings are the same key.
   const PADS = ["\n", "\u200b", " "];
   for (const pad of PADS) {
     const name = JSON.stringify(pad);

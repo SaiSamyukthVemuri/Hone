@@ -6,13 +6,6 @@ import {
   NEW_CLIENT_WAITLIST_SLUGS_ENV,
 } from "@/lib/booking/new-client-waitlist";
 import { isCurrentSection } from "@/app/(app)/PrimaryNavLink";
-
-// "Waitlist" in the main navigation.
-//
-// The rule is the Settings tab's rule, REUSED: the same function decides both, so these tests compare the two decisions across the
-// whole matrix instead of restating the rule. Admission being Closed never hides it; a practitioner never sees it; another
-// studio's queue never lights it; a failed read hides it. Synthetic studios and ids only.
-
 const SLUG_A = "studio-a";
 const SLUG_B = "studio-b";
 const scenario = {
@@ -24,7 +17,6 @@ const scenario = {
 const idOf = () => (scenario.studio === "A" ? "studio-id-a" : "studio-id-b");
 const slugOf = () => (scenario.studio === "A" ? SLUG_A : SLUG_B);
 const admission: { value: { ok: boolean; mode?: string; source?: string } } = { value: { ok: true, mode: "open", source: "persisted" } };
-
 vi.mock("@/lib/booking/new-client-admission", async (orig) => ({
   ...(await orig<typeof import("@/lib/booking/new-client-admission")>()),
   getNewClientAdmissionMode: vi.fn(async () => admission.value),
@@ -56,11 +48,9 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("service-role client used by the shell"); } }));
-
 const envKeys = [NEW_CLIENT_WAITLIST_SLUGS_ENV, NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV];
 let saved: Array<readonly [string, string | undefined]> = [];
 const setFlags = (on: boolean) => { for (const k of envKeys) { if (on) process.env[k] = `${SLUG_A},${SLUG_B}`; else delete process.env[k]; } };
-
 async function settingsTabShown() {
   const { default: SettingsLayout } = await import("@/app/(app)/settings/layout");
   const layout = await SettingsLayout({ children: null });
@@ -73,7 +63,6 @@ async function navShown() {
   const { showWaitlistInPrimaryNav } = await import("@/lib/settings/nav-registry");
   return showWaitlistInPrimaryNav({ role: scenario.role === "owner" ? "owner" : "practitioner", studio: { id: idOf(), slug: slugOf(), name: "Synthetic Studio" } as never });
 }
-
 beforeEach(() => {
   saved = envKeys.map((k) => [k, process.env[k]] as const);
   Object.assign(scenario, { studio: "A", role: "owner", rows: [], error: null });
@@ -81,7 +70,6 @@ beforeEach(() => {
   setFlags(false);
 });
 afterEach(() => { for (const [k, v] of saved) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } vi.restoreAllMocks(); });
-
 describe("the main navigation entry follows the Settings tab's rule, exactly", () => {
   const modes = [
     { mode: "open" }, { mode: "waitlist" }, { mode: "closed" },
@@ -100,7 +88,6 @@ describe("the main navigation entry follows the Settings tab's rule, exactly", (
       expect(await navShown()).toBe(await settingsTabShown());
     });
   }
-
   it("anti-vacuity: the matrix includes both a shown and a hidden answer", async () => {
     scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
     expect(await navShown()).toBe(true);
@@ -108,7 +95,6 @@ describe("the main navigation entry follows the Settings tab's rule, exactly", (
     expect(await navShown()).toBe(false);
   });
 });
-
 describe("enabled, disabled, Closed, roles, studio switching, failure", () => {
   it("enabled (waitlist mode, durable): shown for an owner", async () => {
     admission.value = { ok: true, mode: "waitlist", source: "persisted" };
@@ -143,7 +129,6 @@ describe("enabled, disabled, Closed, roles, studio switching, failure", () => {
     await expect(navShown()).resolves.toBe(false);
   });
 });
-
 describe("placement and target (read from the real shell source)", () => {
   const layout = readFileSync("app/(app)/layout.tsx", "utf8");
   const mobile = readFileSync("app/(app)/MobileMenu.tsx", "utf8");
@@ -159,7 +144,6 @@ describe("placement and target (read from the real shell source)", () => {
   it("mobile: Waitlist sits between Calendar and Records, only when shown, and defaults to hidden", () => {
     expect(mobile).toMatch(/\{ href: "\/calendar", label: "Calendar" \},\s*\.\.\.\(showWaitlist \? \[\{ href: WAITLIST_PATH, label: "Waitlist" \}\] : \[\]\),\s*\{ href: "\/records", label: "Records" \}/);
     expect(mobile).toMatch(/showWaitlist = false/);
-    // The layout hands the one decision to the header cluster, which hands it to the compact menu.
     expect(layout).toMatch(/<HeaderCluster[\s\S]*?showWaitlist=\{showWaitlist\}/);
     expect(readFileSync("app/(app)/HeaderCluster.tsx", "utf8")).toMatch(/<MobileMenu[\s\S]*?showWaitlist=\{showWaitlist\}/);
   });
@@ -175,7 +159,6 @@ describe("placement and target (read from the real shell source)", () => {
     expect(readFileSync("app/(app)/settings/waitlist/page.tsx", "utf8")).toContain("requirePractitionerWithStudio");
   });
 });
-
 describe("active styling: the section stays lit on every waitlist subpage", () => {
   const href = "/waitlist";
   it.each(["/waitlist", "/waitlist/", "/waitlist/search"])(
@@ -185,7 +168,6 @@ describe("active styling: the section stays lit on every waitlist subpage", () =
     "%s is not current", (p) => expect(isCurrentSection(p as string | null, href, "section")).toBe(false),
   );
 });
-
 describe("receptionists never reach this navigation, and the gate is false for them anyway", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("no runtime code outside the export registry and generated types reads the receptionist table, so no desk surface renders this layout", () => {
@@ -202,7 +184,6 @@ describe("receptionists never reach this navigation, and the gate is false for t
     }
   });
 });
-
 describe("the gate runs WITH the shell's other reads, not ahead of them, and is measured", () => {
   const layout = readFileSync("app/(app)/layout.tsx", "utf8");
   it("it is inside the support-reads Promise.all, under its own span", () => {

@@ -2,21 +2,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-// HON-130 out-of-family threads on #1879: (5) a budget reset must not re-autosave after a discard; (17) "Use theirs" must not lose the local version.
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { ClientBudgetCard } = await import("@/components/client-budget-card");
 const { endIdentity } = await import("@/lib/note-drafts/draft-registry");
-
 const C = "33333333-3333-4333-8333-333333333333";
 const G1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const G2 = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const key = { clientId: C, kind: "budget" as const, target: "current" };
 afterEach(() => endIdentity());
-
 async function mount(draft: unknown, save: (i: unknown) => Promise<unknown>, discard: () => Promise<{ ok: boolean }> = async () => ({ ok: true }), action: (fd: FormData) => Promise<unknown> = async () => ({ ok: true as const })) {
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -32,7 +28,6 @@ async function mount(draft: unknown, save: (i: unknown) => Promise<unknown>, dis
   return { host, root };
 }
 const btn = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLElement | undefined;
-
 describe("thread 5: a discard does not start an autosave", () => {
   it("discarding a draft that had a level resets the chip and sends NOTHING; a real chip press afterwards DOES autosave", async () => {
     vi.useFakeTimers();
@@ -41,7 +36,7 @@ describe("thread 5: a discard does not start an autosave", () => {
     const { host, root } = await mount(stored, save);
     await act(async () => { btn(host, "Discard draft")?.click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect(save).not.toHaveBeenCalled(); // the reset moved the chip, which is not a typed change
+    expect(save).not.toHaveBeenCalled();
     await act(async () => { btn(host, "No stated limit")?.click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
     expect(save).toHaveBeenCalledTimes(1);
@@ -49,7 +44,6 @@ describe("thread 5: a discard does not start an autosave", () => {
     await act(async () => root.unmount());
   });
 });
-
 describe("thread 17: Use theirs keeps the local version recoverable", () => {
   it("after Use theirs the person's own version stays on screen until dismissed", async () => {
     vi.useFakeTimers();
@@ -63,7 +57,7 @@ describe("thread 17: Use theirs keeps the local version recoverable", () => {
     });
     await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
     await act(async () => { btn(host, "Use theirs")?.click(); });
-    await act(async () => { [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Use theirs").pop()?.click(); }); // confirm
+    await act(async () => { [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Use theirs").pop()?.click(); });
     const kept = host.querySelector('[data-testid="budget-draft-your-version"]');
     expect(kept?.textContent).toContain("MY LOCAL NOTES");
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("THEIR NOTES");
@@ -73,19 +67,16 @@ describe("thread 17: Use theirs keeps the local version recoverable", () => {
     await act(async () => root.unmount());
   });
 });
-
 describe("sign-out ends the draft identity", () => {
   it.each(["app/(app)/AccountMenu.tsx", "app/(app)/MobileMenu.tsx"])("%s calls endIdentity() in the sign-out form's onSubmit (not an onClick)", (file) => {
     const src = readFileSync(join(process.cwd(), file), "utf8");
     expect(src).toMatch(/endIdentity\(\)/);
-    // Inside the hidden sign-out form's onSubmit handler (SIGNOUT-01: the form submits natively, no onClick), after the handler opens.
     const i = src.indexOf("onSubmit={");
     expect(i).toBeGreaterThan(-1);
     expect(src.slice(i, i + 900)).toContain("endIdentity()");
     expect(src).not.toMatch(/onClick=\{[^}]*endIdentity/);
   });
 });
-
 describe("r4 (Codex P2): the card cannot be edited while its Save is pending", () => {
   it("the notes and the level chips are locked from submit until the answer, and nothing typed then reaches the draft", async () => {
     vi.useFakeTimers();
@@ -105,17 +96,16 @@ describe("r4 (Codex P2): the card cannot be edited while its Save is pending", (
     expect(action).toHaveBeenCalledTimes(1);
     expect(area.readOnly).toBe(true);
     for (const chip of host.querySelectorAll('[role="group"] button')) expect((chip as HTMLButtonElement).disabled).toBe(true);
-    await type("edit made after submit"); // as a script or an assistive tool could
+    await type("edit made after submit");
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
     const sent = save.mock.calls.map((c) => JSON.stringify(c[0]));
-    expect(sent.some((x) => x.includes("edit made after submit"))).toBe(false); // the late edit was not taken into the draft
+    expect(sent.some((x) => x.includes("edit made after submit"))).toBe(false);
     await act(async () => { answer({ ok: true }); });
-    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false); // unlocked after the answer
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false);
     vi.useRealTimers();
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): the budget card is locked while a Discard is pending", () => {
   it("notes are read-only and the chips disabled until the answer; an edit that still arrives is not queued; a failed discard leaves the card unchanged", async () => {
     vi.useFakeTimers();
@@ -133,16 +123,15 @@ describe("r4 (Codex P2): the budget card is locked while a Discard is pending", 
       area.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect(save.mock.calls.some((c) => JSON.stringify(c[0]).includes("TYPED DURING DISCARD"))).toBe(false); // nothing is queued or sent while the Discard is out
+    expect(save.mock.calls.some((c) => JSON.stringify(c[0]).includes("TYPED DURING DISCARD"))).toBe(false);
     await act(async () => { answer({ ok: false }); });
     expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false);
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect(save.mock.calls.some((c) => JSON.stringify(c[0]).includes("TYPED DURING DISCARD"))).toBe(true); // handed over after the failure
+    expect(save.mock.calls.some((c) => JSON.stringify(c[0]).includes("TYPED DURING DISCARD"))).toBe(true);
     vi.useRealTimers();
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Insurance final1716): budget Discard buttons are disabled while discarding, and the current text reaches the saver after a failed one", () => {
   it("Discard is disabled during a slow Discard; text that reached the form meanwhile is sent after a FAILED discard", async () => {
     vi.useFakeTimers();
@@ -166,7 +155,6 @@ describe("r4 (Insurance final1716): budget Discard buttons are disabled while di
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): the budget card when drafts could not be loaded", () => {
   it("shows the fixed notice, starts no autosave, names no generation, and the Save still goes through", async () => {
     vi.useFakeTimers();
@@ -196,7 +184,6 @@ describe("r4 (Codex P2): the budget card when drafts could not be loaded", () =>
     await act(async () => root.unmount());
   });
 });
-
 describe("r4 (Codex P2): the saved text stays in the box after a successful Save", () => {
   it("after Save budget succeeds the notes box holds what was saved, not the text the card opened with (with autosave on and off)", async () => {
     for (const withDrafts of [true, false]) {
@@ -223,7 +210,6 @@ describe("r4 (Codex P2): the saved text stays in the box after a successful Save
     }
   });
 });
-
 describe("r4 (Codex P2): a budget draft is not invisible when the budget read failed", () => {
   it("the unavailable card shows the saved draft's text read-only, with no form to save over", async () => {
     const { ClientBudgetCardUnavailable } = await import("@/components/client-budget-card");
@@ -238,7 +224,6 @@ describe("r4 (Codex P2): a budget draft is not invisible when the budget read fa
     await act(async () => root.unmount());
   });
 });
-
 describe("one busy flag: Discard cannot run while Save budget is pending", () => {
   it("Discard draft (and the chips and the notes) are disabled from submit until the answer; a press then sends no discard; an ERROR unlocks", async () => {
     let answer!: (r: unknown) => void;
@@ -252,9 +237,9 @@ describe("one busy flag: Discard cannot run while Save budget is pending", () =>
     expect((btn(host, "Discard draft") as HTMLButtonElement).disabled).toBe(true);
     expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(true);
     await act(async () => { btn(host, "Discard draft")?.click(); });
-    expect(discard).not.toHaveBeenCalled(); // a late discard would reset the text to its pre-save values
+    expect(discard).not.toHaveBeenCalled();
     await act(async () => { answer({ ok: false, error: "x" }); });
-    expect((btn(host, "Discard draft") as HTMLButtonElement).disabled).toBe(false); // an error unlocks
+    expect((btn(host, "Discard draft") as HTMLButtonElement).disabled).toBe(false);
     await act(async () => root.unmount());
   });
 });

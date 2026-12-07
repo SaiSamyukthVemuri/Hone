@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-// PR #318: supervised pilot readiness checklist + inspection-artifact fixes.
-// Source/doc-pinned (RSC + markdown; no browser E2E harness).
-
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-
 const BOOK = read("app/book/[slug]/PublicBookForm.tsx");
 const CHECKLIST = read("docs/21_SUPERVISED_PILOT_CHECKLIST.md");
-
 describe("returning-client booking copy no longer promises booking", () => {
   it("drops the misleading 'book follow-up sessions' copy", () => {
     expect(BOOK).not.toMatch(/book follow-up sessions/i);
@@ -17,12 +11,10 @@ describe("returning-client booking copy no longer promises booking", () => {
   });
   it("uses accurate manage-only wording + a non-booking CTA to the portal", () => {
     expect(BOOK).toMatch(/manage your upcoming\s+appointments/i);
-    // The existing-client card still routes to the portal, labelled as sign-in.
     expect(BOOK).toMatch(/portal\/login\?studio=/);
     expect(BOOK).toMatch(/Sign in to client portal/i);
   });
 });
-
 describe("supervised pilot checklist doc (docs/21)", () => {
   it("states the current payment posture (supervised live for approved studios; booking collects no payment)", () => {
     expect(CHECKLIST).toMatch(/supervised live[\s\S]{0,60}session[\s\S]{0,40}payments are (enabled|live) for approved studios/i);
@@ -71,7 +63,6 @@ describe("supervised pilot checklist doc (docs/21)", () => {
     expect(CHECKLIST).toMatch(/SMS/);
   });
 });
-
 describe("no schema / migration / stripe change in this PR's runtime edits", () => {
   it("the touched query/print/book files add no DDL or Stripe wiring", () => {
     for (const src of [

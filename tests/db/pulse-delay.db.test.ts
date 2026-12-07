@@ -7,29 +7,18 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
-// Migration 0102: electrolysis_entries.pulse_delay_seconds carries the delay
-// between high-frequency pulses, and a CHECK bounds a non-null value to
-// [0.03, 1.90] while always allowing NULL. This exercises the REAL migrated DB:
-// valid values (incl. both boundaries) insert; out-of-range values are rejected
-// by the constraint; NULL inserts fine (so single-pulse + pre-0102 rows stay
-// valid).
-
 let studio: SeededStudio;
 let sessionId: string;
 let blockId: string;
-
 beforeAll(async () => {
   studio = await seedStudio("pulse-delay");
   const s = await seedSession(studio);
   sessionId = s.sessionId;
   blockId = s.blockId;
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function insertEntry(pulseDelay: number | null): Promise<void> {
   await adminQuery(
     `insert into public.electrolysis_entries
@@ -38,16 +27,13 @@ async function insertEntry(pulseDelay: number | null): Promise<void> {
     [randomUUID(), sessionId, blockId, pulseDelay],
   );
 }
-
 describe("electrolysis_entries.pulse_delay_seconds range CHECK", () => {
   it("accepts valid values including both boundaries and NULL", async () => {
     for (const v of [0.5, 0.03, 1.9, 1.25]) {
       await expect(insertEntry(v)).resolves.not.toThrow();
     }
-    // NULL is always allowed → single-pulse + pre-0102 rows stay valid.
     await expect(insertEntry(null)).resolves.not.toThrow();
   });
-
   it("rejects values below 0.03", async () => {
     await expect(insertEntry(0.02)).rejects.toThrow(
       /pulse_delay_seconds_range_check/,
@@ -56,7 +42,6 @@ describe("electrolysis_entries.pulse_delay_seconds range CHECK", () => {
       /pulse_delay_seconds_range_check/,
     );
   });
-
   it("rejects values above 1.90", async () => {
     await expect(insertEntry(1.91)).rejects.toThrow(
       /pulse_delay_seconds_range_check/,
@@ -65,7 +50,6 @@ describe("electrolysis_entries.pulse_delay_seconds range CHECK", () => {
       /pulse_delay_seconds_range_check/,
     );
   });
-
   it("stores the value at two-decimal resolution", async () => {
     const id = randomUUID();
     await adminQuery(

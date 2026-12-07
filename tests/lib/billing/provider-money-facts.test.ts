@@ -3,34 +3,24 @@ import {
   compareProviderMoney,
   providerMoneyMismatchDetails,
 } from "@/lib/billing/provider-money-facts";
-
-// PAY-CCY-01 (#824). The pure rule every payment writer now applies before it
-// records a provider object: the provider's amount and currency must equal the
-// prepared attempt's, exactly. The writers' wiring is proved separately in
-// provider-money-mismatch-writers.test.ts.
-
 const CAD_150 = { amountCents: 15000, currency: "cad" };
 const USD_150 = { amountCents: 15000, currency: "usd" };
-
 describe("compareProviderMoney: equal money is the only match", () => {
   it("accepts the same amount and currency (CAD)", () => {
     expect(compareProviderMoney(CAD_150, { amount: 15000, currency: "cad" })).toEqual({
       ok: true,
     });
   });
-
   it("accepts the same amount and currency (USD)", () => {
     expect(compareProviderMoney(USD_150, { amount: 15000, currency: "usd" })).toEqual({
       ok: true,
     });
   });
-
   it("treats an upper-case spelling of the SAME code as the same currency", () => {
     expect(compareProviderMoney(CAD_150, { amount: 15000, currency: "CAD" })).toEqual({
       ok: true,
     });
   });
-
   it("the same number of minor units in another currency is different money", () => {
     expect(compareProviderMoney(CAD_150, { amount: 15000, currency: "usd" })).toEqual({
       ok: false,
@@ -41,7 +31,6 @@ describe("compareProviderMoney: equal money is the only match", () => {
       mismatches: ["currency_mismatch"],
     });
   });
-
   it("one minor unit apart is different money", () => {
     expect(compareProviderMoney(CAD_150, { amount: 15001, currency: "cad" })).toEqual({
       ok: false,
@@ -52,7 +41,6 @@ describe("compareProviderMoney: equal money is the only match", () => {
       mismatches: ["amount_mismatch"],
     });
   });
-
   it("reports BOTH mismatches when both differ", () => {
     expect(compareProviderMoney(CAD_150, { amount: 200, currency: "usd" })).toEqual({
       ok: false,
@@ -60,7 +48,6 @@ describe("compareProviderMoney: equal money is the only match", () => {
     });
   });
 });
-
 describe("compareProviderMoney: what the provider did not state is never a match", () => {
   it.each([
     ["missing", undefined],
@@ -76,7 +63,6 @@ describe("compareProviderMoney: what the provider did not state is never a match
       mismatches: ["amount_unreadable"],
     });
   });
-
   it.each([
     ["missing", undefined],
     ["null", null],
@@ -91,7 +77,6 @@ describe("compareProviderMoney: what the provider did not state is never a match
       mismatches: ["currency_unreadable"],
     });
   });
-
   it("a row that cannot state its own prepared money vouches for nothing", () => {
     for (const prepared of [
       { amountCents: null, currency: "cad" },
@@ -104,10 +89,8 @@ describe("compareProviderMoney: what the provider did not state is never a match
     }
   });
 });
-
 describe("compareProviderMoney: no conversion, no defaulting", () => {
   it("never treats zero or a missing amount as matching a zero-cent preparation", () => {
-    // Attempts are > 0 by CHECK, but the rule must not lean on that.
     expect(
       compareProviderMoney({ amountCents: 0, currency: "cad" }, { amount: 0, currency: "cad" }),
     ).toEqual({ ok: true });
@@ -119,7 +102,6 @@ describe("compareProviderMoney: no conversion, no defaulting", () => {
     ).toEqual({ ok: false, mismatches: ["amount_unreadable"] });
   });
 });
-
 describe("providerMoneyMismatchDetails: flat and safe", () => {
   it("names the reasons and both sides, flat", () => {
     expect(
@@ -136,7 +118,6 @@ describe("providerMoneyMismatchDetails: flat and safe", () => {
       provider_currency: "usd",
     });
   });
-
   it("never carries a nested provider value or an unbounded string", () => {
     const details = providerMoneyMismatchDetails(
       CAD_150,

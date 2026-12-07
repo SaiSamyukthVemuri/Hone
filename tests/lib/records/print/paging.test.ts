@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readAllPages } from "@/lib/records/print/paging";
-
 type Row = { id: string };
 const rows = (n: number): Row[] => Array.from({ length: n }, (_, i) => ({ id: String(i + 1).padStart(5, "0") }));
-
-/** A fake store that honours the keyset contract and caps every response, like PostgREST max_rows. */
 function store(all: Row[], pageSize: number) {
   const calls: Array<string | null> = [];
   const page = (after: string | null) => {
@@ -14,7 +11,6 @@ function store(all: Row[], pageSize: number) {
   };
   return { page, calls };
 }
-
 describe("readAllPages", () => {
   it("reads past the first page: 2,500 rows at a 1,000 cap are all returned, in order", async () => {
     const all = rows(2500);
@@ -59,7 +55,7 @@ describe("readAllPages", () => {
   });
   it("Insurance P-1: a server cap BELOW pageSize (max_rows 500 vs 1000) still returns every row", async () => {
     const all = rows(2500);
-    const { page } = store(all, 500); // the server silently caps every response at 500
+    const { page } = store(all, 500);
     expect(await readAllPages(page, { pageSize: 1000 })).toEqual(all);
   });
   it("Privacy Q-5: a repeated or out-of-order id fails closed instead of printing a row twice", async () => {
@@ -67,7 +63,6 @@ describe("readAllPages", () => {
     expect(await readAllPages(() => Promise.resolve({ data: dup, error: null }), { pageSize: 10 })).toBeNull();
     const unordered = [{ id: "b" }, { id: "a" }];
     expect(await readAllPages(() => Promise.resolve({ data: unordered, error: null }), { pageSize: 10 })).toBeNull();
-    // A page function that ignores the cursor and re-serves page one.
     let n = 0;
     expect(await readAllPages(() => Promise.resolve({ data: n++ === 0 ? [{ id: "a" }, { id: "b" }] : [{ id: "b" }, { id: "c" }], error: null }), { pageSize: 10 })).toBeNull();
   });
