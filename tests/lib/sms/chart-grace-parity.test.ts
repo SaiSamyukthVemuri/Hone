@@ -158,7 +158,7 @@ describe("the ONE shared gate is the send path's (Privacy P.1)", () => {
       arm(c);
       for (const t of APPOINTMENT_SMS_TYPES) {
         const send = !c.client.archived_at && passesConsentGate({ studio: c.studio, client: c.client, smsType: t }).ok &&
-          (await checkAppointmentSmsPermission(admin({ keywords: c.keywords }), { studioId: STUDIO, phone: PHONE, smsType: t, sender: SENDER, rowStopAt: rowStopAtOf(c.client) })).ok;
+          (await checkAppointmentSmsPermission(admin({ keywords: c.keywords }), { studioId: STUDIO, phone: PHONE, smsType: t, sender: SENDER, rowStopAt: rowStopAtOf(c.client), rowConsentAt: c.client.sms_consent_at })).ok;
         expect(await sharedGate(admin({ keywords: c.keywords }), c.studio, c.client, t), `${c.label} ${t}`).toBe(send);
         n += 1;
       }
