@@ -58,6 +58,9 @@ function normalizeJsxText(text) {
     .join(" ");
 }
 
+const JSX_ENTITY = /&(#\d+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g;
+const markEntities = (text) => text.replace(JSX_ENTITY, "\u0001$1\u0002");
+
 export function significantTokens(path, code) {
   if (path.endsWith(".sql")) return sqlTokens(code);
   const kind = /\.[jt]sx$/.test(path) ? ts.ScriptKind.TSX : /\.[cm]?js$/.test(path) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
@@ -76,7 +79,7 @@ export function significantTokens(path, code) {
       return;
     }
     if (node.kind === ts.SyntaxKind.JsxText) {
-      jsxRendered = (jsxRendered ?? "") + normalizeJsxText(code.slice(node.pos, node.end));
+      jsxRendered = (jsxRendered ?? "") + markEntities(normalizeJsxText(code.slice(node.pos, node.end)));
       prevEnd = node.end;
       return;
     }

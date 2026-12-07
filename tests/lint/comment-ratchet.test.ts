@@ -164,6 +164,12 @@ describe("comment deletion codemod", () => {
     }).toThrow("refused");
   });
 
+  it("refuses a deletion that would join two JSX text nodes into an entity reference", () => {
+    const code = "const j = <p>&amp{/* why */};</p>;\n";
+    expect(firstDifference("x.tsx", code, strip("x.tsx", code))).not.toBeNull();
+    expect(firstDifference("x.tsx", "const j = <p>a &amp; b {/* why */}c</p>;\n", "const j = <p>a &amp; b c</p>;\n")).toBeNull();
+  });
+
   it("refuses a shifted inventory and a code-changing deletion, writing nothing", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "comment-inventory-"));
     const file = "a.ts";
