@@ -586,8 +586,7 @@ export default function PrivacyPolicyPage() {
         you saw and its version, and the time. It is kept with the client
         record, so it is archived with it and removed if that record is
         permanently deleted. A log entry for each STOP we act on is kept in the
-        studio&rsquo;s activity log, showing the time and a partly hidden form
-        of your number.
+        studio&rsquo;s activity log, showing the time.
       </P>
       <P>
         A <strong>stored new-client waitlist entry</strong> &mdash; one held for
