@@ -10,6 +10,9 @@
 -- which the hook cannot read; the two switches are flipped in a fixed order (see docs). Admin-API user creation
 -- does not call this hook.
 --
+-- Audit: flipping self_serve_open is one operator UPDATE of the one row; a trigger stamps updated_at and writes an
+-- admin_action_events row (before, after, database role) in the same transaction.
+--
 -- Security: the function reads pending_invitations as its owner, so it is executable only by the auth service
 -- role. Granted to anon or authenticated it would answer "is this address invited" for anyone.
 begin;
@@ -67,5 +70,29 @@ $$;
 
 revoke all on function public.hone_before_user_created(jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.hone_before_user_created(jsonb) to supabase_auth_admin;
+
+-- Every change to the one policy row is audited in the same transaction.
+-- The flip is an operator SQL statement, so the database can name only the database role that ran it; the person and
+-- the authorisation stay in the production apply record. Nothing here gives any API role a way to write the row.
+create function public.auth_signup_policy_audit()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  new.updated_at := now();
+  insert into public.admin_action_events (actor_role, target_type, target_id, action, outcome, source, metadata)
+  values ('operator', 'auth_signup_policy', old.id::text, 'auth_signup_self_serve_changed', 'succeeded', 'sql',
+          jsonb_build_object('before', old.self_serve_open, 'after', new.self_serve_open, 'db_role', session_user::text));
+  return new;
+end;
+$$;
+
+revoke all on function public.auth_signup_policy_audit() from public, anon, authenticated, service_role;
+
+create trigger auth_signup_policy_audit
+  before update on public.auth_signup_policy
+  for each row execute function public.auth_signup_policy_audit();
 
 commit;

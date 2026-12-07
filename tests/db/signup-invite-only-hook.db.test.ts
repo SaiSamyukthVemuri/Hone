@@ -83,6 +83,30 @@ describe("before-user-created hook once paid self-serve signup is open", () => {
   });
 });
 
+describe("flipping the allowance is one audited operator statement", () => {
+  it("each UPDATE of the row stamps updated_at and writes one admin_action_events row with before, after and the database role", async () => {
+    const mark = (await adminQuery(`select clock_timestamp() as t`)).rows[0].t;
+    await adminQuery(`update public.auth_signup_policy set self_serve_open = true where id = 1`);
+    await adminQuery(`update public.auth_signup_policy set self_serve_open = false where id = 1`);
+    const rows = (await adminQuery(
+      `select actor_role, target_type, target_id, action, outcome, source, metadata from public.admin_action_events
+        where target_type = 'auth_signup_policy' and created_at >= $1 order by created_at, (metadata->>'after')::boolean desc`, [mark])).rows;
+    expect(rows).toEqual([
+      { actor_role: "operator", target_type: "auth_signup_policy", target_id: "1", action: "auth_signup_self_serve_changed", outcome: "succeeded", source: "sql", metadata: { before: false, after: true, db_role: "postgres" } },
+      { actor_role: "operator", target_type: "auth_signup_policy", target_id: "1", action: "auth_signup_self_serve_changed", outcome: "succeeded", source: "sql", metadata: { before: true, after: false, db_role: "postgres" } },
+    ]);
+    const { rows: [p] } = await adminQuery(`select updated_at >= $1 as stamped, self_serve_open from public.auth_signup_policy`, [mark]);
+    expect(p).toEqual({ stamped: true, self_serve_open: false });
+  });
+
+  it("no API role can execute the audit trigger function", async () => {
+    const { rows } = await adminQuery(
+      `select r.rolname, has_function_privilege(r.rolname, 'public.auth_signup_policy_audit()', 'execute') as can
+         from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role') order by r.rolname`);
+    expect(rows.every((r) => r.can === false)).toBe(true);
+  });
+});
+
 describe("only the auth service can call the hook or see the policy", () => {
   it("grants execute to supabase_auth_admin and to no API role", async () => {
     const { rows } = await adminQuery(

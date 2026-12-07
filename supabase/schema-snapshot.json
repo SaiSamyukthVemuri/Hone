@@ -3,7 +3,7 @@
   "migrations": {
     "count": 305,
     "last": "0433_signup_invite_only_hook.sql",
-    "sha256": "e33026cf60d248dabbd492bc813020f7e6974435cc12178e7a4373822cfdfb7b"
+    "sha256": "6e43ad2cff009899bbf1f7411d77a24ffe61d3bd05ee6ff0ea608921149727c9"
   },
   "public": {
     "tables": [
@@ -218,6 +218,7 @@
       "audit_actor_is_caller",
       "audit_client_pricing_change",
       "audit_pinned_note_delete",
+      "auth_signup_policy_audit",
       "begin_appointment_email_message",
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",

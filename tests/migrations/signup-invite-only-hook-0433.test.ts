@@ -24,6 +24,8 @@ describe("0433 signup invite-only hook", () => {
     expect(grantedRoles(c, "hone_before_user_created", "jsonb")).toEqual(["supabase_auth_admin"]);
     expect(c).not.toMatch(BLANKET_FUNCTION_GRANT);
     expect(normalizeSql(c)).toContain("revoke all on public.auth_signup_policy from public,anon,authenticated,service_role;");
+    expect(revokedRoles(c, "auth_signup_policy_audit", "")).toEqual(REQUIRED_REVOKES);
+    expect(grantedRoles(c, "auth_signup_policy_audit", "")).toEqual([]);
   });
 
   it("matches the invitation by exact lower-cased address, never a pattern", () => {
