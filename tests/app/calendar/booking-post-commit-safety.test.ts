@@ -21,7 +21,8 @@ const booking = vi.hoisted(() => ({
   emptySlots: false,
   onSlotsRead: null as null | (() => void),
   rpcResult: "created",
-  rpcError: null as null | { code: string },
+  rpcError: null as null | { code: string; message?: string },
+  role: "owner",
   clientEmail: vi.fn(async () => ({ ok: true })),
   practitionerEmail: vi.fn(async () => ({ ok: true })),
   rpc: vi.fn(async () => ({ data: [{ result: booking.rpcResult, appointment_id: "appointment" }], error: booking.rpcError })),
@@ -29,7 +30,7 @@ const booking = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({
-  practitioner: { id: "A", role: "owner", active: true, display_name: "Owner A", email: "a@example.test" },
+  practitioner: { id: "A", role: booking.role, active: true, display_name: "Owner A", email: "a@example.test" },
   studio: { studio_managed_appointments: booking.managed, id: "studio", timezone: "America/Toronto", practitioner_capacity_enabled: booking.capacityEnabled,
     default_appointment_duration_minutes: 60, buffer_minutes: 0, send_confirmation_emails: true },
 }) }));
@@ -78,7 +79,7 @@ beforeEach(() => {
   booking.managed = false;
   booking.onSlotsRead = null;
   booking.capacityEnabled = true;
-  booking.slotError = null; booking.emptySlots = false; booking.rpcResult = "created"; booking.rpcError = null;
+  booking.slotError = null; booking.emptySlots = false; booking.rpcResult = "created"; booking.rpcError = null; booking.role = "owner";
   vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false;
   booking.assigned = { id: "B", studio_id: "studio", active: true, display_name: "Assigned B", email: "b@example.test" };
 });
@@ -116,6 +117,32 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
     booking.assigned = { ...booking.assigned, id: "A", display_name: "Owner A", email: "a@example.test" };
     await bookFor("A");
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerEmail: "a@example.test" }));
+  });
+});
+
+// HON-89 (launch): a booking refused because the studio's Hone subscription is paused returns the pause message as a typed
+// result, which the booking drawers render as text: the owner is pointed to billing, staff to the studio owner.
+describe("a booking refused while the studio is paused", () => {
+  it.each([
+    ["owner", "subscription_payment_required", "New bookings and chart entries are paused until your Hone subscription is paid. Open Settings, Subscription to pay."],
+    ["owner", "subscription_canceled", "New bookings and chart entries are paused because your Hone subscription was canceled. Open Settings, Subscription to restart it."],
+    ["practitioner", "subscription_payment_required", "Hone can't add new records right now. Please ask the studio owner."],
+    ["practitioner", "subscription_canceled", "Hone can't add new records right now. Please ask the studio owner."],
+  ])("the %s refused with %s gets the pause message, never a generic error", async (role, code, text) => {
+    booking.role = role;
+    booking.rpcError = { code: "P0001", message: code };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await bookFor("A")).toEqual({ ok: false, error: text });
+    } finally { log.mockRestore(); }
+  });
+
+  it("both booking surfaces render the returned error text", () => {
+    for (const file of ["app/(app)/calendar/QuickBookDrawer.tsx", "app/(app)/clients/[id]/BookAppointment.tsx"]) {
+      const src = readFileSync(join(process.cwd(), file), "utf8");
+      expect(src, file).toContain("setError(r.error);");
+      expect(src, file).toMatch(/>\s*\{error\}\s*</);
+    }
   });
 });
 

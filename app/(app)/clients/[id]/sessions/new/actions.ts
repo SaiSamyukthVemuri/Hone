@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import {
+  billingLockRefusalMessage,
   mapSessionCommandError,
   GENERIC_SESSION_COMMAND_ERROR,
 } from "@/lib/sessions/session-command-errors";
@@ -24,7 +25,14 @@ const COALESCE_MINUTES = 90;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function startSessionAction(formData: FormData): Promise<void> {
+export type StartSessionRefusal = {
+  ok: false;
+  reason: "billing_paused";
+  message: string;
+  billingHref: string | null;
+};
+
+export async function startSessionAction(formData: FormData): Promise<StartSessionRefusal | void> {
   const clientId = formData.get("client_id");
   const modality = formData.get("modality");
   const appointmentIdRaw = formData.get("appointment_id");
@@ -95,6 +103,15 @@ export async function startSessionAction(formData: FormData): Promise<void> {
   rpcSpan.end();
 
   if (startErr) {
+    const lockMessage = billingLockRefusalMessage(startErr, practitioner.role);
+    if (lockMessage) {
+      return {
+        ok: false,
+        reason: "billing_paused",
+        message: lockMessage,
+        billingHref: practitioner.role === "owner" ? "/settings/subscription" : null,
+      };
+    }
     if (appointmentId && mapSessionCommandError(startErr) === ASSIGNED_ELSEWHERE_RAISED) {
       redirect(sessionStartRefusalHref(clientId, appointmentId, "assigned_elsewhere"));
     }
