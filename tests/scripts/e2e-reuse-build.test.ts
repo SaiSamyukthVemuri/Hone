@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -107,14 +107,15 @@ describe("e2e-reuse-build: end to end in a scratch worktree", () => {
     chmodSync(npx, 0o755);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HONE_TSC_CACHE_DIR: path.join(dir, "cache"), HONE_TSC_LOCK: "" };
     delete (env as Record<string, string | undefined>).HONE_E2E_REUSE_BUILD;
-    const run = () => {
-      const r = spawnSync(process.execPath, [SCRIPT, "--", "npx", "playwright", "test"], { cwd: repo, encoding: "utf8", env });
+    writeFileSync(trace, "");
+    const run = (script = SCRIPT) => {
+      const r = spawnSync(process.execPath, [script, "--", "npx", "playwright", "test"], { cwd: repo, encoding: "utf8", env });
       expect(r.status, r.stderr).toBe(0);
-      const lines = readFileSync(trace, "utf8").trim().split("\n");
+      const lines = readFileSync(trace, "utf8").trim().split("\n").filter(Boolean);
       writeFileSync(trace, "");
       return lines;
     };
-    return { repo, run };
+    return { dir, repo, run };
   }
 
   it("builds, then reuses after typechecking, then builds again once app code changes", () => {
@@ -141,5 +142,19 @@ describe("e2e-reuse-build: end to end in a scratch worktree", () => {
     mkdirSync(path.dirname(path.join(s.repo, file)), { recursive: true });
     writeFileSync(path.join(s.repo, file), body);
     expect(s.run()).toEqual(["playwright reuse=0"]);
+  });
+
+  // An entry check that misses the launch path exits 0 without running the browser command at all.
+  it("runs the wrapped command when launched through a symlink or from a path with a space", () => {
+    const s = sandbox();
+    const spaced = path.join(s.dir, "scripts dir with space");
+    mkdirSync(spaced);
+    for (const f of ["e2e-reuse-build.mjs", "typecheck-incremental.mjs", "worktree-resources.mjs"]) {
+      copyFileSync(path.join(path.dirname(SCRIPT), f), path.join(spaced, f));
+    }
+    const linked = path.join(s.dir, "linked-e2e-reuse-build.mjs");
+    symlinkSync(SCRIPT, linked);
+    expect(s.run(linked)).toEqual(["playwright reuse=0"]);
+    expect(s.run(path.join(spaced, "e2e-reuse-build.mjs"))).toEqual(["tsc reuse=0", "playwright reuse=1"]);
   });
 });

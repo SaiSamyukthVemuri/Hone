@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMainModule } from "./typecheck-incremental.mjs";
 import { worktreeIdentity } from "./worktree-resources.mjs";
 
 export const STAMP_FILE = "hone-e2e-build-key.json";
@@ -182,6 +183,6 @@ function main(argv) {
   return run.status ?? 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url, process.argv[1])) {
   process.exit(main(process.argv.slice(2)));
 }
