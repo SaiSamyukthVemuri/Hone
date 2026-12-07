@@ -1,9 +1,13 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { BASELINE_REL, compareBaseline, parseTscOutput, serializeBaseline, totals } from "../../scripts/tsc-unchecked-baseline.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
+const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+const hasRecord = (sha: string) => git("ls-tree", "--name-only", sha, "--", BASELINE_REL).trim() !== "";
+const recordAt = (sha: string) => JSON.parse(git("show", `${sha}:${BASELINE_REL}`));
 
 const RECORDED = {
   "app/a.tsx": { TS18048: 1, TS2532: 2 },
@@ -119,5 +123,15 @@ describe("the committed record", () => {
         expect(Number.isInteger(n) && n > 0, `${file} ${code}`).toBe(true);
       }
     }
+  });
+
+  it("the PR's record does not grow past its target branch's record (pull_request runs only)", () => {
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !eventPath || !existsSync(eventPath)) return;
+    const pr = (JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request: { base: { sha: string }; head: { sha: string } } })
+      .pull_request;
+    if (!hasRecord(pr.base.sha) || !hasRecord(pr.head.sha)) return;
+    const { grew } = compareBaseline(recordAt(pr.base.sha), recordAt(pr.head.sha));
+    expect(grew, "the noUncheckedIndexedAccess record only shrinks: handle the undefined case instead of recording it").toEqual([]);
   });
 });
