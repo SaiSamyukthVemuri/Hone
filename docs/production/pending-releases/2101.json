@@ -1,0 +1,8 @@
+{
+  "pr": 2101,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0436_studio_identity_guard.sql"
+  ],
+  "release_receipt": "01-ops/2101-release-receipt.json"
+}
