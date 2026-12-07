@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseHelpContact, parseSmsDisplayName, readStudioSmsIdentity } from "@/lib/sms/sms-identity";
-
-// Sam, 6 Dec (option A): during sender setup the owner EXPLICITLY confirms the short name texts carry and a texting support contact.
-// HELP answers with the contact only once confirmed; until then, Hone support. Never a silent default from another studio field.
-
 describe("the support contact: an email or a phone number, nothing else", () => {
   it.each([
     ["  Help@Willow.Example ", "help@willow.example"],
@@ -22,7 +18,6 @@ describe("the support contact: an email or a phone number, nothing else", () => 
     },
   );
 });
-
 describe("the display name: 1 to 30 characters, trimmed, printable", () => {
   it("trims and accepts", () => {
     expect(parseSmsDisplayName("  Willow Studio ")).toEqual({ ok: true, value: "Willow Studio" });
@@ -32,7 +27,6 @@ describe("the display name: 1 to 30 characters, trimmed, printable", () => {
     expect(parseSmsDisplayName(raw)).toEqual({ ok: false });
   });
 });
-
 describe("the reader the HELP reply uses", () => {
   const admin = (result: { data: unknown; error: unknown }) =>
     ({

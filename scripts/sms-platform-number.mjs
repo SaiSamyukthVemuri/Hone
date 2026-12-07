@@ -1,18 +1,8 @@
 #!/usr/bin/env node
-// HON-93 / 0427 -- list one of Hone's OWN sending identities (the shared number and/or its Messaging Service) so that:
-//   - no studio can ever claim, adopt or finalize it as its sender (a trigger on studio_sms_senders refuses it), and
-//   - a STOP sent to it always reads as an unknown-sender STOP that blocks every studio's texts (sms_send_permission_facts).
-//
-//   node scripts/sms-platform-number.mjs --actor <handle> [--phone +1XXXXXXXXXX] [--service MG...]
-//
-// Append-only: a listed identity is never removed. Hone's own number is not personal data, but it still comes from the operator, never
-// from this repository. The database URL comes ONLY from HONE_OPS_DB_URL in the environment, never an argument. A production write needs
-// Sam's per-change authorization.
 
 const E164 = /^\+[1-9][0-9]{7,14}$/;
 const MG = /^MG[0-9a-fA-F]{32}$/;
 
-/** Pure: the request, or an error. Exported for the test. */
 export function parsePlatformArgs(argv) {
   const value = (name) => {
     const i = argv.indexOf(name);
@@ -34,7 +24,6 @@ export function parsePlatformArgs(argv) {
 const RESULTS = new Set(["registered", "registered_held_by_studio", "already_registered", "invalid_input"]);
 const IDENTITIES = new Set(["phone", "messaging_service"]);
 
-/** The function's answer: the result, and which identities it ADDED (only the ones not already listed). Anything else is an error. */
 export async function runPlatform(client, req) {
   const r = await client.query("select public.register_sms_platform_number($1, $2, $3) as r", [req.phone, req.service, req.actor]);
   const v = r.rows[0]?.r;
@@ -44,7 +33,6 @@ export async function runPlatform(client, req) {
   return { result: v.result, added: [...v.added] };
 }
 
-/** The command's exit code: 0 only when every identity is listed and none is held by a studio (the launch gate stops otherwise). */
 export function exitCodeFor(result) {
   return result === "registered" || result === "already_registered" ? 0 : 1;
 }
@@ -67,8 +55,6 @@ if (isMain) {
   try {
     const out = await runPlatform(client, req);
     console.log(JSON.stringify(out));
-    // e.g. {"result":"registered","added":["phone"]}: the number was new, the Messaging Service was already listed.
-    // registered_held_by_studio also fails: a studio already uses that identity, and the runbook says stop (Privacy addendum I.2).
     process.exitCode = exitCodeFor(out.result);
   } finally {
     await client.end();

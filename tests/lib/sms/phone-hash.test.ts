@@ -6,17 +6,12 @@ import {
   loadPhoneHashKeyring,
 } from "@/lib/sms/phone-hash";
 import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
-
-// HON-93 keyed hash: the one module that turns a phone number into the hashes the ledger stores and matches.
-// SYNTHETIC test keys only (tests/stubs/sms-hash-test-env.ts).
-
 const env = (keys: Record<string, string>, active: string | undefined) => ({
   SMS_PHONE_HASH_KEYS: JSON.stringify(keys),
   ...(active === undefined ? {} : { SMS_PHONE_HASH_ACTIVE_KEY: active }),
 });
 const P = "+16475551234";
 const hmac = (key: string, input: string) => createHmac("sha256", Buffer.from(key, "base64")).update(input).digest("hex");
-
 describe("the keyring", () => {
   it("loads every key in the map and the active id", () => {
     const r = loadPhoneHashKeyring(env({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }, "k2"));
@@ -43,13 +38,11 @@ describe("the keyring", () => {
     expect(JSON.stringify(r)).not.toContain(SMS_HASH_TEST_KEY_1);
   });
 });
-
 describe("the hash", () => {
   it("is HMAC-SHA-256 over the fixed purpose prefix plus the E.164 number (domain separation)", () => {
     expect(PHONE_HASH_DOMAIN).toBe("hone:sms-keyword-ledger:v1:");
     const r = ledgerPhoneArgs(P, env({ k1: SMS_HASH_TEST_KEY_1 }, "k1"));
     expect(r.ok && r.args.p_phone_hashes).toEqual([{ key_id: "k1", hash: hmac(SMS_HASH_TEST_KEY_1, `${PHONE_HASH_DOMAIN}${P}`) }]);
-    // a number hashed WITHOUT the prefix is a different value
     expect(r.ok && r.args.p_phone_hashes[0].hash).not.toBe(hmac(SMS_HASH_TEST_KEY_1, P));
   });
   it("is one value for every written form of one number, and a different one for another number", () => {
@@ -74,7 +67,6 @@ describe("the hash", () => {
     expect(ledgerPhoneArgs("not a number", {}).ok).toBe(false);
   });
 });
-
 describe("key rotation: hash under EVERY key, write under the active one", () => {
   it("returns a hash per key in the keyring, the ids of the keyring, and the active id", () => {
     const r = ledgerPhoneArgs(P, env({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }, "k2"));
@@ -85,7 +77,6 @@ describe("key rotation: hash under EVERY key, write under the active one", () =>
     expect(r.ok && r.args.p_phone_hashes.find((h) => h.key_id === "k2")?.hash).toBe(hmac(SMS_HASH_TEST_KEY_2, `${PHONE_HASH_DOMAIN}${P}`));
   });
 });
-
 describe("the published synthetic test keys never run in a deployed environment", () => {
   for (const vercelEnv of ["production", "preview"]) {
     it(`VERCEL_ENV=${vercelEnv}: either published test key refuses, naming no value`, () => {

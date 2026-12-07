@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { formatGraceLastDay, graceNoticeText, notSendingNoticeText, type GraceRenewal, type LegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 
-// Sam, 6 Dec: the practitioner can SEE the legacy-consent grace. Studio-level notice plus the clients on it (Clients page), and a
-// badge on each such client's chart. Renders nothing when there is no current grace. Never shows a phone number.
 
 const RENEWAL_LABEL: Record<GraceRenewal, string> = { not_renewed: "Not renewed yet" };
 
@@ -13,12 +11,9 @@ export function LegacyGraceNotice({
 }: {
   roster: LegacyGraceRoster | null;
   timeZone: string;
-  /** The sms-copy lane's "Request text consent" path. Without it, no action is offered. */
   requestConsentHref?: (clientId: string) => string;
 }) {
   if (!roster) return null;
-  // Nobody's texts continue under the grace (a STOP, an archived client, a withdrawn or missing consent): say nothing rather than
-  // "Texts to 0 clients continue" (Sam, 6 Dec 2026: a blocked send never produces continuation wording).
   if (!roster.notSending && !roster.listFailed && roster.onGrace.length === 0 && roster.uncheckedCount === 0) return null;
   if (roster.notSending) {
     return (

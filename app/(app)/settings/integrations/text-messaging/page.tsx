@@ -18,11 +18,6 @@ import {
   readOwnStudioSmsSender,
 } from "@/lib/sms/sender-status";
 
-// Integrations > Text-message setup. Owner-only. The status card is a READ through the CALLER'S OWN session client, deliberately: 0191's
-// owner policy and column grant decide whether a row comes back and which columns it carries. While the studio has no live sender, the
-// owner can choose a new number or connect an existing one (SenderPicker -> ./actions.ts, HON-93 (e)); that path is owner-only in the
-// database too, and this page itself constructs no provider and calls no orchestration. Which messages the studio sends is a separate
-// page (Studio > Text-message preferences), linked both ways.
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -33,8 +28,6 @@ export default async function TextMessagingSetupPage() {
     readOwnStudioSmsSender(supabase, studio.id),
   );
 
-  // HON-93 slice 4: "approved" is 0423's answer, refined by the carrier's recorded campaign status (0229). Both are service-role reads
-  // (lib/sms/sender-approval-read.ts) for THIS owner's own studio, after the owner check; only the derived approval reaches the page.
   const approval =
     smsRead.ok && smsRead.sender?.status === "active"
       ? await readOwnSenderApproval(createAdminClient(), studio.id, smsRead.sender.phone_number)
@@ -57,7 +50,6 @@ export default async function TextMessagingSetupPage() {
         .
       </SettingsViewHeading>
       <SmsSenderStatusCard view={view} />
-      {/* HON-93 (e): offered only while the studio has no live sender; 0191 keeps one per studio either way. */}
       {visibility === "picker" ? <SenderPicker
           pricing={senderPricing(process.env)}
           identityPrefill={{

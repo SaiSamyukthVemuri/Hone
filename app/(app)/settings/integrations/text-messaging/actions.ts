@@ -24,10 +24,6 @@ import {
 import { pickerMessage, testCodeMessage, type PickerActionState, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
 
-// HON-93 (e): the owner selects a new sending number or connects one the studio already holds. Owner-only here AND in the database
-// (0191's claim re-derives the role from the signed-in user). The provider is the one this deployment allows (lib/sms/sender-picker.ts),
-// and null means "not switched on": nothing is claimed. The service-role client exists only inside these actions, for 0191's
-// service_role-only commands; it is never returned or passed to the page.
 
 async function context(): Promise<PickerContext | PickerActionState> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -51,30 +47,22 @@ const text = (form: FormData, key: string) => {
   return typeof v === "string" ? v : "";
 };
 
-/** Exactly "yes" for each statement; anything else is no consent (the server refuses with consent_required). */
 const consent = (form: FormData) => ({
   testText: text(form, "consentTestText") === "yes",
   clientsOptIn: text(form, "consentClientsOptIn") === "yes",
 });
 
-/** The texting name and HELP contact, and exactly "yes" for their explicit confirmation. */
 const identity = (form: FormData) => ({
   displayName: text(form, "smsDisplayName"),
   helpContact: text(form, "helpContact"),
   confirmed: text(form, "confirmIdentity") === "yes",
 });
 
-/**
- * HON-93 slice 3 (b): one carrier-approval check right after a number is set up, so the page can say "waiting for carrier approval"
- * at once instead of after the daily sweep. LIVE provider only: the fake would record "no campaign". Best effort: the owner's action has
- * already succeeded, and a failed check writes nothing and raises its own ops alert, so nothing here may fail the action.
- */
 async function checkCampaignAfterSetup(studioId: string): Promise<void> {
   if (pickerProviderKind(process.env) !== "live") return;
   try {
     await syncStudioCampaignBinding({ admin: createAdminClient(), provider: twilioCampaignStatusReader, studioId });
   } catch {
-    // The daily sweep checks again.
   }
 }
 
@@ -126,11 +114,6 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
   return { ok: out.ok, message: pickerMessage(out) };
 }
 
-/**
- * Sam, 6 Dec; OPS, 6 Dec: Twilio Verify texts a one-time code to the number the owner typed, before any test text. Owner only; Hone's own
- * rate limits per studio and per number in 0429; the number is stored only as an HMAC and no code is stored at all. With live Verify
- * unarmed (pickerVerificationProvider is null), nothing is stored or sent.
- */
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
   const ctx = await context();
   if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
@@ -139,7 +122,6 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
   const out = await startOwnerTestVerification({
     store: ctx.testVerifications,
     provider,
-    // #1998's fail-closed studio allowlist and 0427's operator pause (a read error counts as paused), before anything is stored or sent.
     studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),
     env: ctx.env,
     studioId: ctx.actor.studioId,

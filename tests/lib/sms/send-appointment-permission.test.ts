@@ -2,22 +2,12 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
-
-// 0409 / 0410 at the send helpers: every appointment SMS asks the send-time verdict (consent for ITS purpose at this studio and phone,
-// no standing STOP on this sender) BEFORE any claim or provider call. Real: the helper, the consent gate, the verdict. Substituted: the
-// database (the facts RPC answers as configured) and the network.
-
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-// The phone-wide STOP read (#2047, appointment scope) has its own suite: tests/lib/sms/appointment-sms-phone-wide-stop.test.ts. Here no
-// number is on it, so this suite pins the per-studio verdict alone.
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
-
 const SENDER = "+15550001111";
 const SID = `SM${"0f".repeat(16)}`;
 type Facts = { purposes: string[]; unworded_consent: boolean; stamp_explained?: boolean; keywords: Array<Record<string, string | null>> };
-
 const providerStops: Array<Record<string, unknown>> = [];
-
 function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: SENDER }]) {
   const rpcs: string[] = [];
   const client = {
@@ -40,7 +30,6 @@ function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ mess
   } as unknown as SupabaseClient;
   return { client, rpcs };
 }
-
 const input = (client: SupabaseClient, clientRow: Record<string, unknown> = {}) => ({
   admin: client,
   appointmentId: "a",
@@ -51,16 +40,13 @@ const input = (client: SupabaseClient, clientRow: Record<string, unknown> = {}) 
   intakeUrl: null,
   manageUrl: null,
 });
-
 const BOTH = ["appointment_confirmations", "appointment_reminders"];
 let fetchMock: ReturnType<typeof vi.fn>;
 const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
-
 beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   process.env.VERCEL_ENV = "production";
-  // the published synthetic keys are refused in production (HON-93), so a production-shaped run uses a non-published one
   process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
@@ -80,14 +66,12 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 describe("the booking confirmation asks the send-time verdict before any claim", () => {
   it("control: a worded consent and no STOP sends", async () => {
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
     expect(rpcs.slice(0, 2)).toEqual(["sms_send_permission_facts", "claim_sms_send"]);
   });
-
   it("a STOP on this sender: skipped 'stopped', no claim, no request", async () => {
     const { client, rpcs } = admin({
       purposes: BOTH,
@@ -98,25 +82,21 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(rpcs).toEqual(["sms_send_permission_facts"]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("reminders-only consent: a confirmation is 'no_consent_for_purpose'", async () => {
     const { client } = admin({ purposes: ["appointment_reminders"], unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "no_consent_for_purpose" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("an old row-only consent: 'needs_fresh_consent'", async () => {
     const { client } = admin({ purposes: [], unworded_consent: true, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "needs_fresh_consent" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("an unreadable answer fails closed", async () => {
     const { client } = admin("error");
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "permission_read_failed" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("a Twilio-STOP row stamp lifted by START on this sender sends; a practitioner's withdrawal never does", async () => {
     const lifted = { purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: "2026-10-02T00:00:00Z", last_start_at: "2026-10-03T00:00:00Z" }] };
     const stamp = { sms_opted_out_at: "2026-10-02T00:00:00Z" };
@@ -130,7 +110,6 @@ describe("the booking confirmation asks the send-time verdict before any claim",
       reason: "client_opted_out",
     });
   });
-
   it("a row-only Twilio-STOP stamp blocks the confirmation (deploy window); a stamp beside a ledger STOP is lifted by a later START", async () => {
     const stamp = { sms_opted_out_at: "2026-10-02T00:00:00Z", sms_opt_out_source: "twilio_stop" };
     const none = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
@@ -140,7 +119,6 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(await sendBookingConfirmationSmsToClient(input(later.client, stamp))).toEqual({ ok: true, messageSid: SID });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-
   it("Twilio 21610 (unsubscribed recipient) is recorded as a STOP on the sender we sent from; other refusals record nothing", async () => {
     const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     fetchMock.mockImplementationOnce(() =>
@@ -149,7 +127,6 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     const r = await sendBookingConfirmationSmsToClient(input(client));
     expect(r.ok).toBe(false);
     expect(providerStops).toEqual([expect.objectContaining({ p_sender: SENDER, p_phone: "+16475550123", p_active_key_id: "k1" })]);
-
     providerStops.length = 0;
     const other = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     fetchMock.mockImplementationOnce(() =>
@@ -158,29 +135,22 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     await sendBookingConfirmationSmsToClient(input(other.client));
     expect(providerStops).toEqual([]);
   });
-
   it("Codex 4794836190: public booking. STOP then START on the same sender; the confirmation SMS is allowed only when the source is passed", async () => {
     const facts = { purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: "2026-10-02T00:00:00Z", last_start_at: "2026-10-03T00:00:00Z" }] };
     const stamp = { sms_opted_out_at: "2026-10-02T00:00:00Z" };
-    // What the public booking action now passes (it reads sms_opt_out_source with the existing client): allowed.
     expect(await sendBookingConfirmationSmsToClient(input(admin(facts).client, { ...stamp, sms_opt_out_source: "twilio_stop" }))).toEqual({ ok: true, messageSid: SID });
-    // What it passed before the fix (no source): the stamp stayed terminal.
     expect(await sendBookingConfirmationSmsToClient(input(admin(facts).client, stamp))).toEqual({ ok: false, skipped: true, reason: "client_opted_out" });
-    // The action really reads and forwards the source (pinned at the call site).
     const action = readFileSync("app/book/[slug]/actions.ts", "utf8");
     expect(action).toMatch(/sms_consent_at, sms_opted_out_at, sms_opt_out_source`\)\s*\.eq\("studio_id", studio\.id\)/);
     expect(action).toContain("sms_opt_out_source: clientSmsOptOutSource,");
   });
-
-  // HON-93 / 0423: a studio sends from its own APPROVED number or not at all.
   it("no approved sender: skipped 'no_approved_sender', no permission read, no claim, no request, no fallback to Hone's number", async () => {
-    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`; // Hone-wide values in the environment must never be used
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, []);
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(rpcs).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("an unreadable or ambiguous sender is its own skip reason, and sends nothing", async () => {
     const one = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, "error");
     expect(await sendBookingConfirmationSmsToClient(input(one.client))).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
@@ -191,7 +161,6 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(await sendBookingConfirmationSmsToClient(input(two.client))).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("the text goes through the studio's own Messaging Service and leaves from the studio's approved number, not the environment's", async () => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
     const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
@@ -200,7 +169,6 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(form.get("MessagingServiceSid")).toBe(`MG${"7".repeat(32)}`);
     expect(form.get("From")).toBe(SENDER);
   });
-
   it("Sam 7 Dec: a STOP on ANOTHER studio's number blocks this studio's number until a START to this number; an unknown-sender STOP blocks whatever START", async () => {
     const other = { sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null };
     const stamp = { sms_opted_out_at: "2026-10-02T00:00:01Z", sms_opt_out_source: "twilio_stop" };

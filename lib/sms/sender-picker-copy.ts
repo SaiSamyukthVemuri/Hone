@@ -1,26 +1,14 @@
-// HON-93 (e): what the owner reads after a number-setup action. Plain data, safe for the client form to import.
-//
-// A new number is ACTIVE once its test text arrives, but texts to clients start only after the carrier approves it (0423 sends only from
-// an active sender whose A2P campaign is verified). The success copy says so, so an owner never reads "done" as "texting now".
 
-/**
- * The wording the owner confirms before any number is claimed. Bump the version whenever the wording changes: the server records the
- * version it required (lib/sms/sender-picker.ts), and the form renders exactly this text.
- */
 export const PICKER_CONSENT_VERSION = "sms_sender_owner_consent_v2";
-// v2 (privacy review 2.2, 6 Dec): statement 1 says the test number is the owner's own and rates may apply; statement 2 names the studio
-// as the sender of record and lists every way a client agrees (booking form, waitlist form, consent recorded outside Hone).
 export const PICKER_CONSENT_WORDING = {
   testText: "Send one test text from this number to the mobile number I entered, which is my own. Message and data rates may apply.",
   clientsOptIn:
     "My studio is the sender of these texts. Hone sends them through this number only to clients who agreed to them with my studio (on my booking form, on my waitlist form, or in a record I make of consent given outside Hone), only for appointments and waitlist, and never marketing. Hone stops them when a client replies STOP.",
 } as const;
 
-/** Which part of the setup page an owner sees, from the sender status tone. A studio has ONE sender; a live or in-progress one is not offered a second. */
 export function pickerVisibility(tone: string): "picker" | "already_has_sender" | "in_progress" | "unavailable" {
   if (tone === "live") return "already_has_sender";
   if (tone === "working") return "in_progress";
-  // A status read that did not answer is not "no sender": offering a second number over an unknown state is how a studio gets two.
   if (tone === "none" || tone === "retired" || tone === "attention") return "picker";
   return "unavailable";
 }
@@ -58,7 +46,6 @@ export function pickerMessage(outcome: AnyOutcome): string {
       return "Confirm both statements to continue. Nothing was set up.";
     case "not_owner":
       return "Only studio owners can set up the sending number.";
-    // #1998: provisioning refuses before the claim unless Hone has switched texting on for this studio.
     case "studio_not_allowlisted":
       return "Texting is not switched on for your studio yet, so a number cannot be set up or connected. Contact Hone support to switch it on. Nothing was set up.";
     case "not_available":
@@ -79,7 +66,6 @@ export function pickerMessage(outcome: AnyOutcome): string {
   return "Number setup did not finish. Try again, or contact Hone support.";
 }
 
-/** The owner's test-number code step (Sam, 6 Dec). Never repeats the number. */
 export type TestCodeOutcome =
   | { ok: true; step: "sent" | "verified" }
   | {

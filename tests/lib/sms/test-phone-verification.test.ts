@@ -9,17 +9,10 @@ import {
 } from "@/lib/sms/test-phone-verification";
 import type { MobileVerificationProvider, VerificationCheckOutcome, VerificationStartOutcome } from "@/lib/waitlist/mobile-verification/types";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
-
-// HON-93 (Sam, 6 Dec; OPS 6 Dec: Twilio Verify): the number the owner types for the picker's test text is proved first. Twilio Verify
-// sends and checks the code: it owns code generation, the code's expiry and retries. Hone keeps only the RESULT, short-lived: the number
-// as an HMAC (its own domain), the studio, the owner, when it was proved, and a ten-minute window to use it once. Starts are rate-limited
-// per studio and per number, and nothing starts for a studio that may not text. Fakes only.
-
 const STUDIO = "studio-a";
 const OWNER = "user-owner-a";
 const PHONE = "+14165559999";
 const ENV = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") }), SMS_PHONE_HASH_ACTIVE_KEY: "k1" };
-
 class FakeVerify implements MobileVerificationProvider {
   starts: string[] = [];
   checks: Array<{ e164: string; code: string }> = [];
@@ -34,11 +27,9 @@ class FakeVerify implements MobileVerificationProvider {
     return this.checkOutcome;
   }
 }
-
 let store: InMemoryTestVerificationStore;
 let verify: FakeVerify;
 let allowed: boolean;
-
 const start = (over: { phone?: string; studioId?: string; env?: Record<string, string | undefined> } = {}) =>
   startOwnerTestVerification({
     store,
@@ -54,13 +45,11 @@ const check = (verificationId: string, code = "123456", phone = PHONE) =>
 const consume = (verificationId: string, phone = PHONE) =>
   consumeOwnerTestVerification({ store, env: ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId, phone });
 const id = (r: Awaited<ReturnType<typeof start>>) => (r.ok ? r.verificationId : "");
-
 beforeEach(() => {
   store = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
   verify = new FakeVerify();
   allowed = true;
 });
-
 describe("start: Verify sends the code; Hone stores only the number's HMAC", () => {
   it("asks Verify to start for the typed number and stores no number and no code", async () => {
     const r = await start({ phone: "+1 (416) 555-9999" });
@@ -71,19 +60,16 @@ describe("start: Verify sends the code; Hone stores only the number's HMAC", () 
     expect(Object.keys(store.rows[0]).filter((k) => /code|attempt/i.test(k))).toEqual([]);
     expect(store.rows[0].phoneHash).toBe(testPhoneHash(ENV, PHONE)!.hash);
   });
-
   it("domain-separated from the STOP ledger's hash of the same number", async () => {
     const { hashPhoneUnderKey } = await import("@/lib/sms/phone-hash-core");
     expect(testPhoneHash(ENV, PHONE)!.hash).not.toBe(hashPhoneUnderKey(Buffer.alloc(32, 0x5a), PHONE));
   });
-
   it("a studio that may not text: refused before anything is stored or started", async () => {
     allowed = false;
     expect(await start()).toEqual({ ok: false, reason: "not_allowlisted" });
     expect(store.rows).toEqual([]);
     expect(verify.starts).toEqual([]);
   });
-
   it("the gate may answer asynchronously (the studio pause is a database read); a paused studio is refused the same way", async () => {
     const r = await startOwnerTestVerification({
       store, provider: verify, studioMaySend: async () => false, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
@@ -96,7 +82,6 @@ describe("start: Verify sends the code; Hone stores only the number's HMAC", () 
     });
     expect(ok.ok).toBe(true);
   });
-
   it("a gate that throws fails closed: refused, nothing stored or started", async () => {
     const r = await startOwnerTestVerification({
       store, provider: verify, studioMaySend: async () => { throw new Error("pause read failed"); }, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
@@ -105,14 +90,12 @@ describe("start: Verify sends the code; Hone stores only the number's HMAC", () 
     expect(store.rows).toEqual([]);
     expect(verify.starts).toEqual([]);
   });
-
   it("no keyring, or a malformed number: refused, nothing stored or started", async () => {
     expect(await start({ env: {} })).toEqual({ ok: false, reason: "unavailable" });
     expect(await start({ phone: "call me" })).toEqual({ ok: false, reason: "invalid_number" });
     expect(store.rows).toEqual([]);
     expect(verify.starts).toEqual([]);
   });
-
   it.each([
     ["refused", "send_failed"],
     ["unavailable", "unavailable"],
@@ -123,7 +106,6 @@ describe("start: Verify sends the code; Hone stores only the number's HMAC", () 
     expect(store.rows.every((r) => r.verifiedAt === null)).toBe(true);
   });
 });
-
 describe("rate limits, per studio and per number (Hone's own, before Verify's)", () => {
   it("a number gets at most 3 starts an hour; a studio at most 5", async () => {
     for (let i = 0; i < 3; i += 1) expect((await start()).ok).toBe(true);
@@ -136,7 +118,6 @@ describe("rate limits, per studio and per number (Hone's own, before Verify's)",
     expect((await start()).ok).toBe(true);
   });
 });
-
 describe("check: Verify decides; Hone records only the approval", () => {
   it("approved: the verification is proved, for the number it was started for", async () => {
     const v = id(await start());
@@ -144,7 +125,6 @@ describe("check: Verify decides; Hone records only the approval", () => {
     expect(verify.checks).toEqual([{ e164: PHONE, code: "123456" }]);
     expect(store.rows[0].verifiedAt).not.toBeNull();
   });
-
   it.each([
     ["rejected", "wrong_code"],
     ["rate_limited", "too_many_attempts"],
@@ -155,27 +135,23 @@ describe("check: Verify decides; Hone records only the approval", () => {
     expect(await check(v)).toEqual({ ok: false, reason });
     expect(store.rows[0].verifiedAt).toBeNull();
   });
-
   it("an approval for another number does not prove this verification", async () => {
     const v = id(await start());
     expect(await check(v, "123456", "+14165558888")).toEqual({ ok: false, reason: "not_found" });
     expect(store.rows[0].verifiedAt).toBeNull();
   });
-
   it("past the ten minutes: expired, and Verify is not asked", async () => {
     const v = id(await start());
     store.advance(TEST_VERIFICATION_TTL_SECONDS + 1);
     expect(await check(v)).toEqual({ ok: false, reason: "expired" });
     expect(verify.checks).toEqual([]);
   });
-
   it("a malformed code is refused before Verify is asked", async () => {
     const v = id(await start());
     for (const code of ["", "12", "abcdef", "1".repeat(11)]) expect(await check(v, code)).toEqual({ ok: false, reason: "invalid_input" });
     expect(verify.checks).toEqual([]);
   });
 });
-
 describe("consume: a proved number allows exactly one test text", () => {
   it("once, only when proved and unexpired, only for the same number", async () => {
     const v = id(await start());
@@ -185,7 +161,6 @@ describe("consume: a proved number allows exactly one test text", () => {
     expect(await consume(v)).toEqual({ ok: true });
     expect(await consume(v)).toEqual({ ok: false, reason: "not_verified" });
   });
-
   it("a proof that expired before use cannot be consumed", async () => {
     const v = id(await start());
     await check(v);
@@ -193,7 +168,6 @@ describe("consume: a proved number allows exactly one test text", () => {
     expect(await consume(v)).toEqual({ ok: false, reason: "not_verified" });
   });
 });
-
 describe("Hone generates and stores no code", () => {
   it("the module has no code generator or code hash; 0429 has no code or attempt column", () => {
     const src = readFileSync("lib/sms/test-phone-verification.ts", "utf8");

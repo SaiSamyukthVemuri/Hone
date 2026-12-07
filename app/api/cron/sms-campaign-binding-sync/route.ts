@@ -4,9 +4,6 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { liveProvisioningArmed, twilioCampaignStatusReader } from "@/lib/sms/provider";
 import { syncCampaignBindings } from "@/lib/sms/campaign-binding-sync";
 
-// HON-93 slice 3: records each active studio sender's carrier-campaign status (0229) so 0423 can tell an approved sender from one still
-// waiting. CRON_SECRET bearer, same as the other cron routes. LIVE ONLY: without HONE_SMS_PROVISIONING_LIVE and credentials it checks
-// nothing and writes nothing, because the fake provider would report "no campaign" and overwrite a real binding. Counts only.
 export const maxDuration = 60;
 
 export async function GET(req: Request) {

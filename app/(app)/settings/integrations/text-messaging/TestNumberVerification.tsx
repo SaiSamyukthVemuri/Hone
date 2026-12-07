@@ -6,11 +6,6 @@ import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { TEST_CODE_IDLE, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { checkTestNumberCodeAction, sendTestNumberCodeAction } from "./actions";
 
-/**
- * Sam, 6 Dec: the owner proves the mobile number for the one test text with a one-time code before anything is set up. The verified id is
- * submitted with the setup form only once the code checked out, and only for the number it was sent to: editing the number drops it. The
- * server consumes it once, for that number, within ten minutes, whatever this component shows.
- */
 export function TestNumberVerification() {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");

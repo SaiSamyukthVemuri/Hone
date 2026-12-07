@@ -6,15 +6,9 @@ import { renderToString } from "react-dom/server";
 import { studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
 import { studioLinkStopLine } from "@/lib/sms/appointment-sms-copy";
-
-// HON-93 (Sam, 6 Dec; Privacy addendum B.2): a studio's texts carry Hone-hosted links (/manage, /intake, /invitation). Each page a text
-// opens shows, above the fold, the studio's name as the SAME string the texts and the opt-in use, what the page is, and how to stop texts.
-// On #1997 that string is studios.name: the owner-confirmed display name lives in #2012's studio_sms_identities, which repoints
-// resolveStudioSmsName. Nothing reads a studios.sms_display_name column (it does not exist). A token that does not resolve shows no studio at all.
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 const header = (studio: { name?: string | null }, purpose: "appointment" | "intake" | "invitation") =>
   text(renderToString(createElement(StudioLinkHeader, { studioName: studioSmsDisplayName(studio), purpose })));
-
 describe("the studio name a client sees", () => {
   it("is the studio's name, else a neutral fallback", () => {
     expect(studioSmsDisplayName({ name: "Northside Electrolysis" })).toBe("Northside Electrolysis");
@@ -24,7 +18,6 @@ describe("the studio name a client sees", () => {
   });
   it("no code selects a studios.sms_display_name column (it does not exist); the confirmed name is read only from studio_sms_identities", () => {
     const hits = execSync("git grep -l -e sms_display_name -- 'lib/**' 'app/**' 'components/**' || true", { encoding: "utf8" }).trim().split("\n").filter(Boolean).sort();
-    // #2012: the writer passes it to 0429's consent command, and the one reader selects it from studio_sms_identities.
     expect(hits, "only the 0429 writer and reader name sms_display_name").toEqual(["lib/sms/owner-consent.ts", "lib/sms/sms-identity.ts"]);
     expect(readFileSync("lib/sms/sms-identity.ts", "utf8")).toMatch(/\.from\("studio_sms_identities"\)\s*\.select\("sms_display_name, sms_help_contact"\)/);
     const mod = readFileSync("lib/sms/studio-display-name.ts", "utf8");
@@ -32,14 +25,12 @@ describe("the studio name a client sees", () => {
     expect(mod).toContain('import { readStudioSmsIdentity } from "./sms-identity";');
   });
 });
-
 describe("the header on a page a text links to", () => {
   it("names the studio as a heading, says what the page is, and how to stop texts", () => {
     const t = header({ name: "Northside Electro" }, "appointment");
     expect(t.startsWith("Northside Electro")).toBe(true);
     expect(t).toContain("Your appointment with Northside Electro");
     expect(t).toContain(studioLinkStopLine("Northside Electro"));
-    // the exact enforced scope (stop-scope-behaviours.test.ts 1, 2 and 4): the studio's texts, and waitlist texts at every studio
     expect(studioLinkStopLine("Northside Electro")).toBe(
       "To stop texts from Northside Electro, reply STOP to any text from Northside Electro. A STOP also stops waitlist texts from every studio that uses Hone.",
     );
@@ -54,7 +45,6 @@ describe("the header on a page a text links to", () => {
     expect(text(html)).not.toMatch(/from Hone|by Hone|Hone sends/);
   });
 });
-
 describe("each page renders it only where the token resolved to a studio", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("/manage: in the manageable and the studio-managed states, from the summary's display name; never in the generic unavailable state", () => {
@@ -80,7 +70,6 @@ describe("each page renders it only where the token resolved to a studio", () =>
     expect(read("app/invitation/[token]/actions.ts")).toContain("studioDisplayName: await resolveStudioSmsName(admin, { id: studioId, name: studio.name as string }),");
   });
 });
-
 describe("one name everywhere: the texts, the opt-in box and the stored wording use the display name", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("every text body is built with resolveStudioSmsName, never the raw studio name", () => {
@@ -100,7 +89,6 @@ describe("one name everywhere: the texts, the opt-in box and the stored wording 
     expect(read("app/book/[slug]/actions.ts")).toContain("wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),");
   });
 });
-
 describe("resolveStudioSmsName (#2012: the owner-confirmed name from studio_sms_identities)", () => {
   type Answer = { data: unknown; error: unknown } | "throw";
   const db = (answer: Answer) => {
@@ -112,14 +100,12 @@ describe("resolveStudioSmsName (#2012: the owner-confirmed name from studio_sms_
     };
     return { reads, client: { from: (t: string) => { reads.push(t); return chain; }, rpc: () => { throw new Error("no rpc"); } } };
   };
-
   it("is the confirmed texting name when the owner confirmed one, read for THAT studio", async () => {
     const { resolveStudioSmsName } = await import("@/lib/sms/studio-display-name");
     const d = db({ data: { sms_display_name: "  Willow Electro  ", sms_help_contact: "help@willow.example" }, error: null });
     expect(await resolveStudioSmsName(d.client, { id: "s1", name: "Willow Electrolysis and Laser Studio" })).toBe("Willow Electro");
     expect(d.reads).toEqual(["studio_sms_identities", "s1"]);
   });
-
   it("falls back to the studio's name, then to the neutral words, when none is confirmed or the read fails; never throws", async () => {
     const { resolveStudioSmsName } = await import("@/lib/sms/studio-display-name");
     expect(await resolveStudioSmsName(db({ data: null, error: null }).client, { id: "s", name: "Long Studio Name" })).toBe("Long Studio Name");

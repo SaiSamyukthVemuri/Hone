@@ -3,19 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import type { CampaignReading, CampaignStatusReader } from "./provider/types";
 
-// HON-93 slice 3: the ONLY caller of 0229's record_studio_sms_campaign_binding.
-//
-// For one studio: read its live sender (get_live_studio_sms_sender_registration_state), ask the provider for that Messaging Service's
-// A2P campaign, map the provider's status to 0229's vocabulary, and record it with context 'evidence' and the checked_at this run read.
-// 0229 refuses the write (binding_changed) when another check landed in between, so a stale run never overwrites a newer answer.
-//
-// What it never does:
-//   - write after a failed read. A state read, provider read or unparseable answer writes NOTHING and raises an ops alert, so an error
-//     can never record `verified` (and never erases a verified one either; the next successful check decides).
-//   - map anything but the provider's VERIFIED to `verified`.
-//   - guess between two live senders.
-// A downgrade (suspended, failed, ...) is recorded like any other status, and 0423 then resolves no approved sender: sends stop with no
-// code here. Live provider calls happen only where the caller passes the live provider (HONE_SMS_PROVISIONING_LIVE, see the cron route).
 
 export const BINDING_STATUSES = ["verified", "pending", "in_progress", "failed", "suspended", "unrecognized", "none"] as const;
 export type BindingStatus = (typeof BINDING_STATUSES)[number];
@@ -32,7 +19,6 @@ const BY_PROVIDER_STATUS: Record<string, BindingStatus> = {
   SUSPENDED: "suspended",
 };
 
-/** The provider's answer in 0229's terms. `ok: false` means 0229 would not accept it, so nothing is written. */
 export function mapCampaignStatus(reading: CampaignReading): { ok: true; campaignSid: string | null; status: BindingStatus } | { ok: false } {
   if (reading.campaignSid === null) return { ok: true, campaignSid: null, status: "none" };
   if (!CAMPAIGN_SID.test(reading.campaignSid)) return { ok: false };
@@ -111,19 +97,15 @@ export async function syncStudioCampaignBinding(args: {
   return { result: "recorded", status: mapped.status };
 }
 
-/** Bounded per run; the next run takes the least recently attempted, so every sender is reached. */
 const SWEEP_LIMIT = 200;
 
 export type CampaignSweepSummary = { checked: number; recorded: number; refused: number; skipped: number; failed: number; read_failed: boolean };
 
-/** Check every studio with an active sender, one at a time. Counts only; no studio ids or numbers in the result. */
 export async function syncCampaignBindings(args: {
   admin: SupabaseClient;
   provider: CampaignStatusReader;
 }): Promise<CampaignSweepSummary> {
   const summary: CampaignSweepSummary = { checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: false };
-  // 0429's definer: 0191 revoked studio_sms_senders from service_role. Least recently ATTEMPTED first, and it stamps each attempt, so a
-  // studio whose check keeps failing rotates too and successive runs reach every sender.
   const { data, error } = await args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: SWEEP_LIMIT });
   if (error || !Array.isArray(data)) return { ...summary, read_failed: true };
   for (const { studio_id } of data as Array<{ studio_id: string }>) {

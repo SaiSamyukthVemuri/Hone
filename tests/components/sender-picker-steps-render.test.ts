@@ -2,14 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
 import { PICKER_CONSENT_WORDING, pickerVisibility } from "@/lib/sms/sender-picker-copy";
-
-// HON-93 (e): what each state of the owner's number picker RENDERS, through react-dom/server (no jsdom here, so no click-through):
-// search -> choose -> confirm (with the owner's consent) -> done / error, and a studio that already has its one sender.
-
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { createElement } = await import("react");
 const steps = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
-
 const html = (el: unknown) => renderToStaticMarkup(el as ReactNode);
 const PRICING = {
   asOf: "2026-12-06",
@@ -23,7 +18,6 @@ const PRICING = {
   payer: "the studio",
 };
 const CANDIDATE = { phoneNumber: "+12125550123", formatted: "(212) 555-0123", locality: "New York", region: "NY" };
-
 describe("choose", () => {
   it("lists each candidate once, as a choice, and offers no purchase from the list itself", () => {
     const out = html(createElement(steps.PickerCandidates, { candidates: [CANDIDATE, { ...CANDIDATE, phoneNumber: "+12125550456", formatted: "(212) 555-0456" }] }));
@@ -34,10 +28,8 @@ describe("choose", () => {
     expect(out).not.toContain("Use this number");
   });
 });
-
 describe("confirm", () => {
   const out = html(createElement(steps.PickerConfirm, { candidate: CANDIDATE, country: "US", areaCode: "212", pending: false, pricing: PRICING }));
-
   it("names the exact number and carries it, the country and the area code to the server", () => {
     expect(out).toContain('data-picker-step="confirm"');
     expect(out).toContain("(212) 555-0123");
@@ -45,7 +37,6 @@ describe("confirm", () => {
     expect(out).toContain('name="country" value="US"');
     expect(out).toContain('name="areaCode" value="212"');
   });
-
   it("asks for BOTH consent statements, unticked and required, in the wording the server records", () => {
     for (const [name, text] of [["consentTestText", PICKER_CONSENT_WORDING.testText], ["consentClientsOptIn", PICKER_CONSENT_WORDING.clientsOptIn]] as const) {
       const box = out.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";
@@ -56,20 +47,17 @@ describe("confirm", () => {
       expect(out).toContain(text.replace(/'/g, "&#x27;"));
     }
   });
-
   it("says texts to clients start only after carrier approval, and asks for the owner's own test number", () => {
     expect(out).toMatch(/carrier approves/i);
     expect(out).toContain('name="testDestination"');
     expect(out).toContain("Set up this number");
   });
-
   it("the connect form asks for the same two consents", () => {
     const connect = html(createElement(steps.PickerConsentFields));
     expect(connect).toContain('name="consentTestText"');
     expect(connect).toContain('name="consentClientsOptIn"');
   });
 });
-
 describe("done and error", () => {
   it("a success is a status with the approval caveat", () => {
     const out = html(createElement(steps.PickerResult, { state: { ok: true, message: "Number set up and test text sent. Your studio's texts will start once the carrier approves this number." } }));
@@ -85,7 +73,6 @@ describe("done and error", () => {
     expect(html(createElement(steps.PickerResult, { state: { ok: true, message: null } }))).toBe("");
   });
 });
-
 describe("already has a sender: one per studio", () => {
   it("a live sender gets a notice and no picker; an in-progress one gets a wait notice; an unread status offers nothing", () => {
     expect(pickerVisibility("live")).toBe("already_has_sender");
@@ -98,11 +85,9 @@ describe("already has a sender: one per studio", () => {
     expect(out).not.toContain("<form");
   });
 });
-
 describe("costs before the owner confirms (Sam, 6 Dec)", () => {
   const confirm = (pricing: typeof PRICING | (Omit<typeof PRICING, "payer"> & { payer: string | null })) =>
     html(createElement(steps.PickerConfirm, { candidate: CANDIDATE, country: "US", areaCode: "212", pending: false, pricing }));
-
   it("shows the exact number and each cost as its own line, the per-message note, the as-of date and who is charged", () => {
     const out = confirm(PRICING);
     expect(out).toContain("(212) 555-0123");
@@ -118,17 +103,14 @@ describe("costs before the owner confirms (Sam, 6 Dec)", () => {
     const button = out.match(/<button[^>]*type="submit"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
     expect(button).not.toMatch(/ disabled=""/);
   });
-
   it("with no payer configured: the confirm button is disabled and says 'Pricing not yet confirmed'", () => {
     const out = confirm({ ...PRICING, payer: null });
     const button = out.match(/<button[^>]*type="submit"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
     expect(button).toMatch(/disabled=""/);
     expect(button).toContain("Pricing not yet confirmed");
     expect(out).not.toContain("Charged to:");
-    // the costs themselves still show
     expect(out).toContain("$1.15/month");
   });
-
   it("the costs come from server config, not JSX literals", async () => {
     const { readFileSync } = await import("node:fs");
     for (const f of ["app/(app)/settings/integrations/text-messaging/SenderPickerSteps.tsx", "app/(app)/settings/integrations/text-messaging/SenderPicker.tsx"]) {
@@ -136,7 +118,6 @@ describe("costs before the owner confirms (Sam, 6 Dec)", () => {
     }
   });
 });
-
 describe("the texting name and support contact (Sam, 6 Dec, option A)", () => {
   it("prefills the contact from the studio's aftercare email but leaves the confirmation UNTICKED", async () => {
     const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
@@ -152,7 +133,6 @@ describe("the texting name and support contact (Sam, 6 Dec, option A)", () => {
     expect(box).toMatch(/value="yes"/);
     expect(html).not.toMatch(/name="confirmIdentity"[^>]*checked/);
   });
-
   it("tells the owner the contact is shown to ANYONE who texts HELP, and warns against a personal mobile, in the hint and the tick line", async () => {
     const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
     const { renderToStaticMarkup } = await import("react-dom/server");
@@ -163,14 +143,12 @@ describe("the texting name and support contact (Sam, 6 Dec, option A)", () => {
     expect(html).toContain("Don't use a personal mobile number: it would be shown publicly.");
     expect(html).toContain("Use this name in my studio's texts, and show this support contact to anyone who texts HELP.");
   });
-
   it("the page prefills the contact from the post-care email only, never the owner's or the account's address", () => {
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
     const prefill = page.slice(page.indexOf("identityPrefill={{"), page.indexOf("}}", page.indexOf("identityPrefill={{")));
     expect(prefill).toContain("helpContact: studio.postcare_contact_email ?? null,");
     expect(prefill).not.toMatch(/practitioner|user|owner|auth|account|\.email\b/i);
   });
-
   it("no prefill means empty fields, never another studio value", async () => {
     const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
     const { renderToStaticMarkup } = await import("react-dom/server");

@@ -1,10 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
-// HON-93 / 0423 -- the APPROVED sender a studio's texts leave from.
-// Approved = status active AND a verified 0229 campaign binding for the same
-// number and Messaging Service. Anything less resolves to nothing (no SMS).
-
 type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
 const ev = (n: string, phone: string): Ev => ({
   phone,
@@ -16,10 +11,8 @@ const EV_A = ev("a1", "+15555550301");
 const EV_B = ev("b1", "+15555550302");
 const EV_C = ev("c1", "+15555550303");
 const EV_D = ev("d1", "+15555550304");
-
 const studios: SeededStudio[] = [];
 const senderIds = new Map<string, string>();
-
 async function seedSender(s: SeededStudio, status: string, e: Ev) {
   const r = await adminQuery(
     `insert into public.studio_sms_senders
@@ -32,7 +25,6 @@ async function seedSender(s: SeededStudio, status: string, e: Ev) {
   );
   senderIds.set(s.studioId, r.rows[0].id);
 }
-
 async function bind(s: SeededStudio, e: Ev, status: string, over: { phone?: string; sid?: string } = {}) {
   const campaign = status === "none" ? null : "QE" + "9".repeat(32);
   await adminQuery(
@@ -42,14 +34,11 @@ async function bind(s: SeededStudio, e: Ev, status: string, over: { phone?: stri
     [s.studioId, senderIds.get(s.studioId), over.phone ?? "+1" + e.phone.slice(2), over.sid ?? e.msgSid, campaign, status],
   );
 }
-
 const resolve = async (s: SeededStudio) =>
   (await asRole("service_role", (q) =>
     q(`select * from public.resolve_approved_studio_sms_sender($1)`, [s.studioId]),
   )).rows;
-
 let A: SeededStudio, B: SeededStudio, C: SeededStudio, D: SeededStudio, E: SeededStudio;
-
 beforeAll(async () => {
   A = await seedStudio("hon93-a");
   B = await seedStudio("hon93-b");
@@ -57,20 +46,16 @@ beforeAll(async () => {
   D = await seedStudio("hon93-d");
   E = await seedStudio("hon93-e");
   studios.push(A, B, C, D, E);
-  // A: active + verified. B: active, no binding. C: active, binding pending.
-  // D: active, verified binding recorded for ANOTHER number. E: verified binding but sender not active.
   await seedSender(A, "active", EV_A); await bind(A, EV_A, "verified");
   await seedSender(B, "active", EV_B);
   await seedSender(C, "active", EV_C); await bind(C, EV_C, "pending");
   await seedSender(D, "active", EV_D); await bind(D, EV_D, "verified", { phone: "+14165550999" });
   await seedSender(E, "selecting", ev("e1", "+15555550305")); await bind(E, ev("e1", "+15555550305"), "verified");
 });
-
 afterAll(async () => {
   await adminQuery(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [studios.map((s) => s.studioId)]).catch(() => {});
   await closePool();
 });
-
 describe("approved sender: only active AND campaign-verified resolves", () => {
   it("returns the studio's own Messaging Service AND number", async () => {
     expect(await resolve(A)).toEqual([{ messaging_service_sid: EV_A.msgSid, phone_number: EV_A.phone }]);
@@ -106,7 +91,6 @@ describe("approved sender: only active AND campaign-verified resolves", () => {
     expect(JSON.stringify(rows)).not.toContain(EV_B.phone);
   });
 });
-
 describe("grants", () => {
   it("is executable by service_role only", async () => {
     const sql = `select * from public.resolve_approved_studio_sms_sender($1)`;
@@ -116,9 +100,6 @@ describe("grants", () => {
     expect((await asRole("service_role", (q) => q(sql, [A.studioId]))).rowCount).toBe(1);
   });
 });
-
-// HON-93 / 0423 -- stamp_explained: the STOP route stamps client rows phone-wide with the ledger STOP's own time. SQL says whether a ledger
-// STOP for this phone carries exactly that time (milliseconds). An unexplained stamp must stand (Privacy).
 describe("sms_send_permission_facts: stamp_explained", () => {
   const PHONE = "+15555550391";
   const OTHER_PHONE = "+15555550392";
@@ -138,12 +119,10 @@ describe("sms_send_permission_facts: stamp_explained", () => {
         )
       ).rows[0]!.t,
     );
-
   beforeAll(async () => {
     await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', 'SMstampexplained1')`, [NUM_A, PHONE]);
     await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', 'SMstampexplained2')`, [NUM_B, OTHER_PHONE]);
   });
-
   it("is true when a ledger STOP for this phone carries exactly the stamp's time, whichever number it was sent to", async () => {
     expect((await facts(PHONE, await stopTime(NUM_A, PHONE, "stop"))).stamp_explained).toBe(true);
   });
@@ -159,7 +138,6 @@ describe("sms_send_permission_facts: stamp_explained", () => {
     expect((await facts(PHONE, await stopTime(NUM_B, OTHER_PHONE, "stop"))).stamp_explained).toBe(false);
   });
   it("a START at that time does not explain a stamp", async () => {
-    // A START is recorded only against a standing STOP (0410), so the phone needs one first; the stamp is the START's own time.
     await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', 'SMstampexplained4')`, [NUM_A, "+15555550393"]);
     await adminQuery(`select public.record_sms_keyword($1, $2, 'start', 'SMstampexplained5')`, [NUM_A, "+15555550393"]);
     const t = await stopTime(NUM_A, "+15555550393", "start");

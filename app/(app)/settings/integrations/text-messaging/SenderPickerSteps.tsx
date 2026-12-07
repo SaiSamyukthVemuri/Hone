@@ -9,12 +9,9 @@ import {
 } from "@/lib/sms/sender-picker-copy";
 import type { SenderPricing } from "@/lib/sms/sender-pricing";
 
-// HON-93 (e): the picker's steps as plain components (no hooks), so each state's output is provable with react-dom/server. SenderPicker
-// owns the state and the actions; these only render. Steps: choose -> confirm (with the owner's two consents) -> done / error.
 
 const place = (c: PickerCandidate) => [c.locality, c.region].filter(Boolean).join(", ");
 
-/** Choose: one radio per candidate. Nothing is bought from this list; choosing only moves to confirm. */
 export function PickerCandidates({ candidates, chosen }: { candidates: PickerCandidate[]; chosen?: string | null }) {
   return (
     <fieldset data-picker-step="choose" className="flex flex-col gap-2">
@@ -30,7 +27,6 @@ export function PickerCandidates({ candidates, chosen }: { candidates: PickerCan
   );
 }
 
-/** The owner's two consents, unticked and required. The server refuses without both (consent_required) and records the version. */
 export function PickerConsentFields() {
   return (
     <fieldset className="flex flex-col gap-2">
@@ -47,10 +43,6 @@ export function PickerConsentFields() {
   );
 }
 
-/**
- * Sam, 6 Dec (option A): the short name texts carry and the contact a client reaches by replying HELP. Prefills (the studio name, the
- * aftercare email) are suggestions only: the owner must tick the confirmation, and the server refuses without it.
- */
 export function PickerIdentityFields({
   displayNamePrefill,
   helpContactPrefill,
@@ -81,7 +73,6 @@ export function PickerIdentityFields({
   );
 }
 
-/** What setting up the number costs, one line per charge, from server config (lib/sms/sender-pricing.ts). Shown before confirming. */
 export function PickerCosts({ pricing }: { pricing: SenderPricing }) {
   return (
     <div data-picker-costs className="flex flex-col gap-1 text-sm">
@@ -100,7 +91,6 @@ export function PickerCosts({ pricing }: { pricing: SenderPricing }) {
   );
 }
 
-/** The final action. Disabled until who pays is configured; the server refuses (pricing_not_confirmed) either way. */
 export function PickerSubmit({ pricing, pending, label, busyLabel }: { pricing: SenderPricing; pending: boolean; label: string; busyLabel: string }) {
   if (!pricing.payer) {
     return (
@@ -124,7 +114,6 @@ export function PickerTestDestination() {
   );
 }
 
-/** Confirm: the exact number, the consents, the owner's test number, then the one action that sets it up. */
 export function PickerConfirm({
   candidate,
   country,
@@ -135,9 +124,7 @@ export function PickerConfirm({
   testNumber,
   identity,
 }: {
-  /** The name and HELP contact step (PickerIdentityFields). */
   identity?: ReactNode;
-  /** The test-number step; the code-verified one in the app (TestNumberVerification). */
   testNumber?: ReactNode;
   candidate: PickerCandidate;
   country: string;
@@ -168,7 +155,6 @@ export function PickerConfirm({
   );
 }
 
-/** Done or error. A refusal is an alert; a success is a status. Nothing yet renders nothing. */
 export function PickerResult({ state }: { state: PickerActionState }) {
   if (!state.message) return null;
   return state.ok ? (
@@ -191,7 +177,6 @@ const NOTICE: Record<Exclude<ReturnType<typeof pickerVisibility>, "picker">, { s
   unavailable: { step: "unavailable", text: "The sending number's status could not be read, so setup is not offered right now. Reload to try again." },
 };
 
-/** Shown instead of the picker when the studio has (or may have) its sender. No form: a studio has one sending number. */
 export function PickerUnavailableNotice({ visibility }: { visibility: Exclude<ReturnType<typeof pickerVisibility>, "picker"> }) {
   const n = NOTICE[visibility];
   return (

@@ -7,33 +7,19 @@ import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { InMemoryProvisioningStore } from "./helpers/in-memory-provisioning-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
-
-/** A Verify fake that starts and approves anything (the picker tests are about the picker, not Verify). */
 const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
-
-// HON-93 (e) end to end on fakes: a number the owner picks becomes the studio's ONE sender, and the send path then
-//   - sends nothing while the sender is active but its campaign is not verified (0423 resolves no approved sender),
-//   - once approved, sends From that exact number through that exact Messaging Service,
-//   - honours STOP and START on that number, and ignores a STOP on another studio's number,
-//   - refuses an ambiguous (two-sender) answer.
-// The resolver's answer is derived from the in-memory 0191 row plus a "binding verified" flag, the shape 0423 returns. The SQL side of
-// that join is proved in tests/db/studio-sms-sender-for-send.db.test.ts. No real search, purchase or send: provider fake, fetch stubbed.
-
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-
 const STUDIO = "studio-a";
 const OWNER = "user-owner-a";
 const CHOSEN = "+12125550123";
 const OTHER_STUDIO_NUMBER = "+16045550999";
 const SID = `SM${"0f".repeat(16)}`;
 const BOTH = ["appointment_confirmations", "appointment_reminders"];
-
 let provider: FakeSmsProvisioningProvider;
 let store: InMemoryProvisioningStore;
 let fetchMock: ReturnType<typeof vi.fn>;
 const saved: Record<string, string | undefined> = {};
 const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID"];
-
 const ctx = (): PickerContext => ({
   actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Willow" },
   env: PICKER_ENV,
@@ -42,7 +28,6 @@ const ctx = (): PickerContext => ({
   consents: new InMemoryOwnerConsentRecorder(),
   testVerifications: verifications,
 });
-
 const PICKER_ENV = {
   TWILIO_WEBHOOK_BASE_URL: "https://twin.example.test",
   HONE_SMS_PROVISIONING_FAKE: "allow",
@@ -51,8 +36,6 @@ const PICKER_ENV = {
   SMS_PHONE_HASH_ACTIVE_KEY: "k1",
 };
 const verifications = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
-
-/** A fresh code-verified test number (the picker spends one per setup). */
 async function verified(phone = "+14165559999"): Promise<string> {
   verifications.advance(3601);
   const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, phone });
@@ -60,14 +43,11 @@ async function verified(phone = "+14165559999"): Promise<string> {
   await checkOwnerTestVerification({ store: verifications, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId: started.verificationId, phone, code: "123456", provider: APPROVING_VERIFY });
   return started.verificationId;
 }
-
-/** 0423's answer for this studio: the live 0191 row, only when active AND its binding is verified. */
 function approvedRows(bindingVerified: boolean, extra: unknown[] = []) {
   const row = store.live(STUDIO);
   if (!row || row.status !== "active" || !bindingVerified) return extra;
   return [{ messaging_service_sid: row.messagingServiceSid, phone_number: row.phoneNumber }, ...extra];
 }
-
 function admin(senderRows: unknown[], keywords: Array<Record<string, string | null>> = []) {
   return {
     rpc(fn: string) {
@@ -79,7 +59,6 @@ function admin(senderRows: unknown[], keywords: Array<Record<string, string | nu
     },
   } as unknown as SupabaseClient;
 }
-
 const send = (client: SupabaseClient) =>
   sendBookingConfirmationSmsToClient({
     admin: client,
@@ -91,9 +70,7 @@ const send = (client: SupabaseClient) =>
     intakeUrl: null,
     manageUrl: null,
   } as never);
-
 const sentForm = () => new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
-
 beforeEach(async () => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   process.env.VERCEL_ENV = "production";
@@ -101,13 +78,12 @@ beforeEach(async () => {
   process.env.SMS_PHONE_HASH_ACTIVE_KEY = "k1";
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
-  process.env.TWILIO_FROM_NUMBER = "+15550001111"; // never used: no Hone-wide fallback
+  process.env.TWILIO_FROM_NUMBER = "+15550001111";
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
   fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: SID }), { status: 201 })));
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-
   provider = new FakeSmsProvisioningProvider();
   store = new InMemoryProvisioningStore([{ userId: OWNER, studioId: STUDIO, role: "owner" }]);
   const out = await pickerSelect(ctx(), {
@@ -129,13 +105,11 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 describe("a picker-assigned sender, before and after approval", () => {
   it("active but not yet campaign-verified: no approved sender, nothing is sent", async () => {
     expect(await send(admin(approvedRows(false)))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("once verified: the text leaves From the picked number, through the picked number's own Messaging Service", async () => {
     expect(await send(admin(approvedRows(true)))).toEqual({ ok: true, messageSid: SID });
     const row = store.live(STUDIO)!;
@@ -144,26 +118,22 @@ describe("a picker-assigned sender, before and after approval", () => {
     expect(sentForm().get("From")).not.toBe(process.env.TWILIO_FROM_NUMBER);
   });
 });
-
 describe("STOP and START on the picked number", () => {
   it("a STOP to the picked number blocks the studio's next text", async () => {
     const out = await send(admin(approvedRows(true), [{ sender: CHOSEN, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null }]));
     expect(out).toEqual({ ok: false, skipped: true, reason: "stopped" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
   it("a later START to the picked number lifts it", async () => {
     const out = await send(admin(approvedRows(true), [{ sender: CHOSEN, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: "2026-12-03T00:00:00Z" }]));
     expect(out).toEqual({ ok: true, messageSid: SID });
     expect(sentForm().get("From")).toBe(CHOSEN);
   });
-
   it("a STOP on another studio's number does not block this studio's picked number", async () => {
     const out = await send(admin(approvedRows(true), [{ sender: OTHER_STUDIO_NUMBER, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null }]));
     expect(out).toEqual({ ok: true, messageSid: SID });
   });
 });
-
 describe("one approved sender per studio", () => {
   it("a second number cannot be picked while the first is live", async () => {
     const again = await pickerSelect(ctx(), {
@@ -178,7 +148,6 @@ describe("one approved sender per studio", () => {
     expect(again).toMatchObject({ ok: false, result: "refused", reason: "number_mismatch" });
     expect(store.live(STUDIO)!.phoneNumber).toBe(CHOSEN);
   });
-
   it("an ambiguous answer (two approved senders) sends nothing", async () => {
     const two = approvedRows(true, [{ messaging_service_sid: `MG${"8".repeat(32)}`, phone_number: "+12125550456" }]);
     expect(await send(admin(two))).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });

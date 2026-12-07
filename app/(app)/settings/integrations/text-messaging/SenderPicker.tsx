@@ -21,9 +21,6 @@ import {
   PickerSubmit,
 } from "./SenderPickerSteps";
 
-// HON-93 (e): the owner chooses how the studio gets its ONE sending number: pick a new one (search -> choose -> confirm), or connect one
-// the studio already has. Every decision is server-side (./actions.ts, lib/sms/sender-picker.ts); this form collects input, holds which
-// step the owner is on, and renders SenderPickerSteps.
 
 function CountrySelect() {
   return (
@@ -41,7 +38,6 @@ export function SenderPicker({
   identityPrefill,
 }: {
   pricing: SenderPricing;
-  /** Suggestions only (studio name if short enough, aftercare email); the owner must confirm. */
   identityPrefill: { displayName: string | null; helpContact: string | null };
 }) {
   const identityFields = (

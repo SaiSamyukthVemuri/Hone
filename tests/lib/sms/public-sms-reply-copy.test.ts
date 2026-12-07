@@ -26,10 +26,6 @@ import {
   SMS_START_KEYWORDS,
 } from "@/lib/sms/keywords";
 import { isFreeTextOptOut, isHelpKeyword, isOptOutKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
-
-// HON-93: the public pages say ONLY what the inbound route does. The pages print constants built from the arrays the route matches on and
-// the replies it sends; this file pins both directions so a word or a reply cannot drift between the code and the page.
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const flat = (p: string) =>
   read(p)
@@ -38,9 +34,7 @@ const flat = (p: string) =>
     .replace(/\{" "\}/g, " ")
     .replace(/<\/?strong>/g, "")
     .replace(/\s+/g, " ");
-
 const PAGES = ["app/privacy/page.tsx", "app/terms/page.tsx", "app/sms-terms/page.tsx", "app/sms-consent/page.tsx"];
-
 describe("the listed words are exactly the words the inbound route acts on", () => {
   it("every listed opt-out word opts out, and is printed", () => {
     for (const w of SMS_OPT_OUT_KEYWORDS) {
@@ -74,7 +68,6 @@ describe("the listed words are exactly the words the inbound route acts on", () 
     expect(isFreeTextOptOut("stop by the front desk")).toBe(false);
   });
 });
-
 describe("where a plain request's first clause ends: the printed list is the splitter's list", () => {
   it("every printed break ends the clause, and the page names exactly those breaks", () => {
     expect(PUBLIC_SMS_CLAUSE_BREAKS).toBe("full stop, exclamation mark, question mark, comma, semicolon or line break");
@@ -94,7 +87,6 @@ describe("where a plain request's first clause ends: the printed list is the spl
     expect(read("lib/sms/twilio.ts")).toContain("body.split(FREE_TEXT_CLAUSE_SPLIT, 1)");
   });
 });
-
 describe("the printed replies are the replies the route sends", () => {
   it("the public lines quote the reply constants", () => {
     const optOut = PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ");
@@ -106,10 +98,7 @@ describe("the printed replies are the replies the route sends", () => {
     expect(start).toContain(`"${START_STILL_BLOCKED_REPLY}"`);
     expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" })}"`);
     expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: null })}"`);
-    // HELP contact, option A (6 Dec 2026): a studio's contact appears only once its owner has confirmed a texting contact; the public
-    // copy says exactly that, never "published" (a published post-care address is never used).
     expect(PUBLIC_SMS_HELP_LINE).toContain("how to opt out and the contact the studio confirmed for its texts (an email address or a phone number), for example");
-    // 0429: the owner may confirm an email OR a phone number, so the line names both.
     expect(PUBLIC_SMS_HELP_LINE).not.toContain("texting contact email");
     expect(PUBLIC_SMS_HELP_LINE).toContain("A studio that has not confirmed a texting contact points you to Hone's support address instead");
     expect(PUBLIC_SMS_HELP_LINE).not.toMatch(/published/);
@@ -129,7 +118,6 @@ describe("the printed replies are the replies the route sends", () => {
     expect(read("lib/sms/twilio.ts")).toMatch(/from "\.\/keywords"/);
   });
 });
-
 describe("each public page prints the constants and none of the stale claims", () => {
   it("/sms-terms and /sms-consent print every opt-out, reply and START line", () => {
     for (const f of ["app/sms-terms/page.tsx", "app/sms-consent/page.tsx"]) {
@@ -156,11 +144,7 @@ describe("each public page prints the constants and none of the stale claims", (
     }
   });
 });
-
 describe("per-studio senders: the wording describes the scope the code enforces (Sam's decision 5, 6 Dec 2026)", () => {
-  // The behaviours are pinned in tests/lib/sms/stop-scope-behaviours.test.ts: a STOP to a studio's number blocks that number's appointment
-  // texts (1, 2); an unknown destination blocks every studio (3); ANY STOP blocks waitlist texts at every studio (4); START lifts only its
-  // own number and never waitlist texts (1, 4). Every sentence below says exactly that, the waitlist part explicitly (BROADER THAN STUDIO).
   it("the scope sentence: per studio number for appointment texts, every studio for waitlist texts, every studio for an unknown number", () => {
     expect(PUBLIC_SMS_STOP_SCOPE).toBe(
       "This stops appointment texts from that studio's number to that phone, including for client records added later and any reminder " +
@@ -180,7 +164,6 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
       expect(read(f), f).toMatch(/\bresolveStudioSmsSender\(/);
     }
-    // the reminder cron sends through send-appointment, so it inherits that resolution
     expect(read("app/api/cron/appointment-reminders/route.ts")).toContain('from "@/lib/sms/send-appointment"');
   });
   it("/sms-terms and /privacy name the studio as the sender, and no page says Hone sends on a studio's behalf", () => {
@@ -200,7 +183,6 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       "Replying START to the same studio number lifts the block for appointment texts from that number you have already agreed to receive; it does not turn waitlist texts back on, it does not delete the record, and it does not give consent you did not give.",
       "We keep this record for as long as Hone sends text messages and do not set a fixed deletion date.",
       "Text-message consent. If you agree to appointment texts on a booking form, or on a consent page the studio sent you by email, we keep a record of your agreement for that studio",
-      // Privacy addendum C.1 items 1, 3 and 4
       "If you tick the text-message box when you book online, or on a consent page the studio sent you by email,",
       "Appointment texts go to clients who agreed on that studio's booking form, or on a consent page the studio sent them by email;",
       "reply HELP and the studio's number answers with the studio's name and where to get help, or email Hone support at support@hone.care.",

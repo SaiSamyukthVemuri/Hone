@@ -1,11 +1,5 @@
 import "server-only";
 
-// HON-93 (Sam, 6 Dec): what setting up a studio sending number costs, shown on the confirm step BEFORE the owner confirms. Server-side
-// config with an "as of" date, never fetched live and never written into JSX. Source: hon93 TWILIO-BRAND-MODEL-20261206 §Fees (Twilio's
-// published US prices; TCR raised the registration fees on 2025-08-01). Update the lines AND asOf together.
-//
-// WHO PAYS is a separate config value, EMPTY by default (HONE_SMS_SENDER_COST_PAYER). While it is empty the confirm button is disabled
-// ("Pricing not yet confirmed") and the server refuses setup with pricing_not_confirmed, so no number can be bought until Sam sets it.
 
 export type SenderCostLine = { item: string; amount: string };
 
@@ -13,7 +7,6 @@ export type SenderPricing = {
   asOf: string;
   lines: SenderCostLine[];
   note: string;
-  /** Who is charged; null until configured. */
   payer: string | null;
 };
 

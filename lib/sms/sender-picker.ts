@@ -16,21 +16,6 @@ import type { OwnerConsentRecorder } from "./owner-consent";
 import { senderPricing } from "./sender-pricing";
 import type { SmsProvisioningProvider } from "./provider/types";
 
-// HON-93 (e): the owner selects a new number or connects one the studio already holds.
-//
-// This file decides only WHO may ask, WHICH provider answers, and WHERE Twilio is pointed. Every provider effect and every state change
-// stays in provisionStudioSmsSender / adoptExistingStudioSmsSender and 0191's claim, lease and finalize. 0191 already keeps ONE live
-// sender per studio (studio_sms_senders_one_live_per_studio): a second request while one is live is `already_active` or `in_progress`,
-// never a second number.
-//
-// A sender made here is ACTIVE but not yet APPROVED: 0423 sends only once its A2P campaign binding is `verified`. So nothing here can
-// make a studio text a client.
-//
-// Provider choice, fail closed:
-//   - live Twilio only when the deployment armed it (HONE_SMS_PROVISIONING_LIVE=true plus account credentials);
-//   - the in-process fake only when explicitly allowed (HONE_SMS_PROVISIONING_FAKE=allow), and never on a production deployment, so a
-//     fake SID can never be recorded where real texts would follow;
-//   - otherwise `not_available`: the page says number setup is not switched on, and nothing is claimed.
 
 export const SENDER_PICKER_COUNTRIES = ["US", "CA"] as const;
 export type SenderPickerCountry = (typeof SENDER_PICKER_COUNTRIES)[number];
@@ -44,18 +29,14 @@ export type PickerEnv = Record<string, string | undefined>;
 export type PickerContext = {
   actor: PickerActor;
   env: PickerEnv;
-  /** Resolves the provider the env allows, or null. Injected so tests never construct the live client. */
   provider: SmsProvisioningProvider | null;
   store: ProvisioningStore;
-  /** The durable owner-consent write (0429). Injected; a failed write refuses the claim. */
   consents: OwnerConsentRecorder;
-  /** 0429's one-time-code verifications of the owner's test number. A setup must consume one for the number it will text. */
   testVerifications: TestVerificationStore;
 };
 
 export { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
 export type PickerConsent = { testText: boolean; clientsOptIn: boolean };
-/** Sam, 6 Dec (option A): the short name texts carry and the HELP contact, each typed or prefilled, and explicitly confirmed. */
 export type PickerIdentity = { displayName: string; helpContact: string; confirmed: boolean };
 
 export type PickerRefusal =
@@ -76,7 +57,6 @@ export type PickerConnectResult = AdoptionOutcome | { ok: false; result: "refuse
 
 const MESSAGING_SERVICE_SID = /^MG[0-9a-fA-F]{32}$/;
 
-/** Which provider this deployment may use for number setup, or null (fail closed). */
 export function pickerProviderKind(env: PickerEnv): "live" | "fake" | null {
   const liveArmed =
     env.HONE_SMS_PROVISIONING_LIVE === "true" && Boolean(env.TWILIO_ACCOUNT_SID) && Boolean(env.TWILIO_AUTH_TOKEN);
@@ -85,7 +65,6 @@ export function pickerProviderKind(env: PickerEnv): "live" | "fake" | null {
   return null;
 }
 
-/** The two URLs Twilio must call for this deployment, from TWILIO_WEBHOOK_BASE_URL only. Null when unset or not http(s). */
 export function pickerWebhookUrls(env: PickerEnv): { inbound: string; status: string } | null {
   const base = env.TWILIO_WEBHOOK_BASE_URL;
   if (!base) return null;
@@ -104,7 +83,6 @@ function isCountry(value: string): value is SenderPickerCountry {
   return (SENDER_PICKER_COUNTRIES as readonly string[]).includes(value);
 }
 
-/** The provisioning test text. Names the studio and nothing else; it goes only to the number the owner typed. */
 export function pickerTestBody(studioName: string): string {
   const name = studioName.trim() || "your studio";
   return `Hone: this number is now set up to send ${name}'s appointment texts. No reply needed.`;
@@ -116,10 +94,6 @@ function gate(ctx: PickerContext): PickerRefusal | null {
   return null;
 }
 
-/**
- * Before anything is claimed: who pays must be configured (Sam, 6 Dec), both confirmations must be ticked, and the owner's consent must be
- * DURABLY recorded (0429). Any failure refuses here, before the claim and before any provider call. No phone number is recorded.
- */
 async function preClaimGate(
   ctx: PickerContext,
   consent: PickerConsent | undefined,
@@ -129,13 +103,10 @@ async function preClaimGate(
 ): Promise<PickerRefusal | null> {
   if (!senderPricing(ctx.env).payer) return "pricing_not_confirmed";
   if (!consent || consent.testText !== true || consent.clientsOptIn !== true) return "consent_required";
-  // Checked before the verification is spent, so a correctable mistake costs the owner no new code.
   const name = parseSmsDisplayName(identity?.displayName ?? "");
   const contact = parseHelpContact(identity?.helpContact ?? "");
   if (!name.ok || !contact.ok) return "identity_invalid";
   if (identity?.confirmed !== true) return "identity_not_confirmed";
-  // Sam, 6 Dec: the number the test text goes to was proved by a one-time code, for this owner and studio, within ten minutes, and the
-  // proof is spent here. Before the consent record, so an unverified attempt leaves nothing behind.
   const proved = await consumeOwnerTestVerification({
     store: ctx.testVerifications,
     env: ctx.env,
@@ -159,7 +130,6 @@ async function preClaimGate(
   return written.ok ? null : "consent_record_failed";
 }
 
-/** Search numbers to choose from. Read-only at the provider: nothing is claimed, bought or held. */
 export async function pickerSearch(
   ctx: PickerContext,
   input: { country: string; areaCode: string | null },
@@ -171,7 +141,6 @@ export async function pickerSearch(
   return searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: input.areaCode });
 }
 
-/** Select one searched number: 0191's claim, then purchase, service, webhooks and a real test, then `active` only on proof. */
 export async function pickerSelect(
   ctx: PickerContext,
   input: { country: string; areaCode: string | null; phoneNumber: string; testDestination: string; testVerificationId: string; consent: PickerConsent; identity: PickerIdentity },
@@ -201,7 +170,6 @@ export async function pickerSelect(
   });
 }
 
-/** Connect a number and Messaging Service the studio already holds. Proves ownership and membership; never buys, never reconfigures. */
 export async function pickerConnect(
   ctx: PickerContext,
   input: { country: string; phoneNumber: string; messagingServiceSid: string; testDestination: string; testVerificationId: string; consent: PickerConsent; identity: PickerIdentity },

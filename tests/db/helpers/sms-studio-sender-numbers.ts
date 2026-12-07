@@ -1,10 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { adminQuery, seedStudio } from "./harness";
-
-// HON-93 / 0427: sms_send_permission_facts reports a keyword event's sender only when that number is some studio's own sender
-// (a studio_sms_senders row); any other number (Hone's shared number) reads as an unknown sender, whose STOP blocks every sender.
-// Suites that exercise PER-SENDER STOP scope therefore register their fixture numbers as studio senders first. Idempotent: a number
-// that already has a sender row is left alone. The rows are 'active' with no campaign binding, so they resolve no approved sender.
 export async function registerStudioSenderNumbers(label: string, numbers: readonly string[]): Promise<void> {
   for (const phone of numbers) {
     const existing = await adminQuery(

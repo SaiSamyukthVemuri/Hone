@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
-
-// HON-93 slice 3: the caller of 0229's record_studio_sms_campaign_binding. It reads the studio's live sender
-// (get_live_studio_sms_sender_registration_state), asks the provider for that Messaging Service's campaign, maps the status to 0229's
-// vocabulary, and records it with the checked_at it read (0229 refuses a stale one). A read error writes NOTHING, so it can never write
-// `verified`. A downgrade it records takes the sender away from 0423, so the next text is not sent.
-// Fakes only: the provider is FakeSmsProvisioningProvider, the database is an in-memory model of 0229 + 0423.
-
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (a: Record<string, unknown>) => {
@@ -15,21 +8,16 @@ vi.mock("@/lib/ops/alerts", () => ({
     return Promise.resolve();
   },
 }));
-
 const { mapCampaignStatus, syncStudioCampaignBinding, syncCampaignBindings } = await import("@/lib/sms/campaign-binding-sync");
 const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appointment");
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const SENDER_ID = "22222222-2222-4222-8222-222222222222";
 const PHONE = "+12125550123";
 const MG = `MG${"a".repeat(32)}`;
 const QE = `QE${"b".repeat(32)}`;
 const T1 = "2026-12-01T00:00:00+00:00";
-
 type Binding = { sender_id: string; phone_number: string; messaging_service_sid: string; campaign_sid: string | null; campaign_status: string; checked_at: string };
 type Sender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
-
-/** An in-memory model of the parts of 0229 / 0423 this caller touches. */
 function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: boolean; writeFails?: boolean } = {}) {
   const senders: Sender[] = init.senders ?? [{ id: SENDER_ID, status: "active", phone_number: PHONE, messaging_service_sid: MG }];
   let binding: Binding | null = init.binding ?? null;
@@ -62,7 +50,6 @@ function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: b
         return Promise.resolve({ data: [{ result: "recorded", binding_id: "b1" }], error: null });
       }
       if (fn === "resolve_approved_studio_sms_sender") {
-        // 0423: active AND a verified binding for the same number and service.
         const rows = senders
           .filter((s) => s.status === "active" && binding?.sender_id === s.id && binding.campaign_status === "verified" && binding.phone_number === s.phone_number && binding.messaging_service_sid === s.messaging_service_sid)
           .map((s) => ({ messaging_service_sid: s.messaging_service_sid, phone_number: s.phone_number }));
@@ -77,13 +64,11 @@ function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: b
       return Promise.resolve({ data: true, error: null });
     },
     from(table: string) {
-      // 0191 revoked every privilege on studio_sms_senders from service_role: a direct read always fails, so nothing may try one.
       throw new Error(`no direct table read (${table})`);
     },
   } as unknown as SupabaseClient;
   return { admin, writes, binding: () => binding };
 }
-
 let provider: FakeSmsProvisioningProvider;
 beforeEach(() => {
   alerts.length = 0;
@@ -95,7 +80,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-
 describe("status mapping to 0229's vocabulary", () => {
   it.each([
     ["VERIFIED", "verified"],
@@ -110,15 +94,12 @@ describe("status mapping to 0229's vocabulary", () => {
   ])("%s -> %s", (twilio, ours) => {
     expect(mapCampaignStatus({ campaignSid: QE, status: twilio })).toEqual({ ok: true, campaignSid: QE, status: ours });
   });
-
   it("no campaign on the service is 'none' with no campaign sid, whatever status came with it", () => {
     expect(mapCampaignStatus({ campaignSid: null, status: "VERIFIED" })).toEqual({ ok: true, campaignSid: null, status: "none" });
   });
-
   it("a campaign sid 0229 would not accept is unparseable, never mapped", () => {
     expect(mapCampaignStatus({ campaignSid: "QE123", status: "VERIFIED" })).toEqual({ ok: false });
   });
-
   it("only VERIFIED (any case) ever maps to verified", () => {
     for (const s of ["VERIFIED ", "VERIFIED_PENDING", "APPROVED", "ACTIVE", "verify"]) {
       const m = mapCampaignStatus({ campaignSid: QE, status: s });
@@ -126,7 +107,6 @@ describe("status mapping to 0229's vocabulary", () => {
     }
   });
 });
-
 describe("recording a check", () => {
   it("records the provider's status for the live active sender, with the expected sender, phone, service and context 'evidence'", async () => {
     const d = db();
@@ -144,11 +124,9 @@ describe("recording a check", () => {
       },
     ]);
   });
-
   it("passes the checked_at it read, so a stale check is refused (binding_changed) and nothing is overwritten", async () => {
     const existing: Binding = { sender_id: SENDER_ID, phone_number: PHONE, messaging_service_sid: MG, campaign_sid: QE, campaign_status: "suspended", checked_at: T1 };
     const d = db({ binding: existing });
-    // Another checker records between our read and our write.
     const original = d.admin.rpc.bind(d.admin);
     let raced = false;
     (d.admin as unknown as { rpc: typeof original }).rpc = ((fn: string, args?: Record<string, unknown>) => {
@@ -164,7 +142,6 @@ describe("recording a check", () => {
     expect(d.binding()!.campaign_status).toBe("suspended");
   });
 });
-
 describe("a read error writes nothing, so it can never write verified", () => {
   it("the provider read fails: no write, and an ops alert", async () => {
     provider = new FakeSmsProvisioningProvider({ campaigns: { [MG]: { campaignSid: QE, status: "VERIFIED" } }, campaignReadFails: "provider_unavailable" });
@@ -175,21 +152,18 @@ describe("a read error writes nothing, so it can never write verified", () => {
     expect(alerts[0]).toMatchObject({ event: "sms_campaign_binding_check_failed", studioId: STUDIO });
     expect(JSON.stringify(alerts[0])).not.toContain(PHONE);
   });
-
   it("an answer 0229 would not accept: no write", async () => {
     provider = new FakeSmsProvisioningProvider({ campaigns: { [MG]: { campaignSid: "QE-not-a-sid", status: "VERIFIED" } } });
     const d = db();
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
     expect(d.writes).toEqual([]);
   });
-
   it("the state read fails: no provider call and no write", async () => {
     const d = db({ stateFails: true });
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
     expect(provider.calls.campaignRead).toBe(0);
     expect(d.writes).toEqual([]);
   });
-
   it("no live sender, or one that is not active: nothing to check", async () => {
     expect(await syncStudioCampaignBinding({ admin: db({ senders: [] }).admin, provider, studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
     const notActive = db({ senders: [{ id: SENDER_ID, status: "provisioning", phone_number: PHONE, messaging_service_sid: MG }] });
@@ -197,7 +171,6 @@ describe("a read error writes nothing, so it can never write verified", () => {
     expect(provider.calls.campaignRead).toBe(0);
     expect(notActive.writes).toEqual([]);
   });
-
   it("two live senders (a broken invariant): no guess, no write", async () => {
     const two = db({
       senders: [
@@ -209,7 +182,6 @@ describe("a read error writes nothing, so it can never write verified", () => {
     expect(two.writes).toEqual([]);
   });
 });
-
 describe("a downgrade stops sends through 0423", () => {
   const ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
   const saved: Record<string, string | undefined> = {};
@@ -242,26 +214,22 @@ describe("a downgrade stops sends through 0423", () => {
       intakeUrl: null,
       manageUrl: null,
     } as never);
-
   it("verified sends; the carrier suspends the campaign; the next check records it and the next text is not sent", async () => {
     const d = db();
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect((await send(d.admin)).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-
     provider.script.campaigns = { [MG]: { campaignSid: QE, status: "SUSPENDED" } };
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
     expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
-
 describe("the sweep", () => {
   it("checks each studio with an active sender and counts outcomes", async () => {
     const d = db();
     expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false });
   });
-
   it("lists studios through 0429's definer only (0191 revoked the senders table from service_role); a failed list is read_failed", async () => {
     const calls: Array<[string, Record<string, unknown>]> = [];
     const admin = {
@@ -276,9 +244,7 @@ describe("the sweep", () => {
     expect(await syncCampaignBindings({ admin, provider })).toEqual({ checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: true });
     expect(calls).toEqual([["studio_sms_campaign_sweep_batch", { p_limit: 200 }]]);
   });
-
   it("rotates by last ATTEMPT (never attempted first, ties by studio id): 250 permanently failing and 200 healthy senders are all attempted in three runs", async () => {
-    // Models 0429's studio_sms_campaign_sweep_batch: it stamps an attempt on every studio it hands out, whatever the check then does.
     const ids = Array.from({ length: 450 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
     const failing = new Set(ids.filter((_, i) => i % 9 < 5).slice(0, 250));
     expect(failing.size).toBe(250);
@@ -324,7 +290,6 @@ describe("the sweep", () => {
         throw new Error(`no direct table read (${t})`);
       },
     } as unknown as SupabaseClient;
-    // A failing studio's campaign answer is one 0229 would not accept: that check fails and writes nothing, every run.
     const many = new FakeSmsProvisioningProvider({
       campaigns: Object.fromEntries(
         ids.map((id, i) => [mg(i), failing.has(id) ? { campaignSid: "QE-unreadable", status: "VERIFIED" } : { campaignSid: QE, status: "VERIFIED" }]),
@@ -336,11 +301,9 @@ describe("the sweep", () => {
     expect(runs.reduce((n, x) => n + x.failed, 0)).toBeGreaterThanOrEqual(250);
     expect(seen.size).toBe(450);
     expect([...ids].filter((id) => !failing.has(id)).every((id) => recorded.has(id))).toBe(true);
-    // A failed check still writes nothing, so it never records a status (and never `verified`).
     expect([...failing].some((id) => recorded.has(id))).toBe(false);
   });
 });
-
 describe("right after the picker sets up a number", () => {
   it("checks that studio's campaign once, with the LIVE provider only, and never fails the owner's action on it", async () => {
     const { readFileSync } = await import("node:fs");
