@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const read = (p: string) => readFileSync(p, "utf8");
-/** Code only: comments may name what the file does NOT do. */
 const code = (p: string) => read(p).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 const FILES = [
   "lib/waitlist/over-invite-port.ts",
@@ -20,7 +18,6 @@ const FILES = [
   "lib/waitlist/over-invite-progress.ts",
   "lib/waitlist/over-invite-shown.ts",
 ];
-
 describe("over-invite source guards", () => {
   it("no file on the over-invite route can send an SMS", () => {
     for (const f of FILES) expect(code(f), f).not.toMatch(/sendWaitlistInvitationSms|delivery\/sms|twilio|\bsms\b/i);
@@ -32,7 +29,6 @@ describe("over-invite source guards", () => {
     expect(adapter).toMatch(/await deliverInvitation\(\{/);
     expect(deliver).toMatch(/import \{[^}]*deliverInvitation[^}]*\} from "@\/lib\/waitlist\/invite-to-book-adapter"/);
     expect(deliver).not.toMatch(/sendWaitlistInvitationEmail/);
-    // And both go through the one database admit command.
     expect(adapter).toMatch(/"admit_new_client_waitlist_entry"/);
     expect(read("lib/waitlist/over-invite-port.ts")).toMatch(/"admit_new_client_waitlist_entry"/);
   });
@@ -68,7 +64,6 @@ describe("over-invite source guards", () => {
     expect(sel).toMatch(/return randomUUID\(\)/);
   });
 });
-
 describe("the page never says or enforces a cap of 25 ", () => {
   it("no copy or code on the route states an 'up to 25' limit", () => {
     const files = [...FILES, "components/waitlist/over-invite-confirm.tsx", "components/waitlist/recipient-chooser.tsx"];
@@ -83,7 +78,6 @@ describe("the page never says or enforces a cap of 25 ", () => {
     expect(read("app/(app)/settings/waitlist/over-invite/actions.ts")).not.toMatch(/entryIds\.slice\(|\.slice\(0, *\d+\)/);
   });
 });
-
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 describe("the worker is driven ONLY by the confirm action's first round and the cron route", () => {
@@ -107,9 +101,7 @@ describe("the worker is driven ONLY by the confirm action's first round and the 
   it("the WORKER and the cron route never call replace; only the owner's confirmed retry does", () => {
     expect(code("lib/waitlist/over-invite-worker.ts")).not.toMatch(/replace/i);
     expect(code("app/api/cron/waitlist-invitation-batches/route.ts")).not.toMatch(/replace|retry/i);
-    // replaceInvitation has exactly two code references: its definition and the run module's owner-retry wrapper.
     expect(hits("replaceInvitation", ["app", "lib", "components", "scripts"])).toEqual(["lib/waitlist/over-invite-port.ts", "lib/waitlist/over-invite-run.ts"]);
-    // And the retry action refuses without its own confirmation box.
     const actions = read("app/(app)/settings/waitlist/over-invite/actions.ts");
     expect(actions).toMatch(/"confirmRetry" : "confirmRetryUnknown"\) !== "on"/);
   });
@@ -129,7 +121,6 @@ describe("the worker is driven ONLY by the confirm action's first round and the 
     expect(code("app/(app)/settings/waitlist/over-invite/actions.ts")).toMatch(/mode:\s*\{\s*mode:\s*"scoped"[^}]*batchId:[^}]*actorUserId:/);
     expect(code("app/(app)/settings/waitlist/over-invite/actions.ts")).not.toMatch(/mode:\s*"background"/);
     expect(code("app/api/cron/waitlist-invitation-batches/route.ts")).toMatch(/mode:\s*\{\s*mode:\s*"background"\s*\}/);
-    // The call shape `mode: { mode: "background" }` appears nowhere in production code but the cron route.
     expect(hits('mode: \\{ mode: "background" \\}', ["app", "lib", "components", "scripts", "middleware.ts"])).toEqual(["app/api/cron/waitlist-invitation-batches/route.ts"]);
   });
 });

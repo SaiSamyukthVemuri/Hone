@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DashboardPriorTreatment } from "@/components/dashboard-prior-treatment";
 import { buildAppointmentPrepMemory, type AppointmentPrepArea, type AppointmentPrepMemory } from "@/lib/sessions/appointment-prep-memory";
-
 const area: AppointmentPrepArea = {
   key: "chin", areaLabel: "Midline chin", areaParts: ["Midline chin"], passCount: 2,
   setup: { frequency: "27.12 MHz", probeLine: "Ballet F3 · Lot #123 (confirmed)", modeLabel: "Thermolysis", modalityLabel: "MeloFlash",
@@ -20,7 +19,6 @@ const memory: AppointmentPrepMemory = {
     responses: [], cautions: [], hasAny: true },
 };
 const html = (value: AppointmentPrepMemory) => renderToStaticMarkup(createElement(DashboardPriorTreatment, { memory: value }));
-
 describe("dashboard last visit details", () => {
   it("shows each area's settings, result and complete note together on first opening", () => {
     const out = html(memory);

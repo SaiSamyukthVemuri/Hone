@@ -2,9 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
-
-// The CONNECTED layer's gate on the one-choice preselect: it hands the panel an `onlyChoice` only when nothing else would choose. The panel
-// is stubbed so the PROP is what is asserted (the panel's own precedence is pinned in machine-panel-preselect.test.ts).
 const seen = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock("@/components/machines/machine-first-setup-panel", () => ({
   MachineFirstSetupPanel: (p: Record<string, unknown>) => {
@@ -12,14 +9,12 @@ vi.mock("@/components/machines/machine-first-setup-panel", () => ({
     return null;
   },
 }));
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { MachineFirstSetupConnected } = await import("@/components/machines/machine-first-setup-connected");
 const { ChartingViewContext } = await import("@/components/charting-view-context");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const ACTIVE = MACHINE_CATALOGUE.find((p) => p.profileId === "dectro-apilus:senior-3g" && p.availability === "active")!;
 const UNIT: StudioDevice = { deviceId: "u1", studioId: "st", profileId: ACTIVE.profileId, profileVersion: ACTIVE.version, displayName: "Unit 1", installedOptions: [], retiredAt: null };
 const ctx = (over: Record<string, unknown> = {}) => ({
@@ -28,11 +23,9 @@ const ctx = (over: Record<string, unknown> = {}) => ({
   priorSetupUnavailable: false, recordedSetupUnavailable: false, unitNames: {}, suggestedMachine: null, restoredSelection: null, clientLastMachine: null,
   legacyMachine: null, multiplexRoute: null, ...over,
 });
-
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); host = root = null; seen.props = null; });
-
 async function only(over: { ctx?: Record<string, unknown>; props?: Record<string, unknown>; view?: "current" | "new" }) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -53,7 +46,6 @@ async function only(over: { ctx?: Record<string, unknown>; props?: Record<string
   expect(seen.props, "the panel mounted").not.toBeNull();
   return seen.props!.onlyChoice;
 }
-
 describe("the connected layer hands the panel a preselect only when nothing else would choose", () => {
   it("control: a new area in New view with one usable unit and nothing else chosen gets the unit", async () => {
     expect(await only({})).toEqual({ kind: "native", deviceId: "u1" });

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { profileNameLines } from "@/lib/clients/profile-name";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
-
 describe("profileNameLines: parity with the directory (HON-58, OPS option A)", () => {
   it("a preferred name is shown ALONE: no stored name, no Name on file label", () => {
     const n = profileNameLines({ name: "Margaret Ann Doe", preferred_name: "Maggie" });
@@ -24,7 +23,6 @@ describe("profileNameLines: parity with the directory (HON-58, OPS option A)", (
     expect(JSON.stringify(n)).not.toContain("Josephine");
   });
 });
-
 describe("the profile page uses the display identity everywhere and never prints the stored name beside a preferred one", () => {
   const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
   it("heading, initials and every clientName prop come from the display name", () => {
