@@ -4,7 +4,7 @@ vi.mock("@/components/checkout-button", async () => {
   const { createElement: ce } = await import("react");
   return { CheckoutButton: ({ label }: { label?: string }) => ce("button", null, label ?? "Checkout") };
 });
-import { deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
+import { billedVisitPaymentState, deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { derivePaymentSummary, type PaymentSummary } from "@/lib/payments/payment-summary-presenter";
 import type { SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
 const CHARGE = 5000;
@@ -44,6 +44,24 @@ function bothViews(c: Case) {
   const card = derivePaymentSummary(cardAttempt(c));
   return { row, card };
 }
+function billedRow(c: Case, reviewOpen = false): string {
+  return billedVisitPaymentState(
+    { totalCents: CHARGE, currency: "cad", externals: [], refunds: [], reviewOpen },
+    [
+      {
+        status: "succeeded",
+        currency: "cad",
+        refund_status: c.refundStatus,
+        amount_cents: CHARGE,
+        refund_amount_cents: c.refundAmountCents,
+        stripe_refund_status: c.providerRefundStatus,
+        stripe_refund_id: c.providerRefundStatus === null ? null : "re_1",
+        cumulative_full_refund_verified: c.cumulativeFullRefundVerified,
+      },
+    ],
+  );
+}
+const UNSETTLED_REFUND_ROW = ["refund_pending", "refund_action", "refund_needs_review"];
 // One row state per card answer: a different refund answer is a disagreement.
 function rowFor(card: PaymentSummary): string {
   switch (card.kind) {
@@ -157,5 +175,34 @@ describe("the appointment row and the payment card follow one refund rule", () =
       const { row, card } = bothViews(c);
       expect(rowText(row), label(c)).toBe(card.headline);
     }
+  });
+  describe("a billed visit's row follows the same refund rule", () => {
+    it("shows the card's unsettled refund answer in every one of the 240 cases, and no refund answer otherwise", () => {
+      const wrong = cases
+        .map((c) => ({ c, row: billedRow(c), card: bothViews(c).card }))
+        .filter(({ row, card }) => {
+          const expected = rowFor(card);
+          return UNSETTLED_REFUND_ROW.includes(expected) ? row !== expected : UNSETTLED_REFUND_ROW.includes(row);
+        })
+        .map(({ c, row, card }) => `${label(c)}: billed row=${row} card=${card.kind}/${card.headline}`);
+      expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
+    });
+    it("a refund Stripe reports as failed or canceled reads Refund needs review, never Paid", () => {
+      for (const providerRefundStatus of ["failed", "canceled"] as const) {
+        const c = { refundStatus: "failed", providerRefundStatus, refundAmountCents: null, cumulativeFullRefundVerified: false } as const;
+        expect(billedRow(c), label(c)).toBe("refund_needs_review");
+        expect(rowText(billedRow(c)), label(c)).toBe("Refund needs review");
+      }
+    });
+    it("reads Refund pending only while the refund is in flight", () => {
+      const pending = cases.filter((c) => billedRow(c) === "refund_pending");
+      expect(pending.length).toBeGreaterThan(0);
+      expect(pending.filter((c) => bothViews(c).card.kind !== "refund_pending").map(label)).toEqual([]);
+    });
+    it("an open owner-confirm review keeps its own meaning", () => {
+      const c = { refundStatus: "failed", providerRefundStatus: "failed", refundAmountCents: null, cumulativeFullRefundVerified: false } as const;
+      expect(billedRow(c, true)).toBe("refund_review");
+      expect(billedRow({ ...c, providerRefundStatus: null, refundStatus: null }, true)).toBe("refund_review");
+    });
   });
 });

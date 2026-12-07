@@ -312,7 +312,16 @@ export type BilledVisitRows = {
   currency: string;
   externals: ReadonlyArray<{ amountCents: number; state: string }>;
   refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean }>;
-  cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
+  cards?: ReadonlyArray<{
+    status: string | null;
+    amountCents: number | null;
+    currency: string | null;
+    refundStatus?: string | null;
+    refundAmountCents?: number | null;
+    stripeRefundStatus?: string | null;
+    stripeRefundId?: string | null;
+    cumulativeFullRefundVerified?: boolean;
+  }>;
   reviewOpen?: boolean;
 };
 

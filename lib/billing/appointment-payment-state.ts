@@ -8,6 +8,7 @@ import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement"
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 import { readBilledVisits, billedPaymentState } from "@/lib/billing/billed-visits";
+import type { BilledVisitRows } from "@/lib/billing/visit-payments-core";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 
 export type AppointmentPaymentState =
@@ -105,6 +106,33 @@ export function appointmentRefundState(a: AttemptRow): AppointmentRefundState {
       return "refund_needs_review";
   }
 }
+
+type BilledCard = NonNullable<BilledVisitRows["cards"]>[number];
+
+function billedCardAttempt(c: BilledCard): AttemptRow & { currency: string | null } {
+  return {
+    status: c.status,
+    amount_cents: c.amountCents,
+    currency: c.currency,
+    refund_status: c.refundStatus ?? null,
+    refund_amount_cents: c.refundAmountCents ?? null,
+    stripe_refund_status: c.stripeRefundStatus ?? null,
+    stripe_refund_id: c.stripeRefundId ?? null,
+    cumulative_full_refund_verified: c.cumulativeFullRefundVerified === true,
+  };
+}
+
+export function billedVisitPaymentState(
+  bill: BilledVisitRows,
+  cards: ReadonlyArray<AttemptRow & { currency?: string | null }>,
+): AppointmentPaymentState {
+  if (bill.reviewOpen) return "refund_review";
+  const refunds = cards.filter((c) => c.status === "succeeded").map(appointmentRefundState);
+  for (const unsettled of UNSETTLED_REFUND_ORDER) if (refunds.includes(unsettled)) return unsettled;
+  return billedPaymentState(bill, cards);
+}
+
+const UNSETTLED_REFUND_ORDER = ["refund_needs_review", "refund_action", "refund_pending"] as const;
 
 export function deriveAppointmentPaymentState(
   hasSession: boolean,
@@ -327,8 +355,7 @@ export async function getAppointmentPaymentStates(
     }
     if (bill) {
       billedIds.add(apptId);
-      if (bill.reviewOpen) { out.set(apptId, "refund_review"); continue; }
-      out.set(apptId, billedPaymentState(bill, bill.cards ? bill.cards.map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })) : (attemptsByAppt.get(apptId) ?? [])));
+      out.set(apptId, billedVisitPaymentState(bill, bill.cards ? bill.cards.map(billedCardAttempt) : (attemptsByAppt.get(apptId) ?? [])));
       continue;
     }
     const hasSession = apptHasSession.has(apptId);

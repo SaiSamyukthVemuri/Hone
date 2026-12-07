@@ -21,8 +21,8 @@ export async function readBilledVisits(
       supabase.from("visit_external_payments").select("appointment_id, amount_cents, state").eq("studio_id", studioId).in("appointment_id", chunk)),
     readInChunks<{ appointment_id: string; attempt_id: string | null; amount_cents: number; status: string; legacy: boolean; kind: string }>(ids, (chunk) =>
       supabase.from("payment_refunds").select("appointment_id, attempt_id, amount_cents, status, legacy, kind").eq("studio_id", studioId).in("appointment_id", chunk)),
-    readInChunks<{ id: string; appointment_id: string; status: string | null; amount_cents: number | null; refund_status: string | null; refund_amount_cents: number | null; stripe_livemode: boolean | null; currency: string | null }>(ids, (chunk) =>
-      supabase.from("payment_charge_attempts").select("id, appointment_id, status, amount_cents, currency, refund_status, refund_amount_cents, stripe_livemode").eq("studio_id", studioId).eq("charge_reason", "session_payment").not("visit_bill_id", "is", null).in("appointment_id", chunk)),
+    readInChunks<{ id: string; appointment_id: string; status: string | null; amount_cents: number | null; refund_status: string | null; refund_amount_cents: number | null; stripe_livemode: boolean | null; currency: string | null; stripe_refund_status?: string | null; stripe_refund_id?: string | null; stripe_charge_refund_event_id?: string | null }>(ids, (chunk) =>
+      supabase.from("payment_charge_attempts").select("id, appointment_id, status, amount_cents, currency, refund_status, refund_amount_cents, stripe_livemode, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id").eq("studio_id", studioId).eq("charge_reason", "session_payment").not("visit_bill_id", "is", null).in("appointment_id", chunk)),
     readInChunks<{ appointment_id: string | null; amount_cents: number }>(ids, (chunk) =>
       supabase.from("payment_refund_reviews").select("appointment_id, amount_cents").eq("studio_id", studioId).is("resolved_at", null).in("appointment_id", chunk)),
   ]);
@@ -34,7 +34,12 @@ export async function readBilledVisits(
       totalCents: b.total_cents,
       currency: b.currency,
       reviewOpen: reviews.rows.some((r) => r.appointment_id === b.appointment_id),
-      cards: attempts.rows.filter((a) => a.appointment_id === b.appointment_id && a.stripe_livemode === true).map((a) => ({ status: a.status, amountCents: a.amount_cents, currency: a.currency })),
+      cards: attempts.rows.filter((a) => a.appointment_id === b.appointment_id && a.stripe_livemode === true).map((a) => ({
+        status: a.status, amountCents: a.amount_cents, currency: a.currency,
+        refundStatus: a.refund_status, refundAmountCents: a.refund_amount_cents,
+        stripeRefundStatus: a.stripe_refund_status ?? null, stripeRefundId: a.stripe_refund_id ?? null,
+        cumulativeFullRefundVerified: typeof a.stripe_charge_refund_event_id === "string" && a.stripe_charge_refund_event_id.length > 0,
+      })),
       externals: ext.rows.filter((r) => r.appointment_id === b.appointment_id).map((r) => ({ amountCents: r.amount_cents, state: r.state })),
       refunds: [
         ...refs.rows.filter((r) => r.appointment_id === b.appointment_id && keepsRefundForBilledVisit({ legacy: r.legacy, attemptId: r.attempt_id }, billedAttempts)).map((r) => ({ amountCents: r.amount_cents, status: r.status, kind: r.kind, ...(r.attempt_id && testAttempts.has(r.attempt_id) ? { uncounted: true } : {}) })),
