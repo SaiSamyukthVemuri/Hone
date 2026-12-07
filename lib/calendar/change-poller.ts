@@ -1,4 +1,4 @@
-export const PROBE_INTERVAL_MS = 1_500;
+export const PROBE_INTERVAL_MS = 10_000;
 export const PROBE_BACKOFF_MAX_MS = 60_000;
 export const PROBE_TIMEOUT_MS = 8_000;
 export const LOOP_WINDOW_MS = 60_000;

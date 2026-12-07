@@ -171,7 +171,7 @@ describe("the refresh loop it is built against", () => {
       r.send(tick(now));
       refreshes += r.send(ok(now + 50, B)).filter((e) => e === "refresh").length;
       r.send({ type: "baseline", fingerprint: A });
-      now += 2_000;
+      now += PROBE_INTERVAL_MS + 500;
     }
     expect(refreshes).toBe(1);
   });
@@ -181,8 +181,8 @@ describe("the refresh loop it is built against", () => {
     expect(r.send(ok(1_600, B))).toEqual(["refresh"]);
     r.send({ type: "baseline", fingerprint: B });
     r.send({ type: "baseline", fingerprint: C });
-    r.send(tick(4_000));
-    expect(r.send(ok(4_100, B))).toEqual(["refresh"]);
+    r.send(tick(PROBE_INTERVAL_MS * 3));
+    expect(r.send(ok(PROBE_INTERVAL_MS * 3 + 100, B))).toEqual(["refresh"]);
   });
   it("a persistent mismatch (the render keeps carrying the same baseline) still costs only one refresh", () => {
     const r = rig();
@@ -204,7 +204,7 @@ describe("the refresh loop it is built against", () => {
       r.send({ type: "baseline", fingerprint: next });
       expect(r.state.suspendedUntilMs).toBe(0);
       prev = next;
-      now += 2_000;
+      now += PROBE_INTERVAL_MS + 500;
     }
     expect(refreshes).toBe(20);
     expect(prev).not.toBe(A);
@@ -225,7 +225,7 @@ describe("the refresh loop it is built against", () => {
       loop.send(tick(now));
       seen.push(...loop.send(ok(now + 10, `${(i + 1).toString(16).padStart(2, "0")}${"2".repeat(30)}`)));
       loop.send({ type: "baseline", fingerprint: `${(i + 1).toString(16).padStart(2, "0")}${"3".repeat(30)}` });
-      now += 2_000;
+      now += PROBE_INTERVAL_MS + 500;
     }
     expect(seen.filter((e) => e === "refresh")).toHaveLength(LOOP_MAX_REFRESHES);
     expect(seen.filter((e) => e === "log")).toHaveLength(1);
@@ -237,22 +237,22 @@ describe("the refresh loop it is built against", () => {
     for (let i = 0; i < LOOP_MAX_REFRESHES + 1; i += 1) {
       r.send(tick(now));
       r.send(ok(now + 10, `${(i + 1).toString(16).padStart(2, "0")}${"4".repeat(30)}`));
-      now += 2_000;
+      now += PROBE_INTERVAL_MS + 500;
     }
     const until = r.state.suspendedUntilMs;
     expect(until).toBeGreaterThan(0);
     expect(r.send(tick(until - 1))).toEqual([]);
     expect(r.send(tick(until))).toContain("probe");
-    expect(until - (now - 2_000 + 10)).toBeLessThanOrEqual(LOOP_SUSPEND_MS);
+    expect(until - (now - (PROBE_INTERVAL_MS + 500) + 10)).toBeLessThanOrEqual(LOOP_SUSPEND_MS);
   });
   it("a fingerprint that keeps changing is capped by the breaker, which logs once and suspends", () => {
     const r = rig();
     let now = PROBE_INTERVAL_MS;
     const seen: string[] = [];
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       r.send(tick(now));
       seen.push(...r.send(ok(now + 10, `${i.toString(16).padStart(2, "0")}${"0".repeat(30)}`)));
-      now += 2_000;
+      now += PROBE_INTERVAL_MS + 500;
     }
     expect(seen.filter((e) => e === "refresh")).toHaveLength(LOOP_MAX_REFRESHES);
     expect(seen.filter((e) => e === "log")).toHaveLength(1);
