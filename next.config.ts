@@ -62,14 +62,8 @@ const nextConfig: NextConfig = {
   // so raise the framework ceiling just above the validated cap. The action
   // still validates MIME + size server-side; this only lifts the limit.
   experimental: {
-    // NAV-SPEED-01 (owner ruling 2026-12-07): reuse a visited or prefetched
-    // page's server payload for 30 s, so going back to Dashboard, Clients or
-    // Calendar paints from the client router cache instead of a fresh render.
-    // A colleague's change can take up to 30 s to appear; the viewer's own
-    // server-action mutations revalidate and show at once. 30 is also the floor
-    // Next allows for `static`, which governs full (hover) prefetches.
+    // Constraint: NAV-SPEED-01; never reuse visited dynamic pages, data must stay fresh.
     staleTimes: {
-      dynamic: 30,
       static: 30,
     },
     serverActions: {

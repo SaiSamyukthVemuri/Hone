@@ -255,11 +255,11 @@ entire scope is three mechanisms:
   painted on any in-app link click. It starts no navigation, and it replaces no
   control's own acknowledgement: contracts 2c and 2d remain the per-control
   leaves and the screen-reader voice.
-- **A 30-second client router cache** (`experimental.staleTimes` `dynamic: 30`,
-  `static: 30` in `next.config.ts`). The owner accepted the trade-off: a
-  colleague's change can take up to 30 s to appear on a page already visited.
-  The viewer's own server-action mutations, and any action that sets a cookie
-  (sign-out, studio switch), purge the cache as before.
+- **A 30-second ceiling on prefetched pages** (`experimental.staleTimes`
+  `static: 30` in `next.config.ts`; Next's default is 5 min). Visited dynamic
+  pages are **not** reused (`dynamic` stays 0): a 30 s reuse was tried and broke
+  flows that must show fresh data after a change (onboarding re-entry, Quick Book
+  studio capacity), so freshness wins over a cached repaint.
 - **Hover/touch prefetch of the primary navigation** (`unstable_dynamicOnHover`
   on `PrimaryNavLink` and the mobile menu's links).
 
