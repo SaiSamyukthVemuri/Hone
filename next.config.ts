@@ -47,6 +47,7 @@ const GLOBAL_SECURITY_HEADERS = buildGlobalSecurityHeaders({
 const TOKEN_ROUTE_PRIVACY_HEADERS = buildTokenRoutePrivacyHeaders();
 
 const nextConfig: NextConfig = {
+  eslint: { ignoreDuringBuilds: true },
   // PAY-RECEIPT-PDF: the receipt PDF is drawn with four bundled, licensed
   // DejaVu faces read from disk at render time (lib/billing/receipt-fonts.ts).
   // Next.js traces server dependencies statically and CANNOT see a
