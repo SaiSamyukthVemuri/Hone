@@ -55,7 +55,11 @@ const db = {
   entries: [] as Row[],
   invitations: [] as Row[],
   invitationBookings: [] as Row[],
+  sessions: [] as Row[],
+  importedTreatments: [] as Row[],
 };
+/** The tables a client's history is read from. */
+const HISTORY_TABLES = new Set(["appointments"]);
 const writes: Array<{ table: string; op: string }> = [];
 const rpcs: Array<{ fn: string; args: Row }> = [];
 let seq = 0;
@@ -79,6 +83,10 @@ function tableRows(table: string): Row[] {
       return db.clients;
     case "appointments":
       return db.appointments;
+    case "sessions":
+      return db.sessions;
+    case "imported_treatment_memories":
+      return db.importedTreatments;
     case "studio_availability_default":
       return [1, 2, 3, 4, 5, 6, 0].map((d) => ({
         studio_id: STUDIO_ID,
@@ -103,6 +111,7 @@ function makeChain(table: string) {
   const matches = () => tableRows(table).filter((r) => filters.every((f) => f(r)));
   const failAdmission = () =>
     table === "studios" && scenario.admissionReadFails && columns.includes("new_client_admission_mode");
+  const failHistory = () => scenario.historyReadFails && HISTORY_TABLES.has(table);
   Object.assign(chain, {
     select: (c?: string) => {
       columns = c ?? "";
@@ -116,7 +125,21 @@ function makeChain(table: string) {
       filters.push((r) => (val === null ? r[col] == null : r[col] === val));
       return chain;
     },
-    in: self, not: self, order: self, limit: self, gte: self, lte: self, gt: self, lt: self, range: self, neq: self, or: self,
+    // Filters the history read relies on are HONOURED, so a row the real
+    // query would exclude is genuinely absent here.
+    in: (col: string, vals: unknown[]) => {
+      filters.push((r) => vals.includes(r[col]));
+      return chain;
+    },
+    lt: (col: string, val: string) => {
+      filters.push((r) => typeof r[col] === "string" && (r[col] as string) < val);
+      return chain;
+    },
+    neq: (col: string, val: unknown) => {
+      filters.push((r) => r[col] !== val);
+      return chain;
+    },
+    not: self, order: self, limit: self, gte: self, lte: self, gt: self, range: self, or: self,
     insert: () => {
       writes.push({ table, op: "insert" });
       return chain;
@@ -134,12 +157,14 @@ function makeChain(table: string) {
       return chain;
     },
     maybeSingle: async () => {
+      if (failHistory()) return { data: null, error: { code: "57014" } };
       if (table === "studios" && scenario.studioReadFails) return { data: null, error: { code: "57014" } };
       if (failAdmission()) return { data: null, error: { code: "57014" } };
       return { data: matches()[0] ?? null, error: null };
     },
     single: async () => ({ data: matches()[0] ?? null, error: null }),
     then: (resolve: (v: unknown) => unknown) => {
+      if (failHistory()) return Promise.resolve({ data: null, error: { code: "57014" } }).then(resolve);
       const data = matches();
       return Promise.resolve({ data, error: null, count: data.length }).then(resolve);
     },
@@ -216,6 +241,7 @@ const scenario = {
   session: null as null | { id: string; studioId: string; clientId: string; expiresAt: string },
   studioReadFails: false,
   admissionReadFails: false,
+  historyReadFails: false,
 };
 
 function seedStudio(mode: "open" | "waitlist" | "closed") {
@@ -350,7 +376,21 @@ function viaPortal(clientId: string, serviceId: string) {
 
 async function portalMenu(clientId: string) {
   scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
-  return ((await getPortalBookableServices(STUDIO_ID)) ?? []).map((s) => s.id);
+  return ((await getPortalBookableServices(STUDIO_ID, clientId)) ?? []).map((s) => s.id);
+}
+
+/** A client of this studio with exactly the history given. */
+function seedClient(history: Array<{ status: string; past: boolean; service?: string }> = []) {
+  const id = uuid();
+  const email = `client-${id.slice(-4)}@example.test`;
+  db.clients.push({ id, studio_id: STUDIO_ID, name: "Synthetic Client", email, normalized_email: email, phone: "+15550122", archived_at: null, sms_consent_at: null, sms_opted_out_at: null });
+  for (const h of history) {
+    db.appointments.push({
+      id: uuid(), studio_id: STUDIO_ID, client_id: id, service_id: h.service ?? FREE_CONSULT, status: h.status,
+      starts_at: h.past ? "2026-06-01T15:00:00Z" : START_ISO, source: "public_booking",
+    });
+  }
+  return id;
 }
 
 /** A refusal that wrote nothing and issued no booking command. */
@@ -397,6 +437,7 @@ beforeEach(() => {
   scenario.session = null;
   scenario.studioReadFails = false;
   scenario.admissionReadFails = false;
+  scenario.historyReadFails = false;
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
   delete process.env.WAITLIST_BOOKING_COMMAND;
   db.services.push(
@@ -468,17 +509,78 @@ for (const mode of ["closed", "waitlist"] as const) {
       expect(await portalMenu(REGULAR_CLIENT)).toEqual(expect.arrayContaining([TREATMENT, PAID_CONSULT]));
     });
 
-    it("4. existing client (never waitlisted, past treatments) asking for a free consultation: portal -> REFUSED [current rule; the open product question], /book without an invitation -> REFUSED", async () => {
-      await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));
-      expect(await portalMenu(REGULAR_CLIENT)).not.toContain(FREE_CONSULT);
+    it("4. ESTABLISHED client (never waitlisted, a completed treatment) asking for a free consultation: portal -> ALLOWED; /book without an invitation -> REFUSED (SEC-004, unchanged)", async () => {
+      expect(await portalMenu(REGULAR_CLIENT)).toContain(FREE_CONSULT);
+      const out = await viaPortal(REGULAR_CLIENT, FREE_CONSULT);
+      expect(out.ok, JSON.stringify(out)).toBe(true);
+      expect(bookingCommands().map((r) => r.fn)).toEqual(["create_public_appointment"]);
       const viaBook = await expectRefusedWithNothingWritten(() => viaPublicBook({ email: REGULAR_EMAIL, client_type: "existing" }));
       expect(viaBook).toEqual({ ok: false, error: SEC_004_COPY });
+    });
+
+    describe("E. who counts as ESTABLISHED (the eligibility rule)", () => {
+      it("E1. waitlist consultation that TOOK PLACE (completed), then a portal rebook of the free consultation -> ALLOWED", async () => {
+        const booked = await inviteAndBook();
+        db.appointments.find((a) => a.id === booked.appointmentId)!.status = "completed";
+        db.appointments.find((a) => a.id === booked.appointmentId)!.starts_at = "2026-06-01T15:00:00Z";
+        expect((await viaPortal(booked.clientId, FREE_CONSULT)).ok).toBe(true);
+      });
+
+      it("E2. a past visit left CONFIRMED (never marked complete; Hone does not auto-complete) -> established -> ALLOWED", async () => {
+        const id = seedClient([{ status: "confirmed", past: true, service: TREATMENT }]);
+        expect((await viaPortal(id, FREE_CONSULT)).ok).toBe(true);
+      });
+
+      it("E3. a NO-SHOW only -> not established -> REFUSED", async () => {
+        const id = seedClient([{ status: "no_show", past: true }]);
+        await expectRefusedWithNothingWritten(() => viaPortal(id, FREE_CONSULT));
+      });
+
+      it("E4. a cancelled visit only -> not established -> REFUSED", async () => {
+        const id = seedClient([{ status: "cancelled", past: true }]);
+        await expectRefusedWithNothingWritten(() => viaPortal(id, FREE_CONSULT));
+      });
+
+      it("E5. only a FUTURE confirmed booking (it has not happened yet) -> not established -> REFUSED", async () => {
+        const id = seedClient([{ status: "confirmed", past: false }]);
+        await expectRefusedWithNothingWritten(() => viaPortal(id, FREE_CONSULT));
+      });
+
+      it("E6. a client imported with NO history -> not established -> REFUSED", async () => {
+        const id = seedClient();
+        await expectRefusedWithNothingWritten(() => viaPortal(id, FREE_CONSULT));
+      });
+
+      it("E7. a charted treatment session but NO appointment that took place -> not established under the approved rule -> REFUSED (counting sessions is an option for Sam)", async () => {
+        const id = seedClient();
+        db.sessions.push({ id: uuid(), studio_id: STUDIO_ID, client_id: id, deleted_at: null, record_status: "finalized" });
+        await expectRefusedWithNothingWritten(() => viaPortal(id, FREE_CONSULT));
+      });
+
+      it("E8. an imported treatment record but NO appointment -> not established under the approved rule -> REFUSED (counting imports is an option for Sam)", async () => {
+        const id = seedClient();
+        db.importedTreatments.push({ id: uuid(), studio_id: STUDIO_ID, client_id: id, voided_at: null });
+        await expectRefusedWithNothingWritten(() => viaPortal(id, FREE_CONSULT));
+      });
+
+      it("E9. history belongs to the CLIENT: another client's completed visit does not establish this one", async () => {
+        const id = seedClient([{ status: "cancelled", past: true }]);
+        expect(db.appointments.some((a) => a.client_id === REGULAR_CLIENT && a.status === "completed")).toBe(true);
+        await expectRefusedWithNothingWritten(() => viaPortal(id, FREE_CONSULT));
+      });
+
+      it("E10. an UNREADABLE history -> the portal answers unavailable (no menu, nothing booked)", async () => {
+        scenario.historyReadFails = true;
+        scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId: REGULAR_CLIENT, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+        expect(await getPortalBookableServices(STUDIO_ID, REGULAR_CLIENT)).toBeNull();
+        await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));
+      });
     });
 
     it("an unreadable admission mode -> the portal answers unavailable, never a menu", async () => {
       scenario.admissionReadFails = true;
       scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId: REGULAR_CLIENT, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
-      expect(await getPortalBookableServices(STUDIO_ID)).toBeNull();
+      expect(await getPortalBookableServices(STUDIO_ID, REGULAR_CLIENT)).toBeNull();
     });
   });
 }
@@ -493,8 +595,15 @@ describe("5. CONTROL: stored OPEN, slug not on the env list", () => {
     expect(await portalMenu(REGULAR_CLIENT)).toContain(FREE_CONSULT);
   });
 
-  it("5'. CONTROL: the same studio named on the env list -> the portal free consultation is REFUSED", async () => {
+  it("5'. the same studio named on the env list: a client with only a cancelled consultation -> REFUSED; the established client -> ALLOWED", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
-    await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));
+    const cancelledOnly = seedClient([{ status: "cancelled", past: true }]);
+    await expectRefusedWithNothingWritten(() => viaPortal(cancelledOnly, FREE_CONSULT));
+    expect((await viaPortal(REGULAR_CLIENT, FREE_CONSULT)).ok).toBe(true);
+  });
+
+  it("5''. at an OPEN studio a client with no history at all still books the free consultation (the rule only applies in scope)", async () => {
+    const id = seedClient();
+    expect((await viaPortal(id, FREE_CONSULT)).ok).toBe(true);
   });
 });
