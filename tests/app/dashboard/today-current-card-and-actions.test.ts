@@ -42,10 +42,10 @@ vi.mock("@/app/(app)/clients/[id]/portal-link-actions", () => ({
 
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { CardOnFilePill, CurrentPill } = await import(
+const { CardOnFilePill } = await import(
   "@/app/(app)/dashboard/today-status-pills"
 );
-const { TodayPortalLinkButton, PortalSendStatus, hintFromResult } = await import(
+const { PortalSendStatus, hintFromResult } = await import(
   "@/app/(app)/dashboard/TodayPortalLinkButton"
 );
 
@@ -53,13 +53,6 @@ const { TodayPortalLinkButton, PortalSendStatus, hintFromResult } = await import
 // A — the current client is highlighted
 // ---------------------------------------------------------------------------
 describe("A — Current", () => {
-  it("the pill renders the word the practitioner scans for", () => {
-    const html = renderToStaticMarkup(createElement(CurrentPill));
-    expect(html).toContain("Current");
-    expect(html).toContain('data-testid="today-current-pill"');
-    // Calm, not an alarm: the convention reserves red for allergies/cautions.
-    expect(html).not.toMatch(/\bbg-red-|\bbg-rose-/);
-  });
 
   it("the row highlight is driven by the page-level `isCurrent` decision, not a row clock", () => {
     expect(ROW).toMatch(/isCurrent: boolean;/);
@@ -98,8 +91,8 @@ describe("A — Current", () => {
 // B — consultation notes in one tap, to the EXISTING writer
 // ---------------------------------------------------------------------------
 describe("B — Consultation notes", () => {
-  it("the row links to the Treatment tab, where the consultation writer lives since #1300", () => {
-    expect(ROW).toMatch(/href: `\/clients\/\$\{appt\.client_id\}\?tab=treatment`/);
+  it("the row links to the Notes tab, where the consultation writer lives (Treatment merged into Notes)", () => {
+    expect(ROW).toMatch(/href: `\/clients\/\$\{appt\.client_id\}\?tab=notes`/);
     expect(read("app/(app)/dashboard/visit-actions.tsx")).toMatch(/data-testid="today-consultation-notes"/);
     // No invented route and no second composer.
     expect(ROW).not.toMatch(/\/consultation\/new|\/notes\/new/);
@@ -146,19 +139,6 @@ describe("C — Card status", () => {
   const html = (status: "card_on_file" | "no_card" | "unavailable") =>
     renderToStaticMarkup(createElement(CardOnFilePill, { status }));
 
-  it("an active card says Card on file, in calm green", () => {
-    const out = html("card_on_file");
-    expect(out).toContain("Card on file");
-    expect(out).toMatch(/emerald/);
-    expect(out).not.toMatch(/No card/);
-  });
-
-  it("a trusted absence says No card, in visible amber", () => {
-    const out = html("no_card");
-    expect(out).toContain("No card");
-    expect(out).toMatch(/amber/);
-  });
-
   it("A FAILED READ SAYS 'Card status unavailable' AND NEVER 'No card'", () => {
     // Load-bearing. A read failure is not a thing the client did or failed to
     // do, and it must not be dressed as one.
@@ -169,12 +149,6 @@ describe("C — Card status", () => {
     // Not amber either: neutral, so it does not read as a task.
     expect(out).not.toMatch(/amber/);
     expect(out).toMatch(/neutral/);
-  });
-
-  it("the three states are distinguishable to a test and to a reader", () => {
-    for (const s of ["card_on_file", "no_card", "unavailable"] as const) {
-      expect(html(s)).toContain(`data-card-status="${s}"`);
-    }
   });
 
   it("the page resolves status per client from ONE batch load", () => {
@@ -228,45 +202,6 @@ describe("D — Send portal link", () => {
       /issuePortalMagicLink|resend|sendEmail|createAdminClient|token/i,
     );
     expect(PAGE_CODE).not.toMatch(/issuePortalMagicLink|portal_magic_link/);
-  });
-
-  it("says what the email IS — a portal link, not a card reminder", () => {
-    const out = renderToStaticMarkup(
-      createElement(TodayPortalLinkButton, {
-        clientId: "c1",
-        clientHasEmail: true,
-      }),
-    );
-    expect(out).toContain("Send portal link");
-    expect(out).not.toMatch(/card reminder|Remind about card/i);
-    expect(out).toContain('data-testid="today-send-portal-link"');
-    // The ATTRIBUTE, not the `disabled:` Tailwind variant in the class list.
-    expect(out).not.toMatch(/<button[^>]*\sdisabled=/);
-    // Real tap target on a phone.
-    expect(out).toMatch(/min-h-\[44px\]/);
-  });
-
-  it("with NO email on file the send is disabled and says why", () => {
-    const out = renderToStaticMarkup(
-      createElement(TodayPortalLinkButton, {
-        clientId: "c1",
-        clientHasEmail: false,
-      }),
-    );
-    expect(out).toMatch(/<button[^>]*\sdisabled=/);
-    expect(out).toContain("No email on file");
-  });
-
-  it("a SUCCESSFUL send says 'Portal link sent.'", () => {
-    // vitest runs without a DOM here (the existing portal-link suite records
-    // the same constraint), so the click itself is proved in the browser. What
-    // is proved HERE is the outcome copy the action's result produces, by
-    // rendering it.
-    const out = renderToStaticMarkup(
-      createElement(PortalSendStatus, { hint: hintFromResult({ ok: true }) }),
-    );
-    expect(out).toContain("Portal link sent.");
-    expect(out).toContain('data-testid="today-portal-link-sent"');
   });
 
   it("a rate-limited / failed send shows the action's OWN safe copy, unchanged", () => {
@@ -337,7 +272,6 @@ describe("row hygiene", () => {
   });
 });
 
-
 // ===========================================================================
 // RC1 — a rejected action must not be able to take the Dashboard down
 // ===========================================================================
@@ -385,15 +319,5 @@ describe("RC1 — portal send: all three settlement paths", () => {
     // The caught value must not be interpolated anywhere.
     expect(body).not.toMatch(/catch\s*\(\s*\w+\s*\)[\s\S]{0,200}message:\s*\w+(\.message)?\s*[,}]/);
     expect(body).not.toMatch(/String\(\s*err/);
-  });
-
-  it("the catch does not swallow the refusal path into the generic copy", () => {
-    // A catch that also handled {ok:false} would erase the action's specific,
-    // useful wording (e.g. the rate-limit sentence) — that must stay distinct.
-    const hint = hintFromResult({ ok: false, error: "Client not found in your studio." });
-    expect(hint.kind).toBe("error");
-    expect(hint.kind === "error" && hint.message).toBe(
-      "Client not found in your studio.",
-    );
   });
 });

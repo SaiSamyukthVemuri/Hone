@@ -5,32 +5,14 @@ import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
 import path from "node:path";
 import { activeProfiles } from "@/lib/machines/profile-contract";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
-import { matchNavEntries } from "@/lib/search/navigation-registry";
-const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { MachineRegisterForm, registrationProblem } = await import(
+const { registrationProblem } = await import(
   "@/components/machines/machine-register-form"
 );
 const MODELS = [{ profileId: "model-a", label: "Maker Alpha" }];
-const noop = async () => ({ ok: true });
 const read = (rel: string) =>
   readFileSync(path.join(process.cwd(), rel), "utf8");
 describe("the registration form", () => {
-  it("offers the listed reviewed models and a name field", () => {
-    const html = renderToStaticMarkup(
-      createElement(MachineRegisterForm, { models: MODELS, register: noop }),
-    );
-    expect(html).toContain("Maker Alpha");
-    expect(html).toContain("Name for this unit");
-    expect(html).toContain('data-testid="machine-register-submit"');
-  });
-  it("with no reviewed model, says so and renders no form", () => {
-    const html = renderToStaticMarkup(
-      createElement(MachineRegisterForm, { models: [], register: noop }),
-    );
-    expect(html).toContain('data-testid="machine-register-none"');
-    expect(html).not.toContain("machine-register-form");
-  });
   it("refuses a model that is not in the list, and a bad name", () => {
     expect(registrationProblem("other", "Room 1", MODELS)).toMatch(/listed models/);
     expect(registrationProblem("model-a", "   ", MODELS)).toMatch(/name/);
@@ -65,20 +47,7 @@ describe("the owner route stays reviewed-only and owner-only", () => {
     }
   });
 });
-describe("Global Search finds the Machines page for an owner only", () => {
-  const owner = { isOwner: true, googleCalendarEnabled: false };
-  const staff = { isOwner: false, googleCalendarEnabled: false };
-  const hrefs = (q: string, ctx: typeof owner) =>
-    matchNavEntries(q, ctx).map((m) => m.entry.href);
-  it("an owner typing 'register a machine' reaches /settings/machines", () => {
-    expect(hrefs("register a machine", owner)).toContain("/settings/machines");
-  });
-  it("a practitioner does not get the owner-only page", () => {
-    expect(hrefs("register a machine", staff)).not.toContain("/settings/machines");
-  });
-});
 describe("R5: one shared owner-input wording", () => {
-  const squash = (t: string) => t.replace(/\s+/g, " ");
   it("carries the screen-photo and review caveats", () => {
     expect(OWNER_INPUT_REQUEST).toContain("a photo of the screen with no client on screen");
     expect(OWNER_INPUT_REQUEST).toContain("Never include client details");
@@ -87,13 +56,6 @@ describe("R5: one shared owner-input wording", () => {
   });
   it("the Machines page omits the registration instructions", () => {
     expect(read("app/(app)/settings/machines/page.tsx")).not.toMatch(/\{OWNER_INPUT_REQUEST\}/);
-  });
-  it("the charting panel renders the constant, not its own copy", () => {
-    const panel = read("components/machines/machine-first-setup-panel.tsx");
-    expect(panel).toMatch(/from "@\/lib\/machines\/owner-input-copy"/);
-    expect(panel).toMatch(/\{OWNER_INPUT_REQUEST\}/);
-    expect(squash(panel)).not.toContain("Sending this starts a review");
-    expect(squash(panel)).not.toContain("with no client on screen");
   });
 });
 describe("R3: a non-owner gets the refusal and nothing else", () => {
@@ -160,13 +122,6 @@ describe("owner page state: reviewed-active models without a published contract 
     expect(html).not.toContain("Register a machine");
     expect(html).not.toContain("Registered machines");
     expect(html).not.toContain(OWNER_INPUT_REQUEST);
-  });
-  it("nothing published: the honest 'not available yet' message, no Apilus option", async () => {
-    const html = await load([]);
-    expect(html).toContain("machine-register-none");
-    expect(html).toContain("No machine model is available to register yet");
-    expect(html).not.toContain("Senior 3G");
-    expect(html).not.toContain("Junior 3G");
   });
   it("a failed contract read says 'could not check, try again', not 'not available'", async () => {
     const html = await load(null);

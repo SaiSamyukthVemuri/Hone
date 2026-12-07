@@ -9,16 +9,6 @@ import { generatePkce, randomUrlToken, sha256Hex } from "./oauth";
 import { safeReturnPath } from "./config";
 import type { CalendarDestinationMode } from "./destination-scopes";
 
-// OAuth state + PKCE lifecycle (google_oauth_states). Service-role only.
-//
-// createOAuthState mints a single-use, 10-min, hash-stored `state` + a hash-
-// stored session nonce (raw nonce goes into an httpOnly cookie by the caller),
-// encrypts the PKCE verifier, and inserts the binding row.
-//
-// consumeOAuthState atomically consumes exactly one matching row and returns the
-// verifier + the studio/practitioner binding: after validating expiry, nonce,
-// and the calling user. It never returns anything on a replay/expiry/mismatch.
-
 export type CreateStateResult =
   | { ok: true; state: string; nonce: string; codeChallenge: string }
   | { ok: false; reason: string };
@@ -28,11 +18,6 @@ export async function createOAuthState(input: {
   practitionerId: string;
   userId: string;
   redirectPath: string | null;
-  // B2.4, destination-BOUND upgrade intent (migration 0131). Present only for a
-  // destination scope-upgrade; a plain Phase-A connect passes null (binds neither
-  // column). The DB CHECK enforces the matched pair. The mode + its EXACT
-  // server-derived required scope are bound so the callback can reject a
-  // destination/scope that changed between start and callback.
   destination?: { mode: CalendarDestinationMode; requiredScope: string } | null;
 }): Promise<CreateStateResult> {
   const keyVersion = currentKeyVersion();
@@ -71,9 +56,6 @@ export type ConsumeStateResult =
       userId: string;
       codeVerifier: string;
       redirectPath: string;
-      // B2.4 destination binding (null for a plain Phase-A connect). The callback
-      // uses these to reject a destination/scope that changed between start and
-      // callback and to require the EXACT bound scope in the actual grant.
       destinationMode: CalendarDestinationMode | null;
       requiredEventScope: string | null;
     }
@@ -100,16 +82,11 @@ export async function consumeOAuthState(input: {
   if (new Date(row.expires_at as string).getTime() <= Date.now()) {
     return { ok: false, reason: "expired" };
   }
-  // Double-submit binding: the httpOnly cookie nonce must hash to the stored
-  // value. A missing/forged cookie fails here.
   if (!input.nonce || sha256Hex(input.nonce) !== row.session_nonce_hash) {
     return { ok: false, reason: "nonce_mismatch" };
   }
-  // The returning session must be the SAME authenticated user that started it,
-  // the structural guard against attaching a Google account to another user.
   if (input.userId !== row.user_id) return { ok: false, reason: "user_mismatch" };
 
-  // Single-use compare-and-swap: only the first caller flips consumed_at.
   const { data: claimed, error: claimError } = await admin
     .from("google_oauth_states")
     .update({ consumed_at: new Date().toISOString() })

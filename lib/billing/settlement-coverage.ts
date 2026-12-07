@@ -1,9 +1,5 @@
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 
-// HON-45. How a recorded external payment compares with the quoted visit price.
-// Display only: it invents no status, balance or total and writes nothing. A
-// missing quote is "unknown", never assumed full.
-
 export type SettlementCoverage =
   | { kind: "full" }
   | { kind: "part"; collectedCents: number; quotedCents: number; shortfallCents: number }

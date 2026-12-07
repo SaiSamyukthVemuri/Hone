@@ -2,31 +2,13 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { findPendingInvitationId } from "@/lib/auth/pending-invitation-lookup";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-
-// PR #189 (pilot safety): Hone is invite-only during the pilot.
-//
-// Previously the login page called supabase.auth.signInWithOtp from
-// the browser with the default shouldCreateUser=true, so ANY visitor
-// who typed an email got an auth user created on link consumption,
-// and the handle_new_user() trigger's no-invite fallback then created
-// a brand-new studio for them. This action moves the magic-link
-// request server-side and only allows auth-user creation when a
-// pending invitation exists for the address:
-//
-//   * pending invite          -> shouldCreateUser=true. First login
-//     creates the auth user; handle_new_user() matches the invite and
-//     places the practitioner in the inviting studio (0007 path).
-//   * no pending invite       -> shouldCreateUser=false. Existing
-//     practitioners still receive their sign-in link; unknown emails
-//     get nothing and no user/studio is created.
-//
-// The response is the same generic success either way so the login
-// form is not an account-enumeration oracle. The Google OAuth button
-// cannot pass shouldCreateUser and may still create an auth user on
-// first OAuth login, but migration 0081 removed handle_new_user()'s
-// no-invite fallback, so an uninvited OAuth user gets no studio, no
-// practitioner row, and no app access (documented in docs/03).
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { isLoginCodeEntryEnabled, LOGIN_CODE_FAILED_MESSAGE } from "@/lib/auth/sign-in-options";
+import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
+import { resolvePostSignInDestination, sameOriginDestination } from "@/lib/auth/post-sign-in";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -40,20 +22,8 @@ export async function requestPractitionerMagicLinkAction(
     return { ok: false, error: "Enter a valid email address." };
   }
 
-  // Invite lookup runs through the admin client: the requester is
-  // anonymous and pending_invitations is RLS-gated to studio members.
-  // ilike with no wildcards = case-insensitive equality, matching the
-  // lower(email) semantics of the handle_new_user() trigger. A lookup
-  // error fails CLOSED for signup (no user creation) while still
-  // letting existing practitioners get their link.
-  const admin = createAdminClient();
-  const { data: invite, error: inviteError } = await admin
-    .from("pending_invitations")
-    .select("id")
-    .ilike("email", normalized)
-    .eq("status", "pending")
-    .maybeSingle();
-  const allowSignup = !inviteError && Boolean(invite);
+  const invite = await findPendingInvitationId(createAdminClient(), normalized);
+  const allowSignup = !invite.failed && invite.id !== null;
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
@@ -65,11 +35,6 @@ export async function requestPractitionerMagicLinkAction(
   });
 
   if (error) {
-    // "Signups not allowed for otp" is Supabase telling us the email
-    // has no account and creation was disabled: exactly the uninvited
-    // case. Collapse it into the generic success so the form does not
-    // reveal which emails have accounts. Other errors (rate limit,
-    // config) return a generic retry message without error details.
     if (/signups not allowed/i.test(error.message)) {
       return { ok: true };
     }
@@ -79,4 +44,48 @@ export async function requestPractitionerMagicLinkAction(
     };
   }
   return { ok: true };
+}
+
+export type LoginCodeResult = { ok: false; error: string };
+
+const CODE_RE = /^\d{6,10}$/;
+
+export async function verifyLoginCodeAction(
+  email: string,
+  code: string,
+): Promise<LoginCodeResult> {
+  if (!isLoginCodeEntryEnabled()) {
+    return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
+  }
+  const normalized = String(email ?? "").trim().toLowerCase();
+  const token = String(code ?? "").replace(/\s+/g, "");
+  if (!EMAIL_RE.test(normalized) || !CODE_RE.test(token)) {
+    return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: normalized,
+    token,
+    type: "email",
+  });
+  if (error || !data.user) {
+    return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
+  }
+
+  const cookieStore = await cookies();
+  const storedKey = cookieStore.get(RETURN_TO_COOKIE)?.value;
+  const returnKey = storedKey !== undefined && returnToDestination(storedKey) !== null ? storedKey : null;
+  const next = returnToDestination(returnKey) ?? "/dashboard";
+  const { dest, clearSelection } = await resolvePostSignInDestination(
+    supabase,
+    data.user.id,
+    { next, explicitNext: null, returnKey },
+  );
+  if (storedKey !== undefined) cookieStore.delete(RETURN_TO_COOKIE);
+  if (clearSelection) cookieStore.delete("hone_selected_studio");
+
+  const base = "http://hone.invalid";
+  const target = sameOriginDestination(dest, base);
+  redirect(`${target.pathname}${target.search}${target.hash}`);
 }

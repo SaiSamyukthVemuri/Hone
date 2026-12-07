@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-// ---------------------------------------------------------------------------
-// `npm run verify:changed`, run the focused local checks this diff warrants.
-//
-// Consumes the SAME classifier and browser-group selector as CI (via
-// scripts/ci-plan.mjs), so local scope and CI scope cannot drift apart. There
-// is deliberately no second path map.
-//
-// It never silently launches the whole matrix: expensive lanes are printed as
-// suggestions with the exact command, and only cheap, safe checks auto-run.
-//
-//   npm run verify:changed            # run the focused checks
-//   npm run verify:changed -- --plan  # dry run: print, execute nothing
-// ---------------------------------------------------------------------------
 
 import { execSync } from "node:child_process";
 import { buildPlan, changedFiles } from "./ci-plan.mjs";
@@ -28,9 +15,7 @@ const files = changedFiles();
 const plan = buildPlan(files);
 const c = plan.classification;
 
-/** Cheap and safe to run automatically. */
 const auto = [];
-/** Expensive or environment-dependent: printed, never auto-run. */
 const suggested = [];
 
 const addAuto = (label, cmd, why) => auto.push({ label, cmd, why });
@@ -39,8 +24,6 @@ const addSuggested = (label, cmd, why) => suggested.push({ label, cmd, why });
 if (c.docs_only) {
   addAuto("documentation consistency", "npx vitest run tests/docs/", "docs-only diff");
   addAuto("migration state derives", "node scripts/migration-state.mjs", "docs may quote migration state");
-  // CI's canonical-record job runs these too (docs_reader_tests); without them a doc edit that breaks a reader
-  // passes here and fails there. Each path is single-quoted: it reaches a shell.
   if (c.docs_consistency) {
     const quoted = c.docs_reader_tests.map((t) => `'${t.replaceAll("'", "'\\''")}'`).join(" ");
     addAuto("unit tests that read the changed docs", `npx vitest run ${quoted}`, "a changed doc is test input");
@@ -65,12 +48,7 @@ if (c.docs_only) {
     addAuto("typecheck", "npx tsc --noEmit", "TypeScript changed");
   }
   if (c.payment) {
-    // Both checks are required. A passing gate must never mask a failed unit
-    // run, and a passing unit run must not skip the gate. File filters include
-    // billing/refund/checkout cases regardless of their describe/test wording.
     addAuto("payment unit regressions", "npx vitest run payment stripe checkout manual-fee refund tests/lib/billing/", "payment paths changed");
-    // Preserve the earlier title-selected action coverage too: receipt-ui.test
-    // contains SessionPayment suites but none of the file-name keywords above.
     addAuto("payment-title action regressions", "npx vitest run tests/app/ --silent=false -t payment", "payment paths changed");
     addAuto("payment safety gates", "npm run check:stripe-gates", "payment paths changed");
     addSuggested("payment browser E2E", "npm run test:e2e:payment", "payment paths changed");
@@ -84,7 +62,7 @@ if (c.docs_only) {
   if (plan.browser.groups.length > 0) {
     if (plan.browser.extended) {
       addSuggested(
-        "EXTENDED browser suite (all specs: CI shards this in two)",
+        `EXTENDED browser suite (all specs: CI shards this in ${plan.browser.shards} at ${plan.browser.workers} workers)`,
         "npm run test:e2e",
         plan.browser.reason,
       );

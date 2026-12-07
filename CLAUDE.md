@@ -200,6 +200,15 @@ each with its own Supabase stack. The map is `scripts/browser-groups.mjs` with `
 paths and unattributable application code fail safe to **extended**, never to a narrow group. The required check is the
 stable `browser e2e (local stack)` **aggregator**; branch protection never points at a dynamic shard name.
 
+Each runner is **saturated before another shard is added**: `scripts/browser-groups.mjs` declares the runner size
+(`BROWSER_RUNNER_VCPUS`, 4 on the public `ubuntu-24.04`) and derives `BROWSER_WORKERS` (one per 2 vCPUs, measured) and
+`EXTENDED_SHARDS` (3) from it. One worker left each runner ~47% CPU-busy while four shards each paid 5-8.5 min of
+setup. Workers share their runner's one Supabase stack safely because the specs scope what they seed and read to their
+own run; a spec (or a single test) that changes or asserts stack-global state is tagged `@exclusive` and runs alone, on one worker, once per run
+(shard 1). The shard job fails loudly when `nproc` is below the declared size: on a smaller runner (a private repo's
+2-vCPU one) change `BROWSER_RUNNER_VCPUS`, never the workflow, and re-measure `EXTENDED_SHARDS` and the shard ceilings at the
+new worker count: 3 shards is valid only at 2 workers (#2019 has the 2-vCPU evidence).
+
 ### Local testing by migration risk class
 
 How much to run locally for each migration risk class, the pinned CLI for a DB reset, and how to tell a grants
@@ -240,10 +249,7 @@ Read it before any DB reset or DB test run, and only ever against your own isola
   only if the PR head still equals it. If the head changes, including by a
   base refresh, recheck the new commit and proceed only when it qualifies
   again. Only the OPS coordinator holds this authorization; reviewer and
-  lane sessions never merge. While the ENG-LOOP shepherd is shadow evidence,
-  the required reviews above are the evidence; a shepherd
-  `CANDIDATE_READY_FOR_HUMAN_REVIEW` never overrides a missing review or an
-  open finding. After merging, verify the
+  lane sessions never merge. After merging, verify the
   deployment where one applies, and report the result to the operator
   with anything they should test.
   This authorization does **not** cover, and these still go to the
@@ -263,39 +269,16 @@ Read it before any DB reset or DB test run, and only ever against your own isola
     pstack adaptation in `docs/engineering/pstack.md`, the CI workflows,
     branch protection, permission settings or credentials.
 
-### ENG-LOOP shepherd — advisory and read-only
+### Review threads
 
-`npm run --silent eng -- shepherd <pr> --json` reads one PR at its exact head
-and returns one advisory decision (`scripts/eng/v2/README.md`). It never writes
-to GitHub and never merges. Run it:
-
-- after pushing a PR head;
-- after that head's CI run or a requested review settles — wait with the single
-  watcher above, never a new loop;
-- before asking for human merge authorization, or before a merge under the
-  standing routine-merge authorization, quoting its `decision`, `headSha`
-  and `evidenceHash`.
-
-Act only on its bounded `nextAction`, inside your own task's authorization:
-
-| Decision | Do |
-|---|---|
-| `NOT_OPEN` | nothing: the PR is closed or merged |
-| `DRAFT_HOLD` | nothing until the author marks it ready |
-| `CI_PENDING`, `CI_NOT_STARTED`, `EXTERNAL_PENDING` | wait, then re-run once |
-| `NEEDS_REFRESH` | normal-merge production |
-| `CI_FAILED`, `CI_INCOMPLETE`, `FINDINGS_OPEN` | fix |
-| `EXTERNAL_BLOCKED` | inspect the failing external check; fix it or escalate |
-| `REVIEW_MISSING` | request a review of the exact head |
-| `UNKNOWN` | follow its `nextAction` when that is a step inside your authorization (retarget, a new branch, split the PR); otherwise escalate with the reason — never read it as green |
-| `CANDIDATE_READY_FOR_HUMAN_REVIEW` | present the exact head to the human; it is **not** merge permission on its own. For a routine PR that meets every condition of the standing routine-merge authorization at that exact head, the OPS coordinator may merge and then report; everything else still goes to the human |
+`npm run eng -- status <pr>` reads CI and Codex review state for one PR at its
+exact head. It reports facts only and never merges.
 
 **Codex review comments and threads are evidence, not workspace** (operator
 policy, 2026-10-08). Agents never edit, delete, conceal, minimize or otherwise
-manipulate a Codex comment or review thread. The limitation behind this
-(SPEC-05A §7, R5-DELETE): the shepherd cannot see a deleted finding — a thread
-whose Codex comment was deleted disappears from FINDINGS_OPEN — and it cannot
-tell an agent using the operator's credential from the operator.
+manipulate a Codex comment or review thread. A deleted comment takes its
+finding out of every later read of the PR, including `npm run eng -- status`,
+and nothing can tell an agent using the operator's credential from the operator.
 
 **Resolving a thread** (operator standing authorization, 2026-11-19, superseding
 the per-thread rule of 2026-10-08). The coordinator may resolve a review thread
@@ -309,10 +292,7 @@ resolution that needs a product decision or an exception to a release
 requirement goes to the operator first. Resolving is the only permitted change
 to a thread: its comments are never edited, deleted, hidden or minimized.
 
-It needs the dedicated read-only token in `HONE_ENG_READ_TOKEN`; without it,
-every answer is `UNKNOWN(read_failed)`. Until ENG-LOOP V1 is declared LIVE, its
-output is shadow evidence beside the existing checks, never a replacement for
-them.
+### CI time budgets
 
 **A hard timeout must always EXCEED its performance target.** Run
 `30767725631` set both to 10 minutes, so two extended shards were *cancelled*
@@ -430,14 +410,20 @@ never a blanket reset or email-domain deletion.
   repository script (`npm ci` included) may precede the login in its job, so no
   PR-controlled process exists while the credential does (Codex P2 4353990804,
   4354172124, 4354428027).
+- **Second sanctioned credential: post-merge proof (HON-73, Sam, 2026-12-05).**
+  On a push to production, the `postmerge-proof` job reads, GET-only, whether
+  the merged PR head already passed each heavy job on the same tree. It holds
+  the workflow's own token at job level with exactly `contents`, `actions` and
+  `pull-requests: read`, runs only on push, checks out nothing, runs no
+  repository code, and passes the token to one step through one env entry
+  (`PROOF_READ_TOKEN`). It is **shadow-only**: it logs what would be skipped,
+  and every job still runs. `github.token` anywhere else is refused by
+  `tests/ci/ci-config.test.ts`; its shape is pinned there and in
+  `tests/ci/postmerge-proof.test.ts`.
 - Codex exact-head review (`npm run eng -- status <pr>`) is **operator-side**. Do
   not wire it into a workflow: it needs a GitHub API credential, which is exactly
   what the posture above removes.
 
-<!-- OPENWIKI:START -->
-
-## OpenWiki
+## Agent instructions
 
 @AGENTS.md
-
-<!-- OPENWIKI:END -->

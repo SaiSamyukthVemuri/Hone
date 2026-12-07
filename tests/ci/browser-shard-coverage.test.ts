@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
-import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS } from "../../scripts/browser-groups.mjs";
+import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS, EXTENDED_SHARDS, BROWSER_WORKERS } from "../../scripts/browser-groups.mjs";
+
+const ALL_EXTENDED = `[${Array.from({ length: EXTENDED_SHARDS }, (_: unknown, i: number) => i + 1).join(",")}]`;
+/** `1/N` ... `N/N` for a shard total. */
+const shardArgs = (total: number) => Array.from({ length: total }, (_, i) => `${i + 1}/${total}`);
 
 // ===========================================================================
 // THE TARGETED BROWSER LANE IS SPLIT, AND THE SPLIT LOSES NOTHING
@@ -26,7 +30,11 @@ import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GR
 // the selection that breached the budget — 36 specs, 213 tests. Any smaller
 // selection is a subset of the same mechanism.
 //
-// COST: three `--list` invocations, no browser launched, no webServer started.
+// SATURATE THEN SHARD. Each shard now runs two passes: everything except
+// `@exclusive` on BROWSER_WORKERS workers, then (shard 1 only) the `@exclusive`
+// specs alone on one worker. The identity checked below is over BOTH passes.
+//
+// COST: a handful of `--list` invocations, no browser launched, no webServer started.
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -115,18 +123,16 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
       CI_YML,
       "a step output not surfaced on the job resolves empty downstream",
     ).toContain("browser_shard_total: ${{ steps.browser.outputs.browser_shard_total }}");
-    // The TARGETED divisor is that same published value, never a number.
-    //
-    // SCOPED TO THE TARGETED COMMAND ON PURPOSE. A blanket ban on a literal
-    // divisor fires on the EXTENDED lane, which legitimately runs `/4` because
-    // the whole suite is always more files than shards. The targeted command is
-    // the one that consumes `browser_specs`.
-    const targetedCmd = CI_YML.slice(CI_YML.indexOf("npx playwright test ${{ needs.changes.outputs.browser_specs }}"));
-    const targetedLine = targetedCmd.slice(0, targetedCmd.indexOf("\n"));
-    expect(targetedLine, "the targeted divisor is not the derived total").toContain(
-      "--shard=${{ matrix.shard }}/${SHARD_TOTAL}",
+    // BOTH lanes divide by that same published value, never a number. Extended
+    // used to run a literal `/4`; one command now serves both lanes (targeted
+    // passes its selection in SPECS), so no lane can keep a literal.
+    const parallelCmd = CI_YML.slice(CI_YML.indexOf("npx playwright test ${SPECS} --shard="));
+    const parallelLine = parallelCmd.slice(0, parallelCmd.indexOf("\n"));
+    expect(parallelLine, "the divisor is not the derived total").toContain(
+      "--shard=${{ matrix.shard }}/${SHARD_TOTAL} --workers=${WORKERS} --grep-invert @exclusive",
     );
-    expect(targetedLine, "the targeted divisor is a literal again").not.toMatch(/\/\d+\s*$/);
+    expect(CI_YML, "a divisor is a literal again").not.toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/\d/);
+    expect(CI_YML).toContain('SPECS="${{ needs.changes.outputs.browser_specs }}"');
   });
 
   it("the targeted lane NEVER launches more shards than it has spec files", () => {
@@ -158,23 +164,25 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     }
   });
 
-  it("a large targeted selection gets a fourth shard, never more than extended's four", () => {
-    // Run 47455959776 (#1563): 111 specs on three shards, ~37 each. Shard 1 was
-    // cut at its 19 min ceiling on both attempts with all 134 of its tests
-    // passed. The ceiling did not move; the work did.
+  it("a large targeted selection never gets more shards than extended, and its per-shard budget scales with workers", () => {
+    // Run 47455959776 (#1563): 111 specs on three shards, ~37 each, at ONE
+    // worker. Shard 1 was cut at its 19 min ceiling on both attempts with all
+    // 134 of its tests passed, so #1563 gave it a 4th shard. Saturate then
+    // shard: the second worker carries that load instead (25 specs per worker),
+    // targeted never exceeds extended (now 3), and the targeted ceiling is
+    // sized to the 3-shard load (tests/ci/ci-config.test.ts).
+    expect(TARGETED_SPECS_PER_SHARD).toBe(25 * BROWSER_WORKERS);
     const shards = (specCount: number) => browserShardTotal({ extended: false, specCount });
-    expect(shards(111)).toBe(4);
-    expect(shards(97)).toBe(4);
-    expect(shards(76)).toBe(4);
-    // Ordinary selections keep the three they had: no new runner for them.
-    for (const files of [3, 28, 52, 55, 75]) expect(shards(files)).toBe(3);
+    // Saturate first: a selection that fits one saturated runner gets ONE runner, not three paying setup each.
+    for (const [files, want] of [[1, 1], [3, 1], [28, 1], [50, 1], [51, 2], [100, 2], [101, 3], [111, 3], [191, 3]] as const) expect(shards(files), `${files} specs`).toBe(want);
     for (let files = 1; files <= 400; files++) {
       // Never more runners than the whole suite gets.
       expect(shards(files), `${files} specs`).toBeLessThanOrEqual(
         browserShardTotal({ extended: true, specCount: files }),
       );
+      expect(shards(files), `${files} specs`).toBeLessThanOrEqual(EXTENDED_SHARDS);
       // Within that cap, no shard carries more than its per-shard budget.
-      if (files <= 4 * TARGETED_SPECS_PER_SHARD) {
+      if (files <= EXTENDED_SHARDS * TARGETED_SPECS_PER_SHARD) {
         expect(
           files / shards(files),
           `${files} specs put more than ${TARGETED_SPECS_PER_SHARD} on a shard`,
@@ -183,26 +191,42 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     }
   });
 
-  it("the extended lane still runs exactly four, untouched", () => {
+  it("the extended lane runs exactly EXTENDED_SHARDS (3), whatever the spec count", () => {
     // Extended runs the whole suite, which is never fewer files than shards, so
-    // the cap cannot reduce it. Pinned so the repair to targeted cannot quietly
-    // change the lane it was not about.
+    // the cap cannot reduce it. 4 -> 3 with BROWSER_WORKERS (2) per runner.
+    expect(EXTENDED_SHARDS).toBe(3);
     for (const specCount of [0, 1, 111, 500]) {
-      expect(browserShardTotal({ extended: true, specCount })).toBe(4);
+      expect(browserShardTotal({ extended: true, specCount })).toBe(EXTENDED_SHARDS);
     }
-    expect(CI_YML).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
-    expect(specsForGroups(Object.keys(BROWSER_GROUPS)).length).toBeGreaterThanOrEqual(4);
+    expect(specsForGroups(Object.keys(BROWSER_GROUPS)).length).toBeGreaterThanOrEqual(EXTENDED_SHARDS);
+  });
+
+  it("no shard of the parallel pass is ever empty once @exclusive specs are skipped", () => {
+    // Pass A runs with `--grep-invert @exclusive`, so a selection whose ONLY
+    // files beyond the shard count were @exclusive would hand a shard nothing
+    // and fail "No tests found". Every selection adds `smoke`, so check every
+    // group plus smoke, and the whole suite.
+    const exclusive = exclusiveSpecs();
+    expect(exclusive.length, "at least one @exclusive spec exists").toBeGreaterThan(0);
+    const selections = [...Object.keys(BROWSER_GROUPS).map((g) => [g, "smoke"]), Object.keys(BROWSER_GROUPS)];
+    for (const groups of selections) {
+      const specs = specsForGroups(groups);
+      const parallel = specs.filter((s: string) => !exclusive.includes(s)).length;
+      expect(parallel, groups.join("+")).toBeGreaterThanOrEqual(browserShardTotal({ extended: false, specCount: specs.length }));
+    }
   });
 
   it("measured cold setup and augmented native ceilings keep targeted coverage unchanged", () => {
     // run39713000378: setup12–12.6min, zero observed browser assertions failed.
     // Ceilings are not performance targets; retain all four shards and tests.
+    // Targeted 19 -> 30 with saturate-then-shard (ci-config.test.ts derives it).
     expect(CI_YML).toContain(
-      "timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 19 }}",
+      "timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 30 }}",
     );
     expect(CI_YML).toContain("run39713000378");
     expect(CI_YML).toContain("mobile:3 observed passes");
-    expect(CI_YML).toContain("target <10 min per shard");
+    expect(CI_YML).toContain("target <15 min per shard");
+    expect(CI_YML).toContain("target <25 min per shard");
   });
 });
 
@@ -247,7 +271,7 @@ describe("the step that emits the matrix actually RUNS", () => {
     // command `npx playwright test --shard=N/M`, which runs THE WHOLE SUITE.
     //
     // Before this was fixed the whole suite ran under the TARGETED shard count
-    // and the TARGETED 19 min ceiling, while the identical workload gets 4
+    // and the TARGETED ceiling, while the identical workload gets EXTENDED_SHARDS
     // shards and 35 min when it is named extended: fewer runners and less time
     // for strictly more work. Both shards would be cut at the cap and the
     // required check fails closed behind them.
@@ -270,7 +294,8 @@ describe("the step that emits the matrix actually RUNS", () => {
         /browser_specs=\s*$/m,
       );
       expect(emitted).toContain("browser_extended=true");
-      expect(emitted).toContain("browser_shards=[1,2,3,4]");
+      expect(emitted).toContain(`browser_shards=${ALL_EXTENDED}`);
+      expect(emitted).toContain(`browser_workers=${BROWSER_WORKERS}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -316,9 +341,12 @@ describe("the step that emits the matrix actually RUNS", () => {
       expect(emitted, "targeted, not extended").toContain("browser_extended=false");
       // THE MATRIX THIS CHANGE IS ABOUT, read from what the step actually
       // produced rather than from what the file says it would produce.
-      // This diff selects well over 75 specs, so it gets the fourth shard.
-      expect(emitted).toContain("browser_shards=[1,2,3,4]");
-      expect(emitted).toContain("browser_shard_total=4");
+      // This diff selects well over 75 specs. It used to get a fourth shard;
+      // at BROWSER_WORKERS workers it runs on the extended width, 3.
+      expect(emitted).toContain("browser_shards=[1,2,3]");
+      expect(emitted).toContain("browser_shard_total=3");
+      expect(emitted).toContain(`browser_workers=${BROWSER_WORKERS}`);
+      expect(emitted).toContain("browser_runner_vcpus=4");
       expect(emitted).toMatch(/browser_specs=e2e\/\S+/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -441,48 +469,88 @@ describe("the step that emits the matrix actually RUNS", () => {
 });
 
 describe("the split covers the same specs, once and only once", () => {
+  // Both passes, exactly as the e2e step runs them: pass A on every shard with
+  // `--grep-invert @exclusive`, pass B once (shard 1) with `--grep @exclusive`.
+  function checkSplit(specs: string[], total: number) {
+    const all = listTests(specs);
+    const parallel = shardArgs(total).map((s) => listTests(specs, s, ["--grep-invert", "@exclusive"]));
+    const exclusive = listTests(specs, undefined, ["--grep", "@exclusive"]);
+
+    // NON-VACUITY. A selection that listed nothing would satisfy every set
+    // identity below and mean the opposite of what they claim.
+    expect(all.length, "the unsharded run found no tests").toBeGreaterThan(100);
+    for (const [i, sh] of parallel.entries()) {
+      expect(sh.length, `shard ${i + 1} is empty`).toBeGreaterThan(0);
+    }
+    // `--list` prints no tags, so the tagged FILES stand in: the exclusive pass
+    // lists only their tests, and (disjointness below) no parallel shard does.
+    const files = exclusiveSpecs();
+    const inExclusiveFile = (t: string) => files.some((f) => t.includes(`› ${f}:`));
+    expect(exclusive.length, "the @exclusive pass found nothing").toBeGreaterThan(0);
+    expect(exclusive.filter((t) => !inExclusiveFile(t)), "untagged tests in the @exclusive pass").toEqual([]);
+    for (const [i, sh] of parallel.entries()) {
+      expect(sh.filter((t) => exclusive.includes(t)), `shard ${i + 1} runs an @exclusive test in parallel`).toEqual([]);
+    }
+    // A tag may sit on ONE test: that test leaves the parallel pass and the rest of its file stays in it.
+    const silence = all.find((t) => t.includes("redirect() and notFound() raise nothing that would be sent"));
+    if (silence) {
+      expect(exclusive, "the test-level @exclusive tag moved its test to the exclusive pass").toContain(silence);
+      const file = silence.split(":")[0];
+      expect(parallel.flat().some((t) => t.startsWith(file)), "the rest of a test-level tagged file stays parallel").toBe(true);
+    }
+
+    // EXHAUSTIVE: nothing dropped by the split.
+    const runs = [...parallel, exclusive];
+    expect(runs.flat().sort()).toEqual(all);
+
+    // DISJOINT: nothing runs twice. Stated separately from the union because
+    // a duplicated test and a dropped test cancel out in a length check.
+    for (let i = 0; i < runs.length; i += 1) {
+      for (let j = i + 1; j < runs.length; j += 1) {
+        const overlap = runs[i].filter((t) => runs[j].includes(t));
+        expect(overlap, `tests in BOTH run ${i + 1} and run ${j + 1}`).toEqual([]);
+      }
+    }
+
+    // And the counts really do add up, which is the form a human checks.
+    expect(runs.reduce((n, sh) => n + sh.length, 0)).toBe(all.length);
+  }
+
   it(
-    "union of the shards equals the unsharded run, with no overlap",
-    { timeout: 120_000 },
+    "targeted: union of the shards plus the @exclusive pass equals the unsharded run, with no overlap",
+    { timeout: 180_000 },
     () => {
       const specs = targetedSpecs();
       expect(specs.length, "the worst-case targeted selection").toBeGreaterThan(30);
+      // Non-vacuity for the exclusive pass: this selection carries DAT-002.
+      expect(specs).toContain("e2e/dat-002-read-failure-refusal.spec.ts");
+      checkSplit(specs, browserShardTotal({ extended: false, specCount: specs.length }));
+    },
+  );
 
-      const all = listTests(specs);
-      const shards = ["1/3", "2/3", "3/3"].map((s) => listTests(specs, s));
-
-      // NON-VACUITY. A selection that listed nothing would satisfy every set
-      // identity below and mean the opposite of what they claim.
-      expect(all.length, "the unsharded run found no tests").toBeGreaterThan(100);
-      for (const [i, sh] of shards.entries()) {
-        expect(sh.length, `shard ${i + 1} is empty`).toBeGreaterThan(0);
-      }
-
-      // EXHAUSTIVE: nothing dropped by the split.
-      expect(shards.flat().sort()).toEqual(all);
-
-      // DISJOINT: nothing runs twice. Stated separately from the union because
-      // a duplicated test and a dropped test cancel out in a length check.
-      for (let i = 0; i < shards.length; i += 1) {
-        for (let j = i + 1; j < shards.length; j += 1) {
-          const overlap = shards[i].filter((t) => shards[j].includes(t));
-          expect(overlap, `tests in BOTH shard ${i + 1} and shard ${j + 1}`).toEqual([]);
-        }
-      }
-
-      // And the counts really do add up, which is the form a human checks.
-      expect(shards.reduce((n, sh) => n + sh.length, 0)).toBe(all.length);
+  it(
+    "extended: the whole suite over EXTENDED_SHARDS plus the @exclusive pass covers every test exactly once",
+    { timeout: 240_000 },
+    () => {
+      checkSplit([], EXTENDED_SHARDS);
     },
   );
 });
 
+/** Spec files carrying the `@exclusive` tag (stack-global state; run alone). */
+function exclusiveSpecs(): string[] {
+  return readdirSync(path.join(ROOT, "e2e"))
+    .filter((f) => f.endsWith(".spec.ts"))
+    .filter((f) => /tag:\s*\[?[^\]\n]*"@exclusive"/.test(readFileSync(path.join(ROOT, "e2e", f), "utf8")));
+}
+
 
 describe("native-only case-level sharding preserves both 3G models", () => {
-  it("all24 native cases are disjoint and exhaustive across the four existing runners", { timeout: 120_000 }, () => {
+  it("all24 native cases are disjoint and exhaustive across the EXTENDED_SHARDS runners", { timeout: 120_000 }, () => {
     const specs = ["e2e/machine-create-mode-journey.spec.ts"];
     const args = ["--grep=native 3G (durability|text durability|uncommitted recovery)", "--fully-parallel", "--workers=1"];
     const all = listTests(specs, undefined, args);
-    const shards = ["1/4", "2/4", "3/4", "4/4"].map((shard) => listTests(specs, shard, args));
+    const shards = shardArgs(EXTENDED_SHARDS).map((shard) => listTests(specs, shard, args));
     expect(all).toHaveLength(24);
     expect(all.some((name) => name.includes("Senior 3G"))).toBe(true);
     expect(all.some((name) => name.includes("Junior 3G"))).toBe(true);
@@ -490,7 +558,7 @@ describe("native-only case-level sharding preserves both 3G models", () => {
     expect(desktopReload).toHaveLength(2);
     expect(desktopReload.filter((name) => name.includes("Senior 3G") && name.includes(" / blend:"))).toHaveLength(1);
     expect(desktopReload.filter((name) => name.includes("Junior 3G") && name.includes(" / blend:"))).toHaveLength(1);
-    expect(shards.map((shard) => shard.length)).toEqual([6, 6, 6, 6]);
+    expect(shards.map((shard) => shard.length)).toEqual(Array.from({ length: EXTENDED_SHARDS }, () => 24 / EXTENDED_SHARDS));
     expect(shards.flat().sort()).toEqual(all);
     expect(new Set(shards.flat()).size).toBe(all.length);
   });

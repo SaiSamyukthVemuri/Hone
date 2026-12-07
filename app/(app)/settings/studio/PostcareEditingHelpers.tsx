@@ -7,28 +7,6 @@ import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { POSTCARE_PREVIEW_REFERENCE, postcareOpening, postcareSubject } from "@/lib/email/templates/postcare";
 import { fieldControlClass } from "@/components/ui/field";
 
-// Toolbar helpers and preview modal for the postcare editor. Both are
-// co-located here so PostcareSettingsForm.tsx stays focused on field
-// composition. No server actions, no I/O. Bold inserts the existing
-// markdown-lite **markers** the renderer already understands; the
-// preview renders the same markdown-lite to HTML using the email
-// renderer, so what the practitioner sees here matches what the client
-// receives.
-
-// ---------------------------------------------------------------------------
-// Markdown-lite textarea: a normal textarea with a small toolbar that
-// inserts the same **bold** / "- bullet" / *italic* tokens the email
-// renderer already understands. Also wires Cmd+B / Ctrl+B so a
-// practitioner who is used to a doc editor never has to remember the
-// asterisks.
-//
-// The component is controlled (value + onChange forwarded) so the
-// parent form state stays the single source of truth. Programmatic
-// edits dispatch a synthetic input event via the native value setter
-// trick so React's onChange fires; otherwise React's value would
-// override the DOM mutation on the next render.
-// ---------------------------------------------------------------------------
-
 type ToolbarTextareaProps = {
   value: string;
   onChange: (next: string) => void;
@@ -37,10 +15,6 @@ type ToolbarTextareaProps = {
   ariaLabel?: string;
 };
 
-// Apply a paired-wrap transform (e.g. **bold**, *italic*) around the
-// current textarea selection. Toggles: if the current selection is
-// already wrapped, unwrap it. Returns the new value and the cursor
-// range to restore.
 function applyPairedWrap(
   textarea: HTMLTextAreaElement,
   marker: string,
@@ -69,14 +43,11 @@ function applyPairedWrap(
   };
 }
 
-// Apply a per-line prefix (e.g. "- ") to each selected line. If every
-// selected line already starts with the prefix, strip it (toggle).
 function applyLinePrefix(
   textarea: HTMLTextAreaElement,
   prefix: string,
 ): { next: string; selStart: number; selEnd: number } {
   const { selectionStart, selectionEnd, value } = textarea;
-  // Expand selection to whole lines so the prefix lands at column 0.
   const lineStart = value.lastIndexOf("\n", selectionStart - 1) + 1;
   const nextNewline = value.indexOf("\n", selectionEnd);
   const lineEnd = nextNewline === -1 ? value.length : nextNewline;
@@ -96,9 +67,6 @@ function applyLinePrefix(
   };
 }
 
-// Push a mutation through the textarea so React's onChange fires.
-// Without the native setter trick, React would re-render the same
-// `value` prop and overwrite our DOM change on the next paint.
 function commit(
   textarea: HTMLTextAreaElement,
   next: string,
@@ -148,8 +116,6 @@ export function MarkdownLiteTextarea({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    // Cmd+B on macOS, Ctrl+B elsewhere. Match the convention used by
-    // every text editor a practitioner has likely seen.
     const isMod = e.metaKey || e.ctrlKey;
     if (!isMod) return;
     const key = e.key.toLowerCase();
@@ -219,21 +185,6 @@ function ToolbarButton({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Preview modal. Renders an "email body" preview using the exact same
-// markdownLiteToHtml renderer that produces the real postcare email.
-// Inputs are the live form state passed by the parent so the preview
-// always shows what a "Save and send" would render right now. No
-// server roundtrip; no email is sent.
-//
-// Safety: markdownLiteToHtml escapes input FIRST and then injects only
-// a controlled set of safe tags (strong, em, a, ul, li, p, br). The
-// link helper restricts hrefs to http(s)/mailto. The practitioner is
-// the input source, so this is a trusted-input render path. We still
-// scope styles inside a single wrapping div and avoid any external
-// network for the preview.
-// ---------------------------------------------------------------------------
-
 export type PostcarePreviewInputs = {
   studioName: string;
   contactEmail: string | null;
@@ -275,11 +226,6 @@ export function PostcarePreviewModal({
   reviewPromptText,
   onClose,
 }: PostcarePreviewInputs & { onClose: () => void }) {
-  // ONE authority, not a second copy. This previously re-implemented
-  // "first non-blank" while send-time resolved "first VALID", so a studio whose
-  // postcare address was malformed saw a Contact address here that its clients
-  // never received. The preview calls the same helper the transport calls, so
-  // the two cannot drift again.
   const resolvedContact = studioClientContactEmail({
     postcare_contact_email: contactEmail,
     owner_email: ownerFallbackEmail,
@@ -295,9 +241,6 @@ export function PostcarePreviewModal({
           reviewPromptText.trim().length > 0
             ? reviewPromptText.trim()
             : "If you had a good experience, reviews help small businesses.";
-        // Escape just the prompt; the URL itself is rendered via the
-        // markdown-lite link form so the renderer's scheme allowlist
-        // applies.
         const safePromptHtml = markdownLiteToHtml(
           `${prompt} [Leave a review](${reviewUrl})`,
         );
@@ -305,13 +248,6 @@ export function PostcarePreviewModal({
       })()
     : "";
 
-  // UX-01 QW4. Same repair as the send dialog on the calendar: this declared
-  // `role="dialog" aria-modal="true"` while moving focus nowhere, restoring
-  // nothing and ignoring Escape.
-  //
-  // `busy` is deliberately omitted rather than wired to something. This modal
-  // is a PREVIEW — its own trigger says "Nothing is sent" — so there is no
-  // in-flight request for Escape to abandon and no reason to gate it.
   const { panelRef } = useDialogKeyboard<HTMLDivElement>({
     open: true,
     onClose,
@@ -324,9 +260,6 @@ export function PostcarePreviewModal({
       aria-label="Postcare email preview"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
     >
-      {/* `tabIndex={-1}`: a programmatic focus target that stays out of the Tab
-          order, so focus lands on the panel and the preview is announced from
-          its heading. */}
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -354,9 +287,6 @@ export function PostcarePreviewModal({
             {aftercareHtml && (
               <>
                 <h3>Aftercare</h3>
-                {/* Trusted input (practitioner's own text), escape-first
-                    markdown-lite renderer. See PostcareEditingHelpers
-                    header comment for the safety model. */}
                 <div dangerouslySetInnerHTML={{ __html: aftercareHtml }} />
               </>
             )}

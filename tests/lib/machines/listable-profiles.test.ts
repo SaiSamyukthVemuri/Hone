@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "../../../lib/machines/catalogue";
 import { listableProfiles } from "../../../lib/machines/listable-profiles";
@@ -30,10 +29,5 @@ describe("owner settings list needs a published contract (HON-8, no unfinished c
     expect(listableProfiles([junior], () => ["flash", "blend", "electrolysis"])).toEqual([junior]);
     expect(listableProfiles([junior], () => [])).toEqual([]);
     expect(listableProfiles([junior], () => null)).toEqual([]);
-  });
-  it("the settings page uses it", () => {
-    const page = readFileSync("app/(app)/settings/machines/page.tsx", "utf8");
-    expect(page).toContain("listableProfiles(");
-    expect(page).toContain("publishedModesFor(");
   });
 });

@@ -17,16 +17,6 @@ import {
   type IntakeState,
 } from "@/lib/clients/directory-query";
 
-// The clients directory (server component; the controls and the overview's focus
-// handling are the two small client islands next to it). Search, filters, sort, page,
-// view and the open overview all live in the URL: closing the overview or going back
-// restores them, and no link carries a #fragment (HON-58: no anchor jumps). Nothing here filters or
-// counts: the page is handed ONE page of rows and the count of the set that
-// produced it (lib/clients/directory-query.ts, server-side, whole authorized set).
-//
-// What is searched (Privacy S8): the names shown, email and phone. No search term
-// is ever echoed in a message; the input shows it from the URL.
-
 type View = "active" | "archived";
 
 export type DirectoryState = {
@@ -34,13 +24,10 @@ export type DirectoryState = {
   q: string;
   filters: DirectoryFilter[];
   sort: DirectorySort;
-  /** "Not seen in N months" / "No recorded visit"; "any" when none is applied. */
   lastVisit: LastVisitFilter;
-  /** The results page being shown, so a link that opens the overview keeps it (Codex P2 on 4a7e9e8f). */
   page: number;
 };
 
-/** `label` is the date in the studio timezone, formatted on the server (K3). */
 export type LastVisitCell = { kind: "at"; iso: string; label?: string } | { kind: "none" } | { kind: "unavailable" };
 
 const INTAKE_LABEL: Record<IntakeState, string> = {
@@ -61,7 +48,6 @@ function href(state: DirectoryState, over: { page?: number; client?: string } = 
   return directoryHref({ ...state, ...over });
 }
 
-// Share tracks between the visible headings and every row, including sparse rows.
 const ACTIVE_COLUMNS = "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,.9fr)_5rem]";
 const ARCHIVE_COLUMNS = "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.5fr)_minmax(0,1fr)_12rem]";
 
@@ -77,9 +63,7 @@ export function DirectoryResults({
   data: DirectoryPage;
   lastVisits: ReadonlyMap<string, string> | null;
   selectedId: string | null;
-  /** The open overview; shown INSIDE the selected row's item so nothing above it moves. */
   overview?: ReactNode;
-  /** The studio timezone, so last visit is a server-rendered studio date. */
   timeZone?: string;
 }) {
   const archived = state.view === "archived";
@@ -183,8 +167,6 @@ export function LastVisitText({ cell }: { cell: LastVisitCell }) {
   if (cell.kind === "at") {
     return cell.label ? <time dateTime={cell.iso}>{cell.label}</time> : <FormattedDateTime iso={cell.iso} format="date" />;
   }
-  // Missing evidence is not absence: imported or uncharted history feeds neither source, so this says only that
-  // nothing is recorded here, never "never seen" and never "overdue" (K6).
   if (cell.kind === "none") return <span>No recorded visit</span>;
   return <span className="text-neutral-500">Unavailable</span>;
 }
@@ -228,7 +210,6 @@ function DirectoryRowView({
     <li id={`client-${row.id}`}>
       <div className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-3 py-3 text-sm hover:bg-neutral-50 lg:gap-4 dark:hover:bg-neutral-900 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS} ${selected ? "bg-neutral-50 dark:bg-neutral-900" : ""}`}>
         <div className="min-w-0">
-          {/* PendingLink adds `relative`, which would confine the whole-row ::after overlay to this name; `static!` keeps the row (the nearest positioned ancestor) as the overlay's frame, and the pending mark then centres on the row. */}
           <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="static! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset hover:underline">
             {row.displayName}
           </PendingLink>
@@ -307,11 +288,6 @@ function Pagination({ state, data }: { state: DirectoryState; data: DirectoryPag
   );
 }
 
-// The overview of the selected client: authorized contact, next appointment,
-// intake STATUS, last visit and links. No treatment notes, payment details or
-// legal identity (none is read for the directory). Before-today and treatment
-// history stay on the full profile. It is rendered under its row (OverviewFrame owns
-// focus). Closing returns to the same URL state with ?client= removed: no #anchor.
 export function ClientOverview({
   state,
   row,

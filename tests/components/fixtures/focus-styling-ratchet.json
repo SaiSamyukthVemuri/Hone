@@ -139,7 +139,7 @@
     "outlineNone": 3,
     "bareFocus": 0
   },
-  "app/(auth)/login/page.tsx": {
+  "app/(auth)/login/LoginForm.tsx": {
     "outlineNone": 1,
     "bareFocus": 0
   },
@@ -228,7 +228,7 @@
     "bareFocus": 2
   },
   "components/client-tags-card.tsx": {
-    "outlineNone": 2,
+    "outlineNone": 1,
     "bareFocus": 1
   },
   "components/clinical-notes-section.tsx": {
@@ -264,7 +264,7 @@
     "bareFocus": 2
   },
   "components/portal-messages-card.tsx": {
-    "outlineNone": 3,
+    "outlineNone": 2,
     "bareFocus": 2
   },
   "components/probe-lot-select.tsx": {
@@ -300,7 +300,7 @@
     "bareFocus": 6
   },
   "components/treatment-schedule-editor.tsx": {
-    "outlineNone": 7,
+    "outlineNone": 6,
     "bareFocus": 6
   },
   "components/treatment-time-card.tsx": {

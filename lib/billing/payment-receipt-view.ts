@@ -9,30 +9,6 @@ import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 
-// ---------------------------------------------------------------------------
-// HON-140. View a card payment's receipt inside Hone, WITHOUT sending it.
-// ---------------------------------------------------------------------------
-//
-// Before this, the only way to see a Hone receipt was Send receipt, which emails
-// the client. This loader builds the SAME canonical document the emailed
-// receipt is built from (lib/billing/receipt-document.ts, via the email
-// template's own toReceiptFacts), so the view cannot say anything the email
-// does not: same approved wording, same detail rows, same mode branch.
-//
-// READ-ONLY BY CONSTRUCTION. It imports no email sender and no alert writer,
-// it never claims or writes receipt_* (or anything else), and it needs no
-// client email address. Sending stays the separate, deliberate Send receipt.
-//
-// WHO MAY VIEW follows the payment card it sits in. HON-44 (Sam decision 12):
-// the payment card, card charges and Send receipt are owner-only. Any other
-// viewer is refused BEFORE a single read, so a refusal reveals nothing about
-// whether the attempt exists. The caller passes the server-derived role.
-//
-// WHICH ROWS HAVE A RECEIPT mirrors the sender's own preconditions in
-// lib/billing/payment-receipt.ts: a succeeded charge with a PaymentIntent and a
-// charged time, whose mode matches the deployment. The view never shows a
-// receipt the sender would refuse to build.
-
 export type PaymentReceiptViewer = { role: string | null };
 
 export type PaymentReceiptViewResult =
@@ -53,8 +29,6 @@ type AttemptRow = {
   client_payment_method_id: string | null;
 };
 
-// HON-58: the legal name for the receipt block, read with the SIGNED-IN session,
-// display-only and fail-closed, exactly as the sender reads it.
 async function readSignedInLegalName(clientId: string): Promise<string | null> {
   try {
     const read = await readLegalIdentity(await createSignedInClient(), clientId);
@@ -114,7 +88,6 @@ export async function loadPaymentReceiptView(args: {
   const client = clientRow as unknown as { name: string; preferred_name?: string | null };
   const studio = studioRow as { name: string; owner_email: string | null; postcare_contact_email: string | null };
 
-  // Display-only card last four, scoped exactly as the sender scopes it.
   let last4: string | null = null;
   if (attempt.client_payment_method_id) {
     const { data: cardRow } = await admin

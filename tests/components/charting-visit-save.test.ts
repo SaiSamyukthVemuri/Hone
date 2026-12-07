@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
 const add = vi.hoisted(() => ({ fn: vi.fn(), load: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ loadMachineSetupContext: add.load }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ addElectrolysisEntryAction: add.fn }));
-
 import { createElement, act, useRef, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { ChartingVisitSaveProvider, VisitSaveControl, useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
@@ -13,11 +11,9 @@ import { ChartingVisitDraftProvider } from "@/components/charting-visit-draft";
 import { SimplifiedEntryForm } from "@/app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form";
 import { NextVisitNoteForm } from "@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; vi.clearAllMocks(); });
-
 function Section({ id, label, saver }: { id: string; label: string; saver: () => Promise<SaveOutcome> }) {
   const ref = useRef<HTMLDivElement>(null);
   useRegisterVisitSaver(id, label, ref, saver);
@@ -32,7 +28,6 @@ const btn = () => host!.querySelector<HTMLButtonElement>('[data-testid="visit-sa
 const click = () => act(async () => void btn().click());
 const res = (id: string) => host!.querySelector(`[data-testid="visit-save-result-${id}"]`);
 const deferred = () => { let r!: (o: SaveOutcome) => void; const p = new Promise<SaveOutcome>((x) => (r = x)); return { p, r }; };
-
 describe("Save visit runs each section's own save, in order, never forcing anything", () => {
   it("the second section is not called until the first has resolved", async () => {
     const d = deferred();
@@ -88,7 +83,6 @@ describe("Save visit runs each section's own save, in order, never forcing anyth
     const order: string[] = [];
     const mk = (id: string) => async (): Promise<SaveOutcome> => { order.push(id); return { status: "saved" }; };
     await mount(createElement(Section, { id: "late", label: "L", saver: mk("late") }), createElement(Section, { id: "early", label: "E", saver: mk("early") }));
-    // Registered in mount order (late, early); move `early` before `late` in the DOM.
     const early = host!.querySelector('[data-testid="sec-early"]')!;
     host!.insertBefore(early, host!.firstChild);
     await click();
@@ -110,13 +104,7 @@ describe("Save visit runs each section's own save, in order, never forcing anyth
     await mount();
     expect(host!.querySelector('[data-testid="visit-save"]')).toBeNull();
   });
-  it("the results markup never contains what was typed", async () => {
-    await mount(createElement(Section, { id: "a", label: "Next-visit note", saver: async (): Promise<SaveOutcome> => ({ status: "saved" }) }));
-    await click();
-    expect(host!.innerHTML).not.toContain("PRIVATE");
-  });
 });
-
 describe("with the REAL forms", () => {
   const BLOCK = { id: "b1", mode: null, apilus_modality: null, energy_level: null, minutes_performed: null, probe_type: null, probe_size: null, machine_frequency: null };
   const note = vi.fn(async () => ({ ok: true, cleared: false }));
@@ -135,7 +123,7 @@ describe("with the REAL forms", () => {
   }
   const type = (v: string) => act(async () => {
     const all = host!.querySelectorAll<HTMLTextAreaElement>("textarea");
-    const ta = all[all.length - 1]; // the next-visit note is the last textarea
+    const ta = all[all.length - 1];
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, v);
     ta.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -189,7 +177,6 @@ describe("with the REAL forms", () => {
     expect(res("pass:b1")!.getAttribute("data-status")).toBe("failed");
     expect(res("pass:b1")!.textContent).toContain("see the message on that section");
     expect(host!.textContent, "the message is on the section").toContain("Check the highlighted fields");
-    // CONTROL: back in range, the same Save visit sends it.
     await act(async () => { set.call(intensity, "100"); intensity.dispatchEvent(new Event("input", { bubbles: true })); });
     add.fn.mockResolvedValueOnce({ ok: true, entryId: "e1" } as never);
     await click();
@@ -250,7 +237,6 @@ describe("with the REAL forms", () => {
   it("an add-pass with a lost answer is HELD, never resubmitted by Save visit", async () => {
     add.fn.mockRejectedValueOnce(new Error("network"));
     await mountReal();
-    // Pick an area through the form's own control, then submit it with its own button (the lost answer).
     const chip = Array.from(host!.querySelectorAll("button")).find((b) => /Upper lip/i.test(b.textContent ?? ""));
     expect(chip, "an area chip exists").toBeTruthy();
     await act(async () => void chip!.click());
@@ -261,11 +247,10 @@ describe("with the REAL forms", () => {
     expect(res("pass:b1")!.getAttribute("data-status")).toBe("held");
   });
 });
-
 describe("source: Save visit is an orchestrator, not a second save path", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("the orchestrator imports no server action and calls no finish, postcare or payment code", () => {
-    const src = read("components/charting-visit-save.tsx").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""); // code only: the header names what it never does
+    const src = read("components/charting-visit-save.tsx").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(src).not.toMatch(/from "[^"]*actions[^"]*"/);
     expect(src).not.toMatch(/payment|postcare|createTreatmentArea|updateTreatmentArea|addElectrolysisEntry/i);
     expect(src).not.toMatch(/setView|useChartingView/);

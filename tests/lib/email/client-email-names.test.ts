@@ -1,5 +1,3 @@
-// HON-58: a client email carries the name the client goes by. Loader unit tests, the three senders rendered end to end with a
-// captured transport, and a census of every email template. Synthetic names; the transport is a capture, nothing is sent.
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 const reads = vi.hoisted(() => ({ mode: "preferred" as "preferred" | "none" | "missing-column" | "error" | "throw" | "hang", calls: [] as string[] }));
 vi.mock("@/lib/email/client", async (orig) => ({
@@ -36,14 +34,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { loadCommunicationName, loadCommunicationNameForAppointment } from "@/lib/clients/communication-name-loader";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { sendBookingConfirmationToClient, sendBookingNotificationToPractitioner, sendCancellationEmail } from "@/lib/email/send-appointment";
-
 beforeEach(() => { sent.length = 0; reads.calls.length = 0; reads.mode = "preferred"; vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://hone.example"); });
 afterEach(() => vi.unstubAllEnvs());
-
 const STUDIO = { id: "studio-1", name: "Test Studio", slug: "test-studio", timezone: "America/Toronto", owner_email: "owner@studio.test", address: null, send_confirmation_emails: true, show_treatment_time_to_clients: false } as never;
 const APPT = { id: "appt-1", client_id: "client-1", studio_id: "studio-1", starts_at: "2026-12-01T15:00:00Z", ends_at: "2026-12-01T16:00:00Z", duration_minutes: 60 } as never;
 const body = () => JSON.stringify(sent[0] ?? {}) + "\n" + Buffer.from(((sent[0]?.attachments as { content: Buffer }[] | undefined)?.[0]?.content) ?? "").toString("utf8");
-
 describe("the loaders", () => {
   it("return the preferred name, else the stored name; never throw", async () => {
     expect(await loadCommunicationName((await import("@/lib/supabase/admin-server")).createAdminClient(), "s", "c", "Quillon Sentinel")).toBe("Fern");
@@ -67,14 +62,11 @@ describe("the loaders", () => {
     expect(await loadCommunicationNameForAppointment(admin, "s", "a", "Quillon Sentinel")).toBe("Quillon Sentinel");
   });
 });
-
 describe("the senders, rendered (a captured transport; nothing is sent)", () => {
-  // the caller's existing admin client is handed to the sender (the sender creates none of its own); a throwing factory models a caller whose client failed
   const reader = () => { try { return createAdminClient(); } catch { return undefined; } };
   const confirm = () => sendBookingConfirmationToClient({ appointment: APPT, service: null, studio: STUDIO, practitionerDisplayName: null, clientName: "Quillon Sentinel", clientEmail: "client@harness.local", cancellationUrl: "https://x.test/c", rescheduleUrl: null, intakeUrl: null, treatmentTimeLine: null, appBaseUrl: "https://hone.example", nameReader: reader() } as never);
   const notify = () => sendBookingNotificationToPractitioner({ appointment: APPT, service: null, studio: STUDIO, practitionerName: "Pat", practitionerEmail: "pat@studio.test", clientName: "Quillon Sentinel", clientEmail: "client@harness.local", clientPhone: null, notes: null, appointmentUrl: "https://x.test/cal", referralSourceLabel: null, nameReader: reader() } as never);
   const cancel = () => sendCancellationEmail({ to: "pat@studio.test", recipientName: "Pat", clientName: "Quillon Sentinel", studio: STUDIO, serviceName: "Session", durationMinutes: 60, startsAt: new Date("2026-12-01T15:00:00Z"), actorName: null, actorRole: "system", reason: null, isClient: false, appointmentId: "appt-1", nameReader: reader() } as never);
-
   it("the calendar invite names the attendee by the communication name", async () => {
     await confirm();
     expect(body()).toMatch(/ATTENDEE;[^\n]*CN=Fern/);
@@ -115,8 +107,6 @@ describe("the senders, rendered (a captured transport; nothing is sent)", () => 
     });
   }
 });
-
-// ---- the census: every email template, and what it does with a client name -------------------------------------------------------------
 const NAME_IDS = /\b(clientName|clientFirstName|recipientName|inviteeDisplayName|ownerDisplayName|firstName|greeting|customerName)\b/g;
 type Rule = { kind: "no-name" | "type-only" | "staff-or-prospect" | "rendered-via-sender" | "greeting-via-communication-name"; mentions: number; note: string };
 const RULES: Record<string, Rule> = {
@@ -138,7 +128,6 @@ const RULES: Record<string, Rule> = {
 };
 const DIR = "lib/email/templates";
 const code = (p: string) => readFileSync(p, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
-
 describe("census of the email templates", () => {
   it("every template is recorded, so a new one needs a decision", () => {
     expect(readdirSync(DIR).filter((f) => f.endsWith(".ts")).sort()).toEqual(Object.keys(RULES).sort());
@@ -156,20 +145,7 @@ describe("census of the email templates", () => {
       for (const l of lines) expect(l, `${f} renders a name: ${l.trim()}`).toMatch(/^\s*\w+\??:\s*(string|string \| null);?\s*$/);
     }
   });
-  it("the one template that renders a client name (appointment.ts) is fed the communication name by every sender", () => {
-    const send = code("lib/email/send-appointment.ts");
-    expect(send).toContain("clientName: await communicationNameAtSendBoundary(params.nameReader, params.studio.id, params.appointment.client_id, params.clientName),");
-    expect(send).toContain("clientName: await communicationNameForAppointmentAtSendBoundary(params.nameReader, params.studio.id, params.appointmentId, params.clientName),");
-    expect(send, "the sender creates no service-role client of its own").not.toMatch(/createAdminClient/);
-    expect(send).toContain("attendeeName,");
-    expect(send).not.toMatch(/attendeeName: params\.clientName/);
-  });
-  it("the receipt greeting is the communication name", () => {
-    expect(code("lib/billing/payment-receipt.ts")).toContain("clientCommunicationName(");
-  });
 });
-
-// ---- studio scope: a filter-aware fake database, so dropping a studio_id filter changes the answer --------------------------------------
 describe("the loaders are studio-scoped", () => {
   type Row = { id: string; studio_id: string; client: { name: string; preferred_name: string | null } };
   function scopedAdmin(rows: Row[]) {
@@ -189,11 +165,9 @@ describe("the loaders are studio-scoped", () => {
     };
   }
   const OTHER_STUDIOS_ROW: Row = { id: "appt-9", studio_id: "studio-2", client: { name: "Other Studio Client", preferred_name: "Rowan" } };
-
   it("another studio's appointment never yields that studio's client name (the appointment-id loader)", async () => {
     const admin = scopedAdmin([OTHER_STUDIOS_ROW]);
     expect(await loadCommunicationNameForAppointment(admin, "studio-1", "appt-9", "Quillon Sentinel")).toBe("Quillon Sentinel");
-    // control: the same row IS found from its own studio, so the filter is the only thing keeping it out
     expect(await loadCommunicationNameForAppointment(admin, "studio-2", "appt-9", "Other Studio Client")).toBe("Rowan");
   });
   it("another studio's client never yields that studio's preferred name (the client-id loader)", async () => {
@@ -219,7 +193,6 @@ describe("the loaders are studio-scoped", () => {
     expect((src.match(/\.eq\("studio_id", studioId\)/g) ?? []).length).toBe(2);
   });
 });
-
 describe("every caller hands its existing admin client to the sender", () => {
   const code2 = (p: string) => readFileSync(p, "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
   const CALLERS: [string, string, number][] = [

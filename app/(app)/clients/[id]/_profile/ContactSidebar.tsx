@@ -1,12 +1,6 @@
 import { PendingLink } from "@/components/pending-link";
 import { SectionLabel } from "@/components/ui/section-label";
 
-// The profile's contact column: how to reach this client, always on screen next to every tab.
-// Server component, display only. Phone and email are real tel:/mailto: links with a 44px touch
-// target; a value the client does not have is simply absent, not a blank row. The full client
-// details (birthday, emergency contact) stay in the Overview's Client info card, and the portal
-// access card lives under Messages, so this column does not duplicate them.
-
 function telHref(phone: string): string {
   return `tel:${phone.replace(/[^\d+]/g, "")}`;
 }
@@ -26,8 +20,6 @@ export function ContactSidebar({
   address: string | null;
 }) {
   return (
-    // On phones the tab's own content comes first (directly under the tab bar); the contact card follows.
-    // From md up it is the left column, in DOM order.
     <aside
       aria-label="Contact"
       data-testid="client-profile-contact"

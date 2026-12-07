@@ -21,7 +21,6 @@ export type ClientsViewProps = {
   finder: { state: "ok"; clients: readonly FinderOption[]; lastVisits: Record<string, string | null> | null } | { state: "too_many" } | { state: "unavailable" };
 };
 
-/** "All confirmed" only when nothing is awaiting: no unconfirmed visit AND no unconfirmed fee item (a cancellation or no-show fee not yet confirmed). */
 function rowStatusText(r: { awaitingCount: number; unconfirmedFeeCount: number }): string {
   const parts: string[] = [];
   if (r.awaitingCount > 0) parts.push(`${r.awaitingCount} ${r.awaitingCount === 1 ? "visit" : "visits"} awaiting payment confirmation`);
@@ -31,7 +30,6 @@ function rowStatusText(r: { awaitingCount: number; unconfirmedFeeCount: number }
 
 export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, page, format, directory, finder }: ClientsViewProps) {
   const paged = directory.ok ? pageDirectory(directory.value, page, CLIENTS_PAGE_SIZE) : null;
-  // A failed monthly read must not look like "no visits": the finder then gets NO counts (null), not zeros.
   let monthVisits: Record<string, number> | null = null;
   if (directory.ok) {
     monthVisits = {};
@@ -75,7 +73,6 @@ export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, pag
             <div className="overflow-x-auto rounded-xl border border-line bg-white">
               <table className="w-full text-sm">
                 <caption className="sr-only">Clients with visits in {monthLabel}</caption>
-                {/* The reference draws no column heads; they stay for screen readers. */}
                 <thead className="sr-only">
                   <tr>
                     <th scope="col" className="px-[18px] py-3">Client</th>
@@ -96,7 +93,6 @@ export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, pag
                         <span className="block text-xs text-fg-muted">{rowStatusText(r)}</span>
                       </td>
                       <td className="px-[18px] py-3 text-right">
-                        {/* The row's document action: opens that client's statement for the month, where Print / Save as PDF and Export CSV already work. */}
                         <PendingLink href={clientStatementHref(r.clientId, month)} aria-label={`Statement for ${r.name}`} className={cx("inline-flex items-center rounded-lg border border-line-strong bg-white px-3 text-sm text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING)}>Statement</PendingLink>
                       </td>
                     </tr>
@@ -111,7 +107,6 @@ export function ClientsView({ month, monthLabel, maxMonth, timezone, notice, pag
                 {paged.page < paged.pageCount ? <PendingLink href={clientsListHref(month, paged.page + 1)} className={cx("underline", CONTROL_MIN_TOUCH, FOCUS_RING)}>Next page</PendingLink> : null}
               </nav>
             ) : null}
-            {/* The explanation and the month's totals, kept as a footnote under the list (the totals cover every client in the month, not only this page). */}
             <div className="space-y-1 text-sm text-fg-muted" aria-live="polite">
               <p>
                 {paged.totals.clientCount} {paged.totals.clientCount === 1 ? "client" : "clients"} · {paged.totals.visitCount} {paged.totals.visitCount === 1 ? "visit" : "visits"} · {format(paged.totals.paidCents)} paid

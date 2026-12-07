@@ -1,15 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 import { readMoneyForAppointments } from "@/lib/finance/statement-money-read";
-
-// Codex follow-up on #1827: the statement reads card payments BY APPOINTMENT as well as by chart, so a soft-deleted chart never drops a live card or its refund (Collected, Refunded and Net stay right).
-// The fake HONOURS .eq() and .in() like PostgREST, so a read keyed on live sessions really does miss a payment whose chart is gone.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const ATT = "33333333-3333-4333-8333-333333333333";
 const SESSION = "44444444-4444-4444-8444-444444444444";
-
 function fake(tables: Record<string, Array<Record<string, unknown>>>) {
   return { from(t: string) {
     const eqs: Array<[string, unknown]> = []; const ins: Array<[string, readonly unknown[]]> = [];
@@ -24,12 +19,11 @@ function fake(tables: Record<string, Array<Record<string, unknown>>>) {
 const card = { id: ATT, charge_reason: "session_payment", status: "succeeded", amount_cents: 10000, currency: "cad", refund_status: null, refund_amount_cents: null, stripe_refund_status: null,
   stripe_refund_id: null, stripe_charge_refund_event_id: null, stripe_livemode: true, appointment_id: A, session_id: SESSION, studio_id: STUDIO };
 const tables = (liveChart: boolean) => ({
-  sessions: liveChart ? [{ id: SESSION, appointment_id: A, studio_id: STUDIO }] : [],   // soft-deleted: the live-session read no longer returns it
+  sessions: liveChart ? [{ id: SESSION, appointment_id: A, studio_id: STUDIO }] : [],
   visit_bills: [{ appointment_id: A, total_cents: 10000, currency: "cad", studio_id: STUDIO }], visit_external_payments: [],
   payment_refunds: [{ appointment_id: A, attempt_id: ATT, amount_cents: 4000, currency: "cad", status: "succeeded", legacy: false, kind: "payment_reversal", studio_id: STUDIO }],
   payment_refund_reviews: [], payment_charge_attempts: [card], appointment_settlements: [], manual_fee_charge_attempts: [],
 });
-
 describe("a live card whose chart was soft-deleted stays in the statement", () => {
   it("the card line and its $40 refund are still read (Collected $100, Refunded $40)", async () => {
     const r = await readMoneyForAppointments(fake(tables(false)), STUDIO, [A]);

@@ -14,7 +14,6 @@ import { useHeldBlockVersion } from "@/lib/sessions/use-held-block-version";
 import { leaveDialogCopy } from "@/lib/sessions/leave-dialog-copy";
 import { useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 import {
-  APILUS_MODALITIES_BY_MODE,
   ELECTROLYSIS_MODES,
   MACHINE_FREQUENCIES,
   PULSE_COUNT_DEFAULT,
@@ -93,6 +92,7 @@ import { DraftRegistryProvider, useDraftRegistryState, useReportDraft } from "@/
 import { MachineFirstSetupConnected } from "@/components/machines/machine-first-setup-connected";
 import { ProbePicker } from "@/components/probe-picker";
 import { READING_INPUT_CLS } from "@/lib/sessions/charting-input-styles";
+import { selectableApilusModalities } from "@/lib/machines/apilus-modality-options";
 import { resolveModeSections } from "@/lib/sessions/mode-sections";
 import {
   INITIAL_SAVE_ALREADY_SAVED,
@@ -1088,12 +1088,8 @@ export function BlockSetupForm({
   const mode = draft.mode;
   const modeSections = resolveModeSections(mode);
   const showModality = modeSections.showModality;
-  const modalityOptions =
-    mode === "thermo"
-      ? APILUS_MODALITIES_BY_MODE.thermo
-      : mode === "blend"
-        ? APILUS_MODALITIES_BY_MODE.blend
-        : [];
+  const modelForModes = chosenModel ?? block?.machine_profile_id ?? null;
+  const modalityOptions = selectableApilusModalities(mode, modelForModes, block?.apilus_modality, draft.apilusModality);
 
   const isOmniblend = draft.apilusModality === "Omniblend";
 
@@ -1140,8 +1136,6 @@ export function BlockSetupForm({
             />
           </label>
         </div>
-        {
-}
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Thermolysis pulse count</span>
           <div className="flex items-stretch gap-2">
@@ -1209,8 +1203,6 @@ export function BlockSetupForm({
             Galvanic
           </SectionLabel>
         )}
-        {
-}
         <div className="grid gap-4 md:grid-cols-2">
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Units of lye (UL)</span>
@@ -1238,8 +1230,6 @@ export function BlockSetupForm({
               className={READING_INPUT_CLS}
             />
           </label>
-          {
-}
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Galvanic mA</span>
             <input
@@ -1258,9 +1248,7 @@ export function BlockSetupForm({
 
   const machineSection = (
     <Fragment key="machine">
-      {
 
-}
       <DraftRegistryProvider api={draftRegistry.api} view={draftRegistry.view}>
       <MachineFirstSetupConnected
         blockId={block?.id ?? null}
@@ -1311,8 +1299,6 @@ export function BlockSetupForm({
   );
   const areasSection = (
     <Fragment key="areas">
-      {
-}
       <MultiAreaEditor
         value={draft.areas}
         onChange={(areas) => update("areas", areas)}
@@ -1369,8 +1355,6 @@ export function BlockSetupForm({
         )}
       </div>
 
-      {
-}
       {isNewView
         ? [
             <NewViewStep key="step-areas" n={1} title="Choose areas" />,
@@ -1388,8 +1372,6 @@ export function BlockSetupForm({
           ]
         : [machineSection, areasSection]}
 
-      {
-}
       {showLegacyFields && (
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Machine frequency</span>
@@ -1491,7 +1473,7 @@ export function BlockSetupForm({
             className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
           >
             <option value="">Select…</option>
-            {(multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions).map((opt) => (
+            {(multiplexSelected ? selectableApilusModalities("thermo", modelForModes, block?.apilus_modality, draft.apilusModality) : modalityOptions).map((opt) => (
               <option key={opt} value={opt}>
                 {apilusModalityLabel(opt)}
               </option>
@@ -1553,12 +1535,8 @@ export function BlockSetupForm({
           value={draft.probeKey}
           onChange={(key) => update("probeKey", key)}
         />
-        {
-}
         <div className="flex flex-col gap-1">
           <span className="text-sm font-medium">Probe lot/batch number</span>
-          {
-}
           <ProbeLotSelect
             value={draft.probeLotNumber}
             selectedInventoryItemId={draft.probeInventoryItemId}
@@ -1598,11 +1576,6 @@ export function BlockSetupForm({
           </span>
         </div>
 
-        {
-}
-
-        {
-}
         {draft.probeLotNumber.trim() !== "" && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
@@ -1630,14 +1603,10 @@ export function BlockSetupForm({
         )}
       </div>
 
-      {
-}
       <section aria-label="Treatment readings" className="flex flex-col gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <span className="text-sm font-medium">Treatment readings</span>
         <div ref={setMultiplexReadingsHost} className="flex flex-col gap-3 empty:hidden" />
 
-        {
-}
         {showLegacyFields && (
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Energy level (EL)</span>
@@ -1653,8 +1622,6 @@ export function BlockSetupForm({
         </label>
         )}
 
-        {
-}
         {galvSection}
         {thermoSection}
 
@@ -1692,8 +1659,6 @@ export function BlockSetupForm({
 
       {isNewView ? <NewViewStep n={3} title="Record response" optional /> : null}
 
-      {
-}
       <div className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <span className="text-sm font-medium">Numbing</span>
         <div className="flex flex-wrap gap-2">
@@ -1716,8 +1681,6 @@ export function BlockSetupForm({
             );
           })}
         </div>
-        {
-}
         {draft.numbingStatus === "used" && (
           <label className="flex flex-col gap-1">
             <SectionLabel>
@@ -1739,8 +1702,6 @@ export function BlockSetupForm({
         )}
       </div>
 
-      {
-}
       <div className="flex flex-col gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <div>
           <span className="text-sm font-medium">Client tolerance</span>
@@ -1773,8 +1734,6 @@ export function BlockSetupForm({
         </div>
       </div>
 
-      {
-}
       <div className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <div>
           <span className="text-sm font-medium">
@@ -1807,11 +1766,7 @@ export function BlockSetupForm({
             );
           })}
         </div>
-        {
-}
         <SelectedObservations chips={draft.observationChips} />
-        {
-}
         {draft.reactionNotes.trim() !== "" && (
           <textarea
             rows={2}
@@ -1821,8 +1776,6 @@ export function BlockSetupForm({
             className="w-full resize-y rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
           />
         )}
-        {
-}
         <label className="flex flex-col gap-1">
           <SectionLabel>
             {ADDITIONAL_NOTES_HEADING}
@@ -1841,11 +1794,6 @@ export function BlockSetupForm({
         </label>
       </div>
 
-      {
-}
-
-      {
-}
       {resume.state === "saved" && (
         <div
           className="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
@@ -1865,9 +1813,6 @@ export function BlockSetupForm({
         </div>
       )}
 
-      {
-
-}
       {resumeChoicePending && (
         <div
           className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
@@ -1961,9 +1906,7 @@ export function BlockSetupForm({
         >
           {pending ? "Saving…" : multiplexLoad === "loading" ? "Loading MultiPlex…" : "Save settings block"}
         </button>
-        {
 
-}
         <button
           type="button"
           onClick={closeForm}

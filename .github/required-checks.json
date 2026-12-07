@@ -23,6 +23,10 @@
       "reason": "Storage-backed photo specs; CI starts Supabase without storage-api, so this lane is advisory by design."
     },
     {
+      "name": "post-merge proof (shadow, skips nothing)",
+      "reason": "HON-73 shadow: runs only on pushes to production and logs which heavy jobs the merged PR head already proved; no job needs it and it never runs on a pull request."
+    },
+    {
       "name": "webkit time inputs (HON-62, not required)",
       "reason": "HON-62 WebKit probe; reports evidence only and no other job needs it."
     }

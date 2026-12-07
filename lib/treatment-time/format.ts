@@ -1,9 +1,5 @@
-// Pure helpers and types for the treatment-time system. Safe to import
-// from client components. Server-only queries live in queries.ts.
-
 import { clientCommunicationName, type ClientIdentityFields } from "@/lib/clients/identity";
 
-/** The first word of the communication name (preferred, else stored); the whole name when it has no space. */
 export function treatmentTimeFirstName(client: ClientIdentityFields): string {
   const full = clientCommunicationName(client);
   return full.split(/\s+/)[0] || full;
@@ -59,12 +55,8 @@ export function relativeLastSession(iso: string | null): string | null {
   return years === 1 ? "1 year ago" : `${years} years ago`;
 }
 
-// Renders the client-facing email line, or null if the studio toggle is
-// off. Possessive form reads naturally only with the given name.
 export function buildTreatmentTimeLine(opts: {
   enabled: boolean;
-  /** The client's identity fields, NOT a name string: the line names the client by the name they go by (preferred, else stored),
-   * so no caller can hand it the stored first word. Load them with loadTreatmentTimeNameFields. */
   client: ClientIdentityFields;
   context: EmailTreatmentTimeContext;
 }): string | null {

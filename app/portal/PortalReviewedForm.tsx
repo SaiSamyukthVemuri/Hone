@@ -3,15 +3,12 @@
 import { useRef, useState, useTransition } from "react";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
-// HON-124 item 20. "Mark as reviewed" on the client portal. The action used to return silently on any failure and leave an unchanged button.
-// A refusal is now said; success re-renders the page with the "Reviewed" badge (revalidatePath in the action), which is the confirmation.
 export function PortalReviewedForm({ action, messageId }: { action: (formData: FormData) => Promise<ActionResult>; messageId: string }) {
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition(); // component-owned, so a redirect thrown from the action would reach Next's boundary
+  const [pending, startTransition] = useTransition();
   const submitting = useRef(false);
   return (
     <form
-      // The server action stays attached directly (the post still reaches it before hydration or without JS); with JS the handler prevents that post and reads the result.
       action={action as unknown as (formData: FormData) => Promise<void>}
       onSubmit={(event) => {
         event.preventDefault();

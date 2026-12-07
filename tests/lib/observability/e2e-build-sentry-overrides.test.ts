@@ -8,19 +8,11 @@ import {
   localE2eBuildSentryOverrides,
   SENTRY_EGRESS_GUARD_MARK,
 } from "@/lib/observability/e2e-build-sentry-overrides";
-
-// SENTRY-E2E-NOISE-02 (Codex P2 at de43cb15). A local browser lane's
-// `next build` must not create releases or upload source maps in the
-// operational Sentry project. Those calls are made by the native sentry-cli
-// binary, so the lane's Node-level egress guard cannot see them; this proves
-// the build-option override that stops them, on the build plugin's real code.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const GUARD = path.join(ROOT, "e2e", "helpers", "sentry-egress-guard.cjs");
 const BACKSTOP = path.join(ROOT, "tests", "fixtures", "sentry-dns-backstop.cjs");
 const HELPER = path.join(ROOT, "lib", "observability", "e2e-build-sentry-overrides.ts");
 const PLUGIN_CORE = path.join(ROOT, "node_modules", "@sentry", "bundler-plugin-core");
-
 function cleanEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const key of [
@@ -37,24 +29,20 @@ function cleanEnv(): NodeJS.ProcessEnv {
   }
   return env;
 }
-
 function lastJson(stdout: string): Record<string, unknown> {
   const lines = stdout.trim().split("\n").filter(Boolean);
   return JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
 }
-
 describe("the override exists only where the lane's egress guard armed", () => {
   it("no mark: no override, so a deployed build's options are unchanged", () => {
     expect(isSentryEgressGuardArmed({})).toBe(false);
     expect(localE2eBuildSentryOverrides({})).toEqual({});
   });
-
   it("an armed mark: an empty token", () => {
     const scope = { [SENTRY_EGRESS_GUARD_MARK]: { active: true } };
     expect(isSentryEgressGuardArmed(scope)).toBe(true);
     expect(localE2eBuildSentryOverrides(scope)).toEqual({ authToken: "" });
   });
-
   it.each([
     ["an inactive mark", { active: false }],
     ["a truthy non-boolean", { active: "true" }],
@@ -63,12 +51,10 @@ describe("the override exists only where the lane's egress guard armed", () => {
   ])("%s: no override", (_label, mark) => {
     expect(localE2eBuildSentryOverrides({ [SENTRY_EGRESS_GUARD_MARK]: mark })).toEqual({});
   });
-
   it("reads the key the guard actually sets", () => {
     expect(SENTRY_EGRESS_GUARD_MARK).toBe(Symbol.for("hone.e2e.sentryEgressGuard"));
     expect(readFileSync(GUARD, "utf8")).toContain('Symbol.for("hone.e2e.sentryEgressGuard")');
   });
-
   it("in a real process: the override appears with the guard preloaded, and only then", () => {
     const script = `
       const createJiti = require(${JSON.stringify(path.join(ROOT, "node_modules", "jiti"))});
@@ -83,24 +69,15 @@ describe("the override exists only where the lane's egress guard armed", () => {
         encoding: "utf8",
         timeout: 60_000,
       });
-
     const armed = run(["--require", BACKSTOP, "--require", GUARD]);
     expect(armed.status, armed.stderr).toBe(0);
     expect(lastJson(armed.stdout)).toEqual({ authToken: "" });
-
     const plain = run([]);
     expect(plain.status, plain.stderr).toBe(0);
     expect(lastJson(plain.stdout)).toEqual({});
   });
 });
-
 describe("the build plugin's real code: the explicit token outranks every credential source", () => {
-  // The threat, exercised: `.env.sentry-build-plugin` carries a token, and the
-  // lane has ALSO blanked SENTRY_AUTH_TOKEN in its environment. The plugin
-  // applies the file over process.env, so blanking does not hold. child_process
-  // is stubbed in the probe, so sentry-cli is RECORDED, never run, and the
-  // file points SENTRY_URL at a closed loopback port besides. Node-level egress
-  // is covered by the backstop and the guard.
   function probe(override: Record<string, unknown>): Record<string, unknown> {
     const cwd = mkdtempSync(path.join(os.tmpdir(), "sentry-build-plugin-"));
     try {
@@ -172,21 +149,16 @@ describe("the build plugin's real code: the explicit token outranks every creden
       rmSync(cwd, { recursive: true, force: true });
     }
   }
-
   it("WITHOUT the override, the file's token wins over the blanked env and sentry-cli would run", () => {
-    // The negative control, and the detector's own proof: if this did not
-    // record a launch, the clean result below would mean nothing.
     const result = probe({});
     expect(result.token).toBe("present");
     expect(result.launched).toBeGreaterThan(0);
   });
-
   it("WITH the override, no token reaches the plugin and sentry-cli never runs", () => {
     const result = probe(localE2eBuildSentryOverrides({ [SENTRY_EGRESS_GUARD_MARK]: { active: true } }));
     expect(result).toEqual({ token: "explicit-empty", launched: 0 });
   });
 });
-
 describe("next.config.ts passes the override to withSentryConfig", () => {
   it("spreads it into the build options, outside any comment", () => {
     const code = readFileSync(path.join(ROOT, "next.config.ts"), "utf8")

@@ -4,13 +4,6 @@ import { dashboardDayHref } from "@/lib/dashboard/day-navigation";
 import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 import type { ReportingPeriod } from "@/lib/booking/reporting-period";
 
-// PR #208: Practice Dashboard V1 snapshot. Plain, iPad-friendly cards:
-// appointment counts, booked/completed SERVICE VALUE (service-menu
-// prices; NEVER labeled revenue: collected totals are not a
-// dashboard metric), a
-// payments status card that keeps the test-mode posture explicit, and
-// Hone-specific action cards linking into Record Keeping.
-
 const PERIODS: Array<{ key: ReportingPeriod; label: string }> = [
   { key: "today", label: "Today" },
   { key: "week", label: "This week" },
@@ -52,36 +45,22 @@ export function PracticeSnapshot({
   livemode = false,
   selectedDay,
   todayLocal,
+  who = null,
   staffManaged = false,
   children,
 }: {
   metrics: PracticeDashboardMetrics;
-  // PR #323: deployment mode. Gates the factual "Live payments On/Off" +
-  // "Test payments" labels in the Payments card. Defaults false (test).
   livemode?: boolean;
-  /** Studio-local selected day, so period links preserve it. */
   selectedDay: string;
   todayLocal: string;
-  /** HON-65: both HON-47 client self-service settings are off. Hides "Late cancellations" (nothing sets that reason on a staff cancel). */
+  who?: string | null;
   staffManaged?: boolean;
-  /** The owner's last row inside the card (the capacity link). */
   children?: React.ReactNode;
 }) {
   const a = metrics.appointments;
-  // HON-44: null for a non-owner. The loader never read the prices or payment
-  // attempts, so there is nothing here to hide; the cards are simply absent.
   const money = metrics.money;
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
-      {/* This section carries its own h2. Without one, its cards' h3s would
-          nest under the PRECEDING h2 in the accessibility tree: "Birthdays
-          this month", so a screen-reader user navigating by heading would
-          find "Service value" and "Payments" as children of Birthdays. The
-          attention surface this file used to host is gone entirely: Dashboard
-          V2 Part 2B folded it into the one normalized To-do model
-          (lib/dashboard/todo-model.ts). This file is REPORTING only. */}
-      {/* Integrated card header: the title on the left, the Today / Week / Month segmented control
-          top-right. Same PendingLink contract as before (server-driven, scroll={false}, aria-current). */}
       <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-medium">Practice snapshot</h2>
       <div
@@ -92,20 +71,7 @@ export function PracticeSnapshot({
         {PERIODS.map((p) => (
           <PendingLink
             key={p.key}
-            /* Carries the selected day through. Hardcoding `/dashboard?period=…`
-               would snap the appointment briefing back to today every time a
-               period pill was clicked — silently, because the day simply
-               vanishes rather than erroring. The two controls must not fight. */
-            href={dashboardDayHref({ day: selectedDay, todayLocal, period: p.key })}
-            /* The snapshot is the LAST section on the Dashboard, so a
-               practitioner re-cutting these numbers is always scrolled down.
-               Next's App Router applies a forward-navigation scroll to every
-               <Link> by default: it takes the segment's DOM node, sees its top
-               edge is above the viewport and sets
-               `documentElement.scrollTop = 0`. The period changed correctly and
-               the reader was thrown to the top of the page, away from the very
-               numbers they had just asked for. This stays server-driven
-               query navigation — only the scroll reset is declined. */
+            href={dashboardDayHref({ day: selectedDay, todayLocal, period: p.key, who })}
             scroll={false}
             pendingLabel="Loading period…"
             aria-current={metrics.period === p.key ? "page" : undefined}
@@ -147,7 +113,6 @@ export function PracticeSnapshot({
               label="Completed service value"
               value={formatCad(money.completedValueCents)}
             />
-            {/* REQUIRED posture copy for the test-mode branch. */}
             <p className="text-[11px] text-neutral-500">
               Values are based on booked service prices, not collected live
               payments.
@@ -157,12 +122,6 @@ export function PracticeSnapshot({
 
         {money && (
           <Card title="Payments">
-            {/* Mode-aware card (the promised #323 copy fast-follow, done after
-                live billing was proven). The counts come from the CURRENT
-                deployment mode only (practice-metrics is scoped by
-                inferStripeLivemode()), so the labels flip with the mode,
-                live counts are never rendered under test-mode copy. The
-                test-only status lines below are hidden in live. */}
             <Stat label="Live payments" value={livemode ? "On" : "Off"} />
             {!livemode && <Stat label="Test payments" value="Available" />}
             {!livemode && (
@@ -173,14 +132,6 @@ export function PracticeSnapshot({
                 {livemode ? "Live payments" : "Test mode only"} (
                 {metrics.periodLabel})
               </p>
-              {/* DASH-TRUTH-03: the prepared-payments row is removed. Preparing
-                  a payment is internal plumbing on the way to charging one: it
-                  is not an outcome a practitioner runs their practice on, and it
-                  invited reading a prepared-but-uncharged payment as money taken.
-                  The outcome-oriented rows below stay. The underlying
-                  `testPayments.prepared` metric is deliberately left computed:
-                  it is a truthful count with a plausible operational use, and
-                  this tranche is about what the Dashboard SHOWS. */}
               <Stat
                 label={livemode ? "Payments charged" : "Test payments charged"}
                 value={money.testPayments.charged}
@@ -203,9 +154,6 @@ export function PracticeSnapshot({
   );
 }
 
-// FIDELITY F: this card moved out of the snapshot's grid into the dashboard's lower row (beside the
-// booking card). Same content and wording, same studio-level-only rule.
-// PR #225: treatment-memory loop health. Studio-level only; never grouped or ranked by practitioner.
 export function ChartedWithin24hCard({ metrics }: { metrics: PracticeDashboardMetrics }) {
   return (
         <Card title="Charted within 24h">

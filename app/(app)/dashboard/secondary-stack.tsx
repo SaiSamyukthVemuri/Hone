@@ -41,73 +41,20 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { Skeleton } from "@/components/ui/skeleton";
 
-// PERF-01C — the Dashboard's SECONDARY STACK, moved off the critical path.
-//
-// WHAT THIS IS
-// ------------
-// To do, Birthdays, the practice snapshot and the setup cards, lifted verbatim
-// out of the page's return so they can arrive AFTER the day's roster instead of
-// in front of it. Nothing about what they read, what they render, or who may
-// read it changes. This is a rendering-order change and nothing else.
-//
-// WHY IT IS SAFE TO LIFT: every value below is consumed HERE and nowhere else.
-// That was established mechanically, not by eye — no roster surface reads the
-// attention sources, the practice metrics, the attention list, the assistant,
-// expiring supplies or the getting-started signals.
-//
-// THE PART THAT IS EASY TO GET WRONG
-// ----------------------------------
-// This component does NOT start its own reads. It receives promises that
-// PERF-01B (#655) already started in the page, before the roster query, and it
-// awaits them here. Creating them in this component instead would delay every
-// one of them until the parent had finished rendering — strictly worse than the
-// serial code PERF-01B replaced. The promises are props for that reason, and it
-// is the reason the props are typed as Promise<...> rather than as values.
-//
-// `settleLater` in the page already attaches a no-op catch to each of them, so
-// widening the window between "started" and "awaited" — which is exactly what
-// streaming does — cannot turn a rejection into an unhandled one. The await
-// below still throws, and still reaches the error boundary.
-
-// The FOUR values the page's `attentionSourcesPromise` resolves to, in order.
-//
-// It was five. ONB-03 removed the raw availability read: the canonical authority
-// performs its own, correctly scoped, and a member nothing consumed could still
-// reject and take the whole bundle -- and therefore readiness -- down with it.
-// Each slot is DERIVED from the thing that actually produces or consumes it, so
-// this cannot drift from the page without a type error: the payment slot is
-// spelled as the exact field `buildDashboardTodo` reads, because that is its
-// only consumer and `loadPaymentStatus` is private to the page module.
 type AttentionSources = readonly [
-  // R3: the clients whose CURRENT intake is awaiting review (not a row count).
-  // `unavailable` = the intake read failed or hit its ceiling (this one count
-  // only; the rest of Needs attention still renders).
   ReadonlyArray<IntakeAwaitingReview> | typeof CHECK_UNAVAILABLE,
   number,
-  // `unavailable` = the owner's payment read failed (not "no payment setup").
   | Parameters<typeof buildDashboardTodo>[0]["studio"]["paymentStatus"]
   | typeof CHECK_UNAVAILABLE,
   Awaited<ReturnType<typeof getClientBirthdaysForMonth>>,
 ];
 
 type Props = {
-  /** Started in the page BEFORE the roster query. Never started here. */
   attentionSources: Promise<AttentionSources>;
-  /** HON-65: own deferred read (never throws; false on any error). */
   staffManaged: Promise<boolean>;
-  /** A practitioner's own charting figure; `null` for the owner (not read). */
   personalCharting: Promise<ChartedWithin24hMetrics | typeof CHECK_UNAVAILABLE | null>;
-  /** The same read, with a failure kept distinct (`unknown`). */
   staffManagedRead: Promise<boolean | typeof STAFF_MANAGED_UNKNOWN>;
-  /**
-   * The canonical verdict, as a promise, resolved by the page ALONGSIDE the
-   * bundle above rather than inside it.
-   *
-   * `null` for a non-owner: the card is owner-only and a non-owner should pay for
-   * no readiness read at all.
-   */
   bookingReadiness: Promise<NewClientReadiness | null>;
-  // `null` for a non-owner: the loader never runs for them.
   practiceMetrics: Promise<Awaited<
     ReturnType<typeof getPracticeDashboardMetrics>
   > | null>;
@@ -116,40 +63,12 @@ type Props = {
   >;
   studio: Studio;
   isOwner: boolean;
-  /**
-   * The PURE scalar from the page (`isOwner && studio.onboarding_v2_enabled`).
-   * It gates the getting-started card only. Deliberately NOT the onboarding
-   * model: that read stays in the page, above the roster, untouched.
-   */
   onboardingV2On: boolean;
   todayLocal: string;
   selectedDayLocal: string;
+  who?: string | null;
 };
 
-/**
- * THE FALLBACK. It says nothing, and that is the whole specification.
- *
- * Every card this stands in for renders a claim about the studio: a To-do list,
- * a birthday list, appointment counts, service value, a setup-progress
- * fraction. An empty To-do list means "nothing needs doing". A zero means zero.
- * "Getting started 4 of 4" means setup is finished. None of those are known
- * while the reads are in flight, so none of them may appear here — not as text,
- * not as a number, not as a dash standing in for a number.
- *
- * It also may NOT reuse the clinical "couldn't load" copy. That sentence
- * asserts a read FAILED, which is false while it is still running. Loaded,
- * absent and unavailable were three states; pending is a fourth, and it is the
- * only one with nothing to say.
- *
- * So: bars, cut to the shape of the cards they replace. `Skeleton` is already
- * `aria-hidden`, and its own contract puts the "this region is loading"
- * statement on the CONTAINER — which is the `aria-busy` region below, announced
- * once, rather than a dozen meaningless placeholders.
- *
- * Heights are deliberate, not decorative: they hold the settled stack's space
- * so the roster above never moves when this arrives. Nothing here is
- * interactive, so nothing can shift under a thumb mid-tap.
- */
 export function SecondaryStackSkeleton() {
   return (
     <div
@@ -175,8 +94,6 @@ export function SecondaryStackSkeleton() {
   );
 }
 
-// Birthdays, in a strip on desktop (the page places it; this is its own boundary). Same data as before:
-// the birthdays bundle the page started before the roster, so no read is added or moved.
 async function BirthdaysFromBundle({
   attentionSources,
   today,
@@ -220,38 +137,24 @@ export async function SecondaryStack({
   onboardingV2On,
   todayLocal,
   selectedDayLocal,
+  who = null,
 }: Props) {
-  // Birthdays ride in the same bundle the page started before the roster. The
-  // To do / Needs attention sources are consumed by NeedsAttentionSection.
   const staffManaged = await staffManagedPromise;
   const personalCharting = await personalChartingPromise;
   const staffManagedUnknown = (await staffManagedReadPromise) === STAFF_MANAGED_UNKNOWN;
 
-  // ONB-03: THE CANONICAL AUTHORITY, AWAITED INDEPENDENTLY (unchanged: the page
-  // starts it as its own deferred read, so a sibling rejection cannot stop the
-  // verdict, and `unknown` can still render).
   const readiness = await bookingReadiness;
 
-  // PR #208: read-only practice metrics for the selected period.
-  // DAT-002 (#981/#1095): a failed practice-metrics read REFUSES the page (route error boundary), it is never
-  // rendered as a zero or missing snapshot. e2e/dat-002-read-failure-refusal.spec.ts pins this on a real
-  // revoke, so it is deliberately awaited bare. Isolating it would change that contract (a product decision).
   const practiceMetrics = await practiceMetricsPromise;
 
-  // PR #215: Getting Started progress for the dashboard card.
   const gettingStartedSignals = await gettingStartedSignalsPromise;
   const gettingStarted = buildGettingStarted(gettingStartedSignals);
   const setupCard = buildSetupCardState({ isOwner, readiness, studio });
 
-  // PR #238 (Chloe pilot): once every auto-detected setup step is done, the
-  // Getting started card stops occupying the prime spot.
   const setupComplete =
     gettingStarted.autoTotal > 0 &&
     gettingStarted.autoDone === gettingStarted.autoTotal;
 
-  // OWNER-CAP Slice 1: the owner's capacity briefing. A LINK, not a card: the figures on it are
-  // studio-wide practice analytics an ordinary practitioner must not be shown, and the page refuses
-  // them server-side before issuing a single analytics read. Rendered only under `isOwner` above.
   const capacityLink = (
     <PendingContainerLink
       href="/dashboard/capacity"
@@ -266,18 +169,6 @@ export async function SecondaryStack({
 
   return (
     <div className="flex flex-col gap-10">
-      {/* ===================================================================
-          Secondary: reporting and setup, below the operational hierarchy.
-          ===================================================================
-          PR #208's practice snapshot (period filter + appointment counts +
-          service value + test-mode payment posture). It is REPORTING, so it is
-          demoted below Today / To do / Birthdays rather than removed: the
-          owner-only Financials route that will eventually own service value and
-          payment posture does not exist yet, and deleting the only surface that
-          shows them before their replacement exists would destroy working
-          functionality. */}
-      {/* WS-D (settings redesign): the Practice Snapshot is OWNER-ONLY. It is a server component, so for any other role nothing of it,
-          not its counts, period filter or copy, is rendered into the response. the metrics loader itself no longer runs for a non-owner (WS-DB); the roll-up they need comes from `getProcedureActionMetrics`. */}
       {isOwner && staffManagedUnknown && (
         <p
           role="status"
@@ -289,14 +180,13 @@ export async function SecondaryStack({
           late cancellations) that your settings would hide.
         </p>
       )}
-      {/* ONE integrated card: the snapshot, then the owner's capacity link as its last row (passed as
-          children). When the metrics could not load the link still renders on its own, as before. */}
       {isOwner && practiceMetrics && (
         <PracticeSnapshot
           metrics={practiceMetrics}
           livemode={inferStripeLivemode()}
           selectedDay={selectedDayLocal}
           todayLocal={todayLocal}
+          who={who}
           staffManaged={staffManaged}
         >
           {capacityLink}
@@ -304,11 +194,6 @@ export async function SecondaryStack({
       )}
       {isOwner && !practiceMetrics && capacityLink}
 
-      {/* FIDELITY F, the lower row: Charting (the owner's studio-wide "Charted within 24h", or a
-          practitioner's own figure) beside the booking card. Both were already live further down the
-          page; they are MOVED here, not duplicated. The booking card keeps its truthful wording
-          (an intentional pause reads "That is your setting, not unfinished setup", never a setup
-          warning), and the incomplete-setup checklist stays its own separate card. */}
       <div data-testid="dashboard-lower-row" className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
         <div className="flex min-w-0 flex-col gap-4">
         {!isOwner && personalCharting !== null && (
@@ -319,27 +204,7 @@ export async function SecondaryStack({
           {isOwner && practiceMetrics && <ChartedWithin24hCard metrics={practiceMetrics} />}
         </div>
         <div className="flex min-w-0 flex-col gap-4">
-      {/* CHLOE D2, setup that is DONE is not daily work.
-            ------------------------------------------------------------------
-            This card used to render in both states. Once every required item was
-            satisfied it became a permanent "Booking page ready" banner plus a
-            column of ticks: a congratulation occupying the daily workspace
-            forever.
 
-            ONB-03: the gate is the CANONICAL authority
-            (lib/booking/new-client-readiness.ts), the same one /settings/launch
-            consumes, so the two owner surfaces cannot disagree. No new flag and
-            no new column.
-
-            `status !== "ready"` INCLUDES "unknown" ON PURPOSE. Unknown means an
-            authority could not be read, so nobody has evidence this studio is
-            ready -- hiding the card would assert exactly that. The card renders a
-            distinct unknown state rather than an empty checklist, and it returns
-            null itself for "ready", so the contract holds for any future caller
-            and not only for this call site. */}
-        {/* WS-DB: the owner's choice to pause new-client booking is its own
-            state, not a "to-do" checklist, and a ready studio with launch items
-            open gets a one-line pointer to /settings/launch. */}
         <SetupStateNotice state={setupCard} />
         {isOwner &&
           readiness &&
@@ -350,13 +215,6 @@ export async function SecondaryStack({
         </div>
       </div>
 
-      {/* PR #215: setup/readiness checklist entry point. A normal
-          link card, never a blocking modal. PR #238: shown only while
-          auto-detected steps remain; the full checklist always lives on
-          /getting-started. Demoted out of the operational flow: setup is not
-          daily work. */}
-      {/* Owner setup guidance only: `onboardingV2On` is owner-gated, so without this a staff member on a
-          studio with the flag on fell into the legacy branch and was shown the owner's checklist. */}
       {isOwner && !onboardingV2On && !setupComplete && (
         <Link
           href="/getting-started"
@@ -371,64 +229,17 @@ export async function SecondaryStack({
         </Link>
       )}
 
-      {/* CHLOE D3, a finished checklist is not a dashboard card.
-          ------------------------------------------------------------------
-          PR #238 collapsed completed setup into a quiet footer reading "Setup
-          complete. Getting started checklist →". Chloe's report is that the
-          Dashboard says setup is complete AND still offers her the setup
-          checklist; the footer is that contradiction in one line. When
-          `setupComplete` is true the Dashboard now renders NOTHING here.
-
-          Getting Started is not deleted and is not harder to find on purpose:
-          /getting-started is a permanent route and is linked from the account
-          menu (app/(app)/AccountMenu.tsx) and the mobile menu
-          (app/(app)/MobileMenu.tsx). It is available deliberately rather than
-          presented daily.
-
-          The INCOMPLETE branch above is untouched: a studio that still has
-          auto-detected steps outstanding keeps its progress card, so new-studio
-          onboarding is unaffected. Onboarding v2 already hides its own pinned
-          card once `model.isComplete` (see OnboardingSurface), so both systems
-          now agree: no completed-setup card on the daily Dashboard.
-
-          CHLOE D4, the "Pilot learning" card ("…Send it to Sam", "Send
-          feedback", "Know another electrologist?") was PR #250 pilot tooling
-          and no longer belongs in a practitioner's daily workspace. It was
-          removed earlier and its component file deleted.
-
-          DASH-TRUTH-04 finishes the job: the two quiet <PilotFeedbackPrompt>
-          footers that survived under Today and To do are now gone too. The
-          daily product no longer routes practitioner feedback directly to Sam.
-          The PilotFeedbackPrompt component and the shared
-          buildPilotFeedbackMailto helper are deliberately NOT deleted: this
-          requirement is Dashboard-specific, and a census found no other live
-          consumer to break, so removing the shared helper would be a wider
-          decision than this tranche was asked to make. */}
     </div>
   );
 }
 
-// Birthdays this month: practitioner-facing only. Renders nothing when
-// the studio has no clients with a birthday in the current month so the
-// dashboard stays quiet. Each row links to the client profile so the
-// practitioner can pull up context before wishing them a happy birth
-// month.
-//
-// Never sent as email/SMS. Never exposed to client/public surfaces.
-//
-// PERF-01C moved this here from the page, unchanged, because it is rendered
-// only by this stack and a page module cannot export it to a child without an
-// import cycle.
 function BirthdaysThisMonth({
   birthdays,
   today,
   accentColor,
 }: {
   birthdays: ReadonlyArray<{ id: string; name: string; month: number; day: number }>;
-  // Studio-local YYYY-MM-DD for the "today" highlight.
   today: string;
-  // Studio-chosen accent (migration 0040). Never red/rose, that's
-  // reserved for allergies/cautions. Falls back to purple if unset.
   accentColor: BirthdayReminderColor;
 }) {
   if (birthdays.length === 0) return null;
@@ -436,12 +247,6 @@ function BirthdaysThisMonth({
   const todayDay = parseInt(today.slice(8, 10), 10);
   const accent = resolveBirthdayColor(accentColor);
 
-  // WS-DB: compact. One wrapped line of chips instead of a card per person, so a
-  // month with many birthdays no longer pushes the setup cards off the screen.
-  // Same data, same links (`?tab=personal`), same studio accent; today's
-  // birthdays still carry the "Today" badge.
-  // Compact strip: the first few are always visible (today's birthdays first); the rest stay one
-  // click away inside a server-rendered <details>, so nobody is dropped. Nothing is sent to anyone.
   const ordered = [
     ...birthdays.filter((b) => b.day === todayDay),
     ...birthdays.filter((b) => b.day !== todayDay),
@@ -511,19 +316,6 @@ function formatMonthDay(month: number, day: number): string {
   return `${name} ${day}`;
 }
 
-
-// ---------------------------------------------------------------------------
-// NEEDS ATTENTION (dashboard redesign, WS-DB).
-//
-// Replaces the flat "To do" list with ONE entry per client + session (pure model:
-// lib/dashboard/needs-attention-model.ts). It consumes the SAME promises the page
-// started before the roster query, so no read moved and none was added; the only
-// new read is the per-client intake list, which REPLACES the old intake count
-// (R3: newest-intake rule, see lib/dashboard/intakes-awaiting-review.ts).
-//
-// A rejection in any source throws here, through the route error boundary: the
-// panel never turns a failed read into "nothing needs attention".
-// ---------------------------------------------------------------------------
 type NeedsAttentionInputs = {
   attentionSources: Promise<AttentionSources>;
   staffManaged: Promise<boolean>;
@@ -537,10 +329,9 @@ type NeedsAttentionInputs = {
   >;
   isOwner: boolean;
   todayLocal: string;
+  practitionerId: string | null;
 };
 
-// Named unavailable checks of the Needs attention panel. Only payment setup and expiring supplies add
-// studio items; every other check contributes client cards, so a count taken without one is not a count.
 const UNAVAILABLE_INTAKE_REVIEW = "intake review";
 const UNAVAILABLE_PAYMENT_SETUP = "payment setup";
 const UNAVAILABLE_MISSING_RECORDS = "missing records";
@@ -574,9 +365,6 @@ async function settleOrUnavailable<T>(
   }
 }
 
-// The ONE place the Needs Attention model's input is resolved. The panel and the summary strip's "Clients to
-// review" both call it with the same already-started promises, so the strip's number IS the panel's
-// client count by construction (it reads `.clients.length` of this model), and no read is added.
 async function resolveNeedsAttentionInput({
   attentionSources,
   staffManaged: staffManagedPromise,
@@ -586,6 +374,7 @@ async function resolveNeedsAttentionInput({
   expiringSupplies: expiringSuppliesPromise,
   isOwner,
   todayLocal,
+  practitionerId,
 }: NeedsAttentionInputs) {
   const [intakesRead, activeServicesCount, paymentStatusRead] =
     await attentionSources;
@@ -594,11 +383,6 @@ async function resolveNeedsAttentionInput({
   const paymentUnavailable = paymentStatusRead === CHECK_UNAVAILABLE;
   const paymentStatus = paymentUnavailable ? null : paymentStatusRead;
   const staffManaged = await staffManagedPromise;
-  // ONE FAILING LOADER NEVER TAKES THE PAGE DOWN. Each of these used to be awaited bare, so a rejection
-  // threw out of this async component and fell to the route error boundary, replacing the whole
-  // dashboard. Each now fails into its OWN named unavailable check: an empty fallback plus that
-  // name, which the panel states and which the client count treats as unavailable. An empty fallback
-  // without the name would read as "nothing to follow up", so the two always travel together.
   const procedureActionsRead = await settleOrUnavailable(procedureActionsPromise, EMPTY_PROCEDURE_ACTIONS);
   const procedureActions = procedureActionsRead.value;
   const upcomingVisitClients = await upcomingVisitClientsPromise;
@@ -633,7 +417,10 @@ async function resolveNeedsAttentionInput({
       ...(expiringSuppliesRead.unavailable ? [UNAVAILABLE_EXPIRING_SUPPLIES] : []),
     ],
     suppliesMayBeCapped: expiringSupplies.length >= EXPIRING_SUPPLIES_LIMIT,
-    recordDetailGaps: procedureActions.detailGaps,
+    recordDetailGaps:
+      !practitionerId || !procedureActions.detailGaps
+        ? procedureActions.detailGaps
+        : procedureActions.detailGaps.filter((g) => g.practitionerId === practitionerId),
     detailsWindow: procedureActions.detailGaps ? PROCEDURE_RECORD_WINDOW : null,
     upcomingVisitClientIds:
       upcomingVisitClients === CHECK_UNAVAILABLE
@@ -642,22 +429,14 @@ async function resolveNeedsAttentionInput({
   };
 }
 
-// What the signed-in user actually sees: the model minus THIS owner's dismissals (owners only), and the dismissed rows for the
-// Dismissed view. Memoised on the request's own `attentionSources` promise, so the heading count and the panel share ONE computation
-// (and one dismissal read) instead of repeating it.
-// Owner-only inputs for the Needs attention model. Both heading count and panel must be given the SAME values (one shared computation).
 type OwnerNeedsInputs = NeedsAttentionInputs & { studioId: string; studioTimezone: string; unpaidAll: boolean; unpaidHrefs: { all: string; recent: string } };
 
 type VisibleNeeds = {
   shown: NeedsAttention;
-  // Owner only: how far back unpaid appointments were looked for, and whether the list was cut. Null for everyone else.
   unpaid: { windowDays: number | null; notReturned: number; unlisted: number } | null;
   dismissed: DismissedRow[];
-  // False while the dismissals gate is OFF (migration 0298 not applied): no Dismiss, no Dismissed view, no note, no database call.
   dismissalsEnabled: boolean;
-  // True when the owner's dismissals could not be read: every reminder is shown and Dismiss is withheld.
   dismissalsUnavailable: boolean;
-  // False when a check that feeds the client cards could not run, so no number is claimed.
   countKnown: boolean;
 };
 const visibleMemo = new WeakMap<object, Promise<VisibleNeeds>>();
@@ -667,9 +446,6 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
   if (hit) return hit;
   const run = (async (): Promise<VisibleNeeds> => {
     const { suppliesMayBeCapped, ...input } = await resolveNeedsAttentionInput(props);
-    // Unpaid balances are owner-only money (0254). A practitioner's render never queries them and never receives a figure.
-    // HON-65: also OFF unless the unpaid gate is on (lib/dashboard/unpaid-gate). OFF = the loader is never called, so there are no
-    // items, no window note or link, no "could not check" entry, and the heading count excludes unpaid.
     const unpaidRead = props.isOwner && dashboardUnpaidEnabled()
       ? await loadUnpaidAttention({
           studioId: props.studioId,
@@ -677,6 +453,7 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
           viewerIsOwner: true,
           now: new Date(),
           windowDays: props.unpaidAll ? null : UNPAID_DEFAULT_WINDOW_DAYS,
+          practitionerId: props.practitionerId,
         }).catch((): { ok: false } => ({ ok: false }))
       : null;
     const model = buildNeedsAttention({
@@ -686,14 +463,11 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
     });
     const unpaid = unpaidRead?.ok ? { windowDays: unpaidRead.windowDays, notReturned: unpaidRead.notReturned, unlisted: unpaidRead.unlisted } : null;
     const countKnown = !model.unavailableChecks.some((c) => !STUDIO_ONLY_CHECKS.has(c));
-    // Non-owners have no dismissals, no Dismissed view and no Dismiss: their list is the model as built.
     if (!props.isOwner) return { shown: model, unpaid, dismissed: [], dismissalsEnabled: false, dismissalsUnavailable: false, countKnown };
-    // Gate OFF: nothing is dismissed, nothing is read, nothing is called.
     if (!dashboardDismissalsEnabled()) return { shown: model, unpaid, dismissed: [], dismissalsEnabled: false, dismissalsUnavailable: false, countKnown };
     const read = await loadMyDismissals(props.studioId);
     if (!read.ok) return { shown: model, unpaid, dismissed: [], dismissalsEnabled: true, dismissalsUnavailable: true, countKnown };
     const { shown, dismissed } = applyDismissals(model, read.rows);
-    // AP2: a studio reminder that has resolved no longer holds its dismissal, so the same state returning later shows again.
     await restoreResolvedDismissals(
       props.studioId,
       resolvedStudioDismissalKeys(model, read.rows, { suppliesMayBeCapped }),
@@ -726,7 +500,6 @@ async function HeadingCountValue(props: OwnerNeedsInputs) {
   try {
     const v = await resolveVisibleNeeds(props);
     const { clients, items } = headingCount(v.shown);
-    // A check that feeds the client cards could not run: no number, never "0".
     text = v.countKnown ? `${clients} ${clients === 1 ? "client" : "clients"}, ${items} ${items === 1 ? "item" : "items"}` : "Unavailable";
   } catch {
     text = "Unavailable";
@@ -741,7 +514,6 @@ async function HeadingCountValue(props: OwnerNeedsInputs) {
   );
 }
 
-/** THE count of Needs attention, shown once, beside the heading: clients and items, after this owner's dismissals. Own Suspense. */
 export function NeedsAttentionHeadingCount(props: OwnerNeedsInputs) {
   return (
     <Suspense fallback={null}>
@@ -750,11 +522,6 @@ export function NeedsAttentionHeadingCount(props: OwnerNeedsInputs) {
   );
 }
 
-// Wordless, like the secondary stack's: nothing about the studio is known yet.
-// Its height is calibrated to the loaded block with one item (194px at a 390px phone, 2 gaps of 8px plus three rows of 59, 59 and 60px): a period
-// change re-suspends this boundary on the page, and on a phone the block sits ABOVE the Practice snapshot, so a taller placeholder moved the snapshot
-// heading by the difference (14px at three 64px rows) until the content arrived. The real height follows the content, so this matches the common
-// single-item case rather than guaranteeing it.
 export function NeedsAttentionSkeleton() {
   return (
     <div

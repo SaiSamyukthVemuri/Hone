@@ -56,7 +56,6 @@ describe("2. client sections: stable select on phones", () => {
     for (const label of [
       "Overview",
       "Sessions",
-      "Treatment",
       "Photos",
       "Health & Forms",
       "Messages",
@@ -218,21 +217,6 @@ describe("5. dashboard: worklist first", () => {
     expect(v2).toBeLessThan(today);
   });
 
-  it("PR #236 Today actions are untouched, and the snapshot still renders the same metrics", () => {
-    expect(DASH).toMatch(/resolveDayNextAction\(\{/);
-    // The action row moved to visit-actions.tsx: the page still resolves the action and hands it to the row, which renders its label.
-    expect(DASH).toMatch(/nextAction=\{nextAction\.href !== chartHref/);
-    expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/\{nextAction\.label\}/);
-    expect(DASH).toMatch(
-      /<PracticeSnapshot\s+metrics=\{practiceMetrics\}\s+livemode=\{inferStripeLivemode\(\)\}/,
-    );
-    expect(DASH).not.toMatch(/<ActionNeeded/);
-    // Intended change (dashboard attention, #1356): the panel now takes the model through the visibility resolver (dismissals applied)
-    // instead of calling buildNeedsAttention inline. The model is still built by buildNeedsAttention, and the panel still renders it.
-    expect(DASH).toMatch(/buildNeedsAttention\(\{/);
-    expect(DASH).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
-    expect(DASH).not.toContain("getClientsNeedingAttention(");
-  });
 });
 
 describe("safety", () => {

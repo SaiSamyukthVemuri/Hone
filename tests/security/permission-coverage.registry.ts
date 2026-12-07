@@ -247,6 +247,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/financials/statements/[clientId]/export.csv/route.ts": {
     GET: "owner(self)",
   },
+  // A staff email link opened in the viewer's other studio (R2 F1). Its own re-check: the studio must be one of the signed-in user's ACTIVE
+  // memberships and the record must be in that studio (RLS-scoped read); only then is the selection changed. It writes nothing but that cookie.
+  "app/(app)/open-record-in-studio-action.ts": {
+    openRecordInStudioAction: "staff",
+  },
   "app/(app)/global-search-actions.ts": {
     globalSearchAction: "staff",
   },
@@ -430,6 +435,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(auth)/login/actions.ts": {
     requestPractitionerMagicLinkAction: "not_staff(auth)+admin",
+    verifyLoginCodeAction: "not_staff(auth)",
   },
   "app/(auth)/no-access/actions.ts": {
     signOutFromGate: "not_staff(auth)",

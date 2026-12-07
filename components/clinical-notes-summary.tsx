@@ -1,12 +1,3 @@
-// Read-only at-a-glance summary of the latest CONSULTATION note + latest
-// SKIN/HAIR ANALYSIS note (migration 0126) for the appointment-prep briefing on
-// the client profile overview. No forms: it links to the Consultation tab for
-// the full dated history + add/revise. Server component; renders nothing
-// interactive, so it is safe to include in the prep view.
-//
-// Practitioner-only. Must NOT be imported by any portal, public-booking,
-// email, or SMS surface.
-
 import Link from "next/link";
 import type {
   ClinicalNoteKind,
@@ -52,7 +43,7 @@ export function ClinicalNotesSummary({
           Consultation &amp; skin/hair
         </h2>
         <Link
-          href={`/clients/${clientId}?tab=treatment`}
+          href={`/clients/${clientId}?tab=notes`}
           className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs font-medium text-neutral-600 underline dark:text-neutral-300"
         >
           View / edit

@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-// The marketing pages are public. The auth middleware allowlists public routes
-// explicitly; a missing entry silently bounces anonymous visitors (and search
-// crawlers) to /login. These pins guard every shipped marketing route + the
-// generated crawler files against that regression.
-
 const MW = readFileSync(join(process.cwd(), "lib/supabase/middleware.ts"), "utf8");
-
 const EXACT_PUBLIC = [
   "/",
   "/pricing",
@@ -23,14 +16,12 @@ const EXACT_PUBLIC = [
   "/sitemap.xml",
   "/robots.txt",
 ];
-
 describe("middleware public-route allowlist", () => {
   it("allowlists every shipped marketing route by exact match", () => {
     for (const p of EXACT_PUBLIC) {
       expect(MW.includes(`pathname === "${p}"`), `missing public route: ${p}`).toBe(true);
     }
   });
-
   it("allowlists the resource articles via the /resources/ prefix", () => {
     expect(MW).toMatch(/pathname\.startsWith\("\/resources\/"\)/);
   });

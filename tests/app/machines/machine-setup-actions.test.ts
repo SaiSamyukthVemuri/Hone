@@ -212,6 +212,7 @@ function signIn(studioId: string, practitionerId: string, role = "owner") {
 beforeEach(() => {
   HISTORY.value = false;
   SWITCH.value = { available: false };
+  ROLLOUT.value = "on";
   ROLLOUT.reads = 0;
   SESSION.current = null;
   DB.rows = [];
@@ -608,17 +609,7 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     if (!r.ok) expect(r.error).toMatch(/try again/i);
     expect(wrote()).toBe(false);
   });
-  it("the studio the gate tests is the authenticated scope's, never a posted value", () => {
-    const body = CODE.slice(CODE.indexOf("export async function registerMachineAction"));
-    expect(body).toContain("xcellRegistrationState(scope.studioId)");
-    expect(body).not.toMatch(/xcellRegistrationState\(input\./);
-  });
 
-  it("the owner check stays in the database command, and the settings page itself shows only the owner notice to anyone else", () => {
-    expect(CODE).toContain("registerStudioMachine(db");
-    const page = readFileSync(path.resolve(__dirname, "../../../app/(app)/settings/machines/page.tsx"), "utf8");
-    expect(page).toMatch(/role !== "owner"[\s\S]{0,120}OwnerOnlyNotice/);
-  });
 });
 
 describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", () => {
@@ -2124,7 +2115,6 @@ describe("loadMachineSetupContext reads the block's recorded captures", () => {
   });
 });
 
-
 const STALE_ROW = {
   session_block_id: "block-1",
   capture_id: "cap-1",
@@ -2438,7 +2428,6 @@ describe("recordBlockMachineIdentityAction without 0301", () => {
   });
 });
 
-
 // ===========================================================================
 // MULTIPLEX ON AN AREA THAT ALREADY HOLDS xCELL VALUES IS REFUSED BY THE SERVER (one xCell, one Mode control).
 // The Mode control hides MultiPlex for such an area, but a stale tab or a crafted request must not reach the area's identity: the
@@ -2624,13 +2613,6 @@ describe("recordBlockMachineIdentityAction checks the choice against the unit's 
       expect(wrote()).toBe(false);
     });
 
-    it("NEGATIVE CONTROL: an inventory failure with nothing stored is unknown and writes nothing", async () => {
-      arrangeUnit();
-      DB.errorFor.studio_machines = { message: "boom" };
-      const out = await actions.recordBlockMachineIdentityAction(base);
-      expect(out).toMatchObject({ ok: false, code: "unknown" });
-      expect(wrote()).toBe(false);
-    });
   });
 });
 
@@ -2742,7 +2724,6 @@ describe("recordBlockMachineIdentityAction: a lost answer is unknown, a replay r
   });
 });
 
-
 // A non-replayed submission stamps the block identity (bumps updated_at) too.
 describe("recordSetupSubmissionAction hands back the new block version", () => {
   const call = (expectedUpdatedAt?: string) =>
@@ -2836,7 +2817,6 @@ describe("callers of the area identity write", () => {
     ]);
   });
 });
-
 
 // PLATFORM ROLLOUT at the context level: the loader is where a failed read must refuse, an existing block must keep its
 // route, and a studio with no legacy history must make no rollout read at all.

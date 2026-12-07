@@ -124,8 +124,6 @@ export function SessionBlocksView({
 
   return (
     <div className="flex flex-col gap-6">
-      {
-}
       <SessionTreatmentTime blocks={blocks} />
       {blocks.map((block) => (
         <BlockSection
@@ -325,8 +323,6 @@ function BlockSection({
       ) : (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-3">
-            {
-}
             <div className="flex flex-col gap-0.5">
               <SectionLabel size="caption">
                 {title.placeholder ? "Area not recorded" : "Recorded area"}
@@ -373,8 +369,6 @@ function BlockSection({
             </p>
           )}
 
-          {
-}
           {(() => {
             const numbing = numbingDisplay(
               block.numbing_status,
@@ -393,8 +387,6 @@ function BlockSection({
             );
           })()}
 
-          {
-}
           {block.tolerance_rating != null && (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
               <span className="text-neutral-500">Client tolerance: </span>
@@ -435,7 +427,6 @@ function BlockSection({
             </p>
           )}
 
-          {}
           {isNativeMachineBlock(block) && nativeReadings[block.id] ? (
             <MachineRecordedSetups
               readings={nativeReadings[block.id]!.readings}

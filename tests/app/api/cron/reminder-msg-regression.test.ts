@@ -1,14 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// MSG-REMINDER-REGRESSION: behavioural cases for MSG-001/004/005/006 criteria
-// that previously had only a source-text pin, exercised through the real cron
-// route. Synthetic rows, fake provider seams, no database and no network.
-//
-// The fake candidate query HONOURS the route's filters (status, not-sent,
-// attempt cap, window, keyset), and the fake claim/record seams mutate the
-// row the way claim_email_send / record_email_result do, so the attempt cap
-// is proved by behaviour across fires rather than by reading the source.
-
 type Row = {
   id: string;
   studio_id: string;
@@ -25,13 +15,10 @@ type Row = {
   sms_reminder_2h_send_attempts: number;
 };
 type Filters = { eq: Array<[string, unknown]>; is: Array<[string, unknown]>; lt: Array<[string, number]>; gte: Array<[string, string]>; lte: Array<[string, string]> };
-
 const h = vi.hoisted(() => ({
   rows: [] as Row[],
   emailOn: true,
   smsOn: false,
-  // Statuses returned by successive single-row appointment reads, per id.
-  // Empty means "the row's own status".
   statusReads: new Map<string, string[]>(),
   candidateQueries: [] as Filters[],
   store: new Map<string, { value: string; expiry: number }>(),
@@ -42,7 +29,6 @@ const h = vi.hoisted(() => ({
   alerts: vi.fn(async () => undefined),
   heartbeat: vi.fn(async () => undefined),
 }));
-
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
   const get = (key: string) => {
@@ -69,8 +55,6 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
     },
   }) };
 });
-// 0247 compatibility: these suites drive the PRE-0247 (legacy claim) email path. The
-// operation-authority path and the mode choice are proved in reminder-authority-dispatch.test.ts.
 vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => "legacy" }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://example.invalid" }));
@@ -125,7 +109,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return b;
         },
         maybeSingle: async () => {
-          // HON-13: the email pass re-reads the studio's switches at send time.
           if (table === "studios") {
             return { data: { send_24h_reminders: h.emailOn, send_2h_reminders: h.emailOn, send_intake_reminders: false }, error: null };
           }
@@ -142,8 +125,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           const t = (iso: string) => Date.parse(iso);
           const data = h.rows
             .filter((r) => f.eq.every(([c, v]) => (r as Record<string, unknown>)[c] === v))
-            // MSG-ARCH-01: the joined-client filter (client.archived_at is null)
-            // is answered from the row's client; every other `is` is a row column.
             .filter((r) => f.is.every(([c, v]) => c === "client.archived_at"
               ? ((r as { client?: { archived_at?: string | null } }).client?.archived_at ?? null) === v
               : (r as Record<string, unknown>)[c] === v))
@@ -160,14 +141,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-
 const BASE = Date.parse("2026-10-21T12:00:00.000Z");
 const ID = "00000000-0000-4000-8000-000000000001";
 const ATTEMPT_COLUMN = { reminder_24h: "reminder_24h_send_attempts", reminder_2h: "reminder_2h_send_attempts" } as const;
 const SENT_COLUMN = { reminder_24h: "reminder_24h_sent_at", reminder_2h: "reminder_2h_sent_at" } as const;
-
 function seedRow(over: Partial<Row> = {}): Row {
   const r: Row = {
     id: ID, studio_id: "synthetic-studio", client_id: "synthetic-client", status: "confirmed",
@@ -181,15 +159,12 @@ function seedRow(over: Partial<Row> = {}): Row {
   h.rows.push(r);
   return r;
 }
-
 async function fire(): Promise<{ status: number; body: Record<string, { attempted: number; succeeded: number; failed: number; skipped: number }> }> {
   const response = await GET(new Request("https://example.invalid"));
   return { status: response.status, body: await response.json() };
 }
-
 const exhaustionAlerts = () =>
   h.alerts.mock.calls.filter((c) => (c as unknown as [{ event: string }])[0].event === "reminder_send_exhausted");
-
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(BASE));
@@ -198,14 +173,12 @@ beforeEach(() => {
   h.store.set("reminder_scan:v1:rotation", { value: JSON.stringify({ version: 1, next: "email24h", known: [] }), expiry: Date.now() + 10_800_000 });
   h.send.mockReset().mockResolvedValue({ ok: true });
   h.smsSend.mockReset().mockResolvedValue({ ok: true, intakeLinkIncluded: false });
-  // claim_email_send (0080): atomic attempt increment, refused once sent.
   h.claim.mockReset().mockImplementation(async (_admin: unknown, id: string, type: keyof typeof ATTEMPT_COLUMN) => {
     const r = h.rows.find((x) => x.id === id);
     if (!r || r[SENT_COLUMN[type]] !== null) return "not_claimed";
     r[ATTEMPT_COLUMN[type]] += 1;
     return "claimed";
   });
-  // record_email_result: success stamps sent_at; failure only clears the claim.
   h.record.mockReset().mockImplementation(async (_admin: unknown, id: string, type: keyof typeof SENT_COLUMN, ok: boolean) => {
     const r = h.rows.find((x) => x.id === id);
     if (r && ok) r[SENT_COLUMN[type]] = new Date().toISOString();
@@ -214,7 +187,6 @@ beforeEach(() => {
   h.heartbeat.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => { vi.useRealTimers(); });
-
 describe("MSG-006: an exhausted email reminder raises an ops alert (route behaviour)", () => {
   it.each([0, 1])("a failing attempt %i+1 below the cap records unsent and raises no exhaustion alert", async (prior) => {
     seedRow({ reminder_24h_send_attempts: prior });
@@ -225,7 +197,6 @@ describe("MSG-006: an exhausted email reminder raises an ops alert (route behavi
     expect(body.reminder_24h).toMatchObject({ attempted: 1, succeeded: 0, failed: 1 });
     expect(exhaustionAlerts()).toHaveLength(0);
   });
-
   it("the third failing attempt raises exactly one reminder_send_exhausted alert with safe metadata only", async () => {
     seedRow({ reminder_24h_send_attempts: 2 });
     h.send.mockResolvedValue({ ok: false, error: "synthetic refusal", retryable: true });
@@ -243,7 +214,6 @@ describe("MSG-006: an exhausted email reminder raises an ops alert (route behavi
       expect(text).not.toContain(secret);
     }
   });
-
   it("a third attempt that succeeds raises no exhaustion alert", async () => {
     seedRow({ reminder_24h_send_attempts: 2 });
     const { body } = await fire();
@@ -251,7 +221,6 @@ describe("MSG-006: an exhausted email reminder raises an ops alert (route behavi
     expect(exhaustionAlerts()).toHaveLength(0);
   });
 });
-
 describe("retries are bounded by the three-attempt cap", () => {
   it("every candidate query, in all four passes, filters confirmed + unsent + attempts < 3", async () => {
     h.smsOn = true;
@@ -265,14 +234,11 @@ describe("retries are bounded by the three-attempt cap", () => {
       expect(q.lt).toHaveLength(1);
       expect(q.lt[0][1]).toBe(3);
       expect(q.eq).toContainEqual(["status", "confirmed"]);
-      // Two `is null` filters: the window's unsent column, and (MSG-ARCH-01) the
-      // joined client's archived_at, so archived visits never enter the scan.
       expect(q.is).toHaveLength(2);
       expect(q.is).toContainEqual([q.lt[0][0].replace("_send_attempts", "_sent_at"), null]);
       expect(q.is).toContainEqual(["client.archived_at", null]);
     }
   });
-
   it("a row already at the cap is never claimed or sent, on email or SMS", async () => {
     h.smsOn = true;
     seedRow({ reminder_24h_send_attempts: 3, sms_reminder_24h_send_attempts: 3 });
@@ -281,7 +247,6 @@ describe("retries are bounded by the three-attempt cap", () => {
     expect(h.send).not.toHaveBeenCalled();
     expect(h.smsSend).not.toHaveBeenCalled();
   });
-
   it("a persistently failing provider gets exactly three sends and one exhaustion alert across five fires", async () => {
     const row = seedRow();
     h.send.mockResolvedValue({ ok: false, error: "synthetic refusal", retryable: true });
@@ -295,11 +260,8 @@ describe("retries are bounded by the three-attempt cap", () => {
     expect(exhaustionAlerts()).toHaveLength(1);
   });
 });
-
 describe("an ambiguous provider outcome is never reported as a successful send", () => {
   it("email: a timeout-shaped retryable failure records unsent and counts failed, never succeeded", async () => {
-    // lib/email/send-appointment maps a Resend timeout or thrown transport
-    // error to { ok: false, retryable: true } (appointment-send-transport.test).
     seedRow();
     h.send.mockResolvedValue({ ok: false, error: "Resend timeout after 15000ms", retryable: true });
     const { body } = await fire();
@@ -308,7 +270,6 @@ describe("an ambiguous provider outcome is never reported as a successful send",
     expect(body.reminder_24h).toMatchObject({ succeeded: 0, failed: 1 });
     expect(h.heartbeat).toHaveBeenCalledWith(expect.objectContaining({ emailSucceeded: 0, emailFailed: 1 }));
   });
-
   it("SMS: a possibly-sent answer counts failed in the run and the heartbeat, never succeeded", async () => {
     h.emailOn = false; h.smsOn = true;
     seedRow();
@@ -319,7 +280,6 @@ describe("an ambiguous provider outcome is never reported as a successful send",
     expect(h.heartbeat).toHaveBeenCalledWith(expect.objectContaining({ smsSucceeded: 0, smsFailed: 1 }));
   });
 });
-
 describe("a reminder for an appointment cancelled after it was queued is not sent", () => {
   it("email: cancelled between candidate selection and the post-claim read sends nothing and records no success", async () => {
     seedRow();
@@ -330,7 +290,6 @@ describe("a reminder for an appointment cancelled after it was queued is not sen
     expect(h.record).not.toHaveBeenCalledWith(expect.anything(), ID, "reminder_24h", true);
     expect(body.reminder_24h).toMatchObject({ attempted: 0, succeeded: 0, skipped: 1 });
   });
-
   it("SMS: cancelled before the pre-filter read sends nothing", async () => {
     h.emailOn = false; h.smsOn = true;
     seedRow();
@@ -339,7 +298,6 @@ describe("a reminder for an appointment cancelled after it was queued is not sen
     expect(h.smsSend).not.toHaveBeenCalled();
     expect(body.sms_reminder_24h).toMatchObject({ attempted: 0, skipped: 1 });
   });
-
   it("SMS: cancelled between the pre-filter and the recipient refresh sends nothing", async () => {
     h.emailOn = false; h.smsOn = true;
     seedRow();

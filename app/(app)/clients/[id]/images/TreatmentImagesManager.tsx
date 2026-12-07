@@ -28,60 +28,23 @@ import { CaptureStageControl } from "./CaptureStageControl";
 import {
   validateTreatmentImageUpload,
 } from "@/lib/images/treatment-images";
+import { runUploadBatch, selectUploads, type SelectedUpload, type UploadFileResult } from "@/lib/images/upload-batch";
 import { GridPhoto } from "./GridPhoto";
-
-// Per-file upload status (PR: multi-file upload). Each selected file is
-// processed independently so one failure never blocks the others.
-type UploadFileStatus = "pending" | "uploading" | "uploaded" | "failed";
-type UploadFileResult = {
-  name: string;
-  status: UploadFileStatus;
-  error?: string;
-  // 0232: stored, but the chosen capture-stage label was not saved.
-  note?: string;
-};
-
-// PR #271 / #272 / #273. Practitioner-only "Treatment Photos" UI.
-// PR #273 adds INLINE gallery previews: the server pre-signs a short-TTL
-// preview URL per image (page.tsx, after the studio-scoped RLS load); each card
-// renders it as an <img>, and clicking opens an in-app modal that lazily mints a
-// fresh signed URL via the existing server action (no new browser tab as the
-// primary path). Security model unchanged: private bucket, signed-URL-only,
-// short TTL, never public, never stored in the DB. Soft-delete only (archive).
 
 type Row = {
   id: string;
-  // 0231: true only for a client-scoped photo (no session, no treatment area);
-  // only those can be the client's identification portrait.
   clientScope: boolean;
-  // 0232: linked to a visit, so it may carry a capture-stage label; and its
-  // current label (null = not labelled).
   visitPhoto: boolean;
   captureStage: "before" | "after" | null;
-  // Session date of the attached session (null for client-scope photos). Shown
-  // as the human card title instead of the raw .jpg filename (Chloe feedback).
   sessionDate: string | null;
   createdAt: string;
-  // Short-lived server-signed preview URL (null if signing failed). This is the
-  // ORIGINAL, and it stays the authority: the modal uses it, and the grid falls
-  // back to it whenever the derivative is missing or fails to load.
   previewUrl: string | null;
-  // PERF-IMG-03. Short-lived signed URL for the bounded grid derivative, or null
-  // when there is none (every row uploaded before that change). Never a
-  // substitute for previewUrl — only a smaller stand-in for the grid cell.
   thumbUrl: string | null;
-  // PR #274: display-only context tags, computed server-side from existing
-  // metadata + session-block area fields (never raw IDs/paths).
   scopeLabel: string;
   areaLabel: string | null;
-  // PR #307: practitioner note/caption (null = none). Edited inline via
-  // updateTreatmentImageNoteAction; never affects storage/security.
   note: string | null;
 };
 
-// PR #284: recent sessions (+ their blocks' area labels) for the attach-at-
-// upload context selector. The option VALUE carries the id (submitted +
-// re-validated server-side); only the area label text is shown.
 export type SessionAttachOption = {
   id: string;
   startedAt: string;
@@ -91,14 +54,11 @@ export type SessionAttachOption = {
 
 type PhotoContextKind = "client" | "session" | "block";
 
-// 0232: the upload summary's label suffix.
 const CAPTURE_STAGE_SUMMARY = {
   before: "Labelled: Before treatment.",
   after: "Labelled: After treatment.",
 } as const;
 
-// Treatment-context tags shown on each card and in the larger preview. Labels
-// only, no UUIDs, storage paths, bucket names, or signed-URL text.
 function ContextTags({
   scopeLabel,
   areaLabel,
@@ -119,10 +79,6 @@ function ContextTags({
   );
 }
 
-// PR #307: per-photo practitioner note/caption. Inline: shows the note (when
-// present) + an "Edit note" / "Add note" control; opens a small textarea with
-// Save / Cancel that calls updateTreatmentImageNoteAction (RLS-scoped, capped).
-// Display-only over the photo, never touches upload/storage/security.
 function PhotoNoteEditor({
   imageId,
   clientId,
@@ -157,7 +113,6 @@ function PhotoNoteEditor({
         note: value,
       });
       if (!res.ok) {
-        // Generic message, never surface a raw provider/DB detail.
         setError(res.error);
         return;
       }
@@ -235,23 +190,19 @@ export function TreatmentImagesManager({
   images: Row[];
   sessionOptions?: SessionAttachOption[];
   portraitImageId?: string | null;
-  // HELD: false (the default) renders no PortraitControl.
   portraitEnabled?: boolean;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  // Multi-file upload: the files chosen for the next batch + per-file results.
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [selectedFiles, setSelectedFiles] = useState<SelectedUpload[]>([]);
   const [uploading, setUploading] = useState(false);
   const [fileResults, setFileResults] = useState<UploadFileResult[]>([]);
+  const [retryPending, setRetryPending] = useState(false);
 
-  // PR #284: attach-at-upload context. Default "client" (no session/block).
   const hasSessions = sessionOptions.length > 0;
   const [contextKind, setContextKind] = useState<PhotoContextKind>("client");
   const [ctxSessionId, setCtxSessionId] = useState<string>("");
-  // 0232: the capture stage chosen at upload ("" = not labelled). Offered only
-  // for a visit photo; the action labels right after the photo is recorded.
   const [captureStage, setCaptureStage] = useState<"" | "before" | "after">("");
   const [ctxBlockId, setCtxBlockId] = useState<string>("");
   const ctxSession = sessionOptions.find((s) => s.id === ctxSessionId) ?? null;
@@ -262,7 +213,6 @@ export function TreatmentImagesManager({
     return Number.isNaN(d.getTime()) ? "session" : d.toLocaleDateString();
   };
 
-  // In-app larger preview modal.
   const [modal, setModal] = useState<Row | null>(null);
   const [preview, setPreview] = useState<PhotoPreviewState | null>(null);
   const previewOpener = useRef<HTMLElement | null>(null);
@@ -274,7 +224,6 @@ export function TreatmentImagesManager({
       write: setPreview,
     });
   }
-  // Never render a URL/error/loading result under another image's metadata.
   const currentPreview = preview?.imageId === modal?.id ? preview : null;
   const modalUrl = currentPreview?.url ?? null;
   const modalLoading = currentPreview?.status === "loading";
@@ -283,33 +232,25 @@ export function TreatmentImagesManager({
   useEffect(() => () => previewRequests.current?.dispose(), []);
 
   const closePreview = useCallback(() => {
-    // Label refresh can replace GridPhoto's opener. Use the existing settled-
-    // close handoff only then; ordinary close still restores the real opener.
     if (previewOpener.current && !previewOpener.current.isConnected) returnToGallery();
     previewRequests.current?.close();
     setModal(null);
   }, [returnToGallery]);
-  // Label saves refresh images; the open preview must not retain its old label.
   const modalPhoto = modal ? images.find((image) => image.id === modal.id) ?? null : null;
 
   const { panelRef } = useDialogKeyboard<HTMLDivElement>({
     open: modal !== null,
-    busy: false, // A read-only preview may always close, including during signing.
+    busy: false,
     onClose: closePreview,
   });
 
   function onPick(e: ChangeEvent<HTMLInputElement>) {
     setError(null);
     setFileResults([]);
-    setSelectedFiles(Array.from(e.target.files ?? []));
+    setRetryPending(false);
+    setSelectedFiles(selectUploads(Array.from(e.target.files ?? []), () => crypto.randomUUID()));
   }
 
-  // Multi-file upload. Each selected file is uploaded on its OWN call to the
-  // (unchanged) server action, so every file is independently validated,
-  // EXIF-stripped, and studio/client/context scoped. One file failing never
-  // blocks the others, and nothing is silently dropped: every file shows a
-  // per-file status. All files in a batch share the ONE context (client /
-  // session / treatment area) the practitioner selected above.
   async function onUpload(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
@@ -319,7 +260,6 @@ export function TreatmentImagesManager({
       return;
     }
 
-    // Resolve + validate the shared context ONCE (same scope for the batch).
     const context: Record<string, string> = { clientId };
     if (contextKind === "session") {
       if (!ctxSessionId) {
@@ -336,72 +276,32 @@ export function TreatmentImagesManager({
       context.sessionBlockId = ctxBlockId;
     }
 
-    const results: UploadFileResult[] = files.map((f) => ({
-      name: f.name,
-      status: "pending",
-    }));
-    setFileResults([...results]);
     setUploading(true);
-    const update = (i: number, status: UploadFileStatus, err?: string, note?: string) => {
-      results[i] = { ...results[i], status, error: err, note };
-      setFileResults([...results]);
-    };
-
-    let anyOk = false;
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      // Per-file client-side validation: the same rules the server enforces
-      // (defense-in-depth: the server re-validates every file). An invalid file
-      // fails on its own and never blocks the valid ones.
-      const v = validateTreatmentImageUpload({
-        contentType: file.type,
-        sizeBytes: file.size,
-      });
-      if (!v.ok) {
-        update(i, "failed", v.error);
-        continue;
-      }
-      update(i, "uploading");
-      try {
+    const outcome = await runUploadBatch({
+      files,
+      validate: validateTreatmentImageUpload,
+      upload: (file) => {
         const fd = new FormData();
         for (const [k, val] of Object.entries(context)) fd.set(k, val);
         if (canLabelUpload && captureStage) fd.set("captureStage", captureStage);
-        fd.set("file", file);
-        const res = await uploadTreatmentImageAction(fd);
-        if (res.ok) {
-          update(
-            i,
-            "uploaded",
-            undefined,
-            "labelNotSaved" in res && res.labelNotSaved
-              ? "label not saved; set it on the photo"
-              : undefined,
-          );
-          anyOk = true;
-        } else {
-          update(i, "failed", res.error);
-        }
-      } catch {
-        update(i, "failed", "Upload failed. Please try again.");
-      }
-    }
+        fd.set("uploadId", file.uploadId);
+        fd.set("file", file.file);
+        return uploadTreatmentImageAction(fd);
+      },
+      onProgress: setFileResults,
+    });
     setUploading(false);
-    // Clear the pending selection so a stray re-submit can't re-upload a file
-    // that already succeeded; the per-file results stay visible below. Reset
-    // the context only when the whole batch succeeded.
-    setSelectedFiles([]);
-    if (results.every((r) => r.status === "uploaded")) {
+    setSelectedFiles(outcome.retry);
+    setRetryPending(outcome.retry.length > 0);
+    if (outcome.results.every((r) => r.status === "uploaded")) {
       setContextKind("client");
       setCtxSessionId("");
       setCtxBlockId("");
       setCaptureStage("");
     }
-    if (anyOk) router.refresh();
+    if (outcome.anyUploaded) router.refresh();
   }
 
-  // Open the larger in-app preview. Lazily mints a FRESH signed URL via the
-  // existing server action (which re-checks practitioner/studio ownership), so
-  // the larger view works even if the grid's pre-signed URL has expired.
   function openPreview(img: Row) {
     previewOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setModal(img);
@@ -422,7 +322,6 @@ export function TreatmentImagesManager({
 
   return (
     <div ref={galleryFocusRef} tabIndex={-1} role="region" aria-label="Treatment photos" className="flex flex-col gap-6">
-      {/* Upload card: styled "Choose image" affordance over the native input. */}
       <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
           Treatment Photos
@@ -432,9 +331,6 @@ export function TreatmentImagesManager({
           or WebP, up to 15 MB.
         </p>
         <form onSubmit={onUpload} className="mt-3 flex flex-col gap-3">
-          {/* PR #284: Photo context selector. Mobile-friendly: stacked, full-
-              width controls. Only shown when this client has sessions; otherwise
-              every photo attaches to the client. */}
           {hasSessions ? (
             <fieldset disabled={uploading} className="flex flex-col gap-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
               <legend className="px-1 text-xs font-medium text-neutral-500">
@@ -553,8 +449,6 @@ export function TreatmentImagesManager({
                     : ctxBlockId && ctxSession
                       ? `Will attach as: Treatment area photo, ${ctxBlocks.find((b) => b.id === ctxBlockId)?.areaLabel ?? ""}, Session on ${sessionDateLabel(ctxSession.startedAt)}.`
                       : "Will attach as: Treatment area photo: choose a session and area."}
-                {/* 0232: the chosen label, so the summary says everything the
-                    upload will record. Nothing when Not labelled. */}
                 {canLabelUpload && captureStage
                   ? ` ${CAPTURE_STAGE_SUMMARY[captureStage]}`
                   : null}
@@ -597,7 +491,8 @@ export function TreatmentImagesManager({
             {selectedFiles.length > 0 ? (
               <span className="font-medium">
                 {selectedFiles.length} image
-                {selectedFiles.length === 1 ? "" : "s"} selected
+                {selectedFiles.length === 1 ? "" : "s"}{" "}
+                {retryPending ? "not uploaded yet" : "selected"}
               </span>
             ) : (
               "No images chosen yet."
@@ -613,7 +508,11 @@ export function TreatmentImagesManager({
           >
             {uploading
               ? "Uploading…"
-              : selectedFiles.length > 1
+              : retryPending
+                ? selectedFiles.length > 1
+                  ? `Retry ${selectedFiles.length} failed uploads`
+                  : "Retry failed upload"
+                : selectedFiles.length > 1
                 ? `Attach ${selectedFiles.length} images`
                 : "Attach image"}
           </Button>
@@ -652,9 +551,6 @@ export function TreatmentImagesManager({
         )}
       </section>
 
-      {/* Gallery: inline previews. Clicking opens the in-app modal (no new tab
-          as the primary path). Thumbnail pipeline and dual-photo review are
-          deferred. */}
       {images.length === 0 ? (
         <div className="rounded-lg border border-dashed border-neutral-300 p-8 text-center dark:border-neutral-700">
           <p className="text-sm font-medium">No treatment photos yet</p>
@@ -670,11 +566,6 @@ export function TreatmentImagesManager({
                 key={img.id}
                 className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800"
               >
-                {/* PERF-IMG-03 + FETT thumbnail recovery: derivative first,
-                    demote to the original, re-mint an EXPIRED URL once per
-                    variant (lib/images/grid-photo-recovery.ts). The hook resets
-                    on fresh URLs; image identity keeps this opener mounted
-                    across router.refresh(). Availability keys off the ORIGINAL. */}
                 <GridPhoto
                   key={img.id}
                   clientId={clientId}
@@ -684,9 +575,6 @@ export function TreatmentImagesManager({
                   onOpen={() => openPreview(img)}
                 />
                 <div>
-                  {/* Human title, never the raw .jpg filename: the SESSION
-                      date when the photo is attached to a session, else the
-                      upload date as a fallback. */}
                   {img.sessionDate ? (
                     <>
                       <p
@@ -762,8 +650,6 @@ export function TreatmentImagesManager({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                {/* Human title (never the raw .jpg filename): session date
-                    when attached to a session, else the upload date. */}
                 {modal.sessionDate ? (
                   <>
                     <p

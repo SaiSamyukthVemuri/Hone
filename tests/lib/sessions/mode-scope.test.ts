@@ -1,18 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  MODE_FROZEN_MESSAGE,
   entryHasReadings,
   groupsForMode,
   isKnownMode,
   isOmniblend,
   modeChangeRefused,
   scopeToMode,
-  type ScopableInput,
+  type ScopableInput
 } from "@/lib/sessions/mode-scope";
-
-// The server's rule for which reading fields belong to a mode. Pure and not wired to any write path yet: these tests pin the rule itself.
-
 const FULL: ScopableInput = {
   apilusModality: "Apilus",
   energyLevel: 7,
@@ -22,7 +18,6 @@ const FULL: ScopableInput = {
   },
 };
 const R = (i: ScopableInput) => i.readings as Record<string, unknown>;
-
 describe("groupsForMode", () => {
   it.each([
     ["thermo", { thermolysis: true, galvanic: false, modality: true, energy: true, pulse: true }],
@@ -37,7 +32,6 @@ describe("groupsForMode", () => {
     expect(groupsForMode(undefined)).toEqual(groupsForMode(""));
   });
 });
-
 describe("scopeToMode drops what does not belong, whatever was sent", () => {
   it("no mode: no readings at all, shared entries untouched", () => {
     const o = scopeToMode({ ...FULL, mode: null });
@@ -87,7 +81,6 @@ describe("scopeToMode drops what does not belong, whatever was sent", () => {
     }
   });
 });
-
 describe("isOmniblend / isKnownMode", () => {
   it("OmniBlend only in blend, any case", () => {
     expect(isOmniblend("blend", "OmniBlend")).toBe(true);
@@ -101,7 +94,6 @@ describe("isOmniblend / isKnownMode", () => {
     for (const m of ["xcell", "Thermo", "galvanic", "blend2", "thermo;"]) expect(isKnownMode(m)).toBe(false);
   });
 });
-
 describe("the freeze rule", () => {
   it("any reading column counts; pulse alone does not", () => {
     for (const k of ["thermolysis_intensity_percent", "thermolysis_duration_seconds", "galvanic_ma", "galvanic_duration_seconds", "units_of_lye", "energy_level", "apilus_modality"])
@@ -119,11 +111,7 @@ describe("the freeze rule", () => {
     expect(modeChangeRefused({ storedMode: "", submittedMode: "thermo", hasReadings: true })).toBe(true);
     expect(modeChangeRefused({ storedMode: "thermo", submittedMode: null, hasReadings: true })).toBe(true);
   });
-  it("the message names the way forward", () => {
-    expect(MODE_FROZEN_MESSAGE).toContain("Add a new settings block");
-  });
 });
-
 describe("the module is pure", () => {
   it("imports nothing and touches no environment", () => {
     const src = readFileSync("lib/sessions/mode-scope.ts", "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");

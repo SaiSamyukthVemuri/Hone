@@ -15,15 +15,8 @@ import { itemIdentity, studioIdentity, type DismissedRow } from "@/lib/dashboard
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { dismissAttentionAction, restoreAttentionAction } from "./attention-actions";
 
-// Needs Attention: ONE list, ONE card per client id. Presentational: `needs` is already grouped, ordered and filtered by the owner's
-// own dismissals (lib/dashboard/needs-attention-model.ts and needs-attention-visibility.ts, both pure). The count is NOT here: it is
-// shown once, in the section heading. Every action is a plain link to an existing page; opening one never marks anything reviewed or
-// complete. The ONLY writes are the owner's Dismiss and Restore of a reminder (dismissAttentionAction / restoreAttentionAction):
-// they hide or show a reminder and never touch a balance, a payment, a setup status, a message or any access.
-
 export const NEEDS_ATTENTION_COMPACT_COUNT = 6;
 
-// "a", "a and b", "a, b and c".
 function joinChecks(checks: ReadonlyArray<string>): string {
   if (checks.length <= 1) return checks.join("");
   return `${checks.slice(0, -1).join(", ")} and ${checks[checks.length - 1]}`;
@@ -47,9 +40,6 @@ const BADGE: Record<AttentionItemKind, string> = {
 const BADGE_CLASS =
   "inline-flex shrink-0 items-center rounded-full border border-neutral-300 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-700 dark:text-neutral-300";
 
-// What the single "Show N more" control reveals: the client cards past the compact count, and it names
-// what it hides: a reaction/watch card behind the cut is stated, never silent. The studio card is
-// exempt from the cap and is always rendered, so it is never part of this count.
 export function hiddenCardsLabel(hiddenClients: number, hiddenReaction: number): string {
   const clients = `${hiddenClients} more ${hiddenClients === 1 ? "client" : "clients"}`;
   return hiddenReaction > 0
@@ -75,8 +65,6 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
   );
 }
 
-// The amount HONE CAN SEE (Privacy AO2 / Insurance U2, #1356): the quote minus the payments Hone records and can read. It is not claimed
-// as the final balance until the money-form inventory (lib/dashboard/other-money-forms.ts) is complete. Unknown reads "Amount unavailable", never 0.
 function unpaidLine(item: AttentionClient["items"][number]): string {
   if (item.balance?.kind !== "owed") return "Amount unavailable";
   const currency = parsePaymentCurrency(item.balance.currency.toLowerCase());
@@ -235,21 +223,16 @@ export function NeedsAttentionPanel({
   needs: NeedsAttention;
   dismissed?: ReadonlyArray<DismissedRow>;
   isOwner?: boolean;
-  // The server-side gate (lib/dashboard/dismissals-gate). Fails closed: absent means no Dismiss, no Dismissed view, no note.
   dismissalsEnabled?: boolean;
   dismissalsUnavailable?: boolean;
-  // Owner only. How far back unpaid appointments were looked for (null = every finished appointment) and how many were not returned.
   unpaid?: { windowDays: number | null; notReturned: number; unlisted: number } | null;
   unpaidAll?: boolean;
-  // Same-page links that keep the day and period in the query.
   unpaidHrefs?: { all: string; recent: string };
 }) {
   const [expanded, setExpanded] = useState(false);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [actionError, setActionError] = useState<string | null>(null);
-  // Dismiss exists for the owner only, and only when this owner's dismissals could be read (otherwise we cannot tell what is hidden).
-  // Hiding the button is cosmetic: the server action and the database command both refuse a non-owner.
   const run = (fn: () => Promise<{ ok: boolean }>) => {
     setActionError(null);
     startTransition(async () => {
@@ -266,7 +249,6 @@ export function NeedsAttentionPanel({
   };
   const restore = (key: string) => run(() => restoreAttentionAction(key));
   const dismissedView = isOwner && dismissalsEnabled ? <DismissedView rows={dismissed} isOwner={!dismissalsUnavailable} restore={restore} busy={pending} /> : null;
-  // Says what the unpaid check covers, and offers the bounded "All outstanding" view. Owners only: nobody else has the check.
   const unpaidNote =
     isOwner && unpaid ? (
       <p data-testid="needs-attention-unpaid-window" className="text-xs text-neutral-500">
@@ -296,8 +278,6 @@ export function NeedsAttentionPanel({
     </p>
   ) : null;
 
-  // Insurance N3: say what the details check covers, so a clean list is not read
-  // as "every session ever is complete".
   const windowNote =
     needs.detailsWindow !== null ? (
       <p data-testid="needs-attention-window" className="text-xs text-neutral-500">
@@ -327,7 +307,6 @@ export function NeedsAttentionPanel({
         {dismissalsNote}
       </>
     );
-    // Something was capped away: this is not an all-clear.
     if (needs.notReturnedCount > 0) {
       return (
         <div className="flex flex-col gap-2">
@@ -362,17 +341,10 @@ export function NeedsAttentionPanel({
     );
   }
 
-  // ONE list: client cards, then (when present) one studio card. The compact
-  // count applies to the cards, and the single control after the last card
-  // reveals every card past it.
-  // The cap applies to CLIENT cards only; the studio card is always rendered.
   const studioPresent = needs.studioItems.length > 0;
   const shownClients = expanded
     ? needs.clients
     : needs.clients.slice(0, NEEDS_ATTENTION_COMPACT_COUNT);
-  // The toggle depends on the TOTAL, never on the current expansion, so "Show less" stays mounted
-  // (and keeps keyboard focus) after expanding. The hidden-card label is computed from the
-  // collapsed slice, so it reads the same whichever state the panel is in.
   const collapsedHidden = needs.clients.slice(NEEDS_ATTENTION_COMPACT_COUNT);
   const hiddenClients = collapsedHidden.length;
   const hiddenReaction = collapsedHidden.filter(cardHasReaction).length;
@@ -383,7 +355,9 @@ export function NeedsAttentionPanel({
       {unavailableNote}
       <ul
         id="needs-attention-list"
-        className="flex flex-col divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800"
+        tabIndex={hasOverflow ? 0 : undefined}
+        aria-label="Clients needing attention"
+        className={`flex flex-col divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
       >
         {shownClients.map((card) => (
           <ClientCard key={card.clientId} card={card} api={api} />
@@ -396,7 +370,10 @@ export function NeedsAttentionPanel({
           data-testid="needs-attention-toggle"
           aria-expanded={expanded}
           aria-controls="needs-attention-list"
-          onClick={() => setExpanded((v) => !v)}
+          onClick={() => {
+            if (expanded) document.getElementById("needs-attention-list")?.scroll(0, 0);
+            setExpanded(!expanded);
+          }}
           className={`self-start ${ACTION_CLASS}`}
         >
           {expanded ? "Show less" : hiddenCardsLabel(hiddenClients, hiddenReaction)}

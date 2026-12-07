@@ -1,36 +1,4 @@
 #!/usr/bin/env node
-// ---------------------------------------------------------------------------
-// DR-01A: application readability after the restore drill.
-//
-// scripts/ops/restore-drill.sh proves the restored rows and object bytes are
-// identical to the originals. This proves Hone can READ them: it starts the
-// production build against the drill's project, signs in as the seeded
-// synthetic practitioner and makes three reads through the real app:
-//   1. /clients lists the seeded client;
-//   2. /clients/<id>?tab=treatment renders the client's name and its
-//      restored clinical note;
-//   3. the app's signed-URL route signs one restored photo, and the bytes
-//      behind that URL hash equal to the bytes the drill uploaded.
-//
-// Usage:
-//   restore-drill-app-check.mjs build <api>
-//       next build for the drill's API (run once, before the drill).
-//   restore-drill-app-check.mjs <pre-restore|post-restore> <api> <evidence-dir>
-//       the check; restore-drill.sh calls it through RESTORE_DRILL_APP_CHECK.
-//
-// Exit codes: 0 every read succeeded; 1 a read missed (the negative control's
-// expected result, always preceded by an `app check MISS:` line naming each
-// miss); 2 a harness error (no build, port in use, server down, ANY uncaught
-// error). Node itself exits 1 on an uncaught throw, so the entry point at the
-// bottom catches everything and maps it to 2: a crash must never read as a miss.
-//
-// Sign-in uses GoTrue's own magic-link token: the admin API issues it, and
-// verifyOtp exchanges it for a session exactly as the emailed link would. Only
-// the mail hop is skipped, because the drill runs no mail server.
-//
-// LOCAL AND SYNTHETIC ONLY. The API must be the drill's loopback stack, and the
-// server gets a closed environment (below): every provider is a fake or unset.
-// ---------------------------------------------------------------------------
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -46,34 +14,20 @@ const APP_PORT = 3197;
 const APP_ORIGIN = `http://127.0.0.1:${APP_PORT}`;
 const DRILL_API = "http://127.0.0.1:56521";
 
-// Matches scripts/ops/restore-drill-seed.sql.
 export const SEED = {
   email: "practitioner@restore-drill.invalid",
   clientId: "d0d0d0d0-0000-4000-8000-000000000002",
   clientName: "Synthetic Client Restore-Drill",
   note: "SYNTHETIC restore-drill note. Not a real person.",
   imageId: "d0d0d0d0-0000-4000-8000-000000000011",
-  imageObject: "obj-1.bin", // its line in the drill's objects-before.sha256
+  imageObject: "obj-1.bin",
 };
 
-// The profile tab that renders the seeded consultation note. `consultation` is a LEGACY alias that the
-// app redirects (307) to `treatment`, and this check does not follow redirects, so it asks for the tab
-// itself. tests/scripts/restore-drill-app-check.test.ts fails if this ever becomes a legacy alias.
-export const RECORD_TAB = "treatment";
+export const RECORD_TAB = "notes";
 
 export const MISS = 1;
 export const HARNESS = 2;
 
-/**
- * TOKEN ISOLATION (Sam, decision 11). The sign-in token is minted by the drill
- * stack's own GoTrue with the Supabase CLI's PUBLIC demo JWT secret, and is
- * sent to that stack and to the app under test on 127.0.0.1 only. It cannot
- * authenticate against production, whose JWT secret is different, and this
- * gate means it is never even offered: the API must be EXACTLY the drill's
- * loopback origin (parsed, not string-prefixed, so `127.0.0.1.supabase.co`,
- * `localhost`, userinfo tricks and any hosted URL all fail), and it is checked
- * before the first network call of every entry point, signIn included.
- */
 export function assertDrillOnly(api) {
   let url;
   try {
@@ -87,19 +41,11 @@ export function assertDrillOnly(api) {
   if (!ok) throw new Error(`refusing: the API must be exactly the drill's ${DRILL_API}, not ${url.origin}`);
 }
 
-/**
- * The Supabase CLI's PUBLIC default anon and service-role keys, read from the
- * one place the repository records them (e2e/helpers/local-env.ts). They must
- * be these exact keys, not ones freshly signed with the same secret: Kong
- * admits /auth/v1 and /rest/v1 only for its configured consumer keys.
- */
 export function localDemoKeys(source = readFileSync(path.join(REPO_ROOT, "e2e", "helpers", "local-env.ts"), "utf8")) {
   const key = (name) => source.match(new RegExp(`const ${name} =\\s*"([A-Za-z0-9._-]+)"`))?.[1] ?? null;
   const anonKey = key("LOCAL_ANON_KEY");
   const serviceKey = key("LOCAL_SERVICE_ROLE_KEY");
   if (!anonKey || !serviceKey) throw new Error("the local demo keys were not found in e2e/helpers/local-env.ts");
-  // Only the CLI's public demo credentials may ever be used. A hosted project's
-  // keys carry its own issuer and project ref, never `supabase-demo`.
   for (const [name, jwt] of [["anon", anonKey], ["service role", serviceKey]]) {
     const claims = JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString("utf8") || "{}");
     if (claims.iss !== "supabase-demo" || claims.ref !== undefined) throw new Error(`refusing: the ${name} key is not the CLI's public demo key`);
@@ -107,13 +53,6 @@ export function localDemoKeys(source = readFileSync(path.join(REPO_ROOT, "e2e", 
   return { anonKey, serviceKey };
 }
 
-/**
- * The server's WHOLE environment. Nothing is inherited but PATH and HOME, so no
- * provider credential or deployed-runtime signal can reach it from the shell.
- * Values mirror e2e/helpers/local-env.ts (E2E_WEB_SERVER_ENV), except that
- * Twilio is UNSET: the fake Twilio egress (#1117) is not on this branch, so no
- * SMS path may be reachable at all. No Google credential is set.
- */
 export function appEnv({ api, anonKey, serviceKey, egressLog, runId }) {
   return {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -142,7 +81,6 @@ export function appEnv({ api, anonKey, serviceKey, egressLog, runId }) {
   };
 }
 
-/** Provider wiring the server must NOT have, and the fakes it must. Empty = fenced. */
 export function providerFenceViolations(env) {
   const bad = [];
   for (const k of Object.keys(env)) {
@@ -161,17 +99,14 @@ export function providerFenceViolations(env) {
   return bad;
 }
 
-// --- the three reads, as pure checks over what the app returned -----------
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** "307 -> /no-access" for a redirect with a Location, else just the status. */
 export function answered(status, location) {
   if (status >= 300 && status < 400 && typeof location === "string" && location) {
     let target = location;
     try {
       target = new URL(location, "http://127.0.0.1").pathname;
     } catch {
-      // keep the raw value
     }
     return `${status} -> ${target}`;
   }
@@ -201,16 +136,8 @@ export function photoBytesMatch(signStatus, signedUrl, bytesStatus, bytes, expec
   return null;
 }
 
-/** What "the data is absent" looks like through the app: a 307 to /no-access, or a 404. */
 export const DATA_ABSENT = /answered (307 -> \/no-access|404)$/;
 
-/**
- * The pre-restore negative control must prove "signed in, data absent": a good
- * sign-in and ALL THREE reads missing with a data-absent result. Anything else
- * (a read that passed, a 5xx, a redirect to /login, a sign-in problem) proves
- * nothing about the data and is a HARNESS error, never a valid control.
- * `reasons` is [list, record, photo], each a string (a miss) or null (ok).
- */
 export function controlVerdict(signInError, reasons) {
   if (signInError) return { ok: false, why: `sign-in failed: ${signInError}` };
   const named = ["client list", "client record", "photo bytes"];
@@ -221,21 +148,18 @@ export function controlVerdict(signInError, reasons) {
   return { ok: true, why: "signed in, data absent (3/3 reads)" };
 }
 
-/** The original hash of the object the check reads, from the drill's evidence. */
 export function originalSha256(sha256File) {
   const line = readFileSync(sha256File, "utf8").split("\n").find((l) => l.endsWith(`  ${SEED.imageObject}`));
   return line ? line.split(" ")[0] : null;
 }
 
-/** Sentry guard records that are anything but contained (sink or refusal). */
 export function uncontainedSentryRecords(logText) {
   return logText.split("\n").filter(Boolean).map((l) => JSON.parse(l))
     .filter((r) => !["envelope", "refused", "sink-error"].includes(r.kind));
 }
 
-// --- sign-in ----------------------------------------------------------------
 export async function signIn(api, anonKey, serviceKey) {
-  assertDrillOnly(api); // before the first request: nothing is minted or sent otherwise
+  assertDrillOnly(api);
   const res = await fetch(`${api}/auth/v1/admin/generate_link`, {
     method: "POST",
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" },
@@ -246,10 +170,6 @@ export async function signIn(api, anonKey, serviceKey) {
   const { createServerClient } = await import("@supabase/ssr");
   const jar = new Map();
   const supabase = createServerClient(api, anonKey, {
-    // supabase-js builds a realtime client on construction, and on Node 20 (the
-    // version ci.yml pins) that throws without a WebSocket. This check never
-    // subscribes, so a transport that is never constructed is enough; adding
-    // the `ws` package would be a dependency change for no behaviour.
     realtime: { transport: class NoRealtime {} },
     cookies: {
       getAll: () => [...jar].map(([name, value]) => ({ name, value })),
@@ -265,7 +185,6 @@ export async function signIn(api, anonKey, serviceKey) {
   return { cookie: [...jar].map(([n, v]) => `${n}=${v}`).join("; ") };
 }
 
-// --- harness ----------------------------------------------------------------
 function portFree(port) {
   return new Promise((resolve) => {
     const s = net.connect(port, "127.0.0.1");
@@ -336,8 +255,6 @@ async function check(phase, api, evidence) {
 
     const misses = [];
     const session = await signIn(api, anonKey, serviceKey);
-    // A sign-in that does not work is a problem with the harness or the stack, not
-    // a statement about the data: exit 2 in EVERY phase, never a "read miss".
     if (session.error) return fail(HARNESS, `sign-in failed: ${session.error}`);
     const headers = session.cookie ? { cookie: session.cookie } : {};
     const get = (p) => fetch(`${APP_ORIGIN}${p}`, { headers, redirect: "manual" });
@@ -368,7 +285,6 @@ async function check(phase, api, evidence) {
 
     console.log(`[${phase}] reads ok: ${[r1, r2, r3].filter((m) => m === null).length}/3; sign-in: ok`);
     if (phase === "pre-restore") {
-      // The negative control: only "signed in, data absent" is a valid miss.
       const verdict = controlVerdict(null, [r1, r2, r3]);
       if (!verdict.ok) return fail(HARNESS, `the negative control is not valid: ${verdict.why}`);
       console.log(`app check CONTROL: ${verdict.why}`);
@@ -385,7 +301,6 @@ function fail(code, message) {
   return code;
 }
 
-/** Run one invocation: 0 ok, MISS (1) only from a returned read miss, HARNESS (2) for everything thrown. */
 export async function main(argv) {
   const [phase, api, evidence] = argv;
   try {
@@ -401,7 +316,6 @@ export async function main(argv) {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  // A late rejection or throw outside main() must not fall back to Node's own exit 1.
   for (const event of ["uncaughtException", "unhandledRejection"]) {
     process.on(event, (error) => {
       console.error(`app check HARNESS ERROR: ${event}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);

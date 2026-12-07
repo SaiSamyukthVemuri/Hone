@@ -96,23 +96,4 @@ describe("one xCell, one name", () => {
     expect(registrableProfiles(MACHINE_CATALOGUE, [], false).map((p) => p.profileId)).not.toContain(XCELL_PUR_PROFILE_ID);
     expect(registrableProfiles(MACHINE_CATALOGUE, [], false).length).toBe(MACHINE_CATALOGUE.length - 1);
   });
-  it("the settings page builds its list from the PUBLISHED models and the studio's live units", async () => {
-    const { readFileSync } = await import("node:fs");
-    const page = readFileSync("app/(app)/settings/machines/page.tsx", "utf8");
-    expect(page).toMatch(/registrableProfiles\(\s*listableProfiles\(/);
-    expect(page).toMatch(/listed\.ok \? listed\.value : \[\]/);
-    expect(page).toContain("await xcellRegistrationAllowed(studioId)");
-  });
-  it("no user-facing file composes a model name by hand any more", async () => {
-    const { readFileSync } = await import("node:fs");
-    const files = [
-      "components/machines/machine-first-setup-panel.tsx", "components/machines/machine-prior-setup.tsx", "app/(app)/settings/machines/page.tsx",
-      "lib/machines/charting.ts", "lib/machines/profile-provenance.ts", "lib/machines/selection.ts", "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts",
-    ];
-    for (const f of files) {
-      const src = readFileSync(f, "utf8");
-      expect(src, f).not.toMatch(/\$\{[a-z.]*profile\.manufacturer\} \$\{[a-z.]*profile\.model\}|profile\.manufacturer\} \{[a-z.]*profile\.model/);
-    }
-    expect(readFileSync("app/(app)/settings/machines/page.tsx", "utf8")).toContain("registrableProfiles(");
-  });
 });

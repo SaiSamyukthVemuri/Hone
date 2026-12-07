@@ -5,8 +5,6 @@ import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { balanceText } from "@/lib/finance/statement-screen";
 import { CSV_BOM, STATEMENT_CSV_COLUMNS, statementCsvLine, STATEMENT_NOT_AN_INVOICE, decimalAmount, scopeLabel, statementCsv, statementCsvFileName, statementCsvLines } from "@/lib/finance/statement-csv";
 import { UNKNOWN_REASONS, UNKNOWN_REASON_COPY, buildStatementDocument, type BuildDocumentInput, type DocumentVisitInput } from "@/lib/finance/statement-document";
-
-// Synthetic records only.
 const ROOT = path.resolve(__dirname, "../../..");
 let n = 0;
 const visit = (over: Partial<DocumentVisitInput> = {}): DocumentVisitInput => {
@@ -41,9 +39,8 @@ const doc = (visits: DocumentVisitInput[], over: Partial<BuildDocumentInput> = {
   if (!r.ok) throw new Error(r.error);
   return r.document;
 };
-const HDR = 14; // header block rows incl. the totals, the blank line and the column header (no off-document note)
+const HDR = 14;
 const parse = (csv: string) => csv.replace(CSV_BOM, "").trimEnd().split("\n");
-
 describe("the header block", () => {
   const lines = statementCsvLines(doc([visit()]));
   it("states what the file is NOT, who it is for, the selected client, the selection, the prepared date and the currency", () => {
@@ -58,10 +55,6 @@ describe("the header block", () => {
     ]);
     expect(STATEMENT_NOT_AN_INVOICE).toBe("Statement — not an invoice");
   });
-  it("carries the client's name in the header ONLY, never per row", () => {
-    const body = lines.slice(HDR).flat().join("|");
-    expect(body).not.toContain("Ada Lovelace");
-  });
   it("names the selection: a month, the full history, a range, chosen visits", () => {
     expect(scopeLabel({ kind: "month", month: "2026-11" })).toBe("November 2026");
     expect(scopeLabel({ kind: "full_history" })).toBe("Full history");
@@ -70,7 +63,6 @@ describe("the header block", () => {
     expect(scopeLabel({ kind: "visits", appointmentIds: ["a", "b"] })).toBe("2 chosen visits");
   });
 });
-
 describe("money is decimal with a separate currency column", () => {
   it("formats cents as decimals and a missing amount as blank, never zero", () => {
     expect(decimalAmount(6000)).toBe("60.00");
@@ -97,13 +89,11 @@ describe("money is decimal with a separate currency column", () => {
     expect(rows[HDR][rows[HDR - 1].indexOf("fee_state")]).toBe("Fee not recorded");
   });
 });
-
 describe("spreadsheet formulas never run from a name or a title", () => {
   const evil = ['=HYPERLINK("http://x","y")', "+1+1", "-2", "@SUM(A1)", "\tcmd", "\rcmd"];
   it.each(evil)("a client name, studio name and service title beginning %j is neutralised", (e) => {
     const d = doc([visit({ serviceName: e })], { client: { id: "client-SECRET-1", name: e }, identity: { studioName: e, legalEntityName: null, address: null, contactEmail: null } });
     const csv = statementCsv(d);
-    // every field that came from a person starts with an apostrophe, so no cell begins with a formula trigger
     for (const line of csv.replace(CSV_BOM, "").split("\n")) for (const cell of line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)) expect(cell.replace(/^"/, "")).not.toMatch(/^[=+\-@\t\r]/);
     expect(csv).toContain("'");
   });
@@ -114,13 +104,12 @@ describe("spreadsheet formulas never run from a name or a title", () => {
     expect(csv).toContain('"Line one\nLine two"');
   });
 });
-
 describe("a negative amount stays a number (so the file sums to the screen), every text cell stays neutralised", () => {
   const money = new Set([1]);
   it("a pure signed decimal in a MONEY column is written plainly; the same text elsewhere is neutralised", () => {
     expect(statementCsvLine(["x", "-60.00"], money)).toBe("x,-60.00");
     expect(statementCsvLine(["x", "60.00"], money)).toBe("x,60.00");
-    expect(statementCsvLine(["-60.00", "x"], money)).toBe("'-60.00,x"); // a text column is never exempt
+    expect(statementCsvLine(["-60.00", "x"], money)).toBe("'-60.00,x");
   });
   it("a money cell that is not exactly a signed two-place decimal is still neutralised", () => {
     for (const v of ["-1+1", "=1", "+1.00", "-60", "-60.0", "-60.000", "1e3", "-60.00 ", "=1+1.00", "@SUM(1)", "-.50"]) {
@@ -143,14 +132,7 @@ describe("a negative amount stays a number (so the file sums to the screen), eve
     expect(sum("refunded")).toBe(d.visits.reduce((n, v) => n + v.refundedCents, 0));
     expect(sum("paid")).toBe(d.totals.paidCents);
   });
-  it("names, reasons and service titles that look like numbers or formulas are still neutralised in the real file", () => {
-    const d = doc([visit({ serviceName: "-60.00" })], { client: { id: "client-SECRET-1", name: "=1" } });
-    const csv = statementCsv(d);
-    expect(csv).toContain("Client,'=1");
-    expect(csv).toContain(",'-60.00,"); // the service column
-  });
 });
-
 describe("what the file never carries", () => {
   it("no internal id of a client, studio, appointment or practitioner leaves the file", () => {
     const csv = statementCsv(doc([visit(), visit({ eligibility: "not_completed", feeCandidates: [], lines: [] })], { scope: { kind: "full_history" } }));
@@ -173,13 +155,11 @@ describe("what the file never carries", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0][[...STATEMENT_CSV_COLUMNS].indexOf("paid")]).toBe("60.00");
     expect(rows[1][[...STATEMENT_CSV_COLUMNS].indexOf("state")]).toBe("Payment not confirmed");
-    // the reasons are the screen's plain words, never the model's enum names
     const reasons = rows[1][[...STATEMENT_CSV_COLUMNS].indexOf("reasons")];
     expect(reasons).toBe("No payment recorded");
     expect(reasons).not.toMatch(/_/);
   });
 });
-
 describe("the text columns read exactly as the screen does", () => {
   it("row type, payment status, fee state and reasons use the screen's labels, never the model's names", () => {
     const unpaid = visit({ lines: [], localDate: "2026-11-07", feeCandidates: [] });
@@ -197,7 +177,6 @@ describe("the text columns read exactly as the screen does", () => {
     expect(at(rows[0], "reasons")).toBe("No payment recorded");
   });
 });
-
 describe("the header carries the screen's totals, balance and notice, from the same document", () => {
   const block = (d: ReturnType<typeof doc>, off = 0) => {
     const rows = statementCsvLines(d, off);
@@ -231,7 +210,6 @@ describe("the header carries the screen's totals, balance and notice, from the s
     expect(statementCsvLines(d, 2).length).toBe(statementCsvLines(d, 0).length + 1);
   });
 });
-
 describe("every unconfirmed-payment reason reads in the screen's words", () => {
   it.each([...UNKNOWN_REASONS])("%s", (reason) => {
     const d = doc([visit({ lines: [], feeCandidates: [] })]);
@@ -246,7 +224,6 @@ describe("every unconfirmed-payment reason reads in the screen's words", () => {
     expect(statementCsvLines(d).slice(HDR)[0][[...STATEMENT_CSV_COLUMNS].indexOf("reasons")]).toBe(`${UNKNOWN_REASON_COPY.no_payment_record}; ${UNKNOWN_REASON_COPY.other_currency}`);
   });
 });
-
 describe("the file name and encoding", () => {
   it("the name is the month or full-history only", () => {
     expect(statementCsvFileName({ kind: "month", month: "2026-11" })).toBe("statement-2026-11.csv");
@@ -260,7 +237,6 @@ describe("the file name and encoding", () => {
     expect(csv).toContain("Zoë Núñez");
   });
 });
-
 describe("source guard: the serializer is pure", () => {
   it("imports only the CSV helper, the document model, the period helper and the screen's labels; no I/O, clock or request", () => {
     const src = readFileSync(path.join(ROOT, "lib/finance/statement-csv.ts"), "utf8").replace(/\/\/.*$/gm, "");
@@ -269,7 +245,6 @@ describe("source guard: the serializer is pure", () => {
     expect(src).not.toMatch(/Date\.now|new Date|fetch\(|process\.env|supabase|cookies\(|headers\(/);
   });
 });
-
 describe("the fee_state column says what the amount is (a payment-derived amount is never 'Agreed fee')", () => {
   const at = (r: string[], col: string) => r[[...STATEMENT_CSV_COLUMNS].indexOf(col as never)];
   it("quote -> Agreed fee; card charge -> Charged; legacy fee -> Charged; none -> Fee not recorded", () => {

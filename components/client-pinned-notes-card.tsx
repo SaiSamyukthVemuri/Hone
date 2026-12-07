@@ -3,14 +3,11 @@
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { ClientPinnedNote } from "@/lib/types/database";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Button } from "@/components/ui/button";
 
 export const MAX_LENGTH = 200;
 
-/**
- * Pinned notes are single-line (Enter saves), but a pasted value can carry line
- * breaks a single-line <input> used to drop silently. Keep that behaviour: a
- * break becomes a space, so editing never introduces stored newlines.
- */
 export function toSingleLine(value: string): string {
   return value.replace(/\r\n|\r|\n/g, " ");
 }
@@ -26,13 +23,6 @@ type FieldProps = {
   className?: string;
 };
 
-/**
- * HON-9: the FULL pinned note stays readable while it is being edited or added.
- * A wrapping <textarea> that grows to fit its text replaces the old single-line
- * <input>, which scrolled a 200-character note sideways inside one line on a
- * phone. Keyboard behaviour is unchanged: Enter saves, Escape cancels, and no
- * newline can be typed or pasted (toSingleLine).
- */
 export function PinnedNoteField({
   value,
   onChange,
@@ -44,12 +34,6 @@ export function PinnedNoteField({
   className = "",
 }: FieldProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  // Fit the box to its text. With Tailwind's border-box sizing the assigned
-  // height includes the borders, which scrollHeight does not, so they are
-  // added back; otherwise the last line is clipped by about 2px (Codex P2
-  // 4301103594). Re-fit whenever the text changes AND whenever the field's
-  // width changes (rotation, split view, layout), since a narrower box wraps
-  // onto more lines without any change in value (Codex P2 4301103599).
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -63,7 +47,7 @@ export function PinnedNoteField({
     if (typeof ResizeObserver === "undefined") return;
     let lastWidth = el.clientWidth;
     const ro = new ResizeObserver(() => {
-      if (el.clientWidth === lastWidth) return; // our own height change: ignore
+      if (el.clientWidth === lastWidth) return;
       lastWidth = el.clientWidth;
       fit();
     });
@@ -98,12 +82,6 @@ export function PinnedNoteField({
   );
 }
 
-/**
- * HON-44 (Sam decision 12): who may do what to a pinned caution. The owner edits
- * and removes any; a practitioner edits only a caution they added and removes
- * none. The server action and, since 0254, the database enforce the same rule;
- * this only withdraws the controls that would always be refused.
- */
 export function pinnedNotePermissions(
   note: Pick<ClientPinnedNote, "created_by_practitioner_id">,
   viewer: { isOwner: boolean; practitionerId: string },
@@ -117,9 +95,35 @@ export function pinnedNotePermissions(
   };
 }
 
+export function PinnedNoteDeleteButton({
+  onClick,
+  disabled,
+  ariaLabel,
+  className = "",
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="danger"
+      size="sm"
+      data-pinned-note-delete=""
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      className={className}
+    >
+      Delete note
+    </Button>
+  );
+}
+
 type Props = {
   clientId: string;
-  /** The signed-in viewer, derived on the server; it decides which controls show. */
   viewer: { isOwner: boolean; practitionerId: string };
   notes: ClientPinnedNote[];
   addAction: (formData: FormData) => Promise<DataResult<unknown>>;
@@ -138,11 +142,10 @@ export function ClientPinnedNotesCard({
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  // Inline edit: which note is open, its working text, and the text that was on
-  // screen when it opened (the optimistic-concurrency token). Only one at a time.
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [editOriginal, setEditOriginal] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   function submitAdd() {
     const trimmed = text.trim();
@@ -159,7 +162,7 @@ export function ClientPinnedNotesCard({
       try {
         const result = await addAction(fd);
         if (isActionFailure(result)) {
-          setError(result.error); // the typed note stays
+          setError(result.error);
           return;
         }
         setText("");
@@ -172,8 +175,8 @@ export function ClientPinnedNotesCard({
   function startEdit(note: ClientPinnedNote) {
     setError(null);
     setEditingId(note.id);
-    setEditText(note.text); // pre-fill current text
-    setEditOriginal(note.text); // capture the on-screen text for the concurrency guard
+    setEditText(note.text);
+    setEditOriginal(note.text);
   }
 
   function cancelEdit() {
@@ -197,13 +200,13 @@ export function ClientPinnedNotesCard({
     fd.set("client_id", clientId);
     fd.set("note_id", noteId);
     fd.set("text", trimmed);
-    fd.set("original_text", editOriginal); // optimistic-concurrency token
+    fd.set("original_text", editOriginal);
     setError(null);
     startTransition(async () => {
       try {
         const result = await editAction(fd);
         if (isActionFailure(result)) {
-          setError(result.error); // the edit stays open with the typed text
+          setError(result.error);
           return;
         }
         setEditingId(null);
@@ -216,6 +219,7 @@ export function ClientPinnedNotesCard({
   }
 
   function submitRemove(noteId: string) {
+    setConfirmDeleteId(null);
     const fd = new FormData();
     fd.set("client_id", clientId);
     fd.set("note_id", noteId);
@@ -223,7 +227,13 @@ export function ClientPinnedNotesCard({
     startTransition(async () => {
       try {
         const result = await removeAction(fd);
-        if (isActionFailure(result)) setError(result.error);
+        if (isActionFailure(result)) {
+          setError(result.error);
+          return;
+        }
+        setEditingId(null);
+        setEditText("");
+        setEditOriginal("");
       } catch (err) {
         setError(actionFailureMessage(err, "Could not remove the note. Check your connection and try again."));
       }
@@ -250,8 +260,6 @@ export function ClientPinnedNotesCard({
         <ul className="mt-3 flex flex-col gap-2">
           {notes.map((n) =>
             editingId === n.id ? (
-              // Inline editor: full-width fields that wrap on narrow (iPhone)
-              // widths so nothing overflows horizontally.
               <li
                 key={n.id}
                 className="flex flex-col gap-2 rounded-md border border-amber-300 bg-white px-3 py-2 dark:border-amber-700 dark:bg-neutral-950"
@@ -264,7 +272,14 @@ export function ClientPinnedNotesCard({
                   autoFocus
                   ariaLabel="Edit pinned note"
                 />
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {pinnedNotePermissions(n, viewer).canRemove && (
+                    <PinnedNoteDeleteButton
+                      onClick={() => setConfirmDeleteId(n.id)}
+                      disabled={pending}
+                      className="mr-auto"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={cancelEdit}
@@ -303,17 +318,6 @@ export function ClientPinnedNotesCard({
                       Edit
                     </button>
                   )}
-                  {pinnedNotePermissions(n, viewer).canRemove && (
-                    <button
-                      type="button"
-                      onClick={() => submitRemove(n.id)}
-                      disabled={pending}
-                      aria-label="Remove pinned note"
-                      className="rounded-md border border-neutral-300 px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-50 hover:text-neutral-900 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
-                    >
-                      ✕
-                    </button>
-                  )}
                 </span>
               </li>
             ),
@@ -340,6 +344,17 @@ export function ClientPinnedNotesCard({
         </button>
       </div>
       {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+      <ConfirmDialog
+        open={confirmDeleteId !== null}
+        title="Delete this pinned note?"
+        description="It will no longer show on this client's appointments. This cannot be undone."
+        confirmLabel="Delete note"
+        busyLabel="Deleting…"
+        tone="danger"
+        pending={pending}
+        onConfirm={() => confirmDeleteId && submitRemove(confirmDeleteId)}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </section>
   );
 }

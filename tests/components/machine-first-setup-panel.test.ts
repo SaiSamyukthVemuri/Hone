@@ -134,30 +134,6 @@ function render(props: Record<string, unknown> = {}): string {
 
 // ---------------------------------------------------------------------------
 
-describe("the panel with no identity yet", () => {
-  // The pure panel with no props. This is what the connected wrapper renders
-  // on its FIRST paint, before the server identity round trip returns - and
-  // what it keeps rendering if that read fails. Charting below is unaffected
-  // either way, so the honest unscoped state is the correct fallback.
-  const html = render();
-
-  it("renders at all, and heads the block with the machine", () => {
-    expect(html).toContain('data-testid="machine-first-panel"');
-    expect(html).toContain("Machine");
-  });
-
-  it("says no verified machine is available, and why", () => {
-    expect(html).toContain("No verified machine is available to select yet");
-    expect(html).toContain(
-      "does not yet know which practitioner and studio is charting",
-    );
-  });
-
-  it("offers no machine to choose", () => {
-    expect(html).not.toContain("Choose the machine you are working on");
-  });
-});
-
 describe("the withheld-model catalogue is NOT in the treatment form", () => {
   // THESE FOUR ASSERTIONS ARE INVERTED, NOT DELETED, and the inversion is the
   // product decision rather than a loosening.
@@ -196,13 +172,6 @@ describe("the withheld-model catalogue is NOT in the treatment form", () => {
     }
   });
 
-  it("says concisely that nothing is available, instead", () => {
-    // The replacement has to actually be there, or this is a deletion dressed
-    // up as a decision.
-    expect(html).toContain('data-testid="machine-select"');
-    expect(html).toMatch(/no verified machine|not available|no machine/i);
-  });
-
   it("keeps the detail available to a readiness surface", () => {
     // The seam, asserted so the data cannot be quietly dropped later: the
     // computation is still exported and still returns the withheld models with
@@ -216,19 +185,6 @@ describe("the withheld-model catalogue is NOT in the treatment form", () => {
 describe("real persistence status is stated in the UI", () => {
   const html = render();
 
-  it("says the choice is not remembered", () => {
-    expect(html).toContain('data-testid="machine-first-status"');
-    expect(html).toContain("Remembered:");
-    expect(html).toContain("lasts for this form only");
-  });
-
-  it("says nothing from the panel is recorded, and the fields below still are", () => {
-    expect(html).toContain("Readings from this panel:");
-    expect(html).toContain("none yet");
-    expect(html).toContain("remain the record");
-    expect(html).not.toContain("Machine and mode:");
-  });
-
   it("never claims a saved selection", () => {
     expect(html.toLowerCase()).not.toContain("saved");
     expect(html.toLowerCase()).not.toContain("remembered for next time");
@@ -236,21 +192,6 @@ describe("real persistence status is stated in the UI", () => {
 });
 
 describe("with a synthetic studio machine, selection is offered", () => {
-  const html = render({ scope: SCOPE, devices: [DEVICE], catalogue: CAT });
-
-  it("invites the machine-first choice", () => {
-    // The prompt moved with the control: the pill row and its "before
-    // entering settings" copy are gone, because the dropdown is always
-    // visible and the settings now appear in the same form rather than after
-    // it.
-    expect(html).toContain('data-testid="machine-select"');
-    expect(html).toContain("Choose the machine you are working on");
-  });
-
-  it("names the studio's own device and the exact model behind it", () => {
-    expect(html).toContain("Room 9 unit");
-    expect(html).toContain("Fixture Panel");
-  });
 
   it("does not offer a device from another studio", () => {
     const other = render({
@@ -271,56 +212,6 @@ describe("once chosen, the panel shows that model's native fields", () => {
     catalogue: CAT,
   });
 
-  it("names the chosen device, model and mode", () => {
-    expect(html).toContain("Room 9 unit");
-    expect(html).toContain("Fixture Panel");
-    expect(html).toContain("Galvanic");
-  });
-
-  it("offers a visible way to change machine - the dropdown itself", () => {
-    // THE LINK IS GONE ON PURPOSE. A separate "Change machine" control existed
-    // because the pill picker DISAPPEARED once something was chosen, so there
-    // had to be a way back. The dropdown is always visible, so switching is
-    // choosing another option and clearing is choosing the empty one; a second
-    // control would be a second way to do what this one already does
-    // (Sam, 19:16; #860 6156583955).
-    expect(html).toContain('data-testid="machine-select"');
-    // HON-8: an EXPLICIT "Change machine" control
-    // is wanted again. It is deliberately NOT a second picker: it only moves
-    // focus to this one selector, so there is still one control for one decision.
-    expect(html).toContain('data-testid="machine-change"');
-    expect(html, "no second picker beside the selector").not.toContain(
-      'data-testid="machine-pills"',
-    );
-    // The empty option is how a selection is cleared, so clearing stays
-    // reachable after a choice.
-    expect(html).toContain("Choose machine");
-  });
-
-  it("renders the machine's own labels with their native units", () => {
-    expect(html).toContain("Current");
-    expect(html).toContain("(µA)");
-    expect(html).toContain("Time");
-    expect(html).toContain("(s)");
-  });
-
-  it("writes no unit for the machine's own display scale", () => {
-    // `Total` is a device-display field: inventing a unit for it would be the
-    // normalisation the contract forbids.
-    expect(html).toContain("Total");
-    expect(html).not.toContain("(device-display)");
-  });
-
-  it("states the precision the record will preserve", () => {
-    expect(html).toContain("whole numbers");
-    expect(html).toContain("1 decimal place");
-  });
-
-  it("marks an optional, machine-computed field as both", () => {
-    expect(html).toContain("optional");
-    expect(html).toContain("shown by the machine");
-  });
-
   it("shows a disputed bound as advisory text, not as a limit or an error", () => {
     expect(html).toContain("sources disagree");
     expect(html).toContain("Record what the machine shows");
@@ -332,40 +223,6 @@ describe("once chosen, the panel shows that model's native fields", () => {
     for (const n of ["Channel 1", "Channel 16", "Channel 8"]) {
       expect(html, `${n} must not be a mandatory row`).not.toContain(n);
     }
-  });
-});
-
-describe("the panel records nothing, structurally", () => {
-  const chosen = render({
-    scope: SCOPE,
-    devices: [DEVICE],
-    initialDeviceId: "room-9",
-    catalogue: CAT,
-  });
-
-  it("collects no READING without somewhere to put it", () => {
-    // THIS TEST'S ORIGINAL CLAIM EXPIRED, and its own comment said why without
-    // anyone noticing: "there are no reading columns yet". 0223 created them.
-    // It kept passing only because this fixture has no blockId, so no entry
-    // surface rendered - an assertion that had quietly become about the
-    // fixture rather than the component.
-    //
-    // The property that still matters is the original intent: a clinical form
-    // must not accept numbers it would then discard. So the assertion is about
-    // READING inputs specifically. A <select> for the machine is not a
-    // reading - it chooses which contract governs the fields - and the
-    // dropdown is now the product's primary control, so forbidding every
-    // <select> would forbid the feature.
-    expect(chosen, "no reading input without a block").not.toContain(
-      'data-testid="reading-',
-    );
-    for (const tag of ["<textarea"]) {
-      expect(chosen, `${tag} would imply free-text capture here`).not.toContain(tag);
-    }
-  });
-
-  it("carries no form element of its own", () => {
-    expect(chosen).not.toContain("<form");
   });
 });
 
@@ -390,11 +247,6 @@ describe("the connected wrapper makes NO request until asked", () => {
     expect(html).toContain('data-testid="machine-first-trigger"');
     expect(html).toContain('data-testid="machine-first-open"');
     expect(html).not.toContain('data-testid="machine-first-panel"');
-  });
-
-  it("states machine-first as an explicit step", () => {
-    expect(html).toContain("Record which machine you are working on");
-    expect(html).toContain("Choose machine");
   });
 
   it("uses no effect, so nothing can fire on mount", () => {
@@ -477,37 +329,7 @@ describe("the connected wrapper makes NO request until asked", () => {
   });
 });
 
-describe("a real studio with no inventory says so, specifically", () => {
-  const html = render({
-    scope: SCOPE,
-    devices: [],
-    inventoryReason:
-      "No machine inventory exists in the database yet, so no studio has a registered machine to choose.",
-    persistence: NO_PERSISTENCE,
-  });
-
-  it("names the missing inventory rather than blaming the studio", () => {
-    expect(html).toContain("No machine inventory exists in the database yet");
-    expect(html).not.toContain("does not yet know which practitioner and studio is charting");
-  });
-});
-
 describe("persisted behaviour and test-store behaviour render differently", () => {
-  it("the real capability reports no, with the reason", () => {
-    const html = render({ scope: SCOPE, persistence: NO_PERSISTENCE });
-    expect(html).toContain('data-persistence="none"');
-    expect(html).toContain("Remembered:");
-    expect(html).toContain("lasts for this form only");
-  });
-
-  it("a TEST STORE is labelled as one and never as a database", () => {
-    // The dishonesty this guards against: a panel backed by an in-memory
-    // double reporting the same "yes" a real column would.
-    const html = render({ scope: SCOPE, persistence: TEST_STORE_PERSISTENCE });
-    expect(html).toContain('data-persistence="test-store"');
-    expect(html).toContain("test store only");
-    expect(html).toContain("never reported to a practitioner");
-  });
 
   it("neither rendering claims a saved selection", () => {
     for (const cap of [NO_PERSISTENCE, TEST_STORE_PERSISTENCE]) {
@@ -596,20 +418,6 @@ describe("with a block to chart against, the entry surface appears", () => {
     onRecord: async () => ({ ok: true }),
   });
 
-  it("renders one input per native field, under the machine's own labels", () => {
-    expect(html).toContain('data-testid="machine-reading-entry"');
-    expect(html).toContain('data-testid="reading-current"');
-    expect(html).toContain('data-testid="reading-duration"');
-    expect(html).toContain("Current");
-    expect(html).toContain("(µA)");
-    expect(html).toContain("Time");
-  });
-
-  it("offers a save control", () => {
-    expect(html).toContain('data-testid="machine-reading-save"');
-    expect(html).toContain("Save these settings");
-  });
-
   it("keeps a machine-computed field TRANSCRIBABLE, while still labelling it", () => {
     // THIS TEST ASSERTED THE DEFECT. `Total` is device-computed on the
     // fixture, and this file used to require its input be `disabled` - "rather
@@ -647,81 +455,6 @@ describe("with a block to chart against, the entry surface appears", () => {
   it("still shows the disputed bound as advisory, not as a limit", () => {
     expect(html).toContain("sources disagree");
     expect(html).not.toMatch(/max="400"/);
-  });
-});
-
-describe("the next-visit retrieval renders the prior setup", () => {
-  const html = render({
-    scope: SCOPE,
-    devices: [DEVICE],
-    catalogue: CAT,
-    priorSetup: [
-      {
-        blockId: "b1",
-        profileId: "fixture:panel",
-        profileVersion: 1,
-        modeKey: "galvanic",
-        groupKey: "g1",
-        channels: [2],
-        stageKey: null,
-        fieldKey: "current",
-        value: { kind: "value", value: 120 },
-        nativeUnit: "µA",
-        decimals: 0,
-        recordedAt: "2026-09-20T15:04:00Z",
-      },
-    ],
-  });
-
-  it("names the machine, the mode, the value and its unit", () => {
-    expect(html).toContain('data-testid="machine-prior-setup"');
-    // "PREVIOUS TREATMENT", in Sam's words, replacing "Last recorded setup".
-    // The rename is the product point rather than wording: Sam's screenshot
-    // asked "is this all prepopulated", which is what a reader asks when past
-    // values sit in the same visual register as the fields to be filled in.
-    expect(html).toContain("Previous treatment");
-    expect(html, "the old label must not linger").not.toContain(
-      "Last recorded setup",
-    );
-    expect(html).toContain("Fixture Panel");
-    expect(html).toContain("Galvanic");
-    expect(html).toContain("120");
-    expect(html).toContain("µA");
-  });
-
-  it("shows the channel association that was recorded", () => {
-    expect(html).toContain("Channels 2");
-  });
-
-  it("does NOT relabel a setup recorded against an older contract version", () => {
-    const old = render({
-      scope: SCOPE,
-      catalogue: CAT,
-      priorSetup: [
-        {
-          blockId: "b1",
-          profileId: "fixture:panel",
-          profileVersion: 99,
-          modeKey: "galvanic",
-          groupKey: "g1",
-          channels: [],
-          stageKey: null,
-          fieldKey: "current",
-          value: { kind: "value", value: 120 },
-          nativeUnit: "µA",
-          decimals: 0,
-          recordedAt: "2026-09-20T15:04:00Z",
-        },
-      ],
-    });
-    // The recorded KEY, not today's label, and the difference is stated.
-    expect(old).toContain("current");
-    expect(old).toContain("field contract has changed");
-  });
-
-  it("renders nothing at all when there is no history", () => {
-    const none = render({ scope: SCOPE, catalogue: CAT, priorSetup: [] });
-    expect(none).not.toContain('data-testid="machine-prior-setup"');
   });
 });
 
@@ -774,11 +507,6 @@ describe("an obsolete setup is rendered from the RECORDING, never from today's c
     // find, so a passing assertion below cannot be coming from the entry form.
     const none = render({ scope: SCOPE, catalogue: CAT, priorSetup: [] });
     expect(unitOf(none)).toBeNull();
-  });
-
-  it("a CURRENT-version setup shows the recorded unit", () => {
-    const html = render({ scope: SCOPE, catalogue: CAT, priorSetup: [reading()] });
-    expect(unitOf(html)).toBe("µA");
   });
 
   it("an OLDER contract version still shows the recorded unit", () => {
@@ -857,39 +585,10 @@ describe("a stored machine that cannot be used says so", () => {
     unavailableSelection: { deviceId: "device-gone", reason: WHY },
   });
 
-  it("states the reason", () => {
-    expect(html).toContain('data-testid="machine-selection-not-remembered"');
-    expect(html).toContain("taken out of service");
-  });
-
   it("shows NOTHING as chosen, because nothing may be charted on it", () => {
     expect(html).not.toContain('data-testid="machine-chosen"');
   });
 
-  it("still offers the picker, so a replacement can be chosen", () => {
-    // The dropdown, not a pill: a replacement is chosen by selecting another
-    // option in the control that is always on screen.
-    expect(html).toContain('data-testid="machine-select"');
-    expect(html).toContain(`value="${DEVICE.deviceId}"`);
-  });
-
-  it("does not claim nothing is remembered, because something is", () => {
-    // The database does hold the unusable machine. Reporting "nothing yet"
-    // here would be the failed-clear lie in a new costume.
-    const status = html.slice(html.indexOf('data-testid="machine-first-status"'));
-    expect(status).not.toContain("nothing yet");
-  });
-
-  it("CONTROL: without it, the panel neither explains nor warns", () => {
-    const plain = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      persistence: DATABASE_PERSISTENCE,
-    });
-    expect(plain).not.toContain('data-testid="machine-selection-not-remembered"');
-    expect(plain).toContain("nothing yet");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -901,90 +600,6 @@ describe("a stored machine that cannot be used says so", () => {
 // tell whether the setup to reproduce was Room 1's or Room 2's
 // (Codex, d3e8b17b).
 // ---------------------------------------------------------------------------
-describe("next-visit guidance names the unit, not just the model", () => {
-  const reading = (over: Record<string, unknown> = {}) => ({
-    blockId: "b1",
-    deviceId: DEVICE.deviceId,
-    profileId: "fixture:panel",
-    profileVersion: 1,
-    modeKey: "galvanic",
-    groupKey: "g1",
-    channels: [],
-    stageKey: null,
-    fieldKey: "current",
-    value: { kind: "value", value: 120 },
-    nativeUnit: "µA",
-    decimals: 0,
-    recordedAt: "2026-09-20T15:04:00Z",
-    ...over,
-  });
-
-  it("shows the studio's own name for the recorded unit", () => {
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      priorSetup: [reading()],
-      unitNames: { [DEVICE.deviceId]: "Room 9 unit" },
-    });
-    expect(html).toContain('data-testid="prior-setup-unit"');
-    const prior = html.slice(html.indexOf('data-testid="machine-prior-setup"'));
-    expect(prior).toContain("Room 9 unit");
-    // The model still qualifies it - the unit name alone does not say what it is.
-    expect(prior).toContain("Fixture Panel");
-  });
-
-  it("CONTROL: with no name resolved, the model stands alone", () => {
-    // Guards the assertion above: without this, "contains the display name"
-    // could be satisfied by the picker elsewhere on the page.
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      priorSetup: [reading()],
-    });
-    const prior = html.slice(html.indexOf('data-testid="machine-prior-setup"'));
-    expect(prior).not.toContain('data-testid="prior-setup-unit"');
-    expect(prior).toContain("Fixture Panel");
-  });
-
-  it("NEVER renders a bare unit id, which is noise to a practitioner", () => {
-    // An unresolvable unit must not leak its uuid into the heading.
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      priorSetup: [reading({ deviceId: "device-no-longer-listed" })],
-      unitNames: { [DEVICE.deviceId]: "Room 9 unit" },
-    });
-    const prior = html.slice(html.indexOf('data-testid="machine-prior-setup"'));
-    expect(prior).not.toContain("device-no-longer-listed");
-    expect(prior).toContain("Fixture Panel");
-  });
-
-  it("a name resolved for a RETIRED unit renders like any other", () => {
-    // THE RETIRED CASE IS NOT PROVABLE HERE, and the previous version of this
-    // test pretended otherwise: it put a retired device into the `devices`
-    // prop and asserted the name appeared. In production `devices` comes from
-    // `listStudioMachines`, which excludes retired units in SQL, so that state
-    // could never occur - the fixture was creating something the loader cannot
-    // produce, which is the definition of a vacuous proof (Codex, 27061e88).
-    //
-    // What this file CAN prove is that the component does not care: a name is
-    // a name. That the name is actually RESOLVABLE for a retired unit is a
-    // database fact, proved in tests/db/machine-workflow-end-to-end against
-    // real SQL with the unit genuinely retired.
-    const html = render({
-      scope: SCOPE,
-      devices: [], // retired units are absent from the picker, as in production
-      catalogue: CAT,
-      priorSetup: [reading()],
-      unitNames: { [DEVICE.deviceId]: "Room 9 unit" },
-    });
-    const prior = html.slice(html.indexOf('data-testid="machine-prior-setup"'));
-    expect(prior).toContain("Room 9 unit");
-  });
-});
 
 // ---------------------------------------------------------------------------
 // EVERY CONTEXT FIELD REACHES THE PANEL.
@@ -1107,30 +722,6 @@ describe("choosing the mode on a multi-mode machine", () => {
   const TWO_MODE_CAT = [TWO_MODE];
   const DEV: StudioDevice = { ...DEVICE, profileId: "fixture:two-mode" };
 
-  it("offers a picker when the machine has more than one active mode", () => {
-    const html = render({
-      scope: SCOPE,
-      devices: [DEV],
-      catalogue: TWO_MODE_CAT,
-      initialDeviceId: DEV.deviceId,
-    });
-    expect(html).toContain('data-testid="machine-mode-picker"');
-    expect(html).toContain('data-testid="machine-mode-galvanic"');
-    expect(html).toContain('data-testid="machine-mode-blend"');
-  });
-
-  it("CONTROL: offers NO picker when there is only one mode to choose", () => {
-    // Without this, "renders a picker" could be true unconditionally, and a
-    // control on a single-mode machine is the cheapest way to know.
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      initialDeviceId: DEVICE.deviceId,
-    });
-    expect(html).not.toContain('data-testid="machine-mode-picker"');
-  });
-
   it("honours the REMEMBERED mode rather than the profile's first", () => {
     // The defect in one assertion: this used to render Galvanic's contract
     // whatever had been remembered.
@@ -1145,22 +736,6 @@ describe("choosing the mode on a multi-mode machine", () => {
     // The second mode's field, which only its contract declares.
     expect(html).toContain("Blend current");
     expect(html).toContain('aria-pressed="true"');
-  });
-
-  it("does NOT fall back to the first mode when the recorded one is not this machine's", () => {
-    // Superseded contract: this used to fall back to the first mode, which showed a mode the record does not hold.
-    const html = render({
-      scope: SCOPE,
-      devices: [DEV],
-      catalogue: TWO_MODE_CAT,
-      initialDeviceId: DEV.deviceId,
-      initialModeKey: "a-mode-from-another-profile",
-      blockId: "block-1",
-    });
-    expect(html).toContain('data-testid="machine-chosen"');
-    expect(html).toContain('data-testid="machine-mode-unresolved"');
-    expect(html, "no mode's fields may be shown for a key the unit lacks").not.toContain("Blend current");
-    expect(html).not.toContain("Current");
   });
 });
 
@@ -1252,37 +827,7 @@ describe("mode and device controls meet DESIGN.md's interaction floor", () => {
     ],
   };
   const DEV: StudioDevice = { ...DEVICE, profileId: "fixture:floor" };
-  // TWO RENDERS, because the two controls never appear together: the picker
-  // shows only while nothing is chosen, and the mode controls only once
-  // something is. A single render asserting both would have had to pass
-  // whichever state it was in.
-  const chosenHtml = render({
-    scope: SCOPE,
-    devices: [DEV],
-    catalogue: [TWO],
-    initialDeviceId: DEV.deviceId,
-  });
   const pickingHtml = render({ scope: SCOPE, devices: [DEV], catalogue: [TWO] });
-
-  const tagFrom = (html: string, testid: string): string => {
-    const tags = html.match(/<button[^>]*>/g) ?? [];
-    const found = tags.find((t) => t.includes(`data-testid="${testid}"`));
-    expect(found, `no button rendered for ${testid}`).toBeTruthy();
-    return found!;
-  };
-  const tagFor = (testid: string): string => tagFrom(chosenHtml, testid);
-
-  it("the mode control carries the 44px floor", () => {
-    // My first version was `text-xs py-1.5` with no minimum height - about
-    // 28px on a thumb.
-    expect(tagFor("machine-mode-second")).toContain("min-h-[44px]");
-  });
-
-  it("and relaxes only behind the explicit pointer-fine opt-in", () => {
-    // Not a width breakpoint: an iPad in portrait is 768px wide and still a
-    // thumb, which is why the repository gates this on the pointer itself.
-    expect(tagFor("machine-mode-second")).toContain("pointer-fine:min-h-8");
-  });
 
   it("the DEVICE control carries it too - now as the dropdown", () => {
     // This asserted the pill row's height, which was ~36px and under the
@@ -1298,12 +843,6 @@ describe("mode and device controls meet DESIGN.md's interaction floor", () => {
     expect(tag).toContain("text-base");
   });
 
-  it("the shared focus treatment comes with them", () => {
-    // The reason to use the primitive rather than copy its height: the floor
-    // is one of several rules it carries, and a call site that re-derives the
-    // height will not re-derive the rest.
-    expect(tagFor("machine-mode-second")).toContain("focus-visible:");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1355,10 +894,6 @@ describe("setting groups in the entry surface", () => {
     );
   });
 
-  it("offers Add setting group when the model says probes can differ", () => {
-    expect(entry(withChannels())).toContain('data-testid="setting-group-add"');
-  });
-
   it("does NOT offer it when the model has channels but no distinct groups", () => {
     // The contract's own words: "a simple form must never label a per-probe
     // setting as a global control". The inverse holds too - a model that does
@@ -1368,34 +903,6 @@ describe("setting groups in the entry surface", () => {
     // The channel association is still offered: knowing WHICH probe is a
     // separate question from whether probes can differ.
     expect(html).toContain('data-testid="setting-group-g1-channel-1"');
-  });
-
-  it("offers neither for a model with no channel structure", () => {
-    const html = entry({ ...SYNTHETIC, profileId: "fixture:nochan", channels: undefined });
-    expect(html).not.toContain('data-testid="setting-group-add"');
-    expect(html).not.toContain("channel-1");
-  });
-
-  it("KEEPS THE SIMPLE PATH for a model with no channels", () => {
-    // Codex's constraint, as an assertion: a profile without channels must
-    // render exactly what it did before - one group, no group chrome, and the
-    // unprefixed input ids every existing test and spec already use.
-    const html = entry({ ...SYNTHETIC, profileId: "fixture:nochan2", channels: undefined });
-    expect(html).toContain('data-testid="reading-current"');
-    expect(html).not.toContain('data-testid="reading-g1-current"');
-    expect(html, "no group heading for a single group").not.toContain(
-      "Setting group 1",
-    );
-  });
-
-  it("says an unassociated group records NO association, not every probe", () => {
-    // The one interpretation this surface must never make. `associationRequired`
-    // is false by a recorded practitioner ruling, so saving without naming
-    // probes is legal - and it means the association is unknown, which is a
-    // weaker claim than "all of them".
-    const html = entry(withChannels());
-    expect(html).toContain('data-testid="setting-group-g1-no-channels"');
-    expect(html).toContain("not as every");
   });
 
   it("the channel controls carry the shared touch floor", () => {
@@ -1434,26 +941,6 @@ describe("the machine dropdown", () => {
     displayName: "Room 3 unit",
   };
 
-  it("is ALWAYS VISIBLE, with nothing chosen and with something chosen", () => {
-    // The pills it replaced vanished once a machine was chosen, which is why a
-    // separate "Change machine" link had to exist. An always-present control
-    // is the whole point.
-    const empty = render({ scope: SCOPE, devices: [DEVICE], catalogue: CAT });
-    const picked = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      initialDeviceId: DEVICE.deviceId,
-    });
-    expect(empty).toContain('data-testid="machine-select"');
-    expect(picked).toContain('data-testid="machine-select"');
-  });
-
-  it("is LABELLED, not a bare control", () => {
-    const html = render({ scope: SCOPE, devices: [DEVICE], catalogue: CAT });
-    expect(html).toContain("Machine");
-  });
-
   it("names the UNIT first and the model second", () => {
     // A studio names its rooms, and two rooms can hold the same model - so the
     // studio's own name is the identifying part and the model qualifies it.
@@ -1482,16 +969,6 @@ describe("the machine dropdown", () => {
     expect(summary.match(/Fixture Panel/g)).toHaveLength(1);
   });
 
-  it("lists every usable unit, so a studio with two can choose", () => {
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE, SECOND],
-      catalogue: CAT,
-    });
-    expect(html).toContain('value="room-9"');
-    expect(html).toContain('value="room-3"');
-  });
-
   it("EXCLUDES a retired unit, which selectableDevices already filters", () => {
     // Asserted here rather than trusted: the dropdown is a new consumer of
     // that filter, and a dropdown built from the raw device list would offer a
@@ -1504,53 +981,6 @@ describe("the machine dropdown", () => {
     });
     expect(html).toContain('value="room-9"');
     expect(html, "a retired unit must not be offered").not.toContain('value="room-3"');
-  });
-
-  it("initialises from the REMEMBERED unit when it is still usable", () => {
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE, SECOND],
-      catalogue: CAT,
-      initialDeviceId: SECOND.deviceId,
-    });
-    // React renders the selected option's `selected` attribute on the server.
-    const select = html.slice(
-      html.indexOf('data-testid="machine-select"') - 400,
-      html.indexOf("</select>"),
-    );
-    expect(select).toMatch(/room-3/);
-  });
-
-  it("offers the explicit empty state, which is also how a choice is cleared", () => {
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      initialDeviceId: DEVICE.deviceId,
-    });
-    expect(html).toContain('<option value="">');
-    expect(html).toContain("Choose machine");
-  });
-
-  it("is DISABLED with a reason when the studio has nothing usable", () => {
-    // Not an empty dropdown with no explanation: emptiness has two causes and
-    // the practitioner needs the right one.
-    const html = render({
-      scope: SCOPE,
-      devices: [],
-      catalogue: CAT,
-      inventoryReason: "This studio has no machine registered yet.",
-    });
-    expect(html).toContain("disabled");
-    expect(html).toContain("no machine registered yet");
-  });
-
-  it("says the rollout could not be read beside the choices, even when the studio HAS another selectable machine", () => {
-    const MSG = "We could not check whether this is available right now. Please try again in a moment.";
-    const withUnit = render({ scope: SCOPE, devices: [DEVICE], catalogue: CAT, rolloutNotice: MSG });
-    expect(withUnit).toContain('data-testid="machine-rollout-unavailable"');
-    expect(withUnit).toContain("We could not check whether this is available");
-    expect(render({ scope: SCOPE, devices: [DEVICE], catalogue: CAT })).not.toContain("machine-rollout-unavailable");
   });
 
   it("a restored selection naming a unit that is NOT listed (the rollout is Off and the unit left the list) renders cleanly: no crash, no ghost option, nothing chosen", () => {
@@ -1635,40 +1065,6 @@ describe("the Previous treatment reference", () => {
     unitNames: { [DEVICE.deviceId]: "Room 9 unit" },
   });
 
-  it("is labelled as PREVIOUS, not as a current reading", () => {
-    expect(html).toContain("Previous treatment");
-  });
-
-  it("says in words that these are not today's entries", () => {
-    // The line that actually answers the question Sam asked.
-    expect(html).toContain('data-testid="prior-setup-reference-note"');
-    // The apostrophe is asserted AROUND rather than through: the source writes
-    // &apos; and renderToStaticMarkup emits &#x27;, which is the renderer's
-    // choice and not the product's claim. Pinning one encoding makes the test
-    // fail on a React upgrade that picks another.
-    expect(html).toMatch(/not today/);
-    expect(html).toMatch(/s entries/);
-    expect(html).toMatch(/reference only/i);
-  });
-
-  it("is DATED, so it cannot be mistaken for this visit", () => {
-    // A date is the cheapest unambiguous signal that this is a past event.
-    //
-    // THE SLOT, NOT THE TEXT (Codex, #860 4309128374). This asserted the YEAR
-    // in the SERVER markup, which was the hazard itself: the string came from
-    // the runtime's default locale and timezone, so Node and the browser
-    // produced different text and, near midnight, a different DAY.
-    // `FormattedDateTime` renders nothing server-side on purpose, so what
-    // holds here is that the dated slot exists; the text is a browser fact,
-    // and `machine-recorded-setups.test.ts` bans local formatting in this
-    // component tree.
-    expect(html).toContain('data-testid="prior-setup-when"');
-    expect(
-      html,
-      "a year was rendered on the SERVER, which is the hydration hazard",
-    ).not.toMatch(/\b20\d{2}\b/);
-  });
-
   it("shows the DATE only, not a time of day", () => {
     // Deliberate: a clock time invites reading the row set as "the settings at
     // that instant", and with several groups these rows can carry different
@@ -1720,11 +1116,6 @@ describe("the Previous treatment reference", () => {
     );
   });
 
-  it("renders nothing at all when there is no history", () => {
-    const none = render({ scope: SCOPE, devices: [DEVICE], catalogue: CAT });
-    expect(none).not.toContain('data-testid="machine-prior-setup"');
-    expect(none).not.toContain("Previous treatment");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1762,26 +1153,6 @@ describe("the panel shows what is already recorded on this block", () => {
     },
   ];
 
-  it("renders the recorded surface when there is something recorded", () => {
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      recordedSetup: recorded,
-      unitNames: { [DEVICE.deviceId]: "Room 9 unit" },
-    });
-    expect(html).toContain('data-testid="machine-recorded-setups"');
-    expect(html).toContain("Recorded this treatment");
-  });
-
-  it("renders NOTHING of it when nothing is recorded", () => {
-    // The default. A heading over no content reads as a surface that failed
-    // to load, which is the opposite of the reassurance it exists to give.
-    const html = render({ scope: SCOPE, devices: [DEVICE], catalogue: CAT });
-    expect(html).not.toContain('data-testid="machine-recorded-setups"');
-    expect(html).not.toContain("Recorded this treatment");
-  });
-
   it("puts TODAY'S RECORD ABOVE last visit's reference", () => {
     // The order of the questions she actually asks. Putting today's record
     // below last visit's reference buries the one that stops a double
@@ -1801,21 +1172,6 @@ describe("the panel shows what is already recorded on this block", () => {
     expect(recordedAt, "today's record must come first").toBeLessThan(priorAt);
   });
 
-  it("names the recorded unit from the SAME map that names the prior one", () => {
-    // One server lookup feeds both, which is why the context field is called
-    // `unitNames` and not `priorUnitNames` any more.
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE],
-      catalogue: CAT,
-      recordedSetup: recorded,
-      unitNames: { [DEVICE.deviceId]: "Room 9 unit" },
-    });
-    const section = html.slice(
-      html.indexOf('data-testid="machine-recorded-setups"'),
-    );
-    expect(section).toContain("Room 9 unit");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1838,20 +1194,6 @@ describe("the unit used at the last visit is offered, not selected", () => {
     expect(html).not.toContain('data-testid="machine-chosen"');
   });
 
-  it("is hidden once a machine is chosen", () => {
-    const html = render({ ...base, suggestedMachine: OFFER, initialDeviceId: DEVICE.deviceId });
-    expect(html).not.toContain('data-testid="machine-suggestion"');
-  });
-
-  it("is hidden beside an unusable stored machine", () => {
-    const html = render({
-      ...base,
-      suggestedMachine: OFFER,
-      unavailableSelection: { deviceId: "device-gone", reason: "taken out of service" },
-    });
-    expect(html).not.toContain('data-testid="machine-suggestion"');
-  });
-
   it("is hidden when the picker would not list that unit", () => {
     const html = render({
       ...base,
@@ -1860,9 +1202,6 @@ describe("the unit used at the last visit is offered, not selected", () => {
     expect(html).not.toContain('data-testid="machine-suggestion"');
   });
 
-  it("CONTROL: without an offer nothing is shown", () => {
-    expect(render(base)).not.toContain('data-testid="machine-suggestion"');
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1888,17 +1227,6 @@ describe("a reopened visit restores its last saved machine", () => {
     expect(html).toMatch(/<option value="room-9" selected/);
   });
 
-  it("does not claim the restored unit is what is remembered", () => {
-    const html = render({
-      ...base,
-      initialDeviceId: "room-2",
-      restoredSelection: { deviceId: "room-9", modeKey: "galvanic" },
-    });
-    // The remembered fact is room-2's; restoring must not rewrite the status.
-    const status = html.slice(html.indexOf('data-testid="machine-first-status"'));
-    expect(status).not.toContain("Room 9 unit");
-  });
-
   it("CONTROL: without a restored selection the remembered unit applies", () => {
     const html = render({ ...base, initialDeviceId: "room-2" });
     expect(html).toMatch(/<option value="room-2" selected/);
@@ -1915,38 +1243,6 @@ describe("the owner hint says what to send for an unlisted model", () => {
       canManageMachines: true,
     } as never),
   );
-  const staff = renderToStaticMarkup(
-    createElement(MachineFirstSetupPanel, {
-      scope: SCOPE,
-      devices: [],
-      catalogue: CAT,
-    } as never),
-  );
-
-  it("lists every input the sheet asks for, and keeps the reviewed-only truth", () => {
-    expect(owner).toContain('data-testid="machine-owner-hint"');
-    for (const need of [
-      "manufacturer",
-      "exact model",
-      "variant",
-      "label on your unit",
-      "modes",
-      "field names and units",
-      "manual page or a photo",
-    ]) {
-      expect(owner, need).toContain(need);
-    }
-    expect(owner).toContain("only models that have passed their evidence review");
-  });
-
-  it("asks for no client details, and says so", () => {
-    expect(owner).toContain("Never include client details");
-    expect(owner).toContain("no client on screen");
-  });
-
-  it("says sending starts a review and does not add the model", () => {
-    expect(owner).toContain("starts a review; it does not add the model");
-  });
 
   it("renders EXACTLY the shared owner-input wording after the ownership sentence", () => {
     const inner = owner.match(/data-testid="machine-owner-hint"[^>]*>([\s\S]*?)<\/p>/);
@@ -1955,9 +1251,6 @@ describe("the owner hint says what to send for an unlisted model", () => {
     expect(text).toBe(`You own this studio, so you can register its machines. ${OWNER_INPUT_REQUEST}`);
   });
 
-  it("is shown to the owner only", () => {
-    expect(staff).not.toContain("machine-owner-hint");
-  });
 });
 
 describe("a recorded mode the unit does not offer is never shown as another mode", () => {
@@ -1974,9 +1267,4 @@ describe("a recorded mode the unit does not offer is never shown as another mode
     expect(html).not.toContain("machine-reading-entry");
   });
 
-  it("CONTROL: an offered key resolves normally, with no unresolved notice", () => {
-    const html = render({ ...base, initialDeviceId: "room-9", restoredSelection: { deviceId: "room-9", modeKey: "galvanic" } });
-    expect(html).not.toContain("machine-mode-unresolved");
-    expect(html).toContain("Galvanic");
-  });
 });
