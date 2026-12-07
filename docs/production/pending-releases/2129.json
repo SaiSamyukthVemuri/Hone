@@ -1,8 +1,0 @@
-{
-  "pr": 2129,
-  "runtime": true,
-  "migrations": [
-    "supabase/migrations/0440_consent_signatures_immutable.sql"
-  ],
-  "release_receipt": "01-ops/2129-release-receipt.json"
-}
