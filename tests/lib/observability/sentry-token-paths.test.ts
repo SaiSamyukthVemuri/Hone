@@ -34,6 +34,7 @@ const CANARY: Record<string, string> = {
   "/manage": "CANARYMANAGE8jKdP4vNbG2xTwR7mLqY5hZcF1sVeB",
   "/intake": "CANARYINTAKE6wRfT9pLmX3nQbV8kYdH2jZsG5cAeN",
   "/calendar-feed": "CANARYFEED2mQxJ7bWvD4tNpL9gYkR6hZfC3sVeA8u",
+  "/invitation": "CANARYINVITE4kTq8wNz2vXc7bLm5hRy9pGd3sFjUe",
 };
 
 const ALL_CANARIES = Object.values(CANARY);
