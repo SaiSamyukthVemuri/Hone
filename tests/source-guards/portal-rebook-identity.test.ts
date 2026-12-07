@@ -3,9 +3,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import path from "node:path";
 
-// ===========================================================================
-// EMERG-PORTAL-REBOOK-01 — the identity boundary, pinned at the source.
-// ===========================================================================
+// EMERG-PORTAL-REBOOK-01: the identity boundary, pinned at the source.
 //
 // The whole unit rests on one property: the returning client's identity comes
 // from the portal session and from NOWHERE ELSE. The dormant unauthenticated
@@ -269,7 +267,7 @@ const REASSIGNED_CLIENT_ID = /\bclientId\s*=(?!\s*session\.clientId\b)/;
 
 describe("identity comes from the session, never from the form", () => {
   it("resolves the session before it reads anything submitted", () => {
-    // HON-47: the session is resolved through requirePortalSessionForAction,
+    // The session is resolved through requirePortalSessionForAction,
     // the wrapper that also refuses a studio with client portal access off.
     const session = CODE.search(/getCurrentPortalSession|requirePortalSessionForAction/);
     const firstForm = CODE.indexOf("formData.get");
@@ -429,15 +427,8 @@ describe("it does not reopen the unauthenticated existing-client path", () => {
 describe("L. the public existing-client email-binding path remains unreachable", () => {
   const PUBLIC_FORM = read(PUBLIC_FORM_REL);
 
-  // The inline `if (clientType === "existing")` branch this used to read was
-  // replaced by the `publicBookFormSurface` decision, which routes an existing
-  // client to one of three surfaces. The PROPERTY is unchanged and is what gets
-  // pinned here; only the shape it is written in moved.
-  //
-  // The previous version of the second assertion passed VACUOUSLY once the
-  // literal disappeared: `indexOf` returned -1, and -1 is less than the form's
-  // index, so "the early return comes first" held with no early return at all.
-  // Every index below is asserted to have been FOUND before it is compared.
+  // Pinned on the `publicBookFormSurface` decision, which routes an existing client to one of three surfaces.
+  // Every index below is asserted FOUND before it is compared (an indexOf of -1 would make the order check vacuous).
   const EXISTING_SURFACES = [
     "existing_no_services",
     "existing_unavailable",
@@ -697,12 +688,7 @@ describe("P2-2. the post-commit workflow is the established one", () => {
   it("every post-commit effect is contained so it cannot fail the booking", () => {
     // Each one goes through the fail-soft helper. A bare call would let a
     // provider exception surface a COMMITTED booking as an error.
-    //
-    // PARSED, NOT MEASURED BY PROXIMITY. The previous version asked whether
-    // `postCommit` appeared in the preceding 600 characters, which an effect
-    // called bare immediately after a contained one satisfies. It also needed a
-    // special case for the generic form `postCommit<{...}>(`; matching the
-    // callee IDENTIFIER makes both call shapes the same thing.
+    // Parsed by callee IDENTIFIER, not by proximity: `postCommit<{...}>(` and `postCommit(` are the same call shape.
     const ACTION_SRC = read(ACTION_REL);
     for (const [label, callee] of CONTAINED_EFFECTS) {
       expect(

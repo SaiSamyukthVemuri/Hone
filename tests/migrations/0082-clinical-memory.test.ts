@@ -24,11 +24,7 @@ describe("0082: reaction vocabulary", () => {
       path.resolve(__dirname, "../../lib/sessions/clinical-response.ts"),
       "utf8",
     );
-    // Charting unification added REACTION_CHIP_LABELS / NOTABLE_REACTION_LABELS to
-    // this module, so a whole-file scan for quoted snake_case tokens now also picks
-    // up NOTABLE_REACTION_LABELS' members. Scope the extraction to the canonical
-    // REACTION_TYPES enum array — the SINGLE source the 0082 CHECK mirrors — so we
-    // still verify exactly those 7 values map into the migration's constraint.
+    // Scoped to REACTION_TYPES, the single source the 0082 CHECK mirrors: the module's label maps hold other snake_case tokens.
     const enumBlock = lib.slice(
       lib.indexOf("export const REACTION_TYPES = ["),
       lib.indexOf("] as const;"),
@@ -39,7 +35,6 @@ describe("0082: reaction vocabulary", () => {
     for (const v of libValues) {
       expect(SQL).toContain(`'${v}'`);
     }
-    // The migration enum is UNCHANGED: still exactly these 7 canonical values.
     expect(libValues).toEqual([
       "none",
       "mild_redness",
