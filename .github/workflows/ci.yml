@@ -532,6 +532,7 @@ jobs:
       # scripts/ci/lane-time-baseline.json over files baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
       # of them ran. The lane fails above +20% and +30 s over baseline x runner factor while also over baseline x the
       # upper-quartile ratio. A single file fails above +20% and +5 s over its own baseline x the upper-quartile ratio.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
       - name: Lane time budget (unit)
         run: node scripts/ci/lane-time-budget.mjs --lane unit junit-results
 
@@ -1222,6 +1223,7 @@ jobs:
       # scripts/ci/lane-time-baseline.json over files baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
       # of them ran. The lane fails above +20% and +30 s over baseline x runner factor while also over baseline x the
       # upper-quartile ratio. A single file fails above +20% and +5 s over its own baseline x the upper-quartile ratio.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
       - name: Lane time budget (db)
         if: ${{ !cancelled() && steps.db_tests.outcome == 'success' }}
         run: node scripts/ci/lane-time-budget.mjs --lane db junit-results
@@ -1734,6 +1736,7 @@ jobs:
       # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
       # of them ran. The lane fails above +20% and +30 s over baseline x runner factor while also over baseline x the
       # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
       - name: Lane time budget (browser)
         if: ${{ !cancelled() && steps.e2e.outcome == 'success' && steps.native3g.outcome != 'failure' }}
         run: node scripts/ci/lane-time-budget.mjs --lane browser junit-results
@@ -2267,6 +2270,7 @@ jobs:
       # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
       # of them ran. The lane fails above +20% and +30 s over baseline x runner factor while also over baseline x the
       # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
       - name: Lane time budget (payment)
         if: ${{ !cancelled() && steps.payment_e2e.outcome == 'success' }}
         run: node scripts/ci/lane-time-budget.mjs --lane payment junit-results
@@ -2547,6 +2551,7 @@ jobs:
       # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
       # of them ran. The lane fails above +20% and +15 s over baseline x runner factor while also over baseline x the
       # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
       - name: Lane time budget (mobile)
         if: ${{ !cancelled() && steps.mobile_e2e.outcome == 'success' }}
         run: node scripts/ci/lane-time-budget.mjs --lane mobile junit-results
@@ -2830,6 +2835,7 @@ jobs:
       # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
       # of them ran. The lane fails above +20% and +15 s over baseline x runner factor while also over baseline x the
       # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
       - name: Lane time budget (google)
         if: ${{ !cancelled() && steps.google_e2e.outcome == 'success' }}
         run: node scripts/ci/lane-time-budget.mjs --lane google junit-results
@@ -3113,6 +3119,7 @@ jobs:
       # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
       # of them ran. The lane fails above +20% and +15 s over baseline x runner factor while also over baseline x the
       # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
       - name: Lane time budget (storage-photos)
         if: ${{ !cancelled() && steps.photo_db_cases.outcome == 'success' && steps.photo_e2e.outcome == 'success' }}
         run: node scripts/ci/lane-time-budget.mjs --lane storage-photos junit-results
@@ -3374,6 +3381,7 @@ jobs:
       # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
       # of them ran. The lane fails above +20% and +15 s over baseline x runner factor while also over baseline x the
       # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
       - name: Lane time budget (webkit)
         if: ${{ !cancelled() && steps.webkit_e2e.outcome == 'success' && steps.webkit_payment_e2e.outcome == 'success' }}
         run: node scripts/ci/lane-time-budget.mjs --lane webkit junit-results

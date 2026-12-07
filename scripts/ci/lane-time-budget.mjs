@@ -6,7 +6,10 @@ import { fileURLToPath } from "node:url";
 
 export const BASELINE_PATH = fileURLToPath(new URL("./lane-time-baseline.json", import.meta.url));
 
-// Constraint: unchanged lanes ran 0.84-1.50x apart by runner (Dec 2026); per-unit ratios divide it out.
+// Constraint: runners put lanes at 0.59-1.76x baseline (median, Dec 2026); per-unit ratios divide it out.
+// Constraint: a median above the band is not judged; capped, an unchanged 1.76x shard neared a red.
+// Constraint: the upper quartile is never capped (a cap only lowers the bar) nor a reason to skip.
+// Constraint: a reading below the band is judged at its floor, which can only raise the expected time.
 // Constraint: the lane total uses the median ratio; the upper quartile alone hid +30-100% slowdowns.
 // Constraint: files use the upper quartile, since sped-up files drag the median down (PR #2107 review).
 // Constraint: a lane total also fails only above the upper quartile, for the same speed-up reason.
@@ -53,7 +56,7 @@ function seconds(raw, where) {
 }
 
 // Constraint: Playwright splits files across shards and passes, so its unit is the test; Vitest's is the file.
-/** @returns {{ units: Map<string, number>, testcases: number, skipped: number }} */
+/** @returns {{ units: Map<string, number>, testcases: number, skipped: number, failures: number }} failures counts <failure> and <error>, not a retried test's <flakyFailure> */
 export function parseJUnit(xml, source = "report") {
   const root = xml.match(new RegExp(`<testsuites\\b${ATTRS}/?>`));
   if (!root) throw new Error(`${source}: no <testsuites> root; not a JUnit report`);
@@ -62,13 +65,14 @@ export function parseJUnit(xml, source = "report") {
   const add = (key, s) => units.set(key, (units.get(key) ?? 0) + s);
   let testcases = 0;
   let skipped = 0;
+  const failures = (xml.match(/<(?:failure|error)\b/g) ?? []).length;
   if (vitest) {
     for (const m of xml.matchAll(new RegExp(`<testsuite\\b${ATTRS}/?>`, "g"))) {
       const a = attributes(m[1]);
       add(a.name, seconds(a.time, `${source}: testsuite "${a.name}"`));
     }
     testcases = [...xml.matchAll(/<testcase\b/g)].length;
-    return { units, testcases, skipped };
+    return { units, testcases, skipped, failures };
   }
   for (const m of xml.matchAll(new RegExp(`<testcase\\b${ATTRS}(?:/>|>([\\s\\S]*?)</testcase>)`, "g"))) {
     const a = attributes(m[1]);
@@ -80,7 +84,7 @@ export function parseJUnit(xml, source = "report") {
     }
     add(`${a.classname} › ${a.name}`, seconds(a.time, `${source}: testcase "${a.name}"`));
   }
-  return { units, testcases, skipped };
+  return { units, testcases, skipped, failures };
 }
 
 export function readLaneReports(dir) {
@@ -90,14 +94,16 @@ export function readLaneReports(dir) {
   const units = new Map();
   let testcases = 0;
   let skipped = 0;
+  let failures = 0;
   for (const f of files) {
     const r = parseJUnit(readFileSync(path.join(dir, f), "utf8"), f);
     for (const [k, s] of r.units) units.set(k, (units.get(k) ?? 0) + s);
     testcases += r.testcases;
     skipped += r.skipped;
+    failures += r.failures;
   }
   if (testcases === 0 || units.size === 0) throw new Error(`the JUnit reports in ${dir} hold no timed tests (${files.join(", ")})`);
-  return { files, units, testcases, skipped };
+  return { files, units, testcases, skipped, failures };
 }
 
 /**
@@ -140,7 +146,7 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
   const measuredFactor = measure(policy.runnerQuantile);
   const factor = clamp(measuredFactor);
   const upperMeasuredFactor = measure(policy.upperQuantile);
-  const upperFactor = clamp(upperMeasuredFactor);
+  const upperFactor = upperMeasuredFactor === null ? hi : Math.max(lo, upperMeasuredFactor);
   const expectedSeconds = baseSeconds * factor;
   const upperExpectedSeconds = baseSeconds * upperFactor;
   const excessSeconds = currentSeconds - expectedSeconds;
@@ -155,6 +161,7 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
       : against(upperFactor).filter((m) => m.cur > m.base * upperFactor * (1 + policy.threshold) && m.excess >= lane.unitMinDeltaSeconds);
   const laneOver =
     ratio !== null && ratio > 1 + policy.threshold && excessSeconds >= lane.minDeltaSeconds && currentSeconds > upperExpectedSeconds;
+  const runnerOutOfBand = measuredFactor !== null && measuredFactor > hi;
   const facts = {
     matched: matched.length,
     minDeltaSeconds: lane.minDeltaSeconds,
@@ -179,6 +186,7 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
     return { verdict: "invalid", ...facts };
   }
   if (ratio === null) return { verdict: lane.selectsPerPr ? "no-comparable-time" : "unmatched", ...facts };
+  if (runnerOutOfBand) return { verdict: "runner-too-slow", ...facts };
   return { verdict: laneOver || overUnits.length > 0 ? "over-budget" : "within-budget", ...facts };
 }
 
@@ -189,15 +197,26 @@ export function describe(laneName, result, policy = POLICY) {
   const pct = result.ratio === null ? "n/a" : `${((result.ratio - 1) * 100).toFixed(1)}%`;
   const limit = `+${policy.threshold * 100}%`;
   lines.push(`lane time budget [${laneName}]: ${result.verdict.toUpperCase()}`);
+  if (result.verdict === "runner-too-slow") {
+    lines.push(
+      `  runner too slow to judge: factor ${result.measuredFactor.toFixed(3)} (median ratio), upper quartile ${result.upperMeasuredFactor.toFixed(3)}, over ${result.factorKeys} units >= ${policy.floorSeconds}s.` +
+        ` Above ${policy.factorBand[1]} an unchanged lane cannot be told from a slowed one, so this run is not judged and the step passes.`,
+    );
+    lines.push(`  lane: ${fmt(result.currentSeconds)} now over ${result.matched} baselined units vs ${fmt(result.baseSeconds)} baseline.`);
+    return lines.join("\n");
+  }
   lines.push(
     result.measuredFactor === null
       ? `  runner factor ${result.factor.toFixed(3)}, assumed: only ${result.factorKeys} baselined units take >= ${policy.floorSeconds}s, fewer than the ${policy.minFactorKeys} needed to measure it, so the slowest runner in the band ${policy.factorBand.join("-")} is assumed`
-      : `  runner factor ${result.factor.toFixed(3)} (median ratio ${result.measuredFactor.toFixed(3)}) and upper-quartile factor ${result.upperFactor.toFixed(3)} (${result.upperMeasuredFactor.toFixed(3)}), over ${result.factorKeys} units >= ${policy.floorSeconds}s, each kept within ${policy.factorBand.join("-")}`,
+      : `  runner factor ${result.factor.toFixed(3)} (median ratio ${result.measuredFactor.toFixed(3)}) and upper-quartile factor ${result.upperFactor.toFixed(3)} (${result.upperMeasuredFactor.toFixed(3)}), over ${result.factorKeys} units >= ${policy.floorSeconds}s; the runner factor is kept within ${policy.factorBand.join("-")}, the upper quartile only floored at ${policy.factorBand[0]}`,
   );
   lines.push(
     `  lane: ${fmt(result.currentSeconds)} now over ${result.matched} baselined units vs ${fmt(result.baseSeconds)} baseline x ${result.factor.toFixed(3)} = ${fmt(result.expectedSeconds)}: ${pct}, excess ${fmt(result.excessSeconds)}.` +
       ` Fails above ${limit} and +${result.minDeltaSeconds}s while also above ${fmt(result.baseSeconds)} x ${result.upperFactor.toFixed(3)} = ${fmt(result.upperExpectedSeconds)}${result.laneOver ? ": OVER" : ""}`,
   );
+  if (result.measuredFactor !== null && result.measuredFactor < policy.factorBand[0]) {
+    lines.push(`  runner faster than the band: judged at its floor ${policy.factorBand[0]}, which is lenient, never stricter`);
+  }
   if (result.unitMinDeltaSeconds !== null) {
     lines.push(`  each file fails above ${limit} and +${result.unitMinDeltaSeconds}s over its baseline x ${result.upperFactor.toFixed(3)}: ${result.overUnits.length} over`);
     for (const u of result.overUnits) lines.push(`    ${fmt(u.excess).padStart(8)}  ${fmt(u.cur)} vs ${fmt(u.base)} x ${result.upperFactor.toFixed(3)}  set to ${fmt(u.normalised)}  ${u.key}`);
@@ -228,6 +247,8 @@ export function describe(laneName, result, policy = POLICY) {
   }
   return lines.join("\n");
 }
+
+export const PASSING_VERDICTS = new Set(["within-budget", "no-comparable-time", "runner-too-slow"]);
 
 export function loadBaseline(file = BASELINE_PATH) {
   const doc = JSON.parse(readFileSync(file, "utf8"));
@@ -263,7 +284,7 @@ export function main(argv, { log = console.log, error = console.error, summaryFi
     const report = readLaneReports(dir);
     const result = compareLane(baseline.units, report.units, lane);
     message = `${describe(laneName, result)}\n  read ${report.files.join(", ")}: ${report.testcases} testcases, ${report.skipped} skipped`;
-    code = result.verdict === "within-budget" || result.verdict === "no-comparable-time" ? 0 : 1;
+    code = PASSING_VERDICTS.has(result.verdict) ? 0 : 1;
   } catch (e) {
     message = `lane time budget [${laneName}]: FAILED to measure: ${e.message}`;
     code = 1;

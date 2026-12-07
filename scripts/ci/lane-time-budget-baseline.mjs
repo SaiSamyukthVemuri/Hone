@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Constraint: operator-side only (calls gh); refresh with --since <merge>, see CLAUDE.md CI time budgets.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BASELINE_PATH, LANES, compareLane, laneForArtifact, median, readLaneReports } from "./lane-time-budget.mjs";
+import { BASELINE_PATH, LANES, PASSING_VERDICTS, compareLane, laneForArtifact, median, readLaneReports } from "./lane-time-budget.mjs";
 
 const round = (s) => Math.round(s * 1000) / 1000;
 
@@ -26,6 +26,7 @@ export function buildBaseline(runs, maxRuns) {
   return lanes;
 }
 
+// Constraint: CI judges each browser shard on its own JUnit, so the replay does too.
 export function replay(runs, maxRuns) {
   const rows = [];
   for (const lane of Object.keys(LANES)) {
@@ -33,23 +34,74 @@ export function replay(runs, maxRuns) {
     if (carrying.length < 2) continue;
     for (const run of carrying) {
       const others = buildBaseline(carrying.filter((r) => r !== run), maxRuns)[lane];
-      const result = compareLane(others.units, run.lanes[lane], LANES[lane]);
-      rows.push({ lane, run: run.id, ...result });
+      const readings = Object.entries(run.artifacts ?? { [lane]: { lane, units: run.lanes[lane] } }).filter(([, a]) => a.lane === lane);
+      for (const [artifact, a] of readings) rows.push({ lane, artifact, run: run.id, ...compareLane(others.units, a.units, LANES[lane]) });
     }
   }
   return rows;
 }
 
+// Constraint: the job that ran each lane's tests, as ci.yml names it; unit tests run in validate.
+export const ARTIFACT_JOBS = Object.freeze([
+  [/^junit-vitest-unit$/, () => /^typecheck \/ lint \/ build \/ test \/ safety gates$/],
+  [/^junit-vitest-db$/, () => /^db integration \(/],
+  [/^junit-playwright-shard-(\d+)$/, (m) => new RegExp(`^browser shard ${m[1]} \\(`)],
+  [/^junit-playwright-payment$/, () => /^payment browser e2e \(/],
+  [/^junit-playwright-mobile$/, () => /^mobile completion e2e \(/],
+  [/^junit-playwright-google$/, () => /^google browser e2e \(/],
+  [/^junit-playwright-storage-photos$/, () => /^storage photos \(/],
+  [/^junit-playwright-webkit$/, () => /^webkit time inputs \(/],
+]);
+
+/** @param {Array<{ name: string, conclusion: string | null }>} jobs */
+export function jobForArtifact(artifact, jobs) {
+  for (const [pattern, job] of ARTIFACT_JOBS) {
+    const m = artifact.match(pattern);
+    if (m) return jobs.find((j) => job(m).test(j.name)) ?? null;
+  }
+  return null;
+}
+
+// Constraint: a lane counts whatever other jobs did, once its job ended and its JUnit has no failure.
+/**
+ * @param {{ conclusion: string | null } | null | undefined} job undefined when the run's jobs are not known
+ * @param {{ failures: number }} report
+ * @returns {string | null} why the reading is refused, or null when it counts
+ */
+export function refuseReading(job, report) {
+  if (job === null) return "no job in the run produced it";
+  if (job !== undefined && job.conclusion !== "success" && job.conclusion !== "failure") return `its job ended ${job.conclusion}`;
+  if (report.failures > 0) return `its JUnit records ${report.failures} failed tests`;
+  return null;
+}
+
 export function readRunDir(runDir, id) {
+  const jobsFile = path.join(runDir, "jobs.json");
+  const jobs = existsSync(jobsFile) ? JSON.parse(readFileSync(jobsFile, "utf8")).jobs : undefined;
   const lanes = {};
+  const artifacts = {};
+  const refused = [];
   for (const artifact of readdirSync(runDir).sort()) {
     const lane = laneForArtifact(artifact);
     const dir = path.join(runDir, artifact);
     if (!lane || !statSync(dir).isDirectory()) continue;
+    let report;
+    try {
+      report = readLaneReports(dir);
+    } catch (e) {
+      refused.push({ artifact, why: e.message });
+      continue;
+    }
+    const why = refuseReading(jobs && jobForArtifact(artifact, jobs), report);
+    if (why) {
+      refused.push({ artifact, why });
+      continue;
+    }
+    artifacts[artifact] = { lane, units: report.units };
     const merged = (lanes[lane] ??= new Map());
-    for (const [k, s] of readLaneReports(dir).units) merged.set(k, (merged.get(k) ?? 0) + s);
+    for (const [k, s] of report.units) merged.set(k, (merged.get(k) ?? 0) + s);
   }
-  return { id, lanes };
+  return { id, lanes, artifacts, refused };
 }
 
 const gh = (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -64,26 +116,6 @@ function isAncestor(since, sha) {
   }
 }
 
-// Constraint: a main run that failed only on lane time budgets ran every test green, so it counts.
-// Constraint: the JUnit upload runs always(), so a run with any other failed step is refused.
-export const BUDGET_STEP = /^Lane time budget \(/;
-// Constraint: the aggregator fails with its shards, so it counts only beside a budget-only shard.
-export const BROWSER_AGGREGATOR = "browser e2e (local stack)";
-export const BROWSER_SHARD = /^browser shard /;
-
-/** @param {Array<{ name: string, conclusion: string | null, steps?: Array<{ name: string, conclusion: string | null }> }>} jobs */
-export function failedOnlyOnBudget(jobs) {
-  const ok = (c) => c === "success" || c === "skipped" || c === "neutral";
-  const failedJobs = jobs.filter((j) => !ok(j.conclusion));
-  const own = failedJobs.filter((j) => j.name !== BROWSER_AGGREGATOR);
-  const budgetOnly = (j) => {
-    const failed = (j.steps ?? []).filter((s) => !ok(s.conclusion));
-    return j.conclusion === "failure" && failed.length > 0 && failed.every((s) => s.conclusion === "failure" && BUDGET_STEP.test(s.name));
-  };
-  if (own.length === 0 || !own.every(budgetOnly)) return false;
-  return own.length === failedJobs.length || own.some((j) => BROWSER_SHARD.test(j.name));
-}
-
 function fetchRuns({ since, maxRuns, scan }) {
   const listed = JSON.parse(
     gh(["api", `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=${scan}`]),
@@ -95,23 +127,18 @@ function fetchRuns({ since, maxRuns, scan }) {
     for (const run of listed) {
       if (Object.values(counts).every((n) => n >= maxRuns)) break;
       if (since && !isAncestor(since, run.head_sha)) continue;
-      let note = "";
-      if (run.conclusion !== "success") {
-        if (run.conclusion !== "failure") continue;
-        const jobs = JSON.parse(gh(["api", `repos/{owner}/{repo}/actions/runs/${run.id}/jobs?per_page=100`])).jobs;
-        if (!failedOnlyOnBudget(jobs)) continue;
-        note = " (failed only on a lane time budget; every test step passed)";
-      }
       const dir = path.join(work, String(run.id));
       try {
         gh(["run", "download", String(run.id), "--repo", repoSlug(), "--pattern", "junit-*", "--dir", dir]);
       } catch {
         continue;
       }
+      writeFileSync(path.join(dir, "jobs.json"), gh(["api", `repos/{owner}/{repo}/actions/runs/${run.id}/jobs?per_page=100&filter=latest`]));
       const parsed = readRunDir(dir, String(run.id));
       for (const lane of Object.keys(parsed.lanes)) counts[lane]++;
       runs.push(parsed);
-      console.error(`run ${run.id} (${run.head_sha.slice(0, 9)}): ${Object.keys(parsed.lanes).join(", ") || "no timing artifacts"}${note}`);
+      const refused = parsed.refused.map((r) => `; refused ${r.artifact}: ${r.why}`).join("");
+      console.error(`run ${run.id} (${run.head_sha.slice(0, 9)}, ${run.conclusion}): ${Object.keys(parsed.artifacts).join(", ") || "no timing artifacts"}${refused}`);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -143,7 +170,7 @@ function main(argv) {
     : fetchRuns({ since: sinceSha, maxRuns, scan: Number(opt("--scan") ?? 60) });
   const lanes = buildBaseline(runs, maxRuns);
   const missing = Object.keys(LANES).filter((l) => !lanes[l]);
-  if (missing.length) throw new Error(`no green run on main carried: ${missing.join(", ")}; widen --scan or --since`);
+  if (missing.length) throw new Error(`no main run carried a passing reading of: ${missing.join(", ")}; widen --scan or --since`);
   const doc = { generatedAt: new Date().toISOString(), since: sinceSha, runsPerLane: maxRuns, lanes };
   writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);
   console.log(`wrote ${path.relative(process.cwd(), out)}`);
@@ -153,9 +180,9 @@ function main(argv) {
   for (const r of rows) {
     const pct = r.ratio === null ? "n/a" : `${((r.ratio - 1) * 100).toFixed(1)}%`.padStart(6);
     const factors = r.measuredFactor === null ? "runner n/a  upper n/a" : `runner ${r.measuredFactor.toFixed(3)}  upper ${r.upperMeasuredFactor.toFixed(3)}`;
-    console.log(`  ${r.lane.padEnd(15)} ${r.run}  ${factors}  ${pct}  excess ${r.excessSeconds.toFixed(1)}s  files over ${r.overUnits.length}  ${r.verdict}`);
+    console.log(`  ${r.artifact.replace(/^junit-/, "").padEnd(26)} ${r.run}  ${factors}  ${pct}  excess ${r.excessSeconds.toFixed(1)}s  files over ${r.overUnits.length}  ${r.verdict}`);
   }
-  const reds = rows.filter((r) => r.verdict !== "within-budget" && r.verdict !== "no-comparable-time");
+  const reds = rows.filter((r) => !PASSING_VERDICTS.has(r.verdict));
   if (reds.length) console.log(`\nWARNING: ${reds.length} unchanged main runs would fail against their peers. Check runner noise before committing.`);
 }
 

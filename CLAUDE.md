@@ -346,22 +346,31 @@ lane's test execution, read from the JUnit the job already wrote, with
 The unit lane's step runs in its own `lane time budget (unit)` job, because every
 heavy lane needs `validate` to succeed and a timing red there skipped them all.
 Setup is never timed. Its limits are `POLICY` and `LANES` in that script, not restated
-here. Runner speed alone moved whole unchanged lanes by up to 1.5x, so it is read
-from the per-unit time ratios and divided out, within a band. The median judges the
-lane total. The upper quartile judges each Vitest file, and a failing lane total must
-exceed it too, so a PR that speeds up most files cannot make the unchanged ones read
-slow. A slowdown spread over more than a quarter of a lane's units reads as runner
-speed until it leaves the band. Playwright tests are judged only as a lane total, and
-a test that passed on retry counts only its passing attempt (`includeRetries` on each
-Playwright config's JUnit reporter). Tests new since the baseline are listed, not
-budgeted, but new cases in an existing Vitest file count. For an intended slowdown,
-set that unit's entry in the baseline to the "set to" seconds the step printed, in
-the same PR; a renamed key is a hand edit too, since the generator reads only main
-runs. **Refresh the whole baseline deliberately** after a merge that changes lane
-speed (a speed-up, a worker or shard change):
+here. **The unit budget is advisory:** `lane time budget (unit)` is not a required
+check, so its red does not block a merge until the operator adds that context to the
+ruleset. The other budgets are steps inside their lane's job and block wherever that
+job is required (storage-photos and webkit are not). Runner speed alone put unchanged
+lanes at 0.59x to 1.76x their baseline (median per-unit ratio; upper quartile up to
+1.96x; Dec 2026 main and PR runs), so it is read from the per-unit time ratios and
+divided out, within a band. A runner whose median reading is above the band is too
+slow to judge: the step passes with a notice, never a red. One below the band is
+judged at the band's floor, which is lenient. The median judges the lane total. The
+upper quartile judges each Vitest file, and a failing lane total must exceed it too,
+so a PR that speeds up most files cannot make the unchanged ones read slow; it is
+floored at the band but never capped, since a cap only makes a red easier. A slowdown
+spread over more than a quarter of a lane's units reads as runner speed, and one that
+lifts the median above the band is not judged at all. Playwright tests are judged only
+as a lane total, and a test that passed on retry counts only its passing attempt
+(`includeRetries` on each Playwright config's JUnit reporter). Tests new since the
+baseline are listed, not budgeted, but new cases in an existing Vitest file count. For
+an intended slowdown, set that unit's entry in the baseline to the "set to" seconds
+the step printed, in the same PR; a renamed key is a hand edit too, since the
+generator reads only main runs. **Refresh the whole baseline deliberately** after a
+merge that changes lane speed (a speed-up, a worker or shard change):
 `node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`, after fetching main.
-It also counts main runs that failed only on a budget, replays every run it used
-against the others and warns if any would fail.
+It judges each lane on its own, so a run whose other jobs failed still counts for a
+lane whose job finished with no failed test; it replays every reading it used against
+the others, shard by shard as CI does, and warns if any would fail.
 
 ---
 

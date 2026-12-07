@@ -10,7 +10,7 @@ import * as untypedGenerator from "../../scripts/ci/lane-time-budget-baseline.mj
 type Lane = { artifact: RegExp; minDeltaSeconds: number; unitMinDeltaSeconds: number | null; selectsPerPr: boolean };
 type Policy = { threshold: number; floorSeconds: number; minFactorKeys: number; runnerQuantile: number; upperQuantile: number; factorBand: [number, number] };
 type Result = {
-  verdict: "within-budget" | "over-budget" | "no-comparable-time" | "unmatched" | "invalid";
+  verdict: "within-budget" | "over-budget" | "no-comparable-time" | "unmatched" | "invalid" | "runner-too-slow";
   ratio: number | null;
   factor: number;
   measuredFactor: number | null;
@@ -22,26 +22,24 @@ type Result = {
   unbaselined: Array<{ key: string; cur: number }>;
   overUnits: Array<{ key: string; cur: number; base: number; excess: number; normalised: number }>;
 };
-type Job = { name: string; conclusion: string | null; steps?: Array<{ name: string; conclusion: string | null }> };
+type Job = { name: string; conclusion: string | null };
+type Run = { id: string; lanes: Record<string, Map<string, number>>; artifacts?: Record<string, { lane: string; units: Map<string, number> }> };
 const budget = untypedBudget as {
   POLICY: Policy;
   LANES: Record<string, Lane>;
   BASELINE_PATH: string;
   laneForArtifact(name: string): string | null;
   quantile(values: number[], q: number): number;
-  parseJUnit(xml: string, source?: string): { units: Map<string, number>; testcases: number; skipped: number };
+  parseJUnit(xml: string, source?: string): { units: Map<string, number>; testcases: number; skipped: number; failures: number };
   compareLane(baseline: Record<string, number>, current: Map<string, number>, lane: Omit<Lane, "artifact">, policy?: Policy): Result;
   main(argv: string[], io: { log: (s: string) => void; error: (s: string) => void; summaryFile?: string }): number;
 };
 const generator = untypedGenerator as {
-  BROWSER_AGGREGATOR: string;
-  BROWSER_SHARD: RegExp;
-  failedOnlyOnBudget(jobs: Job[]): boolean;
-  buildBaseline(
-    runs: Array<{ id: string; lanes: Record<string, Map<string, number>> }>,
-    maxRuns: number,
-  ): Record<string, { runs: string[]; units: Record<string, number> }>;
-  replay(runs: Array<{ id: string; lanes: Record<string, Map<string, number>> }>, maxRuns: number): Array<Result & { lane: string }>;
+  jobForArtifact(artifact: string, jobs: Job[]): Job | null;
+  refuseReading(job: Job | null | undefined, report: { failures: number }): string | null;
+  readRunDir(runDir: string, id: string): Run & { artifacts: NonNullable<Run["artifacts"]>; refused: Array<{ artifact: string; why: string }> };
+  buildBaseline(runs: Run[], maxRuns: number): Record<string, { runs: string[]; units: Record<string, number> }>;
+  replay(runs: Run[], maxRuns: number): Array<Result & { lane: string; artifact: string; run: string }>;
 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
@@ -144,6 +142,16 @@ describe("parseJUnit", () => {
   });
 });
 
+describe("parseJUnit failures", () => {
+  it("counts a failed or errored test, never a retried test's flakyFailure", () => {
+    expect(budget.parseJUnit(vitestXml({ "tests/a.test.ts": 1 })).failures).toBe(0);
+    const failed = vitestXml({ "tests/a.test.ts": 1 }).replace("</testcase>", '<failure message="x">boom</failure></testcase>');
+    expect(budget.parseJUnit(failed).failures).toBe(1);
+    expect(budget.parseJUnit(playwrightXml({ a: 1 }).replace("</testcase>", "<error message=\"x\"/></testcase>")).failures).toBe(1);
+    expect(budget.parseJUnit(flakyGoogleXml(5.5, 23, true)).failures).toBe(0);
+  });
+});
+
 describe("compareLane", () => {
   const base = forty();
 
@@ -155,21 +163,46 @@ describe("compareLane", () => {
     expect(budget.compareLane(base, localized(base, 0.19), LANE).verdict).toBe("within-budget");
   });
 
-  it("reads a lane-wide slowdown inside the band as runner speed, and fails one beyond band x 1.2", () => {
+  it("reads a lane-wide slowdown inside the band as runner speed, and judges a faster runner at the band's floor", () => {
     const [lo, hi] = budget.POLICY.factorBand;
     const slowRunner = budget.compareLane(base, scaled(base, hi), LANE);
     expect(slowRunner).toMatchObject({ verdict: "within-budget", factor: hi });
     expect(budget.compareLane(base, scaled(base, 1.21), LANE).verdict).toBe("within-budget");
-    expect(budget.compareLane(base, scaled(base, hi * 1.25), LANE).verdict).toBe("over-budget");
     expect(budget.compareLane(base, scaled(base, lo * 0.5), LANE)).toMatchObject({ verdict: "within-budget", factor: lo });
+    // The floor only raises the expected time: a localized slowdown on a fast runner still fails once it clears it.
+    expect(budget.compareLane(base, localized(Object.fromEntries(scaled(base, 0.7)), 0.65), LANE)).toMatchObject({ verdict: "over-budget", factor: lo });
   });
 
-  it("finds a localized slowdown on a slow runner too", () => {
-    const slow = scaled(base, 1.4);
-    const regressed = localized(Object.fromEntries(slow), 0.25);
-    const r = budget.compareLane(base, regressed, LANE);
-    expect(r.factor).toBeCloseTo(1.4, 5);
-    expect(r.verdict).toBe("over-budget");
+  it("DELIBERATE BREAK: a runner whose median is above the band is not judged, so an unchanged lane on it never fails (PR #2107 review)", () => {
+    const [, hi] = budget.POLICY.factorBand;
+    // A 1.8x runner that slows the eight heaviest tests to 2x: nothing changed, yet at the capped factor it reads +30% and +496 s,
+    // also above the upper-quartile reading, so it failed.
+    const heavy = { ...Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`s${i}`, 10])), ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`h${i}`, 100])) };
+    const runner = new Map(Object.entries(heavy).map(([k, s]) => [k, s * (k.startsWith("h") ? 2 : 1.8)]));
+    const r = budget.compareLane(heavy, runner, LANE);
+    expect(r.measuredFactor).toBeCloseTo(1.8, 5);
+    expect(r).toMatchObject({ verdict: "runner-too-slow", laneOver: true, factor: hi });
+  });
+
+  it("DELIBERATE BREAK: the upper quartile is used as measured above the band, so files an unchanged runner slowed do not fail (PR #2107 review)", () => {
+    // Median 1.3, upper quartile 1.9: capped at the band, the slow quarter's files read over on their own.
+    const thirties = Object.fromEntries(Object.keys(forty()).map((k) => [k, 30]));
+    const quarter = new Map(Object.keys(thirties).map((k, i) => [k, 30 * (i < 26 ? 1.3 : 1.9)]));
+    const r = budget.compareLane(thirties, quarter, budget.LANES.unit);
+    expect(r.measuredFactor).toBeCloseTo(1.3, 5);
+    expect(r.upperFactor).toBeCloseTo(1.9, 5);
+    expect(r).toMatchObject({ verdict: "within-budget", overUnits: [], laneOver: false });
+    // An unmeasured lane is still judged at the assumed slowest runner, never skipped.
+    expect(budget.compareLane({ a: 4, b: 4, c: 4 }, new Map([["a", 8], ["b", 8], ["c", 40]]), budget.LANES.mobile).verdict).toBe("over-budget");
+  });
+
+  it("finds a localized slowdown on a slow runner too, up to the band's edge", () => {
+    for (const runner of [1.4, 1.45]) {
+      const regressed = localized(Object.fromEntries(scaled(base, runner)), 0.25);
+      const r = budget.compareLane(base, regressed, LANE);
+      expect(r.factor, `runner ${runner}`).toBeCloseTo(runner, 5);
+      expect(r.verdict, `runner ${runner}`).toBe("over-budget");
+    }
   });
 
   it("leaves a file under the per-file minimum excess alone, and judges Playwright lanes as a whole", () => {
@@ -239,13 +272,15 @@ describe("compareLane", () => {
     expect(r).toMatchObject({ laneOver: true, verdict: "over-budget" });
   });
 
-  it("KNOWN LIMIT: a slowdown spread over more than a quarter of the measurable units reads as runner speed", () => {
+  it("KNOWN LIMIT: a slowdown spread over more than a quarter of the measurable units reads as runner speed, and over half past the band is not judged", () => {
     const base = forty();
     const spread = new Map(Object.entries(base).map(([k, s], i) => [k, i % 3 === 0 ? s * 1.6 : s]));
     const r = budget.compareLane(base, spread, LANE);
     expect(r.ratio!).toBeGreaterThan(1 + budget.POLICY.threshold);
     expect(r.upperMeasuredFactor).toBeCloseTo(1.6, 5);
     expect(r).toMatchObject({ laneOver: false, verdict: "within-budget" });
+    const most = new Map(Object.entries(base).map(([k, s], i) => [k, i % 3 === 0 ? s : s * 1.6]));
+    expect(budget.compareLane(base, most, LANE).verdict).toBe("runner-too-slow");
   });
 
   it("interpolates the quantile between the nearest ranks, so 0.5 is the median", () => {
@@ -339,6 +374,20 @@ describe("lane-time-budget CLI", () => {
     expect(few.out).toMatch(/set to 40\.0s {2}a\.spec\.ts › \[chromium\] c/);
   });
 
+  it("passes a runner above the band with a notice instead of a red, and says when a fast runner is judged at the floor", () => {
+    const base = unitLane();
+    const slow = run("unit", { "vitest-unit.xml": vitestXml(Object.fromEntries(scaled(base, 1.76))) }, base);
+    expect(slow.code).toBe(0);
+    expect(slow.out).toMatch(/RUNNER-TOO-SLOW/);
+    expect(slow.out).toMatch(/runner too slow to judge: factor 1\.760 \(median ratio\), upper quartile 1\.760/);
+    expect(slow.out).toMatch(/this run is not judged and the step passes/);
+    expect(slow.out).not.toMatch(/set to/);
+    expect(slow.summary).toMatch(/RUNNER-TOO-SLOW/);
+    const fast = run("unit", { "vitest-unit.xml": vitestXml(Object.fromEntries(scaled(base, 0.7))) }, base);
+    expect(fast.code).toBe(0);
+    expect(fast.out).toMatch(/runner faster than the band: judged at its floor 0\.9, which is lenient, never stricter/);
+  });
+
   it("sums every report of a lane, as a browser shard's passes write several", () => {
     const tests = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`t${i}`, 10]));
     const baseline = Object.fromEntries(Object.keys(tests).map((t) => [`a.spec.ts › [chromium] ${t}`, 10]));
@@ -414,37 +463,92 @@ describe("the committed baseline and the generator", () => {
     expect(generator.replay(same, 10).map((x) => x.verdict)).toEqual(["within-budget", "within-budget"]);
   });
 
-  it("counts a main run whose only failures are lane time budgets, and refuses any other failure", () => {
-    const ok = (name: string): Job => ({ name, conclusion: "success", steps: [{ name: "Unit tests", conclusion: "success" }] });
-    const budgetRed = (name: string, lane: string): Job => ({
-      name,
-      conclusion: "failure",
-      steps: [
-        { name: "Unit tests", conclusion: "success" },
-        { name: `Lane time budget (${lane})`, conclusion: "failure" },
-        { name: "Upload test timing report (JUnit)", conclusion: "success" },
-      ],
-    });
-    const aggregatorRed: Job = { name: generator.BROWSER_AGGREGATOR, conclusion: "failure", steps: [{ name: "Fail closed on prerequisites", conclusion: "failure" }] };
-    expect(generator.failedOnlyOnBudget([ok("typecheck / lint / build / test / safety gates"), budgetRed("lane time budget (unit)", "unit")])).toBe(true);
-    expect(generator.failedOnlyOnBudget([budgetRed("browser shard 2 (extended)", "browser"), aggregatorRed, ok("db integration (local supabase)")])).toBe(true);
-    // A green run is not this function's case, and an aggregator red with no shard behind it is unexplained.
-    expect(generator.failedOnlyOnBudget([ok("x")])).toBe(false);
-    expect(generator.failedOnlyOnBudget([budgetRed("lane time budget (unit)", "unit"), aggregatorRed])).toBe(false);
-    // A failed test step, a cancelled or timed-out job, or a failure with no failed step all keep the run out.
-    const testRed: Job = { name: "db integration (local supabase)", conclusion: "failure", steps: [{ name: "DB/RLS integration tests", conclusion: "failure" }, { name: "Lane time budget (db)", conclusion: "skipped" }] };
-    expect(generator.failedOnlyOnBudget([budgetRed("lane time budget (unit)", "unit"), testRed])).toBe(false);
-    expect(generator.failedOnlyOnBudget([{ ...budgetRed("google browser e2e (fake google)", "google"), conclusion: "cancelled" }])).toBe(false);
-    expect(generator.failedOnlyOnBudget([{ name: "payment browser e2e (fake stripe)", conclusion: "failure", steps: [] }])).toBe(false);
-    expect(generator.failedOnlyOnBudget([{ name: "x", conclusion: "failure", steps: [{ name: "Lane time budget (unit)", conclusion: "cancelled" }] }])).toBe(false);
+  it("judges each lane on its own: a run whose other jobs failed still counts for a lane whose job passed (PR #2107 review)", () => {
+    const runDir = mkdtempSync(path.join(tmpdir(), "lane-run-"));
+    try {
+      const put = (artifact: string, file: string, xml: string) => {
+        mkdirSync(path.join(runDir, artifact), { recursive: true });
+        writeFileSync(path.join(runDir, artifact, file), xml);
+      };
+      const shardTests = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`t${i}`, 10]));
+      put("junit-vitest-unit", "vitest-unit.xml", vitestXml(forty()));
+      put("junit-vitest-db", "vitest-db.xml", vitestXml({ "tests/db/a.db.test.ts": 3 }).replace("</testcase>", "<failure/></testcase>"));
+      put("junit-playwright-shard-1", "playwright-1.xml", playwrightXml(shardTests));
+      put("junit-playwright-shard-2", "playwright-2.xml", playwrightXml({ other: 5 }));
+      put("junit-playwright-shard-3", "playwright-3.xml", playwrightXml({ third: 7 }));
+      put("junit-playwright-google", "playwright-1.xml", "");
+      const jobs: Job[] = [
+        { name: "typecheck / lint / build / test / safety gates", conclusion: "failure" },
+        { name: "db integration (local supabase)", conclusion: "failure" },
+        { name: "browser shard 1 (extended)", conclusion: "failure" },
+        { name: "browser shard 2 (extended)", conclusion: "cancelled" },
+        { name: "browser e2e (local stack)", conclusion: "failure" },
+        { name: "google browser e2e (fake google)", conclusion: "success" },
+      ];
+      writeFileSync(path.join(runDir, "jobs.json"), JSON.stringify({ jobs }));
+      const parsed = generator.readRunDir(runDir, "9");
+      expect(Object.keys(parsed.artifacts)).toEqual(["junit-playwright-shard-1", "junit-vitest-unit"]);
+      expect(Object.keys(parsed.lanes).sort()).toEqual(["browser", "unit"]);
+      expect(parsed.lanes.browser.size).toBe(12);
+      const why = Object.fromEntries(parsed.refused.map((r) => [r.artifact, r.why]));
+      expect(Object.keys(why)).toEqual(["junit-playwright-google", "junit-playwright-shard-2", "junit-playwright-shard-3", "junit-vitest-db"]);
+      expect(why["junit-playwright-google"], "an empty report is refused, not thrown").toMatch(/not a JUnit report/);
+      expect(why["junit-playwright-shard-2"]).toBe("its job ended cancelled");
+      expect(why["junit-playwright-shard-3"]).toBe("no job in the run produced it");
+      expect(why["junit-vitest-db"]).toBe("its JUnit records 1 failed tests");
+    } finally {
+      rmSync(runDir, { recursive: true, force: true });
+    }
   });
 
-  it("names the budget steps, the browser aggregator and its shards the way ci.yml does", () => {
+  it("refuses a reading whose job was cancelled, timed out or missing, or whose JUnit records a failed test", () => {
+    for (const conclusion of ["success", "failure"]) expect(generator.refuseReading({ name: "x", conclusion }, { failures: 0 })).toBeNull();
+    for (const conclusion of ["cancelled", "timed_out", "skipped", null]) expect(generator.refuseReading({ name: "x", conclusion }, { failures: 0 })).toMatch(/its job ended/);
+    expect(generator.refuseReading(null, { failures: 0 })).toBe("no job in the run produced it");
+    expect(generator.refuseReading({ name: "x", conclusion: "success" }, { failures: 2 })).toBe("its JUnit records 2 failed tests");
+    // A local run directory with no jobs.json is judged on its JUnit alone.
+    expect(generator.refuseReading(undefined, { failures: 0 })).toBeNull();
+    expect(generator.refuseReading(undefined, { failures: 1 })).not.toBeNull();
+  });
+
+  it("replays each browser shard on its own report, as CI judges it", () => {
+    const shard = (n: number, extra = 0) =>
+      new Map(Array.from({ length: 12 }, (_, i) => [`s${n}.spec.ts › [chromium] t${i}`, 10 + (i === 0 ? extra : 0)] as [string, number]));
+    // +35 s on one of shard 2's tests: +29% of that shard, yet only +14.6% of both shards merged.
+    const run = (id: string, extra: number): Run => ({
+      id,
+      lanes: { browser: new Map([...shard(1), ...shard(2, extra)]) },
+      artifacts: { "junit-playwright-shard-1": { lane: "browser", units: shard(1) }, "junit-playwright-shard-2": { lane: "browser", units: shard(2, extra) } },
+    });
+    const rows = generator.replay([run("3", 0), run("2", 0), run("1", 35)], 10);
+    const merged = generator.replay([{ id: "3", lanes: run("3", 0).lanes }, { id: "2", lanes: run("2", 0).lanes }, { id: "1", lanes: run("1", 35).lanes }], 10);
+    expect(merged.find((r) => r.run === "1")!.verdict, "merged, the slow shard hides").toBe("within-budget");
+    expect(rows.map((r) => [r.run, r.artifact, r.verdict])).toEqual([
+      ["3", "junit-playwright-shard-1", "within-budget"],
+      ["3", "junit-playwright-shard-2", "within-budget"],
+      ["2", "junit-playwright-shard-1", "within-budget"],
+      ["2", "junit-playwright-shard-2", "within-budget"],
+      ["1", "junit-playwright-shard-1", "within-budget"],
+      ["1", "junit-playwright-shard-2", "over-budget"],
+    ]);
+  });
+
+  it("maps each timing artifact to the ci.yml job that ran its tests", () => {
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-    const names = [...ci.matchAll(/^ {6}- name: (Lane time budget \([\w-]+\))$/gm)].map((m) => m[1]);
-    expect(names.length).toBe(Object.keys(budget.LANES).length);
-    expect(ci).toContain(`    name: ${generator.BROWSER_AGGREGATOR}\n`);
-    expect(ci).toMatch(/^ {4}name: browser shard \$\{\{ matrix\.shard \}\}/m);
-    expect(generator.BROWSER_SHARD.test("browser shard 3 (extended)")).toBe(true);
+    const names = [...ci.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1].replace(/\$\{\{ matrix\.shard \}\}/, "2").replace(/\$\{\{.*?\}\}/g, "extended"));
+    const jobs = names.map((name) => ({ name, conclusion: "success" }));
+    const want: Record<string, string> = {
+      "junit-vitest-unit": "typecheck / lint / build / test / safety gates",
+      "junit-vitest-db": "db integration (local supabase)",
+      "junit-playwright-shard-2": "browser shard 2 (extended)",
+      "junit-playwright-payment": "payment browser e2e (fake stripe)",
+      "junit-playwright-mobile": "mobile completion e2e (chromium iphone-profile)",
+      "junit-playwright-google": "google browser e2e (fake google)",
+      "junit-playwright-storage-photos": "storage photos (not required)",
+      "junit-playwright-webkit": "webkit time inputs (HON-62, not required)",
+    };
+    expect(new Set(Object.keys(want).map((a) => budget.laneForArtifact(a)))).toEqual(new Set(Object.keys(budget.LANES)));
+    for (const [artifact, job] of Object.entries(want)) expect(generator.jobForArtifact(artifact, jobs)?.name, artifact).toBe(job);
+    expect(generator.jobForArtifact("junit-playwright-shard-3", [{ name: "browser shard 2 (extended)", conclusion: "success" }])).toBeNull();
   });
 });

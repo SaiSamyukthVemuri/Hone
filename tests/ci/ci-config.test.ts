@@ -3519,6 +3519,7 @@ describe("lane time budget: every timed lane checks its test time from the JUnit
       expect(text, lane).toContain("the median ratio");
       expect(text, lane).toContain(`baselined at >= ${P.floorSeconds} s, kept within ${P.factorBand[0]}-${P.factorBand[1]}, and fixed at ${P.factorBand[1]} when fewer than ${P.minFactorKeys} of them ran`);
       expect(text, lane).toContain(`The lane fails above +${P.threshold * 100}% and +${L.minDeltaSeconds} s over baseline x runner factor while also over baseline x the upper-quartile ratio.`);
+      expect(text, lane).toContain(`A median ratio above ${P.factorBand[1]} is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.`);
       expect(text, lane).toContain(
         L.unitMinDeltaSeconds === null
           ? "Tests are not judged one at a time."
@@ -3557,5 +3558,10 @@ describe("lane time budget: every timed lane checks its test time from the JUnit
     const claude = readFileSync("CLAUDE.md", "utf8");
     expect(claude).toContain("Its limits are `POLICY` and `LANES` in that script, not restated");
     expect(claude).toContain("`node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`");
+    // The unit budget is its own job; CLAUDE.md must say whether its red blocks a merge, and that follows the ruleset record.
+    const checks = JSON.parse(readFileSync(".github/required-checks.json", "utf8")) as { required: Array<{ name: string }>; not_required: Array<{ name: string }> };
+    const unitRequired = checks.required.some((c) => c.name === "lane time budget (unit)");
+    expect(unitRequired || checks.not_required.some((c) => c.name === "lane time budget (unit)")).toBe(true);
+    expect(claude.includes("**The unit budget is advisory:** `lane time budget (unit)` is not a required\ncheck"), "CLAUDE.md calls the unit budget advisory exactly while it is not required").toBe(!unitRequired);
   });
 });
