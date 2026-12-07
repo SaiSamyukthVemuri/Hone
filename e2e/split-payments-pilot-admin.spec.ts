@@ -61,8 +61,9 @@ test.describe("split payments pilot: admin enrolment control", () => {
   test("DENIED: a studio owner cannot open the control, and nothing is enrolled", async ({ page }) => {
     const seed = await seedE2eStudio();
     await loginAsOwner(page, seed);
-    const response = await page.goto("/admin/rollouts/split-payments");
-    expect(response?.status()).toBe(404);
+    // The admin layout sends a signed-in non-admin to their dashboard before the page renders.
+    await page.goto("/admin/rollouts/split-payments");
+    await expect(page).toHaveURL(/\/dashboard(?:\?|$)/);
     await expect(page.getByRole("heading", { name: "Split payments pilot" })).toHaveCount(0);
     expect(await enrolled(seed.studioId)).toBe(0);
   });
