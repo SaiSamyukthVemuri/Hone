@@ -257,3 +257,21 @@ describe("who the subscription mail worker writes to", () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+// #2153 review P3: a production build with no app origin at all (getRequiredAppOrigin throws) is not production; nothing is
+// claimed or sent.
+describe("the subscription mail worker with no app origin", () => {
+  it("claims and sends nothing", async () => {
+    setup();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
+    vi.stubEnv("VERCEL_URL", "");
+    vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", "");
+    const { getRequiredAppOrigin } = await import("@/lib/app-origin");
+    expect(() => getRequiredAppOrigin()).toThrow();
+    rpc.mockResolvedValue({ data: null });
+    expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 0, welcomes: 0 });
+    expect(rpc.mock.calls.map((call) => call[0]).filter((name) => /subscription_notice/.test(name))).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+});

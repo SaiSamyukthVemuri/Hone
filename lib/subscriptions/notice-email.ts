@@ -4,7 +4,7 @@ import { escapeHtml } from "@/lib/email/markdown-lite";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import type { createBillingStripeClient } from "./billing-client";
 import { hostedInvoiceUrl } from "./hosted-invoice-url";
-import { parsePlanKey, planForPriceId, PLANS, type SubscriptionEnv } from "./plans";
+import { isBillingKeyLive, parsePlanKey, planForPriceId, PLANS, type SubscriptionEnv } from "./plans";
 
 export type Notice = {
   id: string;
@@ -56,10 +56,11 @@ export function subscriptionEmail(
   billingUrl: string,
   from: string,
 ): Mail | null {
-  if (notice.kind === "cancel_scheduled") return cancellationEmail(notice, billingUrl, from);
+  const live = isBillingKeyLive(env);
+  if (notice.kind === "cancel_scheduled") return cancellationEmail(notice, billingUrl, from, live);
   if (
     !invoice ||
-    invoice.live ||
+    invoice.live !== live ||
     notice.invoice_id !== invoice.id ||
     invoice.customer !== notice.customer_id ||
     invoice.subscription !== notice.subscription_id
@@ -139,10 +140,10 @@ export function subscriptionEmail(
       details.push("Your subscription is still scheduled to end on " + date(new Date(notice.cancel_at), zone) + ".");
     action = hosted ? "Pay invoice" : "Manage billing and invoices";
   }
-  return render(notice.recipient, subject, intro, details, action, hosted ?? billingUrl, billingUrl, from);
+  return render(notice.recipient, subject, intro, details, action, hosted ?? billingUrl, billingUrl, from, live);
 }
 
-function cancellationEmail(notice: Notice, billingUrl: string, from: string): Mail {
+function cancellationEmail(notice: Notice, billingUrl: string, from: string, live: boolean): Mail {
   if (!notice.deadline) throw new Error("Cancellation date unavailable");
   const zone = notice.timezone || "UTC";
   const ends = date(new Date(notice.deadline), zone);
@@ -155,11 +156,11 @@ function cancellationEmail(notice: Notice, billingUrl: string, from: string): Ma
     "Changed your mind? You can undo the cancellation in Settings → Subscription before " + ends + ".",
     "Your records stay in Hone after the subscription ends, and you can still download your invoices.",
   ];
-  return render(notice.recipient, subject, intro, details, "Manage subscription", billingUrl, billingUrl, from);
+  return render(notice.recipient, subject, intro, details, "Manage subscription", billingUrl, billingUrl, from, live);
 }
 
 function render(to: string, subject: string, intro: string, details: string[], action: string, target: string,
-  billingUrl: string, from: string): Mail {
+  billingUrl: string, from: string, live: boolean): Mail {
   const lines = [intro, ...details];
   const text = [
     subject,
@@ -181,14 +182,13 @@ ${details.map((line) => '<p style="margin:8px 0;line-height:1.5">' + escapeHtml(
 </div>
 <p style="margin:24px 0 16px"><a style="display:inline-block;padding:12px 16px;border-radius:6px;background:#181816;color:white;text-decoration:none;font-weight:bold" href="${escapeHtml(target)}">${action}</a></p>
 <a style="color:#454542" href="${escapeHtml(billingUrl)}">Billing settings</a>
-<p style="margin:24px 0 0;color:#62625f;font-size:12px">Sandbox billing email. No real payment was taken.</p>
-</td></tr></table></td></tr></table></body></html>`;
+${live ? "" : '<p style="margin:24px 0 0;color:#62625f;font-size:12px">Sandbox billing email. No real payment was taken.</p>\n'}</td></tr></table></td></tr></table></body></html>`;
   return {
     from,
     to,
-    subject: "[Test] " + subject,
+    subject: live ? subject : "[Test] " + subject,
     html,
-    text: text + "\n\nSandbox billing email. No real payment was taken.",
+    text: live ? text : text + "\n\nSandbox billing email. No real payment was taken.",
   };
 }
 
