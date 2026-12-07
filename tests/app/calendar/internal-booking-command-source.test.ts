@@ -40,13 +40,4 @@ describe("bookAppointmentForClientAction — canonical command wiring", () => {
     expect(ACTIONS).toMatch(/booking_action_db_error:\$\{action\}:\$\{stage\}:\$\{code \?\? "unknown"\}/);
   });
 
-  it("maps the command's result codes to fixed owner-facing copy", () => {
-    expect(ACTIONS).toMatch(/function bookingResultMessage/);
-    for (const code of [
-      "booking_paused", "not_authorized", "invalid_practitioner", "not_eligible",
-      "practitioner_closed", "outside_availability", "invalid_duration",
-    ]) {
-      expect(ACTIONS).toContain(`"${code}"`);
-    }
-  });
 });

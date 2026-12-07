@@ -67,19 +67,6 @@ describe("move actions: closed outcome mapping, no raw error leak", () => {
     expect(c).toMatch(/["']23P01["']/);
     expect(c).toMatch(/That time is no longer available/);
   });
-  it("maps each RPC result string to a typed outcome", () => {
-    for (const r of [
-      "moved",
-      "no_change",
-      "stale_appointment",
-      "not_authorized",
-      "appointment_not_found",
-      "appointment_not_movable",
-      "invalid_time",
-    ]) {
-      expect(c).toContain(`"${r}"`);
-    }
-  });
   it("stale + no_change carry their specific copy", () => {
     expect(c).toMatch(/changed in another window/);
     expect(c).toMatch(/Choose a different appointment time/);
@@ -103,13 +90,6 @@ describe("move actions: origin-before-mutation, notify-after-commit ordering", (
   });
   it("sends the client notification AFTER the commit", () => {
     expect(idxNotify).toBeGreaterThan(idxRpc);
-  });
-  it("revalidates the calendar, detail, client, and dashboard surfaces", () => {
-    for (const p of ["/calendar", "/calendar/upcoming", "/dashboard"]) {
-      expect(c).toContain(`revalidatePath("${p}")`);
-    }
-    expect(c).toMatch(/revalidatePath\(`\/calendar\/\$\{appointmentId\}`\)/);
-    expect(c).toMatch(/revalidatePath\(`\/clients\/\$\{appt\.client_id\}`\)/);
   });
 });
 

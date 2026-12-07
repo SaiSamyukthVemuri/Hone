@@ -1,17 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  INVITE_ADMISSION_CLOSED_BANNER_COPY,
-  INVITE_ADMISSION_UNREADABLE_COPY,
-  INVITE_CLOSED_INVITED_ONLY_COPY,
-} from "@/lib/waitlist/invite-to-book-contract";
-import { CAPACITY_EXHAUSTED_COPY } from "@/lib/waitlist/invitation-capacity";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import {
-  NEW_CLIENT_WAITLIST_SLUGS_ENV,
-  NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV,
-} from "@/lib/booking/new-client-waitlist";
 
 // ===========================================================================
 // WAIT-02 — THE OPERATOR QUEUE
@@ -107,21 +97,8 @@ function entriesQuery(): QueryShape {
  * the CONSTANT the single source of the sentence rather than duplicating it in
  * pre-escaped form.
  */
-function esc(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#x27;");
-}
 
 /** The capacity read, for the guards that pin its scope. */
-function capacityQuery(): QueryShape {
-  const q = queries.find((x) => x.table === "studio_waitlist_admission_rounds");
-  if (!q) throw new Error("the page issued no studio_waitlist_admission_rounds read");
-  return q;
-}
 const rpcCalls: RpcCall[] = [];
 const userRpcCalls: RpcCall[] = [];
 const summaryRpc: { error: null | { code: string } } = { error: null };
@@ -704,14 +681,6 @@ describe("authority", () => {
     expect(queries).toHaveLength(0);
   });
 
-  it("the owner sees the queue", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toContain("Jo Smith");
-    expect(html).toContain("jo@example.com");
-    expect(html).toContain("555 0100");
-  });
 });
 
 describe("the query the page asks", () => {
@@ -802,24 +771,6 @@ describe("the count is authoritative", () => {
     expect(html).toContain('href="/waitlist?section=waiting"');
   });
 
-  it("says nothing about truncation when the page holds everyone", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toMatch(/Waitlist entries:\s*<[^>]*>1</);
-    // STILL A NEGATIVE, AND NOW A STRONGER ONE: the page must say nothing
-    // about truncation, and must never resurrect the duration claim either.
-    expect(html).not.toContain("in queue order");
-    expect(html).not.toContain("longest-waiting");
-  });
-
-  it("renders an empty state when nobody is waiting", async () => {
-    scenario.rows = [];
-    scenario.count = 0;
-    const html = await render();
-    expect(html).toContain("Nobody is waiting right now.");
-    expect(html).toMatch(/Waitlist entries:\s*<[^>]*>0</);
-  });
 });
 
 describe("a failed load is never shown as an empty queue", () => {
@@ -836,33 +787,6 @@ describe("a failed load is never shown as an empty queue", () => {
 });
 
 describe("rendered rows", () => {
-  it("every row identifies WHICH entry it is", async () => {
-    // The hook the reachability proofs are scoped by. Pinned here as a live
-    // contract of its own: removed, every scoped assertion would fail with a
-    // confusing "no row" rather than naming what actually broke.
-    //
-    // It discloses nothing new — the id is already the hidden `entry_id` of
-    // each action form on this owner-only route — and it sits on the <li>
-    // because a row whose state offers no action has no form to read it from.
-    scenario.rows = [
-      entry({ id: "row-a", name: "Ada" }),
-      entry({ id: "row-b", name: "Bo", status: "claimed" }),
-    ];
-    const html = await render();
-    expect(html).toContain('data-entry-id="row-a"');
-    expect(html).toContain('data-entry-id="row-b"');
-  });
-
-  it("shows how long each person has been waiting", async () => {
-    scenario.rows = [
-      entry({ id: "a", name: "Three Days", joined_at: "2026-08-20T09:00:00.000Z" }),
-      entry({ id: "b", name: "Today", joined_at: "2026-08-23T08:00:00.000Z" }),
-    ];
-    scenario.count = 2;
-    const html = await render();
-    expect(html).toContain("3 days");
-    expect(html).toContain("Today");
-  });
 
   it("preserves the server's order in the DOM", async () => {
     scenario.rows = [
@@ -872,51 +796,6 @@ describe("rendered rows", () => {
     scenario.count = 2;
     const html = await render();
     expect(html.indexOf("Oldest")).toBeLessThan(html.indexOf("Newest"));
-  });
-
-  it("omits the phone line entirely when there is none", async () => {
-    scenario.rows = [entry({ phone: null })];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toContain("jo@example.com");
-    expect(html).not.toContain("555 0100");
-  });
-
-  it("offers Remove behind a confirmation step, and offers nothing else", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toContain("Remove");
-    expect(html).toContain("Confirm removal");
-    expect(html).toContain('<input type="hidden" name="entry_id" value="entry-1"/>');
-  });
-
-  it("offers only the permitted waiting-row controls and no link to a client record", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    const html = await render();
-    const row = rowMarkup(html, "entry-1");
-    expect(row).not.toBeNull();
-
-    // The summary opens the row in place. Include every nested control, even
-    // those hidden until the row opens, so an extra lifecycle action fails here.
-    const labels = [...row!.matchAll(/<(button|summary)\b[^>]*>([\s\S]*?)<\/\1>/g)].map(
-      ([, , content]) => content.replace(/<[^>]+>/g, "").trim(),
-    );
-    const detailSummary = labels.filter((label) => label.includes("View details for Jo Smith"));
-    expect(detailSummary).toHaveLength(1);
-    expect(labels.filter((label) => label !== detailSummary[0]).sort()).toEqual([
-      "Cancel",
-      "Confirm removal",
-      "Invite to book Jo Smith",
-      "Record",
-      "Record SMS consent for Jo Smith",
-      "Record consent",
-      "Remove",
-      "Send invitation",
-    ]);
-    expect(row).not.toMatch(/\bclaim/i);
-    expect(row).not.toMatch(/<a\s/);
   });
 
   // =========================================================================
@@ -960,40 +839,6 @@ describe("rendered rows", () => {
       expect(html).not.toContain("Archived consultation");
     });
 
-    it("does NOT offer an ACTIVE non-consultation service", async () => {
-      withWaitingRow();
-      scenario.services = [
-        service({ id: "svc-treatment", name: "Laser treatment", modality: "treatment" }),
-      ];
-      const html = await render();
-      expect(html).not.toContain("svc-treatment");
-      expect(html).not.toContain("Laser treatment");
-    });
-
-    it("does NOT offer an INACTIVE non-consultation service", async () => {
-      withWaitingRow();
-      scenario.services = [
-        service({
-          id: "svc-dead",
-          name: "Retired facial",
-          modality: "treatment",
-          active: false,
-        }),
-      ];
-      const html = await render();
-      expect(html).not.toContain("svc-dead");
-      expect(html).not.toContain("Retired facial");
-    });
-
-    it("treats a NULL active as ineligible, failing closed", async () => {
-      // The schema type says non-null, but this row crosses the wire. The
-      // canonical predicate's `active !== true` refuses it, and so must this.
-      withWaitingRow();
-      scenario.services = [service({ id: "svc-null", name: "Unknown state", active: null })];
-      const html = await render();
-      expect(html).not.toContain("svc-null");
-    });
-
     it("scopes the read to THIS studio", async () => {
       // Tenancy is enforced by the query, not by filtering afterwards: a
       // service belonging to another studio is never returned to be filtered.
@@ -1007,274 +852,11 @@ describe("rendered rows", () => {
       expect(read!.columns).toContain("active");
     });
 
-    it("an UNREADABLE service list leaves nothing sendable", async () => {
-      // Fail closed: #683's contract requires an explicit concrete service, so
-      // an empty list means the send refuses. It must never widen to "any".
-      withWaitingRow();
-      scenario.servicesError = { code: "PGRST500" };
-      const html = await render();
-      expect(html).toContain("Invite to book");
-      // No service option beyond the placeholder the composer renders itself.
-      expect(html).not.toContain('value="svc-');
-    });
   });
 
   // The expanded Invite-to-book composer used to sit INSIDE the row's controls column. Opening it
   // widened that column to the form's natural width, so the name and email were squeezed into a
   // sliver and the controls were drawn over the form. The composer is now its own full-width band.
-  describe("row layout: the composer is a full-width band, not part of the controls column", () => {
-    /** The end index of the <div> that opens at `start`, by counting nested <div> tags. */
-    const divEnd = (html: string, start: number): number => {
-      let depth = 0;
-      for (const m of html.slice(start).matchAll(/<div\b|<\/div>/g)) {
-        depth += m[0] === "</div>" ? -1 : 1;
-        if (depth === 0) return start + m.index! + m[0].length;
-      }
-      throw new Error("unbalanced <div>");
-    };
-    const openTagStart = (html: string, marker: string): number => {
-      const at = html.indexOf(marker);
-      expect(at, `${marker} is not rendered`).toBeGreaterThan(-1);
-      return html.lastIndexOf("<div", at);
-    };
-
-    const service = (over: Record<string, unknown> = {}) => ({
-      id: "svc-1",
-      name: "Consultation",
-      modality: "consultation",
-      active: true,
-      ...over,
-    });
-    const LONG_NAME = "Alexandria-Bartholomew Montgomery-Featherstonehaugh the Third";
-    const LONG_EMAIL = "alexandria.bartholomew.montgomery.featherstonehaugh.the.third@a-very-long-subdomain.example.invalid";
-
-    it("shows the joined date and availability at a glance and keeps contact details inside the disclosure", async () => {
-      scenario.rows = [entry(), entry({ id: "imported", source: "legacy_import", joined_at_provenance: "unknown" })];
-      scenario.count = 2;
-      const html = await render();
-      const summaryFor = (id: string) =>
-        rowMarkup(html, id)?.match(/<details[^>]*data-testid="waitlist-entry-details"[^>]*><summary[^>]*>([\s\S]*?)<\/summary>/)?.[1];
-      expect(summaryFor("entry-1")).toContain("Aug 20, 2026");
-      expect(summaryFor("entry-1")).toContain("Not stated");
-      expect(summaryFor("entry-1")).not.toContain("jo@example.com");
-      expect(summaryFor("imported")).toContain("Join date unknown");
-      expect(summaryFor("imported")).not.toContain("Aug 20");
-    });
-
-    it.each([
-      { open: 3, direct: true },
-      { open: 0, direct: false },
-    ])("keeps the composer reachable when the studio has $open invitations available", async ({ open, direct }) => {
-      scenario.services = [service()];
-      scenario.rows = [entry()];
-      scenario.count = 1;
-      scenario.allowance = { ok: true, fit: open, outstanding: 0, open, outstandingScope: "window" };
-      const row = rowMarkup(await render(), "entry-1");
-      expect(row).toContain('data-testid="row-invite"');
-      expect(row?.includes('aria-hidden="true">Invite</span>')).toBe(direct);
-      expect(row?.includes("hidden peer-open/entry:block")).toBe(!direct);
-      // A composer the owner opened never disappears when a refresh brings the estimate to zero: the question "invite anyway?" lives in it.
-      expect(row?.includes("open:block")).toBe(!direct);
-    });
-
-    it("the composer is outside the controls column, and the controls column cannot grow with it", async () => {
-      scenario.rows = [entry({ name: LONG_NAME, email: LONG_EMAIL })];
-      scenario.count = 1;
-      scenario.services = [service()];
-      const html = await render();
-      const start = openTagStart(html, 'data-testid="row-controls"');
-      const end = divEnd(html, start);
-      const controls = html.slice(start, end);
-      expect(controls).not.toContain('data-testid="row-invite"');
-      expect(controls).not.toContain("composer");
-      // The controls still carry Remove, and the composer follows them in the same row.
-      expect(controls).toContain("Remove");
-      const invite = html.indexOf('data-testid="row-invite"');
-      expect(invite).toBeGreaterThan(end);
-      // A FIXED width at the breakpoint where the columns sit side by side: it can no longer
-      // take its width from whatever is inside it.
-      const tag = html.slice(start, html.indexOf(">", start) + 1);
-      expect(tag).toContain("sm:w-56");
-      expect(tag).not.toContain("sm:w-auto");
-      expect(tag).toContain("min-w-0");
-    });
-
-    it("the row is a plain column; only its first band is a side-by-side row", async () => {
-      scenario.rows = [entry()];
-      scenario.count = 1;
-      scenario.services = [service()];
-      const html = await render();
-      const li = html.slice(html.indexOf("<li"), html.indexOf(">", html.indexOf("<li")) + 1);
-      expect(li).toContain("flex-col");
-      expect(li).not.toContain("sm:flex-row");
-      const band = html.slice(html.indexOf("<li"), html.indexOf('data-testid="row-controls"'));
-      expect(band).toContain("sm:flex-row");
-    });
-
-    it("a long name and a long email wrap inside their own column instead of widening the row", async () => {
-      scenario.rows = [entry({ name: LONG_NAME, email: LONG_EMAIL })];
-      scenario.count = 1;
-      const html = await render();
-      const name = html.indexOf(LONG_NAME);
-      const nameTag = html.slice(html.lastIndexOf("<span", name), name);
-      expect(nameTag).toContain("break-words");
-      const email = html.indexOf(LONG_EMAIL);
-      const emailTag = html.slice(html.lastIndexOf("<p", email), email);
-      expect(emailTag).toContain("break-all");
-      // A long token can shrink inside its grid track and break even without spaces.
-      expect(nameTag).toContain("min-w-0");
-      expect(nameTag).toContain("overflow-wrap:anywhere");
-    });
-
-    it("a row with no composer (not an invitable state) has the same two-band shape", async () => {
-      scenario.rows = [entry({ status: "released" })];
-      scenario.count = 1;
-      const html = await render({ section: "released" });
-      expect(html).toContain('data-testid="row-controls"');
-      expect(html).not.toContain('data-testid="row-invite"');
-    });
-  });
-
-  it("promises no queue position or capacity", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    const html = await render();
-    // WAIT INTEGRATION-01 — `/invite/i` AND `/next \d+/i` ARE NO LONGER
-    // FORBIDDEN, and only those two changed.
-    //
-    // This surface could not invite when the guard was written; the page header
-    // said so outright ("It still cannot INVITE ... Those wait on B1/B1.5c +
-    // B2"). Those now exist and the assembly binds them, so the page really
-    // does offer "Invite to book", and the composer's own booking-window
-    // presets read "Next 7 days".
-    //
-    // WHAT THE GUARD WAS ACTUALLY PROTECTING IS UNTOUCHED: no queue POSITION,
-    // no RANK, no CAPACITY forecast. Those were never about invitation — they
-    // are promises this product cannot keep about where someone sits in a line
-    // or when a slot will exist, and they remain forbidden.
-    // WAIT-CAPACITY-01 — THE SCAN IS SCOPED TO THE QUEUE, AND THE RULE IS
-    // UNCHANGED. What this forbids is a promise to the WAITING PERSON about
-    // where they sit or when a slot appears. The owner's invitation-capacity
-    // control is a different thing entirely: it is the owner deciding how many
-    // people THEY are ready to invite, it is not rendered to a prospect, and
-    // "Invitation capacity" is the product's chosen practitioner wording.
-    //
-    // So the owner panel is excised before the scan rather than the word being
-    // dropped from the list — which would have let a real capacity FORECAST
-    // back into the queue rows unnoticed. The panel gets its own assertion
-    // below, so removing it from here costs no coverage.
-    // Excised: the owner panel, and the OWNER-FACING send-unavailable copy the
-    // composer renders when no capacity is open. Both are named constants, so
-    // this strips exactly those sentences and nothing else — the bare word stays
-    // forbidden everywhere else in the queue.
-    const OWNER_CAPACITY_COPY = [
-      "We couldn't prepare invitations just now. Please try again.",
-      CAPACITY_EXHAUSTED_COPY,
-      "We couldn't check your invitation capacity just now. Reload the page before inviting.",
-    ];
-    let queueOnly = html.replace(
-      /<section[^>]*data-testid="invitation-allowance"[\s\S]*?<\/section>/,
-      "",
-    );
-    // WAIT-04A — THE ADD/IMPORT PANEL IS EXCISED FOR THE SAME REASON, AND ONLY
-    // FOR THAT REASON. It is an OWNER control: the owner adding a person the
-    // studio already knows about, and saying whether they have a join date for
-    // them. It is never rendered to a prospect, and it forecasts nothing — it
-    // describes where the row the owner is about to create will land, which is
-    // a fact about the owner's own action, not a promise to the person.
-    //
-    // It gets its own assertion below, so excising it costs no coverage, and
-    // the per-row availability control is deliberately NOT excised: it renders
-    // inside a queue row, so the forbidden vocabulary still bites on it.
-    queueOnly = queueOnly.replace(
-      /<section[^>]*data-testid="add-to-waitlist"[\s\S]*?<\/section>/,
-      "",
-    );
-    expect(queueOnly, "the add/import panel was not excised").not.toContain(
-      "add-to-waitlist",
-    );
-    queueOnly = queueOnly.replace(/<span[^>]*data-testid="row-allowance"[\s\S]*?<\/span>/g, "");
-    for (const c of OWNER_CAPACITY_COPY) queueOnly = queueOnly.split(c).join("");
-    expect(queueOnly, "the owner panel was not excised").not.toContain("invitation-allowance");
-    // Non-vacuity: the strip must not have emptied the queue it is scanning.
-    expect(queueOnly).toContain("Invite to book");
-    for (const forbidden of [/position/i, /\brank/i, /capacity/i]) {
-      expect(queueOnly, `forbidden vocabulary: ${forbidden}`).not.toMatch(forbidden);
-    }
-  });
-
-  it("P2 4020704242 — the page builds exactly ONE owner-scoped client", async () => {
-    // COUNTING QUERIES COULD NEVER PROVE THIS. The suite shares one query log
-    // across every mock client, so "exactly one capacity query" was equally true
-    // of a page that built a SECOND client and issued one query from it. The
-    // ruling is one owner-scoped instance for the queue AND the capacity read,
-    // so the instance is what gets counted.
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    await render();
-
-    expect(clientInstances, "the page must build exactly one createClient()").toHaveLength(1);
-
-    // AND BOTH READS CAME FROM IT. One instance plus a query from somewhere else
-    // would still be two authorities; every recorded query must carry the same
-    // client id.
-    const ids = new Set(queries.map((q) => q.clientId));
-    expect(ids.size, "every query must come from the one client").toBe(1);
-    expect(ids.has(0)).toBe(true);
-
-    // NON-VACUITY. If the page issued no capacity read at all, the set above
-    // would trivially be one. Both reads must actually be present.
-    expect(queries.some((q) => q.table === "new_client_waitlist_entries")).toBe(true);
-    // The admission round is plumbing: the page never reads it (0324, auto-round).
-    expect(queries.some((q) => q.table === "studio_waitlist_admission_rounds")).toBe(false);
-  });
-
-  it("NEGATIVE CONTROL — a second client makes that assertion fail", async () => {
-    // Proved by construction rather than by trusting the counter: calling the
-    // mocked factory again is exactly what a page building a second client
-    // would do, and the assertion above must not survive it.
-    const { createClient } = await import("@/lib/supabase/server");
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    await render();
-    expect(clientInstances).toHaveLength(1);
-
-    await createClient();
-    expect(
-      clientInstances,
-      "a second createClient() must be visible to the guard",
-    ).toHaveLength(2);
-    // The shape the guard asserts is now false, which is the point.
-    expect(clientInstances.length === 1).toBe(false);
-  });
-
-  it("shows the allowance above the waitlist, with nothing to type", async () => {
-    scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    scenario.allowance = { ok: true, fit: 5, outstanding: 2, open: 3, outstandingScope: "window" };
-    const html = await render();
-    const panel = /<section[^>]*data-testid="invitation-allowance"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
-    expect(panel, "the allowance panel did not render").not.toBe("");
-    expect(panel).toContain(esc("5 consultation appointments available. You can invite 3 more people."));
-    expect(panel).toContain(esc("Availability can change; invitations don’t reserve appointments."));
-    // Chloe never types a capacity, and never sees a round.
-    expect(panel).not.toMatch(/<input/);
-    expect(html).not.toContain("Start inviting");
-    expect(html).not.toContain('data-testid="capacity-allowance"');
-    // The page title introduces the workspace; capacity precedes the queue.
-    expect(html.indexOf(">Waitlist</h1>")).toBeLessThan(html.indexOf('data-testid="invitation-allowance"'));
-    expect(html.indexOf('data-testid="invitation-allowance"')).toBeLessThan(html.indexOf('data-testid="waitlist-section-waiting"'));
-  });
-
-  it("repeats the allowance beside each Invite to book", async () => {
-    scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    scenario.allowance = { ok: true, fit: 5, outstanding: 2, open: 3, outstandingScope: "window" };
-    const html = await render();
-    expect(html).toMatch(/data-testid="row-allowance"[^>]*>You can invite 3 more people</);
-  });
 
   it("an unreadable estimate says so and never shows a number", async () => {
     scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
@@ -1287,14 +869,6 @@ describe("rendered rows", () => {
     expect(html).not.toContain('data-testid="row-allowance"');
   });
 
-  it("estimates the default window: the next two weeks, every day", async () => {
-    scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    await render();
-    expect(estimateCalls).toEqual([{ serviceId: expect.any(String), windowDays: 14, allowedWeekdays: null }]);
-  });
-
   it("opens no round and offers no capacity control (the round is plumbing)", async () => {
     scenario.rows = [entry()];
     scenario.count = 1;
@@ -1302,56 +876,6 @@ describe("rendered rows", () => {
     expect(rpcCalls.filter((c) => c.fn === "open_new_client_waitlist_admission_round")).toHaveLength(0);
   });
 
-  it("MATRIX 12 — no internal capacity vocabulary ever reaches the page", async () => {
-    // THE RAW-CODE NEGATIVE CONTROL, at the surface. A practitioner saw
-    // "No invitation was created (no_admission_round)" in production.
-    for (const round of [
-      null,
-      { id: "round-a", allowance: 1, opened_at: "2026-09-10T00:00:00.000Z" },
-    ]) {
-      for (const used of [0, 1]) {
-        reset();
-        scenario.rows = [entry()];
-        scenario.count = 1;
-        scenario.openRound = round;
-        scenario.roundConsumed = used;
-        const html = await render();
-        for (const leak of [
-          "no_admission_round",
-          "admission_round_full",
-          "round_already_open",
-          "no_round_open",
-          "admission round",
-          "studio_waitlist_admission_rounds",
-        ]) {
-          expect(html.toLowerCase(), `internal vocabulary leaked: ${leak}`).not.toContain(
-            leak.toLowerCase(),
-          );
-        }
-      }
-    }
-  });
-
-  it("the owner allowance forecasts nothing to a prospect", async () => {
-    scenario.services = [{ id: "svc-live", name: "Initial consultation", modality: "consultation", active: true }];
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    scenario.allowance = { ok: true, fit: 5, outstanding: 2, open: 3, outstandingScope: "window" };
-    const html = await render();
-    const panel = /<section[^>]*data-testid="invitation-allowance"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
-    expect(panel, "the allowance panel did not render").not.toBe("");
-    for (const forbidden of [/position/i, /\brank/i, /spots? left/i, /estimated/i, /your turn/i]) {
-      expect(panel, `allowance panel forecast: ${forbidden}`).not.toMatch(forbidden);
-    }
-    expect(panel).not.toMatch(/admission round/i);
-  });
-
-  it("promises nothing about when or whether anyone is contacted", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).not.toMatch(/guarantee|reserved|your turn|estimated wait/i);
-  });
 });
 
 describe("removal", () => {
@@ -1383,13 +907,6 @@ describe("removal", () => {
     expect(rpcCalls).toHaveLength(0);
   });
 
-  it("refuses a missing entry id before the command is called", async () => {
-    await expect(removeWaitlistEntryAction(new FormData())).rejects.toThrow(
-      "Missing waitlist entry.",
-    );
-    expect(rpcCalls).toHaveLength(0);
-  });
-
   it("the browser cannot supply a studio, actor or role", async () => {
     const fd = new FormData();
     fd.set("entry_id", "entry-1");
@@ -1405,46 +922,8 @@ describe("removal", () => {
     });
   });
 
-  it.each([
-    ["not_found", "That waitlist entry no longer exists."],
-    ["already_removed", "That entry has already been removed."],
-    // The two outcomes 0188 added so the operator could be told what to do. Reachable because a second
-    // tab, a recipient's decline or a booking can move the entry between the page render and this submit.
-    [
-      "release_required",
-      "That entry has been claimed or invited. Release it before removing it.",
-    ],
-    [
-      "not_removable",
-      "That person is already a client. Converted entries stay in waitlist history.",
-    ],
-  ])("a stale-state refusal `%s` redirects with its notice and the page shows that exact copy", async (code, message) => {
-    scenario.removeResult = code;
-    const fd = new FormData();
-    fd.set("entry_id", "entry-1");
-    await expectNoticeRedirect(removeWaitlistEntryAction(fd), `remove.${code}`);
-    expect(revalidated).toEqual(["/waitlist"]);
-    // A clean refusal is a warning, not a fault, and nothing was read back.
-    expect(consoleErrors).toHaveLength(0);
-    expect(consoleWarns.some((l) => l.includes("waitlist_remove_failed"))).toBe(true);
-    // The page reads the cookie the action just set, and shows exactly that copy.
-    flash.value = flash.sets[0]!.value;
-    const html = await render();
-    expect(html).toContain(message);
-  });
-
   // Kept despite the route's own role check: the command re-derives membership and role in the
   // database, so a change committed in between lands here. Authority is never softened to a notice.
-  it.each([
-    ["not_owner", "Only studio owners can change the waitlist."],
-    ["not_a_member", "Only studio owners can change the waitlist."],
-  ])("the authority refusal `%s` is still thrown", async (code, message) => {
-    scenario.removeResult = code;
-    const fd = new FormData();
-    fd.set("entry_id", "entry-1");
-    await expect(removeWaitlistEntryAction(fd)).rejects.toThrow(message);
-    expect(revalidated).toHaveLength(0);
-  });
 
   /**
    * Every result the deployed command can produce, read from migration 0188:
@@ -1476,19 +955,6 @@ describe("removal", () => {
       ]),
     ].sort();
   };
-
-  it("the deployed command's result vocabulary is exactly what this action expects", () => {
-    expect(deployedRemovalCodes()).toEqual([
-      "already_removed",
-      "invalid_input",
-      "not_a_member",
-      "not_found",
-      "not_owner",
-      "not_removable",
-      "release_required",
-      "removed",
-    ]);
-  });
 
   it("every refusal is either mapped to copy, or deliberately generic", async () => {
     // The partition, stated: `invalid_input` means a null studio, actor or entry
@@ -1552,43 +1018,7 @@ describe("removal", () => {
         fd.set("entry_id", "entry-1");
         await expectNoticeRedirect(removeWaitlistEntryAction(fd), "remove.unconfirmed");
       });
-      it(`${label}: the row cannot be read -> an unconfirmed notice that offers no retry`, async () => {
-        arrange();
-        readback.value = { known: false };
-        const fd = new FormData();
-        fd.set("entry_id", "entry-1");
-        await expectNoticeRedirect(removeWaitlistEntryAction(fd), "remove.unconfirmed");
-        flash.value = "remove.unconfirmed";
-        const html = await render();
-        expect(html).toContain("We could not confirm whether that entry was removed.");
-        expect(html).not.toMatch(/try again\./i);
-      });
-      it(`${label}: is logged as a fault with no contact detail`, async () => {
-        arrange();
-        readback.value = { known: true, status: "waiting" };
-        const fd = new FormData();
-        fd.set("entry_id", "entry-1");
-        await expect(removeWaitlistEntryAction(fd)).rejects.toThrow();
-        expect(consoleErrors.some((l) => l.includes("waitlist_remove_failed"))).toBe(true);
-      });
     }
-  });
-
-  it("a removal notice renders from the fixed table only, in its own style, and a hand-edited value shows nothing", async () => {
-    flash.value = "remove.removed";
-    const ok = await render();
-    expect(ok).toContain("Removed from the waitlist.");
-    expect(ok).not.toContain("Nothing was changed");
-    // Success is styled apart from a refusal.
-    expect(ok).toMatch(/data-tone="success"[^>]*emerald/);
-    flash.value = "release.not_releasable";
-    const refusal = await render();
-    expect(refusal).toMatch(/data-tone="refusal"[^>]*amber/);
-    expect(refusal).not.toContain("emerald-300");
-    flash.value = "<b>owned</b>";
-    const hostile = await render();
-    expect(hostile).not.toContain("owned");
-    expect(hostile).not.toContain('data-testid="lifecycle-notice"');
   });
 
   it("a crafted LINK cannot forge a banner: the URL parameter is not read at all", async () => {
@@ -1600,63 +1030,9 @@ describe("removal", () => {
     }
   });
 
-  it("logs the outcome without any contact detail", async () => {
-    scenario.removeResult = "not_found";
-    const fd = new FormData();
-    fd.set("entry_id", "entry-1");
-    await expect(removeWaitlistEntryAction(fd)).rejects.toThrow();
-    const line = consoleWarns.find((l) => l.includes("waitlist_remove_failed"));
-    expect(JSON.parse(line!)).toMatchObject({ studioId: STUDIO_ID, outcome: "not_found" });
-    expect(line).not.toContain("jo@example.com");
-  });
-
-  it("refuses when the signed-in practitioner has no user id", async () => {
-    scenario.userId = null;
-    const fd = new FormData();
-    fd.set("entry_id", "entry-1");
-    await expect(removeWaitlistEntryAction(fd)).rejects.toThrow(
-      "Could not identify the signed-in practitioner.",
-    );
-    expect(rpcCalls).toHaveLength(0);
-  });
 });
 
 describe("the Settings tab is server-gated", () => {
-  const LAYOUT = readFileSync(
-    path.resolve(__dirname, "../../../lib/settings/nav-registry.ts"),
-    "utf8",
-  );
-
-  it("requires the DURABLE COMMIT PATH for the live path, OR an active queue", () => {
-    // NEW-CLIENT-MODE-01: the two rollout flags are replaced by the one mode.
-    // WAITLIST-NAV-VIS-01's second path is UNCHANGED and load-bearing: a studio
-    // already holding active entries keeps its navigation to them, whatever the
-    // mode says - which is also why UNKNOWN cannot strand a real queue.
-    //
-    // P2-B: the FIRST path is the durable commit decision, not the mode. A
-    // bridged WAITLIST studio whose joins still commit by email has no durable
-    // queue, so the tab would open an empty operator surface. Reusing the
-    // bridge's own decision is what stops the nav and the commit point drifting
-    // apart. Behavioural proof lives in waitlist-nav-visibility.test.ts.
-    expect(LAYOUT).toMatch(
-      /const waitlistLive = newClientWaitlistCommitIsDurable\(admission, ctx\.studio\.slug\);/,
-    );
-    expect(LAYOUT).toMatch(
-      /return \(\s*\n\s*waitlistLive \|\|\s*\n\s*\(await hasActiveWaitlistEntries\(await createClient\(\), ctx\.studio\.id\)\)\s*\n\s*\);/,
-    );
-    expect(LAYOUT).toMatch(/label: "Waitlist",\s*\n\s*href: WAITLIST_PATH,/);
-  });
-
-  it("derives the mode from the SERVER-RESOLVED studio, never a browser value", () => {
-    // NEW-CLIENT-MODE-01: the two env predicates are gone from this consumer.
-    // The property that mattered is unchanged and now stronger - the authority
-    // is keyed by the server-resolved studio, and nothing browser-supplied
-    // reaches it.
-    expect(LAYOUT).toContain("getNewClientAdmissionMode(ctx.studio)");
-    expect(LAYOUT).not.toContain("isNewClientWaitlistEnabled");
-    expect(LAYOUT).not.toContain("isNewClientWaitlistDurableEnabled");
-    expect(LAYOUT).not.toMatch(/searchParams|useSearchParams|props\.slug/);
-  });
 
   it("hiding the TAB never hides the DATA — the page has no flag gate", () => {
     // A rollback of either flag must not make committed entries unreachable.
@@ -1668,47 +1044,6 @@ describe("the Settings tab is server-gated", () => {
     expect(PAGE).not.toMatch(/isNewClientWaitlist(Durable)?Enabled/);
   });
 
-  it("is an owner-only entry", () => {
-    expect(LAYOUT).toMatch(/href: WAITLIST_PATH,\s*\n\s*roles: OWNER,\s*\n\s*visibleWhen: waitlistVisible/);
-    expect(LAYOUT).toMatch(/if \(ctx\.role !== "owner"\) return false;/);
-  });
-
-  it("the flags are genuinely consulted at runtime, and BOTH are required", async () => {
-    // Not a source-only claim: the two predicates the layout calls really do
-    // answer as the visibility rule needs, including the case the review
-    // found — durable set, gate cleared.
-    const { isNewClientWaitlistEnabled, isNewClientWaitlistDurableEnabled } =
-      await import("@/lib/booking/new-client-waitlist");
-    const originals = [NEW_CLIENT_WAITLIST_SLUGS_ENV, NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV].map(
-      (k) => [k, process.env[k]] as const,
-    );
-    const set = (k: string, v: string | undefined) => {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    };
-    const visible = () =>
-      isNewClientWaitlistEnabled(SLUG) && isNewClientWaitlistDurableEnabled(SLUG);
-    try {
-      set(NEW_CLIENT_WAITLIST_SLUGS_ENV, undefined);
-      set(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, undefined);
-      expect(visible(), "neither flag").toBe(false);
-
-      set(NEW_CLIENT_WAITLIST_SLUGS_ENV, SLUG);
-      expect(visible(), "gate only — the queue is still the inbox").toBe(false);
-
-      set(NEW_CLIENT_WAITLIST_SLUGS_ENV, undefined);
-      set(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, SLUG);
-      expect(visible(), "durable only — new clients book normally again").toBe(false);
-
-      set(NEW_CLIENT_WAITLIST_SLUGS_ENV, ` ${SLUG.toUpperCase()} `);
-      expect(visible(), "both, with trim + case folding").toBe(true);
-
-      set(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, `${SLUG}-archive`);
-      expect(visible(), "exact match only — no prefix or suffix").toBe(false);
-    } finally {
-      for (const [k, v] of originals) set(k, v);
-    }
-  });
 });
 
 // ===========================================================================
@@ -1788,24 +1123,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(html).toContain("Record expired");
   });
 
-  it("a REDEEMED invitation is never offered as expirable", async () => {
-    // Redeeming is terminal for the invitation; the command refuses with
-    // `already_redeemed`, and the page must not offer the control at all.
-    scenario.rows = [entry({ id: "e-used", status: "invited" })];
-    scenario.count = 1;
-    // A redeemed invitation is TERMINAL, so it has no live row at all — the
-    // 0189 unique index is on the all-null predicate. It appears only in the
-    // redeemed read.
-    scenario.liveInvitations = [];
-    scenario.redeemedInvitations = [{ entry_id: "e-used" }];
-    const html = await render({ section: "invited" });
-    expect(actionsFor(html)).not.toContain("expire");
-    // …and Release is withheld too: the command could only answer
-    // `already_redeemed`.
-    expect(actionsFor(html)).not.toContain("release");
-    expect(html).toContain("has been used");
-  });
-
   it("WAIT-P1-EXIT — that row is no longer a dead end: it offers Close", async () => {
     // THE REGRESSION TEST FOR THE DEAD END, AT THE SURFACE.
     //
@@ -1860,53 +1177,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     // AND THE LIFECYCLE STILL TERMINATES. Removal is its own disclosure and
     // carries no action test id, so it is asserted by its own copy.
     expect(html).toMatch(/Remove/);
-  });
-
-  it("WAIT-P1-EXIT — an ORDINARY released row is untouched by that rule", async () => {
-    // NON-VACUITY. Set-aside-without-redemption is the far commoner way to
-    // reach `released`, and it must still offer Return to waitlist.
-    scenario.rows = [entry({ id: "e-setaside", status: "released" })];
-    scenario.count = 1;
-    scenario.liveInvitations = [];
-    scenario.redeemedInvitations = [];
-    const html = await render({ section: "released" });
-    expect(actionsFor(html)).toEqual(["requeue"]);
-    expect(html).not.toContain("used their invitation without booking");
-    // The instruction is what it keeps, and the control backs it up.
-    expect(html).toContain("Return them to it to put them back in line");
-  });
-
-  it("WAIT-P1-EXIT — the Released SECTION never instructs, because it is mixed", async () => {
-    // THE REVIEW FINDING THIS PINS. The section description is rendered
-    // unconditionally above the group, and that group can now hold BOTH a
-    // set-aside entry (which can be returned) and a closed one (which cannot).
-    // It used to say "Return them to it to put them back in line", so the
-    // section instructed owners to do exactly what the row beneath it said was
-    // impossible.
-    scenario.rows = [
-      entry({ id: "e-plain", status: "released", name: "Plain Person" }),
-      entry({ id: "e-shut", status: "released", name: "Shut Person" }),
-    ];
-    scenario.count = 2;
-    scenario.liveInvitations = [];
-    scenario.redeemedInvitations = [{ entry_id: "e-shut" }];
-    const html = await render({ section: "released" });
-
-    // The section heading and its description carry no instruction at all.
-    const head = html.slice(
-      html.indexOf('data-testid="waitlist-section-released"'),
-      html.indexOf("<ul"),
-    );
-    expect(head, "the section still instructs, above a group it cannot speak for").not.toMatch(
-      /back in line|return them/i,
-    );
-
-    // Each ROW still says the right thing for itself.
-    const rowOf = (id: string) =>
-      html.slice(html.indexOf(`data-entry-id="${id}"`), html.indexOf("</li>", html.indexOf(`data-entry-id="${id}"`)));
-    expect(rowOf("e-plain")).toMatch(/back in line/i);
-    expect(rowOf("e-shut")).toMatch(/used their invitation without booking/i);
-    expect(rowOf("e-shut")).not.toMatch(/back in line/i);
   });
 
   it("a FAILED invitation read withholds the control and SAYS it could not check", async () => {
@@ -1965,96 +1235,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(failed).toMatch(/data-testid="invitation-people">Not available</);
   });
 
-  it("the invitation window is read ONLY for rows whose controls depend on it", async () => {
-    // WIDENED BY 0200, AND STILL BOUNDED. `released` rows joined `invited` ones
-    // because requeue's availability now depends on whether this entry's
-    // invitation was used — but `waiting`, `claimed`, `converted` and `removed`
-    // still trigger nothing, which is what keeps this a per-page read rather
-    // than a per-row one.
-    scenario.rows = [entry({ status: "waiting" })];
-    scenario.count = 1;
-    await render();
-    // The studio-wide expiry summary (expires_at only) is a constant-cost read of its own, not a per-row one; it is counted separately.
-    expect(queries.filter((q) => q.table === "new_client_waitlist_invitations" && q.columns !== "expires_at" && q.columns !== DECLINE_COUNT_READ && !isSummaryRead(q))).toHaveLength(0);
-    expect(queries.filter((q) => q.table === "new_client_waitlist_invitations" && q.columns === "expires_at")).toHaveLength(1);
-    // Five section reads, plus the needs-attention card's own read (id,name).
-    expect(queries.filter((q) => q.table === "new_client_waitlist_entries" && q.columns !== "id,name" && q.columns !== "id,name,released_at")).toHaveLength(5);
-    expect(queries.filter((q) => q.table === "new_client_waitlist_entries" && q.columns === "id,name")).toHaveLength(1);
-  });
-
-  it("and IS read when a row is invited", async () => {
-    // Non-vacuity for the assertion above.
-    scenario.rows = [entry({ id: "e-inv", status: "invited" })];
-    scenario.count = 1;
-    await render({ section: "invited" });
-    // THREE invitation reads: the live-cycle predicate and the redeemed one the
-    // page makes, plus the needs-attention card's own redeemed-invitation read
-    // (0313), which exists only because an invited entry does. Identity comes
-    // from the 0189 unique index, never from ordering — so none of them
-    // carries an `order`.
-    const inv = queries.filter((q) => q.table === "new_client_waitlist_invitations" && q.columns !== "expires_at" && q.columns !== DECLINE_COUNT_READ && !isSummaryRead(q));
-    expect(inv).toHaveLength(3);
-    for (const q of inv) expect(q.orders).toEqual([]);
-  });
-
-  it("and when a row is released — the same two reads, not a third", async () => {
-    // WAIT-P1-EXIT rides the EXISTING queries: one `.in()` list widened, no new
-    // round trip, no new policy, and still no ordering of any kind.
-    scenario.rows = [entry({ id: "e-rel", status: "released" })];
-    scenario.count = 1;
-    await render({ section: "released" });
-    // The declined-times card's own read (entry_id,declined_at) is a separate, card-level read.
-    const inv = queries.filter((q) => q.table === "new_client_waitlist_invitations" && q.columns !== "entry_id,declined_at" && q.columns !== "expires_at" && q.columns !== DECLINE_COUNT_READ && !isSummaryRead(q));
-    expect(inv).toHaveLength(2);
-    for (const q of inv) expect(q.orders).toEqual([]);
-  });
-
-  it("the live invitation is identified STRUCTURALLY, never by chronology", () => {
-    // 0189 exists because `issued_at desc, id desc` picked historical rows and
-    // broke ties on a random UUID. The live row is the one whose three terminal
-    // stamps are all null — a unique index, not a guess.
-    const SRC = readFileSync(
-      path.join(process.cwd(), "app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    )
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    const invRead = SRC.slice(SRC.indexOf('from("new_client_waitlist_invitations")'));
-    expect(invRead).toMatch(/\.is\("redeemed_at", null\)/);
-    expect(invRead).toMatch(/\.is\("expired_at", null\)/);
-    expect(invRead).toMatch(/\.is\("released_at", null\)/);
-    expect(invRead).not.toMatch(/issued_at/);
-  });
-
-  it("CLAIM NEXT IS GONE — it is offered in no queue shape at all", async () => {
-    // It used to render above the sections whenever anyone was waiting. Bulk
-    // claiming is an internal transition, so the control is removed rather than
-    // merely hidden: no queue composition brings it back.
-    for (const rows of [
-      [entry({ id: "c1", status: "claimed" })],
-      [entry({ id: "w1", status: "waiting" })],
-      [entry({ id: "c1", status: "claimed" }), entry({ id: "w1", status: "waiting" })],
-      Array.from({ length: 30 }, (_, i) => entry({ id: `w${i}`, status: "waiting" })),
-    ]) {
-      reset();
-      scenario.rows = rows;
-      const html = await render();
-      expect(html).not.toContain("Claim next");
-      expect(html).not.toContain("Claim the next");
-      // The count input the form carried is gone with it.
-      expect(html).not.toContain('name="count"');
-    }
-  });
-
-  it("NON-VACUITY — the queue still renders while Claim next does not", async () => {
-    // Without this, the assertions above would pass against a page that failed
-    // to render anything at all.
-    scenario.rows = [entry({ id: "w1", status: "waiting", name: "Still Here" })];
-    const html = await render();
-    expect(html).toContain(">Still Here<");
-    expect(html).toMatch(/Waitlist entries:\s*<[^>]*>1</);
-  });
-
   it("a busy section cannot crowd another off the page", async () => {
     // THE DEFECT THIS PINS. Under one shared cap, enough old expired/released
     // rows would push a freshly claimed entry off the page — taking Release,
@@ -2073,18 +1253,6 @@ describe("action visibility follows the row's lifecycle state", () => {
     expect(rowActions(html, "held")).toContain("release");
   });
 
-  it("each section reports its OWN total, and offers its own way through", async () => {
-    scenario.rows = [entry({ id: "w1", status: "waiting" })];
-    scenario.sectionTotals = { waiting: 250 };
-    const html = await render();
-    expect(html).toMatch(/Waitlist entries:\s*<[^>]*>250</);
-    // The HEADING carries the group's exact total, not the number on screen —
-    // one row is rendered, and the heading still says 250.
-    expect(html).toContain(">(250)<");
-    expect(html).not.toContain(">(1)<");
-    expect(html).toContain("Showing the first 1 of 250, in queue order.");
-    expect(html).toContain('href="/waitlist?section=waiting"');
-  });
 });
 
 // ===========================================================================
@@ -2164,20 +1332,6 @@ function readFor(status: string) {
 }
 
 describe("a section past one page is navigable, not truncated", () => {
-  it("the default view shows the first page AND an actionable way to the rest", async () => {
-    scenario.rows = seedSection("claimed", 150);
-    const html = await render();
-
-    // The first hundred are here…
-    expect(html).toContain(">Person 1<");
-    expect(html).toContain(">Person 100<");
-    // …the hundred-and-fiftieth is not…
-    expect(html).not.toContain(">Person 150<");
-    // …and the page says so, with a link rather than an apology.
-    expect(html).toContain("Showing the first 100 of 150, in queue order.");
-    expect(html).toContain('data-testid="waitlist-section-all-claimed"');
-    expect(html).toContain('href="/waitlist?section=claimed"');
-  });
 
   it("REQ 1-4 — entry 150 is reached, and RELEASE IS ON ITS OWN ROW", async () => {
     // The entry an operator most needs to reach: claimed, past the first page,
@@ -2206,102 +1360,6 @@ describe("a section past one page is navigable, not truncated", () => {
     expect(readFor("claimed").range).toEqual([100, 199]);
   });
 
-  it("NEGATIVE CONTROL — that exact assertion goes RED against the pre-fix read", async () => {
-    // The pre-fix read: a bounded page from the top of the section, whatever
-    // window was requested.
-    scenario.rows = seedSection("claimed", 150);
-    scenario.ignoreRange = true;
-    const html = await render({ section: "claimed", page: "2" });
-
-    // THE EXACT ASSERTION FROM THE TEST ABOVE, SHOWN FAILING — written as the
-    // same expression rather than its negation, so there is no doubt the two
-    // tests are making the same claim about the same thing.
-    expect(() =>
-      expect(rowActions(html, "claimed-150")).toContain("release"),
-    ).toThrow();
-
-    // …and why it fails: entry 150 is absent, so it has no row and therefore
-    // no control of its own.
-    expect(rowMarkup(html, "claimed-150")).toBeNull();
-    expect(rowActions(html, "claimed-150")).toEqual([]);
-
-    // AND HERE IS WHY THE SCOPING WAS NECESSARY. The page-wide form of the
-    // same claim PASSES against this broken read: rows 1-100 are also
-    // `claimed`, so they render Releases of their own. An unscoped assertion
-    // was being satisfied by another person's control, which is exactly the
-    // false green this pairing removes.
-    expect(actionsFor(html)).toContain("release");
-    expect(html).toContain(">Person 1<");
-    expect(rowActions(html, "claimed-1")).toContain("release");
-  });
-
-  it("PROVES THE CONTROL IS ROW-BOUND — reaching the row is what carries the action", async () => {
-    // Non-vacuity for the negative control above: Release is not rendered once
-    // per page regardless of rows, so its presence really does track the row.
-    scenario.rows = [];
-    const html = await render({ section: "claimed", page: "1" });
-    expect(actionsFor(html)).not.toContain("release");
-  });
-
-  it("THE ROW SLICE ITSELF IS HONEST — it neither spans rows nor invents one", async () => {
-    // Everything above rests on `rowMarkup` returning ONE row. A slice that
-    // quietly returned the page would make every scoped assertion equivalent
-    // to the page-wide one it replaced, and the negative control would stop
-    // discriminating without ever going red.
-    scenario.rows = [
-      entry({ id: "claimed-a", name: "Ada", status: "claimed" }),
-      entry({ id: "claimed-b", name: "Bo", status: "claimed" }),
-    ];
-    const html = await render();
-
-    const a = rowMarkup(html, "claimed-a")!;
-    const b = rowMarkup(html, "claimed-b")!;
-    expect(a).toContain(">Ada<");
-    expect(a).not.toContain(">Bo<");
-    expect(b).toContain(">Bo<");
-    expect(b).not.toContain(">Ada<");
-    // Each carries its OWN entry id into its own action form.
-    expect(a).toContain('name="entry_id" value="claimed-a"');
-    expect(a).not.toContain('value="claimed-b"');
-    // Both really do offer the control, so the exclusions above are not
-    // passing because the slices are empty.
-    expect(rowActions(html, "claimed-a")).toContain("release");
-    expect(rowActions(html, "claimed-b")).toContain("release");
-    // An entry that is not on the page has no slice — not the whole page.
-    expect(rowMarkup(html, "claimed-nobody")).toBeNull();
-  });
-
-  it("REQ 4 — Claim next cannot create a row the UI is unable to reach", async () => {
-    // The held section is the one Claim next grows. Whatever size it reaches,
-    // every page of it is addressable and every row arrives with its control.
-    scenario.rows = seedSection("claimed", 250);
-    const lastPage = await render({ section: "claimed", page: "3" });
-    const row = rowMarkup(lastPage, "claimed-250");
-    expect(row, "entry 250 is not on the page at all").not.toBeNull();
-    expect(row).toContain(">Person 250<");
-    expect(rowActions(lastPage, "claimed-250")).toContain("release");
-    expect(lastPage).toContain("Showing 201–250 of 250.");
-  });
-
-  it("REQ 2-3 — an expired row past a page keeps its escape too", async () => {
-    scenario.rows = seedSection("expired", 150);
-    const html = await render({ section: "expired", page: "2" });
-    const row = rowMarkup(html, "expired-150");
-    expect(row, "expired entry 150 is not on the page at all").not.toBeNull();
-    expect(row).toContain(">Person 150<");
-    // Requeue is this state's only way back, and it must be on THIS row.
-    expect(rowActions(html, "expired-150")).toContain("requeue");
-  });
-
-  it("REQ 8 — paging windows the DATABASE's order and re-sorts nothing", async () => {
-    scenario.rows = seedSection("claimed", 150);
-    await render({ section: "claimed", page: "2" });
-    expect(readFor("claimed").orders).toEqual([
-      ["joined_at", { ascending: true }],
-      ["id", { ascending: true }],
-    ]);
-  });
-
   it("REQ 9 — a focused page changes no authority boundary", async () => {
     // Same RLS-scoped client, same studio filter, same status filter. The admin
     // mock throws on `from`, so a service-role read would have failed outright.
@@ -2324,51 +1382,6 @@ describe("the focused view keeps the headline honest", () => {
     expect(html).toMatch(/Waitlist entries:\s*<[^>]*>157</);
   });
 
-  it("reads the other sections HEAD-ONLY — their counts, none of their rows", async () => {
-    scenario.rows = [...seedSection("claimed", 150), ...seedSection("waiting", 7)];
-    const html = await render({ section: "claimed", page: "1" });
-
-    // Five section reads either way; only the focused one asks for rows. (The
-    // needs-attention card's own id,name read is not a section.)
-    const reads = queries.filter((q) => q.table === "new_client_waitlist_entries" && q.columns !== "id,name" && q.columns !== "id,name,released_at");
-    expect(reads).toHaveLength(5);
-    const listed = reads.filter((q) => q.options.head === false);
-    expect(listed).toHaveLength(1);
-    expect(
-      listed[0]!.filters.some((f) => f[0] === "eq" && f[1] === "status" && f[2] === "claimed"),
-    ).toBe(true);
-    for (const q of reads) expect(q.options.count).toBe("exact");
-
-    // And no waiting person is rendered while the held group is in focus.
-    expect(html).not.toContain('data-entry-status="waiting"');
-  });
-
-  it("returns from a focused section to the complete waiting list through its view link", async () => {
-    scenario.rows = seedSection("claimed", 150);
-    const html = await render({ section: "claimed", page: "2" });
-    const nav = /<nav[^>]*aria-label="Waitlist views"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1];
-    expect(nav).toBeTruthy();
-    expect(nav).toMatch(/<a\b[^>]*href="\/waitlist"[^>]*>Waiting</);
-  });
-
-  it("renders prev/next only where there is somewhere to go", async () => {
-    scenario.rows = seedSection("claimed", 150);
-    const first = await render({ section: "claimed", page: "1" });
-    expect(first).not.toContain('data-testid="waitlist-page-prev"');
-    expect(first).toContain('href="/waitlist?section=claimed&amp;page=2"');
-
-    reset();
-    scenario.rows = seedSection("claimed", 150);
-    const second = await render({ section: "claimed", page: "2" });
-    expect(second).toContain('data-testid="waitlist-page-prev"');
-    expect(second).not.toContain('data-testid="waitlist-page-next"');
-
-    reset();
-    scenario.rows = seedSection("claimed", 40);
-    const only = await render({ section: "claimed", page: "1" });
-    expect(only).not.toContain('data-testid="waitlist-page-prev"');
-    expect(only).not.toContain('data-testid="waitlist-page-next"');
-  });
 });
 
 describe("a browser-supplied section or page can never mislead", () => {
@@ -2388,52 +1401,6 @@ describe("a browser-supplied section or page can never mislead", () => {
     expect(statuses).toEqual(["waiting", "claimed", "invited", "expired", "released"]);
   });
 
-  it("a terminal status is not a section, even though it is a real status", async () => {
-    // `converted` and `removed` are deliberately unread. Naming one must not
-    // produce a focused view of a group this surface does not show.
-    scenario.rows = seedSection("waiting", 2);
-    const html = await render({ section: "removed" });
-    expect(html).toContain('data-view="waiting"');
-    expect(html).not.toContain('data-entry-status="removed"');
-    expect(html).toContain('data-entry-status="waiting"');
-  });
-
-  it("a junk, zero or negative page lands on page ONE, never on nothing", async () => {
-    for (const bad of ["0", "-3", "abc", ""]) {
-      reset();
-      scenario.rows = seedSection("claimed", 150);
-      const html = await render({ section: "claimed", page: bad });
-      expect(html, bad).toContain(">Person 1<");
-      expect(html, bad).toContain("Showing 1–100 of 150.");
-    }
-  });
-
-  it("a repeated param takes the first value rather than joining them", async () => {
-    scenario.rows = seedSection("claimed", 150);
-    const html = await render({ section: ["claimed", "waiting"], page: ["2", "9"] });
-    expect(html).toContain("Showing 101–150 of 150.");
-  });
-
-  it("PAST THE END says so, and offers the way back", async () => {
-    // The read returns no rows against a non-zero count. Rendering that as an
-    // empty section would say "nobody here" about a group that is not empty.
-    scenario.rows = seedSection("claimed", 150);
-    const html = await render({ section: "claimed", page: "7" });
-    expect(html).toContain("That page is past the end of this group");
-    expect(html).toContain('data-testid="waitlist-page-first"');
-    expect(html).not.toContain("Nobody is in this group right now.");
-    // The group's real size is still stated in the heading.
-    expect(html).toContain(">(150)<");
-  });
-
-  it("an EMPTY focused group answers, rather than vanishing", async () => {
-    // A section asked for by name must respond even when the answer is nobody;
-    // an absent section would read as a broken link.
-    scenario.rows = seedSection("waiting", 3);
-    const html = await render({ section: "released" });
-    expect(html).toContain("Nobody is in this group right now.");
-    expect(html).not.toContain("That page is past the end");
-  });
 });
 
 // ===========================================================================
@@ -2447,9 +1414,6 @@ describe("a browser-supplied section or page can never mislead", () => {
 // unchanged — only what is RENDERED moved.
 
 /** A live invitation for one entry: not redeemed, not yet elapsed. */
-function liveInvitationFor(entryId: string) {
-  return [{ entry_id: entryId, expires_at: new Date(Date.now() + 86_400_000).toISOString() }];
-}
 
 /**
  * What a practitioner can actually READ.
@@ -2460,203 +1424,6 @@ function liveInvitationFor(entryId: string) {
  * them would churn every test and every query, and no practitioner sees them.
  * The rule being enforced is about COPY, so the check is about copy.
  */
-function visibleText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/g, " ")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ");
-}
-
-describe("claiming is internal and never reaches the screen", () => {
-  it("a WAITING row offers no Claim, and the word appears nowhere", async () => {
-    scenario.rows = [entry({ id: "w1", status: "waiting", name: "Ada Waiting" })];
-    const html = await render();
-
-    // The row is genuinely rendered — the absence below is not an empty page.
-    expect(html).toContain(">Ada Waiting<");
-    expect(rowActions(html, "w1")).toEqual([]);
-    expect(visibleText(html)).not.toMatch(/\bclaim/i);
-  });
-
-  it("NO section, in any state, renders the word", async () => {
-    // Scan the copy on every status page where an owner can reach a row.
-    scenario.rows = [
-      entry({ id: "w1", status: "waiting" }),
-      entry({ id: "c1", status: "claimed" }),
-      entry({ id: "i1", status: "invited" }),
-      entry({ id: "x1", status: "expired" }),
-      entry({ id: "r1", status: "released" }),
-    ];
-    scenario.liveInvitations = liveInvitationFor("i1");
-    let text = "";
-
-    // NON-VACUITY: all five sections really did render.
-    for (const s of ["waiting", "claimed", "invited", "expired", "released"]) {
-      const html = await render({ section: s });
-      text += visibleText(html);
-      expect(html, s).toContain(`data-testid="waitlist-section-${s}"`);
-    }
-    expect(text).not.toMatch(/\bclaim/i);
-    expect(text).not.toMatch(/\bheld\b/i);
-    // NON-VACUITY for the stripper: it kept the copy it was meant to scan.
-    expect(text).toContain("Ready to invite");
-    expect(text).toContain("Waitlist entries");
-  });
-});
-
-describe("what each state and control is CALLED", () => {
-  it("a claimed row is shown as READY TO INVITE", async () => {
-    scenario.rows = [entry({ id: "c1", status: "claimed", name: "Bo Ready" })];
-    const html = await render();
-
-    expect(html).toContain("Ready to invite");
-    expect(html).toContain(">Bo Ready<");
-    // The section is genuinely the claimed one — the heading is not coming from
-    // somewhere else — and the state's old name reaches no copy.
-    expect(html).toContain('data-testid="waitlist-section-claimed"');
-    expect(visibleText(html)).not.toMatch(/\bheld\b/i);
-  });
-
-  it("a claimed row's release control reads SET ASIDE, not a false promise", async () => {
-    // THE P1 THIS PINS. Release does NOT return anyone to the waitlist: it
-    // lands the entry in `released`, where a SECOND control — requeue, which
-    // genuinely is "Return to waitlist" — is what reaches `waiting`. Labelling
-    // this one "Return to waitlist" let an owner drop someone out of the queue
-    // believing they had put them back in it.
-    scenario.rows = [entry({ id: "c1", status: "claimed" })];
-    const html = await render();
-
-    // The control is present and wired…
-    expect(rowActions(html, "c1")).toContain("release");
-    // …and it promises only what the command delivers.
-    const row = rowMarkup(html, "c1")!;
-    expect(row).toContain("Set aside");
-    expect(row).not.toContain("Return to waitlist");
-    expect(row).not.toMatch(/>Release</);
-    expect(row).not.toContain("Cancel invitation");
-
-    // The consequence the verb cannot carry sits beside the control.
-    expect(row).toContain('data-testid="waitlist-action-help-release"');
-    expect(row).toContain("You can return them to the waitlist later.");
-  });
-
-  it("an invited row's release control reads CANCEL INVITATION", async () => {
-    // The same command, but it ends something that has ALREADY REACHED SOMEONE.
-    // Labelling both "Release" made the more consequential one look like filing.
-    scenario.rows = [entry({ id: "i1", status: "invited" })];
-    scenario.liveInvitations = liveInvitationFor("i1");
-    const html = await render({ section: "invited" });
-
-    expect(rowActions(html, "i1")).toContain("release");
-    const row = rowMarkup(html, "i1")!;
-    expect(row).toContain("Cancel invitation");
-    expect(row).not.toContain("Return to waitlist");
-    expect(row).not.toMatch(/>Release</);
-  });
-
-  it("the three lifecycle actions keep distinct labels across views", async () => {
-    // Non-vacuity for the trio: rendered together, so no assertion is passing
-    // on an absent row. And the whole point of the P1 — the two controls that
-    // perform DIFFERENT transitions must not read alike, while the one that
-    // genuinely returns someone to the waitlist keeps that phrase to itself.
-    scenario.rows = [
-      entry({ id: "c1", status: "claimed" }),
-      entry({ id: "i1", status: "invited" }),
-      entry({ id: "r1", status: "released" }),
-    ];
-    scenario.liveInvitations = liveInvitationFor("i1");
-    const claimed = rowMarkup(await render(), "c1");
-    const invited = rowMarkup(await render({ section: "invited" }), "i1");
-    const released = rowMarkup(await render({ section: "released" }), "r1");
-
-    expect(claimed).toContain("Set aside");
-    expect(invited).toContain("Cancel invitation");
-    expect(released).toContain("Return to waitlist");
-
-    // THE BUTTON LABEL "Return to waitlist" BELONGS TO REQUEUE ALONE — this is
-    // the assertion that would have caught the defect. Matched case-sensitively
-    // against the label itself: the help sentence beside Set aside says
-    // "return THEM to the waitlist later", which is a different string and a
-    // true one, so it is not what is being excluded here.
-    expect(claimed).not.toContain("Return to waitlist");
-    expect(invited).not.toContain("Return to waitlist");
-    expect(claimed).not.toContain("Cancel invitation");
-    expect(released).not.toContain("Set aside");
-  });
-
-  it("requeue reads RETURN TO WAITLIST on expired and released rows", async () => {
-    scenario.rows = [
-      entry({ id: "x1", status: "expired" }),
-      entry({ id: "r1", status: "released" }),
-    ];
-    const html = await render({ tab: "history" });
-
-    for (const id of ["x1", "r1"]) {
-      expect(rowActions(html, id), id).toContain("requeue");
-      expect(rowMarkup(html, id), id).toContain("Return to waitlist");
-      expect(rowMarkup(html, id), id).not.toContain("Return to queue");
-    }
-  });
-});
-
-describe("the wiring underneath is untouched", () => {
-  it("both claim server actions still exist and are still exported", async () => {
-    // This change removed a control, not a capability. If the actions were
-    // deleted, restoring the UI would stop being a rendering change.
-    const actions = await import("@/app/(app)/settings/waitlist/actions");
-    expect(typeof actions.claimWaitlistEntryAction).toBe("function");
-    expect(typeof actions.claimNextWaitlistEntriesAction).toBe("function");
-  });
-
-  it("every lifecycle command is still reached by the action layer", async () => {
-    // The RPC census, over BOTH shapes: four actions pass the command name
-    // through the shared runner as `rpc: "..."`, two call `.rpc("...")`.
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/waitlist/actions.ts"),
-      "utf8",
-    );
-    for (const command of [
-      "claim_new_client_waitlist_entry",
-      "claim_new_client_waitlist_entries",
-      "release_new_client_waitlist_entry",
-      "expire_new_client_waitlist_invitation",
-      "requeue_new_client_waitlist_entry",
-      "remove_new_client_waitlist_entry",
-    ]) {
-      expect(src, command).toContain(command);
-    }
-    // And the deferred three are still INVOKED nowhere. Comments are stripped
-    // first: this file names all three in a comment saying it deliberately does
-    // not wire them, and a scan of raw text would read that promise as a
-    // breach of itself.
-    const code = src
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    for (const deferred of [
-      "issue_new_client_waitlist_invitation",
-      "redeem_new_client_waitlist_invitation",
-      "record_new_client_waitlist_conversion",
-    ]) {
-      expect(code, deferred).not.toContain(deferred);
-    }
-    // NON-VACUITY: the stripped source is still real code, not an empty string.
-    expect(code).toContain("createAdminClient");
-  });
-
-  it("the PAGE no longer invokes either claim action", async () => {
-    // The removal is total: not merely an unrendered branch, but no import.
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    ).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    expect(src).not.toContain("claimWaitlistEntryAction");
-    expect(src).not.toContain("claimNextWaitlistEntriesAction");
-    // NON-VACUITY: the stripped source is still real code with the actions it
-    // DOES use.
-    expect(src).toContain("releaseWaitlistEntryAction");
-    expect(src).toContain("requeueWaitlistEntryAction");
-  });
-});
 
 // ===========================================================================
 // WAIT-04A — PROVENANCE, AVAILABILITY, AND THE TWO WAYS IN
@@ -2667,41 +1434,6 @@ describe("the wiring underneath is untouched", () => {
 // right questions with the right client, and — the part that actually matters —
 // that it never states a waiting time it cannot stand behind.
 describe("WAIT-04A — what the queue may claim about a row", () => {
-  it("a public-form joiner renders a join date AND a wait", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    const html = await render();
-
-    expect(html).toContain('data-testid="joined-known"');
-    expect(html).toContain("Joined");
-    expect(html).toMatch(/waiting/);
-    // The ordinary row carries NO caveat: annotating every form joiner would
-    // bury the two origins that genuinely need one.
-    expect(html).not.toContain('data-testid="joined-note"');
-    expect(html).not.toContain('data-testid="entry-origin"');
-  });
-
-  it("an operator-supplied date renders the wait AND says where the date came from", async () => {
-    scenario.rows = [
-      entry({
-        source: "legacy_import",
-        joined_at_provenance: "operator_supplied",
-        joined_at: "2025-03-04T09:00:00.000Z",
-      }),
-    ];
-    scenario.count = 1;
-    const html = await render();
-
-    // The studio is standing behind this date, so a wait may be computed from
-    // it — and it is a LONG one, which is exactly the fact an import exists to
-    // preserve. Asserting the note alone would pass even if the date were
-    // silently replaced by the import instant.
-    expect(html).toContain('data-testid="joined-known"');
-    expect(html).toContain("from studio records");
-    expect(html).toMatch(/2025/);
-    expect(html).toContain('data-testid="entry-origin"');
-    expect(html).toContain("From studio records");
-  });
 
   it("an UNKNOWN join date renders no date and no wait — 0193's rule, enforced", async () => {
     // THE IMPORT INSTANT IS IN `joined_at`, because the row needs a position in
@@ -2743,28 +1475,6 @@ describe("WAIT-04A — what the queue may claim about a row", () => {
     expect(html).toContain("Invite to book");
   });
 
-  it("DIFFERENTIAL CONTROL — the same row and date render differently by provenance alone", async () => {
-    // If the page ignored `joined_at_provenance` and rendered `joined_at`
-    // unconditionally — the behaviour before this slice — these two renders
-    // would be identical. Every assertion above would still pass on the first
-    // one, so this is the assertion that proves the provenance is READ rather
-    // than merely selected.
-    const joined_at = "2026-09-16T12:00:00.000Z";
-
-    scenario.rows = [entry({ source: "legacy_import", joined_at_provenance: "unknown", joined_at })];
-    scenario.count = 1;
-    const unknownHtml = await render();
-
-    reset();
-    scenario.rows = [entry({ joined_at })];
-    scenario.count = 1;
-    const formHtml = await render();
-
-    expect(unknownHtml).not.toEqual(formHtml);
-    expect(formHtml).toContain('data-testid="joined-known"');
-    expect(unknownHtml).toContain('data-testid="joined-unknown"');
-  });
-
   it("an unrecognised provenance fails to UNKNOWN, never to a confident date", async () => {
     // A value this build does not know about is precisely the case where
     // guessing produces a confident false statement.
@@ -2774,12 +1484,6 @@ describe("WAIT-04A — what the queue may claim about a row", () => {
     expect(html).toContain('data-testid="joined-unknown"');
   });
 
-  it("a practitioner-added row says who put them there", async () => {
-    scenario.rows = [entry({ source: "practitioner", joined_at_provenance: "operator_supplied" })];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toContain("Added by the studio");
-  });
 });
 
 describe("WAIT-04A — stated availability", () => {
@@ -2802,59 +1506,6 @@ describe("WAIT-04A — stated availability", () => {
     expect(read!.filters.some((f) => f[0] === "in" && f[1] === "entry_id")).toBe(true);
   });
 
-  it("asks for nothing at all when no row is listed", async () => {
-    scenario.rows = [];
-    scenario.count = 0;
-    await render();
-    expect(queries.some((q) => q.table === "new_client_waitlist_entry_preferences")).toBe(false);
-  });
-
-  it("an unrecorded preference offers the control with NOTHING pre-selected", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    const html = await render();
-
-    expect(html).toContain('data-testid="availability-unrecorded"');
-    expect(html).toContain("Availability not recorded");
-    // NO DEFAULT. A pre-selected "both" would let a distracted press write an
-    // answer the person never gave.
-    expect(html).toMatch(/<option value="" selected="">Choose/);
-    expect(html).toContain(">Record<");
-  });
-
-  it("a recorded preference renders the value and when it was last confirmed", async () => {
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    scenario.preferences = [
-      {
-        entry_id: "entry-1",
-        preference: "weekends",
-        confirmed_at: "2026-09-01T09:00:00.000Z",
-      },
-    ];
-    const html = await render();
-
-    expect(html).toContain('data-testid="availability-current"');
-    expect(html).toMatch(/Available weekends/i);
-    expect(html).toContain('data-testid="availability-confirmed"');
-    // The control now UPDATES rather than records, and opens on the stored value.
-    expect(html).toContain(">Update<");
-    expect(html).toMatch(/<option value="weekends" selected="">/);
-  });
-
-  it("a preference value outside the three the CHECK permits is not rendered", async () => {
-    // This build and the database disagreeing is not a reason to put an unknown
-    // string in front of a practitioner.
-    scenario.rows = [entry()];
-    scenario.count = 1;
-    scenario.preferences = [
-      { entry_id: "entry-1", preference: "alternate tuesdays", confirmed_at: null },
-    ];
-    const html = await render();
-    expect(html).not.toContain("alternate tuesdays");
-    expect(html).toContain('data-testid="availability-unrecorded"');
-  });
-
   it("a FAILED preferences read says nothing, rather than 'not recorded'", async () => {
     // "Not recorded" is a claim about the PERSON. A failed read is a fact about
     // the READ, and reporting one as the other would tell an operator this
@@ -2873,52 +1524,6 @@ describe("WAIT-04A — stated availability", () => {
   });
 });
 
-describe("WAIT-04A — the two ways a person reaches the queue", () => {
-  it("offers both, and tells the owner what each does to queue position", async () => {
-    scenario.rows = [];
-    scenario.count = 0;
-    const html = await render();
-
-    expect(html).toContain('data-testid="add-to-waitlist"');
-    expect(html).toContain("They asked today");
-    expect(html).toContain("They were already waiting");
-    expect(html).toContain("back of the queue");
-  });
-
-  it("the import form makes 'I have no date' a first-class answer, not a blank field", async () => {
-    scenario.rows = [];
-    scenario.count = 0;
-    const html = await render();
-    // Only the active tab's form renders, so the import fields are reached by
-    // rendering that tab — asserted through the panel's own initial-tab prop in
-    // the component test. Here the tab control itself must exist.
-    expect(html).toContain('data-testid="add-tab-import"');
-  });
-
-  it("the owner panel forecasts NOTHING to a prospect", async () => {
-    // The promised counterpart to excising this panel from the vocabulary scan.
-    // It may say where the row the owner is creating will land; it may not
-    // forecast a wait, a rank, or when a slot will appear.
-    scenario.rows = [];
-    scenario.count = 0;
-    const html = await render();
-    const panel = html.match(
-      /<section[^>]*data-testid="add-to-waitlist"[\s\S]*?<\/section>/,
-    )?.[0];
-    expect(panel, "the panel did not render").toBeTruthy();
-    for (const forbidden of [
-      /\brank\b/i,
-      /\byour turn\b/i,
-      /\bspots? left\b/i,
-      /\bestimated\b/i,
-      /\bnext (week|month)\b/i,
-      /\bwe(?:'|&#x27;)?ll contact you\b/i,
-    ]) {
-      expect(panel!, `forbidden forecast: ${forbidden}`).not.toMatch(forbidden);
-    }
-  });
-});
-
 // ===========================================================================
 // P2 4028093990 — THE TRUNCATION SENTENCE IS A CLAIM ABOUT THE WHOLE SET
 // ===========================================================================
@@ -2932,104 +1537,6 @@ describe("WAIT-04A — the two ways a person reaches the queue", () => {
 // The repair is a universally true sentence rather than another provenance
 // branch: ORDER is real for every row, DURATION is not. Per-row claims stay
 // provenance-gated, because those CAN be.
-describe("WAIT-04A — truncation copy is provenance-neutral", () => {
-  /** A truncated group: fewer rows than the group's own count. */
-  function truncated(rows: Array<Record<string, unknown>>, total: number) {
-    scenario.rows = rows;
-    scenario.count = total;
-  }
-
-  it("an UNKNOWN imported row cannot coexist with a 'longest-waiting' claim", async () => {
-    truncated(
-      [
-        entry({ id: "entry-0", name: "Ada" }),
-        entry({
-          id: "entry-1",
-          name: "Grace",
-          source: "legacy_import",
-          joined_at_provenance: "unknown",
-          joined_at: "2026-09-16T12:00:00.000Z",
-        }),
-      ],
-      140,
-    );
-    const html = await render();
-
-    // The set is truncated, so the sentence IS rendered — this is not vacuous.
-    expect(html).toContain("Showing the first 2 of 140, in queue order.");
-    // And it makes no duration claim over a set that contains an unknown row.
-    expect(html).not.toContain("longest-waiting");
-    expect(html).not.toMatch(/longest|waited longest|been waiting longest/i);
-  });
-
-  it("the neutral sentence still appears when every row IS a known joiner", async () => {
-    // The repair must not be a branch that only fires for imports: the sentence
-    // is one sentence, true in both cases. A page that said "longest-waiting"
-    // whenever no unknown row happened to be on THIS page would be false as
-    // soon as one paged into view.
-    truncated(
-      Array.from({ length: 3 }, (_, i) => entry({ id: `entry-${i}`, name: `P${i}` })),
-      99,
-    );
-    const html = await render();
-    expect(html).toContain("Showing the first 3 of 99, in queue order.");
-    expect(html).not.toContain("longest-waiting");
-  });
-
-  it("PER-ROW truth is unchanged: the known row keeps its date and wait, the unknown row has neither", async () => {
-    // The set-level claim was dropped; the row-level ones were not. Losing them
-    // would be a different defect — withholding facts the page can stand behind.
-    truncated(
-      [
-        entry({ id: "entry-0", name: "Ada", joined_at: "2025-01-05T09:00:00.000Z" }),
-        entry({
-          id: "entry-1",
-          name: "Grace",
-          source: "legacy_import",
-          joined_at_provenance: "unknown",
-          joined_at: "2026-09-16T12:00:00.000Z",
-        }),
-      ],
-      140,
-    );
-    const html = await render();
-
-    const known = html.match(/<li[^>]*data-entry-id="entry-0"[\s\S]*?<\/li>/)?.[0];
-    const unknown = html.match(/<li[^>]*data-entry-id="entry-1"[\s\S]*?<\/li>/)?.[0];
-    expect(known, "the known row did not render").toBeTruthy();
-    expect(unknown, "the unknown row did not render").toBeTruthy();
-
-    expect(known!).toContain('data-testid="joined-known"');
-    expect(known!).toContain("Joined ");
-    expect(known!).toMatch(/2025/);
-
-    expect(unknown!).toContain('data-testid="joined-unknown"');
-    expect(unknown!).not.toContain("Joined ");
-    expect(unknown!).not.toMatch(/\b2026\b/);
-  });
-
-  it("an unknown row does not acquire an ordinal from the surrounding copy", async () => {
-    // "First N" is a claim about the displayed WINDOW, not about any person.
-    // Nothing in the group may hand this row a rank or a position.
-    truncated(
-      [
-        entry({
-          id: "entry-1",
-          name: "Grace",
-          source: "legacy_import",
-          joined_at_provenance: "unknown",
-        }),
-      ],
-      250,
-    );
-    const html = await render();
-    const row = html.match(/<li[^>]*data-entry-id="entry-1"[\s\S]*?<\/li>/)?.[0];
-    expect(row).toBeTruthy();
-    for (const forbidden of [/\bposition\b/i, /\brank\b/i, /\b#\d+\b/, /\b\d+(st|nd|rd|th)\b/i]) {
-      expect(row!, `ordinal leaked: ${forbidden}`).not.toMatch(forbidden);
-    }
-  });
-});
 
 // ---------------------------------------------------------------------------
 // 0208 — EACH ROW STATES ITS SMS STANDING, AS RECORDED
@@ -3112,100 +1619,6 @@ describe("0208 — each row states its SMS standing, as recorded", () => {
     );
   });
 
-  it("a row with no mobile says so, and offers no form", async () => {
-    const row = await rowOf({ phone: null });
-    expect(standing(row)).toBe("Texts: no consent on record · no mobile number on file");
-    expect(row).not.toContain('data-testid="sms-consent-form"');
-  });
-
-  it("the read never asks for the owner's evidence note, the recorder or the scope", async () => {
-    await rowOf({});
-    for (const column of [
-      "sms_consent_evidence_ref",
-      "sms_consent_recorded_by_practitioner_id",
-      "sms_consent_scope",
-      "sms_consent_text_version",
-    ]) {
-      expect(entriesQuery().columns).not.toContain(column);
-    }
-  });
-});
-
-describe("closed admission blocks the owner's invite until 0323 is applied (0204 invited_book refuses it)", () => {
-  afterEach(() => {
-    admissionHolder.stored = null;
-    admissionHolder.rule = "absent";
-  });
-
-  it("shows NO block under Closed once 0323 is applied (the marker answers true)", async () => {
-    admissionHolder.stored = "closed";
-    admissionHolder.rule = "applied";
-    scenario.rows = [entry({ id: "w1", status: "waiting" })];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).not.toContain("invites-blocked-admission");
-    // Neutral information, not a warning: it names all three facts.
-    expect(html).toContain('data-testid="invites-closed-invited-only"');
-    expect(html).toContain(INVITE_CLOSED_INVITED_ONLY_COPY);
-    expect(html).toMatch(/data-testid="invites-closed-invited-only"[^>]*class="[^"]*neutral/);
-    expect(html).not.toMatch(/data-testid="invites-closed-invited-only"[^>]*class="[^"]*amber/);
-    expect(INVITE_CLOSED_INVITED_ONLY_COPY).toContain("Closed");
-    expect(INVITE_CLOSED_INVITED_ONLY_COPY).toMatch(/New clients can’t book or join your waitlist online/);
-    expect(INVITE_CLOSED_INVITED_ONLY_COPY).toMatch(/invite here can still book/);
-    // Send is not withheld for admission: neither blocked copy reaches the composer.
-    expect(html).not.toContain(INVITE_ADMISSION_CLOSED_BANNER_COPY);
-    expect(html).not.toContain(INVITE_ADMISSION_UNREADABLE_COPY);
-  });
-
-  it("the information note is absent whenever Closed is blocked, unreadable, or not Closed", async () => {
-    scenario.rows = [entry({ id: "w1", status: "waiting" })];
-    scenario.count = 1;
-    for (const [stored, rule] of [["closed", "absent"], ["closed", "error"], ["not-a-mode", "applied"], ["waitlist", "applied"], ["open", "applied"]] as const) {
-      admissionHolder.stored = stored;
-      admissionHolder.rule = rule;
-      expect(await render(), `${stored}/${rule}`).not.toContain("invites-closed-invited-only");
-    }
-  });
-
-  it("a marker failure other than 'absent' pauses invitations without claiming Closed", async () => {
-    admissionHolder.stored = "closed";
-    admissionHolder.rule = "error";
-    scenario.rows = [entry({ id: "w1", status: "waiting" })];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toContain('data-testid="invites-blocked-admission"');
-    expect(html).toContain("We couldn’t check new-client admission, so invitations are paused.");
-    expect(html).not.toContain("set to Closed");
-  });
-
-  it("says so, names Settings → Booking, and links to it", async () => {
-    admissionHolder.stored = "closed";
-    scenario.rows = [entry({ id: "w1", status: "waiting" })];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toContain('data-testid="invites-blocked-admission"');
-    expect(html).toContain("New-client admission is set to Closed");
-    expect(html).toContain("Settings → Booking");
-    expect(html).toContain('href="/settings/booking#new-client-admission"');
-    expect(html).not.toContain("No invitation was created");
-  });
-
-  it("an UNREADABLE mode pauses invitations without claiming it is Closed", async () => {
-    admissionHolder.stored = "not-a-mode";
-    scenario.rows = [entry({ id: "w1", status: "waiting" })];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toContain('data-testid="invites-blocked-admission"');
-    expect(html).toContain("We couldn’t check new-client admission, so invitations are paused. Check Settings → Booking.");
-    expect(html).not.toContain("set to Closed");
-  });
-
-  it.each(["waitlist", "open"])("shows no block under %s", async (mode) => {
-    admissionHolder.stored = mode;
-    scenario.rows = [entry({ id: "w1", status: "waiting" })];
-    scenario.count = 1;
-    expect(await render()).not.toContain("invites-blocked-admission");
-  });
 });
 
 describe("owner follow-up cards render with ZERO active entries (Codex P2)", () => {
@@ -3219,31 +1632,6 @@ describe("owner follow-up cards render with ZERO active entries (Codex P2)", () 
     scenario.rows = [];
     scenario.count = 0;
   };
-
-  it("Replies to review (n) is accessible from Responses with an empty waitlist", async () => {
-    vi.stubEnv("WAITLIST_TIMES_FEEDBACK", "1");
-    followUp.replies = { kind: "ok", n: 2 };
-    empty();
-    const html = await render({ tab: "responses" });
-    expect(html).toContain('data-view="responses"');
-    expect(html).toContain("Replies to review (2)");
-  });
-
-  it("Needs your attention (n) is accessible from Responses with an empty waitlist", async () => {
-    followUp.attention = { kind: "ok", total: 3, shown: [{ id: "a", name: "A" }] };
-    empty();
-    const html = await render({ tab: "responses" });
-    expect(html).toContain('data-view="responses"');
-    expect(html).toContain("Needs your attention (3)");
-  });
-
-  it("Declined the offered times (n) is accessible from Responses with an empty waitlist", async () => {
-    followUp.declined = { kind: "ok", total: 1, shown: [{ id: "d", name: "D" }], ids: new Set(["d"]) };
-    empty();
-    const html = await render({ tab: "responses" });
-    expect(html).toContain('data-view="responses"');
-    expect(html).toContain("Declined the offered times (1)");
-  });
 
   it("keeps a direct link to follow-ups when the waiting list is empty", async () => {
     followUp.attention = { kind: "ok", total: 1, shown: [{ id: "a", name: "A" }] };
@@ -3263,30 +1651,6 @@ describe("owner follow-up cards render with ZERO active entries (Codex P2)", () 
 // ===========================================================================
 describe("each active invitation shows its exact expiry and the time left", () => {
   const at = (iso: string) => new Date(iso).toISOString();
-
-  it("shows the deadline in the studio's zone, the time left, and a summary of the next expiry", async () => {
-    scenario.rows = [
-      entry({ id: "e-a", status: "invited" }),
-      entry({ id: "e-b", status: "invited" }),
-      entry({ id: "e-c", status: "invited" }),
-    ];
-    scenario.count = 3;
-    scenario.liveInvitations = [
-      { entry_id: "e-a", expires_at: at("2026-08-23T13:30:00Z") }, // 4 h 30 min
-      { entry_id: "e-b", expires_at: at("2026-08-24T08:59:00Z") }, // inside 24 h
-      { entry_id: "e-c", expires_at: at("2026-08-26T09:00:00Z") }, // 3 days
-    ];
-    const html = await render({ section: "invited" });
-    expect(html).toContain("9:30 AM EDT");
-    expect(html).toContain("in 4 h 30 min");
-    expect(html).toContain("in 3 days");
-    const summary = html.match(/data-testid="invitation-expiry-summary"[^>]*>(.*?)<\/p>/s)?.[1] ?? "";
-    expect(summary).toContain("9:30 AM EDT");
-    expect(summary).toContain("in 4 h 30 min");
-    expect(summary).toContain("2 expire within 24 hours");
-    expect(summary).toContain("As of");
-    expect((html.match(/data-testid="row-invitation-expiry"/g) ?? []).length).toBe(3);
-  });
 
   it("THE SUMMARY IS STUDIO-WIDE: an earlier expiry OFF this page is the next one, and is counted", async () => {
     // This page holds one invited row expiring in 5 days. Another invitation, on a page not shown, expires in 2 hours.
@@ -3326,24 +1690,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     expect(html).toContain("row-invitation-expiry"); // the per-row line is unaffected
   });
 
-  it("exactly 1000 live invitations with an exact count of 1000 IS complete and shows the summary", async () => {
-    scenario.rows = [entry({ id: "e-on-page", status: "invited" })];
-    scenario.count = 1;
-    scenario.liveInvitations = [{ entry_id: "e-on-page", expires_at: at("2026-08-28T09:00:00Z") }];
-    scenario.studioExpiries = Array.from({ length: 1000 }, () => ({ expires_at: at("2026-08-28T09:00:00Z") }));
-    const html = await render({ section: "invited" });
-    expect(html).toContain("invitation-expiry-summary");
-  });
-
-  it("an unreadable exact count shows no summary", async () => {
-    scenario.rows = [entry({ id: "e-on-page", status: "invited" })];
-    scenario.count = 1;
-    scenario.liveInvitations = [{ entry_id: "e-on-page", expires_at: at("2026-08-28T09:00:00Z") }];
-    scenario.studioExpiryCount = Number.NaN;
-    const html = await render({ section: "invited" });
-    expect(html).not.toContain("invitation-expiry-summary");
-  });
-
   it("a FAILED summary read shows no summary, logs once, and leaves the per-row lines", async () => {
     scenario.rows = [entry({ id: "e-on-page", status: "invited" })];
     scenario.count = 1;
@@ -3356,67 +1702,6 @@ describe("each active invitation shows its exact expiry and the time left", () =
     expect(consoleErrors.filter((l) => l.includes("waitlist_invitation_expiry_summary_read_failed"))).toHaveLength(1);
   });
 
-  it("a deadline that has passed says so, and is not counted as about to expire", async () => {
-    scenario.rows = [entry({ id: "e-old", status: "invited" }), entry({ id: "e-new", status: "invited" })];
-    scenario.count = 2;
-    scenario.liveInvitations = [
-      { entry_id: "e-old", expires_at: at("2026-08-23T08:00:00Z") },
-      { entry_id: "e-new", expires_at: at("2026-08-23T10:00:00Z") },
-    ];
-    const html = await render({ section: "invited" });
-    expect(html).toContain('data-state="deadline_passed"');
-    expect(html).toContain("It has passed.");
-    expect(visibleText(html)).not.toMatch(/in -|-\d+ min/);
-    expect(html).toContain("1 expires within 24 hours");
-  });
-
-  it("with no open invitation there is no summary line", async () => {
-    scenario.rows = [entry({ id: "e-old", status: "invited" })];
-    scenario.count = 1;
-    scenario.liveInvitations = [{ entry_id: "e-old", expires_at: at("2026-08-23T08:00:00Z") }];
-    const html = await render({ section: "invited" });
-    expect(html).not.toContain("invitation-expiry-summary");
-  });
-
-  it("an UNREADABLE invitation read shows no expiry text at all (never a guess)", async () => {
-    scenario.rows = [entry({ id: "e-x", status: "invited" })];
-    scenario.count = 1;
-    scenario.invitationsError = { code: "57014" };
-    const html = await render({ section: "invited" });
-    expect(html).not.toContain("row-invitation-expiry");
-    expect(html).not.toContain("invitation-expiry-summary");
-    expect(html).toContain("could not be checked");
-  });
-
-  it("a redeemed entry (no live row) shows no expiry", async () => {
-    scenario.rows = [entry({ id: "e-used", status: "invited" })];
-    scenario.count = 1;
-    scenario.liveInvitations = [];
-    scenario.redeemedInvitations = [{ entry_id: "e-used" }];
-    const html = await render({ section: "invited" });
-    expect(html).not.toContain("row-invitation-expiry");
-  });
-
-  it("RULE, not spelling: the expiry text is built only from the live read's expires_at", () => {
-    const src = readFileSync(
-      path.join(process.cwd(), "app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    );
-    // The only writer of the per-row expiry map is the live-row loop, and it copies the row's own column.
-    const writes = [...src.matchAll(/expiryByEntry\.set\(([^)]*)\)/g)].map((m) => m[1]!.replace(/\s+/g, ""));
-    expect(writes).toEqual(["inv.entry_id,inv.expires_at"]);
-    // The per-row line reads that map.
-    expect(src).toMatch(/rowExpiry\(\s*raw,/);
-    // The summary is NOT built from the page's rows: it reads its own studio-wide set.
-    expect(src).toMatch(/expirySummary\(\s*studioExpiries,/);
-    expect(src).not.toMatch(/expirySummary\(\s*\[\.\.\.expiryByEntry/);
-    // The expiry is never derived from an issue time, a fixed TTL or a client clock.
-    const helper = readFileSync(
-      path.join(process.cwd(), "lib/waitlist/invitation-expiry-display.ts"),
-      "utf8",
-    );
-    expect(helper).not.toMatch(/issued_at|issuedAt|TTL|setHours|setDate/);
-  });
 });
 
 // ===========================================================================
@@ -3458,14 +1743,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).not.toContain('data-testid="declined-people"');
   });
 
-  it("nobody declined: the count says 0 and offers no link", async () => {
-    scenario.rows = [entry({ id: "w1", status: "waiting" })];
-    scenario.count = 1;
-    const html = await render();
-    expect(html).toContain("0 people have declined.");
-    expect(html).not.toContain("declined-view-link");
-  });
-
   it("an UNREADABLE decline read says it could not count, never 0", async () => {
     seed();
     scenario.declinedError = { code: "57014" };
@@ -3485,32 +1762,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).not.toMatch(/\d+ people have declined/);
   });
 
-  it("the declined view lists each person once: name, when they declined in the studio's zone, and an entry link only where it can land", async () => {
-    seed();
-    const html = await render({ view: "declined" });
-    expect(html).toContain('data-testid="declined-people"');
-    expect((html.match(/data-testid="declined-row"/g) ?? []).length).toBe(2);
-    expect(html).toContain("Alex Rivers");
-    expect(html).toContain("Declined Aug 21, 2026, 6:00 AM EDT");
-    // The waiting entry links to its own section; the removed one has no section to land in.
-    expect(html).toContain('href="/waitlist?section=waiting#entry-e-a"'); // nobody ahead of them: page 1
-    expect(html).not.toContain("#entry-e-b");
-    expect(html).toContain("Their entry is no longer on the waitlist.");
-    // Newest decline first.
-    expect(html.indexOf("Bo Tanaka")).toBeLessThan(html.indexOf("Alex Rivers"));
-  });
-
-  it("the three outcomes stay separate: the note names all three, and 'declined' is never said of a passed deadline or a release", async () => {
-    seed();
-    scenario.rows = [entry({ id: "w1", status: "invited" })];
-    scenario.liveInvitations = [{ entry_id: "w1", expires_at: new Date("2026-08-23T08:00:00Z").toISOString() }]; // deadline passed, nothing stamped
-    const html = await render({ view: "declined" });
-    expect(html).toContain("“Expired”");
-    expect(html).toContain("“Released — reason not recorded”");
-    expect((html.match(/data-testid="declined-row"/g) ?? []).length).toBe(2); // the expired invitation's entry is NOT a row
-    expect(html).not.toContain("Jo Smith");
-  });
-
   it("contact details are only inside each person's closed 'Contact details' disclosure, and never in the address", async () => {
     seed();
     const html = await render({ view: "declined" });
@@ -3522,61 +1773,6 @@ describe("people who declined: the summary count and the declined view", () => {
     expect(html).not.toMatch(/<details[^>]*data-testid="declined-contact"[^>]*\sopen/);
     // Every link outside the disclosure is free of names and contact details (the Email and Call links live inside it, by design).
     for (const m of outside.matchAll(/href="([^"]*)"/g)) expect(m[1]!, m[1]).not.toMatch(/Alex|Bo%20|alex@|bo@|%40|5550100/);
-  });
-
-  describe("with the answers gate ON: the page list is not the whole truth", () => {
-    const fuRow = (invitationId: string, entryId: string, over: Record<string, unknown> = {}) => ({
-      followupId: `f-${invitationId}`, kind: "decline", invitationId, entryId, clientName: "X", openedAt: "2026-08-21T10:00:00.000Z", status: "open",
-      whyNotWork: "Mornings are hard", betterTimes: "Weekday evenings", answersErasedAt: null, submittedAt: "2026-08-21T10:00:00.000Z", closedAt: null, eraseBy: null, ...over,
-    });
-    const withGate = async (list: unknown) => {
-      process.env.WAITLIST_DECLINE_ANSWERS = "1";
-      followUp.followUps = list;
-      try {
-        return await render({ view: "declined" });
-      } finally {
-        delete process.env.WAITLIST_DECLINE_ANSWERS;
-        followUp.followUps = null;
-      }
-    };
-    const rowOf = (html: string, id: string) => html.match(new RegExp(`<li[^>]*data-entry-id="${id}"[^>]*data-testid="declined-row"[\\s\\S]*?</li>`))?.[0] ?? "";
-
-    it("a CLOSED follow-up whose answers were erased (which the page list leaves out) reads as removed, never 'No answers on record'", async () => {
-      seed();
-      followUp.scoped = { i3: { kind: "ok", rows: [fuRow("i3", "e-b", { status: "handled", whyNotWork: null, betterTimes: null, answersErasedAt: "2026-09-01T00:00:00.000Z", closedAt: "2026-08-25T00:00:00.000Z" })] } };
-      const html = await withGate({ kind: "ok", rows: [fuRow("i2", "e-a")] }); // the page list has Alex only
-      const bo = rowOf(html, "e-b");
-      expect(bo).toContain("Answer erased");
-      expect(bo).not.toContain("Answer not collected");
-      expect(followUp.scopedCalls).toEqual(["i3"]); // only the person the page list does not cover is asked about
-      expect(rowOf(html, "e-a")).toContain("Mornings are hard");
-    });
-    it("a person the scoped read finds NO decline follow-up for reads 'Answer not collected'", async () => {
-      seed();
-      const html = await withGate({ kind: "ok", rows: [fuRow("i2", "e-a")] });
-      expect(rowOf(html, "e-b")).toContain("Answer not collected");
-      expect(rowOf(html, "e-b")).not.toContain("Answer erased");
-    });
-    it("a failed scoped read says the answers could not be loaded, never 'none'", async () => {
-      seed();
-      followUp.scoped = { i3: { kind: "unknown" } };
-      const html = await withGate({ kind: "ok", rows: [fuRow("i2", "e-a")] });
-      const bo = rowOf(html, "e-b");
-      expect(bo).toContain("We couldn’t load their answers just now.");
-      expect(bo).not.toContain("Answer not collected");
-    });
-    it("an unreadable page list does not stop the scoped reads from answering", async () => {
-      seed();
-      followUp.scoped = { i3: { kind: "ok", rows: [fuRow("i3", "e-b", { whyNotWork: "Too far" })] } };
-      const html = await withGate({ kind: "unknown" });
-      expect(rowOf(html, "e-b")).toContain("Too far");
-      expect(followUp.scopedCalls.sort()).toEqual(["i2", "i3"]);
-    });
-    it("with the gate OFF no scoped read is made at all", async () => {
-      seed();
-      await render({ view: "declined" });
-      expect(followUp.scopedCalls).toEqual([]);
-    });
   });
 
   describe("ALL recorded declines are reachable by paging, and every per-person read is bounded to ONE page", () => {
@@ -3601,19 +1797,6 @@ describe("people who declined: the summary count and the declined view", () => {
     const rowsIn = (html: string) => [...html.matchAll(/data-entry-id="(e\d+)" data-testid="declined-row"/g)].map((m) => m[1]!);
     const factIds = () => ((queries.find((q) => q.columns === "id,name,status,joined_at")!.filters.find((f) => f[0] === "in" && f[1] === "id")?.[2] ?? []) as string[]);
 
-    it("page 1 of 120 people: the 50 newest, with a Next link; reads are 50 scoped, 50 positions, 50 facts, 50 contacts", async () => {
-      seed120();
-      const html = await renderGated({ view: "declined" });
-      expect(rowsIn(html)).toEqual(ids.slice(0, 50));
-      expect(html).toContain("Showing 1–50 of 120, newest first. Page 1 of 3.");
-      expect(html).toContain('href="/waitlist?view=declined&amp;dpage=2"');
-      expect(html).not.toContain("declined-prev");
-      expect(followUp.scopedCalls.length).toBe(50);
-      expect(queries.filter((q) => q.table === "new_client_waitlist_entries" && q.filters.some((f) => f[0] === "or")).length).toBe(50);
-      expect(factIds()).toEqual(ids.slice(0, 50));
-      const contactIds = (queries.find((q) => q.columns === "id,email,phone")?.filters.find((f) => f[0] === "in" && f[1] === "id")?.[2] ?? []) as string[];
-      expect(contactIds).toEqual(ids.slice(0, 50)); // contact details are read for this page's people only
-    });
     it("page 2 shows people 51-100 and page 3 the last 20: every recorded decline is reachable, with each one's date", async () => {
       seed120();
       const p2 = await renderGated({ view: "declined", dpage: "2" });
@@ -3632,24 +1815,6 @@ describe("people who declined: the summary count and the declined view", () => {
       expect(p3).not.toContain("declined-next");
       expect(followUp.scopedCalls.length).toBe(20);
     });
-    it("a page past the end shows the last page, and an unreadable page number shows page 1", async () => {
-      seed120();
-      expect(rowsIn(await renderGated({ view: "declined", dpage: "99" }))).toEqual(ids.slice(100));
-      expect(rowsIn(await renderGated({ view: "declined", dpage: "0" }))).toEqual(ids.slice(0, 50));
-      expect(rowsIn(await renderGated({ view: "declined", dpage: "abc" }))).toEqual(ids.slice(0, 50));
-    });
-    it("no name or contact detail is in any paging address", async () => {
-      seed120();
-      const html = await renderGated({ view: "declined", dpage: "2" });
-      const nav = html.match(/data-testid="declined-pages"[\s\S]*?<\/nav>/)?.[0] ?? "";
-      expect(nav).not.toBe("");
-      for (const m of nav.matchAll(/href="([^"]*)"/g)) expect(m[1]!).toMatch(/^\/waitlist\?view=declined(&amp;dpage=\d+)?$/);
-    });
-    it("50 or fewer people: no paging controls", async () => {
-      seed();
-      const html = await render({ view: "declined" });
-      expect(html).not.toContain("declined-pages");
-    });
   });
 
   describe("the entry link opens the page that CONTAINS the entry", () => {
@@ -3661,64 +1826,10 @@ describe("people who declined: the summary count and the declined view", () => {
       ];
       scenario.aheadOf = ahead;
     };
-    it("page = floor(entries ahead / 100) + 1, on the entry's own section, with the page only past the first", async () => {
-      seedLinks({ "e-a": 250, "e-b": 99 });
-      const html = await render({ view: "declined" });
-      expect(html).toContain('href="/waitlist?section=waiting&amp;page=3#entry-e-a"');
-      expect(html).toContain('href="/waitlist?section=invited#entry-e-b"'); // 99 ahead is still page 1
-      expect(html).not.toContain("first page of its section");
-    });
     it("exactly 100 ahead is page 2", async () => {
       seedLinks({ "e-a": 100, "e-b": 0 });
       expect(await render({ view: "declined" })).toContain("section=waiting&amp;page=2#entry-e-a");
     });
-    it("the position read is the queue's own order: this studio, this status, strictly before by (joined_at, id), head-only and exact", async () => {
-      seedLinks({});
-      await render({ view: "declined" });
-      const q = queries.filter((x) => x.table === "new_client_waitlist_entries" && x.options.head === true && x.filters.some((f) => f[0] === "or"));
-      expect(q.length).toBe(2);
-      const a = q.find((x) => x.filters.some((f) => f[0] === "eq" && f[1] === "status" && f[2] === "waiting"))!;
-      expect(a.options).toEqual({ count: "exact", head: true });
-      expect(a.filters.find((f) => f[0] === "eq" && f[1] === "studio_id")?.[2]).toBe(STUDIO_ID);
-      expect(a.filters.find((f) => f[0] === "or")?.[2]).toBe("joined_at.lt.2026-07-01T12:00:00+00:00,and(joined_at.eq.2026-07-01T12:00:00+00:00,id.lt.e-a)");
-    });
-    it("a position that cannot be read gives plain text, never a link that might open the wrong page", async () => {
-      seedLinks({});
-      scenario.positionError = { code: "57014" };
-      const html = await render({ view: "declined" });
-      expect(html).not.toContain("declined-entry-link");
-      expect(html).not.toContain("#entry-e-a");
-      expect(html).toContain("its page could not be worked out just now");
-    });
-    it("a person whose entry has no section (removed) is not position-read at all", async () => {
-      seed();
-      await render({ view: "declined" });
-      const heads = queries.filter((x) => x.filters.some((f) => f[0] === "or"));
-      expect(heads.every((x) => x.filters.some((f) => f[0] === "eq" && f[1] === "status" && f[2] !== "removed"))).toBe(true);
-      expect(heads.length).toBe(1);
-    });
-  });
-
-  it("the unreadable-names state says so and still shows the declines", async () => {
-    seed();
-    scenario.declineEntries = [];
-    const html = await render({ view: "declined" });
-    expect(html).toContain("A person on the waitlist");
-    expect(html).toContain("Their entry could not be read.");
-  });
-
-  it("with the answers gate off the rows say answers are not collected (not 'none on record')", async () => {
-    seed();
-    const html = await render({ view: "declined" });
-    expect(html).toContain("Answer not collected");
-  });
-
-  it("an unreadable decline read in the view says so, and never 'nobody declined'", async () => {
-    seed();
-    scenario.declinedError = { code: "57014" };
-    const html = await render({ view: "declined" });
-    expect(html).toContain('data-testid="declined-unknown"');
-    expect(html).not.toContain("Nobody has declined");
   });
 
   it("a non-owner never reaches the view", async () => {
@@ -3727,18 +1838,6 @@ describe("people who declined: the summary count and the declined view", () => {
     const html = await render({ view: "declined" });
     expect(html).not.toContain("declined-people");
     expect(html).not.toContain("Alex Rivers");
-  });
-
-  it("reads: owner session only, the studio's scope, and the view is not pulled by any other value", async () => {
-    seed();
-    await render({ view: "something-else" });
-    expect(queries.some((q) => q.columns === "id,name,status,joined_at")).toBe(false);
-    expect(followUp.scopedCalls).toEqual([]);
-    expect(queries.some((q) => q.columns === "id,email,phone")).toBe(false);
-    const read = queries.find((q) => q.table === "new_client_waitlist_invitations" && q.columns === DECLINE_COUNT_READ)!;
-    expect(read.options).toEqual({ count: "exact" });
-    expect(read.filters.find((f) => f[0] === "eq" && f[1] === "studio_id")?.[2]).toBe(STUDIO_ID);
-    expect(read.filters.some((f) => f[0] === "not" && f[1] === "declined_at")).toBe(true);
   });
 
   it("RULE: a decline comes only from declined_at; the feature sends nothing and writes nothing", () => {

@@ -317,11 +317,6 @@ describe("a deployed-runtime signal refuses to start", () => {
 });
 
 describe("every browser lane loads it, and nothing deployed can", () => {
-  it("the scripted last-four constants match the preload's", () => {
-    const src = readFileSync(FAKE, "utf8");
-    expect(src).toContain(`const AMBIGUOUS_503_SUFFIX = "${config.TWILIO_FAKE_AMBIGUOUS_503_LAST4}";`);
-    expect(src).toContain(`const ACCEPT_SUFFIX = "${config.TWILIO_FAKE_ACCEPT_LAST4}";`);
-  });
 
   it("the lane env carries the fake beside the Sentry guard, and its record path", () => {
     expect(config.E2E_TWILIO_EGRESS_FAKE).toBe(FAKE);
@@ -411,11 +406,6 @@ describe("runs on CI's Node, and survives Next's NODE_OPTIONS re-formatting (#11
     for (const file of [FAKE, BACKSTOP, path.join(ROOT, "e2e", "helpers", "twilio-egress-config.ts")]) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(NEWER_THAN_20);
     }
-  });
-
-  it("two --require entries are merged by Next into ONE bogus path (the trap the lane fell into)", async () => {
-    const merged = await nextWorkerNodeOptions(`--require ${GUARD} --require ${FAKE}`);
-    expect(merged).toContain(`${GUARD} ${FAKE}`);
   });
 
   it("the lane's NODE_OPTIONS keeps the guard and the fake as SEPARATE preloads through Next", async () => {

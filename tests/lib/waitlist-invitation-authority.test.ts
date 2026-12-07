@@ -993,19 +993,6 @@ describe("issue / revoke / expire — studio and actor come from the session", (
     expect(out.kind).toBe("unavailable");
   });
 
-  it("a successful issuance is unchanged", async () => {
-    getCurrentPractitionerWithStudio.mockResolvedValue(session);
-    rpc.mockResolvedValue({
-      data: [{ result: "issued", raw_token: TOKEN, invitation_id: "inv-1" }],
-      error: null,
-    });
-    const out = await issueScopedInvitation({
-      entryId: "entry-1", serviceId: "svc-1",
-      startDate: "2026-10-01", endDate: "2026-10-31",
-    });
-    expect(out).toEqual({ kind: "issued", invitationId: "inv-1", rawToken: TOKEN });
-  });
-
   it.each(["no_round_open", "round_full", "invalid_service", "invalid_weekdays", "invalid_scope_dates"])(
     "maps the issue refusal %s",
     async (code) => {

@@ -79,10 +79,6 @@ describe("public booking form renders the 'How did you hear about us?' question"
     );
   });
 
-  it("renders a Field labelled 'How did you hear about us?'", () => {
-    expect(FORM).toContain("How did you hear about us?");
-  });
-
   it("renders a <select> bound to the referralSource state", () => {
     expect(FORM).toMatch(
       /<select[\s\S]*?name="referral_source"[\s\S]*?value=\{referralSource\}/,

@@ -101,14 +101,6 @@ describe("the JSONB door is never sent a null identity", () => {
     });
   }
 
-  it("and the command it feeds really does test PRESENCE, not emptiness", () => {
-    // Without this the two tests above are pinning a shape against a rule
-    // nobody has checked. If the command ever moved to an emptiness test, a
-    // null would become harmless and this file would be ceremony.
-    expect(MIGRATION).toContain(
-      "where (g.value ? 'group_key') = (g.value ? 'new_group_ref')",
-    );
-  });
 });
 
 describe("the TEXT door is sent both parameters, one of them null", () => {

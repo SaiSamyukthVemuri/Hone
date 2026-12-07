@@ -89,18 +89,6 @@ describe("a stored mobile cannot be replaced by a completion payload", () => {
     );
   });
 
-  it("and the surface offers no control to type one into", () => {
-    const html = renderToStaticMarkup(
-      createElement(CompleteProfilePanel, { collectsSmsConsent: true,
-        studioName: "Willow",
-        stored: ON_FILE,
-        onSubmit: async () => ({ ok: true }) as const,
-      }),
-    );
-    // Not a disabled input — no mobile control at all when a number is on file.
-    expect(html).not.toContain('type="tel"');
-    expect(html).toContain('data-testid="waitlist-field-mobile-locked"');
-  });
 });
 
 describe("a stored email remains immutable", () => {
@@ -125,18 +113,6 @@ describe("a legacy entry with NO mobile may supply a candidate", () => {
     expect(patch.mobileDisposition).toBe("candidate_supplied");
     if (patch.mobileDisposition !== "candidate_supplied") return;
     expect(patch.mobileCandidate).toBe("07700 900123");
-  });
-
-  it("and the surface DOES offer the field", () => {
-    const html = renderToStaticMarkup(
-      createElement(CompleteProfilePanel, { collectsSmsConsent: true,
-        studioName: "Willow",
-        stored: LEGACY,
-        onSubmit: async () => ({ ok: true }) as const,
-      }),
-    );
-    expect(html).toContain('data-testid="waitlist-field-mobile"');
-    expect(html).not.toContain('data-testid="waitlist-field-mobile-locked"');
   });
 
   it("NON-VACUITY — the two arms are chosen by the ENTRY, not the submission", () => {

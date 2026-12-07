@@ -22,15 +22,17 @@
 // does not ask for it. Nothing was removed from the database, the commands or
 // the actions, so restoring the control is a rendering change and nothing more.
 //
-// INVITING IS NOT HERE, AND IS NOT IN THIS REPOSITORY STATE AT ALL.
+// INVITING IS NOT IN THIS MODULE.
 // `issue_new_client_waitlist_invitation` mints a token that has to reach a real
 // recipient, which is B1/B1.5c + B2 work. Invite, reinvite, the TTL bounds and
-// the whole invitation-draft apparatus were removed from this module and now
-// live on the WAIT-03 B4 prototype branch (`feat/wait03-b4-admission-prototype`,
-// draft PR #683) as `lib/waitlist/b4-invitation-draft.ts`. Do not look for that
-// file here — it is deliberately absent, so an unwired action cannot be offered
-// by a surface that has no way to name it. Keeping the two halves together made
-// every review round spend itself on staged code while the live surface waited.
+// the whole invitation-draft apparatus were removed from this module into the
+// WAIT-03 B4 prototype, `lib/waitlist/b4-invitation-draft.ts`. The prototype as
+// written is commit 48f2711eab4dbb2faca5bf50d40fc47178874407 (PR #683):
+// https://github.com/SaiSamyukthVemuri/Hone/blob/48f2711eab4dbb2faca5bf50d40fc47178874407/lib/waitlist/b4-invitation-draft.ts
+// That file has since landed and is imported by the waitlist settings page,
+// never by this module, so an unwired action cannot be offered by a surface
+// that has no way to name it. Keeping the two halves together made every
+// review round spend itself on staged code while the live surface waited.
 //
 // THE VOCABULARY IS THE DATABASE'S, NOT THE BRIEF'S. The seven states below are
 // copied from migration 0188's own CHECK constraint. Where the brief's words and

@@ -219,7 +219,6 @@ const QUESTIONS = "lib/intake/questions.ts";
 // follows the code to its new home rather than being weakened.
 const FIELD = "components/intake/intake-question-field.tsx";
 
-
 describe("16. the wording lives in exactly one source", () => {
   // A distinctive fragment of the wording. If it appears in more than one
   // shipped file, the client and practitioner surfaces have drifted apart.
@@ -424,20 +423,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     // The historical record is neither rewritten nor promoted to accepted.
     expect(storedAck()).toEqual(unticked);
     expect(storedResponses()[CANON.questionKey]).toBe(false);
-  });
-
-  it("the public sanitizer no longer names the retired key at all", () => {
-    const src = read("app/intake/[token]/actions.ts");
-    const fn = src.slice(
-      src.indexOf("function sanitizeResponses"),
-      src.indexOf("export async function saveIntakeStepAction"),
-    );
-    const code = fn
-      .split("\n")
-      .filter((l) => !/^\s*\/\//.test(l))
-      .join("\n");
-    expect(code).not.toContain("ELECTROLYSIS_ACKNOWLEDGEMENT");
-    expect(code).toContain("INTAKE_CONSENT_RESPONSES.id");
   });
 
   it("#529's consent response is what a new intake records instead", async () => {

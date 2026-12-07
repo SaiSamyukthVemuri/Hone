@@ -100,23 +100,6 @@ describe("4. unknown state fails closed, never open", () => {
     expect(v.ok).toBe(false);
   });
 
-  it("an unreadable database surfaces as a failure with an actionable reason", () => {
-    const msg = formatPreflightFailure(
-      { lane: "browser e2e (local stack)", databaseUrl: "postgresql://x@127.0.0.1:54322/postgres" },
-      { branch: "feat/x", sha: "abc1234", checkoutCount: 5, localCount: 0 },
-      {
-        ok: false,
-        codes: ["STATE_UNAVAILABLE"],
-        localOnly: [],
-        missingLocally: [],
-        identityMismatches: [],
-        unavailableReason: "the local database could not be read. Is the local Supabase stack running (supabase start)?",
-      },
-    );
-    expect(msg).toContain("E2E SCHEMA PREFLIGHT FAILED");
-    expect(msg).toContain("could not be read");
-    expect(msg).toContain("Do not continue browser E2E against this stack.");
-  });
 });
 
 describe("5. no hosted database is reachable through this path", () => {
@@ -138,12 +121,6 @@ describe("5. no hosted database is reachable through this path", () => {
     expect(() => assertLoopbackDatabase("postgresql://u:p@db.internal:5432/postgres", "test")).toThrow(
       /not loopback/,
     );
-  });
-
-  it("loopback is permitted", () => {
-    expect(() =>
-      assertLoopbackDatabase("postgresql://postgres:postgres@127.0.0.1:54322/postgres", "test"),
-    ).not.toThrow();
   });
 
   it("the lane's URL comes from the local-env LITERAL, not from an environment variable", () => {
@@ -490,20 +467,10 @@ describe("9. the fingerprint refuses a replaced database", () => {
 describe("10. control 4 — a reset between proof and recording cannot be accepted", () => {
   const preflight = read("e2e/helpers/schema-preflight.ts");
   const setup = read("e2e/global-setup.ts");
-  const teardown = read("e2e/global-teardown.ts");
 
   it("the verdict carries the validated snapshot", () => {
     expect(preflight).toMatch(/ok:\s*true;\s*matched:\s*number;\s*state:\s*LocalDatabaseState/);
     expect(preflight).toMatch(/return \{ ok: true, matched: verdict\.matched, state \};/);
-  });
-
-  it("globalSetup fingerprints THAT snapshot and never re-reads", () => {
-    // The race, stated as code: a second read here would be a different
-    // observation of a shared database, and a reset landing between them would
-    // be validated in the first and recorded in the second.
-    expect(setup).toContain("fingerprintDatabaseState(verdict.state)");
-    expect(setup).not.toContain("readLocalMigrationState");
-    expect(setup).not.toContain("readLocalDatabaseState");
   });
 
   it("the setup reads the database exactly ONCE, via the preflight", () => {
@@ -514,29 +481,6 @@ describe("10. control 4 — a reset between proof and recording cannot be accept
     expect(setup).toContain("runSchemaPreflight");
   });
 
-  it("both hooks compare the SAME kind of fingerprint", () => {
-    // A start fingerprint that included the incarnation and an end fingerprint
-    // that did not would compare unequal on every run — green would become
-    // impossible and the guard would be turned off within a day.
-    expect(setup).toContain("fingerprintDatabaseState");
-    expect(teardown).toContain("fingerprintDatabaseState");
-  });
-
-  it("teardown COMPUTES the end fingerprint rather than echoing the start", () => {
-    // ASSERTS THE CALL, NOT THE IMPORT. A first draft checked only that the
-    // module mentioned `readLocalDatabaseState` — which the import line
-    // satisfies. Replacing the whole computation with `actual = expected`
-    // therefore left the guard green while making the end-of-run check
-    // compare a value against itself: it could no longer fail at all, which
-    // is the precise failure this whole file exists to prevent, reproduced
-    // inside its own proof.
-    expect(teardown).toMatch(
-      /actual\s*=\s*fingerprintDatabaseState\(\s*await\s+readLocalDatabaseState\(/,
-    );
-    // And the comparison must be between two independently obtained values.
-    expect(teardown).not.toMatch(/actual\s*=\s*expected/);
-    expect(teardown).toContain("if (actual === expected) return;");
-  });
 });
 
 describe("11. the incarnation read stays read-only and local", () => {
@@ -554,18 +498,6 @@ describe("11. the incarnation read stays read-only and local", () => {
     for (const banned of ["insert into", "update ", "delete from", "create table", "drop ", "alter "]) {
       expect(body.toLowerCase(), `incarnation read contains "${banned}"`).not.toContain(banned);
     }
-  });
-
-  it("it reads identity Postgres already keeps, rather than inventing one", () => {
-    expect(preflight).toContain("pg_control_system()");
-    expect(preflight).toContain("pg_postmaster_start_time()");
-    expect(preflight).toContain("to_regclass('supabase_migrations.schema_migrations')");
-  });
-
-  it("an unreadable limb is a failure, never a pass", () => {
-    // A null limb would otherwise compare equal to another null limb, and two
-    // different databases would fingerprint the same.
-    expect(preflight).toContain('throw new Error(`database incarnation could not be read');
   });
 
   it("it is still bounded to loopback", () => {

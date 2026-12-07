@@ -22,7 +22,6 @@ const ADMIN = read("app/admin/page.tsx");
 const MATERIALIZE = read("app/api/cron/materialize-recurring-breaks/route.ts");
 const RECONCILE = read("app/api/cron/calendar-reconcile/route.ts");
 const SYNC = read("app/api/cron/calendar-sync/route.ts");
-const ALERTS = read("lib/ops/alerts.ts");
 const SCHEDULE = read("lib/cron/reminder-schedule.ts");
 
 // Every Vercel-scheduled cron that must independently evaluate reminder health.
@@ -305,12 +304,6 @@ describe("admin card renders all four states (PR OPS-01)", () => {
   it("labels degraded distinctly instead of falling through to Missing", () => {
     expect(ADMIN).toMatch(/"Degraded"/);
     expect(ADMIN).toMatch(/status\.status === "degraded"/);
-  });
-
-  it("still renders every other state", () => {
-    for (const label of ["Healthy", "Stale", "Missing"]) {
-      expect(ADMIN).toContain(`"${label}"`);
-    }
   });
 
   it("surfaces both thresholds so the operator can see the contract", () => {

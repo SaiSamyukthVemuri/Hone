@@ -718,6 +718,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     const conds: string[] = [];
     let matrixUploads = 0;
     let egressUploads = 0;
+    let proofUploads = 0;
     const timingUploads: Record<string, string> = {};
     let diagnostics = 0;
     let cleanups = 0;
@@ -740,6 +741,14 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
               name: "sentry-egress-shard-${{ matrix.shard }}", path: "/tmp/hone-e2e-sentry-egress/*.jsonl",
               "if-no-files-found": "ignore", "retention-days": 7,
             });
+          } else if (jobId === "postmerge-proof") {
+            // HON-73 post-merge proof (shadow): the fourth retention exception. The record IS the deliverable, a RUN_ALL
+            // decision included, so it is always(); the exact pinned action, one file, no env, and a missing file only warns.
+            proofUploads++;
+            expect(s.if).toBe("always()");
+            expect(s.uses).toBe("actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a");
+            expect(s.with).toEqual({ name: "postmerge-proof", path: "postmerge-proof.json", "retention-days": 30, "if-no-files-found": "warn" });
+            expect((s as { env?: unknown }).env).toBeUndefined();
           } else if (n === "upload test timing report (junit)") {
             // HON-73 step 1: the third retention exception. A failed run's timings are exactly the ones worth keeping, so this one is
             // always() (a cancelled run has nothing to say, and always() keeps the report anyway). It is a report only: the exact
@@ -763,6 +772,7 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     }
     expect(matrixUploads).toBe(1);
     expect(egressUploads).toBe(1);
+    expect(proofUploads).toBe(1);
     // Exactly one timing upload in every job that runs Vitest for the unit and db lanes or Playwright, each under its own artifact name.
     expect(timingUploads).toEqual({
       validate: "junit-vitest-unit",

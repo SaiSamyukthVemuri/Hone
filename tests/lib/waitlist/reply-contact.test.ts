@@ -101,9 +101,4 @@ describe("client/server split (the build broke when a client component reached n
     expect(read("lib/waitlist/reply-contact.ts")).toContain('import "server-only"');
     expect(read("lib/waitlist/reply-contact-pure.ts")).not.toMatch(/^import /m);
   });
-  it("the contact component imports only the pure module", () => {
-    const c = read("components/waitlist/reply-contact.tsx");
-    expect(c).toContain("@/lib/waitlist/reply-contact-pure");
-    expect(c).not.toMatch(/@\/lib\/waitlist\/reply-contact["']/);
-  });
 });

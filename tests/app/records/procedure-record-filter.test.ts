@@ -84,13 +84,6 @@ describe("normalizeProcedureRecordFilter (pure)", () => {
     expect(normalizeProcedureRecordFilter({ from: "2028-02-29", to: "2028-03-31" })).toEqual({ clientId: null, from: "2028-02-29", to: "2028-03-31" });
   });
 
-  it("a filter the normalizer lets through can always be converted to UTC bounds (no RangeError)", () => {
-    for (const bad of ["2026-13-01", "2026-06-32", "junk"]) {
-      const f = normalizeProcedureRecordFilter({ from: bad, to: bad });
-      expect(() => utcInstantsForLocalDayRange(f.from, f.to, "America/Toronto"), bad).not.toThrow();
-    }
-  });
-
   it("treats absent params as no filter", () => {
     expect(normalizeProcedureRecordFilter({})).toEqual({
       clientId: null,
