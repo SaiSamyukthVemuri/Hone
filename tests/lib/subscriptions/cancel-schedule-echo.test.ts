@@ -30,7 +30,7 @@ function recordCancelSchedule(c: {
       || a.customer_id !== c.p_customer || a.state !== "paid") return false;
   if (a.canceled_at !== null) return false;
   if (a.cancel_state_at !== null && Date.parse(c.p_event_at) < Date.parse(a.cancel_state_at)) return false;
-  a.cancel_at = c.p_cancel_at;
+  a.cancel_at = c.p_cancel_at === null ? null : pg(Date.parse(c.p_cancel_at));
   a.cancel_state_at = c.p_event_at;
   return true;
 }
@@ -77,13 +77,15 @@ vi.mock("@/lib/subscriptions/billing-client", () => ({
 }));
 
 const iso = (ms: number) => new Date(ms).toISOString();
+// PostgREST returns timestamptz as "2025-12-06T05:46:40+00:00", never "...000Z".
+const pg = (ms: number) => new Date(ms).toISOString().replace(/\.000Z$/, "+00:00").replace(/Z$/, "+00:00");
 
 // What processSubscriptionChange leaves behind after Stripe applied the owner's cancel: Stripe's schedule, stamped
 // with the server's clock (milliseconds) once Stripe answered.
 function afterInAppChange(cancelAt: number | null, stampedAtMs: number, extra: Partial<Row> = {}) {
   S.row = {
     id: ATTEMPT, user_id: USER, subscription_id: "sub_1", customer_id: "cus_1", state: "paid",
-    cancel_at: cancelAt === null ? null : iso(cancelAt * 1000), cancel_state_at: iso(stampedAtMs), canceled_at: null,
+    cancel_at: cancelAt === null ? null : pg(cancelAt * 1000), cancel_state_at: iso(stampedAtMs), canceled_at: null,
     ...extra,
   };
 }
@@ -120,6 +122,13 @@ describe("Stripe's echo of an owner's own cancel is not a mismatch", () => {
     expect(unmatchedLogged()).toBe(false);
   });
 
+  it("Hone holds cancel_at in PostgREST's +00:00 form while the echo carries a Z instant: still no unmatched error", async () => {
+    afterInAppChange(CANCEL_AT, 1765000000_400);
+    expect(S.row.cancel_at).toMatch(/\+00:00$/);
+    expect(await deliverEcho(1765000000)).toBe(200);
+    expect(unmatchedLogged()).toBe(false);
+  });
+
   it("echo across a second boundary (Stripe at .9 s, Hone stamped at the next second): no unmatched error", async () => {
     afterInAppChange(CANCEL_AT, 1765000001_050);
     expect(await deliverEcho(1765000000)).toBe(200);
@@ -139,7 +148,7 @@ describe("the stale-event protection is unchanged", () => {
     S.sub.cancelAt = null;
     afterInAppChange(CANCEL_AT, 1765000000_400);
     expect(await deliverEcho(1764999000)).toBe(200);
-    expect(S.row.cancel_at).toBe(iso(CANCEL_AT * 1000));
+    expect(S.row.cancel_at).toBe(pg(CANCEL_AT * 1000));
     expect(S.row.cancel_state_at).toBe(iso(1765000000_400));
     expect(unmatchedLogged()).toBe(true);
   });
@@ -160,7 +169,7 @@ describe("the stale-event protection is unchanged", () => {
   it("CONTROL: a newer event is recorded and logs nothing", async () => {
     afterInAppChange(null, 1765000000_400);
     await deliverEcho(1765000005);
-    expect(S.row.cancel_at).toBe(iso(CANCEL_AT * 1000));
+    expect(S.row.cancel_at).toBe(pg(CANCEL_AT * 1000));
     expect(unmatchedLogged()).toBe(false);
   });
 });
