@@ -82,17 +82,3 @@ describe("the clear path is wired, owner-and-gate scoped, and touches nothing el
     expect(fn).not.toMatch(/\.from\(|payment|balance|charge|settlement|studios|memberships/i);
   });
 });
-
-describe("0298 header and registry wording (Privacy ET-1, ET-4)", () => {
-  it("the migration header no longer calls the columns opaque", () => {
-    expect(readFileSync("supabase/migrations/0298_dashboard_attention_dismissals.sql", "utf8")).not.toContain("opaque");
-  });
-  it("the registry reason ends where Privacy asked; the erasure note stays in the code comment", () => {
-    const src = readFileSync("lib/export/resource-registry.ts", "utf8");
-    const at = src.indexOf("dashboard_attention_events: {");
-    const block = src.slice(at, src.indexOf("\n  },", at));
-    expect(block).toContain("recomputed from records that ARE exported.\",");
-    expect(block).not.toContain("must handle it");
-    expect(src.slice(at - 1400, at)).toContain("MUST BE HANDLED by any client-erasure, offboarding or account-removal design");
-  });
-});

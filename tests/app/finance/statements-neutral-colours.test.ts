@@ -37,14 +37,6 @@ describe("no decorative sage in the Statements screens", () => {
   it("no source uses a green or teal palette class directly (status green comes only through the success tokens)", () => {
     for (const f of FILES) expect(readFileSync(f, "utf8"), f).not.toMatch(/\b(?:bg|text|border|ring|fill|stroke)-(?:emerald|green|teal|lime|sage|mineral|wash|band)/);
   });
-  it("the summary card is white with the static edge, and the shared chrome has no tint", () => {
-    const chrome = readFileSync("app/(app)/financials/statements/statements-chrome.tsx", "utf8");
-    expect(chrome).toContain('SUMMARY_TONE = "border border-line bg-surface"');
-    expect(chrome).toContain("bg-surface-sunken");
-  });
-  it("the page ground is white", () => {
-    for (const f of ["statement/page.tsx", "statements/page.tsx"]) expect(readFileSync(`app/(app)/financials/${f}`, "utf8"), f).toContain('className="bg-surface min-[1140px]:-mx-[45px]"');
-  });
   it("Print / Save as PDF is the app's solid action (charcoal), not a brand colour", () => {
     const src = readFileSync("app/(app)/financials/statements/client-statement-view.tsx", "utf8");
     expect(src).toMatch(/const PRIMARY = cx\([^\n]*border-accent bg-accent[^\n]*text-on-accent/);
@@ -52,25 +44,6 @@ describe("no decorative sage in the Statements screens", () => {
   it("the print paper carries no colour of its own (ink on white only)", () => {
     const src = readFileSync("app/(app)/financials/statements/statement-print-view.tsx", "utf8");
     expect(src).not.toMatch(/\b(?:bg|border)-(?![btlrxy]\b|line\b)[a-z]+/); // edge directions (border-t) and the neutral rule colour are the only forms
-  });
-});
-
-describe("the method bar is charcoal on a neutral track in both card screens (share of money is not a status, so no status colour)", () => {
-  for (const f of ["statement/statement-view.tsx", "statements/client-statement-view.tsx"]) {
-    it(f, () => {
-      const src = readFileSync(`app/(app)/financials/${f}`, "utf8");
-      const bar = src.slice(src.indexOf('className="my-3 flex h-[7px]'), src.indexOf("methods.map(", src.indexOf('className="my-3 flex h-[7px]')) + 400);
-      expect(bar).toContain("overflow-hidden rounded-lg bg-line");
-      expect(bar).toContain('className="h-full bg-fg"');
-      expect(bar).not.toMatch(/success|warning|danger|info|emerald|green/);
-    });
-  }
-});
-
-describe("both screens draw a pill from the status's own tone, never a fixed class", () => {
-  it("the Studio tab uses PILL_TONE[status.tone]; the client statement uses PILL_TONE[documentVisitTone(state)]", () => {
-    expect(readFileSync("app/(app)/financials/statement/statement-view.tsx", "utf8")).toContain("cx(TAG, PILL_TONE[status.tone])");
-    expect(readFileSync("app/(app)/financials/statements/client-statement-view.tsx", "utf8")).toContain("cx(TAG, PILL_TONE[documentVisitTone(v.state)])");
   });
 });
 

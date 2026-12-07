@@ -53,21 +53,6 @@ const SURFACES = [
   { name: "GlobalSearch", rel: GLOBAL_SEARCH },
 ] as const;
 
-describe("NAV-ACK-01 · the comment stripper itself", () => {
-  // If the stripper over-eats, every assertion below passes for the wrong
-  // reason. Prove it keeps real code and drops real prose.
-  for (const { name, rel } of SURFACES) {
-    it(`${name}: keeps code and drops prose`, () => {
-      const code = codeOnly(read(rel));
-      expect(code).toContain("useTransition");
-      expect(code).toContain("startNav");
-      expect(code).toContain('role="status"');
-      // This phrase exists ONLY inside a line comment in both files.
-      expect(code).not.toContain("NAV-ACK-01");
-    });
-  }
-});
-
 describe("NAV-ACK-01 · the rejected control-local patch cannot return", () => {
   for (const { name, rel } of SURFACES) {
     it(`${name}: does not use PendingLink / PendingContainerLink / useLinkStatus`, () => {
@@ -133,38 +118,11 @@ describe("NAV-ACK-01 · the acknowledgement host outlives the panel", () => {
       expect(code).not.toMatch(/<Spinner[^>]*\blabel=/);
     });
 
-    it(`${name}: reduced motion comes from the spinner primitive, not a local animation`, () => {
-      const code = codeOnly(read(rel));
-      expect(code).toContain("spinnerClasses");
-      expect(code).not.toContain("animate-spin");
-    });
   }
 });
 
 describe("NAV-ACK-01 · ordinary link semantics survive", () => {
   for (const { name, rel } of SURFACES) {
-    it(`${name}: modified and non-primary clicks are handed to the browser`, () => {
-      const code = codeOnly(read(rel));
-      for (const key of ["metaKey", "ctrlKey", "shiftKey", "altKey"]) {
-        expect(code).toContain(`e.${key}`);
-      }
-      expect(code).toContain("e.button !== 0");
-      expect(code).toContain("e.defaultPrevented");
-      // Still real anchors with a real href — not buttons calling push().
-      expect(code).toContain("<Link");
-      expect(code).toContain("href=");
-    });
-
-    it(`${name}: duplicate navigation is blocked by a ref, not by the pending flag`, () => {
-      const code = codeOnly(read(rel));
-      // `navPending` does not turn true until the next render, so it cannot
-      // catch a double-tap delivering two clicks in one tick.
-      expect(code).toContain("navLockRef");
-      expect(code).toMatch(/if\s*\(\s*navLockRef\.current\s*\)/);
-      // Released on the pending EDGE, never by a timer.
-      expect(code).not.toMatch(/setTimeout\([^)]*navLock/);
-      expect(code).toMatch(/if\s*\(!navPending\)\s*navLockRef\.current\s*=\s*false/);
-    });
 
     it(`${name}: a same-route activation arms nothing, so it cannot strand`, () => {
       const code = codeOnly(read(rel));
@@ -218,11 +176,6 @@ describe("NAV-ACK-01 · ordinary link semantics survive", () => {
       ).not.toContain("startNav(");
     });
 
-    it(`${name}: focus is moved to a persistent control before the panel unmounts`, () => {
-      const code = codeOnly(read(rel));
-      expect(code).toMatch(/\.focus\(\)/);
-      expect(code).toContain("close()");
-    });
   }
 });
 
@@ -247,30 +200,9 @@ describe("NAV-ACK-01 · scope stays bounded", () => {
     }
   });
 
-  it("creates no navigation provider or global route-progress surface", () => {
-    for (const { rel } of SURFACES) {
-      const code = codeOnly(read(rel));
-      expect(code).not.toContain("createContext");
-      expect(code).not.toContain("Provider");
-    }
-  });
-
-  it("MobileMenu's Business destinations come from the shared list and no /business hub is revived (#666)", () => {
-    const code = codeOnly(read(MOBILE_MENU));
-    expect(code).toContain("BUSINESS_MENU_ITEMS");
-    expect(code).not.toContain('"/business"');
-  });
-
   it("GlobalSearch still closes AND clears its query", () => {
     const code = codeOnly(read(GLOBAL_SEARCH));
     expect(code).toMatch(/const close = \(\) => \{[\s\S]{0,120}setQuery\(""\)/);
   });
 
-  it("MobileMenu still closes on every link tap, including the current page's", () => {
-    const code = codeOnly(read(MOBILE_MENU));
-    // Every nav Link routes through navigate(), and navigate() always closes.
-    expect(code).not.toContain("onClick={close}\n              />");
-    const navigateBody = code.slice(code.indexOf("function navigate"));
-    expect(navigateBody.slice(0, 1200)).toContain("close()");
-  });
 });

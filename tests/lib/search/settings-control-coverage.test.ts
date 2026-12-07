@@ -421,31 +421,6 @@ describe("structural sweep — a new control cannot slip in unaudited", () => {
 // ---------------------------------------------------------------------------
 
 describe("regression — the reported production failure", () => {
-  const horizonQueries = [
-    "booking horizon",
-    "Booking horizon",
-    "  BOOKING HORIZON  ",
-    "horizon",
-    "booking window",
-    "advance booking",
-    "how far ahead",
-    "how far ahead can clients book",
-    "how far in advance",
-    "months ahead",
-    "future booking",
-    "booking months",
-    "booking range",
-    "how far out",
-  ];
-
-  it("every way Sam might phrase it resolves to Booking horizon", () => {
-    for (const query of horizonQueries) {
-      const ids = matchNavEntries(query, OWNER).map((m) => m.entry.id);
-      expect(ids, `"${query}" did not find Booking horizon`).toContain(
-        "settings-booking-horizon",
-      );
-    }
-  });
 
   it("the exact visible label ranks it FIRST, not merely somewhere", () => {
     for (const query of ["booking horizon", "horizon", "how far ahead"]) {

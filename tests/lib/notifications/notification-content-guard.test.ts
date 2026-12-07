@@ -213,7 +213,7 @@ function discoverWriters(files: Sources) {
   const aliases: string[] = [];
   const directInserts: string[] = [];
   for (const [path, raw] of Object.entries(files)) {
-    if (/^(tests|e2e|docs|openwiki|node_modules)\//.test(path) || /\.test\.[tj]sx?$/.test(path) || path.startsWith("supabase/migrations/")) continue;
+    if (/^(tests|e2e|docs|node_modules)\//.test(path) || /\.test\.[tj]sx?$/.test(path) || path.startsWith("supabase/migrations/")) continue;
     const src = stripComments(raw);
     const named = FN_NAMES.some((n) => new RegExp(`\\b${n}\\b`).test(src));
     if (!named && !src.includes(TABLE)) continue;
@@ -272,7 +272,7 @@ function reviewViolations(files: Sources): string[] {
 function realSources(): Sources {
   const out: Sources = {};
   for (const p of execSync("git ls-files", { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean)) {
-    if (/^(tests|e2e|docs|openwiki|node_modules)\//.test(p) || !/\.(tsx?|jsx?|mjs|cjs|sql)$/.test(p)) continue;
+    if (/^(tests|e2e|docs|node_modules)\//.test(p) || !/\.(tsx?|jsx?|mjs|cjs|sql)$/.test(p)) continue;
     try {
       out[p] = readFileSync(p, "utf8");
     } catch {

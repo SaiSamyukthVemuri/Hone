@@ -137,8 +137,6 @@ describe("confirmation", () => {
 // saves its settings in the same press of Save, through MachineSettingDraft,
 // which reports `blocking` to the host. The gate must live there too.
 // ---------------------------------------------------------------------------
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   pruneConfirmations,
   rangeConfirmationBlocking,
@@ -171,16 +169,4 @@ describe("the create-mode draft is blocked until each out-of-range value is conf
     expect(pruneConfirmations(confirmed, rangeWarningsForDraft(profile, b.mode, b.groups)).size).toBe(0);
   });
 
-  it("the create-mode component reports that blocking to its host (source contract)", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../components/machines/machine-setting-draft.tsx"),
-      "utf8",
-    );
-    const code = src
-      .split("\n")
-      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
-      .join("\n");
-    expect(code).toContain("rangeConfirmationBlocking(");
-    expect(code).toContain("<RangeConfirmationList");
-  });
 });

@@ -292,13 +292,13 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.notes).toContain(T.pinned);
     expect(rendered.notes).toContain(T.personal);
     expect(rendered.notes).toContain(T.warning);
-    expect(rendered.treatment).toContain(T.plan);
+    expect(rendered.notes).toContain(T.plan);
     expect(rendered.messages).toContain(T.messageSubject);
     expect(rendered.messages).toContain(T.messageBody);
     expect(rendered.messages).toContain(T.reply);
-    expect(rendered.treatment).toContain(T.consultation);
-    expect(rendered.treatment).toContain(T.skinHair);
-    expect(rendered.treatment).toContain(T.budget);
+    expect(rendered.notes).toContain(T.consultation);
+    expect(rendered.notes).toContain(T.skinHair);
+    expect(rendered.notes).toContain(T.budget);
     expect(rendered.sessions).toContain(T.goal);
     // Health has no free-text token to carry: the tab renders the intake's
     // STATUS, which is derived from the row this suite seeded as submitted and
@@ -307,7 +307,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
   });
 
   it("keeps Overview's deliberately shared dependencies rendering", () => {
-    // Clinical notes serve BOTH the Consultation tab and Overview's briefing.
+    // Clinical notes serve BOTH the Notes tab and Overview's briefing.
     expect(rendered.overview).toContain(T.consultation);
     expect(rendered.overview).toContain(T.skinHair);
     // The pending-tasks card moved to Messages (Q3). It renders the DERIVED count, not the message
@@ -329,19 +329,19 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     const deferred: Array<[string, string[]]> = [
       [T.personal, ALL_TABS.filter((t) => t !== "notes")],
       [T.warning, ALL_TABS.filter((t) => t !== "notes")],
-      [T.plan, ALL_TABS.filter((t) => t !== "treatment")],
+      [T.plan, ALL_TABS.filter((t) => t !== "notes")],
       [T.messageSubject, ALL_TABS.filter((t) => t !== "messages")],
       [T.messageBody, ALL_TABS.filter((t) => t !== "messages")],
-      [T.budget, ALL_TABS.filter((t) => t !== "treatment")],
+      [T.budget, ALL_TABS.filter((t) => t !== "notes")],
       [T.goal, ALL_TABS.filter((t) => t !== "sessions")],
       [T.pinned, ALL_TABS.filter((t) => t !== "overview" && t !== "notes")],
       [T.reply, ALL_TABS.filter((t) => t !== "messages")],
       // The last treatment serves Overview's briefing and the Sessions tab.
       [T.lastTreatment, ALL_TABS.filter((t) => t !== "overview" && t !== "sessions")],
-      // Clinical notes are the documented shared case: Consultation renders
+      // Clinical notes are the documented shared case: Notes renders
       // them and Overview briefs on them. Nowhere else.
-      [T.consultation, ALL_TABS.filter((t) => t !== "treatment" && t !== "overview")],
-      [T.skinHair, ALL_TABS.filter((t) => t !== "treatment" && t !== "overview")],
+      [T.consultation, ALL_TABS.filter((t) => t !== "notes" && t !== "overview")],
+      [T.skinHair, ALL_TABS.filter((t) => t !== "notes" && t !== "overview")],
     ];
     for (const [token, tabs] of deferred) {
       for (const tab of tabs) {
@@ -355,10 +355,10 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     // tab that defers each token, then its owner, and watch it appear.
     for (const [away, owner, token] of [
       ["overview", "notes", T.personal],
-      ["overview", "treatment", T.plan],
+      ["overview", "notes", T.plan],
       ["overview", "messages", T.messageSubject],
       ["notes", "sessions", T.goal],
-      ["notes", "treatment", T.budget],
+      ["sessions", "notes", T.budget],
       ["notes", "messages", T.reply],
       ["notes", "sessions", T.lastTreatment],
     ] as const) {

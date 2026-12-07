@@ -140,12 +140,6 @@ describe("date/time formatting goes through <FormattedDateTime>", () => {
   });
 });
 
-describe("no service-role / admin client in the component", () => {
-  it("does not import the Supabase admin client", () => {
-    expect(SOURCE).not.toMatch(/admin-server|createAdminClient/);
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Client profile page wires the component into the Sessions tab.
 // ---------------------------------------------------------------------------

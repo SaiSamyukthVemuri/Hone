@@ -13,6 +13,9 @@ import {
   type SendReminderInput,
 } from "@/lib/sms/send-appointment";
 
+// The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+
 // ===========================================================================
 // SMS-02 — the appointment reminder SMS, end to end through the send helper.
 //

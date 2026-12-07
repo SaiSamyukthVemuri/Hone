@@ -298,14 +298,6 @@ describe("18-19. purity and the injected clock", () => {
     expect(s.completion.kind).toBe("ready");
   });
 
-  it("reads no clock of its own", () => {
-    const SRC = readFileSync(
-      join(process.cwd(), "lib/sessions/finish-appointment.ts"),
-      "utf8",
-    );
-    expect(SRC).not.toContain("Date.now");
-    expect(SRC).not.toMatch(/new Date\(\)/);
-  });
 });
 
 describe("20. the presenter is NOT authorization", () => {

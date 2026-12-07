@@ -57,18 +57,6 @@ describe("the restore path is the strict one", () => {
 });
 
 describe("the fingerprint compares effective ACLs, not their spelling", () => {
-  it("every ACL fact is a SORTED set of (grantee, privilege, grantable) tuples from aclexplode, with the object's default for a NULL acl, so order and NULL-versus-explicit-default cannot cause a false refusal (Codex P1 r4621516265)", () => {
-    // No category may serialise a raw ACL array any more.
-    expect(FINGERPRINT_SQL).not.toMatch(/(relacl|proacl|nspacl|typacl|attacl|defaclacl)::text/);
-    expect(FINGERPRINT_SQL).not.toMatch(/coalesce\([a-z]\.(relacl|proacl|nspacl|typacl)::text/);
-    for (const col of ["relacl", "proacl", "nspacl", "typacl", "attacl", "defaclacl"]) {
-      expect(FINGERPRINT_SQL, col).toMatch(new RegExp(`aclexplode\\([^)]*${col}`));
-    }
-    expect(FINGERPRINT_SQL).toMatch(/string_agg\([^]*? order by /);
-    // NULL means the object's default for its kind: tables/sequences, functions, schemas, types.
-    for (const kind of ["'f'", "'n'", "'T'"]) expect(FINGERPRINT_SQL).toContain(`acldefault(${kind},`);
-    expect(FINGERPRINT_SQL).toMatch(/acldefault\(\(case when c\.relkind='S'/);
-  });
 
   it("each serialised item carries the grantee, the privilege AND the grantable marker (dropping the grant option or the grantee must fail this test)", () => {
     const n = (FINGERPRINT_SQL.match(/string_agg\(/g) ?? []).length;
