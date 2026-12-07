@@ -72,7 +72,7 @@ for (const [label, viewport] of [
       await confirm.getByRole("button", { name: "Cancel" }).click();
       await expect(confirm).toHaveCount(0);
       expect(await liveInvitations(p.id)).toBe(0);
-      expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(0);
+      expect(readResendLedger(mark, { to: p.email })).toHaveLength(0);
     });
     narrowOnly("Invite anyway sends exactly one invitation and one email, and the page shows it", async ({ page }) => {
       test.setTimeout(120_000);
@@ -92,7 +92,7 @@ for (const [label, viewport] of [
       await expect.poll(() => liveInvitations(p.id), { timeout: T }).toBe(1);
       const status = await sql<{ status: string }>(`select status from public.new_client_waitlist_entries where id = $1`, [p.id]);
       expect(status[0]!.status).toBe("invited");
-      expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(1);
+      expect(readResendLedger(mark, { to: p.email })).toHaveLength(1);
       await expect(page.locator('[data-testid="allowance-headline"]')).toBeVisible();
     });
     narrowOnly("above zero nothing changes: Send sends straight away with no confirmation", async ({ page }) => {
@@ -109,7 +109,7 @@ for (const [label, viewport] of [
       await expect(page.locator('[data-testid="invite-outcome"]').first()).toBeVisible({ timeout: 60_000 });
       await expect(page.locator('[data-testid="composer-beyond-confirm"]')).toHaveCount(0);
       expect(await liveInvitations(p.id)).toBe(1);
-      expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(1);
+      expect(readResendLedger(mark, { to: p.email })).toHaveLength(1);
     });
     test("the page saw room but the server finds none: Send asks, sends nothing, then Invite anyway sends one", async ({ page }) => {
       test.setTimeout(120_000);
@@ -126,12 +126,12 @@ for (const [label, viewport] of [
       const confirm = row.locator('[data-testid="composer-beyond-confirm"]');
       await expect(confirm).toContainText("No estimated consultation availability remains. Invite this person anyway? They may find no appointments available.", { timeout: 60_000 });
       expect(await liveInvitations(p.id)).toBe(0);
-      expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(0);
+      expect(readResendLedger(mark, { to: p.email })).toHaveLength(0);
       await expect(page.locator('[data-testid="invite-outcome"]')).toHaveCount(0);
       await confirm.locator('[data-testid="composer-invite-anyway"]').click();
       await expect(page.locator('[data-testid="invite-outcome"]').first()).toBeVisible({ timeout: 60_000 });
       await expect.poll(() => liveInvitations(p.id), { timeout: 30_000 }).toBe(1);
-      expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(1);
+      expect(readResendLedger(mark, { to: p.email })).toHaveLength(1);
     });
   });
 }

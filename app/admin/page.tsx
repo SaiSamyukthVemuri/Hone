@@ -485,7 +485,7 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
           No studios yet. Use “Create new studio” to set one up.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+        <div className="relative overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
           <table className="min-w-full text-sm">
             <thead className="bg-neutral-50 text-left text-xs uppercase tracking-wider text-neutral-500 dark:bg-neutral-900">
               <tr>

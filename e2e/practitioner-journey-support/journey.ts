@@ -27,7 +27,7 @@ export async function ledgerFor(mark: ResendLedgerMark, to: string, minCount = 1
   const deadline = Date.now() + timeoutMs;
   let found: ResendLedgerRecord[] = [];
   while (Date.now() < deadline) {
-    found = readResendLedger(mark).filter((r) => r.to.toLowerCase() === to.toLowerCase());
+    found = readResendLedger(mark, { to });
     if (found.length >= minCount) return found;
     await new Promise((r) => setTimeout(r, 250));
   }
