@@ -359,7 +359,7 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       await verify(q, noConsent);
       const removed = await entry(q, A, "+16045550614");
       await q(`set local session_replication_role = replica`);
-      await q(`update public.new_client_waitlist_entries set status = 'removed' where id = $1`, [removed]);
+      await q(`update public.new_client_waitlist_entries set status = 'removed', removed_at = now(), removed_by_practitioner_id = $2 where id = $1`, [removed, A.practitionerId]);
       await q(`set local session_replication_role = origin`);
       await entry(q, B);
       const rows = await read(q, OWN_SENDER.A);
