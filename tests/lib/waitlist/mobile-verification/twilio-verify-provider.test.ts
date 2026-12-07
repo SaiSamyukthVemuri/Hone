@@ -351,3 +351,11 @@ describe("the error code decides before the status class", () => {
     expect(await provider().start({ e164: TO })).toBe("unavailable");
   });
 });
+
+describe("start refuses a destination outside +1 before any request", () => {
+  it.each(["+447700900123", "+881234567890"])("%s is refused and nothing is sent", async (e164) => {
+    stubFetch({ status: 201, body: { status: "pending" } });
+    expect(await provider().start({ e164 } as never)).toBe("refused");
+    expect(calls).toHaveLength(0);
+  });
+});

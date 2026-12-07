@@ -28,3 +28,8 @@ export function normalizePhoneForMatch(raw: string | null): string {
   if (typeof raw !== "string") return "";
   return raw.replace(/\D/g, "");
 }
+
+// Security: Hone texts only +1 numbers, so an anonymous booking cannot send paid SMS abroad (SMS pumping).
+export function isSupportedSmsDestination(e164: string): boolean {
+  return /^\+1\d{10}$/.test(e164);
+}

@@ -167,3 +167,18 @@ describe("what the provider's answer means", () => {
     expect(r.providerErrorCode).toBeUndefined();
   });
 });
+describe("destinations outside +1", () => {
+  it.each(["+447700900123", "+881234567890", "+2348012345678"])("never sends to %s and records a refusal, not a retry", async (to) => {
+    expect(await sendSmsSafely({ to, body: "hello" })).toEqual({
+      ok: false,
+      error: "sms_destination_unsupported",
+      retryable: false,
+      attempt: "refused",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("still sends to a Canadian or US number", async () => {
+    expect(await sendSmsSafely({ to: "+16475550123", body: "hello" })).toMatchObject({ ok: true });
+    expect(sentForm().get("To")).toBe("+16475550123");
+  });
+});
