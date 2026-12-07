@@ -1,9 +1,17 @@
 import crypto from "node:crypto";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
+import {
+  FREE_TEXT_CLAUSE_BREAKS,
+  FREE_TEXT_STOP_PHRASES,
+  SMS_HELP_KEYWORDS,
+  SMS_OPT_OUT_KEYWORDS,
+  SMS_START_KEYWORDS,
+} from "./keywords";
 
 
 
 export { normalizePhoneForMatch, normalizePhoneForSms };
+export { FREE_TEXT_STOP_PHRASES };
 
 
 export type SendSmsAttempt = "none" | "refused" | "ambiguous";
@@ -215,42 +223,19 @@ export function validateTwilioFormRequest(
 }
 
 
-const STOP_KEYWORDS = new Set<string>([
-  "STOP",
-  "STOPALL",
-  "UNSUBSCRIBE",
-  "CANCEL",
-  "END",
-  "QUIT",
-  "OPTOUT",
-  "REVOKE",
-]);
-
-const START_KEYWORDS = new Set<string>(["START", "UNSTOP"]);
-
-const HELP_KEYWORDS = new Set<string>(["HELP", "INFO"]);
+const STOP_KEYWORDS = new Set<string>(SMS_OPT_OUT_KEYWORDS);
+const START_KEYWORDS = new Set<string>(SMS_START_KEYWORDS);
+const HELP_KEYWORDS = new Set<string>(SMS_HELP_KEYWORDS);
 
 function keywordOf(body: string | null | undefined): string | null {
   if (typeof body !== "string") return null;
   return body.trim().toUpperCase().replace(/[.!?,;:]+$/, "").trim();
 }
 
-export const FREE_TEXT_STOP_PHRASES: ReadonlyArray<string> = [
-  "stop texting me",
-  "stop texting",
-  "do not text me again",
-  "no more texts please",
-  "please stop",
-  "stop please",
-  "unsubscribe me",
-  "remove me",
-  "opt me out",
-  "opt out",
-  "dont text me",
-  "do not text me",
-  "no more texts",
-];
 const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);
+const FREE_TEXT_CLAUSE_SPLIT = new RegExp(
+  `[${FREE_TEXT_CLAUSE_BREAKS.map((b) => b.char.replace(/[\\\]\[^-]/g, "\\$&")).join("")}]`,
+);
 
 function plainWords(text: string): string {
   return text
@@ -264,7 +249,7 @@ function plainWords(text: string): string {
 export function isFreeTextOptOut(body: string | null | undefined): boolean {
   if (typeof body !== "string") return false;
   const whole = plainWords(body);
-  const firstClause = plainWords(body.split(/[.!?,;\n]/, 1)[0] ?? "");
+  const firstClause = plainWords(body.split(FREE_TEXT_CLAUSE_SPLIT, 1)[0] ?? "");
   return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
 }
 

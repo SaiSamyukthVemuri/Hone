@@ -14,6 +14,12 @@ import {
   APPOINTMENT_SMS_HELP_REPLY,
   APPOINTMENT_SMS_PROGRAM_NAME,
   APPOINTMENT_SMS_SUPPORT_EMAIL,
+  PUBLIC_SMS_OPT_OUT_LINES,
+  PUBLIC_SMS_OPT_OUT_REPLY_LINES,
+  PUBLIC_SMS_OPT_OUT_WORDS,
+  PUBLIC_SMS_START_LINES,
+  PUBLIC_SMS_START_WORDS,
+  PUBLIC_SMS_STOP_SCOPE,
 } from "@/lib/sms/appointment-sms-copy";
 import {
   build24hReminderSms,
@@ -23,6 +29,7 @@ import {
   buildWaitlistJoinAckSms,
 } from "@/lib/sms/templates";
 import { SMS_JOIN_CONSENT_TEXT_VERSION, SMS_OPERATIONAL_CONSENT_TEXT_VERSION } from "@/lib/waitlist/prospect-sms-consent";
+
 
 export const metadata: Metadata = marketingMetadata("/sms-consent");
 
@@ -115,7 +122,8 @@ export default function SmsConsentPage() {
           <strong>Rates:</strong> message and data rates may apply.
         </li>
         <li>
-          <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. STOP opts that number out of every matching client and waitlist record at that time, across studios.
+          <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. {PUBLIC_SMS_STOP_SCOPE} Reply START to the same
+          number to ask for texts from that number to resume.
         </li>
         <li>
           <strong>Studio-specific consent:</strong> saying Yes on one studio&rsquo;s waitlist covers that studio&rsquo;s waitlist only; it does
@@ -222,7 +230,7 @@ export default function SmsConsentPage() {
         </div>
       ))}
 
-      <H2 id="help-and-stop">Replying HELP and STOP</H2>
+      <H2 id="help-and-stop">Replying HELP, STOP and START</H2>
       <H3 id="reply-help">A person replies HELP (or INFO)</H3>
       <P>
         <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
@@ -233,13 +241,16 @@ export default function SmsConsentPage() {
         On the toll-free number, HELP is answered by Twilio&rsquo;s standard toll-free response; the reply shown here is Hone&rsquo;s own and is used
         where HELP reaches Hone.
       </P>
-      <H3 id="reply-stop">A person replies STOP (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT)</H3>
+      <H3 id="reply-stop">A person replies {PUBLIC_SMS_OPT_OUT_WORDS}, or a plain request to stop</H3>
+      {[...PUBLIC_SMS_OPT_OUT_LINES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES].map((line) => (
+        <P key={line}>{line}</P>
+      ))}
+      <H3 id="reply-start">A person replies {PUBLIC_SMS_START_WORDS}</H3>
+      {PUBLIC_SMS_START_LINES.map((line) => (
+        <P key={line}>{line}</P>
+      ))}
       <P>
-        The confirmation a person receives after STOP is the standard reply from their carrier and Twilio; Hone does not send its own. Hone records
-        the opt-out against every matching client and waitlist record at that time, across studios.
-      </P>
-      <P>
-        After STOP, no further texts are sent to that number. Questions can also be sent to{" "}
+        Questions can also be sent to{" "}
         <a className="underline" href={`mailto:${APPOINTMENT_SMS_SUPPORT_EMAIL}`}>
           {APPOINTMENT_SMS_SUPPORT_EMAIL}
         </a>
