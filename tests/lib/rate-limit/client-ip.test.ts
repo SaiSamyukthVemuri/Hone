@@ -11,9 +11,7 @@ const SPOOFED = "203.0.113.250";
 const calls: Array<{ prefix: string; key: string }> = [];
 
 vi.mock("@upstash/redis", () => ({
-  Redis: class {
-    constructor(_: unknown) {}
-  },
+  Redis: class {},
 }));
 
 vi.mock("@upstash/ratelimit", () => {
