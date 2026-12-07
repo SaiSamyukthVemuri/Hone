@@ -75,7 +75,9 @@ end;
 $$;
 
 -- What the desk needs to check a visit out, for this studio's receptionist only. No processor ids, card details or amounts paid by card.
--- payment: 'none' | 'settled' | 'card' | 'billed'. A visit with a live card payment or a split bill is the owner's to handle.
+-- payment: 'none' | 'paid' | 'still_owes' | 'waived' | 'card' | 'billed'. The live settlement's real outcome, never collapsed to one
+-- "settled": a visit the owner recorded as still owing or waived must not look paid at the desk. A visit with a live card payment or a
+-- split bill is the owner's to handle.
 create function public.receptionist_visit_checkout(p_studio_id uuid, p_appointment_id uuid)
 returns table (appointment_status text, quoted_amount_cents integer, currency text, payment_country text, payment text, settled_method text)
 language plpgsql
@@ -103,8 +105,10 @@ begin
            j.payment_country,
            case
              when exists (select 1 from public.visit_bills b where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id) then 'billed'
-             when v_method is not null then 'settled'
+             when v_method in ('paid_cash', 'paid_e_transfer', 'paid_other_external') then 'paid'
              when public.appointment_has_live_card_money(p_studio_id, p_appointment_id, false) then 'card'
+             -- After card: "still owes" then paid by card is the ordinary progression of a debt (0187), and the card money ranks higher.
+             when v_method in ('still_owes', 'waived') then v_method
              else 'none'
            end,
            v_method
@@ -134,6 +138,7 @@ declare
   v_quoted integer;
   v_id     uuid;
   v_at     timestamptz;
+  v_live   text;
 begin
   -- Security: membership is derived from the signed-in user and the named studio, before any argument is looked at.
   v_receptionist := case when auth.uid() is null then null else public.receptionist_actor_id(p_studio_id) end;
@@ -162,10 +167,15 @@ begin
   perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(p_appointment_id));
 
   -- Every refusal is decided before anything is written.
-  select t.id, t.recorded_at into v_id, v_at
+  -- A live record the owner made as still owing or waived is the owner's: the desk neither overwrites it nor reports it as paid. Only a
+  -- live paid record is already_settled (the desk's own replay included).
+  select t.id, t.recorded_at, t.method into v_id, v_at, v_live
     from public.appointment_settlements t
    where t.studio_id = p_studio_id and t.appointment_id = p_appointment_id and t.superseded_at is null
    limit 1;
+  if v_live in ('still_owes', 'waived') then
+    return query select ('owner_recorded_' || v_live)::text, null::uuid, null::timestamptz; return;
+  end if;
   if v_id is not null then
     return query select 'already_settled'::text, v_id, v_at; return;
   end if;
@@ -216,10 +226,13 @@ begin
     return query select 'recorded'::text, v_id, v_at; return;
   end if;
 
-  select t.id, t.recorded_at into v_id, v_at
+  select t.id, t.recorded_at, t.method into v_id, v_at, v_live
     from public.appointment_settlements t
    where t.studio_id = p_studio_id and t.appointment_id = p_appointment_id and t.superseded_at is null
    limit 1;
+  if v_live in ('still_owes', 'waived') then
+    return query select ('owner_recorded_' || v_live)::text, null::uuid, null::timestamptz; return;
+  end if;
   return query select 'already_settled'::text, v_id, v_at;
 end;
 $$;
@@ -230,6 +243,6 @@ grant execute on function public.receptionist_visit_checkout(uuid, uuid) to auth
 grant execute on function public.receptionist_record_appointment_settlement(uuid, uuid, text, integer, text, boolean) to authenticated;
 
 comment on function public.receptionist_record_appointment_settlement(uuid, uuid, text, integer, text, boolean) is
-  'Desk checkout: an active receptionist of the named studio records cash, e-transfer or other for a COMPLETED visit at exactly the server quote. Refuses waived and still_owes (owner_only), a changed fee (fee_changed), a billed visit, live card money and an open prepared card charge, and any visit of a studio collecting tax (tax_owner_only). Returns recorded | already_settled | owner_only | invalid_input | not_found | not_completed | visit_billed | card_payment_exists | card_attempt_open | tax_owner_only | no_price | nothing_due | fee_changed; raises 42501 for anyone else. authenticated only.';
+  'Desk checkout: an active receptionist of the named studio records cash, e-transfer or other for a COMPLETED visit at exactly the server quote. Refuses waived and still_owes (owner_only), a changed fee (fee_changed), a billed visit, live card money and an open prepared card charge, and any visit of a studio collecting tax (tax_owner_only). A visit the owner already recorded as still owing or waived is refused (owner_recorded_still_owes, owner_recorded_waived) and left unchanged; already_settled means a live PAID record. Returns recorded | already_settled | owner_recorded_still_owes | owner_recorded_waived | owner_only | invalid_input | not_found | not_completed | visit_billed | card_payment_exists | card_attempt_open | tax_owner_only | no_price | nothing_due | fee_changed; raises 42501 for anyone else. authenticated only.';
 
 commit;

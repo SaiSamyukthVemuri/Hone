@@ -66,7 +66,25 @@ describe("ALLOWED: the desk records an in-person payment at the server's quote",
     expect(before.rows).toEqual([{ appointment_status: "completed", quoted_amount_cents: s.expectedAmountMinor, currency: "cad", payment_country: "CA", payment: "none", settled_method: null }]);
     expect((await record(s.deskUser, s, "paid_e_transfer")).result).toBe("recorded");
     const after = await asUser(s.deskUser, (q) => q(READ, [s.studioId, s.appointmentId]));
-    expect(after.rows[0]).toMatchObject({ payment: "settled", settled_method: "paid_e_transfer" });
+    expect(after.rows[0]).toMatchObject({ payment: "paid", settled_method: "paid_e_transfer" });
+  });
+});
+
+describe("DENIED: the desk never reports success over, or overwrites, an owner's still-owes or waived record", () => {
+  it.each([
+    ["still_owes", "select * from public.record_appointment_settlement($1,$2,'still_owes',$3,null,false)", "owner_recorded_still_owes"],
+    ["waived", "select * from public.waive_appointment_fee($1,$2,$3,null,false)", "owner_recorded_waived"],
+  ])("owner recorded %s: the read shows it, the desk record is refused (also on replay) and the owner's record is unchanged", async (state, ownerSql, refusal) => {
+    const s = await desk({ label: `rec-owner-${state}` });
+    const owner = await asUser(s.practitionerUserId, async (q) => (await q(ownerSql, [s.studioId, s.appointmentId, s.expectedAmountMinor])).rows[0] as { result: string });
+    expect(owner.result).toBe("recorded");
+    const before = await settlements(s);
+    expect(before).toEqual([expect.objectContaining({ method: state, recorded_by_practitioner_id: s.practitionerId, recorded_by_receptionist_id: null })]);
+    expect((await asUser(s.deskUser, (q) => q(READ, [s.studioId, s.appointmentId]))).rows[0]).toMatchObject({ payment: state, settled_method: state });
+    for (const method of ["paid_cash", "paid_cash", "paid_other_external"]) {
+      expect(await record(s.deskUser, s, method), method).toEqual({ result: refusal, settlement_id: null, recorded_at: null });
+    }
+    expect(await settlements(s)).toEqual(before);
   });
 });
 

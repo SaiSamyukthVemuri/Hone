@@ -32,8 +32,13 @@ describe("reading a visit's checkout", () => {
     expect(deskMethodsFor("US")).toEqual(["paid_cash", "paid_other_external"]);
     expect(parseDeskCheckout({ ...READ_ROW, payment_country: "US", currency: "usd" })?.methods).toEqual(["paid_cash", "paid_other_external"]);
   });
+  it("the read keeps the real settlement: paid, still owes and waived are distinct states, never one 'settled'", () => {
+    expect(parseDeskCheckout({ ...READ_ROW, payment: "paid", settled_method: "paid_cash" })).toMatchObject({ payment: "paid", settledMethod: "paid_cash" });
+    expect(parseDeskCheckout({ ...READ_ROW, payment: "still_owes", settled_method: "still_owes" })).toMatchObject({ payment: "still_owes" });
+    expect(parseDeskCheckout({ ...READ_ROW, payment: "waived", settled_method: "waived" })).toMatchObject({ payment: "waived" });
+  });
   it("an unexpected reply, an error or no row is unavailable", async () => {
-    for (const reply of [{ data: [], error: null }, { data: [{ ...READ_ROW, payment: "refunded" }], error: null }, { data: null, error: { code: "42501" } }]) {
+    for (const reply of [{ data: [], error: null }, { data: [{ ...READ_ROW, payment: "refunded" }], error: null }, { data: [{ ...READ_ROW, payment: "settled" }], error: null }, { data: null, error: { code: "42501" } }]) {
       rpc.mockResolvedValueOnce(reply);
       expect((await getDeskCheckoutAction({ studioId, appointmentId })).ok).toBe(false);
     }
@@ -69,6 +74,8 @@ describe("recording a payment at the desk", () => {
   it("the database's refusals reach the desk in plain words and are never reported as recorded", async () => {
     const cases: Array<[unknown, string]> = [
       [{ data: [{ result: "owner_only" }], error: null }, "Only the studio owner can do that."],
+      [{ data: [{ result: "owner_recorded_still_owes" }], error: null }, "The studio owner recorded that the client still owes for this visit. Nothing was recorded. Ask the studio owner to record the payment."],
+      [{ data: [{ result: "owner_recorded_waived" }], error: null }, "The studio owner waived the fee for this visit. Nothing was recorded. Ask the studio owner before taking a payment."],
       [{ data: [{ result: "fee_changed" }], error: null }, "The price for this visit changed. Reload to see the current amount before recording a payment."],
       [{ data: [{ result: "card_attempt_open" }], error: null }, "A card charge has been prepared for this visit. The studio owner must run or cancel it first."],
       [{ data: [{ result: "tax_owner_only" }], error: null }, "This studio charges tax on visits. The studio owner records this payment."],
@@ -81,6 +88,12 @@ describe("recording a payment at the desk", () => {
       rpc.mockResolvedValueOnce(reply);
       expect(await recordDeskPaymentAction({ studioId, appointmentId, method: "paid_cash", amountCents: 22500 })).toMatchObject({ ok: false, message });
     }
+  });
+  it("a replay of a paid desk record is still ok: already_settled means the visit is paid", async () => {
+    rpc.mockResolvedValue({ data: [{ result: "already_settled", settlement_id: "x" }], error: null });
+    expect(await recordDeskPaymentAction({ studioId, appointmentId, method: "paid_cash", amountCents: 22500 })).toEqual({
+      ok: true, code: "already_settled", message: "This visit already has a payment recorded. Nothing was changed.",
+    });
   });
 });
 

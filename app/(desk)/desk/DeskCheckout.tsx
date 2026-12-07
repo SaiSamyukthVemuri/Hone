@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import type { DeskResult } from "@/lib/desk/booking";
-import { DESK_METHOD_LABEL, type DeskCheckout as DeskCheckoutState, type DeskPaymentMethod } from "@/lib/desk/checkout";
+import { DESK_METHOD_LABEL, DESK_OWNER_SETTLED_TEXT, type DeskCheckout as DeskCheckoutState, type DeskPaymentMethod } from "@/lib/desk/checkout";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { getDeskCheckoutAction, recordDeskPaymentAction } from "./checkout-actions";
 
@@ -28,7 +28,9 @@ export function DeskCheckout({ studioId, appointmentId }: { studioId: string; ap
   if (!state.ok) return <p role="alert" className="mt-4 text-sm">{state.error}</p>;
   const c = state.checkout;
   const body = (() => {
-    if (c.payment === "settled") return <p className="text-sm" data-testid="desk-checkout-paid">Paid · {DESK_METHOD_LABEL[c.settledMethod as DeskPaymentMethod] ?? "recorded by the studio"}</p>;
+    if (c.payment === "paid") return <p className="text-sm" data-testid="desk-checkout-paid">Paid · {DESK_METHOD_LABEL[c.settledMethod as DeskPaymentMethod] ?? "recorded by the studio"}</p>;
+    const ownerSettled = DESK_OWNER_SETTLED_TEXT[c.payment];
+    if (ownerSettled) return <p className="text-sm" data-testid="desk-checkout-owner-settled">{ownerSettled}</p>;
     if (c.payment === "card") return <p className="text-sm">A card payment is in progress or taken for this visit. The studio owner handles it.</p>;
     if (c.payment === "billed") return <p className="text-sm">This visit uses split payments. The studio owner takes its payments.</p>;
     if (c.appointmentStatus !== "completed") return <p className="text-sm">Checkout opens once the visit is completed.</p>;

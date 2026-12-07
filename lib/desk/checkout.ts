@@ -12,8 +12,18 @@ export type DeskCheckout = {
   amountCents: number | null;
   currency: "cad" | "usd" | null;
   methods: DeskPaymentMethod[];
-  payment: "none" | "settled" | "card" | "billed";
+  payment: DeskPaymentState;
   settledMethod: string | null;
+};
+
+// The visit's real settlement as the database reports it: "paid" is a live paid record only. A visit the owner recorded as still owing or
+// waived is shown as exactly that, never as paid, and the desk offers no payment form for it.
+export const DESK_PAYMENT_STATES = ["none", "paid", "still_owes", "waived", "card", "billed"] as const;
+export type DeskPaymentState = (typeof DESK_PAYMENT_STATES)[number];
+
+export const DESK_OWNER_SETTLED_TEXT: Partial<Record<DeskPaymentState, string>> = {
+  still_owes: "The studio owner recorded that the client still owes for this visit. Ask the studio owner before taking a payment.",
+  waived: "The studio owner waived the fee for this visit. Ask the studio owner before taking a payment.",
 };
 
 export function isDeskPaymentMethod(v: unknown): v is DeskPaymentMethod {
@@ -29,7 +39,7 @@ export function parseDeskCheckout(row: unknown): DeskCheckout | null {
   if (!row || typeof row !== "object") return null;
   const r = row as Record<string, unknown>;
   const payment = r.payment;
-  if (typeof r.appointment_status !== "string" || (payment !== "none" && payment !== "settled" && payment !== "card" && payment !== "billed")) return null;
+  if (typeof r.appointment_status !== "string" || !(DESK_PAYMENT_STATES as readonly unknown[]).includes(payment)) return null;
   const amount = r.quoted_amount_cents;
   const amountCents = Number.isInteger(amount) && (amount as number) >= 0 ? (amount as number) : null;
   const currency = r.currency === "cad" || r.currency === "usd" ? r.currency : null;
@@ -38,7 +48,7 @@ export function parseDeskCheckout(row: unknown): DeskCheckout | null {
     amountCents,
     currency,
     methods: deskMethodsFor(r.payment_country),
-    payment,
+    payment: payment as DeskPaymentState,
     settledMethod: typeof r.settled_method === "string" ? r.settled_method : null,
   };
 }
@@ -46,6 +56,8 @@ export function parseDeskCheckout(row: unknown): DeskCheckout | null {
 export const DESK_RECORD_MESSAGE: Record<string, string> = {
   recorded: "Payment recorded. The visit is checked out.",
   already_settled: "This visit already has a payment recorded. Nothing was changed.",
+  owner_recorded_still_owes: "The studio owner recorded that the client still owes for this visit. Nothing was recorded. Ask the studio owner to record the payment.",
+  owner_recorded_waived: "The studio owner waived the fee for this visit. Nothing was recorded. Ask the studio owner before taking a payment.",
   owner_only: "Only the studio owner can do that.",
   fee_changed: "The price for this visit changed. Reload to see the current amount before recording a payment.",
   not_completed: "This visit is not completed yet, so it cannot be checked out.",
