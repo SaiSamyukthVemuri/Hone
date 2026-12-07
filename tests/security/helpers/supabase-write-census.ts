@@ -420,8 +420,10 @@ export function supabaseWriteSites(): WriteSite[] {
 export function writesToColumn(
   table: string,
   column: string,
+  // A caller that already holds this run's census passes it, so one test file
+  // walks and parses the tree once rather than once per assertion.
+  all: WriteSite[] = supabaseWriteSites(),
 ): { definite: WriteSite[]; unresolved: WriteSite[] } {
-  const all = supabaseWriteSites();
   const writes = all.filter((s) => s.op !== "delete");
 
   // Could this site be targeting the table in question? A RESOLVED name answers
