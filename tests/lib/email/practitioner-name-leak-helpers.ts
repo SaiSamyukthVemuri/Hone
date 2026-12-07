@@ -18,6 +18,12 @@ export const LEAKY_PRACTITIONERS = [
   ["an email in mixed case", "Private.Practitioner@Example.TEST"],
 ] as const;
 
+export const LEAKY_CALL_SITE = [
+  ["blank", ""],
+  ["null", null],
+  ["an email in mixed case", "Private.Practitioner@Example.TEST"],
+] as const;
+
 // Render the real client confirmation with the name a call site passed on, so
 // the assertion covers the subject, the text and the html a client receives.
 export function renderClientConfirmation(practitionerName: string | null) {

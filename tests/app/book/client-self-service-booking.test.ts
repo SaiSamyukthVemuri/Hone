@@ -10,7 +10,7 @@
 // Synthetic data only.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 
 // ===========================================================================
 // BOOK-01 Tranche 1 — behavioural proof that a COMMITTED public booking leaves
@@ -519,7 +519,7 @@ describe("studio-managed availability",()=>{
 // HON-48. A blank (or email-shaped) display name never sends the practitioner's
 // email address to the client; the confirmation says "your practitioner".
 describe("HON-48 public booking: the client confirmation never names the practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     scenario.practitionerDisplayName = displayName;
     scenario.practitionerEmail = PRACTITIONER_EMAIL;
     const r = await book();
