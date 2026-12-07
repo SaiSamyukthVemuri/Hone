@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const TOKEN = "removedmemberfeedtoken_0123456789abcdef";
-
 const state = vi.hoisted(() => ({ practitionerActive: true, appointmentReads: 0 }));
-
 function builder(result: () => { data: unknown; error: unknown }, onRead?: () => void) {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "gte", "order"]) b[m] = () => b;
@@ -14,7 +11,6 @@ function builder(result: () => { data: unknown; error: unknown }, onRead?: () =>
   };
   return b;
 }
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => ({
     from: (table: string) => {
@@ -34,17 +30,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   })),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: vi.fn(() => "https://hone.care") }));
-
 import { GET } from "@/app/calendar-feed/[token]/route";
-
 function fetchFeed() {
   return GET(new Request(`https://hone.care/calendar-feed/${TOKEN}.ics`), { params: Promise.resolve({ token: `${TOKEN}.ics` }) });
 }
-
 beforeEach(() => {
   state.appointmentReads = 0;
 });
-
 describe("a removed practitioner's calendar feed URL", () => {
   it("CONTROL: while the practitioner is active the same URL serves their calendar", async () => {
     state.practitionerActive = true;
@@ -52,7 +44,6 @@ describe("a removed practitioner's calendar feed URL", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("BEGIN:VCALENDAR");
   });
-
   it("stops serving once the practitioner is removed, and reads no appointments", async () => {
     state.practitionerActive = false;
     const res = await fetchFeed();

@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { destroyPortalSession, getCurrentPortalSessionState, getCurrentPortalSession, requirePortalSessionForAction } from "@/lib/portal/session";
-
 const mocks = vi.hoisted(() => ({ admin: vi.fn(), get: vi.fn(), hash: vi.fn(), set: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: mocks.get, set: mocks.set }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: mocks.admin }));
 vi.mock("@/lib/portal/tokens", () => ({ generateRawToken: vi.fn(), hashToken: mocks.hash }));
-
 const row = {
   id: "8f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
   studio_id: "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
@@ -15,14 +13,12 @@ const row = {
   client: { id: "7f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5", studio_id: "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5", archived_at: null },
 };
 const secretText = `session ${row.id} client ${row.client_id} patient@example.test raw-cookie-secret token-hash-secret`;
-
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.get.mockReturnValue({ value: "raw-cookie-secret" });
   mocks.hash.mockReturnValue("token-hash-secret");
 });
 afterEach(() => vi.restoreAllMocks());
-
 function fixture(mode: "error" | "reject" | "ok", sessionRow: Record<string, unknown> = row) {
   let settled: Promise<unknown> | undefined;
   const update = vi.fn();
@@ -37,7 +33,6 @@ function fixture(mode: "error" | "reject" | "ok", sessionRow: Record<string, unk
   mocks.admin.mockReturnValue({ from: () => ({ select: () => ({ eq: selectEq }), update }) });
   return { update, updateEq, selectEq, settle: () => settled };
 }
-
 async function lookup(mode: "error" | "reject" | "ok") {
   const db = fixture(mode);
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -48,7 +43,6 @@ async function lookup(mode: "error" | "reject" | "ok") {
   expect(db.updateEq).toHaveBeenCalledWith("id", row.id);
   return log;
 }
-
 describe("portal last-seen failures disclose only operational markers", () => {
   it.each([
     ["archived", { ...row, client: { ...row.client, archived_at: "2026-01-02T12:00:00Z" } }],
@@ -65,7 +59,6 @@ describe("portal last-seen failures disclose only operational markers", () => {
     expect(db.update).not.toHaveBeenCalled();
     expect(mocks.set).not.toHaveBeenCalled();
   });
-
   it("checking a link against a current session is read-only", async () => {
     const db = fixture("ok");
     const session = await getCurrentPortalSessionState({ recordVisit: false });
@@ -83,20 +76,16 @@ describe("portal last-seen failures disclose only operational markers", () => {
       expect(JSON.stringify(event)).not.toContain(privateText);
     }
   });
-
   it("keeps successful last-seen writes silent", async () => {
     expect(await lookup("ok")).not.toHaveBeenCalled();
   });
 });
-
-
 describe("portal lookup/logout diagnostics omit free-form provider text", () => {
   function expectMarker(log: ReturnType<typeof vi.spyOn>, event: string) {
     expect(log).toHaveBeenCalledOnce();
     const entry = JSON.parse(String(log.mock.calls[0]![0])) as Record<string, unknown>;
     expect(entry).toEqual({ event, code: "42P01", timestamp: expect.any(String) });
   }
-
   it("lookup errors stay anonymous and do not publish the error payload", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const eq = vi.fn(() => ({ maybeSingle: async () => ({ data: null, error: { code: "42P01", message: secretText } }) }));
@@ -105,7 +94,6 @@ describe("portal lookup/logout diagnostics omit free-form provider text", () => 
     expect(eq).toHaveBeenCalledWith("session_token_hash", "token-hash-secret");
     expectMarker(log, "portal_session_lookup_failed");
   });
-
   it("a temporarily unreadable session declines actions, retains the cookie, and succeeds on retry", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const reject = vi.fn(async () => { throw new Error("unavailable"); });
@@ -116,7 +104,6 @@ describe("portal lookup/logout diagnostics omit free-form provider text", () => 
     fixture("ok");
     expect((await getCurrentPortalSessionState({ recordVisit: false })).kind).toBe("active");
   });
-
   it("revocation errors still clear the cookie without publishing error text", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const eq = vi.fn(() => ({ is: async () => ({ error: { code: "42P01", message: secretText } }) }));
@@ -127,8 +114,6 @@ describe("portal lookup/logout diagnostics omit free-form provider text", () => 
     expectMarker(log, "portal_session_revoke_failed");
   });
 });
-
-
 describe("an existing portal session after studio-managed mode is enabled", () => {
   it("does not return client access even though the cookie and session remain valid, and leaves no last-seen trace", async () => {
     const update = vi.fn(() => ({ eq: () => ({ then: (done: (x: unknown) => void) => done({ error: null }) }) }));
@@ -139,7 +124,6 @@ describe("an existing portal session after studio-managed mode is enabled", () =
       }),
     });
     expect(await getCurrentPortalSession()).toBeNull();
-    // A refused session is not stamped as seen (the touch runs only for a session that is used).
     expect(update).not.toHaveBeenCalled();
   });
 });

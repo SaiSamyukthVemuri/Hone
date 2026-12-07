@@ -1,12 +1,3 @@
-/**
- * A Supabase read resolves to `{ data, error }` and never throws. Destructuring
- * `data` (or `count`) without `error` turns a failed read into `null`, which the
- * code then shows as "nothing recorded". That shipped as a clinical "No recorded
- * visits yet" over a failed read (c2d586578) and as dozens of siblings since.
- *
- * Existing sites are recorded by identity, not by count, so fixing one recorded
- * site never pays for a new one in the same file.
- */
 import path from "node:path";
 
 const READ_METHODS = new Set(["from", "rpc", "schema"]);
@@ -19,7 +10,6 @@ const keyName = (property) => {
   return null;
 };
 
-/** The `.from(` / `.rpc(` / `.schema(` call of a query chain, or null when the chain is not a Supabase read or ends in `.throwOnError()`. */
 function supabaseReadCall(node) {
   let at = node;
   let read = null;
@@ -56,7 +46,6 @@ function enclosingFunctionName(node) {
   return "<module>";
 }
 
-/** A line-independent identity: enclosing function, the destructure as written, and the table or function read. */
 function siteOf(node, readCall, sourceCode) {
   const method = readCall.callee.type === "ChainExpression" ? readCall.callee.expression.property.name : readCall.callee.property.name;
   const first = readCall.arguments[0];
@@ -110,13 +99,6 @@ export const noDroppedReadError = {
   },
 };
 
-/**
- * The record left after dropping stale sites, for READS_RATCHET_WRITE=1.
- * `stale` lists each stale report as `{ file, site }`. Each file's record is a
- * multiset: one stale report removes one occurrence from that file only, so a
- * fixed site never takes an identical site elsewhere, or its unfixed twin in
- * the same file, out of the record.
- */
 export function pruneRecorded(recorded, stale) {
   const next = Object.fromEntries(Object.entries(recorded).map(([file, sites]) => [file, [...sites]]));
   for (const { file, site } of stale) {
@@ -128,12 +110,6 @@ export function pruneRecorded(recorded, stale) {
   return Object.fromEntries(Object.entries(next).filter(([, sites]) => sites.length > 0));
 }
 
-/**
- * Each recorded site whose occurrence count in `proposed` exceeds its count in
- * `target`. A pull request may only remove recorded sites: the lint trusts the
- * record on the PR branch, so a record that grows would exempt the new read it
- * arrived with.
- */
 export function recordGrowth(target, proposed) {
   const counts = (sites = []) => sites.reduce((m, s) => m.set(s, (m.get(s) ?? 0) + 1), new Map());
   const growth = [];

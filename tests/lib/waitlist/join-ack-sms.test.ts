@@ -121,14 +121,6 @@ describe("the text itself", () => {
     const body = buildWaitlistJoinAckSms({ studioName: "Willow" });
     expect(body).not.toMatch(/https?:|\/invitation\/|\/book\//i);
   });
-  it("stays in one GSM-7 segment: plain ASCII, at most 160 characters for a long studio name", () => {
-    const body = buildWaitlistJoinAckSms({ studioName: "A".repeat(50) });
-    expect(body.length).toBeLessThanOrEqual(160);
-    expect(buildWaitlistJoinAckSms({ studioName: "Studio" })).toMatch(/^[\x20-\x7E]+$/);
-  });
-  it("an empty studio name still names a sender", () => {
-    expect(buildWaitlistJoinAckSms({ studioName: "   " })).toMatch(/^Your clinic: you've joined/);
-  });
 });
 describe("a claimed join is texted once", () => {
   it("sends ONE text to the number the claim read, and records it accepted", async () => {

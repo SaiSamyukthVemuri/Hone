@@ -1,32 +1,5 @@
 import { Fragment, type ReactNode } from "react";
 
-// Public-facing policy reminder card. Shown on /manage, /cancel, and
-// /reschedule above the destructive/appointment-changing action so the
-// client sees the studio's cancellation and no-show policies before
-// they commit to a change. Reminder/display only; the underlying
-// cancel/reschedule actions do not consult these fields and are not
-// blocked when either policy is empty.
-//
-// Rendering subset (matches the policy editor in
-// app/(app)/settings/studio/PolicySettingsForm.tsx, which writes the
-// same markdown-lite shape lib/email/markdown-lite.ts consumes for
-// email):
-//   - **bold**
-//   - *italic*
-//   - bullet lines starting with "- "
-//   - links [label](https://...) (and http://, mailto:)
-//   - paragraphs separated by blank lines
-//   - single newlines become <br />
-//
-// Safety stance. The browser surface deliberately avoids
-// dangerouslySetInnerHTML. Every visible string flows through React's
-// default text escaping; only the fixed React element set
-// (<p>, <ul>, <li>, <strong>, <em>, <a>, <br />) is emitted. The parse
-// structure mirrors lib/email/markdown-lite.ts so the email and the
-// public reminder render the same way; the inline rules use the same
-// regex shapes but emit React nodes directly. URLs that do not start
-// with an allowed scheme fall back to literal text.
-
 const LINK_RE = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 const BOLD_RE = /\*\*([^*\n]+)\*\*/g;
 const ITALIC_RE = /(^|[^\*])\*([^*\n]+)\*(?!\*)/g;
@@ -45,9 +18,6 @@ function safeHref(url: string): string | null {
 
 type Token = { kind: "text"; value: string } | { kind: "node"; node: ReactNode };
 
-// Run a regex over every text token and replace each match with a
-// pre-built React node. Text outside matches passes through unchanged
-// so subsequent passes can still see it.
 function splitOnPattern(
   tokens: Token[],
   pattern: RegExp,
@@ -60,8 +30,6 @@ function splitOnPattern(
       continue;
     }
     const source = tok.value;
-    // Re-create the regex so .lastIndex state does not leak across
-    // tokens. All patterns are global.
     const re = new RegExp(pattern.source, pattern.flags);
     let cursor = 0;
     let m: RegExpExecArray | null;
@@ -79,10 +47,6 @@ function splitOnPattern(
   return next;
 }
 
-// Render one line of plain (un-escaped) markdown-lite text into a
-// sequence of React nodes. Links first so bold/italic do not chew
-// through link internals; bold before italic so `**foo**` is not
-// re-matched by the italic pass.
 function renderInline(text: string, keyBase: string): ReactNode {
   let tokens: Token[] = [{ kind: "text", value: text }];
 
@@ -90,8 +54,6 @@ function renderInline(text: string, keyBase: string): ReactNode {
     const label = m[1];
     const href = safeHref(m[2]);
     if (!href) {
-      // Disallowed scheme: fall back to literal so a `javascript:`
-      // URL renders as harmless text rather than vanishing.
       return `[${label}](${m[2]})`;
     }
     return (
@@ -204,24 +166,9 @@ export function PublicPolicyReminderCard({
     !!cancellationPolicyText && cancellationPolicyText.trim().length > 0;
   const hasNoShow = !!noShowPolicyText && noShowPolicyText.trim().length > 0;
 
-  // When both fields are empty the card is omitted entirely; we do
-  // not render a "policies not configured" placeholder. This matches
-  // the spec rule "Do not block cancel/reschedule because a policy
-  // is missing. This is reminder/display only."
   if (!hasCancellation && !hasNoShow) return null;
 
   return (
-    // Heading promotion (PR #127). The previous lead was a plain
-    // 14px paragraph that read like body copy, which made the card
-    // easy to mistake for aftercare instructions when scanning. The
-    // lead is now a proper section heading rendered in the same
-    // Fraunces-serif style the public pages use for their own h1, at
-    // a size that is visually heavier than the policy body without
-    // dominating the page. The copy is explicit about "appointment
-    // policies" so clients understand they are looking at
-    // cancellation / no-show rules, not pre/post-care content.
-    // aria-labelledby points at the heading id so screen readers
-    // pick up the same explicit label.
     <section
       aria-labelledby="public-policy-heading"
       className="flex flex-col gap-5 p-6"

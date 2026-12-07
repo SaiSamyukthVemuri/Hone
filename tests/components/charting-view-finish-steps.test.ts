@@ -3,22 +3,18 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChartingViewContext, NewViewOnlyStep } from "@/components/charting-view-context";
-
 const render = (view: "current" | "new" | null) => {
   const step = createElement(NewViewOnlyStep, { n: 4, title: "Review & finish" });
   return renderToStaticMarkup(
     view === null ? step : createElement(ChartingViewContext.Provider, { value: { view, setView: () => undefined, notice: null } }, step),
   );
 };
-
 describe("NewViewOnlyStep", () => {
   it("renders NOTHING in Current view, and nothing outside any switch, so Current's markup is unchanged", () => {
     expect(render("current")).toBe("");
     expect(render(null)).toBe("");
   });
 });
-
-// The page: steps 4 and 5 sit before the existing sections they head, in the existing order, and those sections are the existing controls.
 const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
 const at = (needle: string) => {
   const i = page.indexOf(needle);

@@ -4,12 +4,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import os from "node:os";
 import path from "node:path";
 import type { EgressRecord } from "../../e2e/helpers/sentry-egress";
-
-// The e2e env modules refuse, AT IMPORT, any Supabase URL that is not the local
-// stack - and the unit lane sets NEXT_PUBLIC_SUPABASE_URL to a hosted-looking
-// placeholder on purpose, for the build. So they are imported only after this
-// file clears those variables, and the stub is undone afterwards. (A static
-// import here failed the whole file in CI while passing on a bare shell.)
 let E2E_SENTRY_EGRESS_GUARD: string;
 let E2E_SENTRY_EGRESS_LOG: string;
 let E2E_WEB_SERVER_ENV: Record<string, string>;
@@ -18,7 +12,6 @@ let PAYMENT_WEB_SERVER_ENV: Record<string, string>;
 let GOOGLE_WEB_SERVER_ENV: Record<string, string>;
 let assertSentryEgressGuardWired: (serverEnv: Record<string, string> | undefined) => void;
 let formatSentryEgressReport: (records: EgressRecord[]) => string[];
-
 beforeAll(async () => {
   for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_DB_URL", "HONE_LOCAL_DB_URL", "E2E_SUPABASE_URL"]) {
     vi.stubEnv(name, "");
@@ -31,35 +24,15 @@ beforeAll(async () => {
     "../../e2e/helpers/sentry-egress"
   ));
 });
-
 afterAll(() => {
   vi.unstubAllEnvs();
 });
-
-// SENTRY-E2E-NOISE-02. Unit-lane proof for e2e/helpers/sentry-egress-guard.cjs,
-// the preload that keeps every local browser lane out of the operational Sentry
-// project. The browser half - the real server, the real SDK, the real tunnel -
-// is proved in e2e/authenticated-route-error-containment.spec.ts. This file
-// proves the guard itself on every request stack, with no network.
-//
-// SAFETY, TWICE OVER, because a broken guard must fail this suite rather than
-// reach sentry.io from it:
-//   * every probe that addresses a Sentry host first checks that the guard
-//     armed in its own process, and exits 90 WITHOUT sending otherwise;
-//   * every probe runs with tests/fixtures/sentry-dns-backstop.cjs preloaded
-//     UNDERNEATH the guard, which refuses to resolve any Sentry host. An armed
-//     guard whose patch is wrong (reverted, or matching the wrong host) then
-//     fails with the backstop's resolution error, never with a sent request.
-
 const ROOT = path.resolve(__dirname, "../..");
 const GUARD = path.join(ROOT, "e2e", "helpers", "sentry-egress-guard.cjs");
 const BACKSTOP = path.join(ROOT, "tests", "fixtures", "sentry-dns-backstop.cjs");
-
-// The production DSN's own hosts, exactly as the SDKs derive them.
 const INGEST_HOST = "o4511758551941120.ingest.us.sentry.io";
 const ENVELOPE_PATH = "/api/4511758557839360/envelope/";
 const DSN = `https://83582fd24c2d75b0a2ada024251147bc@${INGEST_HOST}/4511758557839360`;
-
 const DEPLOYED_SIGNALS: Array<[string, Record<string, string>]> = [
   ["VERCEL", { VERCEL: "1" }],
   ["VERCEL_ENV", { VERCEL_ENV: "preview" }],
@@ -67,14 +40,12 @@ const DEPLOYED_SIGNALS: Array<[string, Record<string, string>]> = [
   ["AWS_EXECUTION_ENV", { AWS_EXECUTION_ENV: "AWS_Lambda_nodejs20.x" }],
   ["KUBERNETES_SERVICE_HOST", { KUBERNETES_SERVICE_HOST: "10.0.0.1" }],
 ];
-
 const INTERLOCK = `
 if (!globalThis[Symbol.for("hone.e2e.sentryEgressGuard")]?.active) {
   console.log(JSON.stringify({ interlock: "guard not armed; nothing sent" }));
   process.exit(90);
 }
 `;
-
 const ENVELOPE = [
   JSON.stringify({ event_id: "a".repeat(32), dsn: DSN }),
   JSON.stringify({ type: "event" }),
@@ -84,9 +55,7 @@ const ENVELOPE = [
     exception: { values: [{ type: "Error", value: "guard probe", mechanism: { type: "generic", handled: true } }] },
   }),
 ].join("\n");
-
 type Probe = { status: number | null; stdout: string; stderr: string; records: Array<Record<string, unknown>> };
-
 function inheritedEnvWithoutDeployedSignals(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const key of ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST", "NODE_OPTIONS"]) {
@@ -94,7 +63,6 @@ function inheritedEnvWithoutDeployedSignals(): NodeJS.ProcessEnv {
   }
   return env;
 }
-
 function runWithGuard(script: string, extraEnv: Record<string, string> = {}): Probe {
   const dir = mkdtempSync(path.join(os.tmpdir(), "sentry-egress-guard-"));
   const log = path.join(dir, "egress.jsonl");
@@ -116,7 +84,6 @@ function runWithGuard(script: string, extraEnv: Record<string, string> = {}): Pr
     rmSync(dir, { recursive: true, force: true });
   }
 }
-
 function runWithBackstopOnly(script: string): { status: number | null; stdout: string; stderr: string } {
   const res = spawnSync(process.execPath, ["--require", BACKSTOP, "-e", script], {
     cwd: ROOT,
@@ -126,29 +93,21 @@ function runWithBackstopOnly(script: string): { status: number | null; stdout: s
   });
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
-
 function lastJson(stdout: string): Record<string, unknown> {
   const lines = stdout.trim().split("\n").filter(Boolean);
   return JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
 }
-
 type EnvelopeRecord = {
   kind: string;
   via: string;
   host: string;
   items: Array<{ type: string; platform?: string; exceptions?: Array<{ value?: string }> }>;
 };
-
 function envelopes(probe: Probe): EnvelopeRecord[] {
   return probe.records.filter((r) => r.kind === "envelope") as unknown as EnvelopeRecord[];
 }
-
 describe("this suite's own backstop really stops every stack (so a broken guard cannot leak)", () => {
-  // Run WITHOUT the guard, against a name that does not exist: if the backstop
-  // failed, the system resolver would answer NXDOMAIN and no request could be
-  // made either, so this check is itself incapable of reaching Sentry.
   const host = "hone-backstop-check.sentry.io";
-
   it.each([
     ["node:https.request", `require("node:https").request({ hostname: "${host}", path: "/" }).on("error", (e) => report(e)).end()`],
     ["global fetch", `fetch("https://${host}/").catch((e) => report(e.cause ?? e))`],
@@ -163,7 +122,6 @@ describe("this suite's own backstop really stops every stack (so a broken guard 
     expect(lastJson(probe.stdout)).toEqual({ backstopped: true });
   });
 });
-
 describe("a Sentry-bound request is answered locally and recorded, on every request stack", () => {
   it("node:https.request (the server SDK's transport and the tunnel's proxy)", () => {
     const probe = runWithGuard(`${INTERLOCK}
@@ -174,7 +132,6 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
       req.on("error", (e) => console.log(JSON.stringify({ error: e.message })));
       req.end(${JSON.stringify(ENVELOPE)});
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ status: 200, body: JSON.stringify({ id: "a".repeat(32) }) });
     const [rec] = envelopes(probe);
@@ -182,7 +139,6 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
     expect(rec.items[0]).toMatchObject({ type: "event", platform: "node" });
     expect(rec.items[0].exceptions?.[0]?.value).toBe("guard probe");
   });
-
   it("keeps sanitized attribution: URL path, innermost frames and recent breadcrumbs", () => {
     const frames = Array.from({ length: 12 }, (_, i) => ({
       filename: `http://localhost:3111/_next/static/chunks/c${i}.js?v=secret`, function: `f${i}`, lineno: i + 1, colno: 7,
@@ -207,7 +163,6 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
       );
       req.end(${JSON.stringify(rich)});
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     const item = envelopes(probe)[0].items[0] as unknown as {
       url: string;
@@ -222,7 +177,6 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
     expect(item.breadcrumbs[9]).toMatchObject({ from: "/clients/13", to: "/clients/14" });
     expect(JSON.stringify(item)).not.toMatch(/SECRET|secret|token=|#frag/);
   });
-
   it("the REAL @sentry/node SDK, initialised with the production DSN", () => {
     const probe = runWithGuard(`${INTERLOCK}
       const Sentry = require("@sentry/node");
@@ -230,7 +184,6 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
       Sentry.captureException(new Error("real sdk probe"));
       Sentry.flush(10000).then((ok) => console.log(JSON.stringify({ flushed: ok })));
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ flushed: true });
     const errors = envelopes(probe).filter((r) => r.items.some((i) => i.type === "event"));
@@ -238,23 +191,17 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
     expect(errors[0]).toMatchObject({ via: "https.request", host: INGEST_HOST });
     expect(errors[0].items[0].exceptions?.[0]?.value).toBe("real sdk probe");
   });
-
   it("global fetch (undici), a stack the https patch does not touch", () => {
     const probe = runWithGuard(`${INTERLOCK}
       fetch("https://" + ${JSON.stringify(INGEST_HOST)} + ${JSON.stringify(ENVELOPE_PATH)}, { method: "POST", body: ${JSON.stringify(ENVELOPE)} })
         .then(async (res) => console.log(JSON.stringify({ status: res.status, body: await res.text() })))
         .catch((e) => console.log(JSON.stringify({ error: e.message })));
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ status: 200, body: JSON.stringify({ id: "a".repeat(32) }) });
     expect(envelopes(probe)[0]).toMatchObject({ via: "fetch", host: INGEST_HOST });
   });
-
   it("Next's own tunnel proxy (proxyRequest), the path /monitoring takes in next start", () => {
-    // The browser never reaches Sentry itself: it posts to the same-origin
-    // /monitoring rewrite, and THIS function forwards it. Driving it directly
-    // proves the guard catches the browser's events where they actually leave.
     const probe = runWithGuard(`${INTERLOCK}
       const http = require("node:http");
       const url = require("node:url");
@@ -275,7 +222,6 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
         req.end(${JSON.stringify(ENVELOPE)});
       });
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ status: 200, body: JSON.stringify({ id: "a".repeat(32) }) });
     const [rec] = envelopes(probe);
@@ -283,7 +229,6 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
     expect(rec.items[0]).toMatchObject({ type: "event" });
   });
 });
-
 describe("what it records stays private to the user running the lane", () => {
   it("creates its directory 0700 and its record file 0600, with the sink socket inside", () => {
     const parent = mkdtempSync(path.join(os.tmpdir(), "sentry-egress-guard-"));
@@ -315,7 +260,6 @@ describe("what it records stays private to the user running the lane", () => {
           timeout: 60_000,
         },
       );
-
       expect(res.status, res.stderr).toBe(0);
       expect(lastJson(res.stdout)).toEqual({ status: 200, sockets: 1 });
       expect(statSync(dir).mode.toString(8).slice(-3)).toBe("700");
@@ -325,26 +269,20 @@ describe("what it records stays private to the user running the lane", () => {
     }
   });
 });
-
 describe("a raw connection to a Sentry host is refused and recorded", () => {
   it("Next's edge-runtime fetch (its own bundled undici, used by middleware)", () => {
-    // Reaches neither the https export nor the global fetch: it opens its socket
-    // through tls.connect. Without the connect-level refusal an edge-runtime
-    // Sentry event from this lane would still reach the operational project.
     const probe = runWithGuard(`${INTERLOCK}
       const { fetch: edgeFetch } = require("next/dist/compiled/@edge-runtime/primitives/fetch.js");
       edgeFetch("https://" + ${JSON.stringify(INGEST_HOST)} + ${JSON.stringify(ENVELOPE_PATH)}, { method: "POST", body: "x" })
         .then((res) => console.log(JSON.stringify({ reached: res.status })))
         .catch(() => console.log(JSON.stringify({ refused: true })));
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ refused: true });
     expect(probe.records).toContainEqual(
       expect.objectContaining({ kind: "refused", via: "tls.connect", host: INGEST_HOST }),
     );
   });
-
   it.each([
     ["tls.connect(options)", `require("node:tls").connect({ host: ${JSON.stringify(INGEST_HOST)}, port: 443, servername: ${JSON.stringify(INGEST_HOST)} })`, "tls.connect"],
     ["tls.connect(port, host)", `require("node:tls").connect(443, ${JSON.stringify(INGEST_HOST)})`, "tls.connect"],
@@ -357,25 +295,21 @@ describe("a raw connection to a Sentry host is refused and recorded", () => {
       socket.on("connect", () => console.log(JSON.stringify({ connected: true })));
       socket.on("secureConnect", () => console.log(JSON.stringify({ connected: true })));
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ code: "ECONNREFUSED" });
     expect(probe.records).toContainEqual(
       expect.objectContaining({ kind: "refused", via, host: INGEST_HOST }),
     );
   });
-
   it("a refused socket with no error listener closes instead of crashing the process", () => {
     const probe = runWithGuard(`${INTERLOCK}
       const socket = require("node:tls").connect(443, ${JSON.stringify(INGEST_HOST)});
       socket.on("close", () => console.log(JSON.stringify({ closed: true })));
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ closed: true });
   });
 });
-
 describe("everything else is untouched", () => {
   it("loopback requests on every stack pass straight through, unrecorded", () => {
     const probe = runWithGuard(`${INTERLOCK}
@@ -394,16 +328,11 @@ describe("everything else is untouched", () => {
         console.log(JSON.stringify({ viaHttp, viaFetch, viaNet }));
       });
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ viaHttp: "local:/a", viaFetch: "local:/b", viaNet: "connected" });
     expect(probe.records).toEqual([]);
   });
-
   it("a host that merely CONTAINS sentry.io is not treated as Sentry", () => {
-    // It must reach the ORIGINAL connect untouched - which is why it fails
-    // inside the caller's own lookup below, and so no refusal is recorded. The
-    // lookup is supplied so this never queries a resolver.
     const probe = runWithGuard(`${INTERLOCK}
       const s = require("node:net").connect({
         host: "sentry.io.example.test",
@@ -412,30 +341,19 @@ describe("everything else is untouched", () => {
       });
       s.on("error", (e) => console.log(JSON.stringify({ code: e.code })));
     `);
-
     expect(probe.status, probe.stderr).toBe(0);
     expect(lastJson(probe.stdout)).toEqual({ code: "EPROBE" });
     expect(probe.records.filter((r) => r.kind === "refused")).toEqual([]);
   });
 });
-
 describe("an inherited deployed-runtime signal aborts the lane instead of disarming it", () => {
-  // Codex P1 at de43cb15. Only the local lanes load the guard, so a deployed
-  // signal here was inherited (a developer's AWS_REGION, a runner on
-  // Kubernetes). Standing down would let every spec before the containment
-  // probe send to the operational project; refusing to start fails the lane
-  // before its web server - or npm itself - is up.
   it.each(DEPLOYED_SIGNALS)("%s: the process refuses to start and runs none of its code", (_label, signal) => {
-    // Nothing could be sent here: the probe below would not even reach a
-    // request, and it must never print at all.
     const probe = runWithGuard(`console.log(JSON.stringify({ ran: true }));`, signal);
-
     expect(probe.status).not.toBe(0);
     expect(probe.stdout).not.toContain('"ran"');
     expect(probe.stderr).toContain("[sentry-egress-guard] REFUSING TO START");
     expect(probe.stderr).toContain("operational Sentry project");
   });
-
   it("arms in the local lane (the negative control for the cases above)", () => {
     const probe = runWithGuard(`
       console.log(JSON.stringify({
@@ -443,14 +361,9 @@ describe("an inherited deployed-runtime signal aborts the lane instead of disarm
         httpsPatched: require("node:https").request.name === "guardedRequest",
       }));
     `);
-
     expect(lastJson(probe.stdout)).toEqual({ active: true, httpsPatched: true });
   });
-
   it("the deployed-signal list is the SAME set as the route-fault harness's", () => {
-    // The guard cannot import lib/reliability/e2e-route-fault.ts (TypeScript,
-    // server-only), so it carries a copy. A copy that silently missed a signal
-    // was caught once already (#784); this holds the two to one set.
     const envNames = (src: string, fn: string): string[] => {
       const start = src.indexOf(`function ${fn}`);
       const body = src.slice(start, src.indexOf("\n}", start));
@@ -461,13 +374,11 @@ describe("an inherited deployed-runtime signal aborts the lane instead of disarm
       "deployedEnvironmentSignal",
     );
     const guard = envNames(readFileSync(GUARD, "utf8"), "deployedEnvironmentSignal");
-
     expect(harness.length).toBeGreaterThan(0);
     expect(guard).toEqual(harness);
     expect(DEPLOYED_SIGNALS.flatMap(([, s]) => Object.keys(s)).sort()).toEqual(harness);
   });
 });
-
 describe("a genuine error raised during a run stays visible in the lane's own log", () => {
   it("the run-end report counts what was held and lists every error event", () => {
     const t = new Date().toISOString();
@@ -488,7 +399,6 @@ describe("a genuine error raised during a run stays visible in the lane's own lo
       { t, pid: 1, kind: "envelope", items: [{ type: "event", platform: "javascript", message: "boom" }] },
       { t, pid: 1, kind: "refused", via: "tls.connect", host: INGEST_HOST },
     ];
-
     expect(formatSentryEgressReport(records)).toEqual([
       "[sentry egress guard] held 4 envelope(s) bound for Sentry and refused 1 raw connection(s) to it during this run.",
       "[sentry egress guard] 3 error event(s) were raised during the run:",
@@ -496,14 +406,12 @@ describe("a genuine error raised during a run stays visible in the lane's own lo
       "    1 x javascript: boom",
     ]);
   });
-
   it("a quiet run reports one line and no error list", () => {
     expect(formatSentryEgressReport([])).toEqual([
       "[sentry egress guard] held 0 envelope(s) bound for Sentry and refused 0 raw connection(s) to it during this run.",
     ]);
   });
 });
-
 describe("every browser lane loads it, and nothing deployed can", () => {
   it("the lane env carries the guard and its record path", () => {
     expect(E2E_SENTRY_EGRESS_GUARD).toBe(GUARD);
@@ -512,17 +420,13 @@ describe("every browser lane loads it, and nothing deployed can", () => {
     expect(E2E_WEB_SERVER_ENV.HONE_E2E_SENTRY_EGRESS_LOG).toBe(E2E_SENTRY_EGRESS_LOG);
     expect(path.isAbsolute(E2E_SENTRY_EGRESS_LOG)).toBe(true);
   });
-
   it("the payment, mobile and Google lanes inherit it (they spread the core env)", () => {
     for (const env of [PAYMENT_WEB_SERVER_ENV, GOOGLE_WEB_SERVER_ENV]) {
       expect(env.NODE_OPTIONS).toBe(E2E_WEB_SERVER_ENV.NODE_OPTIONS);
       expect(env.HONE_E2E_SENTRY_EGRESS_LOG).toBe(E2E_SENTRY_EGRESS_LOG);
     }
   });
-
   it("globalSetup refuses, before any spec, a lane whose server env lost the guard", () => {
-    // Codex P1 at de43cb15: the containment spec's runtime probe only runs
-    // when that spec does; every spec before it would send unguarded.
     for (const env of [E2E_WEB_SERVER_ENV, PAYMENT_WEB_SERVER_ENV, GOOGLE_WEB_SERVER_ENV]) {
       expect(() => assertSentryEgressGuardWired(env)).not.toThrow();
     }
@@ -531,9 +435,6 @@ describe("every browser lane loads it, and nothing deployed can", () => {
     expect(() =>
       assertSentryEgressGuardWired({ ...E2E_WEB_SERVER_ENV, NODE_OPTIONS: "--max-old-space-size=4096" }),
     ).toThrow(/NOT WIRED/);
-
-    // And it is the FIRST thing globalSetup does, on the env Playwright hands
-    // the server - so it runs for every lane, ahead of the schema preflight.
     const setup = readFileSync(path.join(ROOT, "e2e", "global-setup.ts"), "utf8");
     const body = setup.slice(setup.indexOf("export default async function globalSetup"));
     const firstStatement = body
@@ -543,7 +444,6 @@ describe("every browser lane loads it, and nothing deployed can", () => {
       .find((l) => l && !l.startsWith("//"));
     expect(firstStatement).toBe("assertSentryEgressGuardWired(config.webServer?.env);");
   });
-
   it("composes with existing NODE_OPTIONS instead of replacing them, once", () => {
     expect(withSentryEgressGuard(undefined)).toBe(`--require ${GUARD}`);
     expect(withSentryEgressGuard("  ")).toBe(`--require ${GUARD}`);
@@ -553,7 +453,6 @@ describe("every browser lane loads it, and nothing deployed can", () => {
     const once = withSentryEgressGuard("--max-old-space-size=4096");
     expect(withSentryEgressGuard(once)).toBe(once);
   });
-
   it("is referenced by the e2e harness alone: no build, start or runtime path names it", () => {
     const productionInputs = [
       "next.config.ts",
@@ -569,5 +468,4 @@ describe("every browser lane loads it, and nothing deployed can", () => {
       expect(readFileSync(path.join(ROOT, rel), "utf8"), rel).not.toContain("sentry-egress-guard");
     }
   });
-
 });

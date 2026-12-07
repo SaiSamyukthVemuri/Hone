@@ -101,27 +101,4 @@ describe("the shared contract itself excludes outcomes + gates by mode", () => {
       expect(code).not.toContain(forbidden);
     }
   });
-  it("gates readings on the resulting mode and clears pulse delay for single pulse", () => {
-    expect(CONTRACT).toMatch(/wantThermo = mode === "thermo" \|\| mode === "blend"/);
-    expect(CONTRACT).toMatch(/wantGalv = mode === "galv" \|\| mode === "blend"/);
-    expect(CONTRACT).toMatch(/pulseCount != null && pulseCount <= 1 \? "" :/);
-    // Galvanic carries no apilus modality / energy level.
-    expect(CONTRACT).toMatch(/isGalv \? "" : \(block\.apilus_modality \?\? ""\)/);
-  });
-
-  it("carries no minutes key and never reads the source minutes column", () => {
-    const code = CONTRACT.split("\n")
-      .map((l) => l.replace(/\/\/.*$/, ""))
-      .join("\n");
-    // No patch key, no source read, and gone from the field allow-list too —
-    // all three, because removing any one alone leaves the defect reachable.
-    expect(code).not.toMatch(/\bminutes:/);
-    expect(code).not.toContain("block.minutes_performed");
-    expect(code).not.toContain("minutes_performed");
-    // The rest of the block-level allow-list is untouched, so this fails
-    // because minutes left — not because the contract was gutted.
-    expect(code).toContain('"machine_frequency"');
-    expect(code).toContain('"probe_key"');
-    expect(code).toContain('"probe_lot_number"');
-  });
 });

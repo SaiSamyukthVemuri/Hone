@@ -27,7 +27,6 @@ const FORM_TYPE_LABELS: Record<ConsentTemplateFormType, string> = {
   general: "General",
   treatment_consent: "Treatment consent",
   policy_acknowledgement: "Policy acknowledgement",
-  // "(deferred)" was the pre-live-billing label; card-on-file is live now.
   card_authorization: "Card-on-file authorization",
   photo_consent: "Photo consent",
 };
@@ -38,27 +37,6 @@ const STATUS_LABELS: Record<ConsentTemplateStatus, string> = {
   archived: "Archived",
 };
 
-// PR #134, PR #167. Practitioner-side consent template management.
-// List + create + edit + archive + live-in-portal toggle. No
-// drag-and-drop builder, no custom-question builder. Editing bumps
-// the version server-side so old signed records keep their
-// historical hash. Archive flips status='archived'; there is no
-// hard delete (the table has ON DELETE RESTRICT against
-// client_consent_signatures to keep the audit chain intact).
-//
-// PR #167 added the explicit Live in client portal control. The
-// rule: a template's life cycle is
-//
-//   Draft (new) -> Active (ready for use) -> Live (clients see it)
-//
-// Each transition is a deliberate practitioner click. A new
-// template lands as Draft and is_live=false; the practitioner
-// must click "Make active" then "Make live in client portal" to
-// expose it. Moving back to Draft or Archive automatically pulls
-// it off the portal (server-side; the DB CHECK constraint is the
-// structural backstop). This is the safety property Chloe asked
-// for: "I don't want test forms going out into clients' portal
-// and having them sign random stuff I'm doing."
 export function ConsentTemplatesEditor({
   templates,
   unavailable = false,
@@ -68,7 +46,6 @@ export function ConsentTemplatesEditor({
   setLiveAction,
 }: {
   templates: ConsentFormTemplate[];
-  // The template read FAILED: say so instead of the "No consent forms yet" empty state.
   unavailable?: boolean;
   createAction: ActionCreate;
   updateAction: ActionCreate;
@@ -102,10 +79,6 @@ export function ConsentTemplatesEditor({
     });
   }
 
-  // PR #167 groups templates by client-portal visibility first:
-  // Live (is_live=true) comes before Active not-live, before
-  // Draft, before Archived. The owner's first glance is "what
-  // are my real clients seeing?"
   const live = templates.filter((t) => t.is_live);
   const activeNotLive = templates.filter(
     (t) => !t.is_live && t.status === "active",
@@ -292,10 +265,6 @@ export function ConsentTemplatesEditor({
   );
 }
 
-// Small badge that names the consequence in client terms. PR #167.
-// "Live" -> clients see it in the portal. "Draft" -> clients do not
-// see it. The badge sits next to the form-type label so a glance
-// at any row makes the visibility unambiguous.
 function LiveBadge({ isLive }: { isLive: boolean }) {
   if (isLive) {
     return (
@@ -336,7 +305,6 @@ function TemplateForm({
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  // Unmounting (a saved form closes, or Cancel) clears the registration.
   useUnsavedChangesGuard(
     `consent-template-${initial?.id ?? "new"}`,
     title !== (initial?.title ?? "") ||
@@ -370,9 +338,6 @@ function TemplateForm({
     fd.set("description", description.trim());
     fd.set("body", b);
     fd.set("form_type", formType);
-    // PR #167. Create no longer accepts a status field; the
-    // server forces status='draft' + is_live=false on insert so
-    // a new template cannot land in the client portal by accident.
     startTransition(async () => {
       const ok = await onSubmit(fd);
       if (!ok) return;

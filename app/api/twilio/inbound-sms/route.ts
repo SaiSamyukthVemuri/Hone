@@ -76,6 +76,7 @@ function logError(event: string, fields: Record<string, unknown>): void {
   );
 }
 
+// Security: unauthenticated route; the Twilio signature check below is the only gate.
 export async function POST(req: Request): Promise<Response> {
   const authToken = process.env.TWILIO_AUTH_TOKEN;
   if (!authToken) {

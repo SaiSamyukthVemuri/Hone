@@ -4,21 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import MoveAppointmentDialog, { type MoveDialogAppointment } from "./MoveAppointmentDialog";
 
-// The single practitioner entry point into the shared Move workflow. Rendered on
-// the responsive appointment detail page (mobile/tablet/desktop) AND from the
-// desktop in-grid preview drawer. It only OPENS the shared MoveAppointmentDialog,
-// it holds no mutation logic of its own (the dialog owns the two server actions,
-// which re-authorize server-side). The trigger is gated by the caller to a
-// confirmed, future appointment; this component does not re-derive that gate.
-
 type Props = {
   appointment: MoveDialogAppointment;
   studioTimezone: string;
   timeFormat: "12h" | "24h";
   className?: string;
   label?: string;
-  // Optional: notified after a successful move so an enclosing surface (e.g. the
-  // preview drawer) can close itself. router.refresh() always runs regardless.
   onMoved?: () => void;
 };
 
@@ -57,8 +48,6 @@ export function MoveAppointmentButton({
         timeFormat={timeFormat}
         onMoved={(r) => {
           setOpen(false);
-          // Item 7: the action's message is per-outcome truthful (moved / reassigned
-          // / moved and reassigned, with a degraded-delivery variant).
           setNotice(r.message);
           router.refresh();
           onMoved?.();

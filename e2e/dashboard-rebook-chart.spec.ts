@@ -11,10 +11,7 @@ import {
   seedE2eTodayAppointment,
   sql,
 } from "./helpers/seed";
-
 test("Rebook opens the full calendar and returns to the original visit with its new upcoming appointment", async ({ page, viewport }) => {
-  // Desktop week grid only: below the md breakpoint the calendar hides the week step-nav on purpose (the mobile day view owns navigation, see CalendarToolbar's
-  // hideStepNavOnMobile) and Rebook opens the mobile "Find time" panel instead, so the calendar-next / quick-book-draft steps below do not exist on a phone.
   test.skip((viewport?.width ?? 1280) < 768, "the week step-nav is desktop-only; a phone rebooks through the Find time panel");
   const studio = await seedE2eStudio();
   const client = await seedE2eDashboardClient(studio, { label: "Rebooking client" });
@@ -42,7 +39,6 @@ test("Rebook opens the full calendar and returns to the original visit with its 
   const newVisit = appointments.find(visit => visit.id !== appointmentId)!;
   await expect(row.locator(`a[href="/calendar/${newVisit.id}"]`)).toBeVisible();
 });
-
 test("Chart opens the visit’s linked session or the appointment-bound modality picker without creating a session", async ({ page }) => {
   const studio = await seedE2eStudio();
   const linked = await seedE2eEndedAppointmentSession(studio, { endedHoursAgo: 1, charted: true });
@@ -64,7 +60,6 @@ test("Chart opens the visit’s linked session or the appointment-bound modality
   );
   expect(sessions).toHaveLength(0);
 });
-
 test("Checkout keeps a partial e-transfer draft through completion and records only the confirmed receipt", async ({ page }) => {
   const studio = await seedE2eStudio();
   const { clientId } = await seedE2eDashboardClient(studio, { label: "Checkout client" });
@@ -84,7 +79,6 @@ test("Checkout keeps a partial e-transfer draft through completion and records o
        from public.appointment_settlements where appointment_id = $1 order by recorded_at`,
     [appointmentId],
   );
-
   await loginAsOwner(page, studio);
   await page.locator(`#appointment-${appointmentId}`).getByRole("button", { name: "Checkout", exact: true }).click();
   const draft = page.getByRole("alertdialog");
@@ -100,7 +94,6 @@ test("Checkout keeps a partial e-transfer draft through completion and records o
   const confirmation = "Confirm payment · $50.25 CAD";
   await expect(draft.getByRole("button", { name: confirmation, exact: true })).toBeDisabled();
   await draft.getByRole("button", { name: "Finish visit", exact: true }).click();
-
   const checkout = page.getByRole("dialog");
   await expect(checkout.getByRole("button", { name: "E-transfer", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(checkout.getByLabel("Final fee", { exact: true })).toHaveValue("75.50");

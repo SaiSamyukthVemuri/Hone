@@ -29,11 +29,6 @@ function dayLabel(d: Date, tz: string): string {
   }).format(d);
 }
 
-// PR #157 patch. This helper is the source of the reported bug:
-// `${localTimeString(start)} to ${localTimeString(end)}` produced
-// "11:00 to 12:00" (24h, no AM/PM), which a recipient on mobile
-// read as the ambiguous "11 to 12". Switched both ends to the 12h
-// client-facing helper so the body now reads "11:00 AM to 12:00 PM".
 function rangeLabel(start: Date, end: Date, tz: string): string {
   return `${localTimeString12h(start, tz)} to ${localTimeString12h(end, tz)}`;
 }
@@ -48,38 +43,19 @@ type ReminderProps = {
   startsAt: Date;
   endsAt: Date;
   timezone: string;
-  // HON-47. Null when the studio has turned client self-service cancellation
-  // off: the Cancel link is withdrawn and the contact line takes its place.
   cancellationUrl: string | null;
   rescheduleUrl: string | null;
-  // Token-FREE studio portal login URL (/portal/login?studio=slug). NOT a
-  // one-time magic link. Optional so non-sender callers can omit it.
   portalLoginUrl?: string | null;
   preCareInstructions: string | null;
   treatmentTimeLine: string | null;
-  // A FRESH secure intake link, or null. Non-null ONLY when the studio has
-  // intake reminders on AND the client's latest intake was still in_progress
-  // at the send decision. Optional (like portalLoginUrl) so the callers and
-  // tests that build a plain reminder need no change.
   intakeUrl?: string | null;
-  // A short non-sensitive per-booking label (lib/email/booking-reference.ts):
-  // one booking's reminders must not thread into another's (Codex 4355360168;
-  // tests/lib/email/email-subject-sweep.test.ts).
   bookingReference: string;
 };
 
-// PREVIEW RULE (HIPAA-READY-01, #828): a mail client that strips the
-// preheader's invisible filler shows the preheader followed by the first body
-// text, so the reminder OPENS with a headline and a lead that name only the
-// studio. When the appointment is, the client's name and the service follow
-// them, out of the preview window. Proved in
-// tests/lib/email/preheader-minimum-necessary.test.ts.
 function reminderLead(studioName: string): string {
   return `This is a reminder from ${studioName} about your upcoming appointment. The details are below.`;
 }
 
-// HON-47. Shown in place of the Reschedule / Cancel links when the studio
-// offers neither online, so the reminder still says how a change is made.
 function reminderContactLine(studioName: string): string {
   return `To change or cancel this appointment, please contact ${studioName} directly.`;
 }
@@ -124,20 +100,6 @@ function reminderHtml(opts: {
           ${p.treatmentTimeLine ? `<br/><br/><span style="font-family:Georgia, serif; font-style:italic; color:#6B6B6B;">${escapeHtml(p.treatmentTimeLine)}</span>` : ""}
         </td></tr>
         ${
-          // PLACEMENT IS A PRIVACY CONSTRAINT, not a layout preference.
-          // A client that strips the preheader filler derives preview text
-          // from the FIRST visible nodes - brand, headline, lead. Keeping the
-          // intake section below the appointment details keeps
-          // intake-completion state off the recipient's lock screen while
-          // leaving it the first thing read after the facts.
-          //
-          // THE CAVEAT IS LOAD-BEARING, not politeness. Intake state is read
-          // LIVE before the send decision, but the client can still submit
-          // between that read and provider delivery - a race the cron cannot
-          // close. INTAKE_IGNORE_LINE is what keeps this section truthful when
-          // it loses that race, so every branch carrying the CTA must carry it
-          // too. Same constant the standalone intake email uses; no second
-          // wording exists to drift.
           intake && p.intakeUrl
             ? `<tr><td style="padding:24px 0 0 0; font-family:-apple-system, system-ui, sans-serif; font-size:16px; font-weight:600; line-height:1.5;">
                 ${escapeHtml(intake.heading)}
@@ -238,9 +200,6 @@ ${p.cancellationUrl ? `Cancel: ${p.cancellationUrl}\n` : ""}${p.rescheduleUrl ||
 ${p.portalLoginUrl ? `\nView your forms, appointments, and care instructions in your secure client portal:\n${p.portalLoginUrl}\n` : ""}`;
 }
 
-// The intake section renders only when the cron actually minted a link for
-// this send. `intakeUrl` non-null IS the decision - the template never
-// re-derives eligibility, so there is exactly one place that decides.
 function intakeSectionFor(
   kind: IntakeReminderKind,
   p: ReminderProps,
@@ -253,12 +212,7 @@ export function build24hReminderEmail(p: ReminderProps): {
   html: string;
   text: string;
 } {
-  // SUBJECT RULE (HIPAA-READY-01, #828): the subject used to carry the
-  // service and start time (PR #157). A subject persists in the inbox, shows
-  // on a lock screen and is stored by the email provider, so the time now
-  // lives in the headline and body only (12h, as PR #157 chose).
   const subject = withReference(`Appointment reminder from ${p.studioName}`, p.bookingReference);
-  // The headline names no day: "tomorrow" is a relative date (PREVIEW RULE).
   const headline = "Your appointment is coming up.";
   const lead = "Your appointment is tomorrow.";
   const intake = intakeSectionFor("24h", p);
@@ -274,9 +228,6 @@ export function build2hReminderEmail(p: ReminderProps): {
   html: string;
   text: string;
 } {
-  // SUBJECT RULE (#828): same as the 24h reminder, and DISTINCT from it (Codex
-  // P1 4354990818): identical subjects thread the 2-hour reminder under the
-  // 24-hour one. "see you soon" names the window without a date or time.
   const subject = withReference(`Appointment reminder from ${p.studioName}: see you soon`, p.bookingReference);
   const headline = "See you soon.";
   const lead = "Your appointment is in about 2 hours.";
@@ -292,7 +243,6 @@ type NoShowFollowupProps = {
   clientName: string;
   studioName: string;
   rebookUrl: string | null;
-  // Per-booking label: two missed bookings must not share one thread.
   bookingReference: string;
 };
 
@@ -301,9 +251,6 @@ export function buildNoShowFollowupEmail(p: NoShowFollowupProps): {
   html: string;
   text: string;
 } {
-  // SUBJECT RULE (HIPAA-READY-01, #828): no date, relative date or attendance
-  // fact in a subject (Codex P1 on #859), and the PREVIEW RULE keeps it out of
-  // the body's opening too. The body still says the client was not seen.
   const subject = withReference(`A message from ${p.studioName}`, p.bookingReference);
   const safeStudio = escapeHtml(p.studioName);
   const lead = `This is a note from ${p.studioName} about your recent appointment.`;

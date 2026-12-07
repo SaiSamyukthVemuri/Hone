@@ -2,17 +2,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
-
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => { await closePool(); });
-
-// replace_waitlist_invitation: the round is locked first (no deadlock with redemption), a replace is for a LIVE invitation only, and a replaced item starts a new attempt.
-// Synthetic data, owned local stack.
-// DEFENSIVE CASE: the three ended-stamp tests insert an invitation that carries a stamp while its entry reads 'invited'. The real release, decline and expire commands move the entry out of 'invited'
-// in the same transaction, so this state is unreachable through the application's own commands; the refusal is defence in depth and the tests prove it holds if the state ever arises.
-// Fixture states are reached WITHOUT touching the append-only guard on the invitation table (nothing is disabled or bypassed): a row is INSERTed in the state under test (the guard
-// is an UPDATE guard), and the entry is moved to 'invited' the way the issue command moves it. The elapsed invitation is inserted with a two-second window that the real clock then runs out, the
-// stamped (ended) one with its stamp set at insert, and the legacy one without a round, so no column is ever changed after the fact.
+// Security: fixture states are reached without disabling or bypassing the append-only guard.
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 let n = 0;
 async function seedLive() {
@@ -42,7 +34,7 @@ async function seedInserted(o: Inserted = {}): Promise<L> {
   const entryId = e[0].entry_id as string;
   const claimed = await q(`select public.claim_new_client_waitlist_entry($1,$2,$3) as r`, [s.studioId, entryId, s.userId]);
   expect(claimed[0].r).toBe("claimed");
-  const inSecs = o.expiresInSeconds ?? 72 * 3600; // an insert trigger stamps issued_at = now() whatever is passed, so a short window is waited out rather than back-dated
+  const inSecs = o.expiresInSeconds ?? 72 * 3600;
   const stampSql = o.stamp ? `, ${o.stamp}` : ""; const stampVal = o.stamp ? `, now()` : "";
   const inv = await q<{ id: string }>(
     `insert into public.new_client_waitlist_invitations (studio_id, entry_id, token_hash, issued_at, expires_at, issued_by_practitioner_id, scope_service_id, scope_start_date, scope_end_date, admission_round_id${stampSql})
@@ -53,10 +45,9 @@ async function seedInserted(o: Inserted = {}): Promise<L> {
 }
 const replace = (l: L, expected: string = l.invId) =>
   q(`select * from public.replace_waitlist_invitation($1,$2,$3,$4)`, [l.studioId, l.userId, l.entryId, expected]);
-
 describe("a replace is for a LIVE invitation only", () => {
   it("an invitation whose time has run out (status still invited) is refused: invitation_expired, nothing written, no new invitation", async () => {
-    const l = await seedInserted({ expiresInSeconds: 2 }); // a two-second window, then the real clock runs it out; the entry still reads invited (never swept)
+    const l = await seedInserted({ expiresInSeconds: 2 });
     await new Promise((r) => setTimeout(r, 3500));
     const before = await q(`select count(*)::int n from public.new_client_waitlist_invitations where entry_id = $1`, [l.entryId]);
     const r = await replace(l);
@@ -68,7 +59,7 @@ describe("a replace is for a LIVE invitation only", () => {
   });
   for (const col of ["expired_at", "released_at", "declined_at"] as const) {
     it(`defensive: an invitation stamped ${col} (a state the application's own commands never leave behind: they move the entry out of invited) is refused: invitation_ended, nothing written`, async () => {
-      const l = await seedInserted({ stamp: col }); // an invitation carrying the stamp while its entry reads invited
+      const l = await seedInserted({ stamp: col });
       const r = await replace(l);
       expect(r[0].result).toBe("invitation_ended");
       expect((await q(`select count(*)::int n from public.new_client_waitlist_invitations where entry_id = $1`, [l.entryId]))[0].n).toBe(1);
@@ -83,10 +74,6 @@ describe("a replace is for a LIVE invitation only", () => {
     expect(await live()).toBe(before);
   });
 });
-
-// Two sessions. D takes redemption's lock order on the same invitation (the invitation's round FOR UPDATE, then the invitation FOR UPDATE) while R replaces
-// it. In the previous body R held the invitation (inside release) and waits for the round while D holds the round and waits for the invitation: a deadlock (40P01).
-// Now R takes the round right after the studio, so it waits BEFORE touching the entry or the invitation and D gets the invitation.
 describe("a replace and a redemption on one invitation never deadlock", () => {
   it("D holds the round, R (replace) starts, D then takes the invitation: no 40P01, D proceeds, R completes after D commits", async () => {
     const l = await seedLive();
@@ -100,7 +87,7 @@ describe("a replace and a redemption on one invitation never deadlock", () => {
       await D.query(`select 1 from public.studio_waitlist_admission_rounds where id = $1 for update`, [l.roundId]);
       const rPromise = R.query(`select * from public.replace_waitlist_invitation($1,$2,$3,$4)`, [l.studioId, l.userId, l.entryId, l.invId]).then(
         (res) => ({ ok: true as const, res }), (err) => ({ ok: false as const, err }));
-      await new Promise((r) => setTimeout(r, 1500)); // R is now waiting (now: on the round, before touching the invitation; previously: on the round while holding the invitation)
+      await new Promise((r) => setTimeout(r, 1500));
       let dErr: any = null;
       try { await D.query(`select 1 from public.new_client_waitlist_invitations where id = $1 for update`, [l.invId]); } catch (e) { dErr = e; }
       expect(dErr?.code, "redemption's second lock must not deadlock").toBeUndefined();
@@ -109,15 +96,14 @@ describe("a replace and a redemption on one invitation never deadlock", () => {
       if (!out.ok) expect((out.err as any).code, "the replace must not fail with a deadlock").not.toBe("40P01");
       expect(out.ok && out.res.rows[0].result).toBe("replaced");
     } finally {
-      try { await D.query("rollback"); } catch { /* already ended */ }
+      try { await D.query("rollback"); } catch { }
       await D.end(); await R.end();
     }
   }, 30_000);
 });
-
 describe("lock order with the other takers", () => {
   it("a legacy invitation (no round) and a redemption-style invitation lock: no deadlock, the replace completes after the lock is released", async () => {
-    const l = await seedInserted({ withRound: false }); // an invitation without a round: redemption locks only the invitation
+    const l = await seedInserted({ withRound: false });
     const url = resolveLocalDbUrl();
     const D = new pg.Client({ connectionString: url }); const R = new pg.Client({ connectionString: url });
     await D.connect(); await R.connect();
@@ -130,7 +116,7 @@ describe("lock order with the other takers", () => {
       const out = await rp;
       if (!out.ok) expect((out.err as any).code).not.toBe("40P01");
       expect(out.ok && out.res.rows[0].result).toBe("replaced");
-    } finally { try { await D.query("rollback"); } catch { /* ended */ } await D.end(); await R.end(); }
+    } finally { try { await D.query("rollback"); } catch { } await D.end(); await R.end(); }
   }, 30_000);
   it("entry-then-invitation takers (release, decline, expire) are not inverted: D holds the entry and asks for the invitation while a replace is waiting: no 40P01", async () => {
     const l = await seedLive();
@@ -149,10 +135,9 @@ describe("lock order with the other takers", () => {
       const out = await rp;
       if (!out.ok) expect((out.err as any).code).not.toBe("40P01");
       expect(out.ok && out.res.rows[0].result).toBe("replaced");
-    } finally { try { await D.query("rollback"); } catch { /* ended */ } await D.end(); await R.end(); }
+    } finally { try { await D.query("rollback"); } catch { } await D.end(); await R.end(); }
   }, 30_000);
 });
-
 describe("a replaced item starts a new attempt", () => {
   async function withItem() {
     const l = await seedLive();
@@ -186,7 +171,7 @@ describe("a replaced item starts a new attempt", () => {
     expect(await settle(l, itemId, "failed", "provider_error", l.invId)).toBe("settled");
     const r = await replace(l);
     expect(r[0].result).toBe("replaced");
-    await q(`select * from public.claim_waitlist_batch_items(1,1,600)`); // lease 600 s: the fresh issued_at is inside it
+    await q(`select * from public.claim_waitlist_batch_items(1,1,600)`);
     expect((await row(itemId)).state).toBe("issued");
     await q(`update public.waitlist_invitation_batch_items set issued_at = now() - interval '1 hour' where id = $1`, [itemId]);
     await q(`select * from public.claim_waitlist_batch_items(1,1,600)`);

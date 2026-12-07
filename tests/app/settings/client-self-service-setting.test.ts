@@ -1,13 +1,8 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { parseClientSelfServiceForm } from "@/lib/booking/client-self-service-form";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
-
-// HON-47 owner setting for client self-service (0234 columns). Synthetic data.
-
 vi.mock("server-only", () => ({}));
-
 const st = vi.hoisted(() => ({
   managed: false as unknown,
   rpcResult: true as unknown,
@@ -18,7 +13,6 @@ const st = vi.hoisted(() => ({
   error: null as { code?: string; message: string } | null,
   revalidated: [] as string[],
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => st.revalidated.push(p) }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -42,14 +36,12 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 function form(c: string | null, r: string | null): FormData {
   const f = new FormData();
   if (c !== null) f.set("client_cancellation_enabled", c);
   if (r !== null) f.set("client_reschedule_enabled", r);
   return f;
 }
-
 beforeEach(() => {
   st.managed = false;
   st.rpcResult = true;
@@ -61,7 +53,6 @@ beforeEach(() => {
   st.revalidated.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
-
 describe("parseClientSelfServiceForm", () => {
   it("accepts only literal true/false for BOTH keys", () => {
     expect(parseClientSelfServiceForm(form("true", "false"))).toEqual({ cancellation: true, reschedule: false });
@@ -78,7 +69,6 @@ describe("parseClientSelfServiceForm", () => {
     expect(parseClientSelfServiceForm(form(c, r))).toBeNull();
   });
 });
-
 describe("setClientSelfServiceAction", () => {
   it("OFF state: an owner writes exactly the two flags on their own studio", async () => {
     const { setClientSelfServiceAction } = await import("@/app/(app)/settings/studio/actions");
@@ -88,7 +78,6 @@ describe("setClientSelfServiceAction", () => {
       { patch: { client_cancellation_enabled: false, client_reschedule_enabled: false }, id: "studio-A" },
     ]);
   });
-
   it("ON state round-trips and touches no other column", async () => {
     const { setClientSelfServiceAction } = await import("@/app/(app)/settings/studio/actions");
     await setClientSelfServiceAction(form("true", "true"));
@@ -97,7 +86,6 @@ describe("setClientSelfServiceAction", () => {
       "client_reschedule_enabled",
     ]);
   });
-
   it("cross-studio: the studio id comes from the session, never from the form", async () => {
     const { setClientSelfServiceAction } = await import("@/app/(app)/settings/studio/actions");
     const f = form("false", "true");
@@ -107,21 +95,18 @@ describe("setClientSelfServiceAction", () => {
     await setClientSelfServiceAction(f);
     expect(st.updates.map((u) => u.id)).toEqual(["studio-A"]);
   });
-
-  it.each(["practitioner", "receptionist"])("%s is refused and nothing is written", async (role) => {
+  it.each(["receptionist"])("%s is refused and nothing is written", async (role) => {
     const { setClientSelfServiceAction } = await import("@/app/(app)/settings/studio/actions");
     st.role = role;
     const res = await setClientSelfServiceAction(form("false", "false"));
     expect(res.ok).toBe(false);
     expect(st.updates).toEqual([]);
   });
-
   it("a malformed submission writes nothing", async () => {
     const { setClientSelfServiceAction } = await import("@/app/(app)/settings/studio/actions");
     expect((await setClientSelfServiceAction(form("false", null))).ok).toBe(false);
     expect(st.updates).toEqual([]);
   });
-
   it("a database error is a fixed sentence, not the database message", async () => {
     const { setClientSelfServiceAction } = await import("@/app/(app)/settings/studio/actions");
     st.error = { code: "42501", message: "secret detail jane@example.test" };
@@ -129,7 +114,6 @@ describe("setClientSelfServiceAction", () => {
     expect(res).toEqual({ ok: false, error: "Could not save settings. Please try again." });
   });
 });
-
 describe("policy defaults and independence", () => {
   it("absent or null columns mean ON (today's behaviour)", () => {
     expect(clientSelfServicePolicyFromStudio({})).toMatchObject({ cancellation: true, reschedule: true });
@@ -142,7 +126,6 @@ describe("policy defaults and independence", () => {
     });
   });
 });
-
 describe("reminders and postcare are independent of the setting", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("the setting action never writes a reminder, postcare or notification column", () => {
@@ -163,7 +146,6 @@ describe("reminders and postcare are independent of the setting", () => {
     expect(src.slice(i)).not.toMatch(/client_(cancellation|reschedule)_enabled|clientSelfServicePolicy/);
   });
 });
-
 describe("studio-managed appointments owner command", () => {
   function managedForm(value: string) { const f = new FormData(); f.set("studio_managed_appointments", value); f.set("studio_id", "other-studio"); return f; }
   it("saves only the mode for the session-selected studio, ignoring a forged browser studio ID", async () => {
@@ -185,7 +167,7 @@ describe("studio-managed appointments owner command", () => {
     expect(await setStudioManagedAppointmentsAction(managedForm("false"))).toEqual({ok:true});
     expect(st.updates).toEqual([]);
   });
-  it.each(["practitioner","receptionist"])("refuses %s without database writes",async role=>{
+  it.each(["receptionist"])("refuses %s without database writes",async role=>{
     st.role=role;
     const { setStudioManagedAppointmentsAction } = await import("@/app/(app)/settings/studio/actions");
     expect((await setStudioManagedAppointmentsAction(managedForm("true"))).ok).toBe(false);

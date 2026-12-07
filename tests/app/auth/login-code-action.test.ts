@@ -1,7 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// verifyLoginCodeAction: the Twin's typed sign-in code. Off by default (refuses without touching Supabase), one fixed message for every failure,
-// and on success the same landing as the emailed-link callback.
 const h = vi.hoisted(() => ({
   verifyOtp: vi.fn(),
   reconcile: vi.fn(),
@@ -28,15 +25,12 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-
 import { verifyLoginCodeAction } from "@/app/(auth)/login/actions";
 import { LOGIN_CODE_FAILED_MESSAGE } from "@/lib/auth/sign-in-options";
 import { returnToDestination } from "@/lib/auth/return-to";
-
 const USER = "11111111-2222-4333-8444-555555555555";
 const EMAIL = "twin-owner-1@twin.example.com";
 const FAILED = { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
-
 async function landing(email = EMAIL, code = "123456"): Promise<string> {
   try {
     const r = await verifyLoginCodeAction(email, code);
@@ -45,7 +39,6 @@ async function landing(email = EMAIL, code = "123456"): Promise<string> {
     return (e as Error).message.replace(/^REDIRECT:/, "");
   }
 }
-
 beforeEach(() => {
   vi.clearAllMocks();
   h.jar.clear();
@@ -64,7 +57,6 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllEnvs());
-
 describe("flag off", () => {
   it.each([undefined, "false", "1", ""])("refuses a crafted call without calling Supabase (HONE_LOGIN_CODE_ENTRY_ENABLED=%j)", async (v) => {
     vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", v);
@@ -73,7 +65,6 @@ describe("flag off", () => {
     expect(h.redirect).not.toHaveBeenCalled();
   });
 });
-
 describe("success lands where the emailed link would", () => {
   it("verifies the trimmed, lower-cased email with type \"email\" (never a signup)", async () => {
     await landing("  Twin-Owner-1@Twin.Example.com ", " 123 456 ");
@@ -110,7 +101,6 @@ describe("success lands where the emailed link would", () => {
     expect(h.deleted).toContain("hone_return_to");
   });
 });
-
 describe("failure is generic", () => {
   it.each([
     ["Token has expired or is invalid"],
