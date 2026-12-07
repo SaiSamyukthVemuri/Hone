@@ -1,79 +1,26 @@
 import { LEGACY_WAITLIST_ROUTES, WAITLIST_ARCHIVED_PATH, WAITLIST_OVER_INVITE_PATH, WAITLIST_PATH, WAITLIST_RELEASED_PATH, WAITLIST_REPLIES_PATH, WAITLIST_SEARCH_PATH } from "@/lib/waitlist/paths";
 import "server-only";
 
-// Global Search V2-A, the canonical searchable navigation/settings registry.
-//
-// WHY THIS EXISTS
-// Search V1 shipped six hard-coded page shortcuts, one of which was a single
-// generic "Settings" row. Chloe's ask ("everything in Hone should be
-// searchable, doesn't matter what") is not satisfied by a shortcut to the
-// settings *index*: an individual setting (the booking buffer, the 24-hour
-// reminder toggle, photo consent) was undiscoverable unless you already knew
-// which of the fifteen settings tabs owned it.
-//
-// This module is the ONE place that answers "what can a practitioner navigate
-// to, what is it called, what would someone type to find it, and who is
-// allowed to see that it exists".
-//
-// SECURITY POSTURE: search is discovery over existing authority, never
-// authority itself:
-//   * Every entry carries an explicit `visibility`. `owner` entries are
-//     filtered out for a non-owner BEFORE matching, so an owner-only surface
-//     is never advertised, not even as a "no permission" row.
-//   * `import "server-only"` keeps this module out of the browser bundle
-//     entirely. Filtering owner entries out of the RESULTS would still have
-//     shipped their titles to every practitioner's browser as dead code; the
-//     registry is only ever read inside the server action.
-//   * Nothing here queries a database, so there is no client/appointment/
-//     clinical data in this module at all, and no way for it to widen a row's
-//     visibility. It is static product metadata.
-//   * Every href is an app-internal path. No tokens, no ids, no secrets, no
-//     query values carrying identifiers: pinned by
-//     tests/lib/search/navigation-registry.test.ts.
-//   * Deliberately EXCLUDED destinations are recorded in NON_SEARCHABLE_ROUTES
-//     with a reason rather than omitted silently, so the coverage tripwire can
-//     force an explicit decision when a new destination appears.
-//
-// No AI, no embeddings, no external search service, no migration, no index.
-// Matching is a bounded pass over ~35 static rows.
-
 export type NavCategory =
   | "Navigation"
   | "Record Keeping"
   | "Settings"
   | "Legal";
 
-/** Who is allowed to be told this destination exists. */
 export type NavVisibility = "practitioner" | "owner";
 
-/**
- * Studio feature flags that gate whether a destination renders anything
- * useful. Advertising a surface that resolves to an empty card is a dead end,
- * so a flag-gated entry stays hidden until the flag is on.
- */
 export type NavFeatureFlag = "googleCalendar";
 
 export type NavEntry = {
-  /** Stable id. Never reused, never renumbered; results key off it. */
   id: string;
-  /** Human title, shown as the result title. */
   title: string;
   category: NavCategory;
-  /** App-internal path. May carry a query and/or a fragment. */
   href: string;
-  /** One line shown under the title. Must read as a destination, not a value. */
   description: string;
-  /**
-   * Terminology a practitioner would actually type. These are what make
-   * "hours" find Availability and "buffer" find Booking: the page titles
-   * contain neither word.
-   */
   keywords: readonly string[];
   visibility: NavVisibility;
   requiresFlag?: NavFeatureFlag;
-  /** Lower sorts first among equally-good matches, and in the empty state. */
   priority: number;
-  /** Part of the six-row empty-state shortcut list inherited from V1. */
   defaultShortcut?: true;
 };
 
@@ -81,15 +28,6 @@ export type NavSearchContext = {
   isOwner: boolean;
   googleCalendarEnabled: boolean;
 };
-
-// ---------------------------------------------------------------------------
-// The registry
-// ---------------------------------------------------------------------------
-//
-// Ordering here is the empty-state / tie-break order. The first six
-// `defaultShortcut` rows reproduce Search V1's shortcut list exactly
-// (Dashboard, Clients, Calendar, Records, Settings, Getting Started) so the
-// pre-typing state of the dropdown is unchanged.
 
 export const NAV_ENTRIES: readonly NavEntry[] = [
   {
@@ -159,7 +97,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     defaultShortcut: true,
   },
 
-  // --- Remaining primary navigation -------------------------------------
   {
     id: "clients-new",
     title: "Add a client",
@@ -196,19 +133,12 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Navigation",
     href: "/dashboard/capacity",
     description: "Who is in active treatment, and who has no treatment booked",
-    // Phrased the way an owner asks the question, not the way the page is
-    // titled. "who hasn't booked" and "rebook" are the searches that actually
-    // bring someone here; "capacity" alone would only be found by the person
-    // who already knew the page existed.
     keywords: [
       "capacity",
       "practice capacity",
       "how booked am i",
       "who hasn't booked",
       "who has not booked",
-      // Kept as SEARCH ALIASES, not as claims: an owner may well type the
-      // broader phrase, and the entry should still be found. The description
-      // above is what the product asserts.
       "nothing booked",
       "no treatment booked",
       "no future booking",
@@ -228,15 +158,11 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Navigation",
     href: "/financials/statement",
     description: "Visits and money for one month",
-    // Owner-only like Capacity, and advertised under Business. Presentation only: the page and its read refuse any role but owner
-    // before any query, and the money tables are owner-readable only (0254).
     keywords: ["statements", "monthly statement", "statement", "money statement", "business", "income", "revenue", "payments this month", "month end"],
     visibility: "owner",
     priority: 94,
   },
 
-  // --- Record Keeping sections ------------------------------------------
-  // Exposure Incidents is deliberately absent; see NON_SEARCHABLE_ROUTES.
   {
     id: "records-sterile",
     title: "Sterile Items",
@@ -268,7 +194,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 120,
   },
 
-  // --- Settings: available to every practitioner -------------------------
   {
     id: "settings-profile",
     title: "Profile",
@@ -280,7 +205,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 200,
   },
   {
-    // HON-48: each practitioner's own hours, days off and one-off changes.
     id: "settings-my-availability",
     title: "My availability",
     category: "Settings",
@@ -329,14 +253,9 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["google", "google calendar", "gcal", "calendar sync", "sync", "connect google"],
     visibility: "practitioner",
     requiresFlag: "googleCalendar",
-    // Deliberately sorted just BELOW the owner-facing Integrations entry
-    // (430): when an owner has the flag on, both rows match "google", and the
-    // studio-level connection is the one they mean. A non-owner only ever
-    // sees this one, so the ordering costs them nothing.
     priority: 435,
   },
 
-  // --- Settings: owner only ---------------------------------------------
   {
     id: "settings-studio",
     title: "Studio",
@@ -353,9 +272,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/studio/email",
     description: "Confirmation messages, 24-hour and 2-hour reminders, and no-show follow-ups",
-    // The seven toggle labels are carried VERBATIM. The control census proved
-    // they were unreachable otherwise: "Send 24-hour reminders" is the exact
-    // string on screen, and none of the shorter aliases matched it.
     keywords: ["reminder", "reminders", "sms", "text message", "texts", "messaging", "email notifications", "notification settings", "confirmation email", "24 hour reminder", "2 hour reminder", "no show follow up", "remind", "send confirmation emails when appointments are booked", "send confirmation emails", "email me when a new booking is created", "notify me of new bookings", "send 24 hour reminders", "send 2 hour reminders", "automatically mark no shows", "auto no show", "send follow up email to no shows", "no show follow up email", "show treatment time to clients in emails", "treatment time in emails"],
     visibility: "owner",
     priority: 310,
@@ -518,9 +434,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/payments/setup",
     description: "Payment account connection, payment mode, and fee amounts",
-    // Exact visible labels from the page are carried verbatim; this page gets
-    // no anchors because its files are payment runtime owned by a parallel
-    // track, so every payment control resolves to the page itself.
     keywords: ["payments", "payment", "pay", "stripe", "stripe connection", "card", "card on file", "card on file readiness", "card authorization", "checkout", "fees", "fee", "fee amounts", "cancellation and no show fee amounts", "late cancellation fee", "cancellation fee", "no show fee", "deposit", "billing", "payout", "invoice"],
     visibility: "owner",
     priority: 410,
@@ -585,12 +498,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     visibility: "owner",
     priority: 440,
   },
-  // IMPORT-01. Still searchable: an owner looking for "import" needs to find
-  // the one page that tells them how to actually get their records moved. What
-  // changed is the promise: the title no longer implies a self-service run the
-  // server will refuse, and the description states the operator-assisted model
-  // in the result row itself, before the click. Deliberate search EXCLUSION was
-  // the alternative and is worse: it hides the only route to migration help.
   {
     id: "settings-import",
     title: "Import clients and history",
@@ -612,22 +519,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 460,
   },
 
-  // --- Settings CONTROLS -------------------------------------------------
-  //
-  // V2-A.1. A page entry answers "can I find this page?"; these answer "can I
-  // find the exact setting I am looking at?". Sam searched the literal visible
-  // label "Booking horizon" in production and got NOTHING, because V2-A
-  // registered Booking / Booking link / Time between appointments and no other
-  // control on that page. Route coverage was complete; control coverage was
-  // not.
-  //
-  // Every entry below is anchored (`#id`) at the control it names, so href
-  // dedupe keeps sibling controls on one page distinct and a click lands on
-  // the control rather than the top of a long form. Each is audited in
-  // tests/lib/search/fixtures/settings-controls.census.ts, which fails if the
-  // visible label it claims to match stops existing in the page source.
-
-  // Profile
   {
     id: "settings-your-name",
     title: "Your name",
@@ -649,7 +540,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 204,
   },
 
-  // Studio
   {
     id: "settings-studio-name",
     title: "Studio name",
@@ -691,7 +581,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 304,
   },
 
-  // Booking
   {
     id: "settings-booking-slug",
     title: "Booking URL slug",
@@ -753,7 +642,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 346,
   },
 
-  // Availability
   {
     id: "settings-weekly-hours",
     title: "Weekly hours",
@@ -805,7 +693,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 355,
   },
 
-  // Services
   {
     id: "settings-service-order",
     title: "Service menu order",
@@ -817,7 +704,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 361,
   },
 
-  // Team
   {
     id: "settings-invite-practitioner",
     title: "Invite a practitioner",
@@ -849,7 +735,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 373,
   },
 
-  // Forms & Postcare
   {
     id: "settings-aftercare",
     title: "Aftercare instructions",
@@ -881,7 +766,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 232,
   },
 
-  // Data
   {
     id: "settings-data-export",
     title: "Export your data",
@@ -913,7 +797,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 466,
   },
 
-  // --- Legal --------------------------------------------------------------
   {
     id: "privacy-policy",
     title: "Privacy Policy",
@@ -935,15 +818,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 510,
   },
 ];
-
-// ---------------------------------------------------------------------------
-// Deliberate exclusions: the other half of the coverage decision
-// ---------------------------------------------------------------------------
-//
-// Every authenticated destination is either IN NAV_ENTRIES or listed here with
-// a reason. tests/lib/search/navigation-registry.test.ts walks the app router
-// and fails when a route appears in neither, so a newly-added Settings page
-// cannot silently become undiscoverable: nor silently discoverable.
 
 export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   route: string;
@@ -1099,11 +973,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   },
 ];
 
-/**
- * Record Keeping sections that exist but are deliberately NOT advertised.
- * Kept separate from NON_SEARCHABLE_ROUTES because the underlying ROUTE
- * (/records) IS searchable. It is this section of it that is withheld.
- */
 export const NON_SEARCHABLE_RECORD_SECTIONS: ReadonlyArray<{
   section: string;
   reason: string;
@@ -1115,16 +984,6 @@ export const NON_SEARCHABLE_RECORD_SECTIONS: ReadonlyArray<{
   },
 ];
 
-// ---------------------------------------------------------------------------
-// Matching
-// ---------------------------------------------------------------------------
-
-/**
- * Fold a title / keyword / query down to comparable text: lowercase, accents
- * stripped, every run of punctuation or whitespace collapsed to one space.
- * "Marketing & analytics" and "marketing analytics" compare equal; so do
- * "no-show" and "no show", which is exactly how Chloe types them.
- */
 export function normalizeNavText(value: string): string {
   return value
     .normalize("NFKD")
@@ -1141,16 +1000,6 @@ export function isNavEntryVisible(entry: NavEntry, ctx: NavSearchContext): boole
   return true;
 }
 
-/**
- * Match rank, lower is better. `null` means no match at all.
- *
- * The tiers exist so an exact title beats a keyword substring: typing
- * "booking" must put "Booking" above "Booking link", while typing
- * "booking link" must invert that. Everything below tier 5 is a whole-query
- * comparison; tier 6 is the multi-word fallback where every word of the query
- * has to appear somewhere in the entry, which is what makes "photo consent"
- * and "calendar sync" resolve without a bespoke rule per phrase.
- */
 function rankEntry(
   entry: NavEntry,
   query: string,
@@ -1177,19 +1026,6 @@ export type NavMatch = {
   rank: number;
 };
 
-/**
- * Rank every VISIBLE entry against the query.
- *
- * Deterministic by construction: rank, then the entry's declared priority,
- * then id. Two runs of the same query in the same context always produce the
- * same list in the same order, which is what makes the cap meaningful.
- *
- * Entries that share an href are collapsed to the best-ranked one. Several
- * rows deliberately point at the same page ("Booking", "Booking link",
- * "Time between appointments" are all /settings/booking) so that each concept
- * is findable by its own vocabulary; the practitioner should still only ever
- * see one row per destination, titled by whichever concept they searched for.
- */
 export function matchNavEntries(
   rawQuery: string,
   ctx: NavSearchContext,

@@ -6,24 +6,10 @@ import {
 } from "./practitioner-availability";
 import { addDays, localDateString, localMinutesSinceMidnight, localTimeString, todayInTz, utcInstantFromLocal } from "./tz";
 
-// HON-48 item 4: after a practitioner's hours, day off or one-off change is
-// saved, list that practitioner's upcoming appointments that now fall outside
-// their hours. This is READ-ONLY: the appointments stay exactly as booked. They
-// are never moved or cancelled here; the person who changed the hours decides.
-//
-// The hours come from the same saved rows and the same precedence every reader
-// uses (personal date override, else studio date override, else personal
-// weekday, else studio weekday): loadScopedAvailability + the shared
-// computeEffective* helpers that Calendar Day also uses.
-//
-// Only the time interval is returned: no client, service or note.
-
 export type AvailabilityConflict = { startsAt: string; endsAt: string };
 
 export const AVAILABILITY_CONFLICT_HORIZON_DAYS = 90;
 
-// One page of the appointment read. Every page is read: a capped read would
-// silently drop later conflicts.
 const PAGE_SIZE = 1000;
 
 type AppointmentInterval = { starts_at: string; ends_at: string };
@@ -40,14 +26,10 @@ export function appointmentsOutsideHours(args: {
     const start = new Date(appt.starts_at);
     const end = new Date(appt.ends_at);
     const date = localDateString(start, args.timezone);
-    // The weekday is intrinsic to the local date (see lib/booking/slots.ts).
     const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
     const window = byDate.get(date) ?? args.week[dow];
     let outside = true;
     if (window && window.is_open && window.open_time && window.close_time) {
-      // Both ends as ACTUAL local wall-clock times, exactly as the DB validator
-      // (0152) reads them: start + elapsed minutes is wrong across a DST change.
-      // An appointment that ends on a later local date is outside the day.
       const startMin = localMinutesSinceMidnight(localTimeString(start, args.timezone));
       const endMin = localMinutesSinceMidnight(localTimeString(end, args.timezone));
       outside =
@@ -67,9 +49,6 @@ export async function findPractitionerAvailabilityConflicts(
 ): Promise<AvailabilityConflict[]> {
   const today = todayInTz(studio.timezone);
   const until = addDays(today, AVAILABILITY_CONFLICT_HORIZON_DAYS);
-  // The appointment window is EXACTLY the dates the overrides are loaded for:
-  // from now through the end of `until`, studio-local. The exclusive cutoff is
-  // local midnight at the start of the next day.
   const cutoff = utcInstantFromLocal(addDays(until, 1), "00:00", studio.timezone).toISOString();
   const nowIso = new Date().toISOString();
   const readAppointments = async (): Promise<AppointmentInterval[]> => {

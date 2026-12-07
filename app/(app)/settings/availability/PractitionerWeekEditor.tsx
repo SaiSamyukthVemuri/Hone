@@ -28,8 +28,6 @@ const DAY_NAMES = [
   "Saturday",
 ] as const;
 
-// Format a stored canonical "HH:MM" for display, honouring the studio's 12/24h
-// preference. The persisted value is always canonical HH:MM regardless.
 function fmt(hhmm: string | null, timeFormat: "12h" | "24h"): string {
   if (!hhmm) return "";
   if (timeFormat === "24h") return hhmm;
@@ -62,8 +60,6 @@ export function PractitionerWeekEditor({
   const color = resolvePractitionerColor(practitionerColor);
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  // HON-48: appointments the saved change left outside these hours. They stay
-  // booked; this only tells the person so they can decide what to do.
   const [conflicts, setConflicts] = useState<AvailabilityConflictView[]>([]);
   const [editingDow, setEditingDow] = useState<number | null>(null);
   const [draft, setDraft] = useState<{ is_open: boolean; open: string; close: string }>({
@@ -72,7 +68,6 @@ export function PractitionerWeekEditor({
     close: "17:00",
   });
   const [confirmResetWeek, setConfirmResetWeek] = useState(false);
-  // An open day editor whose draft differs from the day as shown is unsaved work.
   const editedDay = editingDow == null ? null : week.find((d) => d.day_of_week === editingDow) ?? null;
   useUnsavedChangesGuard(
     `availability-week-day-${practitionerId}`,
@@ -432,8 +427,6 @@ function OverridesSection({
                   }),
                 ),
               `Saved a date override for ${practitionerName}.`,
-              // A saved override is no longer an unsaved edit: back to the form's
-              // resting values so the unsaved-changes guard releases.
               () => {
                 setDate("");
                 setIsOpen(true);

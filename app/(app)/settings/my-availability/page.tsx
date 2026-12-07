@@ -16,21 +16,6 @@ import { RecurringBreaksSection } from "../availability/RecurringBreaksSection";
 import type { ScopeDirectory } from "../availability/ScopeField";
 import { StudioHours } from "./StudioHours";
 
-// HON-48: "My availability". Every practitioner (and the owner, for their own
-// schedule) edits their OWN regular hours, days off, one-off changes and
-// repeating breaks here. It reuses the owner's per-practitioner editors with
-// the scope fixed to the signed-in practitioner: the scope comes from the
-// session, never from the URL or the form, and the server actions and the 0414
-// database commands refuse any other target.
-//
-// Per-practitioner hours exist only while the studio's per-practitioner
-// scheduling is on. Otherwise the studio has one shared set of hours, set by
-// the owner, and this page says so instead of offering an editor whose saves
-// the booking engine would ignore.
-//
-// In both cases the studio's weekly hours are shown read only: with shared
-// hours they are the hours that apply, and with individual hours they are what
-// an uncustomized day follows. Only the owner edits them, under Availability.
 export default async function MyAvailabilityPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   const heading = (
