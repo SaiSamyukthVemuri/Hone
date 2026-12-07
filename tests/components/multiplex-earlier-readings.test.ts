@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-
-// HON-8 (Sam, 6 Dec, option A): after an older-style area is switched to MultiPlex, the MultiPlex area shows, READ-ONLY under "Earlier readings before the switch",
-// the earlier area's machine readings and EVERY prior pass, each with its machine, mode, units, values and notes exactly as recorded. Absent on an area that was never
-// switched. It stays when the area is reopened (editor open, and a fresh render from the same read after a reload).
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -13,18 +9,15 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", a
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
-
 import { renderToString } from "react-dom/server";
 import { createElement } from "react";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
-
 const TITLE = "Earlier readings before the switch";
 const NATIVE = {
   id: "new-1", session_id: "s1", sort_order: 2, primary_area: "Chin", side: "left", custom_area_detail: "left jaw corner", deleted_at: null, areas: [], electrolysis_entries: [],
   structured_areas: [{ area: "Chin", laterality: "left" }], machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex", studio_machine_id: "u1", updated_at: "2026-12-06T10:00:00Z",
 };
 const LEGACY_LIVE = { ...NATIVE, id: "old-1", sort_order: 1, machine_profile_id: null, machine_mode_key: null, studio_machine_id: null, mode: "thermo" };
-// What the earlier area recorded: a Thermolysis setup and three passes, one of them Galvanic with lye units, as the read returns them.
 const EARLIER = {
   block: { mode: "thermo", apilus_modality: "Picoflash", energy_level: 10, machine_frequency: "13.56 MHz", minutes_performed: 14, probe_label: "Sterex F3 gold" },
   passes: [
@@ -50,7 +43,6 @@ const section = (h: string, id = "new-1") => {
   return null;
 };
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-
 describe("Earlier readings before the switch (HON-8 option A)", () => {
   it("a switched MultiPlex area shows the earlier setup and EVERY prior pass with machine, mode, units, values and notes, exactly as recorded", () => {
     const s = section(html([NATIVE], { earlierReadings: { ok: true, byNewId: { "new-1": EARLIER } } }));
@@ -64,13 +56,11 @@ describe("Earlier readings before the switch (HON-8 option A)", () => {
       "Pass 3 of 3", "Energy level (this pass) 12", "Intensity (earlier record) 55%", "Duration (earlier record) 2 s", "Notes Third pass note",
     ]) expect(t, part).toContain(part);
   });
-
   it("is READ-ONLY: no button, input, select, textarea or link inside it", () => {
     const s = section(html([NATIVE], { earlierReadings: { ok: true, byNewId: { "new-1": EARLIER } } }))!;
     expect(s).not.toBeNull();
     expect(s).not.toMatch(/<(button|input|select|textarea|a)\b/);
   });
-
   it("is ABSENT on an area that was never switched (no conversion names it), and on a legacy area", () => {
     const never = { ...NATIVE, id: "other-9" };
     const h = html([LEGACY_LIVE, never], { convertClaims: [], earlierReadings: { ok: true, byNewId: {} } });
@@ -78,12 +68,10 @@ describe("Earlier readings before the switch (HON-8 option A)", () => {
     expect(section(h, "other-9")).toBeNull();
     expect(section(h, "old-1")).toBeNull();
   });
-
   it("is ABSENT while the switch is unfinished (the earlier area is still live): the finish offer handles that", () => {
     const h = html([LEGACY_LIVE, NATIVE], { earlierReadings: { ok: true, byNewId: {} } });
     expect(section(h)).toBeNull();
   });
-
   it("SURVIVES reopen: still shown with the area's editor open, and on a fresh render after a reload", () => {
     const props = { earlierReadings: { ok: true, byNewId: { "new-1": EARLIER } } };
     const editing = html([NATIVE], { ...props, autoEditBlockId: "new-1" });
@@ -91,7 +79,6 @@ describe("Earlier readings before the switch (HON-8 option A)", () => {
     expect(text(section(editing) ?? ""), "the section stays while editing").toContain("Pass 3 of 3");
     expect(text(section(html([NATIVE], props)) ?? "")).toContain("Notes First pass note");
   });
-
   it("a FAILED read says so on the switched area, never an empty history", () => {
     const s = section(html([NATIVE], { earlierReadings: { ok: false, byNewId: {} } }));
     expect(text(s ?? "")).toContain("could not be loaded");

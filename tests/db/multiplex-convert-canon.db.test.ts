@@ -1,19 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createServerClient } from "@supabase/ssr";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV } from "@/e2e/helpers/local-env";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { planContractPublication } from "@/lib/machines/contract-publication";
 import { CANON_COLUMNS, CANON_EXCLUDED, canonNormalize, canonToInput, type CanonInput } from "@/lib/machines/multiplex-convert-canon";
 import { adminQuery, adminTx, closePool, seedSession, seedStudio, userQuery, type SeededStudio } from "@/tests/db/helpers/harness";
-
-// THE PROPERTY (HON-8, retry comparison): for every field variant, what the REAL create stores, read back from the database and normalised, EQUALS the form's own canon. Through the real
-// server action (first press), the real create RPCs, real RLS and real GoTrue. Then the same form pressed again with no version finishes WITHOUT writing: no update, no new capture, no new area.
-// The retire is held (a trigger) so the first press is a partial and the replacement stays live for the retry.
-//
-// And the closed world: every column of the three tables is classified by lib/machines/multiplex-convert-canon.ts (CANON_COLUMNS / CANON_EXCLUDED), checked against information_schema.
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -26,14 +18,12 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
-// A pass-through of the real capture action with a hook that runs just BEFORE it: it is the instant after the retry's own re-read passed and before its capture is written, where a second tab can land.
 const race = vi.hoisted(() => ({ before: null as null | (() => Promise<void>), real: null as null | ((i: unknown) => Promise<unknown>) }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", async (orig) => {
   const m = await orig<Record<string, unknown>>();
   race.real = m.recordSetupSubmissionAction as never;
   return { ...m, recordSetupSubmissionAction: async (i: unknown) => { const h = race.before; race.before = null; if (h) await h(); return (m.recordSetupSubmissionAction as (x: unknown) => Promise<unknown>)(i); } };
 });
-// The same kind of pass-through for the retry's area update: a hook runs just before it (after the retry's own read), and the real action stays reachable for a second tab.
 const upd = vi.hoisted(() => ({ afterCreate: null as null | (() => Promise<void>), before: null as null | (() => Promise<void>), real: null as null | ((i: unknown) => Promise<unknown>) }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => {
   const m = await orig<Record<string, unknown>>();
@@ -42,8 +32,6 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (or
   return { ...m, createTreatmentAreaWithEntryAction: async (i: unknown) => { const out = await mk(i); const h = upd.afterCreate; upd.afterCreate = null; if (h) await h(); return out; }, updateTreatmentAreaWithEntryAction: async (i: unknown) => { const h = upd.before; upd.before = null; if (h) await h(); return (m.updateTreatmentAreaWithEntryAction as (x: unknown) => Promise<unknown>)(i); } };
 });
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined, revalidateTag: () => undefined }));
-// THE RETIREMENT RACE, at the transport: a one-shot hook that runs just BEFORE the app sends the retire command (today the block-only soft delete, after the press's last read; with the
-// fix the one atomic retire command). Whatever lands there is a concurrent write the press never saw. The test body does not name either command's internals, so it runs unchanged on both.
 const wire = vi.hoisted(() => ({ beforeRetire: null as null | (() => Promise<void>) }));
 vi.mock("@/lib/supabase/server", async () => {
   const { createServerClient: make } = await import("@supabase/ssr");
@@ -66,7 +54,6 @@ vi.mock("@/lib/supabase/server", async () => {
     });
   return { createClient: async () => client() };
 });
-
 const PUR = "dectro-apilus:xcell-pur";
 const SENTINEL = "unspecified:xcell-pur";
 const PROBE = "sterex-gold-two-piece-f3-short";
@@ -75,10 +62,8 @@ let sessionId = "";
 let purPublished = false;
 let loginEmail = "";
 let loginPassword = "";
-/** The fixture owner's auth user (a second tab's direct database commands run as them) and the published xCell Pur MultiPlex contract. */
 let ownerUserId = "";
 let purContract: ReturnType<typeof planContractPublication>["publish"][number] | null = null;
-
 async function signIn() {
   jar.clear();
   const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: ANON, "Content-Type": "application/json" }, body: JSON.stringify({ email: loginEmail, password: loginPassword }) });
@@ -89,7 +74,6 @@ async function signIn() {
   });
   await writer.auth.setSession({ access_token: s.access_token, refresh_token: s.refresh_token });
 }
-
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
@@ -110,7 +94,6 @@ beforeAll(async () => {
   await adminQuery(`insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active) values ($1,$2,$3,'Fixture Owner',$4,'owner',true)`, [randomUUID(), studio.studioId, authUser.id, loginEmail]);
   ({ sessionId } = await seedSession(studio));
 }, 120_000);
-
 afterAll(async () => {
   try {
     if (purPublished) {
@@ -124,11 +107,9 @@ afterAll(async () => {
     await closePool();
   }
 });
-
 type Form = { shared: Record<string, unknown>; readings: Array<{ stageKey: string | null; fieldKey: string; value: { kind: "value"; value: number } | { kind: "text"; value: string } | { kind: "absent"; reason: string } }> };
 const num = (stageKey: string | null, fieldKey: string, value: number) => ({ stageKey, fieldKey, value: { kind: "value" as const, value } });
 const EL = num(null, "displayed_el", 12);
-// xCell Pur MultiPlex's real contract requires these (a create without them is refused by the database).
 const REQUIRED = [EL, num("slow_thermolysis", "slow_thermolysis_duration", 1.85), num("slow_thermolysis", "slow_thermolysis_intensity", 30), num("snap", "snap_duration", 0.033), num("snap", "snap_intensity", 60), num("snap", "snap_count", 3)];
 const base = (): Form => ({
   shared: { minutesPerformed: 20, probeOptionKey: PROBE, probeLotNumber: "LOT-CANON-1", probeLotConfirmed: true, toleranceRating: 3, areas: [{ area: "Chin", laterality: "left" }], readings: { hairsTreated: 12, comments: "note", observationChips: ["Fine hair"] } },
@@ -155,7 +136,6 @@ const variants: Array<[string, Form]> = [
   ["readings: whole number as a decimal", withReadings([...REQUIRED.filter((r) => r.fieldKey !== "snap_count"), num("snap", "snap_count", 3.0)])],
   ["readings: a reasoned absence only", withReadings([...REQUIRED, { stageKey: "snap", fieldKey: "snap_interval", value: { kind: "absent", reason: "not-recorded" } }])],
 ];
-
 async function snapshot(areaId: string) {
   const [b, e, c, r, k] = await Promise.all([
     adminQuery(`select updated_at from public.session_blocks where id=$1`, [areaId]),
@@ -166,8 +146,6 @@ async function snapshot(areaId: string) {
   ]);
   return JSON.stringify([b.rows[0].updated_at, e.rows[0].n, c.rows[0].n, r.rows[0].n, k.rows[0].n]);
 }
-
-/** The replacement as stored, read back with plain SQL and mapped to a CanonInput (an independent mapping from the action's own read). */
 async function readBack(areaId: string): Promise<CanonInput> {
   const [{ rows: [b] }, { rows: areas }, { rows: [en] }, { rows: rd }] = await Promise.all([
     adminQuery(`select * from public.session_blocks where id=$1`, [areaId]),
@@ -188,8 +166,6 @@ async function readBack(areaId: string): Promise<CanonInput> {
     })),
   } as CanonInput;
 }
-
-/** The live pass ids the form (or banner) saw for each earlier area, recorded when the fixture is made. */
 const passIds = new Map<string, string[]>();
 async function legacyArea(): Promise<string> {
   const id = randomUUID();
@@ -205,7 +181,6 @@ async function legacyArea(): Promise<string> {
   passIds.set(id, [entryId]);
   return id;
 }
-
 async function holdRetire(areaId: string) {
   const fn = `canon_hold_${randomUUID().slice(0, 8)}`;
   await adminQuery(`create function public.${fn}() returns trigger language plpgsql as $$ begin if new.id = '${areaId}' and new.deleted_at is not null and old.deleted_at is null then raise exception 'canon-test: retire refused'; end if; return new; end $$`);
@@ -215,7 +190,6 @@ async function holdRetire(areaId: string) {
     await adminQuery(`drop function if exists public.${fn}()`);
   };
 }
-
 describe("the replacement as the REAL create stored it equals the form's canon, for every variant (and a same-form retry writes nothing)", () => {
   it.each(variants)("%s", async (_name, form) => {
     await signIn();
@@ -236,8 +210,6 @@ describe("the replacement as the REAL create stored it equals the form's canon, 
       const { rows: claims } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
       expect(claims).toHaveLength(1);
       const areaId = claims[0].block_id as string;
-
-      // THE PROPERTY: stored then normalised == the form's canon (the same normalizer, fed the form).
       const stored = canonNormalize(await readBack(areaId));
       const formIn: CanonInput = {
         ...(form.shared as Record<string, never>),
@@ -246,8 +218,6 @@ describe("the replacement as the REAL create stored it equals the form's canon, 
       } as never;
       expect(stored).toEqual(canonNormalize(formIn));
       expect(canonNormalize(canonToInput(stored)), "idempotent on real stored values").toEqual(stored);
-
-      // THE RETRY: the same form, no version. Equal => finish => nothing written (the retire is still held, so it is a partial again).
       const before = await snapshot(areaId);
       const second = await press();
       expect(second).toMatchObject({ ok: false, partial: true });
@@ -257,7 +227,6 @@ describe("the replacement as the REAL create stored it equals the form's canon, 
     }
   }, 60_000);
 });
-
 describe("the closed world of columns, against information_schema", () => {
   it.each(["session_blocks", "session_block_areas", "electrolysis_entries"])("%s: every column is compared or excluded with a reason, and nothing classified is missing", async (table) => {
     const { rows } = await adminQuery(`select column_name from information_schema.columns where table_schema='public' and table_name=$1`, [table]);
@@ -268,8 +237,6 @@ describe("the closed world of columns, against information_schema", () => {
     expect([...compared, ...excluded].filter((c) => !cols.includes(c)), "classified but absent").toEqual([]);
   });
 });
-
-// SAM'S RULE (4 Dec): a stale retry must never silently overwrite another tab's readings. The retry's capture carries the confirmed replacement version, so the database's own check refuses it.
 describe("a retry's capture is refused when another tab recorded readings after it passed its re-read", () => {
   const latest = async (areaId: string) => {
     const { rows } = await adminQuery(`select field_key, value_numeric::float8 v, revision from public.treatment_setup_readings where session_block_id=$1 and revision=(select max(revision) from public.treatment_setup_readings where session_block_id=$1) order by field_key`, [areaId]);
@@ -300,8 +267,6 @@ describe("a retry's capture is refused when another tab recorded readings after 
       const { rows: [{ group_key: groupKey }] } = await adminQuery(`select group_key from public.treatment_setup_captures where session_block_id=$1 limit 1`, [areaId]);
       const { rows: [{ studio_machine_id: machineId, machine_mode_key: modeKey }] } = await adminQuery(`select studio_machine_id, machine_mode_key from public.session_blocks where id=$1`, [areaId]);
       const before = await latest(areaId as string);
-
-      // TAB 2 records its own readings in the instant after this retry's re-read and before its capture.
       race.before = async () => {
         const rec = await race.real!({ blockId: areaId, machineId, modeKey, idempotencyKey: `tab2-${randomUUID()}`.slice(0, 40), groups: [{ groupKey, newGroupRef: null, channels: [], readings: readingsWith(70) }], clientId: studio.clientId, sessionId }) as { ok: boolean };
         expect(rec.ok, `the other tab's capture lands: ${JSON.stringify(rec)}`).toBe(true);
@@ -316,8 +281,6 @@ describe("a retry's capture is refused when another tab recorded readings after 
     }
   }, 60_000);
 });
-
-// RESIDUAL 2 (OPS, 4 Dec): the retry's area update writes the first entry too. Another tab's entry edit (through the REAL edit path) between the retry's read and its update must be refused, and survive.
 describe("a retry's area update never replaces another tab's first-entry edit", () => {
   const tab2Shared = { hairsTreated: 99, comments: "tab2 comment", observationChips: ["Fine hair", "Coarse hair"] };
   it.each([
@@ -344,8 +307,6 @@ describe("a retry's area update never replaces another tab's first-entry edit", 
       const { rows: [{ block_id: areaId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
       const entryOf = async () => (await adminQuery(`select id, hairs_treated, comments, observation_chips from public.electrolysis_entries where block_id=$1 and deleted_at is null order by created_at limit 1`, [areaId])).rows[0];
       const entry = await entryOf();
-
-      // TAB 2 edits the replacement's first entry through the real edit path, after the retry has read the replacement and before its update.
       upd.before = async () => {
         const { rows: [b] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [areaId]);
         const res = await upd.real!({
@@ -355,7 +316,6 @@ describe("a retry's area update never replaces another tab's first-entry edit", 
         }) as { ok: boolean; error?: string };
         expect(res.ok, `the other tab's entry edit lands: ${JSON.stringify(res)}`).toBe(true);
       };
-      // The retry's form differs in a shared field, so it applies an update (with the token it was handed).
       const retry = await press({ ...base(), shared: { ...base().shared, minutesPerformed: 25 } }, token);
       expect(retry, "the stale update is refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
       const after = await entryOf();
@@ -365,12 +325,9 @@ describe("a retry's area update never replaces another tab's first-entry edit", 
     }
   }, 60_000);
 });
-
-// RESIDUAL 5: the retire (retry or Finish) of the LEGACY area after another tab edited it must be refused, leaving the edit live (never soft-deleted).
 describe("the retire never voids a legacy-area edit made in another tab", () => {
   const editLegacy = async (oldId: string) => {
     const { rows: [b] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
-    // The other tab edits the block and its first live pass. (A partial switch leaves the earlier area's passes live: the retire is one transaction since 0411, so a held retire voids nothing.)
     const { rows: [e] } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null order by created_at limit 1`, [oldId]);
     const res = await upd.real!({
       clientId: studio.clientId, sessionId, blockId: oldId, firstEntryId: e?.id ?? null, expectedUpdatedAt: b.updated_at, mode: "thermo", apilusModality: "Picoflash", energyLevel: 10, machineFrequency: "13.56 MHz",
@@ -397,7 +354,6 @@ describe("the retire never voids a legacy-area edit made in another tab", () => 
       });
     return { m, oldId, release, press, formVersion: updated_at as string };
   };
-
   it("Finish (the pending banner) after a legacy edit: refused, the edit stays live", async () => {
     const { m, oldId, release, press, formVersion } = await setup();
     try {
@@ -408,7 +364,6 @@ describe("the retire never voids a legacy-area edit made in another tab", () => 
       expect(edited.blockDeleted).toBe(false);
       expect(edited.minutes).toBe(33);
       await release();
-      // The banner rendered before the edit, so it carries the version it saw.
       const res = await m.finishMultiplexSwitchAction({ clientId: studio.clientId, sessionId, legacyBlockId: oldId, twinBlockId: twinId, legacyUpdatedAt: formVersion, legacyPassIds: passIds.get(oldId) } as never);
       expect(res, "refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
       expect(await legacyState(oldId), "the legacy edit is live and nothing was voided").toEqual(edited);
@@ -416,7 +371,6 @@ describe("the retire never voids a legacy-area edit made in another tab", () => 
       await release().catch(() => undefined);
     }
   }, 60_000);
-
   it("a retry after a legacy edit: refused, the edit stays live", async () => {
     const { oldId, release, press } = await setup();
     try {
@@ -433,14 +387,12 @@ describe("the retire never voids a legacy-area edit made in another tab", () => 
       await release().catch(() => undefined);
     }
   }, 60_000);
-
   it("a legacy edit landing inside the retry press (after its version check, before the retire): refused, the edit stays live", async () => {
     const { oldId, release, press } = await setup();
     try {
       const first = await press(base());
       const token = (first as { replacementToken?: string }).replacementToken;
       await release();
-      // A changed reading makes the retry capture, and the hook before that capture is inside the press, after its start-of-press version check.
       let edited: Awaited<ReturnType<typeof legacyState>> | null = null;
       race.before = async () => { await editLegacy(oldId); edited = await legacyState(oldId); };
       const retry = await press({ ...base(), readings: [...REQUIRED.filter((r) => r.fieldKey !== "snap_intensity"), num("snap", "snap_intensity", 58)].map((r) => ({ ...r, observationSource: "practitioner-entered" })) as never }, token);
@@ -452,8 +404,6 @@ describe("the retire never voids a legacy-area edit made in another tab", () => 
     }
   }, 60_000);
 });
-
-// P2 (Insurance, 4 Dec): a pass ADDED to the earlier area by another tab does not move the block's version (add_electrolysis_pass touches only the entries). The retire must still refuse, and the pass stays live.
 describe("the retire never voids a pass another tab ADDED to the earlier area (real add-pass path)", () => {
   const addPass = async (oldId: string) => {
     const form = new FormData();
@@ -493,7 +443,6 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
       });
     return { m, oldId, press, formVersion: updated_at as string };
   };
-
   it("first press: a pass added after the replacement was made and before the retire is refused and stays live", async () => {
     const { m, oldId, press } = await setup();
     let added = "";
@@ -502,7 +451,6 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
     expect(added).not.toBe("");
     expect(res, "refused as changed elsewhere").toMatchObject({ ok: false, error: expect.stringMatching(/changed elsewhere/i) });
     expect(await stateOf(oldId, added)).toEqual({ blockLive: true, passLive: true });
-    // A refusal AFTER the replacement was created leaves BOTH areas live, and the banner's Finish completes the switch.
     const { rows: [{ block_id: twinId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
     const { rows: [twin] } = await adminQuery(`select deleted_at from public.session_blocks where id=$1`, [twinId]);
     expect(twin.deleted_at, "the replacement is live").toBeNull();
@@ -513,7 +461,6 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
     const { rows: [fin] } = await adminQuery(`select deleted_at from public.session_blocks where id=$1`, [oldId]);
     expect(fin.deleted_at, "the earlier area is retired by Finish").not.toBeNull();
   }, 60_000);
-
   it("retry: a pass added inside the retry press (before its retire) is refused and stays live", async () => {
     const { oldId, press } = await setup();
     const release = await holdRetire(oldId);
@@ -531,7 +478,6 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
       await release().catch(() => undefined);
     }
   }, 60_000);
-
   it("Finish: a pass added after the banner rendered is refused and stays live", async () => {
     const { m, oldId, press, formVersion } = await setup();
     const release = await holdRetire(oldId);
@@ -548,10 +494,6 @@ describe("the retire never voids a pass another tab ADDED to the earlier area (r
     }
   }, 60_000);
 });
-
-// THE RETIREMENT RACE (HON-8, 4 Dec, before release): every check of the retire was a separate round-trip, so a write by another tab could land between the press's LAST read and the
-// retire. The reproducer puts that write exactly there (the transport hook above) through the REAL actions, real RPCs, real RLS and real GoTrue. Required: the switch stops with the reload
-// message, and the concurrent work stays visible: the earlier area is live, the other tab's pass or edit is live, and the passes the press saw are not voided either.
 describe("the retirement race: a write landing after the press's last read stays visible and the switch asks for a reload", () => {
   const RELOAD = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
   const addPass = async (oldId: string) => {
@@ -590,7 +532,6 @@ describe("the retirement race: a write landing after the press's last read stays
       });
     return { m, oldId, press, formVersion: updated_at as string };
   };
-
   it("first press: another tab ADDS A PASS after the press's last read: refused (reload), the pass, the seen pass and the area stay live", async () => {
     const { oldId, press } = await setup();
     let added = "";
@@ -603,7 +544,6 @@ describe("the retirement race: a write landing after the press's last read stays
     expect(after.passes.find((p) => p.id === added), "the other tab's pass is visible").toMatchObject({ live: true, hairs: 66 });
     expect(after.passes.filter((p) => !p.live), "nothing was voided, not even the passes the press saw").toEqual([]);
   }, 60_000);
-
   it("first press: another tab EDITS the earlier area after the press's last read: refused (reload), the edit and every pass stay live", async () => {
     const { oldId, press } = await setup();
     let landed = false;
@@ -617,7 +557,6 @@ describe("the retirement race: a write landing after the press's last read stays
     expect(after.passes.filter((p) => !p.live), "nothing was voided").toEqual([]);
     expect(after.passes.some((p) => p.hairs === 88), "the edited reading is visible").toBe(true);
   }, 60_000);
-
   it("Finish (the pending banner): another tab ADDS A PASS after Finish's last read: refused (reload), everything stays live", async () => {
     const { m, oldId, press, formVersion } = await setup();
     const release = await holdRetire(oldId);
@@ -627,7 +566,6 @@ describe("the retirement race: a write landing after the press's last read stays
       await release();
     }
     const { rows: [{ block_id: twinId }] } = await adminQuery(`select block_id from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
-    // The banner renders now: the version and the passes it SEES after the held first press (the held retire rolled back, so they are the fixture's own).
     const { rows: [{ updated_at: bannerVersion }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
     const { rows: seen } = await adminQuery(`select id from public.electrolysis_entries where block_id=$1 and deleted_at is null`, [oldId]);
     const before = await state(oldId);
@@ -643,11 +581,6 @@ describe("the retirement race: a write landing after the press's last read stays
     expect(after.passes.find((p) => p.id === added)).toMatchObject({ live: true, hairs: 66 });
     expect(after.passes.filter((p) => p.live).length, "every pass the banner saw is still live too").toBe(seen.length + 1);
   }, 60_000);
-
-  // MACHINE SETTINGS ON THE EARLIER AREA. 0223's direct capture commands (record_treatment_setup_group / _submission) take FOR SHARE on the block and do not move its version, and a
-  // legacy area never shows its captures (the recorded-setups panel mounts only for native areas). So an area holding ANY capture is never switched: the switch would hide settings
-  // the practitioner never saw. Before the create, nothing is made; a capture landing after that check is refused by the retire command itself (0411 'has_captures').
-  // The refusal never says "reload": a reload would show the same area and the same refusal.
   const HAS_CAPTURES_UNCHANGED = "This area has recorded machine settings, so it can't be switched to MultiPlex. It stays as it is. Nothing was changed.";
   const HAS_CAPTURES_KEPT = "This area has recorded machine settings, so it can't be switched to MultiPlex. It stays as it is, and the new MultiPlex area is kept.";
   let machineId = "";
@@ -674,7 +607,6 @@ describe("the retirement race: a write landing after the press's last read stays
     const { rows: en } = await adminQuery(`select count(*)::int n from public.electrolysis_entries where block_id=$1 and deleted_at is not null`, [oldId]);
     return { blockLive: b.deleted_at === null, captureIds: cs.map((r) => r.id as string), voidedPasses: en[0].n as number };
   };
-
   it("first press on an area that ALREADY holds machine settings (recorded before the page loaded): refused before anything is made; the area, its passes and the capture are unchanged", async () => {
     const { oldId, press } = await setup();
     const captured = await recordCapture(oldId);
@@ -686,7 +618,6 @@ describe("the retirement race: a write landing after the press's last read stays
     const { rows: claims } = await adminQuery(`select 1 from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
     expect(claims, "no MultiPlex area was made").toHaveLength(0);
   }, 60_000);
-
   it("first press: another tab RECORDS MACHINE SETTINGS on the earlier area after the press's last read: refused (not reload), the capture and the area stay visible", async () => {
     const { oldId, press } = await setup();
     let captured = "";
@@ -699,7 +630,6 @@ describe("the retirement race: a write landing after the press's last read stays
     expect(after.captureIds).toEqual([captured]);
     expect(after.voidedPasses, "nothing was voided").toBe(0);
   }, 60_000);
-
   it("Finish (the pending banner): another tab RECORDS MACHINE SETTINGS after Finish's last read: refused (not reload), the capture and the area stay visible", async () => {
     const { m, oldId, press } = await setup();
     const release = await holdRetire(oldId);

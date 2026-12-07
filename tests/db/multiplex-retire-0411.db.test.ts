@@ -1,26 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
 import { MULTIPLEX_CONVERT_RETIRE_REASON as REASON } from "@/lib/machines/multiplex-convert";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { planContractPublication } from "@/lib/machines/contract-publication";
 import { adminQuery, adminTx, asRole, closePool, resolveLocalDbUrl, seedMember, seedSession, seedStudio, userQuery, type SeededStudio } from "@/tests/db/helpers/harness";
-
-// 0411 retire_multiplex_legacy_area: the MultiPlex switch's check-and-retire in ONE transaction under the earlier area's row lock (HON-8, retirement race).
-// The command's own contract, read from a migrated database: refusal writes nothing; a success voids exactly the seen passes and retires the block alone; tenant and role are
-// soft_delete_session_block's; and the row lock serialises it against add_electrolysis_pass and the 0223 capture command in BOTH orders (two real connections), so no write can land between
-// its check and its write. An area holding ANY machine-settings capture (0223) is refused 'has_captures' and nothing is written: the practitioner is never shown a legacy area's captures, so
-// the switch never hides them, whether they were recorded before the page loaded or in another tab just before the retire (the capture commands do not move the block's version).
-
 let studio: SeededStudio;
 let other: SeededStudio;
 let sessionId = "";
 const RETIRE = `select public.retire_multiplex_legacy_area($1::uuid, $2::uuid, $3::uuid, $4::timestamptz, $5::uuid[], $6::text) as r`;
 const SIG = "public.retire_multiplex_legacy_area(uuid,uuid,uuid,timestamptz,uuid[],text)";
 const ADD_PASS = `select * from public.add_electrolysis_pass($1::uuid, $2::uuid, $3::uuid, null, 'Chin', array['Chin']::text[], null, null, 'thermo', null, null, null, null, null, null, 'Picoflash', 10, 15, null, '13.56 MHz', 77, null, null, 40, 3, null)`;
-
-// A machine-settings capture on a legacy area, through the real 0223 command as the practitioner: xCell Pur MultiPlex, published from the shipped catalogue.
 const PUR = "dectro-apilus:xcell-pur";
 const pur = planContractPublication(MACHINE_CATALOGUE).publish.find((p) => p.p_machine_profile_id === PUR && p.p_mode_key === "multiplex")!;
 let purPublished = false;
@@ -38,7 +28,6 @@ async function capture(blockId: string): Promise<string> {
   expect(made, "the capture landed on the legacy area").toHaveLength(1);
   return made[0]!;
 }
-
 beforeAll(async () => {
   await adminQuery("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [pur.p_machine_profile_id, pur.p_machine_profile_version, pur.p_mode_key, pur.p_channels_max, pur.p_requires_installed_option, JSON.stringify(pur.p_fields)]);
   purPublished = true;
@@ -61,7 +50,6 @@ afterAll(async () => {
     await closePool();
   }
 });
-
 async function legacyArea(passes = 2): Promise<{ id: string; version: string; passIds: string[] }> {
   const id = randomUUID();
   const { rows: [{ n }] } = await adminQuery(`select coalesce(max(sort_order),0)::int n from public.session_blocks where session_id=$1`, [sessionId]);
@@ -81,7 +69,6 @@ async function stateOf(blockId: string) {
   return { block: { live: b.deleted_at === null, reason: b.delete_reason, by: b.deleted_by }, passes: en.map((e) => ({ id: e.id as string, live: e.deleted_at === null, reason: e.delete_reason, by: e.deleted_by })) };
 }
 const retire = (userId: string, a: { id: string; version: string | null; seen: string[] }, client = studio.clientId) => userQuery(userId, RETIRE, [sessionId, client, a.id, a.version, a.seen, REASON]).then((r) => r.rows[0].r as string);
-
 describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
   it("EXECUTE: authenticated only (anon and service_role cannot run it)", async () => {
     const { rows } = await adminQuery(
@@ -95,19 +82,16 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     const { rows: [{ n }] } = await adminQuery(`select count(*)::int n from pg_proc where proname = 'retire_multiplex_legacy_area'`);
     expect(n, "exactly one signature (no stale overload with the seen-capture set)").toBe(1);
   });
-
   it("seen version and seen passes: voids exactly those passes and retires the block alone, attributed to the caller, with the reason", async () => {
     const a = await legacyArea();
     expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds })).toBe("retired");
     const s = await stateOf(a.id);
     expect(s.block).toEqual({ live: false, reason: REASON, by: studio.practitionerId });
     expect(s.passes.every((p) => !p.live && p.reason === REASON && p.by === studio.practitionerId)).toBe(true);
-    // A retry after the answer was lost: already retired by this switch, nothing written.
     const before = JSON.stringify(await stateOf(a.id));
     expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds })).toBe("already_retired");
     expect(JSON.stringify(await stateOf(a.id))).toBe(before);
   });
-
   it.each([
     ["a moved version", async (a: Awaited<ReturnType<typeof legacyArea>>) => ({ version: "2020-01-01T00:00:00+00:00", seen: a.passIds })],
     ["no version", async (a: Awaited<ReturnType<typeof legacyArea>>) => ({ version: null, seen: a.passIds })],
@@ -125,7 +109,6 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     expect(await retire(studio.userId, { id: a.id, ...args })).toBe("changed");
     expect(JSON.stringify(await stateOf(a.id))).toBe(before);
   });
-
   it("an area that ALREADY holds a machine-settings capture (recorded before the switch) is refused 'has_captures': the block, its passes and its capture are unchanged", async () => {
     const a = await legacyArea();
     const cap = await capture(a.id);
@@ -137,7 +120,6 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     expect(JSON.stringify(await stateOf(a.id)), "nothing written: the block and every pass stay live").toBe(before);
     expect(JSON.stringify((await adminQuery(`select * from public.treatment_setup_captures where id=$1`, [cap])).rows), "the capture is untouched").toBe(capRow);
   });
-
   it("an area retired by something else (a plain remove) is 'changed', and its orphan pass is not re-stamped", async () => {
     const a = await legacyArea(1);
     await userQuery(studio.userId, `select public.soft_delete_session_block($1,$2,$3,$4)`, [sessionId, studio.clientId, a.id, "Removed by the practitioner"]);
@@ -145,7 +127,6 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds })).toBe("changed");
     expect(JSON.stringify(await stateOf(a.id))).toBe(before);
   });
-
   it("tenant and role: another studio's practitioner, a wrong client, an inactive member and an unknown block are refused, nothing written", async () => {
     const a = await legacyArea(1);
     const before = JSON.stringify(await stateOf(a.id));
@@ -156,13 +137,10 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     await expect(retire(m.userId, { id: a.id, version: a.version, seen: a.passIds })).rejects.toThrow(/not writable by this practitioner/);
     await expect(retire(studio.userId, { id: randomUUID(), version: a.version, seen: a.passIds })).rejects.toThrow(/does not belong to this session/);
     expect(JSON.stringify(await stateOf(a.id))).toBe(before);
-    // A non-owner active practitioner of the studio may run it, like soft_delete_session_block.
     const n = await seedMember(studio, `r411m-${randomUUID().slice(0, 6)}`);
     expect(await retire(n.userId, { id: a.id, version: a.version, seen: a.passIds })).toBe("retired");
   });
 });
-
-// TWO REAL CONNECTIONS. The race the command closes: a writer committing between the retire's check and its write. With the row lock that interleaving cannot exist; each order is shown.
 describe("0411: the row lock serialises the retire against another tab's add-pass, in both orders", () => {
   const connect = async (userId: string) => {
     const c = new Client({ connectionString: resolveLocalDbUrl() });
@@ -181,7 +159,6 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
     }
     return false;
   };
-
   it("add-pass holds the lock first: the retire WAITS, then sees the committed pass and refuses; the pass and the area stay live", async () => {
     const a = await legacyArea();
     const tab2 = await connect(studio.userId);
@@ -203,7 +180,6 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
       await tab1.end().catch(() => undefined);
     }
   }, 30_000);
-
   it("the retire holds the lock first: add-pass WAITS, then finds the area retired and is refused; nothing is left hidden", async () => {
     const a = await legacyArea();
     const tab1 = await connect(studio.userId);
@@ -224,7 +200,6 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
       await tab2.end().catch(() => undefined);
     }
   }, 30_000);
-
   it("a capture holds the block first (FOR SHARE): the retire WAITS, then sees the committed capture and refuses 'has_captures'; the capture and the area stay visible", async () => {
     const a = await legacyArea();
     const tab2 = await connect(studio.userId);
@@ -246,7 +221,6 @@ describe("0411: the row lock serialises the retire against another tab's add-pas
       await tab1.end().catch(() => undefined);
     }
   }, 30_000);
-
   it("the retire holds the lock first: the capture WAITS, then finds the area retired and is refused; nothing is left hidden", async () => {
     const a = await legacyArea();
     const tab1 = await connect(studio.userId);

@@ -1,5 +1,3 @@
-// Reads the conversions recorded for one visit: the create claim the keyed create wrote maps `mpx-convert-<old id>[-gN]` to the MultiPlex area it made. The table is
-// readable by studio members only (0223); nothing here writes. A FAILED read says so (`ok: false`): the banner then shows nothing, never a look-alike guess.
 import { convertClaimGeneration, convertClaimOldId, type ConvertClaim } from "./multiplex-convert";
 
 type ClaimDb = {

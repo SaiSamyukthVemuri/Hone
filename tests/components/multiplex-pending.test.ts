@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { pairsWith, pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
-
-// A conversion is found ONLY by its own record (the create claim `mpx-convert-<legacy id>[-gN]` naming the replacement). There is no look-alike match.
 const legacy = { id: "L", sort_order: 1, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, probe_key: "p", probe_lot_number: "LOT", primary_area: "Chin", side: "left", structured_areas: [{ area: "Chin", laterality: "left" }] };
 const twin = { ...legacy, id: "N", sort_order: 2, machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex" };
 const claim = (oldId: string, newId: string, generation = 0) => ({ oldId: oldId.toLowerCase(), newId, generation });
-
 describe("HON-8: an interrupted switch is found again when the visit is reopened, by its own record", () => {
   it("a live legacy area whose record names a later MultiPlex twin is pending", () => {
     expect([...pendingMultiplexConversions([legacy, twin], [claim("L", "N")])]).toEqual([["L", "N"]]);

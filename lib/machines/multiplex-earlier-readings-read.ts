@@ -1,12 +1,3 @@
-// HON-8 (Sam, 6 Dec, option A): READ-ONLY read of what a switched-from area recorded, keyed by the MultiPlex area that replaced it. Nothing here writes.
-//
-// THE LINK is the conversion's own record: the keyed create's claim maps `mpx-convert-<old id>[-gN]` to the area it made (readConvertClaims). Only an earlier area the
-// SWITCH retired counts (delete_reason is the switch's own), and only the passes the switch voided with that same reason: a pass the practitioner removed before the
-// switch stays removed. An earlier area that is still live is the interrupted-switch case, which the pending banner handles instead.
-//
-// READABILITY (no SQL needed): session_blocks, session_block_areas and treatment_area_create_claims are readable by every active studio member (is_studio_member, 0087 /
-// 0159 / 0223), and electrolysis_entries by every member of the visit's studio (session_is_visible, 0087). None of those policies filters soft-deleted rows, so an owner
-// and a practitioner read the same thing. A FAILED read says so (`ok: false`): the card then shows that the readings could not be loaded, never an empty history.
 import { MULTIPLEX_CONVERT_RETIRE_REASON, type ConvertClaim } from "./multiplex-convert";
 import type { EarlierReadings } from "./multiplex-earlier-readings";
 

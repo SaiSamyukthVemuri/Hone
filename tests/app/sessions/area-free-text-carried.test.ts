@@ -2,21 +2,10 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { areaDetailColumn, trimmedOrNull } from "@/lib/sessions/area-normalize";
-
-// HON-8 (Sam, 6 Dec, Twin retest): switching an older-style area to MultiPlex turned "Left Chin · left jaw corner" into "Left Chin". The switch makes the replacement
-// through the ordinary create, and both the create and the update stored NO free-text detail whenever a structured area set was sent, so the detail was dropped on the
-// switch and again on every later edit of an area holding both (a whole-session copy stores both). The chart title renders `areas · detail`
-// (session-blocks-view areaTitle), so keeping the column is what keeps the title.
-//
-// block-actions.ts has no database-mocked harness (see initial-setup-create-path.test.ts), so the stored-column rule is a pure function pinned here by behaviour, and
-// its use by BOTH writers is pinned by source. The switch's own carry is pinned in tests/app/sessions/convert-multiplex-actions.test.ts.
-
 const ACTIONS = readFileSync(path.join(process.cwd(), "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts"), "utf8");
-/** Comments stripped: prose naming a rule must not satisfy a code claim. */
 const CODE = ACTIONS.replace(/^\s*(\/\/|\*|\/\*).*$/gm, " ");
 const createBody = CODE.slice(CODE.indexOf("export async function createTreatmentAreaWithEntryAction"), CODE.indexOf("export type UpdateAreaWithEntryInput"));
 const updateBody = CODE.slice(CODE.indexOf("export async function updateTreatmentAreaWithEntryAction"));
-
 describe("the stored free-text area detail beside a structured area set", () => {
   it("is KEPT when the save carries one or more area rows", () => {
     expect(areaDetailColumn([{ area: "Chin", laterality: "left" }], "left jaw corner")).toBe("left jaw corner");
@@ -34,7 +23,6 @@ describe("the stored free-text area detail beside a structured area set", () => 
     expect(trimmedOrNull(undefined)).toBeNull();
   });
 });
-
 describe("both writers use that rule, and the create stores a carried name and notes", () => {
   it("finds both actions, so nothing below is vacuous", () => {
     expect(createBody).toContain("const blockArgs = {");

@@ -1,24 +1,5 @@
 "use server";
 
-// HON-8: switch a SAVED legacy treatment area to MultiPlex IN PLACE: the form swaps to the MultiPlex fields client-side (nothing is written on selection) and the normal Save calls this action. See lib/machines/multiplex-convert.ts for why (0310 refuses a native identity on
-// an area that holds legacy readings). It uses the area create command with its identity (0301) and a retry key, then the photo-safe ATOMIC retire
-// (retire_multiplex_legacy_area, 0411: the seen passes and the block alone, in one transaction; never the 0123 area-remove, which voids photos).
-//
-//   1. The OLD area is read from the database: its body areas, probe, lot and confirmation, response, minutes and its first entry's hair count, note and chips are
-//      the BASE of what is carried. The form's current shared fields (`shared`, the practitioner's unsaved edits to areas, probe, lot, minutes, notes, observations
-//      and response) are laid over it, and the lot/inventory-link guard below runs on the RESULT. The legacy readings are the one thing NOT carried.
-//   2. The NEW native area is created through createTreatmentAreaWithEntryAction with its MultiPlex readings (`initialSetup`, from the form), keyed by the old area's id. A retry of a press
-//      whose answer was lost presents the same key and is answered with the area already made.
-//   3. Only then is the OLD area retired, ALWAYS by the photo-safe route (never the 0123 area-remove, which voids block-scoped photos, and a photo added in another
-//      tab after a count of 0 would be lost): ONE command, under the area's row lock, refuses when the area holds any machine-settings capture, when its version moved,
-//      or when it holds a live pass the press did not see, and otherwise voids exactly the seen passes and retires the block alone, in one transaction. Nothing touches a photo; a failed retire wrote nothing and a
-//      retry runs it again. (A photo's link to its area is immutable,
-//      0093, so it stays on the retired area; the visit's photos and the client's Photos page read by session and client, not by a live area.)
-//   The keyed create can replay an area that has since been DELETED: then nothing is retired and a fresh attempt (a new key generation) is offered.
-//   A separate FINISH action is retire-only for an interrupted switch: it never creates.
-// A failure after step 2 and before step 3 finishes leaves two areas until the practitioner presses again; the press finishes the retire and makes no second
-// area. A failure at step 2 leaves the old area exactly as it was.
-
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { assertSessionForClient, SessionLineageError } from "@/lib/sessions/session-lineage";
@@ -49,17 +30,13 @@ export type ConvertSharedFields = Partial<Pick<Parameters<typeof createTreatment
   "toleranceRating" | "reactionType" | "reactionNotes" | "cautionForNextSession" | "cautionNote" | "numbingStatus" | "numbingNotes">>;
 
 export type ConvertToMultiplexResult =
-  | { ok: true; newBlockId: string; /** A line the practitioner must read before moving on (a pass added while switching was set aside). */ notice?: string }
+  | { ok: true; newBlockId: string; notice?: string }
   | {
       ok: false;
       error: string;
-      /** The replacement exists but the switch is unfinished: press Save again to finish. */
       partial?: boolean;
-      /** The answer may not reflect a commit (a lost answer): hold the draft and press again, unchanged. Absent: a plain failure, the form stays editable. */
       unresolved?: boolean;
-      /** A VERSION of the replacement (a digest of what a retry would overwrite): send it back with the next press. */
       replacementToken?: string;
-      /** Press Switch again with this key generation: a fresh attempt. */
       nextGeneration?: number;
     };
 
@@ -95,9 +72,7 @@ type OldBlock = {
   numbing_notes: string | null;
 };
 
-
 const READ_REFUSED = "This switch could not be read. Reload the chart. Nothing was changed.";
-/** A browser bundle from before the pass ids / version were sent: it cannot be checked, so it is told to reload (nothing was changed). */
 const OUT_OF_DATE = "This page is out of date. Reload, then try again.";
 const validPassIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const STALE_REFUSED = "This settings block was changed elsewhere. Reload the session and re-apply your edit.";
@@ -109,11 +84,6 @@ const CARRY_COLUMNS =
 
 type CarryPayload = ReturnType<typeof buildLegacyCarry>["payload"];
 
-/**
- * THE FORM'S SHARED FIELDS LAID OVER THE SAVED BASE, through an ALLOWLIST with runtime type checks: only the 14 shared keys (and the three readings subkeys) are read, anything else the
- * caller sent is ignored, and a value of the wrong type refuses the whole switch before anything is written. EVERY key the form sent wins, an empty value included
- * (an empty `areas` is the practitioner's removal of every body area; the create's own validation, plus the check in the action, decides). A key left out keeps the saved value.
- */
 function overlayShared(base: CarryPayload, raw: unknown): { ok: true; payload: CarryPayload } | { ok: false } {
   const out: CarryPayload = { ...base, readings: { ...base.readings } };
   if (raw === undefined || raw === null) return { ok: true, payload: out };
@@ -163,7 +133,6 @@ function overlayShared(base: CarryPayload, raw: unknown): { ok: true; payload: C
   return { ok: true, payload: out };
 }
 
-/** A UUID-shaped, DETERMINISTIC retry key for a capture recorded on an adopted replacement: the same payload on the same area is the same key (never a second capture). */
 function captureKey(oldId: string, newId: string, readings: unknown, channels: unknown, revision: number): string {
   const h = createHash("sha256").update(`${oldId}|${newId}|${revision}|${JSON.stringify(readings)}|${JSON.stringify(channels)}`).digest("hex");
   return `mpx-capture-${h.slice(0, 32)}`;
@@ -173,19 +142,12 @@ export async function convertAreaToMultiplexAction(input: {
   clientId: string;
   sessionId: string;
   blockId: string;
-  /** The MultiPlex route's unit (the registered xCell unit, or the placeholder), exactly as the new-area MultiPlex choice sends it. */
   multiplexDeviceId: string;
-  /** 0 for the first attempt; a fresh attempt after the area it made was deleted uses the generation the answer named. */
   generation?: number;
-  /** The form's CURRENT shared fields, laid over what the old area holds. Every field is optional; each is validated by the create command like any create. */
   shared?: ConvertSharedFields;
-  /** The block version the form loaded. A switch of an area that was saved again since is refused like any stale edit (it would overwrite the newer values with this form's copy). */
   expectedUpdatedAt?: string | null;
-  /** The live pass ids of the earlier area the form saw. Adding a pass does not move the area's version, so the retire is refused when a live pass is not in this set. */
   legacyPassIds: string[];
-  /** The replacement's version the last answer named (see `adoptExistingReplacement`). A press without it replays the create. */
   replacementToken?: string | null;
-  /** The MultiPlex readings the practitioner entered in the form (null/absent: identity only). Its retry key is REPLACED here by the conversion key. */
   initialSetup?: InitialSetupInput | null;
 }): Promise<ConvertToMultiplexResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -200,7 +162,6 @@ export async function convertAreaToMultiplexAction(input: {
   }
 
   const supabase = await createClient();
-  // The old area, LIVE OR RETIRED: a retry after the retire committed still finds it and answers from the key.
   const { data: oldRow, error: oldErr } = await supabase
     .from("session_blocks")
     .select(
@@ -212,7 +173,6 @@ export async function convertAreaToMultiplexAction(input: {
   if (oldErr || !oldRow) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   const old = oldRow as unknown as OldBlock;
   if (old.session_id !== input.sessionId) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-  // Only a legacy area converts. One that already has a machine identity (native MultiPlex or any registered unit) is never rewritten here.
   if (old.machine_profile_id !== null || old.studio_machine_id !== null) {
     return { ok: false, error: "This area already has a machine recorded, so it cannot be switched." };
   }
@@ -223,26 +183,19 @@ export async function convertAreaToMultiplexAction(input: {
       .from("electrolysis_entries")
       .select("id, deleted_at, hairs_treated, comments, observation_chips")
       .eq("block_id", old.id)
-      // (The reason is QUOTED: it holds parentheses, which an unquoted filter value would misread.)
-      // The area's LIVE passes, plus the passes THIS switch already voided (so a retry reads what the first press read). A pass the practitioner voided is never carried over.
       .or(`deleted_at.is.null,delete_reason.eq."${MULTIPLEX_CONVERT_RETIRE_REASON}"`)
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })
       .limit(1),
   ]);
   if (areaErr || entryErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-  // A STALE FORM (another tab saved this area since it opened) is refused like a stale edit, and the version is REQUIRED while the area is live. Only while the area is still LIVE:
-  // a retry after this switch retired it has a newer version by construction and must still finish.
   if (old.deleted_at === null && !validPassIds(input.legacyPassIds)) return { ok: false, error: OUT_OF_DATE };
   if (old.deleted_at === null && (!input.expectedUpdatedAt || old.updated_at !== input.expectedUpdatedAt)) return { ok: false, error: STALE_REFUSED };
-  // MACHINE SETTINGS (0223 captures) ON THE EARLIER AREA: it is never switched (a legacy area never shows them, so the switch would hide them). Checked here, BEFORE anything is
-  // made, so no MultiPlex area is left beside it; a capture recorded after this read is refused by the retire command itself ('has_captures'). A failed read refuses: fail closed.
   if (old.deleted_at === null) {
     const { data: caps, error: capsErr } = await supabase.from("treatment_setup_captures").select("id").eq("session_block_id", old.id).limit(1);
     if (capsErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
     if ((caps ?? []).length > 0) return { ok: false, error: HAS_CAPTURES_UNCHANGED };
   }
-  // ONE reader of the legacy area, shared with the preview: body areas (rows, else primary_area + side), the probe, and the first pass's carried content.
   const { payload: base } = buildLegacyCarry(
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
     (entryRows ?? []) as never,
@@ -251,10 +204,8 @@ export async function convertAreaToMultiplexAction(input: {
   if (!overlaid.ok) return { ok: false, error: READ_REFUSED };
   const payload = overlaid.payload;
   const withSetup = input.initialSetup != null && input.initialSetup.groups.length > 0;
-  // VALIDATION of "every key the form sends wins": nothing is written (and the old area stays live) when a value is not acceptable.
   if ((payload.probeLotNumber ?? "").trim().length > 120) return { ok: false, error: LOT_TOO_LONG };
   if (payload.areas.length === 0 && withSetup) return { ok: false, error: NO_AREA };
-  // A CLEARED lot or probe drops the inventory link and the lot confirmation with it.
   if (!(payload.probeLotNumber ?? "").trim()) {
     payload.probeLotNumber = null;
     payload.probeInventoryItemId = null;
@@ -265,8 +216,6 @@ export async function convertAreaToMultiplexAction(input: {
     payload.probeInventoryItemId = null;
     payload.probeLotConfirmed = false;
   }
-  // THE RECORDED LOT IS WHAT IS STORED (the decision of the earlier panel, kept): a linked create re-derives the lot from the inventory item's CURRENT row, which differs when the
-  // lot was edited in Records after charting. So the link rides along only while the item's lot still equals the recorded one; otherwise the recorded lot is carried as the typed snapshot (no link).
   if (payload.probeInventoryItemId) {
     const { data: item, error: itemErr } = await supabase
       .from("record_keeping_sterile_items")
@@ -274,47 +223,36 @@ export async function convertAreaToMultiplexAction(input: {
       .eq("studio_id", studio.id)
       .eq("id", payload.probeInventoryItemId)
       .maybeSingle();
-    // The link survives only where the create's own current validation would ACCEPT it and store the recorded lot: the same lot, the same probe, and (an item that is
-    // discarded or expired is linkable only on an explicit package confirmation) a confirmed block. Anything else carries the typed lot and no link.
     const todayIso = new Date().toISOString().slice(0, 10);
     const lotSame = !itemErr && !!item && String(item.lot_number ?? "").trim() === String(payload.probeLotNumber ?? "").trim() && String(item.lot_number ?? "").trim() !== "";
     const probeSame = !!item && String(item.probe_key ?? "").trim() === String(payload.probeOptionKey ?? "").trim() && String(payload.probeOptionKey ?? "").trim() !== "";
     const notCurrent = !!item && (item.date_discarded != null || (item.expiry_date != null && String(item.expiry_date) < todayIso));
     if (!(lotSame && probeSame && (!notCurrent || payload.probeLotConfirmed))) payload.probeInventoryItemId = null;
   }
-  // A stale panel: the area was retired elsewhere by something other than this switch. Refuse BEFORE any create (it would make a MultiPlex area and retire nothing).
   if (old.deleted_at !== null && old.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) {
     return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   }
 
-  // EVERY CLAIM OF THIS AREA is read BEFORE any create. A claimed replacement that is still LIVE means an earlier press made it: this press NEVER makes a second one. Its id ALWAYS
-  // comes from these claims (never from the browser); the browser only presents a VERSION of it (`replacementToken`). See `adoptExistingReplacement`.
   const { data: claimRows, error: claimErr } = await supabase
     .from("treatment_area_create_claims")
     .select("idempotency_key, block_id")
     .eq("session_id", input.sessionId)
     .like("idempotency_key", `mpx-convert-${old.id}%`);
-  // Nothing has been written yet: a plain failure (the form stays editable).
   if (claimErr) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN };
   const claims = (claimRows ?? []).flatMap((r) => {
     const oldId = convertClaimOldId(String(r.idempotency_key));
     return oldId === old.id.toLowerCase() && typeof r.block_id === "string" ? [{ oldId, newId: r.block_id, generation: convertClaimGeneration(String(r.idempotency_key)) }] : [];
   });
-  // ONE builder, so the first press and the key replay present the identical payload (the create command digests it).
   const createWith = (key: string) =>
     createTreatmentAreaWithEntryAction({
-      // THE SHARED PAYLOAD FIRST, then the fixed fields, so nothing a caller sent can override them.
       ...payload,
       clientId: input.clientId,
       sessionId: input.sessionId,
-      // The native area carries no legacy mode, modality, energy or frequency: those are the readings being replaced.
       mode: null,
       apilusModality: null,
       energyLevel: null,
       machineFrequency: null,
       createKey: key,
-      // With readings, the create's own retry key is the one the SETUP carries: the conversion key (and the MultiPlex unit and mode) replace whatever the browser sent, so a double or retried Save
-      // presents the same key every time and is answered with the area already made (never a second one).
       ...(withSetup ? { initialSetup: { ...input.initialSetup!, machineId: input.multiplexDeviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, idempotencyKey: key } } : {}),
       machineIdentity: { machineId: input.multiplexDeviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, profileId: XCELL_PUR_PROFILE_ID },
     });
@@ -327,7 +265,6 @@ export async function convertAreaToMultiplexAction(input: {
       .in("id", claims.map((c) => c.newId));
     if (claimedErr) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN };
     const gen = (id: string) => Math.max(...claims.filter((c) => c.newId === id).map((c) => c.generation ?? 0));
-    // The SAME pair predicate as the banner and Finish decides which claimed replacement counts; two live ones: the highest generation.
     const liveTwins = (claimed ?? [])
       .filter((b) => b.deleted_at === null && pairsWith({ id: old.id, sort_order: Number(old.sort_order ?? 0) } as never, b as never, claims, true))
       .sort((x, y) => gen(y.id as string) - gen(x.id as string));
@@ -336,33 +273,25 @@ export async function convertAreaToMultiplexAction(input: {
     }
   }
 
-  // THE SERVER DERIVES THE GENERATION: one past the highest ever claimed for this area (every claimed replacement is deleted here). The browser's number is not trusted.
   const generation = claims.length > 0 ? Math.max(...claims.map((c) => c.generation ?? 0)) + 1 : 0;
   const key = multiplexConvertKey(old.id, generation);
   const created = await createWith(key);
   if (!created.ok) {
-    // Nothing was retired. An UNRESOLVED answer means the create may have committed; pressing again replays the same key.
     if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: generation + 1 };
     return { ok: false, error: created.error, ...(created.unresolved ? { partial: true, unresolved: true } : {}) };
   }
   const newBlockId = created.block.id;
 
-  // FAIL CLOSED: a replayed key can answer with an area that was deleted since. Retiring this area then would leave the visit with none.
-  // A read that FAILS (or finds no row) is not "deleted": it says nothing about the area, so it must not hand out a fresh key (that would make a second MultiPlex
-  // area and leave this one unretired). Only a row that is read and carries deleted_at offers a fresh attempt.
   const { data: made, error: madeErr } = await supabase.from("session_blocks").select("id, deleted_at").eq("studio_id", studio.id).eq("id", newBlockId).maybeSingle();
   if (madeErr || !made) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true, unresolved: true };
   if (made.deleted_at !== null) {
     return { ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: generation + 1 };
   }
 
-  // EVERY press runs the idempotent retire, even when the block is already retired: a pass added late whose cleanup failed after the block was retired is finished by the retry.
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id, expectedUpdatedAt: input.expectedUpdatedAt ?? null, expectedPassIds: input.legacyPassIds ?? [] });
   if (!retired.ok) {
     if (retired.hasCaptures) return { ok: false, error: HAS_CAPTURES_KEPT };
     if (retired.changed) return { ok: false, error: CHANGED_ELSEWHERE };
-    // The replacement exists: hand the form a VERSION of it so an edit made before the next press is applied, not refused, but only a version of what THIS press wrote. An edit by another
-    // tab while the retire ran is not covered: no version, and the refusal says so.
     const mine = canonNormalize(toCanonInput(payload, withSetup ? (input.initialSetup!.groups.flatMap((g) => g.readings) as CanonReadingInput[]) : []));
     const v = await versionOfConfirmed(supabase, studio.id, input, newBlockId, [mine]);
     if (v.kind === "changed") return { ok: false, error: CHANGED_ELSEWHERE };
@@ -371,10 +300,8 @@ export async function convertAreaToMultiplexAction(input: {
   return { ok: true, newBlockId };
 }
 
-
 type ConvertInputShape = Parameters<typeof convertAreaToMultiplexAction>[0];
 
-/** The form (or a replacement's stored fields, in the same payload shape) as the canon's input. The ONE projection both sides go through. */
 const toCanonInput = (p: CarryPayload, readings: ReadonlyArray<CanonReadingInput>): CanonInput => ({
   minutesPerformed: p.minutesPerformed,
   probeOptionKey: p.probeOptionKey,
@@ -395,15 +322,12 @@ const toCanonInput = (p: CarryPayload, readings: ReadonlyArray<CanonReadingInput
   readings,
 });
 
-/** What a retry compares and may overwrite on the replacement, read once and held in the CANONICAL representation (see lib/machines/multiplex-convert-canon.ts). */
 type ReplacementState = {
   target: OldBlock;
   firstEntryId: string | null;
   groupKey: string | null;
-  /** The top revision of the one reading group (0 when none). */
   top: number;
   canon: CanonReplacement;
-  /** The digest of `canon`, version-prefixed. NOT `updated_at`: an entry edit may not bump the block, and a photo or a later pass must not invalidate it. */
   token: string;
 };
 type ReplacementRead = { kind: "ok"; value: ReplacementState } | { kind: "many" } | { kind: "fail" };
@@ -430,11 +354,6 @@ async function readReplacement(supabase: Awaited<ReturnType<typeof createClient>
   return { kind: "ok", value: { target, firstEntryId: (tEntries ?? [])[0]?.id ? String((tEntries ?? [])[0]!.id) : null, groupKey: groupKeys[0] ?? null, top, canon, token: canonToken(canon) } };
 }
 
-/**
- * THE ONLY WAY A VERSION IS HANDED OUT after a partial: re-read the replacement and return the digest of a canon THIS attempt wrote or confirmed, and only when the replacement still holds
- * exactly that. If anything else changed it (another tab, while the retire ran), the answer is the refusal and NO version, so the form never stores a version that covers an edit it has not
- * seen. There is deliberately no helper that returns the digest of whatever the replacement currently holds.
- */
 async function versionOfConfirmed(
   supabase: Awaited<ReturnType<typeof createClient>>,
   studioId: string,
@@ -451,18 +370,10 @@ async function versionOfConfirmed(
 const TOKENLESS_DIFFERS = "The new MultiPlex area was already made and differs from this form. Reload to see it, then make changes there.";
 const READINGS_REMOVED = "The new MultiPlex area already holds readings that this form no longer has. Put the readings back to finish, or remove them in the new MultiPlex area.";
 const CHANGED_ELSEWHERE = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
-// AN AREA HOLDING MACHINE SETTINGS is never switched. These never say "reload": a reload shows the same area and the same refusal. KEPT: a MultiPlex area was already made beside it.
 const HAS_CAPTURES_UNCHANGED = "This area has recorded machine settings, so it can't be switched to MultiPlex. It stays as it is. Nothing was changed.";
 const HAS_CAPTURES_KEPT = "This area has recorded machine settings, so it can't be switched to MultiPlex. It stays as it is, and the new MultiPlex area is kept.";
 const NO_MACHINE = "The new MultiPlex area has no machine recorded, so this switch cannot be finished from here. Reload the chart.";
 
-/**
- * A LIVE REPLACEMENT ALREADY EXISTS for this area (an earlier press made it, found by the conversion's own claim). This press never creates and never resolves a machine: the replacement's
- * own stored identity is used. What it does is decided by `planRetry` (lib/machines/multiplex-convert-canon.ts, two tables) over the CANONICAL form of the replacement and of this form:
- *   stale token -> refuse, no token;  no token -> finish when equal, else refuse with NO token (reload);
- *   valid token -> refuse when a reading was removed; finish when equal; else apply the diff of the FORM against the replacement.
- * Order inside apply: read everything, update (with the replacement's own version), re-check the readings did not move, capture, retire. A refusal writes nothing.
- */
 async function adoptExistingReplacement(ctx: {
   supabase: Awaited<ReturnType<typeof createClient>>;
   studioId: string;
@@ -475,18 +386,14 @@ async function adoptExistingReplacement(ctx: {
   const { supabase, input, payload, targetId } = ctx;
   const read = await readReplacement(supabase, ctx.studioId, input, targetId);
   if (read.kind === "fail") return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
-  // More than one reading group cannot be revised from here: refuse plainly (the form stays editable, nothing is recorded).
   if (read.kind === "many") return { ok: false, error: MULTIPLEX_CONVERT_MANY_GROUPS };
   const T = read.value;
   const t = T.target;
-  // THE REPLACEMENT'S OWN IDENTITY (never the browser's, never the placeholder sentinel): the capture is recorded against what the create stored.
   if (!t.studio_machine_id || !t.machine_mode_key || t.machine_profile_id !== XCELL_PUR_PROFILE_ID) return { ok: false, error: NO_MACHINE };
   const sent = ctx.withSetup ? input.initialSetup!.groups : [];
   const canonForm = canonNormalize(toCanonInput(payload, sent.flatMap((g) => g.readings as CanonReadingInput[])));
-  // THE STATES THIS ATTEMPT CAN HAVE LEFT THE REPLACEMENT IN: untouched (T), fully the form (canonForm), or the form's shared fields with T's readings (the update landed, the capture did not).
   const midway: CanonReplacement = { ...canonForm, readings: T.canon.readings };
   const confirmedStates = [T.canon, canonForm, midway];
-  /** A partial result for this attempt: carries a version only for a state this attempt confirmed; another tab's edit is a refusal with no version. */
   const partialWithVersion = async (error: string, extra: { unresolved?: boolean } = {}): Promise<ConvertToMultiplexResult> => {
     const v = await versionOfConfirmed(supabase, ctx.studioId, input, targetId, confirmedStates);
     if (v.kind === "changed") return { ok: false, error: CHANGED_ELSEWHERE };
@@ -508,8 +415,6 @@ async function adoptExistingReplacement(ctx: {
     return { ok: false, error, ...(token ? { replacementToken: token } : {}) };
   }
 
-  // APPLY: the diff of the form against the replacement.
-  // THE VERSION THE CAPTURE MUST FIND: the block's version as THIS press last wrote or read it. If the update ran, its own result; otherwise the version read at the start.
   let confirmedVersion = T.target.updated_at;
   if (plan.shared) {
     const res = await updateTreatmentAreaWithEntryAction({
@@ -528,7 +433,6 @@ async function adoptExistingReplacement(ctx: {
       probeLotConfirmed: payload.probeLotConfirmed,
       probeInventoryItemId: payload.probeInventoryItemId,
       areas: payload.areas,
-      // The earlier area's detail, carried: the update stores it beside the area rows (it never writes the name or notes, which the create already carried).
       customAreaDetail: payload.customAreaDetail,
       readings: payload.readings,
       toleranceRating: payload.toleranceRating,
@@ -541,14 +445,11 @@ async function adoptExistingReplacement(ctx: {
     } as never).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_PARTIAL, unresolved: true }));
     if (!res.ok) {
       if (res.unresolved) return partialWithVersion(res.error ?? MULTIPLEX_CONVERT_PARTIAL, { unresolved: true });
-      // A STALE version (another tab saved the replacement between the read and this write) is "changed elsewhere" and hands back no version; any other definitive refusal is its own message
-      // and keeps the version (nothing was written, the form stays editable).
       return /changed elsewhere|stale/i.test(res.error ?? "") ? { ok: false, error: CHANGED_ELSEWHERE } : { ok: false, error: res.error, replacementToken: T.token };
     }
     confirmedVersion = res.block.updated_at;
   }
   if (plan.readings) {
-    // THE REVISION IS THE EXPECTED STAMP: if the readings moved since this press read them (another tab captured), nothing is recorded.
     const again = await readReplacement(supabase, ctx.studioId, input, targetId);
     if (again.kind !== "ok") return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
     if (again.value.top !== T.top || !readingsEqual(again.value.canon, T.canon)) return { ok: false, error: CHANGED_ELSEWHERE };
@@ -557,12 +458,10 @@ async function adoptExistingReplacement(ctx: {
       blockId: targetId,
       machineId: t.studio_machine_id,
       modeKey: t.machine_mode_key,
-      // The key names the revision it revises: A, then B, then A again is a THIRD capture (never answered with the first), while a double press of one change is one key.
       idempotencyKey: captureKey(ctx.oldId, targetId, canonForm.readings, sent.map((g) => g.channels), T.top),
       groups: groups as never,
       clientId: input.clientId,
       sessionId: input.sessionId,
-      // THE DATABASE'S OWN CHECK, in the capture's transaction: a capture recorded by another tab after the re-read above moved the block's version, so this write is refused rather than layered on top as the newest readings.
       expectedUpdatedAt: confirmedVersion,
     });
     if (!rec.ok) {
@@ -576,18 +475,6 @@ async function adoptExistingReplacement(ctx: {
   return retire();
 }
 
-/**
- * THE ONE RETIRE, photo-safe and ATOMIC: one database command (retire_multiplex_legacy_area, 0411) checks and retires in ONE transaction under the earlier area's row lock. Never the 0123
- * area-remove (it voids block-scoped photos).
- *
- * WHAT GOES IN is what the press (or the banner) SAW: the area's version and the exact set of its live pass ids. Under the lock the command REFUSES ('has_captures', nothing written) when
- * the area holds ANY machine-settings capture (0223: a legacy area never shows them, and the capture commands do not move the version), and ('changed', nothing written) when the version
- * moved (another tab edited the area), the area gained a machine identity, or a live pass is outside the seen set (another tab added it: add_electrolysis_pass does not move the version).
- * Otherwise it voids exactly the seen passes and retires the block, together. A concurrent writer either committed before the lock (refused here) or waits and then finds the area retired
- * (its own command refuses), so there is no gap between a check and the write it guards. An area this switch already retired is 'already_retired' (a retry after a lost answer) and is left
- * alone; one retired by anything else is 'changed'.
- * Returns ok:false WITHOUT `changed` when the command failed (it rolled back, so nothing was written; a retry runs it again).
- */
 async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string; expectedUpdatedAt: string | null; expectedPassIds: string[] }): Promise<{ ok: boolean; changed?: boolean; hasCaptures?: boolean }> {
   const { data, error } = await input.supabase.rpc("retire_multiplex_legacy_area", {
     p_session_id: input.sessionId,
@@ -604,10 +491,6 @@ async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof cre
   return { ok: false };
 }
 
-/**
- * FINISH an interrupted switch: RETIRE-ONLY, it NEVER creates. The server proves the twin is live, native MultiPlex, in this session and studio, and LATER than the
- * legacy area, and that the legacy area is live with no machine identity. Only then is the legacy area retired by the same photo-safe route.
- */
 export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string; legacyUpdatedAt: string; legacyPassIds: string[] }): Promise<{ ok: true; notice?: string } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
@@ -636,8 +519,6 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   ) {
     return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   }
-  // THE PAIR IS PROVEN BY THE CONVERSION'S OWN RECORD: the keyed create's claim maps `mpx-convert-<legacy id>[-gN]` to the area it made (read here with the
-  // practitioner's own session, never trusted from the browser). That holds however the shared fields were edited in the same Save. THE RECORD IS THE ONLY PROOF: there is no look-alike match.
   const { data: claimRows, error: claimErr } = await supabase
     .from("treatment_area_create_claims")
     .select("idempotency_key, block_id")
@@ -647,10 +528,8 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
     const oldId = convertClaimOldId(String(r.idempotency_key));
     return oldId && typeof r.block_id === "string" ? [{ oldId, newId: r.block_id, generation: convertClaimGeneration(String(r.idempotency_key)) }] : [];
   });
-  // THE SAME PAIR PREDICATE the banner uses: ANY recorded replacement of this area is accepted (not only the highest generation); a failed claim read refuses.
   if (!pairsWith(legacy as never, twin as never, claims, !claimErr)) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   if (legacy.deleted_at === null && (typeof input.legacyUpdatedAt !== "string" || !validPassIds(input.legacyPassIds))) return { ok: false, error: OUT_OF_DATE };
-  // THE VERSION THE BANNER SAW: the earlier area changed since (another tab edited it) is refused with the area left live.
   if (legacy.deleted_at === null && legacy.updated_at !== input.legacyUpdatedAt) return { ok: false, error: CHANGED_ELSEWHERE };
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: legacy.id, expectedUpdatedAt: input.legacyUpdatedAt, expectedPassIds: input.legacyPassIds ?? [] });
   if (!retired.ok && retired.hasCaptures) return { ok: false, error: HAS_CAPTURES_KEPT };
@@ -658,7 +537,6 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   return retired.ok ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };
 }
 
-/** How many live photos are attached to this area, for the panel's line about them. Read-only. */
 export async function areaPhotoCountAction(input: { clientId: string; sessionId: string; blockId: string }): Promise<{ ok: true; count: number } | { ok: false }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false };

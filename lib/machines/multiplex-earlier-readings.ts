@@ -1,13 +1,8 @@
-// HON-8 (Sam, 6 Dec, option A): after an older-style area is switched to MultiPlex, the MultiPlex area shows the earlier area's machine readings and EVERY prior pass,
-// read-only, exactly as recorded. The switch never copies them onto the native area (its entries hold no legacy mode or values by design); they stay where they were
-// written: on the retired earlier area and the passes the switch voided (0411). This module only SHAPES them for display. Pure: no I/O, no framework. The read is in
-// ./multiplex-earlier-readings-read.ts.
 import { legacyAreaSetupRows, legacyPassRows, type LegacyBlock, type LegacyPass, type LegacyReadingGroup, type LegacyReadingRow } from "./legacy-area-shape";
 
 export const EARLIER_READINGS_TITLE = "Earlier readings before the switch";
 export const EARLIER_READINGS_UNAVAILABLE = "The earlier readings could not be loaded. Reload the page to try again.";
 
-/** What the switched-from area recorded: its own setup and its passes, in the order the chart showed them. */
 export type EarlierReadings = {
   block: LegacyBlock;
   passes: ReadonlyArray<LegacyPass & { galvanic_intensity_percent?: number | string | null }>;
@@ -16,10 +11,6 @@ export type EarlierReadings = {
 const present = (v: unknown): boolean => v !== null && v !== undefined && String(v).trim() !== "";
 const text = (v: unknown): string => String(v).trim();
 
-/**
- * The display groups: "The earlier area" (mode, modality, energy level, frequency, minutes, probe as typed), then "Pass i of N" for EVERY pass, pass 1 included, each with
- * its machine values (units as the chart shows them), hairs, notes, observations and the areas it treated. Nothing is carried, merged or reformatted beyond the chart's own labels.
- */
 export function earlierReadingGroups(r: EarlierReadings): LegacyReadingGroup[] {
   const { block, passes } = r;
   const groups: LegacyReadingGroup[] = [];

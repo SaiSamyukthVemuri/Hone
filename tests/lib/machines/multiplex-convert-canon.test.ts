@@ -12,15 +12,12 @@ import {
   type CanonInput,
   type CanonReplacement,
 } from "@/lib/machines/multiplex-convert-canon";
-
 const EL = { stageKey: null, fieldKey: "displayed_el", value: { kind: "value" as const, value: 12 } };
 const BASE: CanonInput = {
   minutesPerformed: 20, probeOptionKey: "sterex-gold-two-piece-f3-short", probeLotNumber: "LOT-1", probeLotConfirmed: true, probeInventoryItemId: null,
   areas: [{ area: "Chin", laterality: "left" }], toleranceRating: 3, hairsTreated: 12, comments: "note", observationChips: ["Fine hair"], readings: [EL],
 };
-
 describe("canonNormalize: one spelling per stored value (what the create stores is what the canon says)", () => {
-  // Each row: a form value and what the create's own normalizer stores for it. A retry compares through THIS, so a form that sends the left spelling matches a replacement that holds the right one.
   const clinicalVariants: Array<[string, CanonInput, Partial<CanonReplacement["shared"]>]> = [
     ["numbing notes empty with status used", { numbingStatus: "used", numbingNotes: "" }, { numbingStatus: "used", numbingNotes: null }],
     ["numbing notes whitespace with status used", { numbingStatus: "used", numbingNotes: "   " }, { numbingNotes: null }],
@@ -77,7 +74,6 @@ describe("canonNormalize: one spelling per stored value (what the create stores 
     expect(canonNormalize(canonToInput(c))).toEqual(c);
   });
 });
-
 describe("the version token", () => {
   it("is prefixed with the canon version and is the digest of the canonical value", () => {
     const c = canonNormalize(BASE);
@@ -90,7 +86,6 @@ describe("the version token", () => {
     expect(canonToken(c).replace(/^v2:/, "v1:")).not.toBe(canonToken(c));
   });
 });
-
 describe("planRetry: the two tables", () => {
   const T = canonNormalize(BASE);
   const tok = canonToken(T);
@@ -125,7 +120,6 @@ describe("planRetry: the two tables", () => {
     expect(plan(tok, form({ comments: "x" }))).toEqual({ kind: "apply", shared: true, readings: false });
     expect(plan(tok, form({ readings: [{ ...EL, value: { kind: "value", value: 14 } }] }))).toEqual({ kind: "apply", shared: false, readings: true });
     expect(plan(tok, form({ comments: "x", readings: [{ ...EL, value: { kind: "value", value: 14 } }] }))).toEqual({ kind: "apply", shared: true, readings: true });
-    // A reading ADDED is an apply, not a removal.
     expect(plan(tok, form({ readings: [EL, { stageKey: null, fieldKey: "frequency", value: { kind: "value", value: 1.85 } }] }))).toEqual({ kind: "apply", shared: false, readings: true });
   });
   it("EVERY combination yields one outcome, and no refusal ever hands back a version the caller did not send", () => {
@@ -140,7 +134,6 @@ describe("planRetry: the two tables", () => {
     }
   });
 });
-
 describe("the closed world of columns", () => {
   const types = readFileSync("lib/types/database.ts", "utf8");
   const columnsOf = (name: string): string[] => {

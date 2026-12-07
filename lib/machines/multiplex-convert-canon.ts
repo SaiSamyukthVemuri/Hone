@@ -1,23 +1,11 @@
-// THE ONE REPRESENTATION OF "WHAT THE REPLACEMENT AREA HOLDS" for the in-place MultiPlex switch (HON-8). Pure: no I/O, no framework.
-//
-// WHY IT EXISTS. A retry after a partial switch has to decide whether the replacement already equals the form, and what to write if it does not. That is only
-// correct if the form's intended state and the replacement's stored state are derived by the SAME rules the create used when it stored them. Before this module they
-// were derived separately (the create's normalizers in block-actions.ts, a hand-written `comparable()` in the retry), and every drift between them was a defect:
-// an empty numbing note the create stores as null, the machine placeholder sentinel, the capture key, the token.
-//
-// THE RULE. `canonNormalize` is the only function that turns "a form" or "stored rows projected into the form's shape" into the canonical value. It calls the create's own
-// normalizers (lib/sessions/area-normalize.ts, moved out of block-actions.ts) rather than re-implementing them. `canonFromStored(rows) = canonNormalize(project(rows))`, so a legacy
-// stored value is normalized the same way and never refuses forever. The token is the digest of the canonical value, so "equal" and "same version" cannot disagree.
 import { createHash } from "node:crypto";
 import { normalizeAreaSet, normalizeClinicalResponse, normalizedChips, normalizedComments } from "@/lib/sessions/area-normalize";
 
-/** Bump when the canonical shape changes: a token from another version never validates. */
 export const CANON_VERSION = "v2";
 
 export type CanonReadingValue = { kind: "value"; value: number } | { kind: "text"; value: string } | { kind: "absent"; reason: string };
 export type CanonReadingInput = { stageKey?: string | null; fieldKey: string; value: CanonReadingValue };
 
-/** The FORM's shape; stored rows are projected into it. Every field optional: a missing one is the "not recorded" value. */
 export type CanonInput = {
   minutesPerformed?: number | null;
   probeOptionKey?: string | null;
@@ -44,7 +32,6 @@ export type CanonShared = {
   probeLot: string | null;
   probeLotConfirmed: boolean;
   probeInventoryItemId: string | null;
-  /** "area|laterality", sorted. */
   areas: string[];
   toleranceRating: number | null;
   reactionType: string | null;
@@ -55,21 +42,18 @@ export type CanonShared = {
   numbingNotes: string | null;
   hairsTreated: number | null;
   comments: string | null;
-  /** Sorted. */
   chips: string[];
 };
 
 export type CanonReplacement = {
   v: typeof CANON_VERSION;
   shared: CanonShared;
-  /** Sorted [ "stage|field", valueKey ] pairs of the one reading group's top revision. */
   readings: Array<[string, string]>;
 };
 
 const finiteOrNull = (n: unknown): number | null => (typeof n === "number" && Number.isFinite(n) ? n : null);
 const trimOrNull = (s: unknown): string | null => (typeof s === "string" && s.trim() !== "" ? s.trim() : null);
 
-/** One spelling of a reading value. Numbers by their value (`-0` is `0`); text EXACTLY as recorded (the validator records it as given); an absence by its reason. */
 export function readingValueKey(v: CanonReadingValue): string {
   if (v.kind === "value") return `n:${v.value === 0 ? 0 : v.value}`;
   if (v.kind === "text") return `t:${v.value}`;
@@ -83,10 +67,6 @@ export function canonReadings(rows: ReadonlyArray<CanonReadingInput> | null | un
   return [...m].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
-/**
- * THE ONLY NORMALIZER. Never refuses: a value the create would refuse is still given a canonical spelling (blank to null, trimmed), so a legacy stored value cannot make a retry
- * refuse forever; the create/update calls remain the validators of what is written. Idempotent: canonNormalize(toInput(canonNormalize(x))) equals canonNormalize(x).
- */
 export function canonNormalize(input: CanonInput): CanonReplacement {
   const lot = trimOrNull(input.probeLotNumber);
   const probeKey = trimOrNull(input.probeOptionKey);
@@ -102,7 +82,6 @@ export function canonNormalize(input: CanonInput): CanonReplacement {
   const c = clinical.ok
     ? clinical.columns
     : {
-        // LENIENT FALLBACK for a value the create would refuse (a legacy stored value, or a form value the create will refuse itself): the same blank/trim rules, no validation.
         tolerance_rating: finiteOrNull(input.toleranceRating),
         reaction_type: trimOrNull(input.reactionType),
         reaction_notes: trimOrNull(input.reactionNotes),
@@ -121,7 +100,6 @@ export function canonNormalize(input: CanonInput): CanonReplacement {
       minutesPerformed: finiteOrNull(input.minutesPerformed),
       probeKey,
       probeLot: lot,
-      // A cleared lot or probe drops the link and the confirmation with it, exactly as the switch does before it creates.
       probeLotConfirmed: Boolean(input.probeLotConfirmed) && lot !== null,
       probeInventoryItemId: lot !== null && probeKey !== null ? trimOrNull(input.probeInventoryItemId) : null,
       areas: [...areas].sort(),
@@ -140,7 +118,6 @@ export function canonNormalize(input: CanonInput): CanonReplacement {
   };
 }
 
-/** The canonical value as a form-shaped input again (the idempotence property: normalizing it changes nothing). */
 export function canonToInput(c: CanonReplacement): CanonInput {
   const s = c.shared;
   return {
@@ -173,12 +150,10 @@ export const canonEqual = (a: CanonReplacement, b: CanonReplacement): boolean =>
 export const sharedEqual = (a: CanonReplacement, b: CanonReplacement): boolean => same(a.shared, b.shared);
 export const readingsEqual = (a: CanonReplacement, b: CanonReplacement): boolean => same(a.readings, b.readings);
 
-/** The replacement's VERSION: the digest of its canonical value, prefixed with the canon version so a token of another shape never validates. */
 export function canonToken(c: CanonReplacement): string {
   return `${CANON_VERSION}:${createHash("sha256").update(JSON.stringify(c)).digest("hex").slice(0, 32)}`;
 }
 
-/** A reading the replacement holds that the form no longer has (a clear, or a single-field removal): a capture cannot express a removal. */
 export function readingsRemoved(t: CanonReplacement, form: CanonReplacement): boolean {
   const have = new Set(form.readings.map(([k]) => k));
   return t.readings.some(([k]) => !have.has(k));
@@ -190,23 +165,11 @@ export type RetryPlan =
   | {
       kind: "refuse";
       why: "changed_elsewhere" | "readings_removed";
-      /** Which version the refusal hands back: NONE (a stale or version-less form is never given the replacement's current one; it must reload) or the one it was SENT (readings_removed only). */
       token: "none" | "submitted";
     };
 
-/**
- * THE DECISION, as two tables and one rule (a replacement that is live and recorded for this area exists, and the fixed prefix of gates has already passed):
- *
- *   EQUAL (the form's canon is the replacement's), any token  -> finish: write nothing, retire.
- *   STALE token (sent, and not the replacement's)             -> refuse changed_elsewhere, hand back NO token.
- *   NO token                                                  -> refuse changed_elsewhere, hand back NO token (reload); never overwrite.
- *   VALID token   a reading the form no longer has            -> refuse readings_removed, keep the submitted token.
- *                 otherwise                                   -> apply: diff the FORM against the replacement (no three-way diff).
- */
 export function planRetry(i: { submittedToken?: string | null; tokenOfT: string; canonT: CanonReplacement; canonForm: CanonReplacement }): RetryPlan {
   const { submittedToken, tokenOfT, canonT, canonForm } = i;
-  // EQUAL FIRST, whatever the token: the replacement already holds exactly what the form holds, so there is nothing to overwrite and nothing to disagree about. This is what recovers an answer that was
-  // lost AFTER the write committed (the form still carries the version from before it): it finishes the retire and writes nothing.
   if (canonEqual(canonT, canonForm)) return { kind: "finish" };
   if (submittedToken && submittedToken !== tokenOfT) return { kind: "refuse", why: "changed_elsewhere", token: "none" };
   if (!submittedToken) return { kind: "refuse", why: "changed_elsewhere", token: "none" };
@@ -214,11 +177,6 @@ export function planRetry(i: { submittedToken?: string | null; tokenOfT: string;
   return { kind: "apply", shared: !sharedEqual(canonT, canonForm), readings: !readingsEqual(canonT, canonForm) };
 }
 
-/**
- * THE CLOSED WORLD of columns the create can write for a native MultiPlex area (session_blocks, session_block_areas, electrolysis_entries). Every column of those three tables is either
- * compared by the canon (CANON_COLUMNS, and the CanonShared field that carries it) or EXCLUDED with the reason it need not be. tests/lib/machines/multiplex-convert-canon.test.ts fails on a
- * column that is in neither list (a new column added to the create must be decided here), and the DB property test checks the lists against information_schema.
- */
 export const CANON_COLUMNS: Record<string, Record<string, keyof CanonShared>> = {
   session_blocks: {
     minutes_performed: "minutesPerformed",
@@ -249,8 +207,6 @@ export const CANON_EXCLUDED: Record<string, Record<string, string>> = {
     mode: LEGACY_READING, apilus_modality: LEGACY_READING, energy_level: LEGACY_READING, machine_frequency: LEGACY_READING, probe_type: "legacy free-text probe, never carried", probe_size: "legacy free-text probe, never carried",
     probe_brand: DERIVED_PROBE, probe_material: DERIVED_PROBE, probe_piece_type: DERIVED_PROBE, probe_shank: DERIVED_PROBE, probe_size_value: DERIVED_PROBE, probe_length: DERIVED_PROBE, probe_label: DERIVED_PROBE,
     primary_area: "legacy projection derived from the area rows, which are compared", side: "legacy projection derived from the area rows, which are compared",
-    // Carried from the EARLIER AREA by the server (never a form field): the form cannot change them, so a retry has nothing of the practitioner's to compare. The create writes all three;
-    // a retry's update writes the detail again from the same source and never writes the name or notes.
     custom_area_detail: CARRIED_AS_STORED, block_name: CARRIED_AS_STORED, block_notes: CARRIED_AS_STORED,
     machine_profile_id: "identity: read from the replacement itself, never compared or written by a retry", studio_machine_id: "identity: read from the replacement itself, never compared or written by a retry",
     machine_mode_key: "identity: read from the replacement itself, never compared or written by a retry",
