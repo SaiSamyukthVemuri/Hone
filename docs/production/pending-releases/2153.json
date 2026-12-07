@@ -1,0 +1,6 @@
+{
+  "pr": 2153,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0445_owner_subscription_notice_claim.sql"],
+  "release_receipt": "01-ops/2153-release-receipt.json"
+}
