@@ -339,17 +339,6 @@ function computeStudioOutcome(res: StudioReconcileResult): StudioOutcome {
   return "ok";
 }
 
-function isValidContinuation(v: unknown): v is ReconcileContinuation {
-  if (!v || typeof v !== "object") return false;
-  const c = v as Record<string, unknown>;
-  return (
-    typeof c.snapshotStartedAtIso === "string" &&
-    typeof c.activationStartedAtIso === "string" &&
-    (c.pass === "appointments" || c.pass === "links") &&
-    (c.cursor === null || typeof c.cursor === "string")
-  );
-}
-
 type ActuationResult = "acted" | "skipped" | "ownership_lost" | "intent_lost";
 type PassStopReason = "deadline" | "ownership" | "intent" | "page_budget";
 type PassResult = { drained: boolean; cursor: string | null; stopped: PassStopReason | null };
@@ -374,10 +363,8 @@ export async function reconcileStudio(studioId: string, deps: ReconcileDeps, run
     if (!cont.ok) {
       res.continuationRead = false; // position unknown -> fail-closed, do not sweep
     } else {
-      const ctx: ReconcileContinuation =
-        cont.value && isValidContinuation(cont.value)
-          ? cont.value
-          : { snapshotStartedAtIso: runStartedAtIso, activationStartedAtIso: runStartedAtIso, pass: "appointments", cursor: null };
+      // The continuation store owns record validation (a corrupt record reads as null).
+      const ctx: ReconcileContinuation = cont.value ?? { snapshotStartedAtIso: runStartedAtIso, activationStartedAtIso: runStartedAtIso, pass: "appointments", cursor: null };
       const guard = new LockGuard(deps.lock, studioId, lock.token, now, renewIntervalMs(deps));
       const passes = await processStudioPasses(studioId, deps, ctx, guard, deadlineMs, now, res);
       // Continuation mutations happen HERE, before the lock release (finally).
@@ -708,7 +695,6 @@ export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileR
     }
   } catch {
     // Aggregate-level failure; outcome will reflect it.
-    result.cursorPersistFailed = result.cursorPersistFailed || false;
     result.outcome = "error";
   } finally {
     await deps.coordinator.release(coord.token);

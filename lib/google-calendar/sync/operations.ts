@@ -149,7 +149,7 @@ function checkAlignment(ctx: SyncOperationContext, link: LinkRow): JobResult | n
   // Calendar alignment: a missing/empty current write calendar, or one that differs
   // from the link's calendar, must NOT dispatch. Only an exact non-empty match proceeds.
   const writeCal = ctx.connection.writeCalendarId;
-  if (!writeCal || writeCal.length === 0 || link.googleCalendarId !== writeCal) {
+  if (!writeCal || link.googleCalendarId !== writeCal) {
     return { code: "retry_ineligible", errorCode: "calendar_alignment" };
   }
   return null;
@@ -442,7 +442,6 @@ async function finalizeDelete(ctx: SyncOperationContext, deps: OperationDeps, li
     honeEntityId: link.honeEntityId,
   });
   if (t.status === "ok") return { code: "ok_noop_tombstone_deleted" };
-  if (t.code === "stale_token" || t.code === "outbox_not_processing") return { code: "ok_noop_superseded", errorCode: t.code };
   return mapTransitionReject(t);
 }
 
@@ -479,7 +478,7 @@ async function refenceForDelete(ctx: SyncOperationContext, deps: OperationDeps, 
     if (!link) return { stop: { code: "terminal_conflict", errorCode: "orphan_link_not_owned" } };
     if (link.deletedAt) return { stop: { code: "ok_noop_tombstone_deleted" } };
     const wc = ctx.connection.writeCalendarId;
-    if (!wc || wc.length === 0 || link.googleCalendarId !== wc) return { stop: { code: "retry_ineligible", errorCode: "calendar_alignment" } };
+    if (!wc || link.googleCalendarId !== wc) return { stop: { code: "retry_ineligible", errorCode: "calendar_alignment" } };
   }
   if (link.id !== prior.id) return { stop: { code: "ok_noop_superseded", errorCode: "link_moved" } };
   if (mode === "real" && link.googleEventId !== prior.googleEventId) return { stop: { code: "ok_noop_superseded", errorCode: "provider_moved" } };

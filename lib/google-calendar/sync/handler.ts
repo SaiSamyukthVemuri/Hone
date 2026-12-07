@@ -60,7 +60,7 @@ export function classifyConnectionEligibility(conn: ConnectionAuthRow, job: Clai
   if (conn.connectionStatus !== "connected" || !conn.isStudioCalendarOwner) {
     return { code: "retry_ineligible", errorCode: "connection_not_eligible" };
   }
-  if (!conn.writeCalendarId || conn.writeCalendarId.length === 0) {
+  if (!conn.writeCalendarId) {
     return { code: "retry_ineligible", errorCode: "missing_write_calendar" };
   }
   return null;

@@ -335,25 +335,6 @@ export async function findCalendarsByDescriptionToken(
   }
 }
 
-// Delete a secondary calendar. Used ONLY to roll back a just-created calendar
-// whose local persist failed, so we never orphan a Hone-created calendar the DB
-// doesn't reference. 200/204 = deleted; 404/410 = already gone (also success).
-export async function deleteCalendar(
-  accessToken: string,
-  calendarId: string,
-): Promise<{ ok: boolean; reason?: string }> {
-  try {
-    const res = await googleFetch(
-      `${GOOGLE_CALENDARS_ENDPOINT}/${encodeURIComponent(calendarId)}`,
-      { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } },
-    );
-    if (res.ok || res.status === 404 || res.status === 410) return { ok: true };
-    return { ok: false, reason: `calendar_delete_http_${res.status}` };
-  } catch {
-    return { ok: false, reason: "calendar_delete_network_error" };
-  }
-}
-
 // --- Revocation (disconnect) ---
 export async function revokeToken(token: string): Promise<{ ok: boolean; reason?: string }> {
   try {

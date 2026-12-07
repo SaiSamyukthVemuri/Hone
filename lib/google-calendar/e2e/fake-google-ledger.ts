@@ -89,10 +89,6 @@ export function resetFakeGoogleRun(runId: string): void {
   }
 }
 
-export function cleanupFakeGoogleFiles(runId: string): void {
-  resetFakeGoogleRun(runId);
-}
-
 // ----- Server-side (fake provider) API -------------------------------------------
 export function readFakeGoogleScenario(runId: string): FakeGoogleScenario {
   assertAllowed(runId);

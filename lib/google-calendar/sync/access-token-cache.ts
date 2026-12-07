@@ -17,8 +17,6 @@ export type AccessTokenCache = {
   get(connectionId: string, nowMs: number, skewMs?: number): string | null;
   set(connectionId: string, accessToken: string, expiresAtMs: number): void;
   clear(connectionId: string): void;
-  clearAll(): void;
-  size(): number;
 };
 
 export function createAccessTokenCache(): AccessTokenCache {
@@ -39,12 +37,6 @@ export function createAccessTokenCache(): AccessTokenCache {
     },
     clear(connectionId) {
       store.delete(connectionId);
-    },
-    clearAll() {
-      store.clear();
-    },
-    size() {
-      return store.size;
     },
   };
 }

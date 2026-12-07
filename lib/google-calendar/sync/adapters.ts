@@ -89,30 +89,3 @@ export async function runCalendarSyncCronBatch(deps: CronBatchDeps): Promise<Bat
   }
   return summary;
 }
-
-export type WorkerLoopDeps = CronBatchDeps & {
-  maxIterations?: number; // bound for tests; production loop runs until stopped
-  shouldStop?: () => boolean; // graceful-shutdown signal
-};
-
-// Continuously-running worker adapter (DEFINED, NOT ACTIVATED). Loops claiming
-// batches until the queue drains, a stop is signaled, or the iteration bound is
-// hit. A dedicated worker fleet adds per-connection serialization + rate limiting
-// on top; the core claim->handle->record contract is identical to the cron path,
-// so moving from cron to a worker requires ZERO change to the handler or the RPCs.
-export async function runCalendarSyncWorkerLoop(deps: WorkerLoopDeps): Promise<BatchSummary> {
-  const totals = emptySummary();
-  let iterations = 0;
-  while (!deps.shouldStop?.() && (deps.maxIterations === undefined || iterations < deps.maxIterations)) {
-    const s = await runCalendarSyncCronBatch(deps);
-    totals.claimed += s.claimed;
-    totals.done += s.done;
-    totals.retried += s.retried;
-    totals.dead += s.dead;
-    totals.timedOut = totals.timedOut || s.timedOut;
-    for (const [code, n] of Object.entries(s.byCode)) totals.byCode[code] = (totals.byCode[code] ?? 0) + n;
-    iterations += 1;
-    if (s.claimed === 0) break; // drained
-  }
-  return totals;
-}
