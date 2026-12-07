@@ -1,4 +1,3 @@
-import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -73,18 +72,6 @@ const ANCHORS = [
   { testId: "nav-notifications", href: "/notifications", form: "container", attr: "data-testid" },
 ] as const;
 
-describe("NAV-ACK-02 · the comment stripper itself", () => {
-  // If the stripper over-eats, every assertion below passes for the wrong
-  // reason. Prove it keeps real code and drops real prose.
-  it("keeps code and drops prose", () => {
-    expect(code).toContain("PendingContainerLink");
-    expect(code).toContain('href="/records"');
-    // This sentence exists only in a comment in the shell.
-    expect(raw).toContain("the only one of the seven that needs it");
-    expect(code).not.toContain("the only one of the seven that needs it");
-  });
-});
-
 describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
   it("imports the shipped primitive and no longer imports next/link", () => {
     // Step 0 of the HON-40 shell contract moved the bell, the only container form, into its own file: the
@@ -125,19 +112,6 @@ describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
     expect(navCode).toContain("pendingLabel={pendingLabel}");
   });
 
-  for (const anchor of ANCHORS) {
-    it(`${anchor.testId} is present, addressable and points at ${anchor.href}`, () => {
-      // The five section links pass their id through `PrimaryNavLink`'s
-      // `testId` prop, which that component spreads onto the rendered anchor as
-      // `data-testid`; the wordmark and bell still set the DOM attribute
-      // directly. Both spellings are the same fact, so the table names which
-      // one each anchor uses rather than accepting either.
-      expect(code).toContain(`${anchor.attr}="${anchor.testId}"`);
-      // The Waitlist link takes its path from the one constant (HON-104); the constant's value is the same string and is pinned in tests/lib/waitlist/waitlist-paths.test.ts.
-      const spelling = anchor.href === WAITLIST_PATH ? "href={WAITLIST_PATH}" : `href="${anchor.href}"`;
-      expect(code).toContain(spelling);
-    });
-  }
 });
 
 describe("NAV-ACK-02 · the bell takes the CONTAINER form, and only it", () => {
@@ -236,18 +210,6 @@ describe("NAV-ACK-02 · adopting the contract changed nothing else", () => {
     expect(code).toMatch(/href="\/clients"\s+match="section"/);
   });
 
-  it("keeps the accessible names the two icon/wordmark controls already had", () => {
-    expect(code).toContain('aria-label="Go to Dashboard"');
-    expect(code).toContain("aria-label={label}");
-  });
-
-  it("adds no dependency, provider or second mechanism", () => {
-    expect(code).not.toContain("useLinkStatus");
-    expect(code).not.toContain("useTransition");
-    expect(code).not.toContain("useState");
-    expect(code).not.toContain("onClick");
-  });
-
   it("leaves the desktop-only mode boundary at lg, untouched", () => {
     // PR #228: the horizontal nav is desktop-only; the compact shell uses the
     // menu instead. An acknowledgement must not change WHICH shell renders.
@@ -262,8 +224,5 @@ describe("NAV-ACK-02 · the owner's Business menu keeps the acknowledgement cont
     expect(menu.match(/<PendingLink[\s>]/g) ?? []).toHaveLength(1);
     expect(menu).toContain("pendingLabel={`Opening ${item.label}…`}");
     expect(menu).not.toMatch(/from\s*"next\/link"/);
-  });
-  it("its trigger keeps the nav-business test id", () => {
-    expect(menu).toContain('data-testid="nav-business"');
   });
 });

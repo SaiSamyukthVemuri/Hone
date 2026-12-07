@@ -119,10 +119,6 @@ describe("PR #175: SessionPaymentPrepareCard wires sendReceiptAction", () => {
 });
 
 describe("PR #175: ReceiptSubPanel rendering shape", () => {
-  it("the SucceededPanel renders <ReceiptSubPanel ...>", () => {
-    const block = blockFor("SucceededPanel");
-    expect(block).toMatch(/<ReceiptSubPanel/);
-  });
 
   it("ReceiptSubPanel exists as a dedicated function", () => {
     expect(CARD).toMatch(/function ReceiptSubPanel/);

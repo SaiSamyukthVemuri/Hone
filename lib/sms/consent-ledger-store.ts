@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
+import { legacyConsentGrace } from "./legacy-consent-grace";
 import {
   SMS_CONSENT_PURPOSES,
   rowStopStands,
@@ -43,7 +44,32 @@ export async function readSmsPermissionFacts(
   }
 }
 
-export type AppointmentSmsPermission = { ok: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
+export type AppointmentSmsPermission = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
+
+/**
+ * THE appointment-text verdict for one studio, purpose and sender, with that studio's legacy-consent grace decided here and only here.
+ * The send check and the START read-back both call it, so the reply to START can never disagree with what the send path will do
+ * (Codex P2 4818636602 on #1941: the read-back once omitted the grace).
+ */
+export function appointmentSendVerdict(
+  facts: SmsPermissionFacts,
+  input: {
+    studioId: string;
+    purpose: SmsConsentPurpose;
+    sender: string | null;
+    rowStopAt: string | null;
+    /** The client row's sms_consent_at: the grace covers only a consent recorded before the grace started. */
+    rowConsentAt: string | null;
+    now?: Date;
+  },
+) {
+  return smsSendVerdict(facts, {
+    purpose: input.purpose,
+    sender: input.sender,
+    rowStopAt: input.rowStopAt,
+    legacyGrace: legacyConsentGrace(process.env, input.studioId, input.now ?? new Date(), input.rowConsentAt),
+  });
+}
 
 /** The send-time check for one appointment SMS: consent for its purpose at this studio and phone, and no standing STOP. */
 export async function checkAppointmentSmsPermission(
@@ -55,15 +81,28 @@ export async function checkAppointmentSmsPermission(
     sender?: string | null;
     /** The client row's Twilio-STOP stamp (sms_opted_out_at when sms_opt_out_source is 'twilio_stop'); it stands until a later START. */
     rowStopAt?: string | null;
+    /** The client row's sms_consent_at. Required: a legacy-consent grace is decided from it (only a consent before the grace start). */
+    rowConsentAt: string | null;
+    /** For the log lines only. */
+    appointmentId?: string | null;
   },
 ): Promise<AppointmentSmsPermission> {
+  const purpose = purposeForSmsType(input.smsType);
   const read = await readSmsPermissionFacts(admin, input.studioId, input.phone, input.rowStopAt ?? null);
-  if (!read.ok) return { ok: false, reason: "permission_read_failed" };
-  return smsSendVerdict(read.facts, {
-    purpose: purposeForSmsType(input.smsType),
-    sender: input.sender === undefined ? currentSmsSender() : input.sender,
-    rowStopAt: input.rowStopAt ?? null,
-  });
+  const verdict: AppointmentSmsPermission = !read.ok
+    ? { ok: false, reason: "permission_read_failed" }
+    : appointmentSendVerdict(read.facts, {
+        studioId: input.studioId,
+        purpose,
+        sender: input.sender === undefined ? currentSmsSender() : input.sender,
+        rowStopAt: input.rowStopAt ?? null,
+        rowConsentAt: input.rowConsentAt,
+      });
+  // Never silent, never a phone: a grace send is counted (one line per send), and every refusal says why.
+  const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
+  if (verdict.ok && verdict.grace) console.log(JSON.stringify({ event: "sms_legacy_consent_grace_send", ...line }));
+  if (!verdict.ok) console.log(JSON.stringify({ event: "sms_send_permission_skip", reason: verdict.reason, ...line }));
+  return verdict;
 }
 
 /** Whether the keyword ledger holds a standing STOP for this phone against today's sender. `{ ok: false }` = unknown (fail closed). */
@@ -206,7 +245,10 @@ export async function readTextingResumes(
       if (!facts.ok) return { ok: false };
       if (rowStopStands(facts.facts.keywords, sender, rowStopAt)) rowStampStands = true;
       for (const purpose of SMS_CONSENT_PURPOSES) {
-        if (smsSendVerdict(facts.facts, { purpose, sender, rowStopAt }).ok) resumes = true;
+        // The send path's own verdict, grace included, for this row's studio.
+        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt, rowConsentAt: row.sms_consent_at }).ok) {
+          resumes = true;
+        }
       }
     }
     return { ok: true, resumes, stillBlocked: unknownSenderStopStands(base.facts.keywords) || rowStampStands };

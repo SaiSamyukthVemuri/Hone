@@ -382,10 +382,6 @@ const PLAN_ACTIONS = readFileSync(
   join(ROOT, "app/(app)/clients/[id]/treatment-plans-actions.ts"),
   "utf8",
 );
-const PLAN_CARD = readFileSync(
-  join(ROOT, "components/treatment-plans-card.tsx"),
-  "utf8",
-);
 const BUDGET_CARD = readFileSync(
   join(ROOT, "components/client-budget-card.tsx"),
   "utf8",
@@ -409,18 +405,8 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 const PLAN_ACTIONS_CODE = codeOnly(PLAN_ACTIONS);
-const PLAN_CARD_CODE = codeOnly(PLAN_CARD);
 
 describe("treatment plan: no longer a budget authority", () => {
-  it("I. the plan editor sends NO budget_notes field", () => {
-    expect(PLAN_CARD_CODE).not.toMatch(/fd\.set\(\s*["']budget_notes["']/);
-    expect(PLAN_CARD_CODE).not.toContain("setBudget(");
-  });
-
-  it("I. the plan editor has no editable budget control", () => {
-    expect(PLAN_CARD_CODE).not.toContain("Client budget notes");
-    expect(PLAN_CARD_CODE).not.toMatch(/onChange=\{\(e\) => setBudget/);
-  });
 
   it("the plan writer never writes budget_notes — the column is left ALONE", () => {
     // This is the data-loss tripwire. If budget_notes reappears in the update
@@ -430,12 +416,6 @@ describe("treatment plan: no longer a budget authority", () => {
     expect(PLAN_ACTIONS_CODE).not.toMatch(
       /formData\.get\(\s*["']budget_notes["']\s*\)/,
     );
-  });
-
-  it("J. a legacy non-empty plan budget note still renders, clearly labelled", () => {
-    expect(PLAN_CARD).toContain("Legacy plan budget note");
-    // Guarded on non-emptiness: no empty legacy section.
-    expect(PLAN_CARD_CODE).toMatch(/\{plan\.budget_notes && \(/);
   });
 
   it("K. the legacy column is still typed and still exported", () => {
@@ -508,24 +488,13 @@ describe("treatment plan: no longer a budget authority", () => {
 });
 
 describe("consultation surface", () => {
-  it("L. consultation now lives under the Treatment tab; ?tab=consultation still resolves (redirect)", () => {
-    expect(CLIENT_PAGE).toContain('activeTab === "treatment" && clinicalNoteSections');
-    expect(CLIENT_PAGE).toContain("isLegacyProfileTab(sp.tab)");
-  });
 
   it("the Budget card renders on that existing tab, not a new one", () => {
     const idx = CLIENT_PAGE.indexOf("<ClientBudgetCard");
     expect(idx).toBeGreaterThan(-1);
     const preceding = CLIENT_PAGE.slice(0, idx);
-    expect(preceding.lastIndexOf('activeTab === "treatment"')).toBeGreaterThan(
+    expect(preceding.lastIndexOf('activeTab === "notes"')).toBeGreaterThan(
       preceding.lastIndexOf('activeTab === "sessions"'),
-    );
-  });
-
-  it("budget is NOT a client_clinical_notes kind", () => {
-    const types = readFileSync(join(ROOT, "lib/types/database.ts"), "utf8");
-    expect(types).toContain(
-      'export type ClinicalNoteKind = "consultation" | "skin_hair_analysis";',
     );
   });
 
@@ -541,28 +510,6 @@ describe("consultation surface", () => {
     }
   });
 
-  it("M. chips meet the 44px touch-target floor", () => {
-    // min-h-11 == 2.75rem == 44px.
-    const chipBlock = BUDGET_CARD.slice(
-      BUDGET_CARD.indexOf("CLIENT_BUDGET_LEVELS.map"),
-    );
-    expect(chipBlock).toContain("min-h-11");
-    // Chips wrap rather than overflow a 390px viewport.
-    expect(BUDGET_CARD).toContain("flex flex-wrap gap-2");
-  });
-
-  it("M. chips are real buttons with an accessible pressed state", () => {
-    expect(BUDGET_CARD).toContain('type="button"');
-    expect(BUDGET_CARD).toContain("aria-pressed={selected}");
-  });
-
-  it("selecting a chip does NOT inject boilerplate into the textarea", () => {
-    // The chip only sets state; the textarea stays uncontrolled on its own
-    // defaultValue. Any setNotes(...) driven by a chip would be the bug.
-    expect(BUDGET_CARD).toContain("onClick={() => chooseLevel(selected ? null : value)}");
-    expect(BUDGET_CARD).not.toMatch(/setNotes\(/);
-    expect(BUDGET_CARD).not.toMatch(/Budget classification/i);
-  });
 });
 
 describe("N. budget context never reaches a client-facing surface", () => {

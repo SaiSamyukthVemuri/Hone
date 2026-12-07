@@ -170,7 +170,13 @@ describe("the export registry's application claims hold against application sour
     expect(sources.length).toBeGreaterThan(200);
     // Moved from the DB lane's live-graph anti-vacuity: the application names
     // many database functions as RPC literals.
-    expect(SNAPSHOT.public.functions.filter((fn) => sources.some((s) => uses(s.code, fn))).length).toBeGreaterThan(50);
+    // One pass over the sources: every identifier that appears as a string
+    // literal. For an identifier this is exactly `uses` (the lookahead leaves
+    // the closing quote for the next literal, so "a"b" still yields b), and it
+    // replaces a scan of every source for each of the snapshot's functions.
+    expect(SNAPSHOT.public.functions.every((fn) => /^\w+$/.test(fn))).toBe(true);
+    const literals = new Set(sources.flatMap((s) => [...s.code.matchAll(/(["'`])(\w+)(?=\1)/g)].map((m) => m[2])));
+    expect(SNAPSHOT.public.functions.filter((fn) => literals.has(fn)).length).toBeGreaterThan(50);
   });
 
   // MUTATION CONTROLS, on fixtures, so each fault is proved to fire.

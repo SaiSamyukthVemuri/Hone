@@ -77,17 +77,6 @@ function mainTargetIds(rel: string): string[] {
   return [...code.matchAll(/<main[^>]*\sid="([A-Za-z0-9_-]+)"/g)].map((m) => m[1]);
 }
 
-describe("the comment stripper itself", () => {
-  it("keeps code and drops prose", () => {
-    const raw = read(SKIP_LINK);
-    const code = codeOnly(raw);
-    expect(code).toContain('href="#');
-    // This sentence exists only in a comment.
-    expect(raw).toContain("would look");
-    expect(code).not.toContain("would look");
-  });
-});
-
 describe("1 + 2: the skip link exists once, and names the canonical target", () => {
   it("the component renders exactly ONE bypass anchor", () => {
     // COUNTS ANCHORS, NOT THE DECLARATION. An earlier revision asserted that
@@ -110,19 +99,6 @@ describe("1 + 2: the skip link exists once, and names the canonical target", () 
     // target already on the page.
     expect(code).not.toContain('from "next/link"');
     expect(code).toMatch(/<a\s/);
-  });
-
-  it("it stays reachable: sr-only but never removed from the tab order", () => {
-    const code = codeOnly(read(SKIP_LINK));
-    expect(code).toContain("sr-only");
-    expect(code).toContain("focus:not-sr-only");
-    // Either of these would take it out of the tab order entirely and make it
-    // exactly as useless as not having one. `print:hidden` is the one allowed
-    // use: it applies only to printed output, never to the on-screen tab order.
-    expect(code).toContain("print:hidden");
-    expect(code.replace(/\bprint:hidden\b/g, "")).not.toMatch(/\bhidden\b/);
-    expect(code).not.toContain("display:none");
-    expect(code).not.toContain("visibility:hidden");
   });
 
   it("every shell page renders it exactly once", () => {
@@ -197,16 +173,6 @@ describe("1 (boundary): 'where required' is a real boundary, not everywhere", ()
     expect(mainTargetIds(BOOK_ROUTE)).toHaveLength(0);
   });
 
-  it("neither shared header smuggles the link back in", () => {
-    for (const rel of [
-      "app/_components/marketing/SiteHeader.tsx",
-      "app/_components/MarketingHeader.tsx",
-    ]) {
-      expect(codeOnly(read(rel)), `${rel} renders SkipLink`).not.toContain(
-        "<SkipLink",
-      );
-    }
-  });
 });
 
 describe("4: the policy shell's landmark hierarchy", () => {

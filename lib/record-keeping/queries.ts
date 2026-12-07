@@ -505,6 +505,9 @@ export type ClientProcedureRecord = {
   email: string | null;
   address: string | null;
   operatorName: string | null;
+  // HON-48 B1: the session's own practitioner (sessions.practitioner_id), the identity the Dashboard's "Mine" narrows on. Optional so
+  // a record built elsewhere without it is still valid; the loader below always sets it.
+  practitionerId?: string | null;
   aftercareExplainedAt: string | null;
   areas: Array<{
     name: string;
@@ -705,6 +708,7 @@ export async function getClientProcedureRecords(
       operatorName: operatorId
         ? (practitionerName.get(operatorId) ?? null)
         : null,
+      practitionerId: (s.practitioner_id as string | null) ?? null,
       aftercareExplainedAt:
         (s.aftercare_and_risks_explained_at as string | null) ?? null,
       areas: blocksBySession.get(s.id as string) ?? [],

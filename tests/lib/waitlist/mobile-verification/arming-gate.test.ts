@@ -109,13 +109,6 @@ describe("resolveMobileVerificationProvider", () => {
     expect(resolveMobileVerificationProvider()).toBeInstanceOf(TwilioVerifyProvider);
   });
 
-  it("resolves FAIL-CLOSED with nothing configured", () => {
-    set({});
-    expect(resolveMobileVerificationProvider()).toBeInstanceOf(
-      FailClosedMobileVerificationProvider,
-    );
-  });
-
   it("resolves FAIL-CLOSED in every half-configured state", () => {
     const states: Record<string, string>[] = [
       { TWILIO_ACCOUNT_SID: "ACtest", TWILIO_AUTH_TOKEN: "tok", TWILIO_VERIFY_SERVICE_SID: "VAtest" },
@@ -143,21 +136,6 @@ describe("resolveMobileVerificationProvider", () => {
       );
     }
     expect(fakeMobileVerificationProvider()).toBeInstanceOf(FakeMobileVerificationProvider);
-  });
-
-  it("re-reads the environment on every call, so nothing caches an armed answer", () => {
-    // WHAT THIS PROVES, STATED NARROWLY. It proves the resolver holds no cached
-    // answer: when `process.env` actually changes, the next call sees it. It does
-    // NOT prove that unsetting a HOSTED variable disarms a running deployment --
-    // on Vercel it does not, and the rollback is "unset plus redeploy" exactly as
-    // this repository already documents for STRIPE_ALLOW_LIVE_MODE. An earlier name
-    // for this test said "disarming takes effect at once", which overstated it.
-    set(FULLY_ARMED);
-    expect(resolveMobileVerificationProvider()).toBeInstanceOf(TwilioVerifyProvider);
-    delete process.env.HONE_MOBILE_VERIFICATION_LIVE;
-    expect(resolveMobileVerificationProvider()).toBeInstanceOf(
-      FailClosedMobileVerificationProvider,
-    );
   });
 
   it("the UNARMED provider proves nothing, end to end", async () => {

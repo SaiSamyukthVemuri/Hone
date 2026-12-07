@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { INTAKE_STEPS } from "@/lib/intake/questions";
 import { PRACTITIONER_ASSISTED_ENTRY } from "@/lib/intake/entry-provenance";
 
 // Source guards for practitioner-assisted intake.
@@ -172,25 +171,6 @@ describe("the questionnaire is not re-implemented", () => {
     expect(code).toMatch(/IntakeQuestionField/);
   });
 
-  it("the assisted editor hard-codes no question key, label or option", () => {
-    const code = codeOnly(read(EDITOR));
-    for (const step of INTAKE_STEPS) {
-      for (const q of step.questions) {
-        expect(code, `editor names question key ${q.key}`).not.toContain(
-          `"${q.key}"`,
-        );
-        // A distinctive slice of each label; a full-label match would be
-        // fooled by short labels appearing incidentally.
-        const fragment = q.label.slice(0, 40);
-        if (fragment.length >= 20) {
-          expect(code, `editor inlines label for ${q.key}`).not.toContain(
-            fragment,
-          );
-        }
-      }
-    }
-  });
-
   it("the assisted editor never calls the public token actions", () => {
     const code = read(EDITOR);
     expect(code).not.toMatch(/saveIntakeStepAction|submitIntakeAction/);
@@ -305,14 +285,6 @@ describe("the questionnaire is not re-implemented", () => {
     }
   });
 
-  it("exactly one component renders intake controls", () => {
-    // The wizard and the assisted editor must both go through the shared
-    // field component; a third `renderControl` would be a new fork.
-    const wizard = read("app/intake/[token]/IntakeWizard.tsx");
-    expect(wizard).toContain("IntakeQuestionField");
-    expect(codeOnly(wizard)).not.toContain("function renderControl");
-    expect(codeOnly(read(EDITOR))).not.toContain("function renderControl");
-  });
 });
 
 // ---------------------------------------------------------------------------

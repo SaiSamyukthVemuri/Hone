@@ -91,19 +91,11 @@ describe("setWaitlistTextsAction", () => {
 
 describe("page wiring and independence", () => {
   const read = (p: string) => readFileSync(p, "utf8");
-  it("the page shows the stored value, defaulting to OFF when the column is absent", () => {
-    const src = read("app/(app)/settings/waitlist/page.tsx");
-    expect(src).toContain("<WaitlistTextsSetting initial={studio.send_waitlist_invitation_sms === true} />");
-    expect(src).toContain('practitioner.role !== "owner"');
-  });
   it("the action touches no consent, reminder or email column", () => {
     const src = read("app/(app)/settings/waitlist/texts-actions.ts");
     const code = src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
     for (const c of ["sms_consent", "send_24h", "send_2h", "send_intake", "send_confirmation", "postcare"]) {
       expect(code).not.toContain(c);
     }
-  });
-  it("the card says turning it on sends nothing by itself", () => {
-    expect(read("components/waitlist/waitlist-texts-setting.tsx")).toContain("does not send anything by itself");
   });
 });

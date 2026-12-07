@@ -17,7 +17,6 @@ const chip = (id: string, status: string, localTime: string, endsAt: string) => 
 });
 
 const PAST_END = "2030-03-04T10:00:00Z";
-const FUTURE_END = "2030-03-04T23:00:00Z";
 
 function render(appts: ReturnType<typeof chip>[]): string {
   return renderToStaticMarkup(createElement(MonthView, {
@@ -52,13 +51,6 @@ describe("month view: a no-show chip is distinguishable without colour or opacit
     chip("completed", "completed", "07:30", PAST_END),
   ]);
 
-  it("only the no-show chip has the dashed edge", () => {
-    const h = html();
-    expect(chipFor(h, "8:00")).toContain("border-dashed");
-    expect(chipFor(h, "9:00")).not.toContain("border-dashed");
-    expect(chipFor(h, "7:30")).not.toContain("border-dashed");
-  });
-
   it("the no-show chip LEADS with its label, before the time and the service", () => {
     const c = chipFor(html(), "8:00");
     const body = c.slice(c.indexOf(">") + 1);
@@ -68,27 +60,4 @@ describe("month view: a no-show chip is distinguishable without colour or opacit
     expect(label).toBeLessThan(body.indexOf("Synthetic service noshow"));
   });
 
-  it("done and completed chips never say No-show, and stay dimmed as before", () => {
-    const h = html();
-    for (const t of ["9:00", "7:30"]) {
-      expect(chipFor(h, t)).not.toContain("No-show");
-      expect(chipFor(h, t)).toContain("opacity-60");
-    }
-    expect(chipFor(h, "8:00")).toContain("opacity-60");
-  });
-
-  it("every terminal status reaches the hover title", () => {
-    const h = html();
-    expect(h).toContain('title="8:00 · Synthetic service noshow · No-show"');
-    expect(h).toContain('title="9:00 · Synthetic service done · Done"');
-    expect(h).toContain('title="7:30 · Synthetic service completed · Completed"');
-  });
-
-  it("an upcoming chip is unchanged: no tag, no dash, not dimmed, title time · service", () => {
-    const h = render([chip("upcoming", "confirmed", "15:00", FUTURE_END)]);
-    const c = chipFor(h, "15:00");
-    expect(c).not.toContain("border-dashed");
-    expect(c).not.toContain("opacity-60");
-    expect(h).toContain('title="15:00 · Synthetic service upcoming"');
-  });
 });

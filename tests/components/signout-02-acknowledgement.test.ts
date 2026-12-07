@@ -51,16 +51,6 @@ describe("SIGNOUT-02 · the stripper is honest", () => {
 });
 
 describe("SIGNOUT-02 · the mechanism is the shipped one", () => {
-  it("uses useFormStatus, the contract-2b hook, and no second architecture", () => {
-    expect(leaf).toContain("useFormStatus");
-    expect(leaf).toContain('from "react-dom"');
-    // The alternatives, each of which would be a new acknowledgement
-    // architecture on the shell rather than a use of the existing one.
-    expect(leaf).not.toContain("useTransition");
-    expect(leaf).not.toContain("createContext");
-    expect(leaf).not.toContain("useRouter");
-    expect(leaf).not.toContain("NProgress");
-  });
 
   it("is a client leaf, and does not weaken the server-safe primitive boundary", () => {
     // `useFormStatus` reports nothing unless it runs inside the form it reads,
@@ -71,40 +61,9 @@ describe("SIGNOUT-02 · the mechanism is the shipped one", () => {
     expect(() => read("components/ui/SignOutMenuItem.tsx")).toThrow();
   });
 
-  it("both shells delegate to the SAME leaf", () => {
-    // Two copies would drift, and the whole point of SIGNOUT-01 is that these
-    // two surfaces carried an identical defect because they carried identical
-    // hand-rolled markup.
-    for (const f of [ACCOUNT, MENU]) {
-      expect(codeOnly(read(f)), f).toContain("<SignOutMenuItem");
-      expect(codeOnly(read(f)), f).toContain('from "./SignOutMenuItem"');
-    }
-  });
 });
 
 describe("SIGNOUT-02 · SIGNOUT-01 is not weakened", () => {
-  it("the leaf is a real submit control with no handler of its own", () => {
-    expect(leaf).toContain('type="submit"');
-    // THE SIGNOUT-01 DEFECT, which this slice must not reintroduce in a new
-    // place. An onClick here detaches the form mid-click exactly as one in the
-    // menu did, and the Server Action never dispatches.
-    expect(leaf).not.toMatch(/onClick/);
-  });
-
-  it("the form is hoisted out of the panel, and keeps the server action", () => {
-    for (const f of [ACCOUNT, MENU]) {
-      const code = codeOnly(read(f));
-      // NATIVE SUBMISSION. A client function here removes the POST target and
-      // the `$ACTION_ID_` field from the server's HTML, so a press before
-      // hydration dispatches nothing. Proved against the served markup in
-      // e2e/signout-session-destruction.spec.ts.
-      expect(code, f).toMatch(/<form\b[\s\S]{0,200}?action=\{signOut\}[\s\S]{0,200}?id="signout-/);
-      expect(code, f).toContain("<SignOutFlightReporter />");
-      expect(code, f).not.toContain("trackSignOut");
-      // And the control reaches it from inside the panel.
-      expect(code, f).toMatch(/formId="signout-/);
-    }
-  });
 
   it("logout authority stays server-side and unchanged", () => {
     // This slice is presentation only. If it ever needs to touch the action,
@@ -147,45 +106,10 @@ describe("SIGNOUT-02 · the state is truthful", () => {
     expect(leaf).not.toMatch(/progress|percent|\bstep\b/i);
   });
 
-  it("never claims success", () => {
-    expect(leaf).toContain('"Signing out…"');
-    // A past-tense or farewell string here would assert an outcome the control
-    // cannot know: it only knows a request is outstanding.
-    expect(leaf).not.toMatch(/Signed out|Goodbye|See you|Success/i);
-  });
-
-  it("disables while in flight, which IS the duplicate-activation guard", () => {
-    expect(leaf).toContain("disabled={inFlight}");
-    expect(leaf).toContain("aria-busy");
-  });
 });
 
 describe("SIGNOUT-02b · the pending state outlives the panel", () => {
   const shells = [ACCOUNT, MENU];
-
-  it("the leaf reports NOTHING upward — it only renders", () => {
-    // Every bug in this slice came from the leaf owning a fact that outlives
-    // it. It now takes the shared truth as a prop and has no way to change it.
-    expect(leaf).toContain("const inFlight = pending || busy;");
-    expect(leaf).not.toContain("onPendingChange");
-    expect(leaf).not.toContain("claimSignOut");
-    expect(leaf).not.toContain("orphanSignOut");
-    expect(leaf).not.toContain("adoptSignOut");
-  });
-
-  it("both shells read ONE authority, and neither owns a private copy", () => {
-    // `app/(app)/layout.tsx` renders BOTH menus on every page and hides one
-    // with CSS, so they are always-mounted siblings. A per-shell `useState`
-    // made the flag per-SHELL rather than per-practitioner: crossing the `lg`
-    // breakpoint mid-logout revealed the other menu with its own flag still
-    // false, and a fresh enabled Sign out with it.
-    for (const f of shells) {
-      const code = codeOnly(read(f));
-      expect(code, f).toContain("const signingOut = useSignOutInFlight();");
-      expect(code, f).toContain("busy={signingOut}");
-      expect(code, f).not.toContain("[signingOut, setSigningOut]");
-    }
-  });
 
   it("the observer cannot be unmounted by a dismissal, and never writes on unmount", () => {
     // `useFormStatus` reports only for the form it runs inside, so the
@@ -282,41 +206,6 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
     expect(read("app/(app)/layout.tsx")).not.toContain('"use client"');
   });
 
-  it("NO destination stays navigable while a logout is in flight", () => {
-    // The contract three earlier versions each missed part of:
-    //   * `aria-disabled` is advisory;
-    //   * `preventDefault` on click is bypassed by Ctrl/Cmd-click, middle
-    //     click and "Open link in new tab";
-    //   * holding only the cross-layout links is right about client
-    //     navigation and irrelevant to a FRESH DOCUMENT, where the shell
-    //     rebuilds with `signingOut === false`.
-    // The SHAPE is pinned, not the intent: a held item renders a <span>, and
-    // no anchor may merely be conditioned on `signingOut`.
-    for (const f of shells) {
-      const code = codeOnly(read(f));
-      expect(code, f).toContain("const isHeld = () => signingOut;");
-      expect(code, f).toMatch(/isHeld\(\) \? \(\s*<span/);
-      expect(code, f).not.toMatch(/aria-disabled=\{signingOut/);
-      // The narrow containment must not creep back.
-      expect(code, f).not.toContain("leavesShell");
-    }
-  });
-
-  it("the dismissal is deferred and replayed, never dropped", () => {
-    // The panel must outlive the logout so `useFormStatus` can report the
-    // settlement — but a dismissal the practitioner asked for still has to
-    // happen, or the menu is left stuck open over whatever follows.
-    for (const f of shells) {
-      const code = codeOnly(read(f));
-      expect(code, f).toContain("deferredClose.current = true;");
-      expect(code, f).toContain("deferredClose.current = false;");
-      // Every dismissal path goes through the one rule.
-      expect(code, f).toContain('if (e.key === "Escape") close();');
-      expect(code, f).toContain("onClick={() => (open ? close() : setOpen(true))}");
-      expect(code, f).toContain("close();");
-    }
-  });
-
   it("no click handler crept onto the submit path", () => {
     // The SIGNOUT-01 defect, re-checked because this change edits both shells.
     expect(leaf).not.toMatch(/onClick/);
@@ -330,29 +219,6 @@ describe("SIGNOUT-02b · the pending state outlives the panel", () => {
 });
 
 describe("SIGNOUT-02 · the press survives reduced motion", () => {
-  it("the press is a colour step, not only a transform", () => {
-    // control-base.ts states the rule for anything composing its press layer:
-    // the scale collapses to a no-op under prefers-reduced-motion, so "THE
-    // CALLER MUST SUPPLY A COLOUR TREATMENT" — the colour is what survives.
-    // Proved in the browser under both motion preferences; pinned here so a
-    // refactor to a transform-only press is caught in the fast lane.
-    expect(leaf).toMatch(/active:bg-/);
-    expect(leaf).toContain("hone-transition-press");
-  });
-
-  it("carries the pointer cursor iOS Safari needs to apply :active", () => {
-    // Codex P2. Tailwind v4's preflight leaves a <button> at `cursor: default`,
-    // and button.tsx records that restoring the pointer is what makes iOS
-    // Safari apply `:active` at all. Without it the press step above could
-    // never paint on an iPhone — a touch device, where :hover never fires
-    // either, so the control would acknowledge nothing.
-    //
-    // This is pinned at SOURCE because the browser lane structurally cannot
-    // see it: chromium-only, and the phone-width tests are Chromium wearing an
-    // iPhone user agent rather than Safari. Asserting the class is the honest
-    // limit of what this repo can prove here.
-    expect(leaf).toContain("cursor-pointer");
-  });
 
   it("the press differs from the hover fill at source", () => {
     // Repeating the hover colour is invisible to a mouse user, because

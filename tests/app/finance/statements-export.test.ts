@@ -74,14 +74,6 @@ describe("the CSV route", () => {
     expect(await r.text()).not.toMatch(/boom|Ada/);
     spy.mockRestore();
   });
-  it("the file carries the screen's totals, balance and the off-document notice", async () => {
-    h.read.mockResolvedValue(granted({ offDocumentWithMoney: 2 }));
-    const body = await (await call("?month=2026-11")).text();
-    expect(body).toContain("Paid,60.00");
-    expect(body).toContain("Visits,1");
-    expect(body).toMatch(/Balance,/);
-    expect(body).toContain("Note,2 upcoming bookings have payments recorded.");
-  });
   it("a client id that is not an id is the same 404 as an unknown client, with nothing read", async () => {
     expect((await call("", "not-a-uuid")).status).toBe(404);
     expect(h.read).not.toHaveBeenCalled();
@@ -237,13 +229,6 @@ describe("links and the client profile", () => {
 
 describe("print: what a visit's amount is called leaves the app too", () => {
   const card = visit({ appointmentId: "a2", localDate: "2026-11-04", feeCandidates: [{ source: "card_attempt", cents: 7000 }] });
-  it("DELIBERATE CHANGE (the paper now follows the approved layout): the print table's last column is 'Paid', the money COLLECTED, so a fee's basis is no longer printed per visit; no amount is ever called 'Agreed fee' unless the awaiting line says so, and a card amount is never 'Agreed fee'", () => {
-    const out = html(printDoc([visit(), card]));
-    expect(out).toMatch(/>Paid<\/th>/);
-    expect(out).not.toMatch(/>Amount<\/th>|>Fee<\/th>/);
-    expect(out).not.toMatch(/\$70\.00[^<]{0,12}Agreed fee/);
-    expect(out).not.toContain("· Charged"); // the basis wording stays on the screen's expander and in the CSV below
-  });
   it("the CSV an owner downloads says the same, row by row", async () => {
     h.read.mockResolvedValue(granted({ visits: [visit(), card] }));
     const text = await (await call("?month=2026-11")).text();

@@ -130,7 +130,7 @@ export { OUTSIDE };
 // the DB lane can execute it. This reads the WHOLE repository's imports (not just the application roots) and answers exactly that.
 // ---------------------------------------------------------------------------
 const ALL_SOURCE = /\.(ts|tsx|mjs|js|cjs)$/;
-const SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".claude", "openwiki", "junit-results", "playwright-report", "test-results", "coverage"]);
+const SKIP_DIRS = new Set(["node_modules", ".next", ".git", ".claude", "junit-results", "playwright-report", "test-results", "coverage"]);
 function walkRepo(root, dir, out) {
   for (const e of readdirSync(path.join(root, dir), { withFileTypes: true })) {
     if (SKIP_DIRS.has(e.name)) continue;
