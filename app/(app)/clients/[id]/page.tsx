@@ -488,7 +488,7 @@ export default async function ClientCheatSheetPage({
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
     // HON-93 legacy-consent grace: whether this client's texts continue only under their earlier consent (header badge, every tab).
     // Nothing is read unless the studio has a current grace.
-    loadStudioLegacyGraceRoster(studio.id, async () => [client]),
+    loadStudioLegacyGraceRoster(studio, async () => [client]),
     // HON-93: texts paused for want of a current agreement (renewal, or wording never recorded) -> "Request text consent". Read-only.
     loadClientTextConsentState(studio, client),
   ]);
@@ -1016,7 +1016,7 @@ export default async function ClientCheatSheetPage({
                   who navigated here from a deep link or a historical
                   appointment knows the row is hidden from active lists
                   and can unarchive from the Edit page. */}
-              <LegacyGraceBadge until={graceUntil} timeZone={studio.timezone} />
+              <LegacyGraceBadge until={graceUntil} timeZone={studio.timezone || "UTC"} />
               {client.archived_at && (
                 <span className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                   Archived
@@ -1425,7 +1425,7 @@ export default async function ClientCheatSheetPage({
           <TextConsentRequestCard
             clientId={client.id}
             state={textConsent.state}
-            graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone) : null}
+            graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone || "UTC") : null}
             clientHasEmail={!!client.email && client.email.length > 0}
           />
 

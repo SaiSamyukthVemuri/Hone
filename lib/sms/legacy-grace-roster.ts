@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { fetchAllRows, type PageFactory } from "@/lib/export/paginate";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { smsSendVerdict } from "./consent-ledger";
+import { graceSendsAppointmentText } from "./appointment-whole-gate";
+import type { ConsentGateInput } from "./consent-gate";
 import { readSmsPermissionFacts } from "./consent-ledger-store";
 import { legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { formatGraceLastDay } from "./legacy-grace-format";
@@ -77,9 +78,14 @@ export async function readGraceClientRows(makePage: PageFactory<GraceClientRow>)
   return error ? null : (data ?? []);
 }
 
+/** The studio's three SMS switches, as the send gate reads them. */
+export type GraceStudioSwitches = Omit<ConsentGateInput["studio"], "id">;
+
 export async function loadLegacyGraceRoster(a: {
   admin: SupabaseClient;
   studioId: string;
+  /** Privacy addendum P.1: with every switch off the studio sends nothing, so there is no roster, notice or badge. */
+  switches: GraceStudioSwitches;
   env: Readonly<Record<string, string | undefined>>;
   now: Date;
   sender: GraceSender;
@@ -88,6 +94,9 @@ export async function loadLegacyGraceRoster(a: {
 }): Promise<LegacyGraceRoster | null> {
   const window = legacyConsentGraceWindow(a.env, a.now);
   if (!window || !window.studios.has(a.studioId.toLowerCase())) return null;
+  const studio = { id: a.studioId, ...a.switches };
+  // Only a real true sends (passesConsentGate). With no switch on, no appointment text goes out: nothing continues, nothing to show.
+  if (studio.send_confirmation_sms !== true && studio.send_24h_sms_reminders !== true && studio.send_2h_sms_reminders !== true) return null;
   // No resolvable sender: the send path sends nothing from this studio, so nothing continues and no client list is read.
   if (!a.sender.ok) return { until: window.until, onGrace: [], uncheckedCount: 0, notSending: a.sender.paused ? "paused" : "not_sending" };
   const sender = a.sender.senderE164;
@@ -98,7 +107,8 @@ export async function loadLegacyGraceRoster(a: {
     rows = null;
   }
   if (!rows) return { until: window.until, onGrace: [], uncheckedCount: 0, listFailed: true };
-  const candidates = rows.filter((c) => c.sms_consent_at !== null && c.archived_at === null && c.sms_opt_out_source !== "practitioner");
+  // A cheap pre-filter only; the shared whole gate below decides (any non-Twilio opt-out stamp, archived, no row consent all refuse).
+  const candidates = rows.filter((c) => c.sms_consent_at !== null && c.archived_at === null);
   const onGrace: LegacyGraceRoster["onGrace"] = [];
   let uncheckedCount = 0;
   for (let i = 0; i < candidates.length; i += BATCH) {
@@ -110,8 +120,9 @@ export async function loadLegacyGraceRoster(a: {
         const rowStopAt = c.sms_opt_out_source === "twilio_stop" ? c.sms_opted_out_at : null;
         const read = await readSmsPermissionFacts(a.admin, a.studioId, phone, rowStopAt);
         if (!read.ok) return "unchecked" as const;
-        const v = smsSendVerdict(read.facts, { purpose: "appointment_reminders", sender, rowStopAt, legacyGrace: true });
-        return v.ok && v.grace ? ("grace" as const) : ("skip" as const);
+        // The ONE shared whole send gate (lib/sms/appointment-whole-gate.ts): the same answer as the chart card and the send path.
+        const onGrace = graceSendsAppointmentText({ studio, client: c, facts: read.facts, sender, now: a.now });
+        return onGrace ? ("grace" as const) : ("skip" as const);
       }),
     );
     results.forEach((r, j) => {
@@ -127,9 +138,15 @@ export async function loadLegacyGraceRoster(a: {
  * sms_send_permission_facts (service_role only), for this server-resolved studio, and only when that studio has a current grace.
  */
 export function loadStudioLegacyGraceRoster(
-  studioId: string,
+  studioRow: { id: string } & GraceStudioSwitches,
   clients: () => Promise<ReadonlyArray<GraceClientRow> | null>,
 ): Promise<LegacyGraceRoster | null> {
+  const studioId = studioRow.id;
+  const switches = {
+    send_confirmation_sms: studioRow.send_confirmation_sms,
+    send_24h_sms_reminders: studioRow.send_24h_sms_reminders,
+    send_2h_sms_reminders: studioRow.send_2h_sms_reminders,
+  };
   const now = new Date();
   const window = legacyConsentGraceWindow(process.env, now);
   if (!window || !window.studios.has(studioId.toLowerCase())) return Promise.resolve(null);
@@ -138,7 +155,7 @@ export function loadStudioLegacyGraceRoster(
     // HON-93: the studio's OWN approved sender, as the send path uses. Without one (none approved, ambiguous, unreadable or paused) the
     // send path sends nothing, so the roster reports the not-sending state instead of a list (Privacy addendum L).
     const sender = await readGraceSender(admin, studioId);
-    return loadLegacyGraceRoster({ admin, studioId, env: process.env, now, sender, clients });
+    return loadLegacyGraceRoster({ admin, studioId, switches, env: process.env, now, sender, clients });
   })();
 }
 

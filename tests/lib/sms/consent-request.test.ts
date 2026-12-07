@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
-import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
+import { generateSmsConsentRequestToken, verifySmsConsentRequestToken } from "@/lib/sms/consent-request-token";
 import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
 
 // HON-93 (OPS decision, 6 Dec 2026): the practitioner REQUESTS; only the client's own submit records consent, with the current wording,
@@ -65,6 +65,7 @@ beforeEach(() => {
 });
 
 const paused = async () => "needs_renewed_consent" as const;
+const noGrace = async () => false;
 
 describe("the practitioner's request", () => {
   it("is refused on the SERVER unless the client is in a paused state with no standing STOP (Privacy C.2 item 2)", async () => {
@@ -107,6 +108,51 @@ describe("the practitioner's request", () => {
       spy.mockRestore();
     }
   });
+  it("logs each REFUSED request too: requester id and a closed reason code, ids only (Privacy P.4)", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((l: unknown) => void lines.push(String(l)));
+    try {
+      const P = "44444444-4444-4444-8444-444444444444";
+      const send = async () => ({ ok: true as const });
+      const base = { studio: STUDIO, clientId: CLIENT_ID, requesterId: P, now: NOW, send, state: paused };
+      const cases: Array<[string, Parameters<typeof issueSmsConsentRequest>]> = [
+        ["client_not_found", [fakeAdmin({ client: client({ studio_id: "other" }) }), base]],
+        ["practitioner_withdrawn", [fakeAdmin({ client: client({ sms_opted_out_at: "2026-11-01T00:00:00Z", sms_opt_out_source: "practitioner" }) }), base]],
+        ["not_waiting", [fakeAdmin({ client: client() }), { ...base, state: async () => null }]],
+        ["no_email", [fakeAdmin({ client: client({ email: null }) }), base]],
+        ["no_phone", [fakeAdmin({ client: client({ phone: "12" }) }), base]],
+        ["send_failed", [fakeAdmin({ client: client() }), { ...base, send: async () => ({ ok: false }) }]],
+      ];
+      for (const [reason, args] of cases) {
+        lines.length = 0;
+        expect((await issueSmsConsentRequest(...args)).ok, reason).toBe(false);
+        const refused = lines.map((l) => JSON.parse(l)).filter((e) => e.event === "sms_consent_request_refused");
+        expect(refused, reason).toEqual([{ event: "sms_consent_request_refused", studioId: STUDIO.id, clientId: CLIENT_ID, requesterId: P, reason, timestamp: NOW.toISOString() }]);
+        expect(lines.join("\n")).not.toMatch(/client@example|6045550123|555-0123|555-0999/);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it("the action logs its own refusals (inactive, rate limited) through the same closed-reason logger", () => {
+    const src = readFileSync("app/(app)/clients/[id]/sms-consent-request-actions.ts", "utf8");
+    expect(src).toMatch(/logSmsConsentRequestRefused\(\{ studioId: studio\.id, clientId, requesterId: practitioner\.id, reason: "inactive", now \}\)/);
+    expect(src).toMatch(/logSmsConsentRequestRefused\(\{ studioId: studio\.id, clientId, requesterId: practitioner\.id, reason: "rate_limited", now \}\)/);
+  });
+  it("the emailed link carries the requester, signed; a link without one still works", async () => {
+    const P = "44444444-4444-4444-8444-444444444444";
+    const sent: Array<{ text: string }> = [];
+    await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, requesterId: P, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state: paused });
+    const tok = sent[0]!.text.match(/\/text-consent\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/)![1]!;
+    expect(verifySmsConsentRequestToken(tok, NOW)).toMatchObject({ ok: true, requesterId: P });
+    const old = generateSmsConsentRequestToken({ studioId: STUDIO.id, clientId: CLIENT_ID, phoneE164: "+16045550123", issuedAt: NOW });
+    expect(verifySmsConsentRequestToken(old, NOW)).toMatchObject({ ok: true, requesterId: null });
+    // Tampering with the requester breaks the signature.
+    const [body, sig] = tok.split(".");
+    const payload = JSON.parse(Buffer.from(body!.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+    const forged = Buffer.from(JSON.stringify({ ...payload, r: "55555555-5555-4555-8555-555555555555" })).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    expect(verifySmsConsentRequestToken(`${forged}.${sig}`, NOW)).toMatchObject({ ok: false, error: "bad_signature" });
+  });
   it("the action: an ACTIVE practitioner of the server-resolved studio, rate limited per requester and client, and the requester passed on", () => {
     const src = readFileSync("app/(app)/clients/[id]/sms-consent-request-actions.ts", "utf8");
     const body = src.slice(src.indexOf("export async function requestSmsConsentFormAction"));
@@ -117,7 +163,7 @@ describe("the practitioner's request", () => {
     };
     // Order matters: the actor and studio come from the session, then the active check, then the limiter, then the studio-scoped read.
     const actor = at("await getCurrentPractitionerWithStudio()");
-    const active = at("if (!practitioner.active) return");
+    const active = at("if (!practitioner.active) {");
     const limit = at('limitPractitionerClientEmail({ action: "sms_consent_request", practitionerId: practitioner.id, clientId })');
     const issue = at("issueSmsConsentRequest(createAdminClient(), {");
     expect(actor < active && active < limit && limit < issue).toBe(true);
@@ -149,7 +195,7 @@ describe("the practitioner's request", () => {
   it("emails the client a link naming the studio, and writes nothing", async () => {
     const admin = fakeAdmin({ client: client() });
     const sent: Array<{ to: string; subject: string; text: string; html: string; studioIdentity?: unknown }> = [];
-    const r = await issueSmsConsentRequest(admin, { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state: paused });
+    const r = await issueSmsConsentRequest(admin, { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state: paused, grace: noGrace });
     expect(r).toEqual({ ok: true });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.to).toBe("client@example.test");
@@ -168,6 +214,56 @@ describe("the practitioner's request", () => {
     });
     expect((await issueSmsConsentRequest(fakeAdmin({ client: client({ email: null }) }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: paused })).ok).toBe(false);
     expect((await issueSmsConsentRequest(fakeAdmin({ client: client({ phone: "12" }) }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: paused })).ok).toBe(false);
+  });
+});
+
+describe("the email's wording, chosen per client when it is sent (Sam, 6 Dec 2026)", () => {
+  const RENEWAL_LINE_2 = "The wording of their texting agreement has changed, so they are asking you to agree again before any more texts are sent.";
+  const FRESH_LINE_2 = "They need your agreement to text you under their current wording before any more texts are sent.";
+  const GRACE_LINE_2 = "They need your agreement to text you under their current wording.";
+  const PAUSED_LINE_4 = "Nothing changes unless you agree. Until then, appointment messages come by email. The link expires in 14 days.";
+  const GRACE_LINE_4 = "Your appointment texts continue for a limited time. Nothing changes unless you agree. The link expires in 14 days.";
+  const issue = async (state: () => Promise<"needs_renewed_consent" | "needs_fresh_consent">, grace: () => Promise<boolean>) => {
+    const sent: Array<{ text: string; html: string }> = [];
+    const r = await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state, grace });
+    expect(r).toEqual({ ok: true });
+    return sent[0]!;
+  };
+  const lines = (m: { text: string }) => m.text.split("\n\n");
+
+  it("on the renewal list (an earlier recorded wording), not on the grace: the shipped wording", async () => {
+    const m = await issue(paused, noGrace);
+    expect(lines(m)[1]).toBe(RENEWAL_LINE_2);
+    expect(lines(m)[3]).toBe(PAUSED_LINE_4);
+    expect(m.text).not.toMatch(/continue/i);
+  });
+  it("no recorded wording, not on the grace: never says the wording 'has changed' (it was never recorded), and promises no texts", async () => {
+    const m = await issue(async () => "needs_fresh_consent", noGrace);
+    expect(lines(m)[1]).toBe(FRESH_LINE_2);
+    expect(lines(m)[3]).toBe(PAUSED_LINE_4);
+    expect(m.text).not.toMatch(/has changed|continue/i);
+    expect(m.html).not.toMatch(/has changed|continue/i);
+  });
+  it("on the grace (the shared whole gate sends one of its appointment texts as a grace send): Privacy's lines 2 and 4, and no date", async () => {
+    for (const state of [paused, async () => "needs_fresh_consent" as const]) {
+      const m = await issue(state, async () => true);
+      expect(lines(m)[1]).toBe(GRACE_LINE_2);
+      expect(lines(m)[3]).toBe(GRACE_LINE_4);
+      expect(m.html).toContain("Your appointment texts continue for a limited time.");
+      expect(m.text).not.toMatch(/has changed|through|\b20\d\d\b/);
+    }
+  });
+  it("a failed grace read promises nothing", async () => {
+    const m = await issue(paused, async () => {
+      throw new Error("read failed");
+    });
+    expect(m.text).not.toMatch(/continue/i);
+  });
+  it("the grace is read through the chart's whole-gate check with the studio's own switches, for the client being emailed", () => {
+    const src = readFileSync("lib/sms/consent-request.ts", "utf8");
+    const body = src.slice(src.indexOf("export async function issueSmsConsentRequest"));
+    expect(body).toMatch(/readClientTextConsent\(db as never, gateStudio\(args\.studio\), c\)\)\.graceUntil !== null/);
+    expect(body.indexOf("args.grace ??")).toBeLessThan(body.indexOf("smsConsentRequestEmail("));
   });
 });
 
@@ -228,6 +324,26 @@ describe("the client's own confirmation", () => {
         source: "practitioner_requested",
       },
     ]);
+  });
+  it("on the client's own confirmation, logs the requester from the signed link again, ids only (Privacy P.4)", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((l: unknown) => void lines.push(String(l)));
+    try {
+      const P = "44444444-4444-4444-8444-444444444444";
+      const tok = generateSmsConsentRequestToken({ studioId: STUDIO.id, clientId: CLIENT_ID, phoneE164: "+16045550123", issuedAt: NOW, requesterId: P });
+      const record = async () => ({ ok: true as const, rows: 2 });
+      expect(await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record)).toEqual({ ok: true });
+      const confirmed = lines.map((l) => JSON.parse(l)).filter((e) => e.event === "sms_consent_request_confirmed");
+      expect(confirmed).toEqual([{ event: "sms_consent_request_confirmed", studioId: STUDIO.id, clientId: CLIENT_ID, requesterId: P, timestamp: NOW.toISOString() }]);
+      expect(lines.join("\n")).not.toMatch(/client@example|6045550123|555-0123/);
+      // Nothing recorded (unticked, or the write failed): no "confirmed" line.
+      lines.length = 0;
+      await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: false, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record);
+      await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, async () => ({ ok: true as const, rows: 0 }));
+      expect(lines.filter((l) => l.includes("sms_consent_request_confirmed"))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
   });
   it("a number changed since the link was sent records nothing", async () => {
     const recorded: unknown[] = [];

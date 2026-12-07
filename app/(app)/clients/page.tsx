@@ -77,7 +77,7 @@ export default async function ClientsPage({
   // when this studio has a current grace; the clients come through the member's own RLS-scoped client.
   const graceRoster = archived
     ? null
-    : await loadStudioLegacyGraceRoster(studio.id, () =>
+    : await loadStudioLegacyGraceRoster(studio, () =>
         // Every matching client, paged in stable id order (a single select stops at max_rows, 1000).
         readGraceClientRows((from, to) =>
           supabase
@@ -205,7 +205,7 @@ export default async function ClientsPage({
       </div>
 
       {/* HON-93: each listed client's chart carries the Request text consent card (a grace client reads as needing fresh consent). */}
-      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone} requestConsentHref={(id) => `/clients/${id}#text-consent`} />
+      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone || "UTC"} requestConsentHref={(id) => `/clients/${id}#text-consent`} />
 
       <ViewTabs current={view} />
 

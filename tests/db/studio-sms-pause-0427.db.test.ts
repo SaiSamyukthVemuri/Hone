@@ -317,6 +317,31 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
     expect((await facts(A, phone)).keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
   });
 
+  // Codex P2 4819484468 at 3bab8a317: a REPEAT registration returned already_registered without re-checking studio ownership, so a
+  // retry while a studio still held the identity reported success and the launch gate (scripts/sms-platform-number.mjs exit 0,
+  // runbook §2a) cleared. Every supplied identity is checked on every call; already_registered only when none is held.
+  it("a repeat registration still reports registered_held_by_studio while a studio holds the identity; once released it succeeds", async () => {
+    const held = ev(fresh());
+    const s = await seedStudio("hon93-platform-held-repeat");
+    studios.push(s);
+    await seedSender(s, held);
+    // First call: listed, but a studio holds the number.
+    expect(await registerFull(held.phone, null)).toEqual({ result: "registered_held_by_studio", added: ["phone"] });
+    // Repeat: nothing new to add, and the studio STILL holds it, so it is still a failure for the launch gate.
+    expect(await registerFull(held.phone, null)).toEqual({ result: "registered_held_by_studio", added: [] });
+    // The same for the Messaging Service the studio holds, first and repeat.
+    expect(await registerFull(null, held.msgSid)).toEqual({ result: "registered_held_by_studio", added: ["messaging_service"] });
+    expect(await registerFull(null, held.msgSid)).toEqual({ result: "registered_held_by_studio", added: [] });
+    // Both together, with only one held: still held.
+    expect(await registerFull(held.phone, freshMg())).toMatchObject({ result: "registered_held_by_studio" });
+    // The studio sender is released (0191's own transitions: active -> releasing -> released): the repeat now succeeds.
+    const id = senderIds.get(s.studioId)!;
+    await adminQuery(`update public.studio_sms_senders set status = 'releasing' where id = $1`, [id]);
+    await adminQuery(`update public.studio_sms_senders set status = 'released', released_at = now() where id = $1`, [id]);
+    expect(await registerFull(held.phone, null)).toEqual({ result: "already_registered", added: [] });
+    expect(await registerFull(null, held.msgSid)).toEqual({ result: "already_registered", added: [] });
+  });
+
   it("the list is append-only, private, and its writer is service_role only", async () => {
     expect(
       (await asRole("service_role", (q) => q(`select public.register_sms_platform_number($1, null, 'ops-handle') as r`, [fresh()]))).rows[0]!.r,

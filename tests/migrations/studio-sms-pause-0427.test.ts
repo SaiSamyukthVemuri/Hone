@@ -133,6 +133,29 @@ describe("register_sms_platform_number appends each missing identity", () => {
     expect(fn()).toContain("v_added := array_append(v_added, 'phone'::text);");
     expect(fn()).toContain("v_added := array_append(v_added, 'messaging_service'::text);");
   });
+  // Codex P2 4819484468: a repeat registration must re-check studio ownership of EVERY supplied identity before answering
+  // already_registered; the launch gate treats registered_held_by_studio as a failure.
+  it("checks studio ownership of every supplied identity BEFORE the repeat (already_registered) answer", () => {
+    const f = fn();
+    const held = f.indexOf("v_held :=");
+    const repeat = f.indexOf("if not v_phone_new and not v_service_new then");
+    expect(held).toBeGreaterThan(-1);
+    expect(held).toBeLessThan(repeat);
+    const heldExpr = f.slice(held, f.indexOf(";", held));
+    expect(heldExpr).toMatch(/p_phone_e164 is not null and \(ss\.phone_number = p_phone_e164 or ss\.claimed_phone_number = p_phone_e164\)/);
+    expect(heldExpr).toMatch(/v_mg is not null and lower\(ss\.messaging_service_sid\) = lower\(v_mg\)/);
+    expect(heldExpr).toContain("ss.status <> 'released'");
+    expect(heldExpr).not.toMatch(/v_phone_new|v_service_new/); // every supplied identity, not only the new ones
+    const repeatBranch = f.slice(repeat, f.indexOf("end if;", repeat));
+    expect(repeatBranch).toContain("case when v_held then 'registered_held_by_studio' else 'already_registered' end");
+  });
+  it("the launch gate fails on registered_held_by_studio (script exit code and runbook)", () => {
+    const script = readFileSync(path.join(ROOT, "scripts/sms-platform-number.mjs"), "utf8");
+    expect(script).toContain('return result === "registered" || result === "already_registered" ? 0 : 1;');
+    const runbook = readFileSync(path.join(ROOT, "docs/runbooks/sms-p0-activation.md"), "utf8");
+    expect(runbook).toMatch(/Anything else, including `registered_held_by_studio`, stops here/);
+    expect(runbook).toMatch(/on a repeat the command also returns\s+`registered_held_by_studio` while a studio still holds/);
+  });
   it("serialises registrations so two concurrent calls cannot both add the same identity", () => {
     expect(fn()).toContain("lock table public.sms_platform_numbers in share row exclusive mode;");
   });

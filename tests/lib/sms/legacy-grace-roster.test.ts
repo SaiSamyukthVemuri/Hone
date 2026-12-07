@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_ENV } from "@/lib/sms/legacy-consent-grace";
 import { readFileSync } from "node:fs";
@@ -25,6 +25,16 @@ const { LegacyGraceNotice, LegacyGraceBadge } = await import("@/components/sms-l
 const A = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-12-06T12:00:00Z");
 const ENV = { [LEGACY_GRACE_STUDIOS_ENV]: A, [LEGACY_GRACE_STARTED_ENV]: "2026-12-05", [LEGACY_GRACE_UNTIL_ENV]: "2027-01-31T08:00:00Z" };
+const SWITCHES_ON = { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
+// The shared whole gate reads the grace through the send path's own verdict, which reads the PROCESS env (as in production); keep the
+// process env equal to the env the roster is given.
+const savedEnv = { ...process.env };
+beforeEach(() => {
+  Object.assign(process.env, ENV);
+});
+afterEach(() => {
+  process.env = { ...savedEnv };
+});
 const SENDER = "+16045550100";
 const SENT = { ok: true as const, senderE164: SENDER };
 // Codex P2 4818895769: a studio off HONE_SMS_STUDIO_ALLOWLIST sends nothing; here a studio can be taken off it.
@@ -79,7 +89,7 @@ const FACTS = {
 describe("the roster", () => {
   it("lists only legacy-only, unstopped, active clients as on grace; renewed and stopped are not counted; a failed read is visible", async () => {
     const calls: string[] = [];
-    const r = await loadLegacyGraceRoster({ admin: admin(FACTS, calls), studioId: A, env: ENV, now: NOW, sender: SENT, clients: CLIENTS });
+    const r = await loadLegacyGraceRoster({ admin: admin(FACTS, calls), studioId: A, switches: SWITCHES_ON, env: ENV, now: NOW, sender: SENT, clients: CLIENTS });
     expect(r).not.toBeNull();
     expect(r!.until.toISOString()).toBe("2027-01-31T08:00:00.000Z");
     expect(r!.onGrace.map((c) => [c.clientId, c.renewal])).toEqual([
@@ -97,9 +107,9 @@ describe("the roster", () => {
       reads += 1;
       return null;
     };
-    expect(await loadLegacyGraceRoster({ admin: admin(FACTS), studioId: A, env: {}, now: NOW, sender: SENT, clients: reader })).toBeNull();
+    expect(await loadLegacyGraceRoster({ admin: admin(FACTS), studioId: A, switches: SWITCHES_ON, env: {}, now: NOW, sender: SENT, clients: reader })).toBeNull();
     expect(reads).toBe(0);
-    const r = await loadLegacyGraceRoster({ admin: admin(FACTS), studioId: A, env: ENV, now: NOW, sender: SENT, clients: reader });
+    const r = await loadLegacyGraceRoster({ admin: admin(FACTS), studioId: A, switches: SWITCHES_ON, env: ENV, now: NOW, sender: SENT, clients: reader });
     expect(reads).toBe(1);
     expect(r).toEqual({ until: new Date("2027-01-31T08:00:00Z"), onGrace: [], uncheckedCount: 0, listFailed: true });
     const html = renderToStaticMarkup(createElement(LegacyGraceNotice, { roster: r, timeZone: "America/Toronto" }) as ReactNode);
@@ -113,7 +123,7 @@ describe("the roster", () => {
       [ENV, "22222222-2222-4222-8222-222222222222", NOW],
     ] as const) {
       const calls: string[] = [];
-      expect(await loadLegacyGraceRoster({ admin: admin(FACTS, calls), studioId: studio, env, now, sender: SENT, clients: CLIENTS })).toBeNull();
+      expect(await loadLegacyGraceRoster({ admin: admin(FACTS, calls), studioId: studio, switches: SWITCHES_ON, env, now, sender: SENT, clients: CLIENTS })).toBeNull();
       expect(calls).toEqual([]);
     }
   });
@@ -150,7 +160,7 @@ describe("the client read is complete above the 1000-row cap", () => {
 
   it("2,500 legacy clients give a complete count and list in the notice", async () => {
     const t = table(BIG);
-    const r = await loadLegacyGraceRoster({ admin: admin(BIG_FACTS), studioId: A, env: ENV, now: NOW, sender: SENT, clients: () => readGraceClientRows(t.page) });
+    const r = await loadLegacyGraceRoster({ admin: admin(BIG_FACTS), studioId: A, switches: SWITCHES_ON, env: ENV, now: NOW, sender: SENT, clients: () => readGraceClientRows(t.page) });
     expect(r!.listFailed).toBeUndefined();
     expect(r!.onGrace.length).toBe(2500);
     expect(r!.uncheckedCount).toBe(0);
@@ -160,13 +170,13 @@ describe("the client read is complete above the 1000-row cap", () => {
   it("a failure on page 2 is the could-not-be-loaded state: no partial list, no partial count", async () => {
     const t = table(BIG, { failFrom: 900 });
     expect(await readGraceClientRows(t.page)).toBeNull();
-    const r = await loadLegacyGraceRoster({ admin: admin(BIG_FACTS), studioId: A, env: ENV, now: NOW, sender: SENT, clients: () => readGraceClientRows(t.page) });
+    const r = await loadLegacyGraceRoster({ admin: admin(BIG_FACTS), studioId: A, switches: SWITCHES_ON, env: ENV, now: NOW, sender: SENT, clients: () => readGraceClientRows(t.page) });
     expect(r).toEqual({ until: new Date("2027-01-31T08:00:00Z"), onGrace: [], uncheckedCount: 0, listFailed: true });
   });
 
   it("the clients page reads the roster's clients only through the paginator, ordered by id", () => {
     const page = readFileSync("app/(app)/clients/page.tsx", "utf8");
-    const i = page.indexOf("loadStudioLegacyGraceRoster(studio.id");
+    const i = page.indexOf("loadStudioLegacyGraceRoster(studio,");
     expect(i).toBeGreaterThan(-1);
     const call = page.slice(i, page.indexOf("});", i));
     expect(call).toMatch(/readGraceClientRows\(\(from, to\) =>/);
@@ -302,7 +312,7 @@ describe("a studio whose sender does not resolve sends nothing, and the roster s
       const sender = await readGraceSender(a, A);
       expect(sender.ok).toBe(false);
       let listReads = 0;
-      const r = await loadLegacyGraceRoster({ admin: a, studioId: A, env: ENV, now: NOW, sender, clients: async () => ((listReads += 1), CLIENTS) });
+      const r = await loadLegacyGraceRoster({ admin: a, studioId: A, switches: SWITCHES_ON, env: ENV, now: NOW, sender, clients: async () => ((listReads += 1), CLIENTS) });
       expect(r).not.toBeNull();
       expect(r!.notSending).toBe(c.state);
       expect(r!.onGrace).toEqual([]);
@@ -324,7 +334,7 @@ describe("a studio whose sender does not resolve sends nothing, and the roster s
     try {
       const sender = await readGraceSender(a, A);
       expect(sender).toEqual({ ok: false, paused: false });
-      const r = await loadLegacyGraceRoster({ admin: a, studioId: A, env: ENV, now: NOW, sender, clients: CLIENTS });
+      const r = await loadLegacyGraceRoster({ admin: a, studioId: A, switches: SWITCHES_ON, env: ENV, now: NOW, sender, clients: CLIENTS });
       expect(r!.notSending).toBe("not_sending");
       expect(r!.onGrace).toEqual([]);
       expect(calls).not.toContain("sms_send_permission_facts");
@@ -341,7 +351,7 @@ describe("a studio whose sender does not resolve sends nothing, and the roster s
     const a = senderAdmin(ONE, NOT_PAUSED);
     const sender = await readGraceSender(a, A);
     expect(sender).toEqual({ ok: true, senderE164: SENDER });
-    const r = await loadLegacyGraceRoster({ admin: a, studioId: A, env: ENV, now: NOW, sender, clients: CLIENTS });
+    const r = await loadLegacyGraceRoster({ admin: a, studioId: A, switches: SWITCHES_ON, env: ENV, now: NOW, sender, clients: CLIENTS });
     expect(r!.notSending).toBeUndefined();
     expect(r!.onGrace.map((x) => x.clientId)).toEqual(["c1", "c2", "c3", "c4", "c7"]);
     expect(graceUntilFor(r, "c1")?.toISOString()).toBe("2027-01-31T08:00:00.000Z");
