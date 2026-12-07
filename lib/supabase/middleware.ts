@@ -4,7 +4,7 @@ import { isAdmin } from "@/lib/admin";
 import { isDeskEnabled, isDeskPath } from "@/lib/desk/flag";
 import { RETURN_TO_COOKIE, RETURN_TO_COOKIE_MAX_AGE_SECONDS, returnToKeyFor } from "@/lib/auth/return-to";
 
-// Security: polled routes that read membership themselves; tests/security/api-route-membership-guard.test.ts.
+// Security: these routes enforce membership themselves; see api-route-membership-guard.test.ts.
 export const MEMBERSHIP_CHECKED_BY_ROUTE: ReadonlySet<string> = new Set([
   "/api/calendar/change-fingerprint",
   "/api/notifications/summary",

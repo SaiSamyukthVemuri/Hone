@@ -6,7 +6,6 @@ import { MEMBERSHIP_CHECKED_BY_ROUTE } from "@/lib/supabase/middleware";
 const MEMBERSHIP_GUARDS = [
   "getCurrentPractitionerWithStudio",
   "requirePractitionerWithStudio",
-  "listActiveStudioMemberships",
 ];
 
 function routeSource(pathname: string): string {
