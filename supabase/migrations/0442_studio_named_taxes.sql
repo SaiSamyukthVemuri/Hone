@@ -235,7 +235,9 @@ begin
       return query select 'services_undecided'::text, v_cur.version; return;
     end if;
     if not exists (select 1 from public.studio_tax_services t join public.studio_taxes x on x.id = t.studio_tax_id and x.studio_id = t.studio_id
-                    where t.studio_id = p_studio_id and t.choice = 'named_tax' and (x.effective_to is null or x.effective_to >= current_date)) then
+                    where t.studio_id = p_studio_id and t.choice = 'named_tax'
+                      and (x.effective_to is null
+                           or coalesce(x.effective_to >= (select (now() at time zone st.timezone)::date from public.studios st where st.id = p_studio_id), false))) then
       return query select 'no_taxed_service'::text, v_cur.version; return;
     end if;
   end if;
@@ -363,7 +365,10 @@ begin
   if p_choice = 'named_tax' and not exists (select 1 from public.studio_taxes x where x.id = p_studio_tax_id and x.studio_id = p_studio_id) then
     return query select 'not_found'::text; return;
   end if;
-  if p_choice = 'named_tax' and exists (select 1 from public.studio_taxes x where x.id = p_studio_tax_id and x.effective_to < current_date) then
+  -- "Ended" is judged by the studio's own date, as withdraw_studio_tax judges "started"; a studio without a timezone
+  -- treats any end date as passed.
+  if p_choice = 'named_tax' and exists (select 1 from public.studio_taxes x where x.id = p_studio_tax_id and x.effective_to is not null
+       and coalesce(x.effective_to < (select (now() at time zone st.timezone)::date from public.studios st where st.id = p_studio_id), true)) then
     return query select 'tax_ended'::text; return;
   end if;
   insert into public.studio_tax_services (studio_id, service_id, choice, studio_tax_id, pricing_mode, set_by_practitioner_id, set_at)

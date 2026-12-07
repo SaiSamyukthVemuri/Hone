@@ -92,4 +92,13 @@ describe("0442 studio named taxes", () => {
     expect(c, "a tax starting today can be withdrawn").toContain("v_tax.effective_from < v_today then");
     expect(normalizeSql(stripComments(DOWN))).toContain("drop function public.withdraw_studio_tax(uuid,uuid);");
   });
+
+  it("judges an ended tax by the studio's own date in the service choice and the collection switch, never UTC's current_date", () => {
+    const c = normalizeSql(stripComments(UP));
+    const body = (fn: string) => { const i = c.search(new RegExp(`create (or replace )?function public\\.${fn}\\(`)); expect(i, fn).toBeGreaterThan(-1); return c.slice(i, c.indexOf("$$;", i)); };
+    for (const fn of ["set_studio_tax_service_choice", "set_studio_tax_collection"]) {
+      expect(body(fn), fn).not.toMatch(/effective_to\s*(<|>=)\s*current_date/);
+      expect(body(fn), fn).toMatch(/at time zone st\.timezone/);
+    }
+  });
 });

@@ -229,6 +229,45 @@ describe("0442 ended taxes and studio erasure", () => {
     await endTax(s, today, day);
     expect(await choose(s, "named_tax", today, "exclusive")).toMatchObject({ result: "saved" });
   });
+  it("'ended' is judged by the studio's own date, near midnight on both sides of UTC", async () => {
+    // Kiritimati (UTC+14) is a day ahead of UTC for most hours, Pago Pago (UTC-11) a day behind for the rest, so at any
+    // instant one of the two pairs below disagrees with UTC's current_date.
+    const east = await studio();
+    const west = await studio();
+    await adminQuery(`update public.studios set timezone = 'Pacific/Kiritimati' where id = $1`, [east.studioId]);
+    await adminQuery(`update public.studios set timezone = 'Pacific/Pago_Pago' where id = $1`, [west.studioId]);
+    const eastYesterday = plusDays(await studioToday("Pacific/Kiritimati"), -1);
+    const westToday = await studioToday("Pacific/Pago_Pago");
+    const { studio_tax_id: endedEast } = await createTax(east, "Studio tax", 10000, "2020-01-01");
+    await endTax(east, endedEast, eastYesterday);
+    const { studio_tax_id: lastDayWest } = await createTax(west, "Studio tax", 10000, "2020-01-01");
+    await endTax(west, lastDayWest, westToday);
+    expect(await choose(east, "named_tax", endedEast, "exclusive")).toMatchObject({ result: "tax_ended" });
+    expect(await choose(west, "named_tax", lastDayWest, "exclusive")).toMatchObject({ result: "saved" });
+  });
+  it("collection counts a tax as ended by the studio's own date, near midnight on both sides of UTC", async () => {
+    const ready = async (tz: string, to: (today: string) => string) => {
+      const s = await studio();
+      await adminQuery(`update public.studios set timezone = $2 where id = $1`, [s.studioId, tz]);
+      await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,'2020-01-01'::date)`, [s.studioId, REG]));
+      await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$2,$3)`,
+        [s.studioId, ACTOR, EMAIL]);
+      await adminQuery(`update public.services set active = false where studio_id = $1 and id <> $2`, [s.studioId, s.serviceId]);
+      const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2020-01-01");
+      expect(await choose(s, "named_tax", id, "exclusive")).toMatchObject({ result: "saved" });
+      expect(await endTax(s, id, to(await studioToday(tz)))).toMatchObject({ result: "ended" });
+      return asOwner(s, (q) => q(`select * from public.set_studio_tax_collection($1,2,true)`, [s.studioId])).then((r) => r.rows[0]);
+    };
+    expect(await ready("Pacific/Kiritimati", (today) => plusDays(today, -1))).toMatchObject({ result: "no_taxed_service" });
+    expect(await ready("Pacific/Pago_Pago", (today) => today)).toMatchObject({ result: "on" });
+  });
+  it("a studio with no timezone treats a tax with an end date as ended when choosing", async () => {
+    const s = await studio();
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2020-01-01");
+    await endTax(s, id, "2999-12-31");
+    await adminQuery(`update public.studios set timezone = null where id = $1`, [s.studioId]);
+    expect(await choose(s, "named_tax", id, "exclusive")).toMatchObject({ result: "tax_ended" });
+  });
   it("deleting a studio removes its taxes, service choices and settings; a direct delete is still refused", async () => {
     const s = await studio();
     await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,'2027-01-01'::date)`, [s.studioId, REG]));
