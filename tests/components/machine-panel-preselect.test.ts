@@ -3,23 +3,19 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { selectableDevices, type StudioDevice } from "@/lib/machines/selection";
 import { preselectOnlyChoice } from "@/lib/machines/preselect";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { MachineFirstSetupPanel } = await import("@/components/machines/machine-first-setup-panel");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const LEGACY = { profileId: "dectro-apilus:xcell", label: "Dectro xCell" };
 const unit = (id: string, profileId: string): StudioDevice => ({ deviceId: id, studioId: "studio-synthetic", profileId, profileVersion: MACHINE_CATALOGUE.find((p) => p.profileId === profileId && p.availability === "active")!.version, displayName: `Unit ${id}`, installedOptions: [], retiredAt: null });
 const PUR = "dectro-apilus:xcell-pur";
 const OTHER = MACHINE_CATALOGUE.find((p) => p.availability === "active" && p.profileId !== PUR && p.profileId !== LEGACY.profileId)!;
-
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); host = root = null; });
-
 const DB = { kind: "database", persisted: true };
 function mount(devices: StudioDevice[], legacy: boolean, route: { deviceId: string; modeKey: string } | null = null) {
   const legacyMachine = legacy ? LEGACY : null;
@@ -32,7 +28,6 @@ function mount(devices: StudioDevice[], legacy: boolean, route: { deviceId: stri
   const options = sel ? Array.from(sel.options).filter((o) => o.value !== "") : [];
   return { onlyChoice, options, value: sel?.value ?? "" };
 }
-
 describe("the preselect counts exactly what the picker renders", () => {
   const cases: Array<[string, () => ReturnType<typeof mount>]> = [
     ["the existing xCell alone", () => mount([], true)],
@@ -44,14 +39,12 @@ describe("the preselect counts exactly what the picker renders", () => {
   ];
   it.each(cases)("%s", (_name, run) => {
     const { onlyChoice, options, value } = run();
-    // A preselect exists exactly when the picker renders ONE entry, and it is that entry.
     expect(options.length, "control: the case renders at least one entry").toBeGreaterThan(0);
     expect(onlyChoice !== null, `rendered ${options.map((o) => o.value).join(",")}`).toBe(options.length === 1);
     if (onlyChoice) expect(value).toBe(options[0].value);
     else expect(value).toBe("");
   });
 });
-
 describe("a preselect is not a remembered choice", () => {
   it("the status says nothing is remembered yet, never 'yes'", () => {
     mount([unit("o1", OTHER.profileId)], false);
@@ -67,7 +60,6 @@ describe("a preselect is not a remembered choice", () => {
     expect(host.querySelector('[data-testid="machine-first-status"]')!.textContent).toContain("yes, for you");
   });
 });
-
 describe("the panel itself: a preselect never beats a remembered, restored or retired identity", () => {
   const LIVE = unit("live1", OTHER.profileId);
   const NATIVE = { kind: "native", deviceId: "live1" } as const;

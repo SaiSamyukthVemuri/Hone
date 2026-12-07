@@ -5,14 +5,7 @@ import {
   disinfectantStatusLabel,
   isDisinfectantAlert,
 } from "@/lib/record-keeping/disinfectant-status";
-
-// PR #280 (Chloe record-keeping feedback): read-time due/overdue status for a
-// disinfectant batch's discard/replace-by date. Pure + deterministic ("today"
-// is passed in as a studio-tz YYYY-MM-DD), so it is naturally idempotent — a
-// computed display, never a stored or sent reminder.
-
 const TODAY = "2026-06-29";
-
 describe("disinfectantDueStatus", () => {
   it("an actually-discarded batch is 'replaced' (no alert, even with a due date)", () => {
     expect(
@@ -22,13 +15,11 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("replaced");
   });
-
   it("a batch with no discard_due_date is 'none' (legacy rows read safely)", () => {
     expect(
       disinfectantDueStatus({ date_discarded: null, discard_due_date: null }, TODAY),
     ).toBe("none");
   });
-
   it("a past due date (not yet discarded) is 'overdue'", () => {
     expect(
       disinfectantDueStatus(
@@ -37,7 +28,6 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("overdue");
   });
-
   it("a due date of today is 'due_today'", () => {
     expect(
       disinfectantDueStatus(
@@ -46,7 +36,6 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("due_today");
   });
-
   it("a due date within the next 7 days is 'due_soon'", () => {
     expect(
       disinfectantDueStatus(
@@ -55,7 +44,6 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("due_soon");
   });
-
   it("a due date beyond the due-soon window is 'scheduled' (no alert)", () => {
     expect(
       disinfectantDueStatus(
@@ -64,7 +52,6 @@ describe("disinfectantDueStatus", () => {
       ),
     ).toBe("scheduled");
   });
-
   it("malformed dates collapse to 'none' (never throws)", () => {
     expect(
       disinfectantDueStatus(
@@ -74,7 +61,6 @@ describe("disinfectantDueStatus", () => {
     ).toBe("none");
   });
 });
-
 describe("isDisinfectantAlert / labels", () => {
   it("only overdue/due_today/due_soon are alerts", () => {
     expect(isDisinfectantAlert("overdue")).toBe(true);
@@ -86,16 +72,12 @@ describe("isDisinfectantAlert / labels", () => {
   });
   it("alert labels are human + factual", () => {
     expect(disinfectantStatusLabel("overdue")).toMatch(/overdue/i);
-    // Exact pin: the loose /overdue/i above survives any punctuation change, so
-    // it could not catch the label drifting. The browser spec asserts this
-    // exact text, so the producer and that assertion must agree.
     expect(disinfectantStatusLabel("overdue")).toBe("Overdue: replace now");
     expect(disinfectantStatusLabel("due_today")).toBe("Due today");
     expect(disinfectantStatusLabel("due_soon")).toBe("Due soon");
     expect(disinfectantStatusLabel("scheduled")).toBe("");
   });
 });
-
 describe("daysBetween", () => {
   it("counts whole days, sign-aware", () => {
     expect(daysBetween("2026-06-29", "2026-07-06")).toBe(7);

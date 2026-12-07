@@ -2,15 +2,12 @@ import { RuleTester } from "eslint";
 import tsParser from "@typescript-eslint/parser";
 import { describe, it } from "vitest";
 import { noComments } from "../../scripts/eslint/no-comments.mjs";
-
 RuleTester.describe = describe;
 RuleTester.it = it;
 RuleTester.itOnly = it.only;
-
 const tester = new RuleTester({
   languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true } } },
 });
-
 tester.run("no-comments", noComments, {
   valid: [
     { code: "// eslint-disable-next-line no-console\nconsole.log(1);" },

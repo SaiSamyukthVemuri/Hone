@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { OVER_INVITE_CONFIRM_LABEL, OverInviteConfirm } from "@/components/waitlist/over-invite-confirm";
 import { buildOverInvitePreview } from "@/lib/waitlist/over-invite-preview";
-
 const render = (over: { fit?: number; extra?: number; n?: number; notice?: string | null } = {}) =>
   renderToStaticMarkup(
     createElement(OverInviteConfirm, {
@@ -14,7 +13,6 @@ const render = (over: { fit?: number; extra?: number; n?: number; notice?: strin
       notice: over.notice ?? null,
     }),
   );
-
 describe("OverInviteConfirm", () => {
   it("the confirmation is an explicit, unticked box with the agreed wording", () => {
     const h = render();
