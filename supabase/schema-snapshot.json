@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 309,
+    "count": 310,
     "last": "0446_sale_tax.sql",
-    "sha256": "27ea35ca72082dfd52b8b8b52fc1a4d7c590453ddae4da28a55652126d153dd8"
+    "sha256": "9703302deee1f71c01c372b94321e4f22787c9eeee5c9794e7a2c64347e448e5"
   },
   "public": {
     "tables": [
@@ -14,6 +14,7 @@
       "appointment_settlements",
       "appointments",
       "audit_logs",
+      "auth_signup_policy",
       "block_write_receipts",
       "booking_tracking_consents",
       "calendar_connection_secrets",
@@ -219,6 +220,7 @@
       "audit_actor_is_caller",
       "audit_client_pricing_change",
       "audit_pinned_note_delete",
+      "auth_signup_policy_audit",
       "begin_appointment_email_message",
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
@@ -404,6 +406,7 @@
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hone_before_user_created",
       "hone_studio_name_is_reserved",
       "hone_studio_slug_is_reserved",
       "import_legacy_waitlist_entry",
