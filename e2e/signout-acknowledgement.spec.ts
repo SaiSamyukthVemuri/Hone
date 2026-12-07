@@ -708,9 +708,9 @@ for (const [from, to] of [
       });
 
       // Cross the breakpoint. Nothing unmounts — the other shell was always
-      // there, and is simply revealed.
+      // there, and is simply revealed. The click below waits for its trigger to
+      // be visible, so it cannot run ahead of the new layout.
       await page.setViewportSize(to.size);
-      await page.waitForTimeout(400);
 
       // Open the NOW-VISIBLE shell and look for a way to sign out again.
       await page.getByRole("button", { name: to.trigger }).click();
@@ -787,7 +787,6 @@ test.describe("SIGNOUT-02c · both shells restore after settlement", () => {
 
     for (const shell of [DESKTOP_SHELL, PHONE_SHELL]) {
       await page.setViewportSize(shell.size);
-      await page.waitForTimeout(300);
       await page.getByRole("button", { name: shell.trigger }).click();
       const panel = page.getByRole("navigation", { name: shell.nav });
       await expect(panel).toBeVisible({ timeout: 10_000 });
@@ -801,7 +800,7 @@ test.describe("SIGNOUT-02c · both shells restore after settlement", () => {
       ).toBeGreaterThan(0);
       // Close it again before switching shells.
       await page.keyboard.press("Escape");
-      await page.waitForTimeout(200);
+      await expect(panel).toBeHidden();
     }
   });
 });

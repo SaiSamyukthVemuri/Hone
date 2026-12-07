@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterAll, describe, expect, it, vi, beforeEach } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -128,8 +128,20 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
+// PARSED ONCE PER FILE RUN. Three tests below walk the same app/, lib/ and
+// components/ files with the same parser options. A syntax tree is a pure function
+// of the file's bytes, nothing here writes to the tree or edits a tree it is given,
+// so each file is read and parsed once instead of three times. About 200 MB of
+// trees, released after the last test.
+const parsedTree = new Map<string, ts.SourceFile>();
+afterAll(() => parsedTree.clear());
 function parse(file: string): ts.SourceFile {
-  return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let sf = parsedTree.get(file);
+  if (sf === undefined) {
+    sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    parsedTree.set(file, sf);
+  }
+  return sf;
 }
 function visit(node: ts.Node, fn: (n: ts.Node) => void): void {
   fn(node);
