@@ -311,7 +311,14 @@ export function TreatmentImagesManager({
   async function onArchive(id: string) {
     setError(null);
     setBusyId(id);
-    const res = await archiveTreatmentImageAction({ imageId: id, clientId });
+    let res: Awaited<ReturnType<typeof archiveTreatmentImageAction>>;
+    try {
+      res = await archiveTreatmentImageAction({ imageId: id, clientId });
+    } catch {
+      setBusyId(null);
+      setError("Could not reach Hone to archive this photo. Reload the page and check before trying again.");
+      return;
+    }
     setBusyId(null);
     if (!res.ok) {
       setError(res.error);

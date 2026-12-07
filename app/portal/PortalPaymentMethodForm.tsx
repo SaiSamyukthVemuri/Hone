@@ -339,13 +339,18 @@ function PaymentForm({
     if (!stripe || !elements) return;
     setPhase("submitting");
     setError(null);
-    const { error: stripeErr } = await stripe.confirmSetup({
-      elements,
-      redirect: "if_required",
-      confirmParams: {
-        return_url: `${window.location.origin}/portal`,
-      },
-    });
+    let stripeErr: { message?: string } | undefined;
+    try {
+      ({ error: stripeErr } = await stripe.confirmSetup({
+        elements,
+        redirect: "if_required",
+        confirmParams: {
+          return_url: `${window.location.origin}/portal`,
+        },
+      }));
+    } catch {
+      stripeErr = {};
+    }
     if (stripeErr) {
       setError(stripeErr.message ?? "Couldn't save the card.");
       setPhase("idle");
@@ -353,7 +358,7 @@ function PaymentForm({
     }
 
     setPhase("finalizing");
-    const settled = await pollForPersistence();
+    const settled = await pollForPersistence().catch(() => "pending" as const);
     if (!cancelled.current && settled === "pending") setPhase("notConfirmed");
   }
 
@@ -381,7 +386,7 @@ function PaymentForm({
 
   async function onCheckAgain() {
     setPhase("rechecking");
-    const settled = await pollForPersistence(3);
+    const settled = await pollForPersistence(3).catch(() => "pending" as const);
     if (!cancelled.current && settled === "pending") setPhase("notConfirmed");
   }
 

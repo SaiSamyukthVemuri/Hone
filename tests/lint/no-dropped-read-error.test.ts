@@ -68,7 +68,15 @@ const staleSites = (results: ESLint.LintResult[]) =>
 describe("recorded sites only shrink, and a recorded site never covers a new one", () => {
   const repoLint = new ESLint({ cwd: ROOT });
   it("every recorded file lints clean against its record: no new site, and no stale entry", async () => {
-    const results = await repoLint.lintFiles(Object.keys(baseline));
+    const typedLint = process.env.HONE_TYPED_LINT;
+    process.env.HONE_TYPED_LINT = "off";
+    let results: ESLint.LintResult[];
+    try {
+      results = await repoLint.lintFiles(Object.keys(baseline));
+    } finally {
+      if (typedLint === undefined) delete process.env.HONE_TYPED_LINT;
+      else process.env.HONE_TYPED_LINT = typedLint;
+    }
     const messages = ruleMessages(results);
     if (process.env.READS_RATCHET_WRITE === "1") {
       const next = pruneRecorded(baseline, staleSites(results));

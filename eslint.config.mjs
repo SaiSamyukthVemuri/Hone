@@ -384,6 +384,15 @@ const eslintConfig = [
   },
   {
     files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+    rules: { "max-depth": ["error", 4] },
+  },
+  // Type-aware rules. They build a TypeScript program, which takes `next lint`
+  // from ~45 s to ~180 s. HONE_TYPED_LINT=off drops them: PR CI does that for
+  // the whole-tree pass and then runs them on the PR's changed files only
+  // (`npm run lint:typed`, scripts/lint-typed-changed.mjs). Pushes to main, the
+  // nightly and a plain local `npm run lint` keep the full typed set.
+  ...(process.env.HONE_TYPED_LINT === "off" ? [] : [{
+    files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
     languageOptions: {
       // The lint-probe tests lint virtual, never-on-disk `__*_probe` files
       // through this config; the project service only knows files on disk, so
@@ -412,9 +421,8 @@ const eslintConfig = [
         { considerDefaultExhaustiveForUnions: false, requireDefaultForNonUnion: false },
       ],
       "@typescript-eslint/no-unnecessary-type-assertion": "error",
-      "max-depth": ["error", 4],
     },
-  },
+  }]),
   {
     files: ["{app,components,lib,scripts}/**/*.{ts,tsx,js,jsx,mjs,cjs}"],
     plugins: { "hone-comments": commentsPlugin },
