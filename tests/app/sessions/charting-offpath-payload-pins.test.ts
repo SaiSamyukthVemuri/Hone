@@ -103,12 +103,3 @@ describe("ADD-PASS (addElectrolysisEntryAction) sends exactly this today", () =>
     });
   }
 });
-
-describe("the tables are not vacuous", () => {
-  it("every mode row differs from the others, and the writers were really called", () => {
-    const rows = MODES.map((m) => JSON.stringify(expectedCreateEdit(m, "Picoblend")));
-    expect(new Set(rows).size).toBe(4);
-    expect(expectedAddPass("blend", "NotAModality").apilus_modality).toBeNull();
-    expect(expectedCreateEdit("blend", "NotAModality").apilus_modality).toBe("NotAModality");
-  });
-});

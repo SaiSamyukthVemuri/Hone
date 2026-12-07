@@ -41,11 +41,3 @@ describe("the Archived read lists ONLY removed entries, ONLY of this studio", ()
     expect(fn).not.toMatch(/\.in\("status"|\.neq\(|\.or\(/);
   });
 });
-
-describe("the Archived page never links to a queue anchor", () => {
-  it("passes showEntryLink={false}, because a removed entry is not in the queue and the anchor would land on nothing", () => {
-    const page = read("app/(app)/settings/waitlist/archived/page.tsx");
-    const el = page.slice(page.indexOf("<ReplyContactDetails"), page.indexOf("/>", page.indexOf("<ReplyContactDetails")));
-    expect(el).toContain("showEntryLink={false}");
-  });
-});

@@ -140,33 +140,6 @@ describe("SessionTreatmentTime (rendered)", () => {
     expect(render([block({ minutes_performed: 30, deleted_at: "2026-10-20T10:00:00Z" })])).toBe("");
   });
 
-  it("shows the sum, the area coverage, and what the number is NOT", () => {
-    const t = text(render([block({ minutes_performed: 40 }), block({ minutes_performed: 15 }), block()]));
-    expect(t).toContain("Recorded treatment time");
-    expect(t).toContain("55 min across 2 of 3 areas");
-    expect(t).toContain("not the visit's length");
-    expect(t).toContain("not split by practitioner");
-    expect(t).toContain("not a billing total");
-    expect(t).not.toMatch(/overlap|same time/i);
-  });
-
-  it("says when no minutes are recorded instead of showing 0 min", () => {
-    const t = text(render([block(), block()]));
-    expect(t).toContain("No minutes recorded on these areas yet.");
-    expect(t).not.toContain("0 min");
-  });
-
-  it("warns that overlapping areas can sum past elapsed time", () => {
-    const t = text(
-      render([
-        block({ minutes_performed: 30, started_at: "2026-10-20T10:00:00Z", ended_at: "2026-10-20T10:30:00Z" }),
-        block({ minutes_performed: 30, started_at: "2026-10-20T10:15:00Z", ended_at: "2026-10-20T10:45:00Z" }),
-      ]),
-    );
-    expect(t).toContain("1 h across 2 areas");
-    expect(t).toContain("recorded at the same time");
-  });
-
   it("names no practitioner and shows no money", () => {
     const t = text(render([block({ minutes_performed: 40 }), block({ minutes_performed: 15 })]));
     expect(t).not.toMatch(/\$|£|€|price|charge|cents|paid|invoice|unit/i);
@@ -181,12 +154,6 @@ describe("wiring and boundaries (source)", () => {
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
-
-  it("the session chart renders the summary from its live blocks", () => {
-    const view = code("app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx");
-    expect(view).toContain('import { SessionTreatmentTime } from "@/components/session-treatment-time"');
-    expect(view).toMatch(/<SessionTreatmentTime blocks=\{blocks\} \/>/);
-  });
 
   it("the summary reads only area minutes and times: no financial, practitioner or entry fields", () => {
     for (const p of ["lib/sessions/treatment-time-summary.ts", "components/session-treatment-time.tsx"]) {

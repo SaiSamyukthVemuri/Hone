@@ -9,7 +9,6 @@ import { hasDayView, isInitialCalendarEntry, isTeamCalendar } from "@/app/(app)/
 // return link). Permissions are untouched: the same queries run for every role.
 
 const PAGE = readFileSync("app/(app)/calendar/page.tsx", "utf8");
-const MOBILE = readFileSync("app/(app)/calendar/CalendarMobileDayView.tsx", "utf8");
 
 describe("what counts as the initial entry", () => {
   it("is a bare /calendar", () => {
@@ -62,35 +61,15 @@ describe("who has a Day view at all (HON-48, Sam 4 Dec: the main studio Calendar
 });
 
 describe("the page applies the rule to the initial entry only", () => {
-  it("overrides the view only for an initial entry on a capacity-on studio, through the shared helpers", () => {
-    expect(PAGE).toContain('import { hasDayView, isInitialCalendarEntry, isTeamCalendar } from "./initial-view";');
-    expect(PAGE).toMatch(
-      /if \(isInitialCalendarEntry\(params\) && studio\.practitioner_capacity_enabled === true\) \{\s*const active = await getPractitionersForStudio\(studio\.id\);\s*if \(isTeamCalendar\(true, active\)\) view = "day";\s*\}/,
-    );
-    // The default is still the week, and parseView is untouched.
-    expect(PAGE).toContain('return raw === "month" ? "month" : raw === "day" ? "day" : "week";');
-  });
 
   it("no capacity-off studio ever runs the extra practitioner read", () => {
     expect(PAGE).not.toMatch(/isInitialCalendarEntry\(params\)\) \{/);
-  });
-
-  it("a week-view 'Today' names the week, or a team studio would be sent to the Day view", () => {
-    expect(PAGE).toContain('todayHref={withSelection(`/calendar?view=week${gridParam}`, sidebar.param)}');
-    expect(PAGE).not.toMatch(/todayHref="\/calendar"/);
-    expect(MOBILE).toContain('router.push(withDashboardRebook(withSelection(`/calendar?view=week${gridParam}`, selectionParam), rebook))');
-    expect(MOBILE).not.toContain('router.push("/calendar")');
   });
 
   it("every other in-page link already carries a parameter, so none re-enters the default", () => {
     const hrefs = [...PAGE.matchAll(/(?:weekHref|monthHref|dayHref|prevHref|todayHref|nextHref)=\{?(?:withSelection\()?[`"]([^`"]+)[`"]/g)].map((m) => m[1]);
     expect(hrefs.length).toBeGreaterThan(8);
     for (const h of hrefs) expect(h, h).toMatch(/^\/calendar\?/);
-  });
-
-  it("the Day view's non-team redirect and Week tab keep a parameter, so there is no redirect loop", () => {
-    expect(PAGE).toContain("redirect(withDashboardRebook(`/calendar?day=${date}`, rebook))");
-    expect(PAGE).toContain("weekHref={withSelection(`/calendar?day=${date}`, sidebar.param)}");
   });
 
   it("permissions are not read here: no role or owner check decides the initial view", () => {

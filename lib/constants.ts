@@ -160,9 +160,9 @@ export const APILUS_MODALITIES_BY_MODE: Record<
 > = {
   // Order is practitioner-preferred (Chloe), not alphabetical. Values are
   // the stored/canonical strings (unchanged); see APILUS_MODALITY_LABELS
-  // for the clean display names. ThermoFlash sits last as older tech;
-  // MicroFlash (not in the requested shortlist) is kept selectable just
-  // above it so existing entries that use it still have an option.
+  // for the clean display names. "Thermoflash" is Dectro's Flash (Senior 3G
+  // "Thermo Flash", Junior 3G "Flash Thermo") and is labelled "Flash". Which
+  // of these a machine offers is lib/machines/apilus-modality-options.ts.
   thermo: [
     "Picoflash",
     "Meloflash",
@@ -197,7 +197,8 @@ export const APILUS_MODALITY_LABELS: Readonly<Record<string, string>> = {
   Multiplex: "MultiPlex",
   Synchro: "Synchro",
   Microflash: "MicroFlash",
-  Thermoflash: "ThermoFlash",
+  // Dectro's Flash (13.56 MHz, hundredths of a second). Stored as "Thermoflash" since 0009; only the label changed (Chloe, 6 Dec 2026).
+  Thermoflash: "Flash",
   Picoblend: "PicoBlend",
   Omniblend: "OmniBlend",
   Multiblend: "MultiBlend",

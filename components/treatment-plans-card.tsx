@@ -88,9 +88,9 @@ export function TreatmentPlansCard({
   const router = useRouter();
   // Drop the deep-link params (create_plan/returnTo) once the form closes so a
   // refresh does not reopen it. Next replace (no new history entry), no scroll;
-  // harmless when the URL is already just ?tab=treatment.
+  // harmless when the URL is already just ?tab=notes.
   const clearCreateUrlParams = () => {
-    router.replace(`/clients/${clientId}?tab=treatment`, { scroll: false });
+    router.replace(`/clients/${clientId}?tab=notes`, { scroll: false });
   };
   const [name, setName] = useState("");
   // Tracks whether the practitioner has manually edited the plan name.

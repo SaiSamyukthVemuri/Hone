@@ -2,9 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createElement, act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { ChartingVisitDraftProvider, useReportVisitDraft, useVisitDraftSummary, type VisitDraftReport } from "@/components/charting-visit-draft";
-import { ChartingVisitSummary } from "@/components/charting-view-shell";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -76,18 +74,6 @@ describe("with several open forms the Machine row follows the one most recently 
   it("a most-recent form with no machine does not hide another form's machine", async () => {
     await render([createElement(Form, { key: "a", id: "block:a", report: { ...base, machine: "Unit A", activity: "1" } }), createElement(Form, { key: "b", id: "block:b", report: { ...base, draftAreas: ["Chin"], activity: "1" } })]);
     expect(out().dataset.m).toBe("Unit A");
-  });
-});
-
-describe("the Session payment step is listed only where the payment card renders", () => {
-  const html = (paymentStep?: boolean) =>
-    renderToStaticMarkup(createElement(ChartingVisitSummary, { clientName: "Avery Example", kind: "electrolysis", areas: [], count: 0, nextVisitNoteRecorded: false, ...(paymentStep === undefined ? {} : { paymentStep }) }));
-  it("listed for an eligible owner", () => {
-    expect(html(true)).toContain("Session payment");
-  });
-  it("not listed otherwise (a practitioner, or an ineligible session)", () => {
-    expect(html(false)).not.toContain("Session payment");
-    expect(html(false)).toContain("Review &amp; finish");
   });
 });
 

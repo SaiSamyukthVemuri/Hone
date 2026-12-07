@@ -22,25 +22,27 @@ const env = (studios: string | undefined, until: string | undefined, started: st
   [LEGACY_GRACE_UNTIL_ENV]: until,
 });
 const ON = env(A, "2027-01-31T00:00:00Z");
+/** A row consent recorded before the grace started: legacy. */
+const LEGACY = "2026-11-01T00:00:00Z";
 
 describe("the three env vars, fail closed", () => {
   it("exactly 60 days is allowed; one second more is refused", () => {
-    expect(legacyConsentGrace(env(A, "2027-02-03T00:00:00Z"), A, NOW)).toBe(true);
-    expect(legacyConsentGrace(env(A, "2027-02-03T00:00:01Z"), A, NOW)).toBe(false);
+    expect(legacyConsentGrace(env(A, "2027-02-03T00:00:00Z"), A, NOW, LEGACY)).toBe(true);
+    expect(legacyConsentGrace(env(A, "2027-02-03T00:00:01Z"), A, NOW, LEGACY)).toBe(false);
   });
 
   it("Sam's 6 Dec plan: a 56-day window (STARTED + 56 days) is accepted; a 61-day one is voided entirely", () => {
     // STARTED 2026-12-05T00:00Z: + 56 days = 2027-01-30T00:00Z; + 61 days = 2027-02-04T00:00Z.
-    expect(legacyConsentGrace(env(A, "2027-01-30T00:00:00Z"), A, NOW)).toBe(true);
-    expect(legacyConsentGrace(env(A, "2027-02-04T00:00:00Z"), A, NOW)).toBe(false);
+    expect(legacyConsentGrace(env(A, "2027-01-30T00:00:00Z"), A, NOW, LEGACY)).toBe(true);
+    expect(legacyConsentGrace(env(A, "2027-02-04T00:00:00Z"), A, NOW, LEGACY)).toBe(false);
     // Voided, not trimmed: the 61-day window grants nothing even on its first day.
-    expect(legacyConsentGrace(env(A, "2027-02-04T00:00:00Z"), A, new Date("2026-12-05T00:00:01Z"))).toBe(false);
+    expect(legacyConsentGrace(env(A, "2027-02-04T00:00:00Z"), A, new Date("2026-12-05T00:00:01Z"), LEGACY)).toBe(false);
   });
 
   it("a listed studio before the end date has grace; an unlisted one does not", () => {
-    expect(legacyConsentGrace(ON, A, NOW)).toBe(true);
-    expect(legacyConsentGrace(ON, B, NOW)).toBe(false);
-    expect(legacyConsentGrace(env(`${A}, ${B}`, "2027-01-31"), B, NOW)).toBe(true);
+    expect(legacyConsentGrace(ON, A, NOW, LEGACY)).toBe(true);
+    expect(legacyConsentGrace(ON, B, NOW, LEGACY)).toBe(false);
+    expect(legacyConsentGrace(env(`${A}, ${B}`, "2027-01-31"), B, NOW, LEGACY)).toBe(true);
   });
 
   it.each([
@@ -57,13 +59,25 @@ describe("the three env vars, fail closed", () => {
     ["longer than the 60-day hard maximum", env(A, "2027-02-03T00:00:01Z")],
     ["end before start", env(A, "2026-12-04")],
   ])("%s: no grace", (_name, e) => {
-    expect(legacyConsentGrace(e, A, NOW)).toBe(false);
+    expect(legacyConsentGrace(e, A, NOW, LEGACY)).toBe(false);
   });
 });
 
 const legacyOnly = (keywords: SmsPermissionFacts["keywords"] = []): SmsPermissionFacts => ({ phone: "+16475551234", purposes: [], unwordedConsent: true, keywords });
 const STOP = { sender: SENDER, lastStopAt: "2026-12-01T00:00:00Z", lastStartAt: null };
 const STOP_THEN_START = { sender: SENDER, lastStopAt: "2026-12-01T00:00:00Z", lastStartAt: "2026-12-02T00:00:00Z" };
+
+describe("only consents that PREDATE the grace start are legacy (Codex P2 4820136861)", () => {
+  it("a row consent before STARTED has grace; at or after STARTED, missing or unreadable, none", () => {
+    expect(legacyConsentGrace(ON, A, NOW, "2026-12-04T23:59:59Z")).toBe(true);
+    expect(legacyConsentGrace(ON, A, NOW, STARTED)).toBe(false);
+    expect(legacyConsentGrace(ON, A, NOW, "2026-12-06T11:00:00Z")).toBe(false);
+    expect(legacyConsentGrace(ON, A, NOW, null)).toBe(false);
+    expect(legacyConsentGrace(ON, A, NOW, "garbage")).toBe(false);
+    // A legacy consent at an unlisted studio is still not covered.
+    expect(legacyConsentGrace(ON, B, NOW, "2026-11-01T00:00:00Z")).toBe(false);
+  });
+});
 
 describe("the verdict: grace after STOP/START, appointment purposes only", () => {
   for (const purpose of ["appointment_confirmations", "appointment_reminders"] as const) {
@@ -129,8 +143,31 @@ describe("at the send-time check: counted, logged without a phone, and no silent
     ({
       rpc: () => Promise.resolve({ data: { phone: "+16475551234", purposes: [], unworded_consent: true, keywords }, error: null }),
     }) as unknown as SupabaseClient;
-  const check = (a: SupabaseClient) =>
-    checkAppointmentSmsPermission(a, { studioId: A, phone: "+16475551234", smsType: "reminder_24h", sender: SENDER, appointmentId: "appt-1" });
+  const LEGACY_CONSENT_AT = "2026-11-01T00:00:00Z"; // before STARTED: a consent that predates the worded ledger
+  const check = (a: SupabaseClient, rowConsentAt: string | null = LEGACY_CONSENT_AT) =>
+    checkAppointmentSmsPermission(a, {
+      studioId: A,
+      phone: "+16475551234",
+      smsType: "reminder_24h",
+      sender: SENDER,
+      rowConsentAt,
+      appointmentId: "appt-1",
+    });
+
+  // Codex P2 4820136861: the grace is for consents that PREDATE the transition. A first-time public booking whose worded consent was
+  // refused (stale or missing wording version) or failed to save still stamps sms_consent_at, NOW; that stamp must not buy grace.
+  it.each([
+    ["stamped after the grace started (a refused or unsaved agreement on a new booking)", "2026-12-06T11:59:00Z"],
+    ["stamped exactly when the grace started", STARTED],
+    ["with no row consent time at all", null],
+    ["with an unreadable row consent time", "not a time"],
+  ])("a row-only consent %s gets NO grace: 'needs_fresh_consent', no grace event", async (_label, rowConsentAt) => {
+    process.env[LEGACY_GRACE_STUDIOS_ENV] = A;
+    process.env[LEGACY_GRACE_STARTED_ENV] = STARTED;
+    process.env[LEGACY_GRACE_UNTIL_ENV] = "2027-01-31";
+    expect(await check(admin(), rowConsentAt)).toEqual({ ok: false, reason: "needs_fresh_consent" });
+    expect(logs.some((l) => l.includes("sms_legacy_consent_grace_send"))).toBe(false);
+  });
 
   it("grace on: allowed, and one grace event (studio, appointment, purpose) with no phone", async () => {
     process.env[LEGACY_GRACE_STUDIOS_ENV] = A;

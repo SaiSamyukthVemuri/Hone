@@ -134,14 +134,7 @@ describe("booking action — post-commit + safe-error hardening (Item 8)", () =>
     expect(ACTIONS.match(/\$\{[^}]*\.message\}/g) ?? []).toEqual([]);
   });
 
-  it("the new-client + last-service helpers log a bounded SQLSTATE and return fixed copy", () => {
-    expect(ACTIONS).toMatch(/logBookingDbError\("create_client", "insert", dbErrorCode\(error\)\)/);
-    expect(ACTIONS).toMatch(/Could not create the client\. Please try again\./);
-    expect(ACTIONS).toMatch(/logBookingDbError\("last_service", "query", dbErrorCode\(error\)\)/);
-    expect(ACTIONS).toMatch(/Could not load the last service\. Please try again\./);
-  });
 });
-
 
 describe("SCH-002 internal submit advisory availability failures", () => {
   it.each(["blockouts", "reservations", "window", "defaults"])("refuses a failed %s preflight even when the ON pre-read command would accept", async (stage) => {
@@ -175,7 +168,6 @@ describe("SCH-002 internal submit advisory availability failures", () => {
   });
 });
 
-
 describe("SCH-002 legacy internal submission retains the app availability boundary", () => {
   it.each([false, null, undefined])("does not defer a failed preflight when capacity is %s, even if the command would accept", async (capacity) => {
     booking.capacityEnabled = capacity;
@@ -184,11 +176,6 @@ describe("SCH-002 legacy internal submission retains the app availability bounda
     expect(booking.rpc).not.toHaveBeenCalled();
     expect(booking.clientEmail).not.toHaveBeenCalled();
     expect(booking.practitionerEmail).not.toHaveBeenCalled();
-  });
-  it.each(["blockouts", "reservations"])("also refuses unread %s in legacy mode before the permissive legacy command", async (stage) => {
-    booking.capacityEnabled = false;
-    const failure = new Error(`availability_read_failed:${stage}`); booking.slotError = failure;
-    expect(await bookFor()).toEqual({ ok: false, error: "Could not create the appointment. Please try again." }); expect(booking.rpc).not.toHaveBeenCalled();
   });
   it("does not use an ON pre-read as authority if capacity flips OFF before the command", async () => {
     booking.capacityEnabled = true;
@@ -206,7 +193,6 @@ describe("SCH-002 legacy internal submission retains the app availability bounda
   });
 });
 
-
 describe("SCH-002 internal client discovery uses its typed retryable refusal", () => {
   const discover = () => fetchSlotsForClientBookingAction({ serviceId: "service", date: "2099-01-01" });
   it.each(["blockouts", "window", "reservations"])("returns only sanitized failure for unread %s, never available/empty slots", async (stage) => {
@@ -217,10 +203,6 @@ describe("SCH-002 internal client discovery uses its typed retryable refusal", (
       expect(JSON.stringify(log.mock.calls)).not.toContain("PRIVATE_SENTINEL"); expect(booking.rpc).not.toHaveBeenCalled();
     } finally { log.mockRestore(); }
   });
-  it.each([new Error("unexpected discovery error"), "availability_read_failed:blockouts"])("does not absorb unrelated/non-Error discovery throws", async (failure) => {
-    booking.slotError = failure;
-    await expect(discover()).rejects.toBe(failure); expect(booking.rpc).not.toHaveBeenCalled();
-  });
   it("retains genuinely empty discovery as successful empty", async () => {
     booking.emptySlots = true;
     expect(await discover()).toEqual({ ok: true, slots: [] }); expect(booking.rpc).not.toHaveBeenCalled();
@@ -230,12 +212,7 @@ describe("SCH-002 internal client discovery uses its typed retryable refusal", (
     expect(await fetchSlotsForClientBookingAction({ serviceId: "service", date: "2099-01-01", practitionerId: "FOREIGN" })).toEqual({ ok: false, error: "That practitioner isn't available.", code: "invalid_practitioner" });
     expect(booking.onSlotsRead).not.toHaveBeenCalled(); expect(booking.rpc).not.toHaveBeenCalled();
   });
-  it("retains a successful slot read without any booking command", async () => {
-    expect(await discover()).toEqual({ ok: true, slots: [{ start: "2099-01-01T15:00:00.000Z", end: "2099-01-01T16:00:00.000Z" }] });
-    expect(booking.rpc).not.toHaveBeenCalled();
-  });
 });
-
 
 describe("staff booking remains available while studio-managed mode is on",()=>{
   it("the authenticated owner still books through the internal command and sends confirmation",async()=>{

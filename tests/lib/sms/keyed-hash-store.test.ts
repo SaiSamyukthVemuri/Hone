@@ -89,7 +89,7 @@ describe("PROOF 2: a missing key stops sending, and stops nothing being lost", (
     noKey();
     const a = admin();
     expect(await readSmsPermissionFacts(a.client, "studio-1", P)).toEqual({ ok: false });
-    expect(await checkAppointmentSmsPermission(a.client, { studioId: "studio-1", phone: P, smsType: "reminder_24h", sender: SENDER })).toEqual({
+    expect(await checkAppointmentSmsPermission(a.client, { studioId: "studio-1", phone: P, smsType: "reminder_24h", sender: SENDER, rowConsentAt: null })).toEqual({
       ok: false,
       reason: "permission_read_failed",
     });
@@ -126,7 +126,7 @@ describe("PROOF 2: a missing key stops sending, and stops nothing being lost", (
   it("a hash_key_id the keyring does not hold (SQL says keyring_gap) is a fail-closed read, however sendable the rest looks", async () => {
     const a = admin({ ...FACTS, keyring_gap: true });
     expect(await readSmsPermissionFacts(a.client, "studio-1", P)).toEqual({ ok: false });
-    expect(await checkAppointmentSmsPermission(admin({ ...FACTS, keyring_gap: true }).client, { studioId: "studio-1", phone: P, smsType: "reminder_24h", sender: SENDER })).toEqual({
+    expect(await checkAppointmentSmsPermission(admin({ ...FACTS, keyring_gap: true }).client, { studioId: "studio-1", phone: P, smsType: "reminder_24h", sender: SENDER, rowConsentAt: null })).toEqual({
       ok: false,
       reason: "permission_read_failed",
     });

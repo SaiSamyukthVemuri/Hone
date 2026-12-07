@@ -61,13 +61,21 @@ export type AppointmentSmsPermission = { ok: true; grace?: true } | { ok: false;
  */
 export function appointmentSendVerdict(
   facts: SmsPermissionFacts,
-  input: { studioId: string; purpose: SmsConsentPurpose; sender: string | null; rowStopAt: string | null; now?: Date },
+  input: {
+    studioId: string;
+    purpose: SmsConsentPurpose;
+    sender: string | null;
+    rowStopAt: string | null;
+    /** The client row's sms_consent_at: the grace covers only a consent recorded before the grace started. */
+    rowConsentAt: string | null;
+    now?: Date;
+  },
 ) {
   return smsSendVerdict(facts, {
     purpose: input.purpose,
     sender: input.sender,
     rowStopAt: input.rowStopAt,
-    legacyGrace: legacyConsentGrace(process.env, input.studioId, input.now ?? new Date()),
+    legacyGrace: legacyConsentGrace(process.env, input.studioId, input.now ?? new Date(), input.rowConsentAt),
   });
 }
 
@@ -81,6 +89,8 @@ export async function checkAppointmentSmsPermission(
     sender?: string | null;
     /** The client row's Twilio-STOP stamp (sms_opted_out_at when sms_opt_out_source is 'twilio_stop'); it stands until a later START. */
     rowStopAt?: string | null;
+    /** The client row's sms_consent_at. Required: a legacy-consent grace is decided from it (only a consent before the grace start). */
+    rowConsentAt: string | null;
     /** For the log lines only. */
     appointmentId?: string | null;
   },
@@ -94,6 +104,7 @@ export async function checkAppointmentSmsPermission(
         purpose,
         sender: input.sender === undefined ? null : input.sender,
         rowStopAt: input.rowStopAt ?? null,
+        rowConsentAt: input.rowConsentAt,
       });
   // Never silent, never a phone: a grace send is counted (one line per send), and every refusal says why.
   const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
@@ -223,7 +234,7 @@ export async function noteProviderOptOut(
 }
 
 /**
- * The read-back behind Hone's START reply. For this phone and today's outbound sender: does at least one previously agreed purpose, at
+ * The read-back behind Hone's START reply. For this phone and the number the START was sent to: does at least one previously agreed purpose, at
  * any studio holding the number, now pass the full send verdict (`resumes`)? And does a block still stand (`stillBlocked`: an
  * unknown-sender STOP, or a Twilio-STOP row stamp the ledger has not lifted)? `{ ok: false }` when anything could not be read: the caller
  * then says nothing rather than guess.
@@ -264,7 +275,7 @@ export async function readTextingResumes(
       const rowStopAt = row.sms_opt_out_source === "twilio_stop" ? row.sms_opted_out_at : null;
       const facts = await readSmsPermissionFacts(admin, row.studio_id, e164, rowStopAt);
       if (!facts.ok) return { ok: false };
-      if (rowStopStands(facts.facts.keywords, sender, rowStopAt, null, facts.facts.stampExplained === true)) rowStampStands = true;
+      if (rowStopStands(facts.facts.keywords, sender, rowStopAt, facts.facts.stampExplained === true)) rowStampStands = true;
       if (!sender) continue;
       // The pilot allowlist, the same gate passesConsentGate applies to every appointment send: a studio off it sends nothing, so its
       // consent never reads as resumed (Codex P2 4818895769).
@@ -277,7 +288,9 @@ export async function readTextingResumes(
       if (!sendsFromThisNumber.get(row.studio_id)) continue;
       for (const purpose of SMS_CONSENT_PURPOSES) {
         // The send path's own verdict, grace included, for this row's studio.
-        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) resumes = true;
+        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt, rowConsentAt: row.sms_consent_at }).ok) {
+          resumes = true;
+        }
       }
     }
     return { ok: true, resumes, stillBlocked: unknownSenderStopStands(base.facts.keywords) || rowStampStands };

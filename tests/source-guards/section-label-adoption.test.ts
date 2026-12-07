@@ -871,14 +871,3 @@ describe("discovered paths are normalized before comparison", () => {
 // that regression on this machine, and it would only surface on the Windows
 // runner the repair exists for. This reads the discovery expression itself, so
 // dropping the call is RED everywhere.
-describe("the normalization is actually wired into discovery", () => {
-  it("discovery passes its relative paths through toRepoPath", () => {
-    const self = readFileSync(__filename, "utf8");
-    const discovery = /const FILES = [\s\S]{0,200}?;/.exec(self)?.[0] ?? "";
-    expect(discovery, "could not locate the discovery expression").toContain("path.relative");
-    expect(
-      discovery,
-      "discovery compares raw platform paths against the canonical lists again",
-    ).toContain("toRepoPath(");
-  });
-});

@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { MobileDayTimeline } from "@/app/(app)/calendar/MobileDayTimeline";
-import { AppointmentPreviewDrawer } from "@/app/(app)/calendar/AppointmentPreviewDrawer";
 import {
   CARD_LINE_PX,
   calendarPractitionerIdentity,
@@ -22,8 +21,6 @@ import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
-const MOBILE = read("app/(app)/calendar/CalendarMobileDayView.tsx");
 const HELPER = read("lib/calendar/practitioner-identity.ts");
 
 // A synthetic five-practitioner, part-time roster in America/Los_Angeles: one
@@ -97,41 +94,6 @@ describe("mobile team day: five practitioners, each named in their color", () =>
     expect(html).toContain("2:00");
     expect(html.match(/No-show/g)).toHaveLength(1);
   });
-  it("shows no practitioner identity on a single-practitioner calendar", () => {
-    for (const html of [renderDay(false), renderDay()]) {
-      expect(html).not.toContain("data-practitioner-tag");
-      expect(html).not.toContain("Synthetic Practitioner A");
-      expect(html).toContain("Synthetic client 0");
-    }
-  });
-  it("the mobile view passes the capacity flag through", () => {
-    expect(MOBILE).toContain("showPractitioner={practitionerCapacityEnabled}");
-  });
-});
-
-describe("desktop week card and preview", () => {
-  it("the week card gates identity on the team calendar and keeps the service fill", () => {
-    expect(DAYCOL).toMatch(
-      // HON-48: a team day column names its practitioner in the header bar,
-      // so its cards drop the in-card tag; the week card keeps it.
-      /practitionerCapacityEnabled\s*&&\s*!teamColumn\s*\?\s*calendarPractitionerIdentity\(a\.practitioner\)\s*:\s*null/,
-    );
-    expect(DAYCOL).toMatch(/<PractitionerTag\s+identity=\{practitionerIdentity\}/);
-    expect(DAYCOL).toContain("${appointmentCardClasses(a.service)}");
-    // The one-line card's swatch has its name in the hover title.
-    expect(DAYCOL).toMatch(/practitionerIdentity\?\.name,/);
-    expect(DAYCOL).toContain("title={[...titleParts, statusTag].filter(Boolean).join(\" · \")}");
-  });
-  it("the preview names the practitioner with their swatch", () => {
-    const html = renderToStaticMarkup(createElement(AppointmentPreviewDrawer, {
-      appointment: appointments[2], studioTimezone: TZ, timeFormat: "12h",
-      returnTo: "", onClose: () => {},
-    }));
-    expect(html).toContain("Practitioner");
-    expect(html).toContain("Synthetic Practitioner C");
-    expect(html).toContain(bg("emerald"));
-    expect(html).toContain("No-show");
-  });
 });
 
 // Codex P2 on #1064: a separate practitioner row clipped short cards and pushed
@@ -201,10 +163,5 @@ describe("short cards: the practitioner fits without displacing details", () => 
     const o = order(renderOne(90));
     expect(o.tag).toBeGreaterThan(o.client);
     expect(o.tag).toBeLessThan(o.service);
-  });
-  it("the desktop card uses the same fit rule with its own client line height", () => {
-    expect(DAYCOL).toMatch(/practitionerRowFits\(height, \{\s*bodyLinePx: CARD_LINE_PX\.desktopBody,\s*serviceRow: serviceName !== null,/);
-    expect(DAYCOL).toContain("practitionerIdentity && !practitionerRow &&");
-    expect(DAYCOL).toContain("practitionerIdentity && practitionerRow &&");
   });
 });

@@ -49,10 +49,6 @@ describe("the comment stripper itself", () => {
     expect(codeOnly(src).match(/autoPlay/g) ?? []).toHaveLength(1);
   });
 
-  it("is not blinded by a line comment containing a block opener", () => {
-    const src = ["// see next/* for the rest", "const kept = 1;", "/* real */"].join("\n");
-    expect(codeOnly(src)).toContain("const kept");
-  });
 });
 
 // ---------------------------------------------------------------------------

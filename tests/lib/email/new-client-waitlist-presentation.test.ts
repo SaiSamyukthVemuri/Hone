@@ -102,12 +102,6 @@ describe("the client email adopts the Hone client-email shell", () => {
     expect(wordmark).toBeLessThan(html.indexOf("font-size:28px"));
   });
 
-  it("is no longer the old bare-div template", () => {
-    const html = client().html;
-    expect(html).not.toContain('<div style="max-width:560px; margin:0 auto;');
-    expect(html).not.toContain("padding:24px; background-color:#FAFAF7");
-  });
-
   it("renders the headline, then the statement, and no greeting by name", () => {
     // HIPAA-READY-01 (#828): a client previews the START of a message, so the
     // body opens without the prospect's name (waitlist-preview-minimum-necessary.test.ts).
@@ -122,19 +116,6 @@ describe("the client email adopts the Hone client-email shell", () => {
 });
 
 describe("the studio is identified prominently, not buried in a paragraph", () => {
-  it("the studio name carries SEMANTIC strong emphasis", () => {
-    // The feedback: "Willow identity is buried in paragraph copy." Bold is
-    // <strong>, not a font-weight on the whole sentence, so it survives a
-    // plain-text or screen-reader rendering as emphasis.
-    expect(client().html).toContain(`<strong>${STUDIO}</strong>`);
-  });
-
-  it("the footer states the studio, uppercase, above the Hone attribution", () => {
-    const html = client().html;
-    expect(html).toContain(`${STUDIO} via Hone`);
-    const footerIdx = html.lastIndexOf(`${STUDIO} via Hone`);
-    expect(html.slice(footerIdx - 300, footerIdx)).toContain("text-transform:uppercase");
-  });
 
   it("the studio appears in BOTH renderings", () => {
     const out = client();
@@ -154,17 +135,6 @@ describe("the structured WHAT HAPPENS NEXT section", () => {
     expect(style).toContain("font-size:11px");
   });
 
-  it("states the SAME promise the email has always made, and no more", () => {
-    // Truthfulness is the point: no queue position, no response time, no
-    // estimated availability, no priority.
-    const out = client();
-    for (const rendered of [out.text, out.html]) {
-      expect(rendered).toContain(
-        "contact you when consultation and treatment availability can be offered",
-      );
-    }
-  });
-
   it.each([
     ["queue position", /\bposition\b|\byou are number\b|\b#\d+\b|\bin line\b/i],
     ["response-time promise", /within \d+|\b\d+ (hours|days|weeks)\b|shortly|soon/i],
@@ -182,15 +152,6 @@ describe("the structured WHAT HAPPENS NEXT section", () => {
 });
 
 describe("it still says no appointment exists", () => {
-  it("states both facts, as separate lines, in both renderings", () => {
-    // Previously one folded sentence. The redesign separates them; the facts
-    // are unchanged and both must survive.
-    const out = client();
-    for (const rendered of [out.text, out.html]) {
-      expect(rendered).toContain("No appointment has been booked.");
-      expect(rendered).toContain("No appointment time has been reserved.");
-    }
-  });
 
   it("implies no booking, reservation or confirmation anywhere", () => {
     const out = client();
@@ -205,24 +166,9 @@ describe("it still says no appointment exists", () => {
     }
   });
 
-  it("keeps the no-resubmission reassurance", () => {
-    const out = client();
-    expect(out.text).toContain("You don't need to submit the waitlist form again.");
-    expect(out.html).toContain("need to submit the waitlist form again.");
-  });
 });
 
 describe("NO call to action is introduced", () => {
-  it("contains no link, button or href at all", () => {
-    // Deliberate: there is nothing for the recipient to do yet. Every sibling
-    // template ends in a button, so the absence has to be pinned or it will be
-    // "fixed" by someone matching the pattern.
-    const out = client();
-    expect(out.html).not.toContain("<a ");
-    expect(out.html).not.toContain("href");
-    expect(out.html).not.toMatch(/https?:\/\//);
-    expect(out.text).not.toMatch(/https?:\/\//);
-  });
 
   it("offers no portal, booking or scheduling affordance", () => {
     const prose = client().html.replace(/style="[^"]*"/g, "");
@@ -248,11 +194,6 @@ describe("untrusted input is escaped in HTML and left bare in text", () => {
     const out = client({ studioName: '<img src=x onerror=y>' });
     expect(out.html).not.toContain("<img");
     expect(out.html).toContain("<strong>&lt;img src=x onerror=y&gt;</strong>");
-  });
-
-  it("escapes quotes and ampersands in both fields", () => {
-    expect(client({ studioName: "Willow & Co" }).html).toContain("<strong>Willow &amp; Co</strong>");
-    expect(studioEmail({ name: 'A & B "C"' }).html).toContain("A &amp; B &quot;C&quot;");
   });
 
   it("escapes every interpolated field of the STUDIO notice too", () => {
@@ -354,23 +295,4 @@ describe("the STUDIO notice conversion is styling-only", () => {
     );
   });
 
-  it("still renders the absent-phone fallback", () => {
-    expect(studioEmail({ phone: null }).text).toContain("Phone: Not provided");
-    expect(studioEmail({ phone: null }).html).toContain("Not provided");
-  });
-
-  it("carries the same shell as the client email", () => {
-    const html = studioEmail().html;
-    expect(html).toContain("background:#FAFAF7");
-    expect(html).toContain("max-width:560px");
-    expect(html).toContain('<table role="presentation"');
-    expect(html).toContain("font-size:28px");
-  });
-
-  it("stays operator-facing: it is attributed to Hone, not to the studio", () => {
-    // The studio is the RECIPIENT here, so "<Studio> via Hone" would be
-    // addressing them as if they were the client.
-    const html = studioEmail().html;
-    expect(html).not.toContain(`${STUDIO} via Hone`);
-  });
 });

@@ -1,7 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ledgerAnyStopExists } from "./consent-ledger-store";
-import { isPhoneSuppressedPhoneWide } from "./suppression";
+import { rowStopStands, stopBlocks } from "./consent-ledger";
+import { ledgerAnyStopExists, readSmsPermissionFacts } from "./consent-ledger-store";
+import { isPhoneSuppressedPhoneWide, optedOutRowsForPhone } from "./suppression";
 import {
   readClientSuppressionCandidates,
   readProspectSuppressionCandidates,
@@ -40,16 +41,25 @@ export type PhoneSuppressionAnswer = { ok: true; suppressed: boolean } | { ok: f
  */
 export type WaitlistLift = { ok: true; lifted: boolean; clearedRowIds: readonly string[] } | { ok: false };
 
+/**
+ * Which sends the answer is for. `waitlist` (the default): every stamp is terminal, START restores nothing. `appointment`: STOP is still
+ * phone-wide (a STOP to ANY number blocks, whatever number this text would come from), and only an explicit START to the number this text
+ * goes from lifts it for that number (see lookupAppointmentPhoneWideStop).
+ */
+export type PhoneSuppressionScope = "waitlist" | "appointment";
+
 export async function lookupPhoneWideSuppression(
   admin: SupabaseClient,
   phone: string,
   /**
-   * Waitlist paths only (invitation and join-acknowledgement texts). Never passed for appointment texts. An ASSESSOR, never an answer:
-   * it is called here, after this lookup's own ledger and row reads, so it sees every STOP they saw (Codex P1 on #2015). A precomputed
-   * lift could predate a STOP the ledger read just found and wrongly discard it.
+   * `scope`/`sender`: appointment texts pass scope "appointment" and the number the text goes from. `assessLift`: waitlist paths only
+   * (invitation and join-acknowledgement texts), never appointment texts. An ASSESSOR, never an answer: it is called here, after this
+   * lookup's own ledger and row reads, so it sees every STOP they saw (Codex P1 on #2015). A precomputed lift could predate a STOP the
+   * ledger read just found and wrongly discard it.
    */
-  opts: { assessLift?: () => Promise<WaitlistLift> } = {},
+  opts: { scope?: PhoneSuppressionScope; sender?: string | null; assessLift?: () => Promise<WaitlistLift> } = {},
 ): Promise<PhoneSuppressionAnswer> {
+  if (opts.scope === "appointment") return lookupAppointmentPhoneWideStop(admin, phone, opts.sender ?? null);
   const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -77,4 +87,33 @@ export async function lookupPhoneWideSuppression(
     ok: true,
     suppressed: isPhoneSuppressedPhoneWide({ candidates: candidates.filter((c) => !cleared.has(c.id)), phone }),
   };
+}
+
+// ===========================================================================
+// APPOINTMENT TEXTS: PHONE-WIDE STOP, EXPLICIT START ONLY (#2047 merged with the 0410 ledger, Sam 7 Dec)
+// ===========================================================================
+//
+// `sender` is the number this text will go from (E.164), or null when it cannot be named. Blocks when EITHER
+//   - the keyword ledger holds a STOP that still blocks `sender` (stopBlocks): a STOP sent to ANY number blocks every number, and only a
+//     START sent to `sender` after it lifts it for `sender` (Sam, 7 Dec 2026: START restores only the number that received it). With no
+//     sender named, any standing STOP blocks; or
+//   - a client or prospect row with this number carries a stamp that still stands. A Twilio-STOP stamp (every prospect stamp is one)
+//     stands until the ledger holds a START to `sender` LATER than it (any number when `sender` is null; a tie fails closed). START does
+//     not clear the stamps, so this is how an explicit START reaches a row the STOP stamped. Any other stamp (a practitioner's
+//     withdrawal) is never lifted by START.
+// Nothing here creates or restores consent: the send path's own permission check still requires consent for the purpose at the studio.
+// Any read that fails or is incomplete answers { ok: false }: the caller sends nothing.
+async function lookupAppointmentPhoneWideStop(admin: SupabaseClient, phone: string, sender: string | null): Promise<PhoneSuppressionAnswer> {
+  const [clients, prospects, facts] = await Promise.all([
+    readClientSuppressionCandidates(admin, { optedOutOnly: true }),
+    readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
+    readSmsPermissionFacts(admin, null, phone),
+  ]);
+  if (!clients.ok || !prospects.ok || !facts.ok) return { ok: false };
+  const keywords = facts.facts.phone ? facts.facts.keywords : [];
+  if (stopBlocks(keywords, sender)) return { ok: true, suppressed: true };
+  const stamped = optedOutRowsForPhone({ candidates: clients.candidates, phone }).map((r) => ({ ...r, liftable: r.sms_opt_out_source === "twilio_stop" }));
+  for (const r of optedOutRowsForPhone({ candidates: prospects.candidates, phone })) stamped.push({ ...r, liftable: true });
+  const suppressed = stamped.some((r) => !r.liftable || rowStopStands(keywords, sender, r.sms_opted_out_at));
+  return { ok: true, suppressed };
 }

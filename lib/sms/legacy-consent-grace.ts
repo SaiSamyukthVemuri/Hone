@@ -48,7 +48,20 @@ export function legacyConsentGraceWindow(env: Env, now: Date): LegacyGraceWindow
   return { studios, startedAt: new Date(started), until: new Date(until) };
 }
 
-/** Whether this studio's legacy-only consents may send appointment texts right now. */
-export function legacyConsentGrace(env: Env, studioId: string, now: Date): boolean {
-  return legacyConsentGraceWindow(env, now)?.studios.has(studioId.toLowerCase()) ?? false;
+/**
+ * Whether a row-only consent recorded at `rowConsentAt` may send this studio's appointment texts right now. Only a consent that PREDATES
+ * the grace start is legacy (Codex P2 4820136861): a stamp written after it (a first booking whose worded consent was refused for a stale
+ * or missing wording version, or failed to save) never acquires grace. A missing or unreadable time fails closed.
+ */
+export function legacyConsentGrace(env: Env, studioId: string, now: Date, rowConsentAt: string | null): boolean {
+  const window = legacyConsentGraceWindow(env, now);
+  if (!window || !window.studios.has(studioId.toLowerCase())) return false;
+  return consentPredatesGrace(window, rowConsentAt);
+}
+
+/** True only when the row consent time parses and is strictly earlier than the grace start. */
+export function consentPredatesGrace(window: LegacyGraceWindow, rowConsentAt: string | null): boolean {
+  if (rowConsentAt === null) return false;
+  const t = Date.parse(rowConsentAt);
+  return !Number.isNaN(t) && t < window.startedAt.getTime();
 }

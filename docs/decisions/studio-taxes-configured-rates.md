@@ -1,0 +1,47 @@
+# STUDIO-TAX-01: configured studio taxes, and how the tax is calculated
+
+| Field | Value |
+|---|---|
+| **Decision** | Studios charge sales tax on their own client revenue using taxes they configure in Hone (named taxes with a rate, a registration number and an effective date), with a snapshot of the tax stored on each sale. Hone calculates the total, and Stripe charges that total. Stripe Tax is not used. |
+| **Date** | 2026-12-07 |
+| **Decided by** | Sam (operator), relayed by OPS on 2026-12-07. |
+| **Status** | PROPOSED in the pull request that adds this record; ACCEPTED when it merges. |
+| **Scope of this record** | The calculation rules. The data shape and the order of slices are in the delivery plan held by OPS. |
+
+## Why configured rates and not Stripe Tax
+
+- Cash and e-transfer payments never pass through Stripe, so Hone needs its own tax record either way.
+- Studio connected accounts are Express accounts. With Stripe Tax, Hone would have to build the tax settings and registration screens itself.
+- For Canada, Stripe Tax needs each client's postal code or province, which Hone does not reliably hold.
+- If the Stripe Tax API were down, no taxed charge could be prepared.
+
+## Units
+
+- A rate is stored as an integer number of thousandths of a percent: 13% is `13000`, and QST 9.975% is `9975`. Valid rates are 1 to 30000.
+- Money is in integer cents.
+- No calculation uses floating point.
+
+## Rules (`lib/billing/tax/engine.ts`, pinned by `tests/lib/billing/tax/engine.test.ts`)
+
+1. **Tax added on top (exclusive).**
+   - `subtotal = price − discount`. A discount is applied before tax.
+   - Each tax line is `round_half_up(subtotal × rate / 100000)`, rounded separately for each line.
+   - `total = subtotal + the sum of the lines`.
+2. **Tax included in the price (inclusive).**
+   - `subtotal = round_half_up(total × 100000 / (100000 + the sum of the rates))`.
+   - The tax that remains (`total − subtotal`) is split across the lines in proportion to their rates. Leftover cents go to the largest remainders, with ties going to the earlier line.
+   - The parts therefore always add back to the total exactly.
+3. **The pricing mode is applied once**, when a price first becomes a sale. Every later figure is worked out from that sale's own snapshot and never from the current settings. This covers refunds, a part of a split payment, and a reduced bill.
+4. **A proportional share** (a refund, or one payment of a split visit) is calculated on running totals.
+   - The tax covered so far is `round_half_up(amount refunded so far × sale tax / sale total)`.
+   - This step's share is that figure minus what earlier steps already took, spread across the lines in proportion to the tax each line still has, using the same largest-remainder rule.
+   - When the refunds reach the sale total, all the tax has been reversed. The tax reversed can never exceed what the sale carried, and the subtotal of a share is never negative.
+5. **Which taxes apply.** A tax applies when its period covers the sale's tax date, with both the from and to dates counted, and the item is assigned to it. A date that cannot be read means no tax applies. Choosing which date counts as the tax date is up to the caller.
+6. **With no tax lines** the total is exactly the price minus the discount, which is today's behaviour.
+
+## Retries
+
+- The snapshot is written when the charge is prepared, before anything is sent to Stripe.
+- The amount Stripe is asked to charge is the attempt's `amount_cents`, which cannot change once prepared.
+- The existing idempotency key `hone:<reason>:<attemptId>:v1` is reused on every retry.
+- A retry therefore never recalculates the tax and cannot apply it twice.

@@ -23,7 +23,7 @@
 // This component must NOT be imported by any client-portal, public-booking,
 // email, or SMS surface. It is authenticated practitioner UI only.
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
@@ -559,6 +559,8 @@ function NoteForm({
     if (t.areas !== undefined) setAreasText(t.areas.join(", "));
     if (t.occurred_at !== undefined) setOccurredAt(t.occurred_at);
   }
+  // The editor's accessible name is its visible label ("New note" / "Revised note").
+  const bodyId = useId();
   const [yourVersion, setYourVersion] = useState<{ body: string; areas: string; occurredAt: string } | null>(null);
   // The editor's CURRENT text, kept fresh every render, for the moment a failed Discard resumes (its closure is older than the typing).
   const currentFields = useRef<NoteDraftFields>({ body, areas: parseAreas(areasText), occurred_at: occurredAt });
@@ -620,10 +622,11 @@ function NoteForm({
       )}
 
       <div className="flex flex-col gap-1">
-        <label className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+        <label htmlFor={bodyId} className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
           {mode === "revise" ? "Revised note" : "New note"}
         </label>
         <textarea
+          id={bodyId}
           name="body"
           key={bodyKey}
           readOnly={locked || revised}

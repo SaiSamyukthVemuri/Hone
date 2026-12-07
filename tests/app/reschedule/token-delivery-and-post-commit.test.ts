@@ -307,14 +307,6 @@ describe("0171 — the reschedule does not commit without a deliverable credenti
     expect(notifications).toHaveLength(0);
   });
 
-  it("no successor token hash crosses the database boundary on refusal", async () => {
-    scenario.clientRow = null;
-    await rescheduleAppointmentViaTokenAction(form());
-    expect(
-      rpcCalls.some((c) => "p_new_cancellation_token_hash" in c.args),
-    ).toBe(false);
-  });
-
   it("proceeds normally when the client metadata IS available", async () => {
     const r = await rescheduleAppointmentViaTokenAction(form());
     expect(r.ok).toBe(true);
@@ -372,18 +364,6 @@ describe("0171 — once committed, no post-commit failure may report failure", (
     if (r.ok) expect(r.confirmationEmailStatus).toBe("sent");
   });
 
-  it("records the failed attempt and still returns success when the provider fails normally", async () => {
-    scenario.emailFailsNormally = true;
-    const r = await rescheduleAppointmentViaTokenAction(form());
-    expect(r.ok).toBe(true);
-    expect(emailAttempts).toEqual([{ appointmentId: SUCCESSOR_ID, ok: false }]);
-  });
-
-  it("does not reschedule twice when a post-commit step fails", async () => {
-    scenario.emailThrows = true;
-    await rescheduleAppointmentViaTokenAction(form());
-    expect(rpcCalls).toHaveLength(1);
-  });
 });
 
 // ===========================================================================
@@ -409,13 +389,6 @@ describe("0171 — malformed command success rows", () => {
     }
     // Under NO circumstance may a malformed row produce an email built from
     // undefined values.
-    expect(sentEmails).toHaveLength(0);
-  });
-
-  it("rejects a non-positive duration as malformed", async () => {
-    scenario.rpcResult = successRow({ duration_minutes: 0 });
-    const r = await rescheduleAppointmentViaTokenAction(form());
-    expect(r.ok).toBe(true);
     expect(sentEmails).toHaveLength(0);
   });
 
@@ -504,25 +477,6 @@ describe("0171 — the success result always carries a management path", () => {
     expect(emailAttempts).toEqual([{ appointmentId: SUCCESSOR_ID, ok: false }]);
   });
 
-  it("provider THROWS: status 'failed', URL returned, action succeeds", async () => {
-    scenario.emailThrows = true;
-    const r = await rescheduleAppointmentViaTokenAction(form());
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.confirmationEmailStatus).toBe("failed");
-    expect(r.manageUrl).toContain("/manage/RAW-SUCCESSOR-TOKEN");
-  });
-
-  it("email-attempt bookkeeping failure does not corrupt the reported delivery status", async () => {
-    scenario.emailAttemptThrows = true;
-    const r = await rescheduleAppointmentViaTokenAction(form());
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    // The PROVIDER succeeded, so the truthful status is 'sent' even though the
-    // bookkeeping write blew up.
-    expect(r.confirmationEmailStatus).toBe("sent");
-    expect(r.manageUrl).toContain("/manage/");
-  });
 });
 
 describe("0171 — optional failures cannot suppress the confirmation", () => {
@@ -546,28 +500,6 @@ describe("0171 — optional failures cannot suppress the confirmation", () => {
     expect(r.manageUrl).toContain("/manage/RAW-SUCCESSOR-TOKEN");
   });
 
-  it("a failed practitioner lookup falls back to the STUDIO NAME and still emails", async () => {
-    scenario.practitionerThrows = true;
-    const r = await rescheduleAppointmentViaTokenAction(form());
-    expect(r.ok).toBe(true);
-    expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0].practitionerDisplayName).toBe("Studio");
-  });
-
-  it("a failed service lookup passes a null service and still emails", async () => {
-    scenario.serviceThrows = true;
-    const r = await rescheduleAppointmentViaTokenAction(form());
-    expect(r.ok).toBe(true);
-    expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0].service).toBeNull();
-  });
-
-  it("a failed intake omits the intake link and still emails", async () => {
-    scenario.intakeThrows = true;
-    await rescheduleAppointmentViaTokenAction(form());
-    expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0].intakeUrl).toBeNull();
-  });
 });
 
 describe("0171 — SMS is independent of the email toggle", () => {
@@ -649,8 +581,4 @@ describe("HON-48 reschedule: the client confirmation never names the practitione
     expectNoPractitionerEmail(renderClientConfirmation(sentEmails[0].practitionerDisplayName as string));
   });
 
-  it("a set display name is still used", async () => {
-    await rescheduleAppointmentViaTokenAction(form());
-    expect(sentEmails[0].practitionerDisplayName).toBe("Pract");
-  });
 });

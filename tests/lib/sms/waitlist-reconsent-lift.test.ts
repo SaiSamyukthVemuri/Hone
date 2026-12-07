@@ -158,7 +158,7 @@ describe("structurally, the lookup takes an assessor and calls it after its own 
 
   it("the option is an assessor function named assessLift; no precomputed lift or `lift` option exists, and the reader caches nothing", () => {
     const lookup = readFileSync("lib/sms/phone-suppression-lookup.ts", "utf8");
-    expect(lookup).toMatch(/opts: \{ assessLift\?: \(\) => Promise<WaitlistLift> \}/);
+    expect(lookup).toMatch(/opts: \{[^}]*\bassessLift\?: \(\) => Promise<WaitlistLift> \}/);
     expect(lookup).not.toMatch(/\blift\?:/);
     const store = readFileSync("lib/sms/waitlist-reconsent-store.ts", "utf8");
     const reader = store.slice(store.indexOf("export function waitlistLiftReader"));

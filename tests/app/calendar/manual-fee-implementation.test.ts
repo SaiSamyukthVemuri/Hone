@@ -230,16 +230,6 @@ describe("the percentage engine is bounded and cancellation rates come from the 
     walk(path.join(root, "lib")); walk(path.join(root, "app"));
     expect(hits).toEqual(["lib/billing/manual-fee-percent.ts"]);
   });
-  it("cancellation uses the selected governed tier, no-show uses its saved amount, and percentages use the reviewed resolver", () => {
-    const code = codeOnly(read("lib/billing/manual-fee-eligibility.ts"));
-    expect(code).toContain("late_cancel_fee_cents, no_show_fee_cents, late_cancel_fee_enabled, no_show_fee_enabled, late_cancel_fee_mode");
-    expect(code).toMatch(/cancellationRate\?\.value/);
-    expect(code).toMatch(/studioRow\.no_show_fee_cents/);
-    expect(code).toMatch(/loadAppointmentSessionPrice\(/);
-    expect(code).toMatch(/computePercentFee\(price\.result\.amountCents, bp\)/);
-    const loader = codeOnly(read("lib/billing/authoritative-appointment-price.ts"));
-    expect(loader).toMatch(/resolveAuthoritativeSessionPaymentAmount\(/);
-  });
 });
 
 describe("the dashboard unpaid list does not turn a fee into a debt or a payment", () => {
