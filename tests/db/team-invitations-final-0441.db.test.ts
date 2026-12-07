@@ -57,6 +57,21 @@ describe("0441 a team invitation is final once accepted or revoked", () => {
     }
   });
 
+  it("after a revoke the owner can send a fresh invitation to the same email (only one PENDING invitation per email is unique)", async () => {
+    const s = await invitation("pending");
+    const [{ email }] = await q<{ email: string }>(`select email from public.pending_invitations where id = $1`, [s.inviteId]);
+    await asUser(s.userId, (u) => u(`update public.pending_invitations set status = 'revoked' where id = $1`, [s.inviteId]));
+    const fresh = await asUser(s.userId, (u) =>
+      u(
+        `insert into public.pending_invitations (studio_id, email, invited_by, role, status)
+         values ($1, $2, $3, 'practitioner', 'pending') returning id, status`,
+        [s.studioId, email.toUpperCase(), s.practitionerId],
+      ),
+    );
+    expect(fresh.rows).toEqual([{ id: expect.any(String), status: "pending" }]);
+    expect(await inviteStatus(s.inviteId)).toBe("revoked");
+  });
+
   it("control: a pending invitation can still be revoked by the owner or accepted", async () => {
     const a = await invitation("pending");
     await asUser(a.userId, (u) => u(`update public.pending_invitations set status = 'revoked' where id = $1`, [a.inviteId]));
