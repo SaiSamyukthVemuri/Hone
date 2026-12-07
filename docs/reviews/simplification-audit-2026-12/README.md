@@ -1,6 +1,8 @@
 # Simplification audit, December 2026
 
-This is the evidence record for HON-158. It holds the audit as written, the raw lint findings it measured, and a
+This is the evidence record for HON-158. [summary.md](summary.md) is the short version: line counts at both commits,
+the findings that still hold mapped to their cleanup issues, and what the audit judged worth keeping. The rest of this
+folder is the supporting evidence. It holds the audit as written, the raw lint findings it measured, and a
 recheck of every finding against current main. **Evidence and proposal, never authority:** each cleanup PR re-verifies
 its own scope against main before it changes code.
 
