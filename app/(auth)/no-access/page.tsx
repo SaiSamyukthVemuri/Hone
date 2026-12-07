@@ -128,6 +128,11 @@ export default async function NoAccessPage({
     "checkout-unavailable":
       "Checkout is temporarily unavailable. Please try again.",
     "checkout-consent": POLICY_CONSENT_REQUIRED,
+    // Twin, 7 Dec: claim_hone_signup refuses an account that may not buy a new studio (a pending invitation, an active
+    // membership or receptionist row). Never return the form silently: say why, and send an invited owner to their invitation.
+    "another-ineligible": gate?.ownerInvitationStudio
+      ? `You have an invitation to ${gate.ownerInvitationStudio}, so this account can’t buy a new studio. Accept your invitation to open it.`
+      : "This account can’t start a new studio. Email hello@hone.care.",
   };
 
   return (
@@ -213,6 +218,11 @@ export default async function NoAccessPage({
             <PolicyConsentCheckbox />
             {reason && checkoutMessage[reason] && (
               <p role="alert">{checkoutMessage[reason]}</p>
+            )}
+            {reason === "another-ineligible" && gate?.ownerInvitationStudio && (
+              <Link href="/accept-invitation" prefetch={false} className="text-center underline">
+                Accept your invitation
+              </Link>
             )}
             <button
               className="rounded bg-neutral-900 p-3 text-white"

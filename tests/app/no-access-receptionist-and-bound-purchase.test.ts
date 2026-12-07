@@ -227,3 +227,21 @@ describe("the purchase form", () => {
     expect(html).toContain("You add your studio details after payment.");
   });
 });
+
+// Twin, 7 Dec: an account the operator invited as an owner (a pending OWNER invitation, nothing paid) that submits the purchase
+// form is refused by claim_hone_signup (state 'ineligible', reason=another-ineligible). The page used to return the same form
+// with no message at all. It must say why, and send an invited owner to their invitation instead of leaving them stuck.
+describe("a purchase refused because the account may not buy a new studio (reason=another-ineligible)", () => {
+  it("an invited owner is told why and sent to accept their invitation", async () => {
+    S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
+    const html = await render({ plan: "solo", reason: "another-ineligible" });
+    expect(html).toMatch(/<p role="alert">[^<]*invitation to Twin Operator Studio[^<]*<\/p>/);
+    expect(html).toMatch(/href="\/accept-invitation"[^>]*>Accept your invitation</);
+  });
+
+  it("any other refused account is told it can't start a new studio and whom to contact, with no invitation link", async () => {
+    const html = await render({ plan: "solo", reason: "another-ineligible" });
+    expect(html).toContain('<p role="alert">This account can’t start a new studio. Email hello@hone.care.</p>');
+    expect(html).not.toContain('href="/accept-invitation"');
+  });
+});
