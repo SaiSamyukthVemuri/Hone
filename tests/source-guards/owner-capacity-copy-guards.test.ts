@@ -8,27 +8,11 @@ import { NAV_ENTRIES } from "@/lib/search/navigation-registry";
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
-// ===========================================================================
-// OWNER CAPACITY — the copy may not out-claim the number
-// ===========================================================================
-//
-// Booking depth counts future TREATMENT appointments; `summarizeFutureTreatment`
-// deliberately excludes consultations. So an active treatment client whose only
-// future booking is a consultation belongs in the zero band — and any copy
-// promising to find people with "nothing booked" tells the owner the opposite of
-// what the figure means and sends them chasing someone already in the diary.
-//
-// WHY THIS FILE IS A CLASS GUARD RATHER THAN THREE ASSERTIONS. The same
-// over-claim was found and fixed THREE times on this branch: first the
-// treatment-time heading, then the depth bands, then the page summary, footer
-// and dashboard CTA. Each fix corrected exactly the strings that had been named
-// and swept nothing, so the next reviewer found the next copy of it. The rule is
-// pinned once, over the whole surface, instead.
-//
-// SCOPE IS DELIBERATE. This guards the OWNER-CAP surface only.
-// `app/(app)/calendar/upcoming/page.tsx` says "Nothing booked in the next two
-// weeks", which is TRUE there — that view counts every appointment, not just
-// treatment. A repo-wide ban would have been wrong.
+// Owner capacity: the copy may not out-claim the number. Booking depth counts future TREATMENT appointments
+// (`summarizeFutureTreatment` excludes consultations), so a client whose only future booking is a consultation is in
+// the zero band, and copy promising "nothing booked" tells the owner the opposite of what the figure means.
+// Constraint: scope is the OWNER-CAP surface only; app/(app)/calendar/upcoming/page.tsx counts every appointment, so
+// its "Nothing booked" is true there.
 
 const OWNER_CAP_SOURCES = [
   "app/(app)/dashboard/capacity/page.tsx",
@@ -62,10 +46,8 @@ describe("owner capacity copy — never claims more than the figure supports", (
   it("the dashboard entry point to the capacity page does not over-claim", () => {
     // Scoped to the capacity link block, not the whole dashboard: this file is
     // shared with other lanes and a whole-file ban would block them.
-    // PERF-01C: the Dashboard's secondary stack renders from
-// app/(app)/dashboard/secondary-stack.tsx behind a Suspense boundary. This
-// assertion is about what RENDERS, so it reads the COMPOSED source.
-// See tests/app/dashboard/helpers/composed-dashboard.ts.
+    // The secondary stack renders from app/(app)/dashboard/secondary-stack.tsx behind Suspense, so this reads the
+    // COMPOSED source (tests/app/dashboard/helpers/composed-dashboard.ts).
     const dash = COMPOSED_DASHBOARD;
     const at = dash.indexOf("/dashboard/capacity");
     expect(at, "the dashboard must still link to the capacity page").toBeGreaterThan(-1);

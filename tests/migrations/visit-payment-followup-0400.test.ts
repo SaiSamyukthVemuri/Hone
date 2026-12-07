@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// 0400: follow-up to 0393/0394 (two Codex P2s on #1827). Source contract; behaviour is proved in tests/db/visit-payment-followup-0400.db.test.ts.
+// 0400: follow-up to 0393/0394. Source contract; behaviour is proved in tests/db/visit-payment-followup-0400.db.test.ts.
 const UP = readFileSync("supabase/migrations/0400_visit_payment_followup.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0400_visit_payment_followup.down.sql", "utf8");
 const M0394 = readFileSync("supabase/migrations/0394_visit_payment_commands.sql", "utf8");
