@@ -79,13 +79,13 @@ describe("SCH-005 calendar range completeness", () => {
     expect(calendar.counted).toEqual([true, false, false, false, false]);
   });
   it("a row inserted between pages of a multi-page range is still returned", async () => {
-    seedAppointments(1200);
+    seedAppointments(2000);
     calendar.onRead = (page) => {
-      if (page === 1) calendar.rows.push({ ...calendar.rows[0], id: "99999" });
+      if (page === 1) calendar.rows.push({ ...calendar.rows[0], id: "01500x" });
     };
     const rows = await getAppointmentsForRange("A", START, END);
-    expect(rows.map((r) => r.id)).toContain("99999");
-    expect(rows).toHaveLength(1201);
+    expect(rows.map((r) => r.id)).toEqual(expect.arrayContaining(["01500x", "01999"]));
+    expect(rows).toHaveLength(2001);
   });
   it("retains pre-0153 color fallback across every page", async () => {
     seedAppointments(1305); calendar.missingColor = true;
