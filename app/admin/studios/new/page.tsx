@@ -5,8 +5,6 @@ import type { PendingInvitation, Studio } from "@/lib/types/database";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { createStudioWithOwnerInvite } from "./actions";
 
-// Internal operator surface; never indexed. (Belt-and-braces over the
-// /admin layout's isAdmin gate and the noindex on the app generally.)
 export const metadata = {
   title: "New studio · Admin",
   robots: { index: false, follow: false },

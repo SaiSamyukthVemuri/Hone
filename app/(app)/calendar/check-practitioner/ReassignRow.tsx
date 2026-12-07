@@ -6,8 +6,6 @@ import { reassignOpenAppointmentAction } from "./actions";
 
 type Option = { id: string; displayName: string };
 
-// One explicit, per-appointment correction. Nothing here is pre-applied: the suggestion only
-// pre-selects the dropdown, and the owner still has to press the button.
 export function ReassignRow({
   appointmentId,
   options,

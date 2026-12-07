@@ -14,13 +14,6 @@ function modeLabel(value: ElectrolysisEntry["mode"]): string | null {
   return ELECTROLYSIS_MODES.find((m) => m.value === value)?.label ?? value;
 }
 
-// Migration 0108 + chip-loading fix: structured treatment-observation chips
-// render as their own pills (separate from free-text notes). For LEGACY rows
-// (observation_chips = []) the chips are still in `comments`, so we hydrate them
-// via resolveDisplayChips so pre-0108 / legacy-form observations still render as
-// pills (the caller shows the chip-stripped free-text as the note, no
-// double-display). normalizeChips() drops any unknown value; stored data is
-// never mutated.
 function ObservationChips({ chips }: { chips: string[] }) {
   if (chips.length === 0) return null;
   return (
@@ -37,11 +30,6 @@ function ObservationChips({ chips }: { chips: string[] }) {
   );
 }
 
-// Optional treatmentParams + block are computed upstream by SessionBlocksView
-// and passed in. When omitted (legacy callers like SessionTimeline and the
-// client cheat-sheet "last session" preview), the row falls back to reading
-// entry-level fields directly. This keeps backwards compat without invoking
-// the resolver inside the row.
 export function ElectrolysisEntryRow({
   entry,
   treatmentParams,
@@ -57,17 +45,8 @@ export function ElectrolysisEntryRow({
   block?: SessionBlock | null;
   density?: "comfortable" | "compact";
   action?: React.ReactNode;
-  // "readings": compact render for entries shown INSIDE a treatment-area
-  // card whose header already shows the area + machine/probe summary. It
-  // shows only the per-pass readings + notes (no repeated area/mode/probe),
-  // which flattens the saved view. "full" (default) keeps the standalone
-  // render used by SessionTimeline and the client "last session" preview.
   variant?: "full" | "readings";
-  // In "readings", suppress the area title when it duplicates the card
-  // header's area (the one-page first entry). A pass with a different area
-  // still shows it.
   hideArea?: boolean;
-  // Optional small label for extra passes ("Pass 2").
   label?: string;
 }) {
   const params: TreatmentParams = treatmentParams ?? {
@@ -80,53 +59,25 @@ export function ElectrolysisEntryRow({
     machine_frequency: entry.machine_frequency,
   };
 
-  // Chip-loading fix: resolve the chips to show (structured column, else legacy
-  // chips hydrated from comments) and the note (chip-stripped free-text) ONCE, so
-  // pills + notes stay consistent and legacy chips reliably render. Display-only;
-  // the stored row is never rewritten here.
-  // A NATIVE block (isNativeMachineBlock) records its pulse count with the machine's own readings; the legacy entry under it holds only the
-  // database default (pulse_count 1, migration 0166), which is not what was done and must never be shown as it.
   const pulseCount = isNativeMachineBlock(block) ? null : entry.pulse_count;
   const display = resolveDisplayChips(entry.observation_chips, entry.comments);
 
-  // Migration 0042: structured blend/galvanic readings. When any are
-  // present, show grouped Galvanic / Thermolysis lines instead of the
-  // legacy intensity/duration/pulse in the meta line (avoids duplication).
-  // Legacy entries (no structured readings) keep the original display.
-  // MACHINE ORDER (Chloe): units of lye, then duration, then mA, the same
-  // order the charting forms capture them in, so a saved record reads back the
-  // way it was entered. Canonical list: lib/sessions/reading-field-order.ts.
   const galvanicParts: string[] = [];
   if (entry.units_of_lye != null) galvanicParts.push(`${entry.units_of_lye} UL`);
   if (entry.galvanic_duration_seconds != null) {
     galvanicParts.push(`${entry.galvanic_duration_seconds}s`);
   }
-  // Galvanic intensity % is a DEPRECATED reading (Chloe / PicoBlend): it is no
-  // longer shown as a current galvanic percentage in clinical display. Historical
-  // values remain in the DB and in the raw data export (see the rollout runbook's
-  // display policy); they are intentionally omitted from this practitioner-facing
-  // line so they can't be read as a current setting.
   if (entry.galvanic_ma != null) galvanicParts.push(`${entry.galvanic_ma} mA`);
 
   const isThermoish = entry.mode === "thermo" || entry.mode === "blend";
-  // MACHINE ORDER: duration, then intensity, then pulse count / pulse delay.
   const thermoParts: string[] = [];
   if (entry.thermolysis_duration_seconds != null) {
-    // PR #165. Route through formatSeconds so fractional values
-    // like 0.15 / 0.2 render as "0.15 seconds" / "0.2 seconds"
-    // instead of being silently rounded down to "0s" by the prior
-    // integer-truncating storage + bare template literal display.
-    // Whole-second values render as "1 second" / "2 seconds" so
-    // the practitioner-facing copy reads naturally.
     const label = formatSeconds(entry.thermolysis_duration_seconds);
     if (label) thermoParts.push(label);
   }
   if (entry.thermolysis_intensity_percent != null) {
     thermoParts.push(`${entry.thermolysis_intensity_percent}%`);
   }
-  // Pulse delay only reads when multiple pulses were done (pulse_count > 1) and
-  // a value was recorded. numeric may arrive as string via PostgREST, so
-  // coerce before formatting to 2 decimals.
   const pulseDelayLabel =
     pulseCount != null &&
     pulseCount > 1 &&
@@ -142,7 +93,6 @@ export function ElectrolysisEntryRow({
 
   const hasStructured = galvanicParts.length > 0 || thermoParts.length > 0;
 
-  // Primary meta line: probe size · mode · modality · pulses · intensity · duration
   const meta: string[] = [];
   if (params.probe_size) meta.push(params.probe_size);
   const mLabel = modeLabel(params.mode);
@@ -159,7 +109,6 @@ export function ElectrolysisEntryRow({
     if (entry.duration_seconds != null) meta.push(`${entry.duration_seconds}s`);
   }
 
-  // Secondary meta line: EL · probe type · machine frequency · minutes · hairs
   const sub: string[] = [];
   if (params.energy_level != null) sub.push(`EL ${params.energy_level}`);
   if (params.probe_type) sub.push(params.probe_type);
@@ -167,22 +116,14 @@ export function ElectrolysisEntryRow({
   if (params.minutes_performed != null) {
     sub.push(`${params.minutes_performed} min`);
   }
-  // Hairs move to their own line for structured entries; legacy entries keep
-  // it in the sub line.
   if (!hasStructured && entry.hairs_treated != null) {
     sub.push(`${entry.hairs_treated} hairs`);
   }
 
-  // Override badge: the entry's own mode differs from its block's mode.
-  // Only renders when BOTH are non-null. Backfilled blocks with null mode
-  // and entries with null mode never trigger the badge.
   const isOverride = Boolean(
     block && block.mode && entry.mode && block.mode !== entry.mode,
   );
 
-  // Flattened render for entries inside a treatment-area card: readings +
-  // notes only, no repeated area/mode/modality/probe (the card header shows
-  // those). Avoids the "section inside a section" duplication.
   if (variant === "readings") {
     const areaText =
       entry.areas && entry.areas.length > 0
@@ -202,9 +143,6 @@ export function ElectrolysisEntryRow({
       }
     }
     const showTop = Boolean(label) || (!hideArea && Boolean(areaText)) || isOverride;
-    // Flattened: no bordered/gray wrapper. The readings sit directly inside
-    // the treatment-area card (the card itself is the only box), which
-    // removes the "section inside a section" nesting.
     return (
       <div className="flex flex-col gap-1 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0 flex-1">

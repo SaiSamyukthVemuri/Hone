@@ -16,15 +16,7 @@ import {
 import { markDemoContactedAction } from "./actions";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// PR #265: the reminder-scheduler status is read from the Upstash heartbeat
-// (not Supabase), so it is computed outside loadConsole's Promise.all.
 export const dynamic = "force-dynamic";
-
-// PR #255: Admin Console V1. Operator-only (the /admin layout's isAdmin gate
-// covers this page). Read-only operational metadata and aggregate counts over
-// existing tables via the service-role client, NO client-level clinical data
-// (no client names, treatment notes, exposure incidents, imported memory,
-// payment internals, Stripe ids, tokens, or audit JSON is selected here).
 
 type OwnerInviteStatus = "accepted" | "pending" | "none";
 
@@ -97,15 +89,12 @@ async function loadConsole(): Promise<{
     waitlistCountRes,
     demoRes,
   ] = await Promise.all([
-    // Aggregate counts only (no row contents) for setup-health flags.
     admin
       .from("studios")
       .select(
         "id, name, slug, timezone, owner_email, created_at, practitioners(count), clients(count), services(count), studio_availability_default(count)",
       )
       .order("created_at", { ascending: false }),
-    // Owner invitations: status + studio only (the email is the owner email,
-    // which is operational metadata we already surface elsewhere).
     admin
       .from("pending_invitations")
       .select("studio_id, status")
@@ -121,9 +110,6 @@ async function loadConsole(): Promise<{
       .order("created_at", { ascending: false })
       .limit(20),
     admin.from("waitlist").select("id", { count: "exact", head: true }),
-    // Explicit projection (not select("*")), matches the discipline of every
-    // other query here and future-proofs against a later column add to
-    // demo_requests. Only the operational columns the table renders.
     admin
       .from("demo_requests")
       .select(
@@ -193,8 +179,6 @@ async function loadConsole(): Promise<{
       .length,
   };
 
-  // Supabase's typed select() returns the joined `studio` relation as either
-  // an object or an array depending on the inferred FK arity; we accept both.
   type PractitionerRaw = {
     id: string;
     display_name: string;
@@ -234,14 +218,8 @@ export default async function AdminIndexPage() {
   const { studios, overview, practitioners, waitlist, waitlistTotal, demoRequests } =
     await loadConsole();
   const lastSignIns = loadStudioListSignIns(createAdminClient(), studios.map((studio) => studio.id))
-    // An unexpected throw must show "Unknown", never fail the page.
     .catch(() => new Map<string, StudioListSignIn>());
-  // PR B (smart payment status): platform payment summary: capability
-  // COUNTS only, current-mode, via the shared presenter. No identifiers.
   const paymentSummary = await loadPlatformPaymentSummary(createAdminClient());
-  // PR #265: operator-visible health of the external every-15-min reminder
-  // scheduler. Read the Upstash heartbeat and classify server-side so the
-  // status badge does not depend on client-rendered time.
   const reminderScheduler = computeReminderSchedulerStatus(
     await readReminderHeartbeat(),
     Date.now(),
@@ -273,10 +251,6 @@ export default async function AdminIndexPage() {
   );
 }
 
-// State-driven platform payment banner (PR B). Replaces the pre-live
-// hardcoded payments-off note with the deployment's ACTUAL Stripe runtime
-// mode plus current-mode studio capability counts (counts only, no
-// identifiers). A load error is said out loud, never rendered as all-clear.
 function PaymentsBanner({ summary }: { summary: PlatformPaymentSummary }) {
   const live = summary.runtimeMode === "live";
   return (
@@ -308,9 +282,6 @@ function PaymentsBanner({ summary }: { summary: PlatformPaymentSummary }) {
   );
 }
 
-// PR: make the admin audit log (PR #374, migration 0113) discoverable from the
-// admin dashboard. Admin-only surface (the /admin layout + the /admin/audit page
-// both gate on isAdmin); this card is rendered inside the operator dashboard only.
 function AuditLogCard() {
   return (
     <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
@@ -355,9 +326,6 @@ function StudioSetupCard() {
 }
 
 function ReminderSchedulerCard({ status }: { status: ReminderSchedulerStatus }) {
-  // Four states, four distinct presentations. A ternary chain whose final
-  // `else` meant "Missing" would have silently rendered the new `degraded`
-  // state as "Missing", an explicit map keeps the card total.
   const tone =
     status.status === "healthy"
       ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
@@ -409,7 +377,6 @@ function ReminderSchedulerCard({ status }: { status: ReminderSchedulerStatus }) 
                 {status.observedIntervalMinutes} min between the last two runs
               </>
             ) : (
-              // Never imply cadence was proven from recency alone.
               "not yet measured (needs two recorded runs)"
             )}
           </dd>
@@ -424,9 +391,6 @@ function ReminderSchedulerCard({ status }: { status: ReminderSchedulerStatus }) 
       </dl>
       {status.status !== "healthy" && (
         <p className="mt-3 max-w-prose text-sm">
-          {/* OPS-01.1: name the axis that actually failed. A cadence-only
-              failure must not claim the last success is old: the age is shown
-              directly above and would contradict it. */}
           {status.status === "missing"
             ? "No successful reminder run recorded recently. "
             : status.failingAxis === "cadence"
@@ -521,7 +485,7 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
           No studios yet. Use “Create new studio” to set one up.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+        <div className="relative overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
           <table className="min-w-full text-sm">
             <thead className="bg-neutral-50 text-left text-xs uppercase tracking-wider text-neutral-500 dark:bg-neutral-900">
               <tr>

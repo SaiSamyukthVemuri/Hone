@@ -1,6 +1,3 @@
-// One preview's current image/request identity. Server actions cannot be
-// aborted, so superseded completions are ignored, including re-opening the
-// SAME image after close. No signed URL may cross a preview generation.
 export type PhotoPreviewState = {
   imageId: string;
   generation: number;

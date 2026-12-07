@@ -25,7 +25,6 @@ export function SessionTimeline({
 }: {
   clientId: string;
   sessions: SessionWithEntries[];
-  // The attribution roster: deactivated members included (HON-44 (a)).
   practitioners: ReadonlyArray<AttributionPractitioner>;
 }) {
   if (sessions.length === 0) {

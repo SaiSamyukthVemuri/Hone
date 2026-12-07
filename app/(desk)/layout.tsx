@@ -3,16 +3,6 @@ import Link from "next/link";
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { signOutFromGate } from "@/app/(auth)/no-access/actions";
 
-// The receptionist desk shell. It is NOT the practitioner shell: it never renders app/(app)/layout.tsx, so no
-// practitioner navigation, notification count, dashboard read or financial link can appear, and it runs none of that
-// layout's user-identification or analytics hooks. It mounts no analytics and sends no client data to any analytics
-// call. Every link stays under /desk and none is prefetched.
-//
-// Dynamic, private and never stored: nothing here is statically generated or shared-cached.
-//
-// A layout's redirect does not stop its page from rendering, so the guard is ALSO called by every page. The flag
-// (default off) is checked inside the guard: flag off is a 404.
-
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Front desk", robots: { index: false, follow: false } };
 

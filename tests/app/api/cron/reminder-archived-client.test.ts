@@ -242,7 +242,7 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
   };
 });
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL } from "../../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL } from "../../../lib/email/practitioner-name-leak-helpers";
 const ENV_KEYS = ["APPOINTMENT_SIGNING_SECRET", "VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "NEXT_PUBLIC_APP_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -485,7 +485,7 @@ describe("archived clients do not crowd out eligible ones in the scan budget (MS
   });
 });
 describe("HON-48 reminders: a client reminder never names the practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     (h.APPT as { practitioner: unknown }).practitioner = { display_name: displayName, email: PRACTITIONER_EMAIL };
     await run();
     expect(h.state.reminderPractitionerNames).toEqual([CLIENT_FALLBACK]);

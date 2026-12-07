@@ -1,12 +1,3 @@
-// The day's summary strip, under the date navigation. Two values, each with ONE definition:
-//   * Appointments: the day's visible appointments (cancelled ones are already excluded), the same
-//     number the roster below lists.
-//   * Booked time: booked appointment minutes inside the studio day (lib/calendar/time-insights, the
-//     calendar sidebar's definition: cancelled and voided never count, buffers are not booked time).
-// The "Clients to review" cell is gone (Sam, 4 Nov): Needs attention shows ONE count, in its own heading.
-// Display only: no write, no new read.
-
-// Each group can wrap independently when a translated label or unavailable value is long.
 const CELL = "flex min-w-0 flex-wrap items-baseline gap-x-2";
 const LABEL = "min-w-0 text-xs text-neutral-600 [overflow-wrap:anywhere] dark:text-neutral-400";
 const VALUE = "min-w-0 text-base font-semibold tabular-nums [overflow-wrap:anywhere]";
@@ -17,7 +8,6 @@ export function SummaryStrip({
   bookedTime,
 }: {
   appointmentCount: number;
-  /** Distinct clients across those appointments: the Appointments cell's sub-label. */
   clientCount: number;
   bookedTime: string;
 }) {

@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Fingerprinted baseline of the migrated, seeded local database, for tests that are
-// independent of the migration chain. See README.md. Usage:
-//   node scripts/db-baseline/cli.mjs key
-//   node scripts/db-baseline/cli.mjs build   --container supabase_db_<id>   (stack with the chain applied)
-//   node scripts/db-baseline/cli.mjs seal    --container supabase_db_<id>   (a different, EMPTY stack)
-//   node scripts/db-baseline/cli.mjs restore --container supabase_db_<id>   (an empty or used stack; DESTRUCTIVE)
-// seal and restore drop schemas: they need the paired E2E_SUPABASE_URL + HONE_LOCAL_DB_URL of the stack you own, or
-// --confirm-owned <project>; they refuse when DOCKER_HOST is set or the docker context is not local.
-// Chain qualification (upgrade, rollback, migration-chain proofs) still uses a fresh
-// `supabase db reset`; a baseline is only for independent app, DB and e2e tests.
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -29,8 +19,6 @@ const container = opt("container");
 const confirmOwned = opt("confirm-owned");
 const inputs = { migrationsDir: opt("migrations", DEFAULT_MIGRATIONS), seedFile: opt("seed", DEFAULT_SEED), allowedFile: DEFAULT_ALLOWED };
 
-// Once a restore has begun dropping schemas, ANY failure (the dump load, the ACL replay, the trigger replay, a mismatch)
-// leaves the stack wiped, never half-restored with the target's default ACLs.
 let dirty = false;
 const fail = (msg, code = 1) => {
   console.error(`baseline: ${msg}`);
@@ -43,8 +31,6 @@ const fail = (msg, code = 1) => {
 };
 process.on("uncaughtException", (e) => fail(`unexpected error: ${e && e.message ? e.message : e}`));
 const now = () => Number(process.hrtime.bigint()) / 1e9;
-// Every command that touches a container goes through here first. `destructive` commands (seal, restore) drop the public
-// and supabase_migrations schemas of that stack, so they also need proof the stack is the caller's own.
 const need = ({ destructive }) => {
   if (!container) fail("--container <database container name> is required");
   const ctx = spawnSync("docker", ["context", "show"], { encoding: "utf8" });
@@ -77,9 +63,6 @@ function restoreInto(dir) {
   psql(RESET_SQL);
   psql(readFileSync(path.join(dir, "extensions.sql"), "utf8"));
   const dump = path.join(dir, "baseline.dump");
-  // `pg_dump -n public` also emits CREATE SCHEMA public, which the reset already made.
-  // Drop that entry (and the schema comment) from the list so the restore itself can be
-  // run with --exit-on-error: any error is fatal, nothing is "ignored".
   const fdList = openSync(dump, "r");
   const list = docker(["exec", "-i", container, "pg_restore", "-l"], { stdin: fdList });
   closeSync(fdList);
@@ -99,12 +82,10 @@ function restoreInto(dir) {
   const t1 = now();
   psql(readFileSync(path.join(dir, "acl.sql"), "utf8"), { single: true });
   psql(readFileSync(path.join(dir, "triggers.sql"), "utf8"), { single: true });
-  // `dirty` stays true: the caller clears it only after the fingerprint verification PASSED.
   return { restoreSeconds: +(t1 - t0).toFixed(1), replaySeconds: +(now() - t1).toFixed(1) };
 }
 
 function wipe() {
-  // A restore that did not verify leaves nothing usable behind.
   docker(["exec", "-i", container, "psql", "-U", "supabase_admin", "-d", "postgres", "-At", "-c", RESET_SQL]);
 }
 
@@ -117,12 +98,10 @@ if (cmd === "key") {
   const k = computeKey(inputs);
   const dir = entryDir(cacheDir, k.key);
   if (existsSync(dir)) fail(`an entry for key ${k.key.slice(0, 12)} already exists; entries are immutable (delete it deliberately to rebuild)`);
-  // The source stack must hold EXACTLY this checkout's chain, applied from scratch.
   const versions = psql("select version from supabase_migrations.schema_migrations order by version;").split("\n").filter(Boolean);
   const files = readdirSync(inputs.migrationsDir).filter((n) => n.endsWith(".sql")).map((n) => n.split("_")[0]).sort();
   if (JSON.stringify(versions) !== JSON.stringify(files)) fail(`the stack's migration history (${versions.length}) is not this checkout's migration list (${files.length}); build only from a fresh \`supabase db reset\``);
   psql(readFileSync(inputs.seedFile, "utf8"));
-  // Only synthetic, migration-seeded data may ever be cached.
   {
     const f = parseFingerprint(psql(FINGERPRINT_SQL));
     const rowCounts = Object.fromEntries(f.data.map((l) => [l.slice(0, l.lastIndexOf("=")), Number(l.slice(l.lastIndexOf("=") + 1))]));

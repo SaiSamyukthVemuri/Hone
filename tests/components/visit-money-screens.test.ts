@@ -6,15 +6,11 @@ import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { visitBalance, type VisitLedger } from "@/lib/billing/visit-payments-core";
 import { visitMoneySummary, refundStatusLabel } from "@/lib/billing/visit-money";
 import { refundEffectCopy } from "@/components/split-visit-payments";
-
 vi.mock("@/app/(app)/visit-payment-actions", () => ({
   prepareSplitCardPaymentAction: vi.fn(), recordExternalPaymentAction: vi.fn(), refundExternalPaymentAction: vi.fn(), runSplitCardPaymentAction: vi.fn(),
   confirmTransferAction: vi.fn(), sendSplitCardReceiptAction: vi.fn(), getSplitStateAction: vi.fn(), startSplitBillAction: vi.fn(),
   requestSplitCardRefundAction: vi.fn(), resolveRefundReviewAction: vi.fn(), refundSplitCardAction: vi.fn(), pollSplitCardAction: vi.fn(),
 }));
-
-// Sam's acceptance: the $225 visit ($100 card, $50 cash, $75 transfer, then a $40 card refund) reads Collected $225.00, Refunded $40.00, Net $185.00 on checkout and on the
-// visit page, from the SAME helper, with the same three labels. The statement is pinned in statements-client-statement-restyle.test.ts.
 const base: VisitLedger = {
   bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
   cards: [{ kind: "card", id: "c1", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null }],
@@ -28,7 +24,6 @@ const checkout = (ledger: VisitLedger) => renderToStaticMarkup(createElement(Spl
 const visitPage = (ledger: VisitLedger) => renderToStaticMarkup(createElement(VisitMoneyBlock, { summary: visitMoneySummary(ledger), currency: "cad" }));
 const cell = (html: string, id: string) => new RegExp(`data-testid="${id}"[^>]*>([^<]*)<`).exec(html)?.[1];
 const labels = (html: string) => [...html.matchAll(/<dt[^>]*>([^<]+)<\/dt>/g)].map((m) => m[1]);
-
 describe("checkout panel", () => {
   it("shows Collected $225.00, Refunded $40.00, Net $185.00 and no 'Received'", () => {
     const out = checkout(base);
@@ -70,7 +65,6 @@ describe("checkout panel", () => {
     expect(cell(out, "money-refund_pending")).toBe("$10.00 CAD");
   });
 });
-
 describe("visit page (session payment card)", () => {
   it("shows the same three labels and figures", () => {
     const out = visitPage(base);
@@ -94,13 +88,12 @@ describe("visit page (session payment card)", () => {
     expect([cell(a, "money-collected"), cell(a, "money-refunded"), cell(a, "money-net")]).toEqual([cell(b, "visit-money-collected"), cell(b, "visit-money-refunded"), cell(b, "visit-money-net")]);
   });
 });
-
 describe("refund status and the confirmation copy (operator, 27 Nov 2026)", () => {
   it("Partially refunded for the $225 / $40 case, Fully refunded when everything came back, nothing when nothing did", () => {
     expect(refundStatusLabel(visitMoneySummary(base))).toBe("Partially refunded");
     expect(refundStatusLabel(visitMoneySummary({ ...base, refunds: [{ ...base.refunds[0], amountCents: 22500 }] }))).toBe("Fully refunded");
     expect(refundStatusLabel(visitMoneySummary({ ...base, refunds: [] }))).toBeNull();
-    expect(refundStatusLabel(visitMoneySummary({ ...base, refunds: [{ ...base.refunds[0], status: "pending_stripe" }] }))).toBeNull(); // pending money is not yet refunded
+    expect(refundStatusLabel(visitMoneySummary({ ...base, refunds: [{ ...base.refunds[0], status: "pending_stripe" }] }))).toBeNull();
   });
   it("shows it on checkout and on the visit page", () => {
     expect(cell(checkout(base), "money-refund-status")).toBe("Partially refunded");
@@ -121,9 +114,6 @@ describe("refund status and the confirmation copy (operator, 27 Nov 2026)", () =
     expect(html).not.toMatch(/becomes due again/);
   });
 });
-
-// Codex P2 on #1827: a $100 bill with a $100 transfer still AWAITING confirmation is still owed ($100.00), not "$0.00". collectableCents excludes the reserved transfer and
-// is for payment LIMITS only; the figure shown as Balance due is owedCents (collectable plus the pending transfers).
 describe("Balance due counts a pending transfer", () => {
   const pending: VisitLedger = {
     bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
@@ -145,7 +135,6 @@ describe("Balance due counts a pending transfer", () => {
     expect(src).not.toMatch(/billedStillToCollectCents = [^\n]*collectableCents/);
   });
 });
-
 describe("rollout off: an existing ledger and its recovery actions stay, new collection goes", () => {
   const pend: VisitLedger = {
     bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
@@ -164,9 +153,6 @@ describe("rollout off: an existing ledger and its recovery actions stay, new col
     expect(html).toContain("Add a payment");
   });
 });
-
-// Codex P2 on #1827: owedCents counts only RECEIVED money (succeeded live card, confirmed cash or transfer, plus succeeded price reductions). A card attempt that is ready,
-// not sent, or pending with Stripe, and a transfer awaiting confirmation, RESERVE room (collectable) but are still owed.
 describe("owedCents is received-money only; reservations reduce collectable, never owed", () => {
   const bill = { id: "b", totalCents: 10000, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" };
   const card = (status: string) => ({ kind: "card", id: "c1", amountCents: 10000, status, at: "t", platformFeeCents: null }) as never;

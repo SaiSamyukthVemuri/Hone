@@ -32,19 +32,11 @@ import {
 import { ModalityPicker } from "./ModalityPicker";
 import { SectionLabel } from "@/components/ui/section-label";
 
-// PR #156 (migration 0068). Sanity match for ?appointment_id=. Empty,
-// missing, or malformed values fall through to "no appointment in
-// scope"; the action layer re-validates the value against the
-// authenticated studio and the route's client id.
 export default async function NewSessionPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  // PR #156. The Chart session link on the client page (uncharted past
-  // appointment) and the appointment detail page forward ?appointment_id
-  // here. Both surfaces compute the value server-side; the search-param
-  // hop is just the carrier between server-rendered pages.
   searchParams?: Promise<{ appointment_id?: string; refused?: string }>;
 }) {
   const { id } = await params;
@@ -54,29 +46,13 @@ export default async function NewSessionPage({
   if (!data) notFound();
 
   const appointmentId = isAppointmentUuid(sp.appointment_id) ? sp.appointment_id : null;
-  // A present but malformed id is answered as a MISSING appointment before any lookup (and is never placed in a path).
   const malformedAppointmentId = typeof sp.appointment_id === "string" && sp.appointment_id.length > 0 && !appointmentId;
 
-  // An expected refusal, shown BEFORE the picker is offered (and again when
-  // startSessionAction redirects back here). A booking assigned to a colleague
-  // is refused (PR #156 lineage, re-enforced by start_session), and that
-  // refusal is now SAID on this page rather than reaching the generic error
-  // boundary. This is presentation only: the action and the command still
-  // refuse on their own, so the pre-check cannot widen anything.
-  // The refusal is DERIVED FROM THE APPOINTMENT AS IT IS NOW, never from the
-  // redirect's `refused` code: a revisited URL must not keep refusing after an
-  // owner reassigns the booking to this practitioner, and must not keep
-  // offering a chart the action would now refuse. The lookup is the same one
-  // the action makes (RLS-scoped to the practitioner's memberships, NOT
-  // pre-filtered to the selected studio), so an appointment in the person's
-  // OTHER studio is answered exactly like a missing one (see classifyAppointmentForStart: no existence oracle).
   let refusal: SessionStartRefusal | null = malformedAppointmentId ? "appointment_missing" : null;
   let assignedName: string | null = null;
   let assigneeInactive = false;
   if (appointmentId) {
     const supabase = await createClient();
-    // The embed MUST name the assignment FK: since migration 0174 appointments
-    // has several practitioner relationships, and an unqualified embed is PGRST201.
     const { data: appt, error: apptErr } = await supabase
       .from("appointments")
       .select(
@@ -85,10 +61,6 @@ export default async function NewSessionPage({
       .eq("id", appointmentId)
       .maybeSingle();
     if (apptErr) {
-      // Fail closed on the PRESENTATION: never offer the picker on an unknown
-      // appointment, and never treat a failed CHECK as a missing appointment:
-      // that would offer an unlinked session for a booking that may well exist.
-      // The action would still refuse or accept on its own.
       console.error(JSON.stringify({ event: "session_new_appointment_precheck_failed", code: dbErrorCode(apptErr) }));
       refusal = "check_failed";
     } else {
@@ -98,37 +70,12 @@ export default async function NewSessionPage({
       assigneeInactive = decided.assigneeInactive;
     }
   }
-  // Only a refusal about an appointment that EXISTS in this studio can link to
-  // it; a missing or foreign one would 404 on /calendar/<id>.
   const appointmentLinkable =
     !!appointmentId && refusal !== "appointment_missing";
   const refusalCopy = refusal ? sessionStartRefusalCopy(refusal, assignedName, { assigneeInactive }) : null;
-  // Starting WITHOUT the appointment link is the recovery that always exists
-  // when the booking cannot be charted from here (it is gone, or its assignee
-  // can no longer sign in). No appointment_id is sent, so nothing is linked.
   const offerUnlinkedStart =
     refusal === "appointment_missing" || (refusal === "assigned_elsewhere" && assigneeInactive);
 
-  // PR #190 (clinical memory). The most recent previous session + its
-  // blocks, condensed into the context panel below. This is the
-  // five-second read before charting a returning client: last area,
-  // settings, tolerance, reaction, caution, and the note left for
-  // today. First-visit clients simply see no panel.
-  //
-  // The candidate used to be the newest session ROW (`order started_at desc
-  // limit 1`), which is wrong here more often than anywhere else in the app:
-  // tapping a modality on THIS page creates an empty session immediately, so an
-  // abandoned attempt, or a newer administrative row, or a laser session for a
-  // client mid-transition, permanently won the lookup and rendered a
-  // "Previous session context" heading over an empty body while the real
-  // treatment sat one row below. It is now the newest CHARTED session
-  // (lib/sessions/charted-session.ts), the same definition the live charting
-  // screen's point-of-care memory card uses.
-  //
-  // This also REMOVES two round-trips: the client's sessions and their live
-  // entries already arrived with getClientById above, and the prior blocks now
-  // carry their structured areas in the same select instead of needing a
-  // separate attachStructuredAreas pass.
   const lastTreatment = await loadLastChartedTreatment({
     studioId: studio.id,
     sessions: data.sessions,
@@ -137,22 +84,9 @@ export default async function NewSessionPage({
   let previousSummary: LastSessionSummary | null = null;
   let previousMeta: { startedAt: string; modality: string; sessionId: string } | null =
     null;
-  // Non-null when the selected treatment is genuinely charted but carries NO
-  // settings blocks: a LASER visit (which charts into laser_entries) or
-  // pre-0019 legacy electrolysis (which charted straight into entries).
-  //
-  // The selector deliberately accepts both, and it is right to: a laser visit
-  // IS the last treatment for a client mid-transition. But every block-shaped
-  // summary is empty for them: buildLastSessionSummary still returns a TRUTHY
-  // object with `areas: []`, so this panel used to render its heading and date
-  // over nothing at all. It now says what the record actually is, using the
-  // SAME copy the charting screen's memory card uses.
   let blocklessNote: string | null = null;
   if (lastTreatment) {
     previousSummary = buildLastSessionSummary({
-      // Charting unification: the adapter feeds each block's LIVE entries'
-      // observation_chips through so the reaction line reads the unified
-      // representation.
       blocks: toClinicalSummaryBlocks(lastTreatment.blocks),
       nextSessionNote: lastTreatment.session.next_session_note ?? null,
     });
@@ -221,8 +155,6 @@ export default async function NewSessionPage({
               </Link>
             )}
             {offerUnlinkedStart && (
-              // The copy offers starting WITHOUT the appointment; this is that path
-              // (no appointment_id, so nothing is linked to a missing booking).
               <Link href={`/clients/${encodeURIComponent(id)}/sessions/new`} className="inline-flex min-h-[44px] items-center font-medium hover:underline">
                 Start a session without an appointment
               </Link>
@@ -251,9 +183,6 @@ export default async function NewSessionPage({
               · {previousMeta.modality}
             </span>
           </p>
-          {/* A charted visit with no settings blocks (laser / legacy
-              entry-only) renders the truthful fallback INSTEAD of an empty
-              AreaSummaries. The plan still shows below either way. */}
           {blocklessNote ? (
             <div className="flex flex-col gap-2">
               <p
@@ -270,15 +199,12 @@ export default async function NewSessionPage({
               </Link>
             </div>
           ) : (
-            /* PR #191: per-treatment-area mini-summaries plus the ONE
-               combined From last visit box (watch + plan). */
             <AreaSummaries summary={previousSummary} />
           )}
           <FromLastVisitForToday summary={previousSummary} />
         </section>
       )}
 
-      {/* Never offer the picker for a chart the action would refuse. */}
       {!refusalCopy && <ModalityPicker clientId={id} appointmentId={appointmentId} />}
     </div>
   );

@@ -15,12 +15,10 @@ export function VisitActionRow({
   consultation,
   intake,
 }: {
-  /** The owner's Checkout / Mark completed control (or its status badge). Null for a practitioner who cannot check out. */
   checkout: ReactNode;
   rebookHref: string;
   chartHref: string | null;
   clientHref?: string;
-  /** The resolved next action, or null when it would only repeat the Chart button. */
   nextAction: { href: string; label: string } | null;
   consultation: { href: string; label: string };
   intake: { href: string; label: string } | null;
@@ -42,15 +40,11 @@ export function VisitActionRow({
             {nextAction.label}
           </PendingLink>
         )}
-        {/* One link per destination: skipped when the next action already opens the client ("Open client", "Review Before Today"). */}
         {clientHref && nextAction?.href !== clientHref && (
           <PendingLink href={clientHref} data-testid="today-open-client" pendingLabel="Opening client…" className={QUIET_ACTION_CLASS}>
             Open client
           </PendingLink>
         )}
-        {/* Consultation notes in ONE TAP from the Dashboard. It NAVIGATES to the canonical practitioner writer
-            (/clients/<id>?tab=notes, client_clinical_notes) exactly as the appointment-side ConsultationNotesCard does.
-            No modal, no drawer, no second textarea, no second note action, no second clinical-note loader. */}
         <PendingLink href={consultation.href} data-testid="today-consultation-notes" pendingLabel="Opening client…" className={QUIET_ACTION_CLASS}>
           {consultation.label}
         </PendingLink>
@@ -64,10 +58,6 @@ export function VisitActionRow({
   );
 }
 
-/**
- * The private reminder written for the very next session. It always has its OWN BLUE box, apart from the yellow
- * pinned notes. Whether it exists at all (and so when it expires) is decided upstream by immediateVisitPlans.
- */
 export function NextSessionReminder({ note }: { note: string }) {
   return (
     <section

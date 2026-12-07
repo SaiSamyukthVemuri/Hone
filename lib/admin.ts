@@ -1,39 +1,7 @@
-// Email allowlist for the /admin portal. Membership grants read access
-// across all studios via the service-role client.
-//
-// Source of truth is the ADMIN_EMAILS env var (comma-separated). Set
-// ADMIN_EMAILS in prod to manage the allowlist without a code change,
-// e.g.
-//
-//   ADMIN_EMAILS=you@example.com,other@example.com
-//
-// Fail-closed in production
-// -------------------------
-// When NODE_ENV === "production" and ADMIN_EMAILS is unset or empty,
-// `isAdmin` returns false for every caller. There is no hardcoded
-// production fallback. The previous DEFAULT_ADMIN_EMAILS list (which
-// granted admin to a single known address as a lockout-prevention
-// crutch) has been removed because it papered over a missing config
-// in any environment that booted without ADMIN_EMAILS set. A missing
-// env in prod is now visible (admin actions return their early-exit
-// path; admin UI routes redirect) and a one-time error is logged so
-// the operator can fix the config.
-//
-// Local development
-// -----------------
-// DEFAULT_ADMIN_EMAILS is empty: no personal address is kept in the
-// repository. To reach /admin locally, set ADMIN_EMAILS in .env.local
-// (see .env.local.example). The e2e harness sets it in
-// e2e/helpers/local-env.ts. Production behaviour is unchanged: it reads
-// ADMIN_EMAILS only and fails closed when it is unset.
-
 const DEFAULT_ADMIN_EMAILS: ReadonlyArray<string> = [];
 
 let missingEnvWarned = false;
 
-// Exported for LEAD-ALERT-01: the operator lead alert may only go to an
-// address on this same allowlist, read from the env alone (never the
-// non-production fallback below).
 export function parseAdminEmails(raw: string | undefined): ReadonlyArray<string> {
   if (!raw) return [];
   return raw
@@ -46,13 +14,9 @@ function getAdminEmails(): ReadonlyArray<string> {
   const fromEnv = parseAdminEmails(process.env.ADMIN_EMAILS);
   if (fromEnv.length > 0) return fromEnv;
 
-  // Production: fail closed. No fallback admin.
   if (process.env.NODE_ENV === "production") {
     if (!missingEnvWarned) {
       missingEnvWarned = true;
-      // Sanitized server-side log so the operator notices a missing
-      // env without leaking config details to any user-visible
-      // response. No emails or secrets included.
       console.error(
         JSON.stringify({
           event: "admin_emails_missing_in_production",
@@ -64,12 +28,59 @@ function getAdminEmails(): ReadonlyArray<string> {
     return [];
   }
 
-  // Non-production: dev fallback so local development does not need
-  // an .env entry to hit /admin.
   return DEFAULT_ADMIN_EMAILS;
 }
 
-export function isAdmin(email: string | null | undefined): boolean {
-  if (!email) return false;
-  return getAdminEmails().includes(email.toLowerCase());
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+let missingIdsWarned = false;
+let invalidIdsWarned = false;
+
+export function parseAdminUserIds(raw: string | undefined): ReadonlyArray<string> {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => UUID_PATTERN.test(entry));
+}
+
+function logOnce(event: string): void {
+  console.warn(
+    JSON.stringify({
+      event,
+      environment: process.env.NODE_ENV,
+      timestamp: new Date().toISOString(),
+    }),
+  );
+}
+
+function getAdminUserIds(): ReadonlyArray<string> | null {
+  const raw = process.env.ADMIN_USER_IDS;
+  if (!raw || raw.replace(/[\s,]/g, "").length === 0) {
+    if (process.env.NODE_ENV === "production" && !missingIdsWarned) {
+      missingIdsWarned = true;
+      logOnce("admin_user_ids_missing_in_production");
+    }
+    return null;
+  }
+  const ids = parseAdminUserIds(raw);
+  if (ids.length === 0 && !invalidIdsWarned) {
+    invalidIdsWarned = true;
+    logOnce("admin_user_ids_invalid");
+  }
+  return ids;
+}
+
+export type AdminCandidate = {
+  id: string;
+  email?: string | null;
+};
+
+export function isAdmin(user: AdminCandidate | null | undefined): boolean {
+  const ids = getAdminUserIds();
+  if (!user || !user.id || !user.email) return false;
+  if (!getAdminEmails().includes(user.email.toLowerCase())) return false;
+  if (ids === null) return true;
+  return ids.includes(user.id.toLowerCase());
 }

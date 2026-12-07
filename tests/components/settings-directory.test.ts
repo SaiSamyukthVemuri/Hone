@@ -3,13 +3,11 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { SettingsDirectory } from "@/components/settings/settings-directory";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ href, children }: { href: string; children: ReactNode }) =>
     createElement("a", { href }, children),
 }));
-
 it("opens matching controls directly and restores all categories and focus when cleared", () => {
   const host = document.createElement("div");
   const root = createRoot(host);

@@ -9,7 +9,8 @@ only by the managed runtime update. Nothing this route returns changes that.
 
 ## Who can call it
 
-Only a signed-in user whose email is on the `ADMIN_EMAILS` allowlist, through
+Only a signed-in user whose email is on the `ADMIN_EMAILS` allowlist (and, when
+`ADMIN_USER_IDS` is set, whose account id is on that list too), through
 `isAdmin` in `lib/admin.ts`, the same gate as `/admin`. There is no new
 allowlist, role or environment variable. In production an unset or empty
 `ADMIN_EMAILS` refuses everyone.

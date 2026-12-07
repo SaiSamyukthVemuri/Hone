@@ -7,27 +7,6 @@ import { updateStudioPolicyAction } from "./actions";
 import { MarkdownLiteTextarea } from "./PostcareEditingHelpers";
 import { actionFailureMessage } from "@/lib/actions/action-result";
 
-// Per-studio cancellation / no-show policy editor (C2a-core).
-//
-// Owner-authored content. Saved text will be shown to clients above
-// the card-on-file consent block in a future release; this PR does
-// not collect cards, does not write payment_consents, and does not
-// enable card collection.
-//
-// Both textareas are standard controlled inputs (Postcare PR #92 had
-// a placeholder-confusion bug; here we render the example wording in
-// a separate selectable block above the field instead of using the
-// HTML placeholder for it).
-//
-// Save behaviour: the server action bumps policy_version +
-// policy_updated_at only when the saved text actually differs from
-// the row's current text. A no-op save does not advance the version.
-//
-// Hard rules baked into the form:
-//   - Saving does NOT enable card collection.
-//   - Saving does NOT charge anyone.
-//   - Saving does NOT change require_card_on_file.
-
 type Props = {
   initial: {
     cancellation_policy_text: string;
@@ -67,7 +46,7 @@ export function PolicySettingsForm({ initial }: Props) {
       try {
         const result = await updateStudioPolicyAction(fd);
         if (!result.ok) {
-          feedback.failed(result.error); // typed values stay in the fields
+          feedback.failed(result.error);
           return;
         }
         setSaved({ cancellation, noShow });
@@ -81,20 +60,11 @@ export function PolicySettingsForm({ initial }: Props) {
   return (
     <form onSubmit={handleSubmit} className="flex max-w-2xl flex-col gap-6">
       <div className="flex flex-col gap-2">
-        {/* The view heading (Cancellation policy) comes from the route. */}
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
           These policies are shown to clients in the portal when they sign
           the card-on-file authorization. Saving these policies does not
           collect a card or charge anyone.
         </p>
-        {/* Formatting help mirrors PostcareSettingsForm so practitioners
-            who edited postcare already know the shortcuts and tokens.
-            The same lib/email/markdown-lite.ts renderer will format the
-            text when it is shown to clients (deferred render, gated on
-            card-on-file). MarkdownLiteTextarea wraps the textarea with
-            a Bold / Italic / Bullet toolbar and Cmd+B / Cmd+I keyboard
-            shortcuts; storage is unchanged (still the same markdown-lite
-            string the renderer already understands). */}
         <div className="mt-1 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
           <p className="font-medium text-neutral-800 dark:text-neutral-200">
             Formatting

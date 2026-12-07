@@ -5,26 +5,6 @@ import type {
 } from "@/lib/booking/new-client-readiness";
 import { isLaunchComplete, type LaunchStudioFacts } from "@/lib/settings/launch-completion";
 
-// ===========================================================================
-// The owner's setup card: which of FIVE states the studio is in.
-// ===========================================================================
-//
-// PURE. Reads nothing; takes the canonical readiness verdict and the studio
-// facts the page already holds. It adds no flag and no column.
-//
-//   hidden           nothing to show: every launch requirement is satisfied
-//   incomplete       at least one structural requirement is missing
-//   paused_by_owner  the ONLY thing between this studio and "ready" is the
-//                    owner's own admission choice (not accepting new clients,
-//                    or waitlist instead of booking). That is not unfinished
-//                    setup and must not be presented as a to-do.
-//   finish_launch    booking is ready, but the launch checklist still has
-//                    items (confirmation emails, aftercare text, policies)
-//   unknown          an authority could not be read; nobody has evidence either way
-//
-// Non-owners get `hidden`: setup is owner-only.
-
-// Blockers that are a deliberate admission CHOICE, not a missing setup step.
 export const OWNER_CHOICE_KEYS: ReadonlySet<NewClientBlockerKey> = new Set([
   "admission_closed",
   "wait_admission",
@@ -36,7 +16,6 @@ export type SetupCardState =
       kind: "incomplete";
       remaining: number;
       next: NewClientBlocker | null;
-      // True when a read failed, so `remaining` is a lower bound.
       listMayBeIncomplete: boolean;
     }
   | { kind: "paused_by_owner"; choices: NewClientBlocker[] }

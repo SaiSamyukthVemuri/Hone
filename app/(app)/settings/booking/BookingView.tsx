@@ -18,21 +18,11 @@ import {
 } from "@/components/settings/view-heading";
 import { fieldControlClass } from "@/components/ui/field";
 
-// Plain option labels for the buffer select. The "Recommended" hint
-// is no longer inlined here because that crowded the select control
-// (especially on narrow widths, where the caret got cramped against
-// the parenthetical). The recommendation is now surfaced next to the
-// field label and in the helper text below the field.
 function bufferOptionLabel(minutes: number): string {
   if (minutes === 0) return "No buffer";
   return `${minutes} minutes`;
 }
 
-// Renders a calm green/red banner above the form after the save
-// action redirected back with a status query param. Server-rendered;
-// no client component needed. The banner stays until the next
-// navigation so the practitioner can read it without it auto-hiding
-// while their thumb is somewhere else on a phone screen.
 function SaveBanner({
   saved,
   error,
@@ -64,17 +54,10 @@ function SaveBanner({
 
 export type BookingViewKind = "link" | "window";
 
-// One focused Booking view (R2): the booking link or the booking window, each
-// its own route. Both save through updateStudioBookingPrefsAction, which now
-// writes ONLY the fields its form carries (so one view's save can never reset the
-// other's fields to defaults) with every per-field validation unchanged. The
-// hidden `view` field only picks which route the result banner returns to.
 export async function BookingView({
   view,
   searchParams,
 }: {
-  // Next 15 App Router: searchParams is async. saved / error come from the
-  // query string written by the redirect()s in the booking actions.
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
   view: BookingViewKind;
 }) {
@@ -83,8 +66,6 @@ export async function BookingView({
   const errorParam = params.error;
   const saved =
     (Array.isArray(savedParam) ? savedParam[0] : savedParam) === "1";
-  // `?error=` carries a CODE; only a recognised code becomes one of the fixed
-  // sentences, so a crafted link cannot write its own words in the banner.
   const errorMessage = errorParam === undefined ? null : bookingSettingsErrorSentence(errorParam);
 
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -228,9 +209,6 @@ export async function BookingView({
     );
   }
 
-  // The studio-owned mode, from the one authority that owns it. UNKNOWN is
-  // rendered as its own state below rather than pre-selecting a choice the
-  // owner did not make.
   const admission = await getNewClientAdmissionMode(studio);
 
   return (
@@ -248,11 +226,6 @@ export async function BookingView({
         <BookingLinkCard slug={studio.slug} origin={appOrigin} variant="card" />
       </section>
 
-      {/* NEW-CLIENT-MODE-01. Its own form because it is its own authority: the
-          database command re-derives owner role, so this cannot be a field that
-          rides along with the general preferences save. NEW CLIENTS ONLY -
-          stated in the copy, because an owner choosing "not accepting" needs to
-          know their existing clients keep booking. */}
       <section id="admission-options" className="flex scroll-mt-36 flex-col gap-3">
         <label
           id="new-client-admission"

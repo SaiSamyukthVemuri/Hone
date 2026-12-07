@@ -8,58 +8,16 @@ import {
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import type { LastSessionSummary } from "@/lib/sessions/clinical-summary";
 
-// "Last visit / what we did last time", a scannable, retrospective
-// recap at the TOP of the client Overview tab (Chloe: "on the client
-// overview I want to clearly see what we did last time").
-//
-// This is a PRESENTATION surface only. Every value comes from the
-// SINGLE last completed session, already loaded + summarized on the
-// client page:
-//   * header (date/modality/performer/duration/aftercare) from the
-//     last-treatment session row + its blocks,
-//   * areas + settings/probe/tolerance/response from the SAME
-//     buildLastSessionSummary() output the charting + Sessions-tab
-//     surfaces render (via <AreaSummaries>), and
-//   * watch/next-visit note via the SAME <FromLastVisitForToday> band.
-//
-// It reuses those helpers rather than re-deriving anything, so there is
-// no second/parallel summary function and no duplicated clinical logic.
-//
-// ACCURACY: the `summary` passed in MUST be the strictly-last-session
-// summary (built from the last treatment's own blocks + next-session
-// note), never a cross-history rollup (e.g. Treatment Intelligence
-// "latest-across-history" fields, or the "newest session that has a
-// watch/plan" pre-client source). "What we did last time" means that
-// one visit.
-//
-// Overview stays clinical-first: this card intentionally does NOT show
-// session price (that stays on the Sessions-tab "Last treatment" card).
-// The forward-looking BeforeToday prep card is unchanged and separate:
-// BeforeToday = "remember today / for next visit"; this = "last visit".
-
 type LastVisitCardProps = {
   clientId: string;
-  // Null when the client has no charted session yet -> empty state.
   sessionId: string | null;
   startedAt: string | null;
   modality: string | null;
   performerName: string | null;
-  // 0085 aftercare-explained stamp on the last session (already loaded).
   aftercareExplainedAt: string | null;
-  // Sum of the last session's block minutes (derived from already-loaded
-  // blocks; not a new query).
   totalMinutes: number | null;
-  // False when a newer, still-uncharted session exists (say so quietly
-  // rather than blanking the card).
   isLatestSession: boolean;
-  // The strictly-last-session summary (buildLastSessionSummary output).
   summary: LastSessionSummary | null;
-  // CLIN-01-B. TRUE only when the profile's session_blocks read FAILED, so
-  // nothing below is known: not the areas, not the watch note, and not whether
-  // a treatment exists at all. Checked BEFORE `sessionId`, because a failed
-  // read leaves `sessionId` null for exactly the clients whose history is
-  // longest. "No recorded visits yet." is a clinical claim, reserved for a read
-  // that SUCCEEDED and found nothing.
   unavailable: boolean;
 };
 
@@ -85,10 +43,6 @@ export function LastVisitCard({
           What we did last time
         </p>
       </div>
-      {/* CLIN-01-B: unavailable first. A partial card is not an option here
-          either: the watch/next-visit band comes from the same failed read, so
-          a header with the band silently missing reads as "nothing to watch
-          for". */}
       {unavailable ? (
         <ClinicalUnavailableNotice testId="last-visit-unavailable" />
       ) : sessionId && startedAt ? (
@@ -106,8 +60,6 @@ export function LastVisitCard({
                     totalMinutes > 0 &&
                     ` · ${totalMinutes} min`}
                 </div>
-                {/* A newer uncharted session exists; say so quietly
-                    instead of implying this is the very latest visit. */}
                 {!isLatestSession && (
                   <p className="mt-1 text-xs text-neutral-500">
                     Most recent charted treatment. A newer session has no
@@ -123,8 +75,6 @@ export function LastVisitCard({
               </Link>
             </div>
 
-            {/* Aftercare status: clinical, already loaded (0085 stamp).
-                Read-only signal; never a re-send or a write. */}
             <div className="mt-3">
               {aftercareExplainedAt ? (
                 <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
@@ -137,11 +87,6 @@ export function LastVisitCard({
               )}
             </div>
 
-            {/* Areas treated: the SAME single-last-session summary the
-                charting + Sessions-tab surfaces render. Reused, never
-                recomputed. Legacy/laser sessions without treatment areas
-                fall back to a quiet pointer; the full per-entry detail
-                lives behind "Open session". */}
             {summary && summary.areas.length > 0 ? (
               <div className="mt-3">
                 <AreaSummaries summary={summary} />
@@ -153,10 +98,6 @@ export function LastVisitCard({
             )}
           </div>
 
-          {/* Watch / next-visit note from the SINGLE last session
-              (strictly last-session, not a cross-history rollup).
-              Flush footer band; omitted cleanly when there is nothing
-              to say. */}
           {summary && hasFromLastVisitContent(summary) && (
             <FromLastVisitForToday summary={summary} attached />
           )}

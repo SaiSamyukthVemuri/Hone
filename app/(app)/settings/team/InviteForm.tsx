@@ -17,8 +17,6 @@ function buildShareMessage(email: string): string {
   return `Tell ${email}: visit hone.care, click Sign in, use ${email}. They will be added to your team automatically.`;
 }
 
-// "unknown" (could not be read) and "available" leave the choice open: the database refuses a receptionist invitation when the Front Desk is off
-// or no seat is free, so this prop only decides what to OFFER and what to say.
 export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
 
 export function InviteForm({ receptionistInvites = "unknown" }: { receptionistInvites?: ReceptionistInvites }) {
@@ -28,7 +26,6 @@ export function InviteForm({ receptionistInvites = "unknown" }: { receptionistIn
   const [role, setRole] = useState<"practitioner" | "owner" | "receptionist">("practitioner");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [, startTransition] = useTransition();
-  // Typed-but-unsent invitation details count as unsaved edits.
   useUnsavedChangesGuard(
     "team-invite",
     status.kind !== "success" &&
