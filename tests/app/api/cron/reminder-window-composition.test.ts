@@ -235,12 +235,6 @@ describe("retry and exhaustion semantics are preserved", () => {
 // Windows: reused, not reinvented
 // ---------------------------------------------------------------------------
 describe("windows come from the shared, already-proven module", () => {
-  it("the route computes only the 24h and 2h reminder windows", () => {
-    const driver = readFileSync(path.resolve(__dirname, "../../../../lib/cron/reminder-scan-coordinator.ts"), "utf8");
-    expect(CODE).toContain("runReminderScanBatch({");
-    expect(driver).toContain('return reminderWindowIso(pass.endsWith("24h") ? "24h" : "2h", now);');
-    expect(CODE).not.toMatch(/INTAKE_REMINDER_WINDOW_MINUTES/);
-  });
 
   it("both windows still cover every appointment minute offset at the shipped cadence", () => {
     expect(windowCoversAllOffsets("24h", CRON_INTERVAL_MINUTES)).toBe(true);

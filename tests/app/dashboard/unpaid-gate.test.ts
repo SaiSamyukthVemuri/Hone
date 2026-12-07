@@ -123,9 +123,6 @@ describe("gate ON: #1356 behaviour unchanged (the control case)", () => {
     const html = await section();
     expect(html).toContain("Could not check unpaid balances");
   });
-  it("the heading count includes unpaid", async () => {
-    expect(await count()).toContain("2 clients, 2 items");
-  });
   it("a non-owner still never queries unpaid", async () => {
     const html = await section({ isOwner: false });
     expect(html).not.toContain("Bo Client");

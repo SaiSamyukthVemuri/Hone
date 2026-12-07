@@ -11,7 +11,9 @@ export const SMS_CONSENT_REQUEST_TTL_DAYS = 14;
 const KIND = "sms_consent_request";
 const DOMAIN = "hone.sms-consent-request.v1:";
 
-type Payload = { k: typeof KIND; s: string; c: string; p: string; e: string };
+// `r`: the requesting practitioner's id (Privacy addendum P.4), signed with the rest so the confirmation can name who asked. Optional:
+// a link sent before it was added still verifies, with no requester.
+type Payload = { k: typeof KIND; s: string; c: string; p: string; e: string; r?: string };
 
 function secret(): string {
   const s = process.env.APPOINTMENT_SIGNING_SECRET;
@@ -23,7 +25,13 @@ const unb64 = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/")
 const mac = (data: string, key: string) => b64(createHmac("sha256", key).update(data).digest());
 const phoneTag = (phoneE164: string, key: string) => mac(`${DOMAIN}phone:${phoneE164}`, key);
 
-export function generateSmsConsentRequestToken(input: { studioId: string; clientId: string; phoneE164: string; issuedAt: Date }): string {
+export function generateSmsConsentRequestToken(input: {
+  studioId: string;
+  clientId: string;
+  phoneE164: string;
+  issuedAt: Date;
+  requesterId?: string | null;
+}): string {
   const key = secret();
   const payload: Payload = {
     k: KIND,
@@ -31,13 +39,14 @@ export function generateSmsConsentRequestToken(input: { studioId: string; client
     c: input.clientId,
     p: phoneTag(input.phoneE164, key),
     e: new Date(input.issuedAt.getTime() + SMS_CONSENT_REQUEST_TTL_DAYS * 86_400_000).toISOString(),
+    ...(input.requesterId ? { r: input.requesterId } : {}),
   };
   const body = b64(Buffer.from(JSON.stringify(payload)));
   return `${body}.${mac(DOMAIN + body, key)}`;
 }
 
 export type SmsConsentRequestVerify =
-  | { ok: true; studioId: string; clientId: string; expiresAt: Date; phoneMatches: (phoneE164: string) => boolean }
+  | { ok: true; studioId: string; clientId: string; requesterId: string | null; expiresAt: Date; phoneMatches: (phoneE164: string) => boolean }
   | { ok: false; error: "malformed" | "bad_signature" | "expired" };
 
 export function verifySmsConsentRequestToken(token: string, now: Date = new Date()): SmsConsentRequestVerify {
@@ -61,6 +70,7 @@ export function verifySmsConsentRequestToken(token: string, now: Date = new Date
   if (!p || p.k !== KIND || typeof p.s !== "string" || typeof p.c !== "string" || typeof p.p !== "string" || typeof p.e !== "string") {
     return { ok: false, error: "malformed" };
   }
+  if (p.r !== undefined && typeof p.r !== "string") return { ok: false, error: "malformed" };
   const expiresAt = new Date(p.e);
   if (Number.isNaN(expiresAt.getTime())) return { ok: false, error: "malformed" };
   if (now.getTime() >= expiresAt.getTime()) return { ok: false, error: "expired" };
@@ -68,6 +78,7 @@ export function verifySmsConsentRequestToken(token: string, now: Date = new Date
     ok: true,
     studioId: p.s,
     clientId: p.c,
+    requesterId: p.r ?? null,
     expiresAt,
     phoneMatches: (phoneE164: string) => {
       const a = Buffer.from(phoneTag(phoneE164, key));

@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkAppointmentSmsPermission, readTextingResumes } from "@/lib/sms/consent-ledger-store";
+import { passesConsentGate } from "@/lib/sms/consent-gate";
 import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_ENV } from "@/lib/sms/legacy-consent-grace";
 import type { SmsType } from "@/lib/types/database";
 
@@ -9,6 +10,12 @@ import type { SmsType } from "@/lib/types/database";
 // fact text them. The read-back must reach the SAME verdict as checkAppointmentSmsPermission, for every grace state.
 
 const STUDIO = "11111111-1111-4111-8111-111111111111";
+// Codex P2 4818895769: the whole send gate includes the pilot allowlist (passesConsentGate). Here the studio can be taken off it.
+const allow = vi.hoisted(() => ({ listed: true }));
+vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
+  return { ...real, studioMaySendSms: () => allow.listed };
+});
 const PHONE = "+16475551234";
 const SENDER = "+16045550100";
 const STUDIO_MG = `MG${"a".repeat(32)}`;
@@ -62,13 +69,22 @@ beforeEach(() => {
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
   process.env.TWILIO_FROM_NUMBER = SENDER;
   for (const k of [LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_UNTIL_ENV]) delete process.env[k];
+  allow.listed = true;
 });
 afterEach(() => {
   process.env = { ...saved };
 });
 
+/** The WHOLE send gate for one appointment text: passesConsentGate (allowlist, switches, row) and then the permission check. */
+const wholeGate = async (smsType: SmsType) =>
+  passesConsentGate({
+    studio: { id: STUDIO, send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true },
+    client: { phone: PHONE, sms_consent_at: "2026-01-01T00:00:00.000Z", sms_opted_out_at: STOP_AT, sms_opt_out_source: "twilio_stop" },
+    smsType,
+  }).ok && (await sendCheck(smsType));
+
 const sendCheck = async (smsType: SmsType) =>
-  (await checkAppointmentSmsPermission(legacyClientAfterStopStart(), { studioId: STUDIO, phone: PHONE, smsType, sender: SENDER, rowStopAt: STOP_AT })).ok;
+  (await checkAppointmentSmsPermission(legacyClientAfterStopStart(), { studioId: STUDIO, phone: PHONE, smsType, sender: SENDER, rowStopAt: STOP_AT, rowConsentAt: "2026-01-01T00:00:00.000Z" })).ok;
 
 describe("the START read-back uses the send path's grace decision", () => {
   it("grace active: START says texts are back on, and the send check agrees", async () => {
@@ -107,5 +123,25 @@ describe("one grace decision (source pin)", () => {
     expect(rest).not.toMatch(/smsSendVerdict\(/);
     expect(rest).not.toMatch(/legacyConsentGrace\(/);
     expect(rest.match(/appointmentSendVerdict\(/g)?.length).toBe(2); // the send check and the START read-back
+  });
+
+  it("PARITY with the WHOLE gate: for every grace state, on or off the allowlist, resumes exactly when a send would pass the whole gate", async () => {
+    let offListResumed = 0;
+    for (const listed of [true, false]) {
+      for (const [state, env] of Object.entries(GRACE_STATES)) {
+        for (const k of [LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_UNTIL_ENV]) delete process.env[k];
+        Object.assign(process.env, env);
+        allow.listed = listed;
+        const read = await readTextingResumes(legacyClientAfterStopStart(), PHONE, SENDER);
+        const sends = (await Promise.all((["confirmation", "reminder_24h", "reminder_2h"] as const).map(wholeGate))).some(Boolean);
+        expect(read.ok && read.resumes, `${state} listed=${listed}`).toBe(sends);
+        if (!listed && read.ok && read.resumes) offListResumed += 1;
+      }
+    }
+    expect(offListResumed).toBe(0);
+    // Non-vacuous: on the allowlist with the grace active, a send passes and START says so.
+    allow.listed = true;
+    Object.assign(process.env, GRACE_STATES.active);
+    expect(await wholeGate("reminder_24h")).toBe(true);
   });
 });

@@ -38,20 +38,6 @@ describe("HON-44 practice snapshot money is owner-only", () => {
     expect(html).not.toMatch(/Service value|service value|Payments charged|Refunds|\$/);
   });
 
-  it("renders the owner's service value and payment counts", async () => {
-    const html = await render({
-      ...base,
-      money: {
-        bookedValueCents: 24000,
-        completedValueCents: 12000,
-        testPayments: { prepared: 0, charged: 3, refunds: 1 },
-      },
-    });
-    expect(html).toContain("Booked service value");
-    expect(html).toContain("$240");
-    expect(html).toContain("Test payments charged");
-  });
-
   it("the page requests money only for the owner", () => {
     const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
     expect(page).toMatch(

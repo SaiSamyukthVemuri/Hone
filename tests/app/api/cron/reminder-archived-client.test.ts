@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
+// The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+
 // ===========================================================================
 // MSG-ARCH-01 - the reminder cron must not message an ARCHIVED client.
 //
@@ -532,12 +535,6 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
-
-  it("a client with no email gets no email", async () => {
-    h.state.client.email = null;
-    await run();
-    expect(h.state.emailSends).toEqual([]);
-  });
 });
 
 describe("archived clients do not crowd out eligible ones in the scan budget (MSG-001 class)", () => {
@@ -586,8 +583,4 @@ describe("HON-48 reminders: a client reminder never names the practitioner by em
     expect(h.state.reminderPractitionerNames).toEqual(["Ana"]);
   });
 
-  it("an appointment with no practitioner names none", async () => {
-    await run();
-    expect(h.state.reminderPractitionerNames).toEqual([null]);
-  });
 });

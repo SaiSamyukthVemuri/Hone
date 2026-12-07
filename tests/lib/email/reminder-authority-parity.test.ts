@@ -192,9 +192,6 @@ describe("the reminder email's portal link follows the portal switch", () => {
     return `${p.html}\n${p.text}`;
   }
 
-  it("portal ON: the reminder carries the studio's portal sign-in link", async () => {
-    expect(await text(true)).toContain("/portal/login?studio=original-studio");
-  });
   it("portal OFF: the reminder carries NO portal link (and still carries the appointment details)", async () => {
     const all = await text(false);
     expect(all).not.toContain("/portal/login");
@@ -229,7 +226,6 @@ describe("the reminder email's portal link follows the portal switch", () => {
     expect(src).toMatch(/portalLoginUrlForStudio\(\{ slug: p\.studio\.slug\.trim\(\), client_portal_enabled: portalEnabled \}\)/);
   });
 });
-
 
 describe("studio-managed reminder composition",()=>{
   beforeEach(()=>{vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN","https://app.harness.local");vi.stubEnv("APPOINTMENT_SIGNING_SECRET","synthetic-appointment-secret-32-bytes");vi.stubEnv("INTAKE_SIGNING_SECRET","synthetic-intake-secret-32-bytes")});

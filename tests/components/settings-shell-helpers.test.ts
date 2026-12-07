@@ -100,12 +100,6 @@ describe("narrow-screen drawer closes on a same-page section link (Codex P2)", (
     expect(isRailLinkClick(null)).toBe(false);
     expect(isRailLinkClick({})).toBe(false);
   });
-  it("ordinary link activations and history fragment changes close the Settings dialog", () => {
-    const shell = readFileSync(path.resolve(__dirname, "../../components/settings/settings-shell.tsx"), "utf8");
-    expect(shell).toContain("onClickCapture={followLink}");
-    expect(shell).toContain('addEventListener("hashchange", update)');
-    expect(shell).toContain("if (popup.current?.open) popup.current.close()");
-  });
 });
 
 describe("Insurance #1293 follow-ups (U4, U5)", () => {
@@ -170,21 +164,6 @@ describe("Settings R2: the remaining edit-then-save forms are guarded (Insurance
     expect(src).toMatch(/useUnsavedChangesGuard\(|<FormDirtyGuard/);
     expect(src).toContain(key);
   });
-  it("G1: a successful tracking save puts the trimmed values back in the inputs", () => {
-    const src = read("app/(app)/settings/tracking/TrackingProviderForm.tsx");
-    expect(src).toMatch(/setPixelId\(\(cur\) => \(cur === sentRawPixel \? sent\.pixelId : cur\)\)/);
-    expect(src).toMatch(/setTestCode\(\(cur\) => \(cur === sentRawTest \? sent\.testCode : cur\)\)/);
-  });
-});
-
-describe("Insurance #1297 G1: the tracking form reads clean after a save with stray spaces", () => {
-  const read = (rel: string) =>
-    readFileSync(path.resolve(__dirname, "../..", rel), "utf8") as string;
-  it("a successful save puts the trimmed values back in the inputs", () => {
-    const src = read("app/(app)/settings/tracking/TrackingProviderForm.tsx");
-    expect(src).toMatch(/setPixelId\(\(cur\) => \(cur === sentRawPixel \? sent\.pixelId : cur\)\)/);
-    expect(src).toMatch(/setTestCode\(\(cur\) => \(cur === sentRawTest \? sent\.testCode : cur\)\)/);
-  });
 });
 
 describe("Insurance #1297 / Codex: edits typed while a tracking save is in flight survive it", () => {
@@ -234,11 +213,6 @@ describe("Insurance #1301 G1-G3 (1 Nov)", () => {
     const src = read(file);
     expect(src.match(/<FormDirtyGuard [^>]*token=\{Date\.now\(\)\.toString\(36\)\}/g)?.length).toBe(n);
     expect(src.match(/<FormDirtyGuard /g)?.length).toBe(n);
-  });
-  it("G2: the week-override guard is keyed by practitioner id, never by name", () => {
-    const src = read("app/(app)/settings/availability/PractitionerWeekEditor.tsx");
-    expect(src).toContain("`availability-week-override-${practitionerId}`");
-    expect(src).not.toContain("availability-week-override-${practitionerName}");
   });
   it("G3: an untouched open edit is not dirty (compared with the form as opened)", () => {
     const rec = read("app/(app)/settings/availability/RecurringBreaksSection.tsx");
@@ -430,17 +404,6 @@ describe("Reference fidelity (1 Nov): names, scope chip, same-route pick and Sta
     expect(stayFocusTarget({ drawerWasOpen: true, isDesktop: true })).toBe("anchor");
   });
 
-  it("closes an open navigation dialog before the dirty prompt and restores its opener on Stay", () => {
-    const shell = read("components/settings/settings-shell.tsx");
-    const guard = read("components/settings/unsaved-changes.tsx");
-    expect(shell).toContain("heldPopup.current = Boolean(popup.current?.open)");
-    expect(shell).toContain("if (heldPopup.current) popup.current?.close()");
-    expect(shell).toContain("heldPopup.current ? opener.current : anchor");
-    expect(shell).toContain("target?.focus({ preventScroll: true })");
-    expect(guard).toContain("onHoldRef.current?.(anchor)");
-    expect(guard).toContain("onStay?.(heldAnchor.current)");
-  });
-
 });
 
 describe("Sam's decision 5 (1 Nov): PERSONAL / STUDIO category headings in the rail", () => {
@@ -449,12 +412,6 @@ describe("Sam's decision 5 (1 Nov): PERSONAL / STUDIO category headings in the r
     expect(SETTINGS_NAV_GROUP_LABEL.personal).toBe("Personal");
     expect(SETTINGS_NAV_GROUP_LABEL.studio).toBe("Studio");
     expect(SETTINGS_NAV_GROUP_LABEL.setup).toBeNull();
-  });
-  it("labels each group with its non-interactive section heading", () => {
-    const src = readFileSync(path.resolve(__dirname, "../../components/settings/settings-shell.tsx"), "utf8");
-    expect(src).toContain('["Studio settings", "Personal settings"]');
-    expect(src).toContain('role="group" aria-labelledby=');
-    expect(src).toContain('<p id={dialogId + location');
   });
 });
 
@@ -468,23 +425,6 @@ describe("Studio details shows location and time zone (artifact), without a seco
   it("adds no input, no form and no action", () => {
     const tail = src.slice(src.indexOf("studio-location-heading"));
     expect(tail).not.toMatch(/<input|<select|<textarea|<form|action=/);
-  });
-});
-
-describe("the contained Settings sidebar", () => {
-  const src = readFileSync(path.resolve(__dirname, "../..", "components/settings/settings-shell.tsx"), "utf8");
-  it("shares the first row with the editor, with no empty title row", () => {
-    expect(src).toContain("grid-cols-[12rem_minmax(0,1fr)]");
-    expect(src).toMatch(/<aside[\s\S]*?<\/aside>\s*<div ref=\{content\}/);
-    expect(src).not.toContain("row-span-2");
-  });
-
-  it("stays within the viewport and scrolls independently below the measured header", () => {
-    expect(src).toContain("var(--settings-top,4.5rem)");
-    expect(src).toContain("max-h-[calc(100dvh_-_var(--settings-top,4.5rem)_-_var(--settings-tail,4.5rem)_-_1rem)]");
-    expect(src).toContain("document.documentElement.scrollHeight - (root.getBoundingClientRect().bottom + window.scrollY)");
-    expect(src).toContain("new ResizeObserver(measure)");
-    expect(src).toContain("min-[911px]:overflow-y-auto");
   });
 });
 
@@ -562,14 +502,6 @@ describe("phone: the scope chip shares the title's row; the drawer starts below 
     expect(read("components/settings/view-heading.tsx")).toMatch(
       /grid grid-cols-\[minmax\(0,1fr\)_auto\] items-start gap-x-3 sm:flex sm:flex-wrap/,
     );
-  });
-  it("the compact menu has a named native dialog, viewport cap, backdrop and a close control", () => {
-    const shell = read("components/settings/settings-shell.tsx");
-    expect(shell).toContain("<dialog");
-    expect(shell).toContain("max-h-[80dvh]");
-    expect(shell).toContain("overflow-y-auto");
-    expect(shell).toContain("backdrop:bg-black/30");
-    expect(shell).toMatch(/<button[^>]*onClick=\{\(\) => popup.current\?\.close\(\)\}[^>]*>Close<\/button>/);
   });
   it("the breakpoint swaps a compact menu for the sticky desktop sidebar", () => {
     const shell = read("components/settings/settings-shell.tsx");

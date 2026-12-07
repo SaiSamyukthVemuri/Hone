@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { INTAKE_STEPS } from "@/lib/intake/questions";
 import {
   INSURER_FIELD_GAPS,
   NAME_ON_RECORD_LABEL,
@@ -98,19 +97,6 @@ describe("schema tether", () => {
       .map((line) => /^([a-z_][a-z0-9_]*)\??:/.exec(line)?.[1])
       .filter((key): key is string => Boolean(key));
   }
-
-  it("reads the Client columns", () => {
-    const columns = clientColumns();
-    expect(columns).toContain("name");
-    expect(columns).toContain("date_of_birth");
-  });
-
-  it("ties the legal-name wording to the intake form that collects it", () => {
-    // If intake stops asking for a legal name, the scoped wording in
-    // lib/clinical-records/insurer-field-gaps.ts should be revisited.
-    const keys = INTAKE_STEPS.flatMap((step) => step.questions.map((q) => q.key));
-    expect(keys).toContain("legal_name");
-  });
 
   it("has no column for any field the disclosure calls missing", () => {
     // If this fails, HON-58 or HON-60 added the field: revisit

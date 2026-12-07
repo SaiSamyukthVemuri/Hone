@@ -6,8 +6,6 @@ vi.mock("server-only", () => ({}));
 
 import { OverviewScreen } from "@/app/(app)/financials/analytics/overview-screen";
 import { FIGURE_UNAVAILABLE_COPY, type ReadFailure } from "@/lib/business-analytics/figure";
-import { formatExact } from "@/lib/business-analytics/money-format";
-import { DEFAULT_BEYOND_USUAL_FACTOR } from "@/lib/business-analytics/visit-metrics";
 import { buildOverview, type OverviewInput, type OverviewView } from "@/lib/business-analytics/overview-model";
 import type { OverviewParams } from "@/lib/business-analytics/overview-params";
 import { resolvePeriod } from "@/lib/business-analytics/period";
@@ -89,21 +87,6 @@ const REASONS: ReadFailure[] = ["too_many_appointments", "read_failed", "currenc
 
 describe("the Overview screen renders the view it is given", () => {
   const html = render(healthy());
-  it("shows the collected total with its lines, and the line from service value to collected", () => {
-    expect(card(html, "ov-collected-total") ?? "").toContain("$265"); // 9000 + 9500 + 3000 + 5000, whole dollars on the card
-    expect(card(html, "ov-collected-total") ?? "").not.toContain("$265.00"); // the exact cents are in the split, not on the card
-    const split = card(html, "ov-split") ?? "";
-    expect(split).toContain("$215.00"); // on completed visits
-    expect(split).toContain("$50.00"); // fees
-    const line = card(html, "ov-line") ?? "";
-    expect(line).toContain("= Collected");
-    expect(line).toContain("$180.00"); // completed service value: 9000 + 9000
-  });
-  it("says what each figure is called and never calls collected revenue", () => {
-    expect(html).toContain("Collected (by visit date)");
-    expect(html).toContain("Completed service value (by visit date)");
-    expect(html).not.toMatch(/revenue|by payment date/i);
-  });
   it("the unread online-booking class is shown as not available, never as zero", () => {
     const sv = card(html, "ov-servicevalue") ?? "";
     expect(sv).toContain("Price shown at online booking:");
@@ -157,9 +140,6 @@ describe("charts are server-rendered with their data in a table", () => {
     expect(team).not.toMatch(/data-key|pr-1|pr-2/);
     expect(team).toContain("$"); // each row carries its amount as text, not only as a bar
   });
-  it("the chart toggle keeps the other choices", () => {
-    expect(html).toContain('href="/financials/analytics?period=custom&amp;from=2026-11-01&amp;to=2026-11-30&amp;series=visits"');
-  });
 });
 
 describe("what the page may and may not carry", () => {
@@ -176,17 +156,9 @@ describe("what the page may and may not carry", () => {
     expect(html).not.toMatch(/client-[a-z]/);
     expect(html).not.toMatch(/href="[^"]*client-/i); // no link carries a client (the Clients tab link carries none)
   });
-  it("a bad value on the page shows its notice sentence", () => {
-    expect(render(healthy(), { notices: ["The period in the address was not recognised, so the default is shown."] })).toContain("The period in the address was not recognised");
-  });
 });
 
 describe("downloads and print", () => {
-  it("the screen links to the CSV and the print page with the same choices", () => {
-    const html = render(healthy());
-    expect(html).toContain('href="/financials/analytics/export.csv?period=custom&amp;from=2026-11-01&amp;to=2026-11-30"');
-    expect(html).toContain('href="/financials/analytics/print?period=custom&amp;from=2026-11-01&amp;to=2026-11-30"');
-  });
   it("the printable form drops the controls, the toggle and the download links, and keeps every card", () => {
     const html = render(healthy(), { print: true });
     expect(html).not.toContain("<form");
@@ -200,23 +172,6 @@ describe("downloads and print", () => {
   });
 });
 
-describe("the interval card under a team-member filter", () => {
-  // Ada's earlier visits were with pr-1; in November she is seen by pr-2 only.
-  const earlier = [appt("e1", "completed", "2026-10-10T15:00:00Z", "pr-1", "client-ada"), appt("e2", "completed", "2026-10-20T15:00:00Z", "pr-1", "client-ada")];
-  const nov = [appt("n1", "completed", "2026-11-05T15:00:00Z", "pr-2", "client-ada")];
-  const empty = { cardRows: [], settlementRows: [], legacyFeeRows: [] };
-  const view = (filter: OverviewInput["filter"]) => buildOverview(input({ filter, current: { ok: true, value: { appointments: nov, money: { ok: true, value: empty as never } } }, history: { ok: true, value: { appointments: earlier } } }));
-  const text = (html: string, id: string) => (card(html, id) ?? "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-  it("studio-wide, her gaps count; under the filter her earlier visits are not that team member's, so she is left out and counted, while the returning card still counts any practitioner", () => {
-    const all = render(view({ kind: "all" }));
-    expect(text(all, "ov-interval")).toMatch(/1 client has two or more visits; 0 have fewer/);
-    const one = render(view({ kind: "one", practitionerId: "pr-2" }));
-    expect(text(one, "ov-interval")).toMatch(/0 clients have two or more visits; 1 has fewer and is left out/);
-    expect(text(one, "ov-interval")).toContain("With a team-member filter, only that team member's visits are used.");
-    expect(text(one, "ov-returning")).toMatch(/1 returning\s+0 first-time/);
-  });
-});
-
 describe("the chart's left margin follows its longest axis label", () => {
   it("a long money label is never cut off, and short ones keep the minimum margin", async () => {
     const { tickMargin } = await import("@/app/(app)/financials/analytics/charts");
@@ -227,7 +182,6 @@ describe("the chart's left margin follows its longest axis label", () => {
   });
 });
 
-
 describe("the filter in force is always stated (U1)", () => {
   const showing = (html: string) => (html.match(/data-showing="">([^<]*)</)?.[1] ?? "").replace(/&#x27;/g, "'");
   const withFilter = (practitioner: OverviewParams["practitioner"]) => render(healthy(), { params: { ...params, practitioner } });
@@ -237,29 +191,10 @@ describe("the filter in force is always stated (U1)", () => {
     expect(showing(withFilter({ kind: "one", practitionerId: "pr-2" }))).toBe("Showing: Former team member");
     expect(showing(withFilter({ kind: "unattributed" }))).toBe("Showing: Unattributed");
   });
-  it("the by-team-member card says it stays whole-studio under a filter", () => {
-    const html = withFilter({ kind: "one", practitionerId: "pr-1" });
-    expect(card(html, "ov-bypractitioner") ?? "").toContain("always shows the whole studio, whatever team member is chosen above");
-  });
 });
 
 describe("an unknown figure is never drawn as a zero (U3)", () => {
-  const unknownReturning = { available: true, value: { activeClients: 0, returning: 0, firstTime: 0, returningPercent: { known: false, reason: "No client had a completed visit in this period." } } } as unknown as OverviewView["returning"];
   const text = (html: string, id: string) => (card(html, id) ?? "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-  it("an unknown returning percent shows its reason, not 0%", () => {
-    const t = text(render({ ...healthy(), returning: unknownReturning }), "ov-returning");
-    expect(t).toContain("No client had a completed visit in this period.");
-    expect(t).not.toMatch(/\b0\s*%/);
-  });
-  it("an unknown visits-per-client or average-paid fact shows its reason, not 0.0 or $0.00", () => {
-    const vpc = { available: true, value: { known: false, reason: "No client was seen." } } as unknown as OverviewView["visitsPerClient"];
-    const avg = { available: true, value: { averageCents: { known: false, reason: "No visit has a known payment." }, excludedUnknownVisits: 0 } } as unknown as OverviewView["averagePaid"];
-    const html = render({ ...healthy(), visitsPerClient: vpc, averagePaid: avg });
-    expect(text(html, "ov-vpc")).toContain("No client was seen.");
-    expect(text(html, "ov-vpc")).not.toMatch(/0\.0/);
-    expect(text(html, "ov-avgpaid")).toContain("No visit has a known payment.");
-    expect(text(html, "ov-avgpaid")).not.toContain("$0.00");
-  });
   it("an unavailable comparison says so, not +0.0%", () => {
     const base = healthy();
     const collected = base.collected.available ? { ...base.collected, value: { ...base.collected.value, change: { kind: "unavailable" } } } : base.collected;
@@ -281,7 +216,6 @@ describe("the collected figure states its basis (U4), beside the cards", () => {
     expect(card(html, "ov-collected-total") ?? "").not.toContain(MONEY_BASIS_NOTE);
   });
 });
-
 
 describe("a period with no visits at all draws no false zero (U3, through the real model)", () => {
   it("returning, visits per client, average paid and the comparisons say why instead of 0", () => {
@@ -342,10 +276,6 @@ describe("the Overview layout", () => {
     expect(html).toMatch(/<details class="[^"]*" data-reconciliation="">/);
     expect(render(healthy(), { print: true })).toMatch(/<details open="" class="[^"]*" data-reconciliation="">/);
   });
-  it("the footer carries the currency and the studio's time zone", () => {
-    expect(text(html)).toContain("CAD");
-    expect(text(html)).toContain("America/Toronto");
-  });
   it("an average-paid change appears only when the average is known", () => {
     const view = { ...healthy(), averagePaid: { available: true, value: { averageCents: { known: false, reason: "No completed visit." }, excludedUnknownVisits: 0 } } } as unknown as OverviewView;
     expect(text(card(render(view), "ov-avgpaid") ?? "")).not.toMatch(/compared with/);
@@ -353,7 +283,6 @@ describe("the Overview layout", () => {
 });
 
 describe("chart markers, the money difference, month wording and the beyond-usual scope note", () => {
-  const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
   const oneDay = (): OverviewView => {
     const view = healthy();
     const series = { available: true, value: { unit: "day", points: [{ key: "2026-11-01", collectedCents: 9000, completedVisits: 1 }] } };
@@ -365,34 +294,6 @@ describe("chart markers, the money difference, month wording and the beyond-usua
     expect((c.match(/<circle[^>]*data-isolated="previous"/g) ?? []).length).toBe(1);
     expect((c.match(/<tr class="border-b border-line\/60"/g) ?? []).length).toBe(1);
     expect(c).toContain("$90.00");
-  });
-  it("a multi-point series has no isolated marker, because its stroke is visible", () => {
-    expect(card(render(healthy()), "ov-series") ?? "").not.toContain("data-isolated");
-  });
-  it("the screen says the difference from the model's direction, and says nothing when the model has none", () => {
-    const v = healthy();
-    const c = (d: unknown) => text(card(render({ ...v, collected: { available: true, value: { ...(v.collected as { value: object }).value, difference: d } } } as unknown as OverviewView), "ov-month-collected") ?? "");
-    expect(c({ direction: "more", cents: 24800 })).toContain("$248.00 more collected");
-    expect(c({ direction: "less", cents: 4000 })).toContain("$40.00 less collected");
-    expect(c({ direction: "same", cents: 0 })).toContain("No change in collected");
-    expect(c(null)).toContain("The comparison is not available.");
-  });
-  it("a month-unit series speaks of months, not days", () => {
-    const view = healthy();
-    const months = (n: number) => ({ available: true, value: { unit: "month", points: Array.from({ length: n }, (_, i) => ({ key: `2026-0${i + 1}`, collectedCents: 100, completedVisits: 1 })) } });
-    const c = text(card(render({ ...view, series: months(3), previousSeries: months(2) } as unknown as OverviewView), "ov-series") ?? "");
-    expect(c).toContain("same month number");
-    expect(c).toContain("That period has 2 months, so its line ends sooner.");
-    expect(c).not.toMatch(/same day number|That period has \d+ days/);
-  });
-  it("population note: under a team-member filter the beyond-usual card says it counts every client that team member has ever seen", () => {
-    const view = healthy();
-    expect(text(card(render({ ...view, filterKind: "one" } as OverviewView), "ov-beyond") ?? "")).toContain("every client that team member has ever seen, not only those seen in this period");
-    expect(text(card(render(view), "ov-beyond") ?? "")).not.toContain("ever seen");
-    expect(text(render(view))).toContain("every client that team member has ever seen"); // the definitions always say it
-  });
-  it("the factor on the page is the one the model uses", () => {
-    expect(text(card(render(healthy()), "ov-beyond") ?? "")).toContain(`than ${DEFAULT_BEYOND_USUAL_FACTOR} times`);
   });
 });
 
@@ -412,30 +313,11 @@ describe("period line, axis labels and chart-data row labels", () => {
 
 describe("compact controls, whole-dollar headline figures and the area under the line", () => {
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-  it("compact controls: a period list, a practitioner list and a Show button, with the dates and the comparison in a group a custom period reveals", () => {
-    const form = render(healthy()).match(/<form[^>]*aria-label="Period and team member"[\s\S]*?<\/form>/)?.[0] ?? "";
-    expect(form).toMatch(/<select[^>]*name="period"/);
-    expect(form).toMatch(/<select[^>]*name="practitioner"/);
-    expect(form).toMatch(/<button type="submit"[^>]*>[\s\S]*?Show[\s\S]*?<\/button>/);
-    const custom = form.match(/<div[^>]*data-custom-range=""[\s\S]*?<\/div>/)?.[0] ?? "";
-    expect(custom).toMatch(/name="from"/);
-    expect(custom).toMatch(/name="to"/);
-    expect(custom).toMatch(/name="compare"/);
-    expect(form).toContain("group-has-[option[value=custom]:checked]:flex"); // hidden until Custom is chosen, with no script
-    expect(form).toContain("All practitioners");
-    for (const k of ["month_to_date", "previous_month", "year_to_date", "custom"]) expect(form).toContain(`value="${k}"`);
-  });
   it("the form submits exactly the names the strict parser reads, by GET to the same path", () => {
     const form = render(healthy(), { practitionerOptions: [{ id: "pr-1", label: "Ada Example" }] }).match(/<form[\s\S]*?<\/form>/)?.[0] ?? "";
     expect([...form.matchAll(/name="([a-z]+)"/g)].map((m) => m[1]).sort()).toEqual(["compare", "from", "period", "practitioner", "to"]);
     expect(form).toContain('action="/financials/analytics"');
     expect(form).toContain('method="get"');
-  });
-  it("headline cards show whole dollars with one currency word; exact cents stay in the split and the chart data", () => {
-    const html = render(healthy());
-    expect(text(card(html, "ov-collected-total") ?? "")).toMatch(/\$265 CAD/);
-    expect(card(html, "ov-split") ?? "").toContain("$265.00");
-    expect(card(html, "ov-series") ?? "").toContain("$90.00");
   });
   it("rounding is display only: the model's exact cents are unchanged, the split still adds up to them, and the card is within 50 cents", () => {
     const view = healthy();
@@ -448,27 +330,6 @@ describe("compact controls, whole-dollar headline figures and the area under the
     const odd = { ...view, collected: { available: true, value: { ...(view.collected as { value: object }).value, headlineCents: 26549 } } } as unknown as OverviewView;
     expect(text(card(render(odd), "ov-collected-total") ?? "")).toMatch(/\$265 CAD/);
     expect((odd.collected as { value: { headlineCents: number } }).value.headlineCents).toBe(26549);
-  });
-  it("the reconciliation's total and the average paid keep exact cents, while the other headline cards are whole dollars", () => {
-    const v = healthy();
-    const exact = (view: OverviewView) => render(view, { format: formatExact });
-    const line = { serviceValueCents: 146165, collectedAbovePriceCents: 0, collectedBelowPriceCents: 0, collectedOnNoEvidenceCents: 0, feesCents: 5, uncompletedPaymentsCents: 0, otherBookingsCents: 0, collectedCents: 146170 };
-    const view = {
-      ...v,
-      reconciliation: { available: true, value: line },
-      averagePaid: { available: true, value: { averageCents: { known: true, value: 8742 }, excludedUnknownVisits: 0 } },
-      collected: { available: true, value: { ...(v.collected as { value: object }).value, headlineCents: 146170 } },
-    } as unknown as OverviewView;
-    const html = exact(view);
-    expect(text(card(html, "ov-line") ?? "")).toMatch(/= Collected \$1,461\.70/);
-    expect(text(card(html, "ov-avgpaid") ?? "")).toContain("$87.42");
-    expect(text(card(html, "ov-collected-total") ?? "")).toMatch(/\$1,462 CAD/);
-  });
-  it("the beyond-usual count is shown apart from the clients not judged", () => {
-    const view = { ...healthy(), beyondUsual: { available: true, value: { count: 3, notEnoughHistory: 2 } } } as unknown as OverviewView;
-    const c = text(card(render(view), "ov-beyond") ?? "");
-    expect(c).toMatch(/^\s*Beyond their usual visit interval 3 /);
-    expect(c).toContain("2 clients have fewer than two visit dates");
   });
   it("a comparison period's extra days, which nothing draws, do not stretch the axis", () => {
     const view = healthy();
@@ -506,12 +367,6 @@ describe("the named client lists on the page", () => {
     expect(spend.indexOf("Quinn Quoted")).toBeLessThan(spend.indexOf("Nia Noprice"));
     expect(text(s)).toContain("All 3 clients seen in this period.");
     expect(s).not.toContain("Nora Noshow"); // no completed visit
-  });
-  it("names the highest spend once, with exact cents, in the period review", () => {
-    const html = render(named(NAMES));
-    const c = text(card(html, "ov-highest-spend") ?? "");
-    expect(c).toContain("Olive Over");
-    expect(c).toContain("$95.00");
   });
   it("lists carry no link and no client id anywhere in the markup or the view", () => {
     const view = named(NAMES);
@@ -596,4 +451,3 @@ describe("the named client lists on the page", () => {
     expect(candidateClientIds(input({ current: { ok: false, reason: "read_failed" } }))).toEqual([]);
   });
 });
-

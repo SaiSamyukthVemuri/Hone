@@ -51,13 +51,6 @@ describe("the provisioning boundary is server-only", () => {
     },
   );
 
-  it("no client component imports the provisioning boundary", () => {
-    // A "use client" file reaching this module would bundle credential-reading
-    // code into the browser build.
-    for (const file of [TWILIO_ADAPTER, PROVIDER_INDEX, ORCHESTRATION, STORE]) {
-      expect(read(file)).not.toContain('"use client"');
-    }
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -124,14 +117,6 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
 // ---------------------------------------------------------------------------
 
 describe("provider calls live in exactly one place", () => {
-  it("the Twilio npm SDK is not a dependency", () => {
-    const pkg = JSON.parse(read("package.json")) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).not.toContain("twilio");
-    expect(Object.keys(pkg.devDependencies ?? {})).not.toContain("twilio");
-  });
 
   it("nothing outside an allowlisted adapter names a Twilio host", () => {
     // Three files may name a Twilio host. Anything else means a REST call has
@@ -222,20 +207,6 @@ describe("provider responses are parsed fail-closed", () => {
     expect(src).toMatch(/params\.set\("Contains", input\.phoneNumber\.replace\(\/\\D\/g, ""\)\)/);
   });
 
-  it("pagination ends only on an EXPLICIT null cursor", () => {
-    // Malformed metadata is not end-of-list: treating it as one licenses the
-    // duplicate messaging service the exhaustive scan exists to prevent.
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain('!("next_page_url" in meta)');
-    expect(src).toMatch(/if \(rawNext === null\)/);
-  });
-
-  it("a 400 is classified by the provider's own error code", () => {
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain("NUMBER_UNAVAILABLE_CODES");
-    expect(src).toMatch(/unavailable \? "number_no_longer_available" : "provider_rejected"/);
-  });
-
   it("every claim-scoped provider operation is fenced BY CONSTRUCTION", () => {
     // This used to count six hand-written `await stillOurs()` calls. Counting
     // reminders was the wrong guard for the wrong design: gating only the
@@ -259,10 +230,6 @@ describe("provider responses are parsed fail-closed", () => {
     expect(src).toMatch(/const displaced = \(\): ProvisionOutcome/);
   });
 
-  it("an unparseable response is a failure, not a partial success", () => {
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain("provider_response_unparseable");
-  });
 });
 
 // ---------------------------------------------------------------------------

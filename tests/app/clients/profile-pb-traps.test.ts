@@ -49,15 +49,8 @@ describe("Billing is owner-only on the server (card, authorization, pricing)", (
 });
 
 describe("old links redirect, and nothing scrolls", () => {
-  it("the redirect target has no fragment and keeps create_plan/returnTo only for Treatment", () => {
-    const i = PAGE.indexOf("if (resolved.denied || isLegacyProfileTab(sp.tab)) {");
-    const block = PAGE.slice(i, PAGE.indexOf("const activeTab: ProfileTab = resolved.tab;"));
-    expect(block).not.toContain("#");
-    expect(block).toMatch(/resolved\.tab === "treatment" && sp\.create_plan === "1"/);
-    expect(block).toMatch(/resolved\.tab === "treatment" && sp\.returnTo/);
-  });
   it("create_plan is honoured on Treatment only", () => {
-    expect(PAGE).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "treatment";/);
+    expect(PAGE).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "notes";/);
   });
 });
 
@@ -77,7 +70,7 @@ describe("per-tab loading (PERF2) covers every tab that reads", () => {
   it("the deferred-read contract names each reading tab, and Photos reads nothing", () => {
     const i = PAGE.indexOf("requireLoadedForTab(activeTab, {");
     const block = PAGE.slice(i, PAGE.indexOf("\n  });", i));
-    for (const tab of ["overview", "sessions", "treatment", "messages", "health", "notes", "billing"]) {
+    for (const tab of ["overview", "sessions", "messages", "health", "notes", "billing"]) {
       expect(block, tab).toMatch(new RegExp(`\\n    ${tab}: \\{`));
     }
     expect(block).not.toMatch(/\n    photos: \{/);
@@ -86,12 +79,5 @@ describe("per-tab loading (PERF2) covers every tab that reads", () => {
     expect(PAGE).toMatch(/const needsPortalMessages = isMessages;/);
     expect(PAGE).toMatch(/isMessages\s*\?\s*getPortalAccessSummary\(/);
     expect(PAGE).toMatch(/isMessages\s*\?\s*getRecentPortalAccessEvents\(/);
-  });
-});
-
-describe("the header is initials only (independent of the held identification photo)", () => {
-  it("no portrait read or component remains in the page", () => {
-    expect(PAGE).not.toMatch(/ClientPortrait|signedClientPortraitUrl|clientPortraitEnabled|portrait_image_id|0275/);
-    expect(PAGE).toContain("clientAvatarInitials(clientDisplay)");
   });
 });

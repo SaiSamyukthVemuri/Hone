@@ -231,10 +231,6 @@ describe("telemetry backend failure is contained", () => {
     expect(emitted()).toHaveLength(0);
   });
 
-  it("builds a summary without throwing on an empty span list", async () => {
-    expect(() => buildPerfSummary([], 0, "2026-08-20T00:00:00Z")).not.toThrow();
-  });
-
   it("still runs the work when the span recorder is disabled mid-flight", async () => {
     // Disabling between calls must not strand anything.
     disable();

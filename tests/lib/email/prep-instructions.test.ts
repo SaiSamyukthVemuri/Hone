@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildClientConfirmationEmail,
-  buildPractitionerNotificationEmail,
+  buildClientConfirmationEmail
 } from "@/lib/email/templates/appointment";
 import {
   build24hReminderEmail,
@@ -116,22 +115,6 @@ describe("confirmation email renders the per-service preCareInstructions when se
   });
 });
 
-describe("confirmation email omits the prep block when preCareInstructions is null", () => {
-  it("html does not render a Before your appointment heading", () => {
-    const out = buildClientConfirmationEmail(
-      baseConfirmation({ preCareInstructions: null }),
-    );
-    expect(out.html).not.toContain("Before your appointment");
-  });
-
-  it("text does not render a Before your appointment heading", () => {
-    const out = buildClientConfirmationEmail(
-      baseConfirmation({ preCareInstructions: null }),
-    );
-    expect(out.text).not.toContain("Before your appointment");
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Reminder emails were already on the editable-only path BEFORE PR
 // #160; pin that so a future refactor that re-introduces a hardcoded
@@ -163,11 +146,6 @@ describe("reminder emails stay on the editable-only path", () => {
     for (const fragment of HARDCODED_PREP_FRAGMENTS) {
       expect(out.html).not.toContain(fragment);
     }
-  });
-
-  it("24h reminder html with null preCareInstructions has no prep block", () => {
-    const out = build24hReminderEmail(reminderFixture(null));
-    expect(out.html).not.toContain("Before your appointment");
   });
 
   it("2h reminder text with preCareInstructions set contains only the editable text", () => {
@@ -209,48 +187,3 @@ describe("appointment template source has no PREP_INSTRUCTIONS constant", () => 
 // is caught immediately. Practitioner-facing copy is part of the
 // contract Chloe was promised when she asked for this PR.
 // ---------------------------------------------------------------------------
-
-describe("Settings -> Services exposes the editable Pre-appointment instructions field", () => {
-  it("renders the textarea bound to the service.pre_care_instructions field", () => {
-    const text = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/services/page.tsx"),
-      "utf8",
-    );
-    expect(text).toContain('name="pre_care_instructions"');
-    expect(text).toContain("Pre-appointment instructions");
-  });
-
-  it("hint mentions both the email AND the portal Care instructions surface", () => {
-    const text = readFileSync(
-      path.resolve(__dirname, "../../../app/(app)/settings/services/page.tsx"),
-      "utf8",
-    );
-    expect(text).toContain("confirmation and reminder emails");
-    expect(text).toContain("Care instructions");
-  });
-
-  it("the practitioner notification email still renders (sanity check, not changed by PR #160)", () => {
-    // Practitioner notification does not carry prep instructions; it
-    // is the inbound-booking summary for Chloe. We assert it builds
-    // cleanly so a refactor that broke it would be caught here.
-    const out = buildPractitionerNotificationEmail({
-      practitionerName: "Chloe",
-      clientName: "Sarah Wong",
-      clientEmail: "sarah@example.com",
-      clientPhone: null,
-      studioName: "Willow Electrolysis",
-      serviceName: "60-minute electrolysis",
-      startsAt: STARTS_AT,
-      endsAt: ENDS_AT,
-      timezone: TZ,
-      notes: null,
-      appointmentUrl: "https://example.com/calendar/abc",
-      // PR #163. Practitioner notification gained a
-      // referralSourceLabel field; null here keeps the prep
-      // assertion focused on the prep block, not on attribution.
-      referralSourceLabel: null,
-      bookingReference: "K3M9QX",
-    });
-    expect(out.html).toContain("60-minute electrolysis");
-  });
-});

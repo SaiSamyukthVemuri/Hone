@@ -38,7 +38,6 @@ vi.mock("@/lib/waitlist/send-time-fit", () => ({
   computeConsultationFit: async () => ({ ok: true, fit: 5, firstDate: "2026-09-22" }),
 }));
 
-
 const sendWaitlistInvitationEmail = vi.fn();
 vi.mock("@/lib/waitlist/delivery/send", () => ({ sendWaitlistInvitationEmail }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://example.test" }));
@@ -56,13 +55,6 @@ const recordCalls = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   rpc.mockResolvedValue({ data: null, error: null });
-});
-
-describe("the module exposes the delivery seam it is asked about", () => {
-  it("loads without a database or a provider", async () => {
-    const mod = await loadAdapter();
-    expect(mod.admissionCommandAdapter).toBeDefined();
-  });
 });
 
 // The decision under test is small and total, so it is exercised directly

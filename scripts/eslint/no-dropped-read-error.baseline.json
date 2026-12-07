@@ -70,9 +70,6 @@
   "app/(auth)/accept-invitation/page.tsx": [
     "AcceptInvitationPage { data: rec } rpc(\"my_pending_invitation\")"
   ],
-  "app/(auth)/auth/callback/route.ts": [
-    "GET { data: rec } rpc(\"reconcile_my_pending_invitation\")"
-  ],
   "app/(auth)/no-access/actions.ts": [
     "switchStudioAction { data: membership } from(\"practitioners\")"
   ],

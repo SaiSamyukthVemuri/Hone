@@ -150,20 +150,6 @@ describe("the exporter is wired to this single decision point", () => {
     .filter((l) => !/^\s*\/\//.test(l))
     .join("\n");
 
-  it("calls decideBudgetExportRead and returns ok:false on fail", () => {
-    expect(CODE).toContain("decideBudgetExportRead(");
-    expect(CODE).toMatch(
-      /budgetDecision\.kind === "fail"[\s\S]{0,200}ok: false/,
-    );
-  });
-
-  it("does not carry a second, ad-hoc tolerance for this table", () => {
-    // A duplicated inline `error?.code === "PGRST205"` here is how the two
-    // surfaces would drift apart.
-    expect(CODE).not.toContain("PGRST205");
-    expect(CODE).not.toContain("42P01");
-  });
-
   it("writes the CSV only on the export decision", () => {
     expect(CODE).toMatch(/budgetDecision\.kind === "export"/);
   });

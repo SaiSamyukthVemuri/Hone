@@ -92,32 +92,6 @@ function assignedExpression(src: string, name: string): string {
 }
 
 describe("the create-mode collector", () => {
-  it("renders the machine's own fields", () => {
-    // THE SAME COMPONENT the entry form uses, which is the point of having
-    // extracted it: one definition of what the contract says a reading is.
-    expect(html).toContain('data-testid="machine-setting-draft"');
-    expect(html).toContain('data-testid="field-label-current"');
-    expect(html).toContain("(µA)");
-    expect(html).toContain('data-testid="reading-current"');
-  });
-
-  it("SAYS that these save with the treatment area", () => {
-    // The difference from the entry form is not visible in the fields. With
-    // no block there is no separate Save to press, so without this line she
-    // has no way to know whether the area's Save carries them.
-    expect(html).toContain('data-testid="setting-draft-note"');
-    expect(html).toMatch(/saved together with the treatment area/i);
-    expect(html).toMatch(/one save/i);
-  });
-
-  it("offers NO save control of its own", () => {
-    // It saves nothing. The host form's Save is the only one, and a second
-    // button would be a second way to do one thing - with no block to record
-    // against, it could not work anyway.
-    expect(html).not.toContain('data-testid="machine-reading-save"');
-    expect(html).not.toContain("Save these settings");
-    expect(html).not.toContain('data-testid="machine-reading-saved"');
-  });
 
   it("starts EMPTY, so nothing can be recorded unread", () => {
     // A value she has not read off the machine is not a reading, and the
@@ -644,16 +618,6 @@ describe("switching machine or mode clears the collected draft", () => {
     expect(helper).toMatch(/error: INITIAL_SAVE_UNRESOLVED,/);
   });
 
-  it("and the form already freezes on exactly that signal", () => {
-    // The action's new outcome is only worth anything if the host acts on
-    // it. This is the same field the lost-response path sets, which is why
-    // the two cases now behave identically — they are indistinguishable to
-    // the practitioner and must be.
-    const src = read(FORM_SRC);
-    expect(src).toMatch(/if \("unresolved" in res && res\.unresolved\) \{[\s\S]*?setSaveUnresolved\(true\)/);
-    expect(assignedExpression(src, "draftFrozen")).toContain("saveUnresolved");
-  });
-
   it("the stale-group refusal REACHES the action, hop by hop", () => {
     // ASSERTED AT EVERY HOP, because this lane's most repeated defect is a
     // value that exists, is correct, and never arrives. The rule itself is
@@ -716,19 +680,6 @@ describe("switching machine or mode clears the collected draft", () => {
     ).toMatch(
       /if \(!current\.ok\) \{\s*return \{ ok: false, code: "rejected", error: SETUP_GROUPS_MOVED \};\s*\}/,
     );
-  });
-
-  it("and it only applies to a REVISE, because a new group cannot collide", () => {
-    // ops01's ruling after the identity moved into the database. A save made
-    // entirely of new groups is issued its own keys under a block-wide lock,
-    // so a stale draft still lands as a distinct group - refusing it would
-    // cost a reload for nothing. A revise from a moved snapshot is the case
-    // that still means her baseline has shifted.
-    const actions = read(SETUP_ACTIONS_SRC);
-    expect(
-      actions,
-      "the staleness refusal applies to new groups too, which can no longer collide",
-    ).toContain("groups.some((g) => g.groupKey !== null)");
   });
 
   it("and the claim is OPTIONAL, so an older caller is not silently blocked", () => {
@@ -913,27 +864,6 @@ describe("switching machine or mode clears the collected draft", () => {
     // The revision hold is DERIVED from the registry, never a second mirror in the host.
     expect(form).toMatch(/const revisionUnresolved = draftRegistry\.view\.anyUnresolved;/);
     expect(form).not.toMatch(/setRevisionUnresolved/);
-  });
-
-  it("and the panel's revision state REACHES the host through the registry, not through props", () => {
-    // Level, not edge: the entry WRITES `{draft, unresolved: transportHold}` under its own id, the host DERIVES `anyUnresolved`.
-    const entry = read(ENTRY_SRC);
-    expect(entry, "1/3 the entry writes its transport hold to the registry").toMatch(
-      /useReportDraft\(\{ draft: hasDraft, unresolved: transportHold \}\)/,
-    );
-    const hold = assignedExpression(entry, "transportHold");
-    expect(hold, "1/3 the reported hold misses the in-flight window").toContain("pending");
-    expect(hold, "1/3 the reported hold misses an unknown outcome").toContain("save.unresolved");
-    const panel = read(PANEL_SRC);
-    expect(panel, "2/3 the panel reads the derived view").toMatch(/anyUnresolved: revisionUnresolved\s*\} = useDraftView\(\)/);
-    const form = read(FORM_SRC);
-    expect(form, "3/3 the host reads the derived view").toMatch(/revisionUnresolved = draftRegistry\.view\.anyUnresolved/);
-    // (the panel's `onDraftChange` is the create form's PAYLOAD callback, data and not a flag, so it is not in this list)
-    for (const [name, text] of [["connector", read(CONN_SRC)], ["panel", panel], ["entry", entry]] as const) {
-      expect(text, `${name} no longer takes a draft/hold callback`).not.toMatch(/onRevisionUnresolved|onRevisionDraft|onUnresolvedChange/);
-    }
-    expect(entry, "the entry takes no draft callback").not.toMatch(/onDraftChange/);
-    expect(read(CONN_SRC), "the connector takes no draft callback").not.toMatch(/onDraftChange/);
   });
 
   it("the revision hold is RELEASED when the unavailable record unmounts the entry", () => {

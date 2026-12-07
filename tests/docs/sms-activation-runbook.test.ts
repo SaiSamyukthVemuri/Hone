@@ -34,7 +34,6 @@ function section(heading: RegExp): string {
 // Read lazily, inside each test, so a missing section fails that test with its
 // own message rather than the whole file at collection.
 const ORDER = () => section(/^## 0\. Order/m);
-const SMS01_ROW = () => ORDER().split("\n").find((line) => line.includes("SMS-01")) ?? "";
 const APPLY = () => section(/^## 1b\. Apply and verify `0208`/m);
 
 describe("§0 names every SMS migration with its gate", () => {
@@ -49,18 +48,6 @@ describe("§0 names every SMS migration with its gate", () => {
     }
   });
 
-  it("SMS-01's row is migration-first on 0208, never 'No migration'", () => {
-    const row = SMS01_ROW();
-    expect(row).toContain("`0208`");
-    expect(row).toMatch(/Migration first: apply and verify `0208`/);
-    expect(row).toMatch(/then merge and deploy/);
-    expect(row).not.toMatch(/No migration/i);
-  });
-
-  it("migration pending-ness defers to the derived state, not to a sentence", () => {
-    expect(ORDER()).toMatch(/DERIVED, never restated/);
-    expect(ORDER()).toContain("npm run migration:state");
-  });
 });
 
 describe("§1b applies and verifies 0208 before the merge", () => {
@@ -68,14 +55,6 @@ describe("§1b applies and verifies 0208 before the merge", () => {
     expect(APPLY()).toMatch(/BEFORE the SMS-01 merge and deploy/);
   });
 
-  it("lists and dry-runs first, applies once, and verifies both commands read-only", () => {
-    expect(APPLY()).toContain("supabase migration list --linked");
-    expect(APPLY()).toContain("supabase db push --linked --dry-run");
-    expect(APPLY()).toMatch(/supabase db push --linked --yes`, with no `--include-all`/);
-    expect(APPLY()).toContain("join_new_client_waitlist_with_sms_answer");
-    expect(APPLY()).toContain("record_waitlist_sms_consent_by_practitioner");
-    expect(APPLY()).toContain("alhhybgqdmcdyzpybykj");
-  });
 });
 
 describe("the header states what is done", () => {

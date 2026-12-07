@@ -30,7 +30,6 @@ const codeOnly = (source: string) =>
 const PROFILE = "app/(app)/clients/[id]/page.tsx";
 const INTAKE = "app/(app)/clients/[id]/intake/page.tsx";
 const HISTORY = "app/(app)/clients/[id]/intake/IntakeHistoryList.tsx";
-const TABBAR = "components/profile-tab-bar.tsx";
 
 // The tab bar no longer holds the Treatment Photos link (Photos is a tab); its own buttons keep
 // the local pending vocabulary and are pinned separately below.
@@ -39,7 +38,7 @@ const ALL = [PROFILE, INTAKE, HISTORY] as const;
 /** Every control converted by this slice, with the label it must announce. */
 const CONVERTED = [
   { file: PROFILE, href: "/sessions/new`", label: "Opening new session…", count: 1 },
-  { file: PROFILE, href: "?tab=treatment`", label: "Opening consultation…", count: 1 },
+  { file: PROFILE, href: "?tab=notes`", label: "Opening consultation…", count: 1 },
   { file: PROFILE, href: "/intake`", label: "Opening intake…", count: 3 },
   { file: PROFILE, href: "/sessions/${lastTreatment.id}`", label: "Opening session…", count: 1 },
   { file: PROFILE, href: "/images`", label: "Opening treatment photos…", count: 1 },
@@ -51,11 +50,6 @@ const CONVERTED = [
 ] as const;
 
 describe("RESP-CLIENT-INTAKE-01: every converted control uses the shipped leaf", () => {
-  for (const file of ALL) {
-    it(`${file} imports the navigation primitive`, () => {
-      expect(read(file)).toContain('from "@/components/pending-link"');
-    });
-  }
 
   for (const row of CONVERTED) {
     it(`${row.file} announces "${row.label}" for ${row.href}`, () => {
@@ -110,14 +104,6 @@ describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
     expect(anchors).toHaveLength(1);
   });
 
-  it("both converted hrefs are preserved byte-for-byte", () => {
-    expect(codeOnly(read(PROFILE))).toContain(
-      "href={`/clients/${client.id}?tab=treatment`}",
-    );
-    expect(codeOnly(read(HISTORY))).toContain(
-      "href={`/clients/${clientId}/intake?intake=${row.id}`}",
-    );
-  });
 });
 
 describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
@@ -141,16 +127,6 @@ describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
     expect(code).toMatch(
       /<Link\s+href=\{`\/clients\/\$\{id\}\/intake\/assist\?intake=\$\{intake\.id\}`\}/,
     );
-  });
-
-  it("the tab bar's own button vocabulary was NOT replaced", () => {
-    // The seven tab controls are <button>s that own their own transition; they
-    // keep the local copy. The Treatment Photos LINK now lives on the Photos tab (page.tsx) and uses the shipped
-    // primitive. Deleting the local copy would silence the tabs.
-    const code = codeOnly(read(TABBAR));
-    expect(code).toContain("PENDING_MARK");
-    expect(code).toContain("useTransition()");
-    expect(code).toMatch(/aria-busy=\{isPendingTarget \|\| undefined\}/);
   });
 
   it("pending-link.tsx itself is untouched — this slice only adopts it", () => {

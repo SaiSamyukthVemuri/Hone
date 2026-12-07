@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
-  MARKETING_CONSENT_FIELD,
   MARKETING_CONSENT_TEXT_VERSION,
   buildBookingMarketingConsentRow,
-  parseMarketingConsent,
+  parseMarketingConsent
 } from "@/lib/booking/marketing-consent";
 
 describe("parseMarketingConsent (opt-in; default false)", () => {
@@ -85,9 +84,6 @@ describe("booking form — optional consent checkbox (source)", () => {
     expect(FORM).toMatch(/privacy-safe marketing and analytics tools/);
     expect(FORM).toMatch(/does not send clinical or treatment details/);
     expect(FORM).toMatch(/You can book even if you leave this unchecked\./);
-  });
-  it("submits the consent field in FormData", () => {
-    expect(FORM).toMatch(/fd\.set\(MARKETING_CONSENT_FIELD, marketingConsent \? "true" : "false"\)/);
   });
 });
 

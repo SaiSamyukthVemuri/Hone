@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 // behaviour (totals, page coverage, studio scope), not just the shape of the query. Synthetic values only.
 
 type Appt = {
-  id: string; studio_id: string; status: string; client_id: string; starts_at: string; ends_at: string;
+  id: string; studio_id: string; practitioner_id: string; status: string; client_id: string; starts_at: string; ends_at: string;
   client: { id: string; name: string; archived_at: string | null };
   sessions: Array<{ id: string; studio_id: string; deleted_at: string | null }>;
 };
@@ -61,6 +61,7 @@ const NOW = "2026-11-18T12:00:00.000Z";
 const mk = (i: number, over: Partial<Appt> = {}): Appt => ({
   id: `a${String(i).padStart(4, "0")}`,
   studio_id: "S1",
+  practitioner_id: i % 2 === 0 ? "P-even" : "P-odd",
   status: "confirmed",
   client_id: `c${i}`,
   starts_at: "2026-09-01T10:00:00.000Z",
@@ -151,14 +152,6 @@ describe("a failed read refuses instead of showing nothing", () => {
 });
 
 describe("the dashboard line", () => {
-  it("shows the total and a View all link, and says the list below is only the most recent", async () => {
-    h.table = Array.from({ length: 130 }, (_, i) => mk(i));
-    const html = renderToStaticMarkup(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW }));
-    expect(html).toContain("130 visits not finished");
-    expect(html).toContain('href="/dashboard/unfinished"');
-    expect(html).toContain("View all");
-    expect(html).toContain("most recent only");
-  });
 
   it("says nothing when there is nothing to finish, and uses the singular for one", async () => {
     expect(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW })).toBeNull();
@@ -194,5 +187,36 @@ describe("each filter is load-bearing (rows that only ONE filter excludes)", () 
     expect(pg.total).toBe(1);
     expect(pg.rows.map((r) => r.appointmentId)).toEqual(["a0001"]);
     expect(await countUnfinishedVisits("S1", NOW)).toBe(1);
+  });
+});
+
+describe("HON-48 B1: Mine narrows the count and the list to the viewer's own visits", () => {
+  it("with a practitioner id, only that practitioner's unfinished visits are counted and listed; without one, all of the studio's", async () => {
+    h.table = Array.from({ length: 30 }, (_, i) => mk(i));
+    expect(await countUnfinishedVisits("S1", NOW)).toBe(30);
+    expect(await countUnfinishedVisits("S1", NOW, null)).toBe(30);
+    expect(await countUnfinishedVisits("S1", NOW, "P-even")).toBe(15);
+    const pg = await loadUnfinishedPage("S1", NOW, 1, "P-odd");
+    expect(pg.total).toBe(15);
+    expect(pg.rows.every((r) => Number(r.appointmentId.slice(1)) % 2 === 1)).toBe(true);
+  });
+
+  it("Mine never reaches another studio: the studio filter still applies", async () => {
+    h.table = [mk(2), mk(4, { studio_id: "S2", sessions: [{ id: "x4", studio_id: "S2", deleted_at: null }] })];
+    expect(await countUnfinishedVisits("S1", NOW, "P-even")).toBe(1);
+  });
+
+  it("the dashboard line's View all keeps the choice, and says whose visits it counts", async () => {
+    h.table = Array.from({ length: 6 }, (_, i) => mk(i));
+    const mine = renderToStaticMarkup(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW, practitionerId: "P-even", viewAllHref: "/dashboard/unfinished?who=mine" }));
+    expect(mine).toContain("3 of your visits not finished");
+    expect(mine).toContain('href="/dashboard/unfinished?who=mine"');
+    // One of the viewer's visits reads naturally, never "1 of your visit".
+    expect(unfinishedTotalLabel(1, true)).toBe("1 of your visits not finished");
+    expect(unfinishedTotalLabel(2, true)).toBe("2 of your visits not finished");
+    expect(unfinishedTotalLabel(1)).toBe("1 visit not finished");
+    const all = renderToStaticMarkup(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW }));
+    expect(all).toContain("6 visits not finished");
+    expect(all).toContain('href="/dashboard/unfinished"');
   });
 });

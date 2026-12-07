@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatGraceDate, graceNoticeText, type GraceRenewal, type LegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
+import { formatGraceLastDay, graceNoticeText, notSendingNoticeText, type GraceRenewal, type LegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 
 // Sam, 6 Dec: the practitioner can SEE the legacy-consent grace. Studio-level notice plus the clients on it (Clients page), and a
 // badge on each such client's chart. Renders nothing when there is no current grace. Never shows a phone number.
@@ -17,6 +17,19 @@ export function LegacyGraceNotice({
   requestConsentHref?: (clientId: string) => string;
 }) {
   if (!roster) return null;
+  // Nobody's texts continue under the grace (a STOP, an archived client, a withdrawn or missing consent): say nothing rather than
+  // "Texts to 0 clients continue" (Sam, 6 Dec 2026: a blocked send never produces continuation wording).
+  if (!roster.notSending && !roster.listFailed && roster.onGrace.length === 0 && roster.uncheckedCount === 0) return null;
+  if (roster.notSending) {
+    return (
+      <section
+        data-legacy-grace-notice
+        className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+      >
+        <p className="font-medium">{notSendingNoticeText(roster.notSending)}</p>
+      </section>
+    );
+  }
   return (
     <section
       data-legacy-grace-notice
@@ -24,7 +37,7 @@ export function LegacyGraceNotice({
     >
       <p className="font-medium">
         {roster.listFailed
-          ? `Some clients' texts continue under their earlier consent until ${formatGraceDate(roster.until, timeZone)}. The list could not be loaded right now.`
+          ? `Some clients' texts continue under their earlier consent through ${formatGraceLastDay(roster.until, timeZone)}. The list could not be loaded right now.`
           : graceNoticeText(roster.onGrace.length, roster.until, timeZone)}
       </p>
       <p className="mt-1">After that date these clients get email only until they agree to texts again.</p>
@@ -61,7 +74,7 @@ export function LegacyGraceBadge({ until, timeZone }: { until: Date | null; time
       data-legacy-grace-badge
       className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/50 dark:text-amber-100"
     >
-      Texts: earlier consent until {formatGraceDate(until, timeZone)}
+      Texts: earlier consent through {formatGraceLastDay(until, timeZone)}
     </span>
   );
 }

@@ -137,10 +137,13 @@ export function dashboardDayHref(args: {
   day: string;
   todayLocal: string;
   period?: string | null;
+  /** HON-48 B1: the Mine / Everyone choice, when it differs from the viewer's default (lib/dashboard/roster-scope.ts). */
+  who?: string | null;
 }): string {
   const params = new URLSearchParams();
   if (args.period) params.set("period", args.period);
   if (args.day !== args.todayLocal) params.set(DASHBOARD_DAY_PARAM, args.day);
+  if (args.who) params.set("who", args.who);
   const query = params.toString();
   return query ? `/dashboard?${query}` : "/dashboard";
 }

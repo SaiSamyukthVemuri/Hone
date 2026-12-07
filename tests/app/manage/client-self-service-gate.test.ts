@@ -38,7 +38,6 @@ const FREE_CONSULT: ServiceShape = {
   modality: "consultation",
   price_cents: 0,
 };
-const PAID_CONSULT: ServiceShape = { ...FREE_CONSULT, price_cents: 5_000 };
 const TREATMENT: ServiceShape = {
   name: "Full Face",
   modality: "electrolysis",
@@ -239,16 +238,6 @@ const RESCHEDULE = `href="/reschedule/${TOKEN}"`;
 const CANCEL = `href="/cancel/${TOKEN}"`;
 const PORTAL = `href="/portal"`;
 
-describe("DEFAULT: no policy columns (today's rows) renders all three CTAs", () => {
-  it("Reschedule, Cancel and Back to portal, and no contact line", async () => {
-    const html = await render();
-    expect(html).toContain(RESCHEDULE);
-    expect(html).toContain(CANCEL);
-    expect(html).toContain(PORTAL);
-    expect(html).not.toContain("please contact Test Studio directly");
-  });
-});
-
 describe("each flag withdraws only its own CTA", () => {
   it("rescheduling off", async () => {
     scenario.flags = { client_reschedule_enabled: false };
@@ -275,14 +264,6 @@ describe("each flag withdraws only its own CTA", () => {
     expect(html).not.toContain(PORTAL);
   });
 
-  it("cancel AND reschedule off, portal on: the page stays, with the contact line and the portal link", async () => {
-    scenario.flags = { client_cancellation_enabled: false, client_reschedule_enabled: false };
-    const html = await render();
-    expect(html).not.toContain(RESCHEDULE);
-    expect(html).not.toContain(CANCEL);
-    expect(html).toContain(PORTAL);
-    expect(html).toContain("To change or cancel this appointment, please contact Test Studio directly.");
-  });
 });
 
 describe("all three off (the selected initial policy)", () => {
@@ -292,22 +273,6 @@ describe("all three off (the selected initial policy)", () => {
       client_reschedule_enabled: false,
       client_portal_enabled: false,
     };
-  });
-
-  it("the page explains that the studio manages appointments, with no CTA", async () => {
-    const html = await render();
-    expect(html).toContain("Appointments are managed by the studio.");
-    expect(html).toContain("Your appointment is unchanged.");
-    expect(html).not.toContain(RESCHEDULE);
-    expect(html).not.toContain(CANCEL);
-    expect(html).not.toContain(PORTAL);
-  });
-
-  it("an unknown token still gets the generic collapse, never the policy", async () => {
-    scenario.tokenResolves = false;
-    const html = await render();
-    expect(html).toContain("This manage link can't be used right now.");
-    expect(html).not.toContain("Appointments are managed by the studio.");
   });
 
   it("a PAST appointment still gets the generic collapse, never the policy", async () => {

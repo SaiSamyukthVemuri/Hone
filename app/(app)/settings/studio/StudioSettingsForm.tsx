@@ -8,12 +8,14 @@ import { fieldControlClass } from "@/components/ui/field";
 import { actionFailureMessage } from "@/lib/actions/action-result";
 
 type Props = {
+  studioId: string;
   initialName: string;
   initialLegalEntity: string;
   ownerEmail: string;
 };
 
 export function StudioSettingsForm({
+  studioId,
   initialName,
   initialLegalEntity,
   ownerEmail,
@@ -35,6 +37,7 @@ export function StudioSettingsForm({
     }
     feedback.saving();
     const fd = new FormData();
+    fd.set("rendered_studio_id", studioId);
     fd.set("name", name);
     fd.set("legal_entity_name", legalEntity);
 

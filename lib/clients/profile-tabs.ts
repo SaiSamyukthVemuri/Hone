@@ -2,9 +2,10 @@
 //
 // The tab VALUE lives in the URL (?tab=), so every value a link could ever have carried keeps
 // resolving to a meaningful place. Legacy values are mapped here, on the server, with no redirect:
-//   consultation -> treatment (#consultation)   Consultation, assessments and budget sit under Treatment
+//   consultation -> notes   Consultation, assessments and budget sit under Notes
 //   personal     -> notes
-//   health, messages, sessions, overview, treatment unchanged
+//   treatment    -> notes   Treatment and Notes are one tab, "Notes" (Chloe, 6 Dec 2026)
+//   health, messages, sessions, overview unchanged
 // An unknown value is Overview (today's behaviour). Billing is owner-only: a non-owner asking for it
 // lands on Overview and the billing reads are never executed for them (see canViewClientBilling).
 
@@ -17,7 +18,6 @@ export type ProfileTabViewer = { isOwner: boolean };
 const TABS: ReadonlyArray<{ value: ProfileTab; label: string; ownerOnly?: true }> = [
   { value: "overview", label: "Overview" },
   { value: "sessions", label: "Sessions" },
-  { value: "treatment", label: "Treatment" },
   { value: "photos", label: "Photos" },
   { value: "health", label: "Health & Forms" },
   { value: "messages", label: "Messages" },
@@ -31,8 +31,10 @@ export function profileTabsFor(viewer: ProfileTabViewer): ReadonlyArray<{ value:
 }
 
 const LEGACY: Readonly<Record<string, { tab: ProfileTab }>> = {
-  consultation: { tab: "treatment" },
+  consultation: { tab: "notes" },
   personal: { tab: "notes" },
+  // Chloe (6 Dec 2026): the Treatment tab is merged into Notes; every old link lands there.
+  treatment: { tab: "notes" },
 };
 
 export type ResolvedProfileTab = {
