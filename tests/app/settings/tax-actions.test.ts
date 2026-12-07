@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
+const { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction, setServiceTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
 const { taxCardRows } = await import("@/lib/billing/tax/settings-card");
 
 function form(fields: Record<string, string>): FormData {
@@ -159,5 +159,43 @@ describe("withdrawStudioTaxAction", () => {
     expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: false, error: "This tax has already started. End it instead." });
     h.result = [{ result: "in_use" }];
     expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: false, error: "A service still uses this tax. Change that service first." });
+  });
+});
+
+describe("setServiceTaxAction (Sam, 7 Dec: taxed on top, or not taxed)", () => {
+  it("taxes a service with the chosen tax, always added on top of the price", async () => {
+    h.result = [{ result: "saved" }];
+    expect(await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).toEqual({ ok: true });
+    expect(h.calls).toEqual([{ fn: "set_studio_tax_service_choice",
+      args: { p_studio_id: "s1", p_service_id: "svc-1", p_choice: "named_tax", p_studio_tax_id: "t1", p_pricing_mode: "exclusive" } }]);
+  });
+
+  it("marks a service not taxed", async () => {
+    h.result = [{ result: "saved" }];
+    expect(await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "" }))).toEqual({ ok: true });
+    expect(h.calls[0].args).toEqual({ p_studio_id: "s1", p_service_id: "svc-1", p_choice: "exempt", p_studio_tax_id: null, p_pricing_mode: null });
+  });
+
+  it("never writes 'included in price', whatever the form posts", async () => {
+    h.result = [{ result: "saved" }];
+    await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1", pricing_mode: "inclusive" }));
+    expect(h.calls[0].args.p_pricing_mode).toBe("exclusive");
+  });
+
+  it("refuses a practitioner who is not the owner, on the server, without calling the command", async () => {
+    h.role = "practitioner";
+    expect((await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses when the rollout is off", async () => {
+    h.rollout = { data: false, error: null };
+    expect((await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("explains a tax that has ended", async () => {
+    h.result = [{ result: "tax_ended" }];
+    expect(await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).toEqual({ ok: false, error: "That tax has ended. Choose another." });
   });
 });

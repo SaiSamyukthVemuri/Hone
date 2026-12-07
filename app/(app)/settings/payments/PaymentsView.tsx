@@ -206,7 +206,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         hasCancellationPolicy={hasCancellationPolicy}
         hasNoShowPolicy={hasNoShowPolicy}
       />
-      {taxRows && <TaxesCard rows={taxRows} />}
+      {taxRows && <TaxesCard rows={taxRows.rows} services={taxRows.services} />}
     </section>
   );
 }

@@ -4,7 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction } from "./tax-actions";
+import { createStudioTaxAction, endStudioTaxAction, setServiceTaxAction, withdrawStudioTaxAction } from "./tax-actions";
 
 export function NewTaxForm() {
   const router = useRouter();
@@ -95,6 +95,43 @@ export function StopTaxButton({ id, label, kind }: { id: string; label: string; 
       </Button>
       <Button type="button" size="sm" variant="quiet" disabled={pending} onClick={() => setConfirming(false)}>Cancel</Button>
       {error && <span role="alert" className="w-full text-sm text-danger-fg">{error}</span>}
+    </span>
+  );
+}
+
+export function ServiceTaxSelect({ serviceId, name, taxId, taxes }: {
+  serviceId: string;
+  name: string;
+  taxId: string | null;
+  taxes: ReadonlyArray<{ id: string; label: string }>;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  return (
+    <span className="flex flex-col gap-1">
+      <select
+        aria-label={`Tax for ${name}`}
+        defaultValue={taxId ?? ""}
+        disabled={pending}
+        className={fieldControlClass({ fullWidth: false })}
+        onChange={(event) => {
+          const data = new FormData();
+          data.set("service_id", serviceId);
+          data.set("studio_tax_id", event.target.value);
+          setError(null);
+          startTransition(async () => {
+            const result = await setServiceTaxAction(data);
+            if (!result.ok) setError(result.error);
+            router.refresh();
+          });
+        }}
+      >
+        <option value="">Not taxed</option>
+        {taxes.map((tax) => <option key={tax.id} value={tax.id}>{tax.label}</option>)}
+      </select>
+      {error && <span role="alert" className="text-sm text-danger-fg">{error}</span>}
     </span>
   );
 }
