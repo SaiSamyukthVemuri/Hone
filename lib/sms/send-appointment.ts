@@ -28,6 +28,26 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
+import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
+
+/** The phone-wide STOP read. Defaults to the database lookup; tests inject one. */
+type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
+
+// STOP IS PHONE-WIDE FOR APPOINTMENT TEXTS TOO (0208, same law as the waitlist sends). An inbound STOP stamps every
+// client row that has the number when it arrives; a row created later (a booking at another studio, an owner adding the
+// client) carries no stamp, and fresh consent on it must not reopen the number. So after the row's own gate, the send
+// asks whether the NUMBER is on the STOP list anywhere in Hone. A read that fails or cannot be shown complete does not
+// send. Nothing here restores consent: only START, which clears the stamps through the inbound route, lifts it.
+// Checked BEFORE the claim, so a refusal spends no attempt and raises no alert.
+async function phoneWideStopSkip(
+  admin: SupabaseClient,
+  normalizedPhone: string,
+  read: PhoneSuppressionRead | undefined,
+): Promise<"phone_opted_out" | "suppression_check_failed" | null> {
+  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p)))(normalizedPhone);
+  if (!answer.ok) return "suppression_check_failed";
+  return answer.suppressed ? "phone_opted_out" : null;
+}
 
 // SMS send helpers used by the booking, reschedule, and reminder cron
 // paths. Each top-level function follows the strict claim-then-send-
@@ -319,6 +339,8 @@ type SendConfirmationInput = {
   // pre-date the PR 0025 token backfill); in that case the SMS omits
   // the manage line entirely.
   manageUrl: string | null;
+  /** Test seam: the phone-wide STOP read. Defaults to the database lookup. */
+  phoneSuppression?: PhoneSuppressionRead;
 };
 
 // HON-47. The SMS carries one link, /manage, which exists to reach cancel,
@@ -354,6 +376,7 @@ export async function sendBookingConfirmationSmsToClient(
         manageUrl: smsManageUrlFor(input.studio, input.manageUrl),
       }),
     to: (normalizedPhone) => normalizedPhone,
+    phoneSuppression: input.phoneSuppression,
   });
 }
 
@@ -402,6 +425,8 @@ export type SendReminderInput = {
    * the booking confirmation's are.
    */
   ledgerBudget?: LedgerBudget;
+  /** Test seam: the phone-wide STOP read. Defaults to the database lookup. */
+  phoneSuppression?: PhoneSuppressionRead;
 };
 
 export async function send24hReminderSmsToClient(
@@ -529,6 +554,11 @@ async function sendReminder(
   const fence = outboundSmsFence();
   if (!fence.allowed) {
     return { ok: false, skipped: true, reason: fence.reason };
+  }
+
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
+  if (stopSkip) {
+    return { ok: false, skipped: true, reason: stopSkip };
   }
 
   // (1) Validate and claim in ONE transaction. A refusal spends no attempt;
@@ -798,6 +828,7 @@ type SendOneArgs = {
   client: ConsentGateInput["client"];
   buildBody: (normalizedPhone: string) => string;
   to: (normalizedPhone: string) => string;
+  phoneSuppression?: PhoneSuppressionRead;
 };
 
 /**
@@ -830,6 +861,11 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   const fence = outboundSmsFence();
   if (!fence.allowed) {
     return { ok: false, skipped: true, reason: fence.reason };
+  }
+
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
+  if (stopSkip) {
+    return { ok: false, skipped: true, reason: stopSkip };
   }
 
   const claimed = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
