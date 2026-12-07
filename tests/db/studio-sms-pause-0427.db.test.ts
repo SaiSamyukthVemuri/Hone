@@ -195,14 +195,19 @@ describe("a STOP on Hone's shared number blocks the studio's own number", () => 
     expect(raw.keywords).toEqual([expect.objectContaining({ sender: EV_B.phone, stop_stands: false })]);
   });
 
-  it("a STOP to studio B's own number still blocks only B's number", async () => {
+  it("Sam 7 Dec: a STOP to studio B's own number blocks A's number too, until a START to A's number, which lifts A only", async () => {
     const phone = "+15555550483";
     await keyword(EV_B.phone, phone, "stop");
     const raw = await facts(A, phone);
     expect(raw.keywords).toEqual([expect.objectContaining({ sender: EV_B.phone, stop_stands: true })]);
     const parsed = parseSmsPermissionFacts({ ...raw, purposes: ["appointment_reminders"] });
-    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: true });
+    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: false, reason: "stopped" });
     expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_B.phone })).toEqual({ ok: false, reason: "stopped" });
+    const started = await adminQuery(`select public.record_sms_keyword($1, $2, 'start', $3) as r`, [EV_A.phone, phone, `SM${randomUUID().replace(/-/g, "")}`]);
+    expect(started.rows[0]!.r).toBe("restored");
+    const after = parseSmsPermissionFacts({ ...(await facts(A, phone)), purposes: ["appointment_reminders"] });
+    expect(smsSendVerdict(after!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: true });
+    expect(smsSendVerdict(after!, { purpose: "appointment_reminders", sender: EV_B.phone })).toEqual({ ok: false, reason: "stopped" });
   });
 });
 

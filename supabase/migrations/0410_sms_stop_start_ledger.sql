@@ -16,7 +16,7 @@
 --      provider's MessageSid (unique, so a Twilio retry of the same message is a no-op). Platform-owned: it survives client erasure and
 --      studio closure by design (deleting it would text someone who said STOP). RLS forced, no policy, every privilege revoked.
 --   2. record_sms_keyword: the ONE writer (definer, service_role only). A STOP with no usable sender is still recorded (sender NULL) and
---      blocks every sender; a START is recorded only when it lifts a standing STOP on its own sender (otherwise nothing is written).
+--      blocks every sender; a START is recorded only when it lifts something for its own sender (otherwise nothing is written).
 --   3. sms_send_permission_facts(studio, phone): the ONE reader (definer, service_role only). For ONE phone it returns the purposes the
 --      studio holds a worded consent for (0409), whether a client of the studio at that number holds only an OLD unworded consent on its
 --      row (clients.sms_consent_at: not sendable, needs a fresh opt-in), and, per sender, the latest STOP and START. The verdict over those facts is a pure TypeScript function
@@ -24,14 +24,13 @@
 --   4. A ONE-TIME backfill of existing Twilio-STOP opt-outs (clients and waitlist entries), sender NULL, so the ledger knows every STOP
 --      the rows know. A practitioner-recorded withdrawal is the studio's record and is NOT copied; it stays terminal on its row.
 --
--- How the verdict reads the facts (Sam, 4 Dec 2026; pinned by tests/lib/sms/consent-ledger.test.ts and the 0409/0410 DB test):
---   a STOP to sender X blocks every text from X to that phone, queued reminders included, and has NO effect on another sender's number.
---   Only a later START from the same phone to X lifts it. A START to a different sender lifts nothing. A STOP whose sender is unknown
---   (the legacy shared-number STOPs backfilled here, an unusable To, a 21610 through a Messaging Service) blocks every sender; a START
---   never lifts it. It is lifted for ONE studio and purpose only by that client's fresh worded consent to that studio (a 0409 event)
---   recorded after the STOP AND carrying proof they control the phone (phone_verified_at). No PR1 path writes a verified consent, so today
---   these STOPs keep SMS suppressed (email is unaffected). A row-only Twilio-STOP stamp from the old route counts as one of these. Today
---   every text goes from the one Hone-wide sender.
+-- How the verdict reads the facts (Sam, 7 Dec 2026, replacing the 4 Dec per-sender scope; pinned by tests/lib/sms/consent-ledger.test.ts
+-- and the 0409/0410 DB test):
+--   a STOP to ANY sender blocks every text to that phone from every sender, queued reminders included. START restores ONLY the number
+--   that received it: after a STOP to X, a START to X lifts X, and Y stays blocked until the phone sends START to Y. A STOP whose sender is
+--   unknown (the legacy shared-number STOPs backfilled here, an unusable To, a 21610 through a Messaging Service) blocks every sender until
+--   its scope is resolved: no START lifts it, and no 0409 consent row does either (a consent names the studio, not the sending number).
+--   A row-only Twilio-STOP stamp from the old route counts as one of these. Today every text goes from the one Hone-wide sender.
 --   5. An owner-recorded waitlist attestation (0208, source 'practitioner') carries no wording and no version, so (Sam) it is no longer
 --      sendable: claim_waitlist_invitation_sms reports its consent as absent. The rows are not changed.
 --
@@ -119,10 +118,11 @@ create trigger sms_inbound_receipts_truncate_guard before truncate on public.sms
 -- ---------------------------------------------------------------------------
 -- The database twin of decideStop / decideStart (lib/sms/consent-ledger.ts); no clock decides anything.
 --   STOP:  'recorded' | 'duplicate' (this MessageSid is already recorded: a provider retry) | 'nothing_to_stop' (no usable phone).
---   START: 'restored' (a STOP on this same sender stood, and is now lifted) | 'duplicate' | 'noop' (no usable phone or sender, or no
---          STOP on this sender stands: nothing is written, so a repeated START or a START to another sender leaves no event).
--- Numbers are normalized here with the one canonical law (sms_normalized_phone, 0199). A per-pair transaction lock serialises two
--- concurrent keywords for the same (sender, phone).
+--   START: 'restored' (a known-sender STOP, to this sender or any other, is later than this sender's latest START, and is now lifted FOR
+--          THIS SENDER ONLY) | 'duplicate' | 'noop' (no usable phone or sender, or nothing to lift for this sender: nothing is written, so
+--          a repeated START leaves no event).
+-- Numbers are normalized here with the one canonical law (sms_normalized_phone, 0199). A per-phone transaction lock serialises two
+-- concurrent keywords for the same phone.
 create or replace function public.record_sms_keyword(
   p_sender      text,
   p_phone       text,
@@ -164,16 +164,19 @@ begin
     if v_sender is null then
       return 'noop';
     end if;
-    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_sender || ':' || v_phone, 0));
-    select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
+    -- STOP is phone-wide and START restores only this sender (Sam, 7 Dec 2026): the START lifts something when ANY known-sender STOP for
+    -- the phone is later, by sequence, than this sender's latest START. An unknown-sender STOP is never lifted by START, so it is not counted.
+    select max(k.seq) filter (where k.kind = 'stop' and k.sender_e164 is not null),
+           max(k.seq) filter (where k.kind = 'start' and k.sender_e164 = v_sender)
       into v_stop_seq, v_start_seq
       from public.sms_keyword_events k
-     where k.phone_e164 = v_phone and k.sender_e164 = v_sender;
+     where k.phone_e164 = v_phone;
     if v_stop_seq is null or (v_start_seq is not null and v_start_seq > v_stop_seq) then
       return 'noop';
     end if;
-  elsif v_sender is not null then
-    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_sender || ':' || v_phone, 0));
+  else
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
   end if;
   insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid)
   values (v_sender, v_phone, p_kind, 'twilio_inbound', v_sid)

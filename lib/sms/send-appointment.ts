@@ -43,16 +43,17 @@ type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 // client row that has the number when it arrives; a row created later (a booking at another studio, an owner adding the
 // client) carries no stamp, and fresh consent on it must not reopen the number. So after the row's own gate, the send
 // asks whether the NUMBER is on the STOP list anywhere in Hone, at ANY sender (a STOP to one number blocks every number).
-// A read that fails or cannot be shown complete does not send. Nothing here restores consent: only an explicit START on the
-// number that received the STOP lifts it (lib/sms/phone-suppression-lookup.ts, appointment scope).
+// A read that fails or cannot be shown complete does not send. Nothing here restores consent: only an explicit START to the
+// number this text goes from lifts it, for that number only (Sam, 7 Dec 2026; lib/sms/phone-suppression-lookup.ts, appointment scope).
 // Checked AFTER the 0409/0410 permission check (so its specific reasons survive) and BEFORE the claim, so a refusal spends
 // no attempt and raises no alert.
 async function phoneWideStopSkip(
   admin: SupabaseClient,
   normalizedPhone: string,
+  sender: string,
   read: PhoneSuppressionRead | undefined,
 ): Promise<"phone_opted_out" | "suppression_check_failed" | null> {
-  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment" })))(normalizedPhone);
+  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment", sender })))(normalizedPhone);
   if (!answer.ok) return "suppression_check_failed";
   return answer.suppressed ? "phone_opted_out" : null;
 }
@@ -573,7 +574,7 @@ async function sendReminder(
 
   // 0409 / 0410: consent for THIS purpose at this studio and phone, and no standing STOP, read at send time. A scheduled reminder for a
   // phone that said STOP after it was queued stops here. A read failure is a skip (no SMS); the email pass is separate and unaffected.
-  // The STOP is read for THIS studio's number: a STOP to another studio's number does not block it.
+  // The STOP is read for THIS studio's number: a STOP to any number blocks it until a START to this number (Sam, 7 Dec 2026).
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
@@ -587,7 +588,7 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: permission.reason };
   }
 
-  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender.senderE164, args.phoneSuppression);
   if (stopSkip) {
     return { ok: false, skipped: true, reason: stopSkip };
   }
@@ -921,7 +922,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: permission.reason };
   }
 
-  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender.senderE164, args.phoneSuppression);
   if (stopSkip) {
     return { ok: false, skipped: true, reason: stopSkip };
   }
