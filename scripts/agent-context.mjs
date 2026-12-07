@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Measures the instruction text an agent session starts with in this repository.
 //
-//   npm run agent:context            # table of auto-loaded and on-demand agent text, with bytes
-//   npm run agent:context -- --json
+//   node scripts/agent-context.mjs        # table of auto-loaded and on-demand agent text, with bytes
+//   node scripts/agent-context.mjs --json
 //
 // AUTO-LOADED means a host puts it in context before the first prompt: CLAUDE.md and every file it pulls in with an
 // `@path` line (recursively), AGENTS.md, always-applied Cursor rules, and the text of the project's SessionStart and
