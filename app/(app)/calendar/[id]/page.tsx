@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
-import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-notice";
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getClientTags } from "@/lib/client-tags/queries";
 import { getLatestIntakeForClient } from "@/lib/intake/queries";
@@ -123,7 +123,7 @@ export default async function AppointmentDetailPage({
       .maybeSingle<Joined>(),
   );
   if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
-  if (!data) notFound();
+  if (!data) return otherStudioRecordOrNotFound("appointment", id, studio.id);
   const storedClientName = data.client?.name ?? "";
   if (data.client) {
     const { preferred_name: preferredName, ...rest } = data.client as typeof data.client & { preferred_name?: string | null };
@@ -369,6 +369,10 @@ export default async function AppointmentDetailPage({
         clientId={data.client?.id ?? null}
       />
 
+      {
+}
+      {
+}
       {!isCancelled && typedStatus !== "completed" && (
         <ChartSessionCard
           appointmentId={id}
@@ -377,6 +381,8 @@ export default async function AppointmentDetailPage({
         />
       )}
 
+      {
+}
       {!isCancelled && (
         <ConsultationNotesCard
           clientId={data.client?.id ?? null}
@@ -409,6 +415,8 @@ export default async function AppointmentDetailPage({
         </section>
       )}
 
+      {
+}
       {repairState && isTerminalOutcome && (
         <AppointmentOutcomeRepair
           appointmentId={id}
@@ -417,6 +425,8 @@ export default async function AppointmentDetailPage({
         />
       )}
 
+      {
+}
       {isOwner && typedStatus === "completed" && (
         <section className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -435,6 +445,8 @@ export default async function AppointmentDetailPage({
         </section>
       )}
 
+      {
+}
       {data.client && (
         <PostcareSection
           clientEmail={data.client?.email ?? null}
@@ -495,6 +507,8 @@ export default async function AppointmentDetailPage({
                 · <FormattedDateTime iso={data.cancelled_at} />
               </span>
             )}
+            {
+}
             {cancelledQuicklyMinutes !== null && (
               <span
                 className="rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
@@ -505,6 +519,8 @@ export default async function AppointmentDetailPage({
                   : `Cancelled ${cancelledQuicklyMinutes} minute${cancelledQuicklyMinutes === 1 ? "" : "s"} after booking`}
               </span>
             )}
+            {
+}
             {cancellationInsight?.follow_up_allowed === true && (
               <span className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
                 Follow-up okay
@@ -512,6 +528,8 @@ export default async function AppointmentDetailPage({
             )}
           </div>
 
+          {
+}
           {(cancellationInsight?.reason_label ||
             data.cancellation_reason) && (
             <div className="text-neutral-700 dark:text-neutral-300">
@@ -527,6 +545,8 @@ export default async function AppointmentDetailPage({
             </div>
           )}
 
+          {
+}
           {cancellationInsight?.follow_up_allowed === true && (
             <details className="mt-1 text-neutral-700 dark:text-neutral-300">
               <summary className={cx("cursor-pointer text-xs font-medium uppercase tracking-wider text-neutral-500", TEXT_LINK_FEEDBACK)}>
@@ -568,6 +588,8 @@ export default async function AppointmentDetailPage({
         </>
       ) : null}
 
+      {
+}
       {showManualFeeCard && manualFeeLateCancel && manualFeeNoShow && (
         <ManualFeeChargeCard
           appointmentId={id}
@@ -576,8 +598,12 @@ export default async function AppointmentDetailPage({
         />
       )}
 
+      {
+}
       <AppointmentNotesEditor appointmentId={id} notes={data.notes ?? null} />
 
+      {
+}
       {data.referral_source && (
         <section className="rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -600,6 +626,8 @@ export default async function AppointmentDetailPage({
             iso={data.confirmation_sent_at}
             attempts={data.confirmation_send_attempts}
           />
+          {
+}
           <EmailRow
             label="24-hour email"
             iso={data.reminder_24h_sent_at}
@@ -756,6 +784,8 @@ function ClientBriefingCard({
           <span className="text-sm text-neutral-500">{client.pronouns}</span>
         )}
       </div>
+      {
+}
       <nav
         aria-label="Client navigation"
         className="mt-3 flex flex-wrap gap-2 text-xs"
@@ -778,6 +808,8 @@ function ClientBriefingCard({
         >
           Health &amp; Forms
         </Link>
+        {
+}
         <Link
           href={`/clients/${client.id}?tab=notes&create_plan=1&returnTo=${encodeURIComponent(
             `/calendar/${appointmentId}`,
@@ -818,6 +850,8 @@ function ClientBriefingCard({
               {fitzpatrick}
             </p>
           )}
+          {
+}
           {client.skin_notes && (
             <p className="whitespace-pre-wrap text-neutral-700 dark:text-neutral-300">
               <span className="text-neutral-500">Legacy skin notes:</span>{" "}
@@ -994,6 +1028,10 @@ function PriorNarrative({ items }: { items: PrepNarrativeRenderItem[] }) {
           >
             {item.label}
           </p>
+          {
+}
+          {
+}
           <p
             data-testid="prep-prior-date"
             className={

@@ -77,6 +77,7 @@ type RequestIdentity =
   | {
       kind: "authenticated";
       userId: string;
+      email: string | null;
       rows: Array<Practitioner & { studio: Studio }>;
     };
 
@@ -87,8 +88,26 @@ const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
   } = await supabase.auth.getUser();
   if (!user) return { kind: "anonymous" };
   const rows = await loadActiveMembershipRows(supabase, user.id);
-  return { kind: "authenticated", userId: user.id, rows };
+  return {
+    kind: "authenticated",
+    userId: user.id,
+    email: user.email ?? null,
+    rows,
+  };
 });
+
+// The verified auth user (id + email) behind this request's identity read,
+// for the platform-admin check (lib/admin.ts isAdmin). Comes from the same
+// memoised `getUser()` call, so it adds no auth round trip. Never derived
+// from a practitioner row.
+export async function getRequestAuthUser(): Promise<{
+  id: string;
+  email: string | null;
+} | null> {
+  const identity = await loadRequestIdentity();
+  if (identity.kind === "anonymous") return null;
+  return { id: identity.userId, email: identity.email };
+}
 
 async function resolveActivePractitionerMembership(
   rows: Array<Practitioner & { studio: Studio }>,

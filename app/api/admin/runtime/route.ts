@@ -22,7 +22,7 @@ async function callerIsPlatformAdmin(): Promise<boolean> {
     const supabase = await createClient();
     const { data, error } = await supabase.auth.getUser();
     if (error) return false;
-    return isAdmin(data.user?.email);
+    return isAdmin(data.user);
   } catch {
     return false;
   }

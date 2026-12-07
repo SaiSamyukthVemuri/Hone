@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { findPendingInvitationId } from "@/lib/auth/pending-invitation-lookup";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -21,14 +22,8 @@ export async function requestPractitionerMagicLinkAction(
     return { ok: false, error: "Enter a valid email address." };
   }
 
-  const admin = createAdminClient();
-  const { data: invite, error: inviteError } = await admin
-    .from("pending_invitations")
-    .select("id")
-    .ilike("email", normalized)
-    .eq("status", "pending")
-    .maybeSingle();
-  const allowSignup = !inviteError && Boolean(invite);
+  const invite = await findPendingInvitationId(createAdminClient(), normalized);
+  const allowSignup = !invite.failed && invite.id !== null;
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({

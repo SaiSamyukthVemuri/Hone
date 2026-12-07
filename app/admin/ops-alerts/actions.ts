@@ -13,7 +13,7 @@ export async function sendTestCriticalAlertAction(): Promise<void> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user || !isAdmin(user.email)) {
+  if (!user || !isAdmin(user)) {
     throw new Error("Unauthorized.");
   }
 
@@ -38,7 +38,7 @@ export async function resolveOpsAlertAction(
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user || !isAdmin(user.email)) {
+  if (!user || !isAdmin(user)) {
     await logAdminAction({
       actorUserId: user?.id ?? null,
       actorEmail: user?.email ?? null,

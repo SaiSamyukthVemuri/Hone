@@ -7,7 +7,7 @@ export async function isImportOperator(): Promise<boolean> {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  return isAdmin(user?.email);
+  return isAdmin(user);
 }
 
 export const IMPORT_OPERATOR_ASSISTED_DENIAL =

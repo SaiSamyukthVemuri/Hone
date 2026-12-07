@@ -20,7 +20,7 @@ async function authorize(
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { refusal: { ok: false, message: "Not authorized." } };
-  if (!isAdmin(user.email) || !user.email) {
+  if (!isAdmin(user) || !user.email) {
     await logBlockedAttempt(user.id, blockedAction);
     return { refusal: { ok: false, message: "Not authorized." } };
   }
