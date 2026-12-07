@@ -1,3 +1,5 @@
+import caUsAreaCodes from "./ca-us-area-codes.json";
+
 const VALID_E164_DIGIT_RANGE = { min: 8, max: 15 } as const;
 
 export function normalizePhoneForSms(raw: string | null): string | null {
@@ -29,7 +31,19 @@ export function normalizePhoneForMatch(raw: string | null): string {
   return raw.replace(/\D/g, "");
 }
 
-// Security: Hone texts only +1 numbers, so an anonymous booking cannot send paid SMS abroad (SMS pumping).
+const CA_US_AREA_CODES: ReadonlySet<string> = new Set([...caUsAreaCodes.canada, ...caUsAreaCodes.unitedStates]);
+
+const NANP_E164 = /^\+1([2-9]\d\d)[2-9]\d\d\d{4}$/;
+
+// Security: texts go only to Canadian and US numbers, so a public form cannot buy SMS abroad (pumping).
 export function isSupportedSmsDestination(e164: string): boolean {
-  return /^\+1\d{10}$/.test(e164);
+  const match = NANP_E164.exec(e164);
+  return match !== null && CA_US_AREA_CODES.has(match[1]);
 }
+
+export function isTextablePhone(raw: string | null): boolean {
+  const e164 = normalizePhoneForSms(raw);
+  return e164 !== null && isSupportedSmsDestination(e164);
+}
+
+export const SMS_CA_US_ONLY = "Texts can go only to a Canadian or US mobile number.";

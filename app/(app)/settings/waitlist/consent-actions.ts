@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
+import { isSupportedSmsDestination, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForSms } from "@/lib/sms/twilio";
 import {
   PRACTITIONER_CONSENT_FIELDS,
@@ -31,6 +32,7 @@ const OWNER_ONLY = "Only the studio owner can record SMS consent.";
 const CHECK_FAILED =
   "Couldn't check this number against opt-outs. Nothing was recorded. Please try again.";
 const NOT_TEXTABLE = "The number on file can't receive texts, so consent can't be recorded.";
+const NOT_CA_US = `${SMS_CA_US_ONLY} The number on file is not one, so consent can't be recorded.`;
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const REFUSALS: Readonly<Record<Exclude<RecordConsentResult, "recorded">, string>> = {
@@ -107,9 +109,14 @@ export async function recordProspectSmsConsentAction(
     return { ok: false, message: CHECK_FAILED };
   }
 
-  if (phone && normalizePhoneForSms(phone) === null) {
+  const e164 = phone ? normalizePhoneForSms(phone) : null;
+  if (phone && e164 === null) {
     logRefusal(studioId, "phone_not_textable");
     return { ok: false, message: NOT_TEXTABLE };
+  }
+  if (e164 !== null && !isSupportedSmsDestination(e164)) {
+    logRefusal(studioId, "phone_outside_ca_us");
+    return { ok: false, message: NOT_CA_US };
   }
 
   const admin = createAdminClient();
