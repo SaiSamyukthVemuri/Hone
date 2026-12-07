@@ -72,35 +72,65 @@ describe("R18-1: what posthog-node puts on the wire", () => {
     await capture(event, { studio_id: STUDIO });
     expect(wire.map((entry) => entry.body).join("\n")).toContain(`"event":"${event}"`);
   });
-  it.each([
-    ["a client id in source", { studio_id: STUDIO, source: CLIENT }],
-    ["free text in source", { studio_id: STUDIO, source: "Jane Synthetic booked" }],
-    ["a non-UUID studio_id", { studio_id: "studio-name" }],
-    ["an unknown modality", { studio_id: STUDIO, modality: `client ${CLIENT}` }],
-    ["a string where a boolean belongs", { studio_id: STUDIO, is_new_session: "yes" as unknown as boolean }],
-    ["an unknown provider", { provider: "password:hunter2" }],
-  ])("%s: the WHOLE event is dropped, nothing reaches the wire", async (_label, props) => {
-    await capture("appointment_booked", props);
-    expect(wire).toEqual([]);
-  });
-  it("an event name carrying an id is dropped", async () => {
-    await capture(`appointment_booked_${CLIENT}`, { studio_id: STUDIO });
-    expect(wire).toEqual([]);
-  });
-  it.each([
-    "client_created_abc123def456",
-    "appointment_booked_15555550123",
-    "unknown_event",
-  ])("unsupported event %s is rejected without sending or logging its name", async (event) => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      await capture(event, { studio_id: STUDIO });
-      expect(wire).toEqual([]);
-      expect(warn).toHaveBeenCalledWith(JSON.stringify({ event: "analytics_event_name_rejected" }));
-      expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain(event);
-    } finally {
-      warn.mockRestore();
-    }
+  // Every case below must put NOTHING on the wire. A dropped case has nothing to wait
+  // for, so a settle() per case always ran out its whole ~1 s bound, ten times over.
+  // Fire every case first, then wait ONE settle() window: each case was already in
+  // flight when the window opened, so each is still watched for the whole window,
+  // and one leak turns every case red. The console.warn spy stays on for the whole
+  // window, so a late warning that names an event is still caught.
+  describe("dropped cases, fired together and watched over one settle() window", () => {
+    const PROPERTY_CASES: ReadonlyArray<readonly [string, Record<string, string | boolean>]> = [
+      ["a client id in source", { studio_id: STUDIO, source: CLIENT }],
+      ["free text in source", { studio_id: STUDIO, source: "Jane Synthetic booked" }],
+      ["a non-UUID studio_id", { studio_id: "studio-name" }],
+      ["an unknown modality", { studio_id: STUDIO, modality: `client ${CLIENT}` }],
+      ["a string where a boolean belongs", { studio_id: STUDIO, is_new_session: "yes" as unknown as boolean }],
+      ["an unknown provider", { provider: "password:hunter2" }],
+    ];
+    const UNSUPPORTED = [
+      "client_created_abc123def456",
+      "appointment_booked_15555550123",
+      "unknown_event",
+    ];
+    const ID_IN_NAME = `appointment_booked_${CLIENT}`;
+    let leaked: Array<{ url: string; body: string }> = [];
+    const warnsDuring = new Map<string, unknown[][]>();
+    let everyWarning = "";
+    beforeAll(async () => {
+      const { captureServerEvent } = await import("@/lib/analytics/server");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        wire.length = 0;
+        const fire = (event: string, properties: Record<string, string | boolean>) => {
+          const before = warn.mock.calls.length;
+          captureServerEvent({ actor: { kind: "user", id: PRACTITIONER }, event, properties });
+          warnsDuring.set(event + JSON.stringify(properties), warn.mock.calls.slice(before));
+        };
+        for (const [, props] of PROPERTY_CASES) fire("appointment_booked", props);
+        fire(ID_IN_NAME, { studio_id: STUDIO });
+        for (const event of UNSUPPORTED) fire(event, { studio_id: STUDIO });
+        await settle();
+        leaked = [...wire];
+        everyWarning = warn.mock.calls.map((call) => String(call[0])).join("\n");
+      } finally {
+        warn.mockRestore();
+      }
+    });
+    it.each(PROPERTY_CASES)("%s: the WHOLE event is dropped, nothing reaches the wire", (_label, props) => {
+      expect(warnsDuring.has("appointment_booked" + JSON.stringify(props))).toBe(true);
+      expect(leaked).toEqual([]);
+    });
+    it("an event name carrying an id is dropped", () => {
+      expect(warnsDuring.has(ID_IN_NAME + JSON.stringify({ studio_id: STUDIO }))).toBe(true);
+      expect(leaked).toEqual([]);
+    });
+    it.each(UNSUPPORTED)("unsupported event %s is rejected without sending or logging its name", (event) => {
+      expect(leaked).toEqual([]);
+      expect(warnsDuring.get(event + JSON.stringify({ studio_id: STUDIO }))).toContainEqual([
+        JSON.stringify({ event: "analytics_event_name_rejected" }),
+      ]);
+      expect(everyWarning).not.toContain(event);
+    });
   });
   it("an unknown KEY is still dropped by name (the event is sent without it)", async () => {
     await capture("client_created", { studio_id: STUDIO, client_id: CLIENT } as Record<string, string>);
