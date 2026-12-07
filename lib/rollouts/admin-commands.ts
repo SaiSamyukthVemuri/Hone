@@ -30,8 +30,7 @@ export const addPilotStudio = (studioId: string, actor: Actor, rpc: RolloutRpc =
   call(rpc, "add_platform_rollout_studio", { p_key: CHARTING_ROLLOUT_KEY, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
 export const removePilotStudio = (studioId: string, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
   call(rpc, "remove_platform_rollout_studio", { p_key: CHARTING_ROLLOUT_KEY, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
-// Split payments pilot enrolment. Only add and remove are exposed: the mode is never set from the app, because moving split_payments off
-// 'pilot' is an activation (0394 also refuses 'all' for this key).
+// Constraint: split payments exposes enrol and remove only; its mode is an activation, never set here.
 export const SPLIT_PAYMENTS_ROLLOUT_KEY = "split_payments";
 export const addSplitPaymentsPilotStudio = (studioId: string, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
   call(rpc, "add_platform_rollout_studio", { p_key: SPLIT_PAYMENTS_ROLLOUT_KEY, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });

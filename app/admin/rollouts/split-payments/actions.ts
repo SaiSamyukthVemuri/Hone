@@ -14,7 +14,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Actor = { userId: string; email: string };
 
-// Security: the actor comes from the authenticated session after isAdmin, never from form data. A signed-in non-admin is logged by user id only.
+// Security: the actor comes from the session after isAdmin, never from form data.
 async function authorize(blockedAction: "platform_rollout_studio_added" | "platform_rollout_studio_removed"): Promise<{ actor: Actor } | { refusal: SplitPilotActionResult }> {
   const supabase = await createClient();
   const {
