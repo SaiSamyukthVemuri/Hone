@@ -278,14 +278,14 @@ describe("long id lists — chunked, complete, studio-scoped", () => {
     // created_at was not rewritten by the database).
     const seeded = await adminQuery(
       `select count(*)::int total,
-              count(*) filter (where b.created_at - a.ends_at <= interval '24 hours')::int within
+              count(*) filter (where b.created_at - a.ends_at <= interval '24 hours')::int within_24h
          from public.appointments a
          join public.sessions s on s.appointment_id = a.id
          join public.session_blocks b on b.session_id = s.id
         where a.studio_id = $1 and a.practitioner_id = $2`,
       [studioA, practitionerA],
     );
-    expect(seeded.rows[0]).toEqual({ total: WEEK_APPOINTMENTS, within: WEEK_APPOINTMENTS - LATE });
+    expect(seeded.rows[0]).toEqual({ total: WEEK_APPOINTMENTS, within_24h: WEEK_APPOINTMENTS - LATE });
 
     const sessionsSeen = intercept(SESSIONS_PATH);
     const blocksSeen = intercept(BLOCKS_PATH);
