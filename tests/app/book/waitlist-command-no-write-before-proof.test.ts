@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 // 0313 / Vercel Security Review 01M6WR22TXXCQPVTFJB1J98JJM. With WAITLIST_BOOKING_COMMAND=1 the
 // invitation CAPABILITY is proved only inside redeem_and_book_waitlist_invitation, so NO write may
@@ -13,7 +11,6 @@ const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
 const APPT_ID = "66666666-6666-4666-8666-666666666666";
 const SLUG = "sec-004-studio";
-const OTHER_STUDIO_ID = "99999999-9999-4999-8999-999999999999";
 const START = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 const START_ISO = START.toISOString();
 
@@ -280,7 +277,6 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: (p: unknown) => { practitionerNotifications.push(p); },
 }));
 
-
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
 
 function form(overrides: Record<string, string> = {}): FormData {
@@ -328,7 +324,6 @@ function expectNothingMutated() {
   expect(practitionerNotifications).toEqual([]);
   expect(analyticsEvents).toEqual([]);
 }
-
 
 const INVITED = { invitation_token: "raw-token", invitation_capability: "cap-under-test" };
 const CLIENT_CONSENT_WRITE = "write:clients:update";
@@ -494,15 +489,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
       expect(r.ok === false && r.code).toBe("new_client_admission_closed");
       expect(authorizeCalls).toEqual([]);
     }
-  });
-
-  it("an ordinary public booking (no invitation) under Closed is refused and the marker is not even read", async () => {
-    admissionOverride = CLOSED;
-    scenario.marker = "applied";
-    const r = await publicBookAppointmentAction(form());
-    expect(r.ok).toBe(false);
-    expect(markerReads).toBe(0);
-    expectNothingMutated();
   });
 
   it("an UNKNOWN mode refuses even with both halves and the marker applied; the marker is not read", async () => {

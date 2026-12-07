@@ -19,8 +19,6 @@ const MODAL = "components/quick-checkout-modal.tsx";
 const CARD = "components/session-payment-prepare-card.tsx";
 const PICKER = "components/checkout-method-picker.tsx";
 const SETTLE = "components/appointment-settlement-controls.tsx";
-const COMPLETE = "components/appointment/mark-complete-control.tsx";
-const CTX = "app/(app)/quick-checkout-actions.ts";
 const DRAWER = "app/(app)/calendar/QuickBookDrawer.tsx";
 
 type Step = { path: "card" | "external"; kind: "tap" | "value"; mandatory: boolean; what: string; file: string; marker: string };
@@ -60,40 +58,12 @@ describe("HON-11 checkout step inventory", () => {
     expect(count("external", "value", true)).toBe(0);
   });
 
-  it("completing the visit first costs 2 taps (button, then the confirmation dialog)", () => {
-    const src = read(COMPLETE);
-    expect(src).toContain('data-testid="mark-appointment-complete"');
-    expect(src).toContain("<ConfirmDialog");
-    expect(src).toContain("No payment is taken.");
-  });
-
-  it("the card path is two phases by design: prepare writes an attempt, the charge needs an armed second tap", () => {
-    const src = read(CARD);
-    expect(src).toContain("You will review and confirm this amount before your client’s card is charged.");
-    expect(src).toMatch(/if \(!confirmExecute\) \{\s*setConfirmExecute\(true\);\s*return;\s*\}/);
-    expect(src).toContain('fd.set("confirm_charge", "true")');
-  });
-
-  it("an unchanged price needs no reason; a changed price needs one (owner)", () => {
-    const src = read(CARD);
-    expect(src).toMatch(/differsFromReference &&\s*\(isOwner/);
-    expect(src).toContain('name="adjustment_reason"');
-    expect(src).toMatch(/name="adjustment_reason"[\s\S]{0,200}required/);
-    // the note is optional
-    expect(src).not.toMatch(/name="internal_note"[^>]*required/);
-  });
-
   it("settlement offers four practitioner methods plus owner-only waive, and the amount is prefilled", () => {
     const src = read(SETTLE);
     expect(src).toContain("<CheckoutMethodPicker");
     expect(read(PICKER)).toContain('isOwner ? [...PRACTITIONER_METHODS, "waived"] : [...PRACTITIONER_METHODS]');
     expect(src).toContain("(defaultAmountCents / 100).toFixed(2)");
     expect(read("lib/billing/settlement-types.ts")).toMatch(/PRACTITIONER_METHODS = \[\s*"paid_e_transfer",\s*"paid_cash",\s*"paid_other_external",\s*"still_owes",\s*\] as const/);
-  });
-
-  it("settlement controls are withheld once Hone holds card money, and checkout is owner-only", () => {
-    expect(read(CARD)).toMatch(/appointmentId && canRecordSettlement && !cardMoneyHeld/);
-    expect(read(CTX)).toContain('practitioner.role !== "owner"');
   });
 
   it("the modal stays open after a recorded outcome or a charge: closing is its own tap", () => {

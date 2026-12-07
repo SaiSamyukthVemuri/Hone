@@ -88,7 +88,8 @@ describe("acceptInvitationAction routes by the accepted role", () => {
 });
 
 describe("the auth callback routes a reconciled receptionist the same way", () => {
-  const ROUTE = readFileSync(path.join(process.cwd(), "app/(auth)/auth/callback/route.ts"), "utf8");
+  // The callback (and the sign-in code action) take their routing from lib/auth/post-sign-in.ts.
+  const ROUTE = readFileSync(path.join(process.cwd(), "lib/auth/post-sign-in.ts"), "utf8");
 
   it("sends role 'receptionist' to /desk or the chooser, before the practitioner multi-studio branch", () => {
     const desk = ROUTE.indexOf('status?.role === "receptionist"');

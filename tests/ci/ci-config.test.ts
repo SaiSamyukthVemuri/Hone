@@ -461,7 +461,11 @@ describe("PR CI — path-aware lane selection", () => {
     // lanes, storage-photos (E-GAPS) and webkit-hon-62 (HON-62) included, also
     // need records-preflight, so a red ledger or receipt stops them before they start,
     // and validate (CI-COST-03), so a red type, lint, build or unit lane does too.
-    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(3);
+    // HON-73 postmerge-proof is the fourth `needs: changes` job. It gates no lane
+    // (push-only, shadow; tests/ci/postmerge-proof.test.ts) and its `if:` begins
+    // with the event check, so the classifier-gated count below is unchanged.
+    expect((CI.match(/^ {4}needs: changes$/gm) ?? []).length).toBe(4);
+    expect((CI.match(/^ {4}if: \$\{\{ github\.event_name == 'push' && needs\.changes\.result == 'success' && needs\.changes\.outputs\.docs_only != 'true' \}\}$/gm) ?? []).length).toBe(1);
     expect((CI.match(/^ {4}needs: \[changes, records-preflight, validate\]$/gm) ?? []).length).toBe(7);
     // CI-DRAFT-01: the seven heavy lanes (every Supabase-starting one) are wrapped in
     // the draft gate; validate, canonical-record and records-preflight stay bare. The
@@ -1552,7 +1556,9 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(Object.keys(jobs).sort()).toEqual(
       // records-preflight (CI-COST-02) is the other job added since; it is not
       // aggregated either, and validate re-runs its two files.
-      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
+      // postmerge-proof (HON-73) is push-only and SHADOW: nothing needs it, and
+      // tests/ci/postmerge-proof.test.ts pins that no job reads its outputs.
+      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
     );
     for (const [name, def] of Object.entries(jobs)) {
       const needs = ([] as string[]).concat((def as Job).needs ?? []);
@@ -1572,6 +1578,7 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
     "e2e/fett-client-portrait.spec.ts",
     "e2e/fett-photo-labels.spec.ts",
     "e2e/fett-photo-privacy.spec.ts",
+    "e2e/fett-photo-upload-retry.spec.ts",
   ];
   const DB_FILE = "tests/db/treatment-image-signed-url-route.db.test.ts";
   const start = CI.indexOf("\n  storage-photos:\n");
@@ -2011,6 +2018,29 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     return Object.keys(w).sort().join(",") === "password,registry,username" &&
       w.registry === "ghcr.io" && w.username === "${{ github.actor }}" && w.password === "${{ secrets.GITHUB_TOKEN }}";
   }
+  // HON-73 (Sam, 2026-12-05): the SECOND sanctioned credential. The post-merge
+  // proof job reads, GET-only, whether the merged PR head already passed each
+  // heavy job. It holds the workflow's own token with exactly three READ scopes,
+  // only on push, and hands it to ONE step through ONE env entry. That step
+  // checks out nothing, uses no action, names no HTTP method, and is the only
+  // place `github.token` may appear; any other spelling, scope, event or step
+  // is still refused below.
+  const PROOF_IF = "${{ github.event_name == 'push' && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}";
+  function isSanctionedProofStep(job: unknown, step: unknown): boolean {
+    if (!isRecord(job) || !isRecord(step) || !isRecord(step.env)) return false;
+    const perms = job.permissions;
+    if (!isRecord(perms) || Object.keys(perms).sort().join(",") !== "actions,contents,pull-requests") return false;
+    if (perms.contents !== "read" || perms.actions !== "read" || perms["pull-requests"] !== "read") return false;
+    if (job.if !== PROOF_IF) return false;
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    if (steps.some((s) => isRecord(s) && typeof s.uses === "string" && !s.uses.startsWith("actions/upload-artifact@"))) return false;
+    if (Object.keys(step).some((k) => !["name", "id", "continue-on-error", "env", "run"].includes(k))) return false;
+    if (step.env.PROOF_READ_TOKEN !== "${{ github.token }}") return false;
+    const others = Object.entries(step.env).filter(([k]) => k !== "PROOF_READ_TOKEN").map(([, v]) => String(v)).join("\n");
+    if (/token/i.test(others)) return false;
+    const run = typeof step.run === "string" ? step.run : "";
+    return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
+  }
   function withoutSanctionedLogins(doc: unknown): unknown {
     if (!isRecord(doc) || !isRecord(doc.jobs)) return doc;
     const jobs: Record<string, unknown> = {};
@@ -2021,7 +2051,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       jobs[k] = isRecord(job) && Array.isArray(job.steps)
         ? { ...job, steps: job.steps.map((s) => isSanctionedGhcrLogin(job, s) && isRecord(s) && isRecord(s.with)
             ? { ...s, with: { ...s.with, password: "<sanctioned ghcr.io token>" } }
-            : s) }
+            : isSanctionedProofStep(job, s) && isRecord(s) && isRecord(s.env)
+              ? { ...s, env: { ...s.env, PROOF_READ_TOKEN: "<sanctioned post-merge proof token>" } }
+              : s) }
         : job;
     }
     return { ...doc, jobs };
@@ -2034,6 +2066,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
       const strings = taggedStrings(doc);
       const text = strings.map((s) => s.value).join("\n");
       if (/GITHUB_TOKEN/.test(text)) bad.push(`${file}: uses GITHUB_TOKEN`);
+      // `github.token` is the same credential without the name the line above
+      // looks for; it was invisible to this guard until HON-73 sanctioned one use.
+      if (/\bgithub\s*\.\s*token\b|\bgithub\s*\[\s*['"]token['"]\s*\]/i.test(text)) bad.push(`${file}: uses github.token outside the sanctioned post-merge proof step`);
       if (/\bgit (push|tag)\b/.test(text)) bad.push(`${file}: pushes`);
       if (/\bgh (pr|release|issue|api)\b/.test(text)) bad.push(`${file}: calls a gh write`);
 
@@ -2110,6 +2145,36 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(writeCredentialViolations([wf(READ_PKGS, withIf)]).join("\n")).toMatch(/DEPLOY_PAT/);
     const withName = [LOGIN[0].replace("login", "login ${{ secrets.DEPLOY_PAT }}"), ...LOGIN.slice(1)];
     expect(writeCredentialViolations([wf(READ_PKGS, withName)]).join("\n")).toMatch(/DEPLOY_PAT/);
+  });
+
+  it("HON-73: the post-merge proof token is exempt only in its exact shape", () => {
+    const STEP = [
+      "      - name: proof",
+      "        id: proof",
+      "        continue-on-error: true",
+      "        env:",
+      "          PROOF_READ_TOKEN: ${{ github.token }}",
+      "          PROOF_SHA: ${{ github.sha }}",
+      "        run: node --input-type=module -e 1",
+    ];
+    const PERMS = ["    permissions:", "      contents: read", "      actions: read", "      pull-requests: read"];
+    const IF = [`    if: ${PROOF_IF}`];
+    const wf = (head: string[], steps: string[]): Workflow => [
+      "probe.yml",
+      ["permissions:", "  contents: read", "jobs:", "  j:", "    runs-on: ubuntu-latest", ...head, "    steps:", ...steps].join("\n"),
+    ];
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP)])).toEqual([]);
+    // Each departure is refused again.
+    expect(writeCredentialViolations([wf(PERMS, STEP)]).join("\n"), "on every event").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf(IF, STEP)]).join("\n"), "no job-level scopes").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS, "      checks: read"], STEP)]).join("\n"), "a fourth scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS.map((l) => l.replace("actions: read", "packages: read"))], STEP)]).join("\n"), "another scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP.map((l) => l.replace("node --input-type=module -e 1", "curl -X POST https://api.github.com/x")))]).join("\n"), "a write verb").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], [...STEP, "        with:", "          x: y"])]).join("\n"), "an extra step key").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], ["      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "        with:", "          persist-credentials: false", ...STEP])]).join("\n"), "a checkout in the job").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP.map((l) => l.replace("PROOF_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...IF, ...PERMS], [...STEP, "      - name: second", "        env:", "          T: ${{ github.token }}", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([], ["      - run: echo ${{ github['token'] }}"])]).join("\n"), "index spelling").toMatch(/github\.token/);
   });
 
   // 6. The Supabase CLI pin is a DB-SAFETY invariant, not a preference: a newer
@@ -3019,7 +3084,7 @@ function docsConsistencyWiringFaults(doc: unknown): string[] {
 
   const record = jobs["canonical-record"];
   if (!record) return [...faults, "canonical-record job is missing"];
-  // Branch protection, the aggregator and ENG-LOOP tables pin these.
+  // Branch protection and the aggregator pin these.
   if (record.name !== "canonical production record (docs-only)") faults.push("canonical-record display name changed");
   const cond = record.if ?? "";
   for (const k of ["docs_only", "production_record", "docs_consistency"]) {

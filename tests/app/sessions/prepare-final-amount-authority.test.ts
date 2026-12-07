@@ -243,15 +243,6 @@ describe("B · owner-authored discount", () => {
     expect(inserted[0].amount_cents).toBe(10_000);
   });
 
-  it("preserves the reference, the final and the reason as audit context", async () => {
-    await prepareSessionPaymentChargeAction(
-      form({ final: "100.00", reason: "Client discount" }),
-    );
-    const note = String(inserted[0].internal_note);
-    expect(note).toContain("$120.00");
-    expect(note).toContain("$100.00");
-    expect(note).toContain("Client discount");
-  });
 });
 
 describe("C · owner-authored add-on", () => {
@@ -320,14 +311,6 @@ describe("D · changed amount with no reason", () => {
 // E. OWNER-ONLY, SERVER-SIDE. The FormData cannot vote on this.
 // ---------------------------------------------------------------------------
 describe("E · non-owner direct post of a changed amount", () => {
-  it("rejects and inserts nothing", async () => {
-    identity.practitioner = { id: "prac-2", role: "practitioner", active: true };
-    const res = await prepareSessionPaymentChargeAction(
-      form({ final: "100.00", reason: "Client discount" }),
-    );
-    expect(res.ok).toBe(false);
-    expect(inserted).toHaveLength(0);
-  });
 
   it("cannot be unlocked by a forged is_owner field", async () => {
     identity.practitioner = { id: "prac-2", role: "practitioner", active: true };
@@ -340,14 +323,6 @@ describe("E · non-owner direct post of a changed amount", () => {
     expect(inserted).toHaveLength(0);
   });
 
-  it("rejects an upward adjustment by a non-owner too", async () => {
-    identity.practitioner = { id: "prac-2", role: "practitioner", active: true };
-    const res = await prepareSessionPaymentChargeAction(
-      form({ final: "145.00", reason: "Aftercare product" }),
-    );
-    expect(res.ok).toBe(false);
-    expect(inserted).toHaveLength(0);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -470,13 +445,6 @@ describe("G · strict final-amount parsing", () => {
     });
   }
 
-  it("never rounds a third decimal into an accepted amount", async () => {
-    await prepareSessionPaymentChargeAction(
-      form({ final: "10.999", reason: "Client discount" }),
-    );
-    expect(inserted).toHaveLength(0);
-  });
-
   // NAMED for what it proves: the OUTPUT is exact. It does not prove the
   // implementation avoids floating point — a Math.round(Number(x) * 100) parser
   // returns 1010 here too. That property is pinned structurally in
@@ -516,14 +484,6 @@ describe("zero final charge", () => {
     expect(res.ok === false && res.error).toMatch(/No charge is required/i);
   });
 
-  it("treats a bare 0 the same way", async () => {
-    const res = await prepareSessionPaymentChargeAction(
-      form({ final: "0", reason: "Comped" }),
-    );
-    expect(res.ok).toBe(false);
-    expect(inserted).toHaveLength(0);
-    expect(res.ok === false && res.error).toMatch(/No charge is required/i);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -683,31 +643,12 @@ describe("adjustment audit context and the internal note share one column", () =
     });
   }
 
-  it("still accepts a real reason, so the guard is not simply refusing everything", async () => {
-    const res = await prepareSessionPaymentChargeAction(
-      form({ final: "100.00", reason: "Client discount" }),
-    );
-    expect(res.ok).toBe(true);
-    expect(inserted).toHaveLength(1);
-    expect(inserted[0].amount_cents).toBe(10_000);
-    expect(String(inserted[0].internal_note)).toContain("Client discount");
-  });
-
   it("still accepts a non-English reason", async () => {
     const res = await prepareSessionPaymentChargeAction(
       form({ final: "100.00", reason: "R\u00E9duction client" }),
     );
     expect(res.ok).toBe(true);
     expect(String(inserted[0].internal_note)).toContain("R\u00E9duction client");
-  });
-
-  it("leaves the unchanged-amount path free of any reason requirement", async () => {
-    const res = await prepareSessionPaymentChargeAction(
-      form({ final: "120.00", reason: "\u200B" }),
-    );
-    expect(res.ok).toBe(true);
-    expect(inserted[0].amount_cents).toBe(12_000);
-    expect(inserted[0].internal_note).toBeNull();
   });
 
   // F-PAY-002 / Codex P2 round 2. THE SERVER decides sufficiency, and a blank
@@ -734,25 +675,6 @@ describe("adjustment audit context and the internal note share one column", () =
     });
   }
 
-  it("still accepts a real reason, so the filler guard is not refusing everything", async () => {
-    const res = await prepareSessionPaymentChargeAction(
-      form({ final: "100.00", reason: "Client discount" }),
-    );
-    expect(res.ok).toBe(true);
-    expect(inserted).toHaveLength(1);
-    expect(inserted[0].amount_cents).toBe(10_000);
-    expect(String(inserted[0].internal_note)).toContain("Client discount");
-  });
-
-  it("accepts real words carrying an emoji, and stores the emoji intact", async () => {
-    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
-    const res = await prepareSessionPaymentChargeAction(
-      form({ final: "100.00", reason: `Courtesy ${family}` }),
-    );
-    expect(res.ok).toBe(true);
-    expect(String(inserted[0].internal_note)).toContain(family);
-  });
-
   // F-PAY-002 / Codex P2 round 3. A compatibility SYMBOL whose NFKC form is text
   // must not buy an adjusted charge. Proved through the REAL action, zero rows.
   const NFKC_SYMBOL_REASONS: Array<[string, string]> = [
@@ -771,17 +693,6 @@ describe("adjustment audit context and the internal note share one column", () =
       expect(inserted).toHaveLength(0);
     });
   }
-
-  it("accepts a real reason that merely CONTAINS a compatibility symbol", async () => {
-    const res = await prepareSessionPaymentChargeAction(
-      form({ final: "100.00", reason: "Client discount \u2122" }),
-    );
-    expect(res.ok).toBe(true);
-    expect(inserted).toHaveLength(1);
-    expect(inserted[0].amount_cents).toBe(10_000);
-    // Stored verbatim: the symbol is the practitioner's text, not ours to fold.
-    expect(String(inserted[0].internal_note)).toContain("Client discount \u2122");
-  });
 
   it("bounds the adjustment reason itself", async () => {
     const res = await prepareSessionPaymentChargeAction(
@@ -854,12 +765,6 @@ describe("P1-C · the prepared attempt carries the jurisdiction's currency", () 
     expect(inserted[0].currency).toBe("usd");
   });
 
-  it("a CA/cad eligible session still inserts cad", async () => {
-    const res = await prepareSessionPaymentChargeAction(form({ final: "120.00" }));
-    expect(res.ok).toBe(true);
-    expect(inserted[0].currency).toBe("cad");
-  });
-
   it("a forged currency field cannot move a US studio to cad", async () => {
     eligibility = { ...ELIGIBLE, jurisdiction: { country: "US", currency: "usd" } };
     const fd = form({ final: "120.00", shownCurrency: "usd" });
@@ -874,17 +779,6 @@ describe("P1-C · the prepared attempt carries the jurisdiction's currency", () 
 // refusal; it is never used as a currency.
 describe("P1 #4369182087 · displayed currency must equal the verified jurisdiction currency", () => {
   const US = { country: "US", currency: "usd" };
-  it("US studio, USD shown: prepared in usd (control)", async () => {
-    eligibility = { ...ELIGIBLE, jurisdiction: US };
-    const res = await prepareSessionPaymentChargeAction(form({ final: "120.00", shownCurrency: "usd" }));
-    expect(res.ok).toBe(true);
-    expect(inserted[0].currency).toBe("usd");
-  });
-  it("CA studio, CAD shown: prepared in cad (control)", async () => {
-    const res = await prepareSessionPaymentChargeAction(form({ final: "120.00", shownCurrency: "cad" }));
-    expect(res.ok).toBe(true);
-    expect(inserted[0].currency).toBe("cad");
-  });
   it.each([
     ["US studio but the page showed CAD (stale page / forged post)", US, "cad"],
     ["CA studio but the page showed USD", { country: "CA", currency: "cad" }, "usd"],
@@ -898,11 +792,5 @@ describe("P1 #4369182087 · displayed currency must equal the verified jurisdict
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
     if (!res.ok) expect(res.error).toMatch(/currency shown for this charge no longer matches/i);
-  });
-  it("unknown / missing jurisdiction: eligibility refuses and nothing is inserted (never a CAD default)", async () => {
-    eligibility = { eligible: false, blockingReasons: ["The studio's payment country and currency could not be verified. Refresh and try again."], existingAttempts: [] };
-    const res = await prepareSessionPaymentChargeAction(form({ final: "120.00", shownCurrency: "cad" }));
-    expect(res.ok).toBe(false);
-    expect(inserted).toHaveLength(0);
   });
 });

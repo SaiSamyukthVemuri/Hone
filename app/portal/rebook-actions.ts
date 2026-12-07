@@ -103,7 +103,12 @@ import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 //     client. A returning client with a live portal session is not a new
 //     client, was already admitted, and is not re-admitted here. This file
 //     does not import the flag, so a waitlisted studio keeps serving its
-//     existing clients while its new-client intake stays closed.
+//     existing clients while its new-client intake stays closed. The ONE
+//     narrower rule that does reach this surface is EMERG-01's: a waitlisted
+//     studio's FREE CONSULTATION is cancel-only (env list, or an admission
+//     mode other than open), so the shared service loader
+//     (lib/portal/queries.ts:getPortalBookableServices) leaves it out. Every
+//     other service stays bookable here.
 //   * No SMS. The public surface sends a confirmation SMS behind a consent
 //     gate; adding a second sender on a new surface would be an SMS behaviour
 //     change, which this lane is explicitly not making.

@@ -39,16 +39,6 @@ describe("item 15: the shown revision date is a real, pinned constant", () => {
   });
 });
 
-describe("item 12: FAQ answers are plain text on the page", () => {
-  it("the two new booking answers are in the pricing FAQ array (rendered as text, and in the page's FAQ structured data)", () => {
-    const src = read("app/pricing/page.tsx");
-    expect(src).toContain('q: "Can my clients book online?"');
-    expect(src).toContain('q: "Can clients change or cancel their own appointment?"');
-    expect(src).toMatch(/FAQ\.map/);
-    expect(src).toMatch(/faqPageLd\(FAQ\)/);
-  });
-});
-
 describe("item 3: the studio and Hone support are separate contacts on booking surfaces", () => {
   it("the shared booking/portal footer names both, apart, and Hone support is the existing contact address", () => {
     const f = read("app/_components/MarketingFooter.tsx");

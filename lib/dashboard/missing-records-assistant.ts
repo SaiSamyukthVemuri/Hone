@@ -322,20 +322,27 @@ export async function getMissingRecordsAssistant(
   // Passed in (not read from the clock here) so the module stays
   // deterministic and the window is computed once at the call site.
   nowUtcIso: string,
-  options: { limit?: number } = {},
+  // HON-48 B1: on the Dashboard's "Mine", the viewer's practitioner id. It only NARROWS the same studio-scoped reads (sessions
+  // they charted, appointments assigned to them); null or absent reads the whole studio, as before.
+  options: { limit?: number; practitionerId?: string | null } = {},
 ): Promise<MissingRecordsAssistant> {
   const supabase = await createClient();
+  const practitionerId = options.practitionerId ?? null;
+  const mine = <Q,>(q: Q): Q =>
+    practitionerId ? (q as unknown as { eq(column: string, value: string): Q }).eq("practitioner_id", practitionerId) : q;
 
   // 1) Recent sessions (newest first), capped.
   // HON-58: the staff-facing name is the display name (preferred, else stored);
   // readWithPreferredName keeps this read working before 0258 exists.
   const { data: sessRows, error: sessError } = await readWithPreferredName((withPreferred) =>
-    supabase
-      .from("sessions")
-      .select(
-        `id, client_id, started_at, aftercare_and_risks_explained_at, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
-      )
-      .eq("studio_id", studioId)
+    mine(
+      supabase
+        .from("sessions")
+        .select(
+          `id, client_id, started_at, aftercare_and_risks_explained_at, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
+        )
+        .eq("studio_id", studioId),
+    )
       .is("deleted_at", null)
       .order("started_at", { ascending: false })
       .limit(SESSION_SCAN_CAP),
@@ -377,10 +384,12 @@ export async function getMissingRecordsAssistant(
     Date.parse(nowUtcIso) - COMPLETED_WINDOW_DAYS * 86_400_000,
   ).toISOString();
   const { data: apptRows, error: apptError } = await readWithPreferredName((withPreferred) =>
-    supabase
-      .from("appointments")
-      .select(`id, client_id, starts_at, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`)
-      .eq("studio_id", studioId)
+    mine(
+      supabase
+        .from("appointments")
+        .select(`id, client_id, starts_at, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`)
+        .eq("studio_id", studioId),
+    )
       .eq("status", "completed")
       .gte("starts_at", windowStartIso)
       .lte("starts_at", nowUtcIso)
@@ -420,12 +429,14 @@ export async function getMissingRecordsAssistant(
   //     the cap applies to appointments and the order is deterministic: most recently ended first, id as the tie-break.
   //     (Past the cap the rows shown are the newest, never an arbitrary subset.)
   const { data: openRows, error: openError } = await readWithPreferredName((withPreferred) =>
-    supabase
-      .from("appointments")
-      .select(
-        `id, client_id, starts_at, ends_at, status, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions!inner(id, studio_id, deleted_at)`,
-      )
-      .eq("studio_id", studioId)
+    mine(
+      supabase
+        .from("appointments")
+        .select(
+          `id, client_id, starts_at, ends_at, status, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions!inner(id, studio_id, deleted_at)`,
+        )
+        .eq("studio_id", studioId),
+    )
       .eq("status", "confirmed")
       .gte("starts_at", windowStartIso)
       .lte("ends_at", nowUtcIso)

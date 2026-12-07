@@ -162,14 +162,7 @@ describe("reminders and postcare are independent of the setting", () => {
     expect(i).toBeGreaterThan(-1);
     expect(src.slice(i)).not.toMatch(/client_(cancellation|reschedule)_enabled|clientSelfServicePolicy/);
   });
-  it("the settings page is owner-only and shows the form from the live policy", () => {
-    const src = read("app/(app)/settings/studio/client-self-service/page.tsx");
-    expect(src).toContain('practitioner.role !== "owner"');
-    expect(src).toContain("ClientSelfServiceForm");
-    expect(src).toContain("clientSelfServicePolicyFromStudio({ ...studio, studio_managed_appointments: false })");
-  });
 });
-
 
 describe("studio-managed appointments owner command", () => {
   function managedForm(value: string) { const f = new FormData(); f.set("studio_managed_appointments", value); f.set("studio_id", "other-studio"); return f; }

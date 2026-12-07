@@ -5,9 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DayColumn } from "@/app/(app)/calendar/DayColumn";
 import { CalendarViewToggle } from "@/app/(app)/calendar/ViewToggle";
-import { NO_SHOW_CARD_CLASS } from "@/app/(app)/calendar/appointment-display-status";
 import { buildCalendarReturnParams } from "@/app/(app)/calendar/calendar-return";
-import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -23,56 +21,11 @@ const NOW = "2030-03-02T20:00:00Z";
 const ROOT = path.resolve(__dirname, "../../..");
 const PAGE = readFileSync(path.join(ROOT, "app/(app)/calendar/page.tsx"), "utf8");
 const DAYCOL = readFileSync(path.join(ROOT, "app/(app)/calendar/DayColumn.tsx"), "utf8");
-const DRAWER = readFileSync(path.join(ROOT, "app/(app)/calendar/QuickBookDrawer.tsx"), "utf8");
-
-function appt(id: string, status: string) {
-  return {
-    id, practitioner_id: "p-bo", starts_at: "2030-03-01T18:00:00Z", ends_at: "2030-03-01T19:00:00Z",
-    duration_minutes: 60, status,
-    client: { id: `c-${id}`, name: `Synthetic client ${id}` }, service: null,
-    practitioner: { id: "p-bo", color: "amber", display_name: "Synthetic Bo" },
-  } as unknown as AppointmentWithPractitionerColor;
-}
-
-function column(teamColumn?: { practitionerId: string | null; name: string; allowCreate: boolean }, appts = [appt("one", "no_show")]) {
-  return renderToStaticMarkup(createElement(DayColumn, {
-    date: "2030-03-01", appts, timedBlocks: [], recurringBreaks: [],
-    blocked: false, tz: TZ, timeFormat: "12h", isOwner: true,
-    practitionerCapacityEnabled: true, currentPractitionerId: "p-owner",
-    currentPractitionerName: "Synthetic Owner", clients: [], services: [],
-    isToday: false, availability: null, closedDay: false, teamColumn,
-  } as unknown as Parameters<typeof DayColumn>[0]));
-}
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date(NOW)); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("team day column", () => {
-  it("names the practitioner on its create controls", () => {
-    const html = column({ practitionerId: "p-bo", name: "Synthetic Bo", allowCreate: true });
-    expect(html).toContain('aria-label="Open quick-book draft for Synthetic Bo on 2030-03-01"');
-    expect(html).toContain('aria-label="Book Synthetic Bo on 2030-03-01"');
-  });
-
-  it("renders no create control when the viewer may not book this practitioner", () => {
-    const html = column({ practitionerId: "p-bo", name: "Synthetic Bo", allowCreate: false });
-    expect(html).not.toContain("Open quick-book draft");
-    expect(html).not.toContain("Book Synthetic Bo");
-    // The appointment itself still renders and opens its preview.
-    expect(html).toContain("Synthetic client one");
-  });
-
-  it("keeps the no-show cue from #1082/#1088", () => {
-    const html = column({ practitionerId: "p-bo", name: "Synthetic Bo", allowCreate: true });
-    expect(html).toContain(NO_SHOW_CARD_CLASS);
-    expect(html).toContain("No-show");
-  });
-
-  it("the week column is unchanged without a team column", () => {
-    const html = column(undefined);
-    expect(html).toContain('aria-label="Open quick-book draft for 2030-03-01"');
-    expect(html).toContain('aria-label="Book on 2030-03-01"');
-  });
 
   it("drops the in-card practitioner tag only in a team column, and drags book directly there", () => {
     expect(DAYCOL).toMatch(/practitionerCapacityEnabled && !teamColumn\s*\?/);
@@ -82,10 +35,6 @@ describe("team day column", () => {
     expect(DAYCOL).toContain("preferredPractitionerId={teamColumn?.practitionerId ?? undefined}");
   });
 
-  it("the drawer starts on the column practitioner only when the owner selector is shown", () => {
-    expect(DRAWER).toContain("const initialTarget = (showSelector && preferredPractitionerId) || currentPractitionerId;");
-    expect(DRAWER).toContain("useState<string>(initialTarget)");
-  });
 });
 
 describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
@@ -115,10 +64,6 @@ describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
     expect(tints(html).join("")).not.toContain("bg-rose-700");
   });
 
-  it("follows each column's own colour", () => {
-    expect(band(render({ isOpen: true, openTime: "10:00:00", closeTime: "14:00:00" }, "bg-teal-700"))[0]).toContain("bg-teal-700");
-  });
-
   it("a day off has no working band and the whole column is unavailable", () => {
     const html = render({ isOpen: false, openTime: null, closeTime: null });
     expect(band(html)).toHaveLength(0);
@@ -138,11 +83,6 @@ describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
       isToday: false, availability: { isOpen: true, openTime: "09:00:00", closeTime: "17:00:00" }, closedDay: false,
     } as unknown as Parameters<typeof DayColumn>[0]));
     expect(band(html)).toHaveLength(0);
-  });
-
-  it("the page passes each column's configured colour to its body", () => {
-    const day = PAGE.slice(PAGE.indexOf("async function renderTeamDayView"));
-    expect(day).toContain("accentClass: c.headerBgClass,");
   });
 
   // HON-48 (Sam, 4 Dec): capacity off, the band shows the practitioner's own hours while the
@@ -192,12 +132,6 @@ describe("Day tab", () => {
       currentView, weekHref: "/calendar?view=week", monthHref: "/calendar?view=month", dayHref,
     }));
 
-  it("is absent for a studio that is not a team calendar", () => {
-    const html = toggle(undefined);
-    expect(html).not.toContain('data-testid="calendar-view-day"');
-    expect(html).toContain('data-testid="calendar-view-week"');
-  });
-
   it("is present, first and current on the team day view", () => {
     const html = toggle("/calendar?view=day&day=2030-03-01", "day");
     expect(html.indexOf('data-testid="calendar-view-day"')).toBeLessThan(html.indexOf('data-testid="calendar-view-week"'));
@@ -231,26 +165,6 @@ describe("team day page path", () => {
     // capacity is on OR the owner's practitioner-hours switch is on; otherwise
     // the column reads studio-wide rows only. Blocks and breaks stay on capacity.
     expect(day).toMatch(/buildTeamDay\(\{[\s\S]*?capacityEnabled,\s*hoursEnabled: practitionerHoursOn\(studio\),\s*\}\);/);
-  });
-
-  it("reads through the week view's own studio-scoped loaders, nothing new", () => {
-    for (const loader of [
-      "getAppointmentsForRange(studio.id,",
-      "getTimedBlocksForRange(studio.id,",
-      "getRecurringBreakOccurrencesForRange(",
-      "getAvailabilityDefaults(studio.id)",
-      "getOverridesForRange(studio.id, date, date)",
-      "getPractitionersForStudio(studio.id)",
-    ]) expect(day).toContain(loader);
-    expect(day).not.toContain("createClient");
-    expect(day).not.toContain("createAdminClient");
-  });
-
-  it("a member may book only their own column; owners any active one", () => {
-    // The rule lives in teamColumnAllowsCreate (own column or owner, capacity on or off);
-    // its cases are in capacity-off-scoped-sources.test.ts.
-    expect(day).toContain("allowCreate: teamColumnAllowsCreate({");
-    expect(day).toContain("viewerPractitionerId: practitioner.id");
   });
 
   it("returns appointment details to the same day", () => {

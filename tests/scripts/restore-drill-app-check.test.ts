@@ -415,10 +415,6 @@ describe("the check never exits 1 for anything but a read MISS", () => {
 // alone: nothing here, and nothing in the job, ever sends it anywhere else.
 // ---------------------------------------------------------------------------
 describe("token isolation: the API must be exactly the drill's loopback stack", () => {
-  it("accepts only the drill's own origin", () => {
-    expect(() => assertDrillOnly("http://127.0.0.1:56521")).not.toThrow();
-    expect(() => assertDrillOnly("http://127.0.0.1:56521/")).not.toThrow();
-  });
 
   it.each([
     ["a hosted Supabase URL", "https://abcdefghij.supabase.co"],

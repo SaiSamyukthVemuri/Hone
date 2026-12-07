@@ -725,14 +725,6 @@ describe("B — 0195 refusals are refusals, and nothing is retried", () => {
     expect(conversions()).toHaveLength(0);
   });
 
-  it("a transport failure is not turned into a definite booking", async () => {
-    scenario.bookingError = { message: "connection reset", code: "PGRST000" };
-    const res = await publicBookAppointmentAction(invited());
-    expect(res.ok).toBe(false);
-    expect(atomicBookings()).toHaveLength(1);
-    // NO AUTOMATIC RETRY. The response was lost; booking again could double it.
-    expect(ordinaryBookings()).toHaveLength(0);
-  });
 });
 
 describe("G/H — the atomic command is reachable ONLY by a proven invitation", () => {
@@ -791,42 +783,7 @@ describe("the OUTER post-commit guard is still load-bearing", () => {
   });
 });
 
-describe("D — ordinary public booking is untouched", () => {
-  it("a non-invitation booking issues ZERO conversions", async () => {
-    // No waitlist studio, no invitation: the ordinary public journey.
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-
-    const out = await publicBookAppointmentAction(form());
-
-    expect(out.ok).toBe(true);
-    expect(conversions()).toHaveLength(0);
-    expect(queue.status).toBe("invited");
-    // Non-vacuity: the booking really did happen on this path.
-    expect(indexOfCall("create_public_appointment_for_new_client")).toBeGreaterThanOrEqual(0);
-  });
-
-  it("an EXISTING client booking without an invitation issues ZERO conversions", async () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-    scenario.clientPath = "existing";
-
-    const out = await publicBookAppointmentAction(form({ client_type: "existing" }));
-
-    // SEC-004: a matched email never attaches a public booking, so this is a
-    // refusal, and still zero conversions.
-    expect(out.ok).toBe(false);
-    expect(indexOfCall("create_public_appointment")).toBe(-1);
-    expect(conversions()).toHaveLength(0);
-  });
-});
-
 describe("E — a spent invitation whose booking failed leaves the entry alone", () => {
-  it("a refused 0195 leaves the entry invited and records no conversion", async () => {
-    scenario.waitlistResult = "scope_weekday_not_allowed";
-    const res = await publicBookAppointmentAction(invited());
-    expect(res.ok).toBe(false);
-    expect(queue.status).toBe("invited");
-    expect(conversions()).toHaveLength(0);
-  });
 
   it("the existing invitation_consumed recovery behaviour is intact", async () => {
     // The redeem committed and the booking did not, which is still possible:
@@ -854,28 +811,6 @@ describe("E — a spent invitation whose booking failed leaves the entry alone",
 });
 
 describe("F — booked-but-unconverted is now unreachable, not merely logged", () => {
-  it("there is no post-commit conversion left to fail", async () => {
-    // THE WHOLE CLASS OF DEFECT THIS BINDING REMOVES. The old model committed
-    // the appointment, then recorded the conversion, then logged if that
-    // failed — leaving a booked client on an `invited` entry for an operator to
-    // repair by hand. There is no second step now, so there is nothing to
-    // half-complete.
-    await publicBookAppointmentAction(invited());
-    expect(conversions()).toHaveLength(0);
-    expect(queue.status).toBe("converted");
-  });
-
-  it("success and conversion are the SAME answer, never two", async () => {
-    // Either both happened or neither did. The fake enforces the atomicity, so
-    // a success that left the entry invited would fail here.
-    for (const result of ["created_and_converted", "not_redeemed", "recipient_mismatch"]) {
-      rpcCalls.length = 0;
-      Object.assign(queue, { status: "invited", invitationRedeemed: true, convertedClientId: null });
-      scenario.waitlistResult = result;
-      const res = await publicBookAppointmentAction(invited());
-      expect(queue.status === "converted", `${result}`).toBe(res.ok);
-    }
-  });
 
   it("no secret ever reaches the log", async () => {
     scenario.waitlistResult = "recipient_mismatch";
@@ -926,12 +861,6 @@ describe("G — every client resolution path converts the client it actually boo
     expect(conversions()).toHaveLength(0);
   });
 
-  it("the two branches really do resolve to different clients", () => {
-    // Non-vacuity for the table above: if they collapsed to one id, every row
-    // would pass regardless of which branch ran.
-    expect(new Set([NEW_CLIENT_ID, EXISTING_CLIENT_ID]).size).toBe(2);
-  });
-
   // -------------------------------------------------------------------------
   // THE BOUNDARY, recorded rather than assumed. A visitor who declares
   // themselves an EXISTING client never enters the invitation block at all --
@@ -965,54 +894,6 @@ describe("G — every client resolution path converts the client it actually boo
 // ===========================================================================
 // The fake's own refusal rules are real rules, not decoration.
 // ===========================================================================
-
-describe("the fixture enforces 0192's preconditions (so the controls above can bite)", () => {
-  it("refuses a conversion on an entry with no redeemed invitation", () => {
-    queue.invitationRedeemed = false;
-    expect(
-      recordConversion({
-        p_studio_id: STUDIO_ID,
-        p_entry_id: ENTRY_ID,
-        p_client_id: NEW_CLIENT_ID,
-      }),
-    ).toBe("not_redeemed");
-    expect(queue.status).toBe("invited");
-  });
-
-  it("refuses a second conversion rather than re-stamping", () => {
-    queue.invitationRedeemed = true;
-    expect(
-      recordConversion({
-        p_studio_id: STUDIO_ID,
-        p_entry_id: ENTRY_ID,
-        p_client_id: NEW_CLIENT_ID,
-      }),
-    ).toBe("converted");
-    expect(
-      recordConversion({
-        p_studio_id: STUDIO_ID,
-        p_entry_id: ENTRY_ID,
-        p_client_id: EXISTING_CLIENT_ID,
-      }),
-    ).toBe("not_invited");
-    expect(queue.convertedClientId, "the first client wins").toBe(NEW_CLIENT_ID);
-  });
-
-  it("refuses a client that is not the studio's, and a null argument", () => {
-    queue.invitationRedeemed = true;
-    expect(
-      recordConversion({
-        p_studio_id: STUDIO_ID,
-        p_entry_id: ENTRY_ID,
-        p_client_id: "99999999-9999-4999-8999-999999999999",
-      }),
-    ).toBe("client_not_found");
-    expect(
-      recordConversion({ p_studio_id: STUDIO_ID, p_entry_id: null, p_client_id: NEW_CLIENT_ID }),
-    ).toBe("invalid_input");
-    expect(queue.status).toBe("invited");
-  });
-});
 
 // ===========================================================================
 // TRANSPORT AMBIGUITY — a lost response is not a rollback

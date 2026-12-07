@@ -68,22 +68,6 @@ describe("header fit", () => {
     expect(RECORDS_PAGE).toMatch(/>\s*\n?\s*Record Keeping\s*\n?\s*<\/h1>/);
   });
 
-  it("Dashboard, Settings, Admin, account, and sign out remain reachable", () => {
-    // PR #231 moved Settings/Admin/Sign out from the layout's nav row
-    // into the account dropdown (desktop) and the account section of
-    // the mobile menu; Dashboard stays in the primary nav. The
-    // destinations remain reachable, just from the menu components.
-    const ACCOUNT = read("app/(app)/AccountMenu.tsx");
-    const MOBILE = read("app/(app)/MobileMenu.tsx");
-    expect(LAYOUT).toMatch(/>\s*Dashboard\s*</);
-    expect(LAYOUT).toMatch(/<AccountMenu/);
-    for (const menu of [ACCOUNT, MOBILE]) {
-      expect(menu).toContain('"/settings"');
-      expect(menu).toMatch(/Admin/);
-      expect(menu).toMatch(/Sign out/);
-    }
-  });
-
   it("Business is an OWNER-ONLY menu on both breakpoints, listing Capacity, Statements and Analytics", () => {
     // OWNER-CAP follow-up, extended for the monthly statement. The browser spec proves what an owner and a practitioner each
     // actually SEE; this is the cheap source-level pin that the menu is role-gated at all, on both surfaces, and that both

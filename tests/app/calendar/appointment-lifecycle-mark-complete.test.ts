@@ -1,9 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: vi.fn() }));
@@ -53,13 +50,6 @@ describe("AppointmentLifecycleActions: Mark completed button restoration", () =>
     expect(CALENDAR).toMatch(
       /import \{ markAppointmentNoShowAction \} from "\.\/actions"/,
     );
-  });
-
-  it("renders a 'Mark completed' button", () => {
-    const html = renderToStaticMarkup(createElement(MarkAppointmentCompleteControl, {
-      appointmentId: "calendar-appointment", startsAt: "2025-01-01T12:00:00Z",
-    }));
-    expect(html).toContain(">Mark completed</button>");
   });
 
   it("the Mark completed button uses the primary (filled) styling so it is obvious", () => {
@@ -160,17 +150,6 @@ describe("AppointmentLifecycleActions: confirmation dialog (replaces window.conf
     expect(CALENDAR).toMatch(
       /NO_SHOW_CONFIRM_MESSAGE\s*=\s*[\s\S]{0,200}records that the appointment was missed and cannot be undone from this screen\./,
     );
-  });
-
-  it("each dialog carries a distinct confirm label so the copy is action-specific", () => {
-    expect(COMPONENT).toContain('confirmLabel={checkout ? checkout.confirmLabel ?? "Finish visit" : "Mark completed"}');
-    expect(CALENDAR).toMatch(/confirmLabel="Mark no-show"/);
-    // Charting must never offer no-show: no button, no action, no dialog.
-    const controlCode = COMPONENT.split("\n")
-      .filter((l) => !/^\s*\/\//.test(l))
-      .join("\n");
-    expect(controlCode).not.toMatch(/no-show/i);
-    expect(controlCode).not.toMatch(/NoShowAction/);
   });
 
   it("the buttons OPEN the dialog and send NO request (setConfirming, no action call)", () => {

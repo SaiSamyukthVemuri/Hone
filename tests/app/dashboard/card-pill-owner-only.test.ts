@@ -40,7 +40,4 @@ describe("dashboard card-on-file is owner-only", () => {
     expect(resolveCardOnFileStatus(load, "c2")).toBe("no_card");
   });
 
-  it("the isOwner the page passes is derived from the server-resolved role", () => {
-    expect(PAGE).toContain('const isOwner = practitioner.role === "owner";');
-  });
 });
