@@ -991,8 +991,6 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
     expect(SPEC).toContain(
       [
         "async function typeMondayChromium(page: Page, opens: Locator, closes: Locator) {",
-        "  // Keyboard only: focus the field and type into its segments (en-US hh mm",
-        "  // AM/PM in both Chromium and WebKit).",
         "  await opens.focus();",
         '  await page.keyboard.type("0830AM");',
         "  await closes.focus();",
