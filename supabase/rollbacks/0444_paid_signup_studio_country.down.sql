@@ -1,5 +1,5 @@
--- Reverts 0444: restores 0430's claim commands, apply and finish, and 0424's blocker and operator resolution, then drops
--- the purchase's country. Refuses while any purchase records Canada, so no owner's answer is silently turned into the
+-- Reverts 0444: restores 0437's first-signup claim and apply (0430's with 0437's operator_origin condition), 0430's
+-- another-studio claim and finish, and 0424's blocker and operator resolution, then drops the purchase's country. Refuses while any purchase records Canada, so no owner's answer is silently turned into the
 -- US-only rule: settle or expire those purchases first. Studios already given a Canadian jurisdiction keep it (it is the
 -- studio's own payment record, changed only through set_studio_payment_jurisdiction).
 begin;
@@ -24,7 +24,8 @@ begin
   select email into verified_email from auth.users where id=p_user and email_confirmed_at is not null for update;
   if verified_email is null or exists (select 1 from public.practitioners where user_id=p_user and active)
     or exists (select 1 from public.studio_receptionists where user_id=p_user and active)
-    or exists (select 1 from public.pending_invitations where lower(email)=lower(verified_email) and status='pending')
+    or exists (select 1 from public.pending_invitations where lower(email)=lower(verified_email) and status='pending'
+               and operator_origin)
     then return jsonb_build_object('state','ineligible'); end if;
   select * into a from public.hone_signup_attempts where user_id=p_user and intent='first' and state <> 'expired';
   if found then
@@ -128,7 +129,8 @@ begin
       reason := 'ambiguous_studio';
     elsif exists (select 1 from public.practitioners p where p.user_id=a.user_id and p.active)
        or exists (select 1 from public.studio_receptionists r where r.user_id=a.user_id and r.active)
-       or exists (select 1 from public.pending_invitations i where lower(i.email)=lower(verified_email) and i.status='pending') then
+       or exists (select 1 from public.pending_invitations i where lower(i.email)=lower(verified_email) and i.status='pending'
+                  and i.operator_origin) then
       reason := 'owner_works_elsewhere';
     else
       return public.hone_finish_paid_attempt(a.id, null, p_invoice, p_customer, p_subscription);

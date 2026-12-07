@@ -17,9 +17,22 @@
 -- C. THE BINDING. A first purchase binds to a studio the operator made while Checkout was open only when that studio's
 --    jurisdiction matches the owner's answer or is unset (it then gets the answer); otherwise it is held as
 --    'studio_currency', as before. The operator's resolve 'bind' applies the same rule; 'new_studio' uses the answer.
+-- D. ON TOP OF 0437. claim_hone_signup and apply_hone_billing_invoice are 0437's text with only the country changes, so a
+--    team's invitation still never blocks a claim or holds a first payment; only operator_origin does. This file refuses
+--    to apply without 0437, because the plpgsql bodies read operator_origin only when called.
 -- Proved in tests/db/paid-signup-country-0444.db.test.ts; source contract in tests/migrations/paid-signup-country-0444.test.ts.
 begin;
 set local lock_timeout = '5s';
+
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public'
+                   and table_name = 'pending_invitations' and column_name = 'operator_origin')
+     or to_regprocedure('public.claim_hone_signup(uuid,text,text,text)') is null then
+    raise exception '0444: 0437 (pending_invitations.operator_origin) must be applied first' using errcode = 'check_violation';
+  end if;
+end;
+$$;
 
 alter table public.hone_signup_attempts add column payment_country text check (payment_country in ('CA','US'));
 update public.hone_signup_attempts set payment_country = 'US' where payment_country is null;
@@ -37,7 +50,7 @@ drop function public.claim_hone_signup(uuid,text,text,text);
 drop function public.claim_hone_another_studio(uuid,text,uuid,text,text);
 drop function public.hone_paid_attempt_blocker(text,uuid);
 
--- A. 0430's first-signup claim, with the owner's country.
+-- A. 0437's first-signup claim (0430's, where only the operator's invitation blocks), with the owner's country.
 create function public.claim_hone_signup(p_user uuid, p_plan text, p_studio text, p_owner text, p_country text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -48,7 +61,8 @@ begin
   select email into verified_email from auth.users where id=p_user and email_confirmed_at is not null for update;
   if verified_email is null or exists (select 1 from public.practitioners where user_id=p_user and active)
     or exists (select 1 from public.studio_receptionists where user_id=p_user and active)
-    or exists (select 1 from public.pending_invitations where lower(email)=lower(verified_email) and status='pending')
+    or exists (select 1 from public.pending_invitations where lower(email)=lower(verified_email) and status='pending'
+               and operator_origin)
     then return jsonb_build_object('state','ineligible'); end if;
   select * into a from public.hone_signup_attempts where user_id=p_user and intent='first' and state <> 'expired';
   if found then
@@ -108,7 +122,7 @@ language sql stable security definer set search_path = '' as $$
   end;
 $$;
 
--- C. 0430's apply, with the purchase's country passed to the blocker.
+-- C. 0437's apply (0430's, where only the operator's invitation holds), with the purchase's country passed to the blocker.
 create or replace function public.apply_hone_billing_invoice(p_event text, p_attempt uuid, p_user uuid, p_plan text,
   p_customer text, p_subscription text, p_invoice text, p_kind text, p_event_at timestamptz)
 returns text language plpgsql security definer set search_path = '' as $$
@@ -157,7 +171,8 @@ begin
       reason := 'ambiguous_studio';
     elsif exists (select 1 from public.practitioners p where p.user_id=a.user_id and p.active)
        or exists (select 1 from public.studio_receptionists r where r.user_id=a.user_id and r.active)
-       or exists (select 1 from public.pending_invitations i where lower(i.email)=lower(verified_email) and i.status='pending') then
+       or exists (select 1 from public.pending_invitations i where lower(i.email)=lower(verified_email) and i.status='pending'
+                  and i.operator_origin) then
       reason := 'owner_works_elsewhere';
     else
       return public.hone_finish_paid_attempt(a.id, null, p_invoice, p_customer, p_subscription);

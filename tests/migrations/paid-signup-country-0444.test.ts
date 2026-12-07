@@ -63,6 +63,57 @@ describe("0444 paid signup studio country", () => {
     expect(N).toContain("select case p_country when 'CA' then 'cad' when 'US' then 'usd' end;");
   });
 
+  // 0437 (Sam, 7 Dec) restated claim_hone_signup and apply_hone_billing_invoice so only the operator's invitation
+  // (operator_origin) blocks a claim or holds a first payment. 0444 replaces both, last writer wins, so its bodies must be
+  // 0437's with ONLY the country changes, and its rollback must put 0437's bodies back, not 0430's.
+  const M0437 = readFileSync(`supabase/migrations/${fileForVersion("0437")}`, "utf8");
+  const body = (src: string, start: string) => {
+    const i = src.indexOf(start);
+    expect(i, start).toBeGreaterThanOrEqual(0);
+    return src.slice(i, src.indexOf("$$;", i) + 3);
+  };
+  const CLAIM = "public.claim_hone_signup(p_user uuid, p_plan text, p_studio text, p_owner text";
+  const APPLY = "create or replace function public.apply_hone_billing_invoice(";
+  const ON_0437: Array<[string, string, string, Array<[string, string]>]> = [
+    ["claim_hone_signup", "create or replace function " + CLAIM, "create function " + CLAIM, [
+      ["create or replace function " + CLAIM + ")", "create function " + CLAIM + ", p_country text)"],
+      ["begin\n  select email", "begin\n  if p_country is null or p_country not in ('CA','US') then return jsonb_build_object('state','country_required'); end if;\n  select email"],
+      ["owner_name,owner_email)\n    values(p_user,p_plan,btrim(p_studio),btrim(p_owner),verified_email)", "owner_name,owner_email,payment_country)\n    values(p_user,p_plan,btrim(p_studio),btrim(p_owner),verified_email,p_country)"],
+      ["'plan',a.plan,'email'", "'plan',a.plan,'country',a.payment_country,'email'"],
+    ]],
+    ["apply_hone_billing_invoice", APPLY, APPLY, [
+      ["hone_paid_attempt_blocker(a.plan, candidates[1])", "hone_paid_attempt_blocker(a.plan, candidates[1], a.payment_country)"],
+    ]],
+  ];
+
+  it.each(ON_0437)("re-states 0437's %s with only the country changes, keeping operator_origin", (_name, from0437, in0444, subs) => {
+    let expected = body(M0437, from0437);
+    expect(expected).toContain("operator_origin");
+    for (const [from, to] of subs) {
+      expect(expected.split(from).length - 1, from).toBe(1);
+      expected = expected.replace(from, to);
+    }
+    expect(body(UP, in0444)).toBe(expected);
+  });
+
+  it("the rollback restores 0437's claim_hone_signup and apply_hone_billing_invoice verbatim", () => {
+    expect(DOWN).toContain(body(M0437, "create or replace function " + CLAIM).replace(/^create or replace function/, "create function"));
+    expect(DOWN).toContain(body(M0437, APPLY));
+  });
+
+  it("refuses to apply without 0437's operator_origin column, which its plpgsql bodies read only at call time", () => {
+    const c = stripComments(UP);
+    const guard = c.slice(0, c.indexOf("alter table public.hone_signup_attempts add column payment_country"));
+    expect(guard).toContain("column_name = 'operator_origin'");
+    expect(guard).toContain("raise exception '0444:");
+  });
+
+  it("replaces none of 0437's other objects", () => {
+    for (const name of ["hone_paid_attempt_candidates", "hone_admin_invite_studio_owner", "hone_pending_invitation_origin_guard",
+      "hone_revoke_team_invitations_on_purchase", "hone_owe_booking_page_review", "studio_booking_page_reviews"])
+      expect(stripComments(UP)).not.toMatch(new RegExp(`(create|drop|alter)[^;]*\\b${name}\\b`));
+  });
+
   it("the rollback refuses while a purchase records a non-US country and restores the dropped signatures", () => {
     expect(ND).toContain("raise exception '0444 rollback refused");
     expect(ND).toContain("create function public.claim_hone_signup(p_user uuid,p_plan text,p_studio text,p_owner text)");

@@ -19,7 +19,7 @@ async function buyer() {
   const user = randomUUID();
   const email = `Buyer-${user.slice(0, 8)}@Example.test`;
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
-  const claim = async () => (await adminQuery("select public.claim_hone_signup($1,'solo','Buyer studio','Buyer') as a", [user])).rows[0].a;
+  const claim = async () => (await adminQuery("select public.claim_hone_signup($1,'solo','Buyer studio','Buyer','US') as a", [user])).rows[0].a;
   const pay = async (attemptId: string) => {
     const n = randomUUID();
     return (await adminQuery(applySql, ["evt_" + n, attemptId, user, "solo", "cus_" + n, "sub_" + n, "in_" + n, "initial_paid"])).rows[0]
