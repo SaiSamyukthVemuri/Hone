@@ -15,7 +15,7 @@ const GATE = readFileSync(GATE_PATH, "utf8");
 describe("check-stripe-gates: refunds.create allowlist", () => {
   it("the allowlist contains exactly the two reviewed refund files and no other", () => {
     const refundBlock =
-      GATE.match(/name:\s*"refunds\.create"[\s\S]{0,2600}exactly:\s*2/)?.[0] ??
+      GATE.match(/name:\s*"refunds\.create"[\s\S]{0,2600}?exactly:\s*2/)?.[0] ??
       "";
     const allowlistPaths = refundBlock.match(/^\s*"lib\/[^"]+",/gm)?.map((x) => x.trim()) ?? [];
     expect(allowlistPaths).toEqual(['"lib/billing/payment-refund.ts",', '"lib/billing/payment-partial-refund.ts",']);
