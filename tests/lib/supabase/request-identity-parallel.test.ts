@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   events: [] as string[],
   releaseGetUser: null as null | (() => void),
   rawToken: null as string | null,
+  failMembershipFor: null as string | null,
 }));
 
 function tokenFor(sub: string): string {
@@ -67,6 +68,9 @@ vi.mock("@/lib/supabase/server", () => ({
         then: (resolve: (v: unknown) => unknown) => {
           state.membershipUserIds.push(userId);
           state.events.push(`membership:${userId}`);
+          if (userId === state.failMembershipFor) {
+            return Promise.resolve({ data: null, error: { code: "57014" } }).then(resolve);
+          }
           return Promise.resolve({ data: membershipRows(userId), error: null }).then(resolve);
         },
       };
@@ -95,7 +99,21 @@ beforeEach(() => {
   state.events = [];
   state.releaseGetUser = null;
   state.rawToken = null;
+  state.failMembershipFor = null;
 });
+
+async function unhandledRejectionsDuring(run: () => Promise<void>): Promise<unknown[]> {
+  const seen: unknown[] = [];
+  const listener = (reason: unknown) => seen.push(reason);
+  process.on("unhandledRejection", listener);
+  try {
+    await run();
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+  } finally {
+    process.off("unhandledRejection", listener);
+  }
+  return seen;
+}
 
 describe("request identity reads membership while getUser verifies the token", () => {
   it("starts the membership read before getUser answers, and verifies the session's own token", async () => {
@@ -120,6 +138,29 @@ describe("request identity reads membership while getUser verifies the token", (
     const value = await resolveWhenGetUserStarts(queries.getCurrentPractitionerWithStudio());
     expect(value.studio.id).toBe("studio-alice");
     expect(state.membershipUserIds).toEqual(["mallory", "alice"]);
+  });
+
+  it("a speculative read that fails while getUser refuses the token goes to /login with no unhandled rejection", async () => {
+    state.sessionUser = ALICE;
+    state.verifiedUser = null;
+    state.failMembershipFor = "alice";
+    const unhandled = await unhandledRejectionsDuring(async () => {
+      await expect(resolveWhenGetUserStarts(queries.getCurrentPractitionerWithStudio())).rejects.toThrow("REDIRECT /login");
+    });
+    expect(state.membershipUserIds).toEqual(["alice"]);
+    expect(unhandled).toEqual([]);
+  });
+
+  it("a speculative read that fails while getUser names a different user uses only the verified user's rows with no unhandled rejection", async () => {
+    state.sessionUser = MALLORY;
+    state.verifiedUser = ALICE;
+    state.failMembershipFor = "mallory";
+    const unhandled = await unhandledRejectionsDuring(async () => {
+      const value = await resolveWhenGetUserStarts(queries.getCurrentPractitionerWithStudio());
+      expect(value.studio.id).toBe("studio-alice");
+    });
+    expect(state.membershipUserIds).toEqual(["mallory", "alice"]);
+    expect(unhandled).toEqual([]);
   });
 
   it("an unreadable token skips the speculative read and still resolves through getUser", async () => {
