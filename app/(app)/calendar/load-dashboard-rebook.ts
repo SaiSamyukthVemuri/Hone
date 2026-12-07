@@ -62,7 +62,6 @@ export async function loadDashboardRebook(
     next = "unavailable";
   }
 
-  // The return path comes from the studio-authorized visit, never a URL in the request.
   const dashboard = dashboardDayHref({ day: sourceDay, todayLocal: today, period });
   return {
     appointmentId: source.id,

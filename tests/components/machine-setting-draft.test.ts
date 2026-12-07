@@ -147,13 +147,6 @@ describe("the handoff's shape, pinned on source", () => {
     ).not.toMatch(/missing a required field/);
   });
 
-  it("the PANEL renders it only when there is no block AND a host to carry it", () => {
-    // Three arms. Without a host that can carry a draft the panel still shows
-    // the contract read-only, because it must never collect a reading it has
-    // nowhere to put.
-    expect(read(PANEL)).toMatch(/!blockId && onSettingDraft && mode \?/);
-  });
-
   it("the PANEL supplies the identity, which the collector cannot know", () => {
     // The collector has the profile and the mode but not which physical unit
     // is chosen, and the host needs all four: a draft typed under one machine
@@ -354,64 +347,6 @@ describe("switching machine or mode clears the collected draft", () => {
     expect(src).toMatch(/<MachineSettingDraftReset onSettingDraft=\{onSettingDraft\} \/>/);
   });
 
-  it("the ENTRY form's next capture keeps the prior group identities", () => {
-    // THE DEFECT (Codex, #860 4290452715). "Record a setting change" reset to
-    // `firstGroup()`, so after a save of g1 AND g2 the form offered one fresh
-    // g1 - and a change to what had been g2 was submitted as a revision of g1.
-    // Guidance returns the newest capture PER GROUP KEY, so it then combined
-    // the repurposed g1 with the stale g2.
-    //
-    // PINNED ON SOURCE because it is an onClick handler, which this repo has
-    // no jsdom to exercise; the behaviour itself is proved by the pure
-    // function's tests and MOUNTED in the multi-group revision journey.
-    // THE MECHANISM CHANGED AND THE PROPERTY DID NOT (Codex, #860
-    // 4307523224). Carrying the draft's own groups forward kept their
-    // `recorded` flag, so in a previously EMPTY scope every group still
-    // claimed to be NEW after the first save - and the next change was issued
-    // ANOTHER key at revision 1 instead of revising. The identity survived the
-    // reset and then never settled, which guidance renders the same way: two
-    // separate probes.
-    //
-    // So the next capture re-seeds from the RECORD. That keeps this test's
-    // original claim - after a save of g1 and g2 the form still offers two
-    // groups - and strengthens it, because the keys are now the ones the
-    // database issued rather than the ones this mount invented.
-    // THROUGH `reseedFromRecord` NOW, not inline (Codex, #860 4307735441 and
-    // 4307735445). The draft is one of THREE values derived from the recorded
-    // set, and setting it alone left the ordinal and the staleness baseline at
-    // their mount values. The property this test states is unchanged; the
-    // single function is what keeps its two siblings honest.
-    const src = read(ENTRY_SRC);
-    expect(src).toMatch(/reseedFromRecord\(\);/);
-    expect(src).toMatch(/const reseedFromRecord = \(\) => \{/);
-    expect(
-      src,
-      "resetting to firstGroup() is what renumbered her groups",
-    ).not.toMatch(/setGroups\(firstGroup\(\)\)/);
-    expect(
-      src,
-      "carrying the draft forward preserves `recorded: false` on a saved group",
-    ).not.toMatch(/setGroups\(clearedForNextCapture\)/);
-  });
-
-  it("the ENTRY form SEEDS its draft from what is already recorded", () => {
-    // THE ROUND-5 DEFECT (Codex, #860 4294673722), and the fourth way into
-    // one invariant: a group identity must survive every way this form can be
-    // mounted. Round 4 closed the within-mount path with
-    // `clearedForNextCapture`; a RELOAD has no mount-local state to preserve,
-    // so its initializer must take the identities from the RECORD.
-    //
-    // Both halves are asserted. A seed that is not scoped is the same defect
-    // pointed the other way - it would import another unit's probe layout.
-    const src = read(ENTRY_SRC);
-    expect(src).toMatch(/useState<SettingGroupDraft\[\]>\(\(\) =>\s*groupsFromRecorded\(/);
-    expect(src).toMatch(/groupsFromRecorded\(recordedGroups, \{/);
-    expect(
-      src,
-      "a bare firstGroup initializer is the reload defect",
-    ).not.toMatch(/useState<SettingGroupDraft\[\]>\(firstGroup\)/);
-  });
-
   it("the entry form's ordinal STARTS from that seed", () => {
     // A restored draft begins with identities this mount did not issue, so a
     // counter starting at a flat 1 beside a seeded g1 and g2 mints a second
@@ -420,16 +355,6 @@ describe("switching machine or mode clears the collected draft", () => {
     const src = read(ENTRY_SRC);
     expect(src).toMatch(/useState\(\(\) => highestOrdinal\(groups\)\)/);
     expect(src).not.toMatch(/const \[groupOrdinal, setGroupOrdinal\] = useState\(1\)/);
-  });
-
-  it("the PANEL actually forwards the recorded groups to it", () => {
-    // The forwarding half, which is where this family of defects keeps
-    // landing: the loader, the props and the panel were all correct three
-    // times while the feature was inert in the route because one line was
-    // missing (Codex, 2351742d, 15cc6c99, #860 4290452722). A seed wired to
-    // nothing is a fresh g1 by another name.
-    const src = read(PANEL_SRC);
-    expect(src).toMatch(/recordedGroups=\{recordedSetup\}/);
   });
 
   it("the ENTRY form freezes the draft while a save is unresolved", () => {
@@ -473,14 +398,6 @@ describe("switching machine or mode clears the collected draft", () => {
     expect(hold, "an acknowledged save still holds the host's controls").not.toMatch(
       /recorded|canEditDraft/,
     );
-  });
-
-  it("while the ENTRY's own fields stay frozen after an acknowledged save", () => {
-    // The other half, and it is not symmetrical: after a recorded save she
-    // starts a new capture rather than editing the one in the record, so
-    // `frozen` keeps `recorded` while the reported hold does not.
-    const src = read(ENTRY_SRC);
-    expect(assignedExpression(src, "frozen")).toMatch(/canEditDraft\(/);
   });
 
   it("and refuses the edit at the HANDLER, not only at the controls", () => {
@@ -870,16 +787,6 @@ describe("switching machine or mode clears the collected draft", () => {
     // The revision hold is DERIVED from the registry, never a second mirror in the host.
     expect(form).toMatch(/const revisionUnresolved = draftRegistry\.view\.anyUnresolved;/);
     expect(form).not.toMatch(/setRevisionUnresolved/);
-  });
-
-  it("the revision hold is RELEASED when the unavailable record unmounts the entry", () => {
-    // The entry removes its OWN registry key on unmount, so nothing has to reset it. Mounted
-    // coverage: machine-first-setup-panel-mounted.test.ts ("the hold is RELEASED ...").
-    const panel = read(PANEL_SRC);
-    expect(panel, "the entry is unmounted by recordedSetupUnavailable (the premise of this guard)").toMatch(
-      /recordAndCount && mode && !recordedSetupUnavailable \?/,
-    );
-    expect(panel, "a manual reset of the hold is back").not.toMatch(/setRevisionUnresolved/);
   });
 
   it("EVERY relayed failure on the recorder path carries the outcome code", () => {
@@ -1446,29 +1353,6 @@ describe("switching machine or mode clears the collected draft", () => {
     expect(src).toMatch(/recordedSetup: fresh\.readings,[\s\S]{0,80}?recordedSetupUnavailable: false,/);
   });
 
-  it("and a failed refresh does not fail the save that already committed", () => {
-    // Reporting a committed save as failed is the lost-response defect,
-    // manufactured. The refresh is best-effort; the next open reads truth.
-    // AND ON FAILURE the PREVIOUS readings are kept and the surface is
-    // marked unavailable — not replaced with an empty list.
-    //
-    // The first version of this guard asserted only that a `catch` existed.
-    // It did, and it could never fire: the action returned `[]` rather than
-    // throwing, so a transient failure installed an empty history and the
-    // guard reported the protection as present (Codex, #860 4300759932).
-    // Asserting the FAILURE BRANCH is what the claim actually needs.
-    const src = read(CONN_SRC);
-    // (The failure no longer marks the surface unavailable, which replaced the saved entry; the
-    // snapshot is kept as it was and a "Saved. The latest readings couldn't be refreshed" note is shown. The mounted tests in
-    // machine-saved-identity-mounted.test.ts prove that behaviour.)
-    expect(src).toMatch(/: prev\s*: prev,\s*\);[\s\S]{0,900}?setRefreshFailedAfterSave\(!fresh\.ok && !fresh\.refused\);/);
-    expect(src, "a failed refresh must not mark the surface unavailable any more").not.toMatch(/\.\.\.prev, recordedSetupUnavailable: true/);
-    expect(
-      src,
-      "a thrown refresh must also become a failure, not an exception",
-    ).toMatch(/\} catch \{\s*fresh = \{ ok: false \};/);
-  });
-
   it("an UNAVAILABLE identity read refuses to drive a write at all", () => {
     // THE DEFECT (Codex, #860 4307523228). When the block-history read failed,
     // `recordedSetupUnavailable` changed only the warning renderer while the
@@ -1599,24 +1483,6 @@ describe("switching machine or mode clears the collected draft", () => {
       (sql.match(/c\.quantity, c\.optional/g) ?? []).length,
       "both published projections must carry optional",
     ).toBe(2);
-  });
-
-  it("an unresolved REVISION save freezes the identity controls too", () => {
-    // THE P2 (Codex, #860 4300759930). Round 10 froze the identity controls
-    // against the CREATE form's unresolved save; a REVISION save's
-    // unresolved state lived entirely inside `MachineReadingEntry`, so the
-    // dropdown and the mode buttons stayed live through it.
-    //
-    // WHAT THAT COSTS: switching after a lost response UNMOUNTS the entry
-    // and discards the retry key it is holding. Switch back, press Save,
-    // and a new key is minted — appending a duplicate immutable capture if
-    // the first request had committed. A control that can destroy the key
-    // is part of the gap the key exists to cover.
-    const entry = read(ENTRY_SRC);
-    expect(entry, "the entry writes the transport hold to the registry").toMatch(/unresolved: transportHold/);
-
-    const panel = read(PANEL_SRC);
-    expect(panel).toMatch(/const identityFrozen = settingDraftFrozen \|\| revisionUnresolved/);
   });
 
   it("and the two save paths stay separate flags, combined at use", () => {

@@ -26,14 +26,9 @@ import { actionFailureMessage } from "@/lib/actions/action-result";
 
 type Props = {
   studioTimezone: string;
-  // Migration 0109: 12h/24h preference for the DISPLAYED block times. The edit
-  // form inputs stay 24h HH:MM (formatTimeForInput), that is a machine value.
   timeFormat: TimeFormat;
   todayLocal: string;
   blocks: ReadonlyArray<StudioTimedBlock>;
-  // Scope wiring (PR B 3E-6). Absent = Legacy studio: no scope selector, parent
-  // has already filtered to studio-wide rows. A whole-day block always stays
-  // studio-wide regardless of the selector.
   capacityOn?: boolean;
   viewScope?: ViewScope;
   selectable?: ReadonlyArray<ScopeSelectable>;
@@ -55,8 +50,6 @@ function formatCategory(c: string): string {
   return CATEGORIES.find((x) => x.value === c)?.label ?? c;
 }
 
-// Display formatting for the upcoming-blocks list. The time honors the studio's
-// 12h/24h preference (migration 0109); the date is unchanged.
 function formatLocal(
   iso: string,
   tz: string,
@@ -73,8 +66,6 @@ function formatLocal(
   return { date, time };
 }
 
-// Form-input formatting (YYYY-MM-DD and HH:MM in studio tz). Used to
-// prefill the edit form from an existing block's UTC instants.
 function formatDateForInput(iso: string, tz: string): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
@@ -109,8 +100,6 @@ export function TimedBlocksSection({
   const defaultScope =
     viewScope.kind === "practitioner" ? viewScope.practitionerId : "";
   const [editingId, setEditingId] = useState<string | null>(null);
-  // HON-48: the updated_at the block was loaded with; the save is refused if
-  // someone else changed or deleted it since (see lib/booking/timed-block-version.ts).
   const [editingVersion, setEditingVersion] = useState<string | null>(null);
   const router = useRouter();
   const [date, setDate] = useState(todayLocal);
@@ -119,18 +108,9 @@ export function TimedBlocksSection({
   const [category, setCategory] = useState(DEFAULT_CATEGORY);
   const [privateNote, setPrivateNote] = useState("");
   const [scope, setScope] = useState<string>(defaultScope);
-  // All-day toggle (create + edit). When checked the start/end inputs are
-  // disabled and the action synthesises a full studio-local-day UTC range. On
-  // edit it is pre-set from the block's stored local-midnight boundaries, so
-  // editing preserves the mode; toggling converts all-day ↔ timed explicitly.
   const [allDay, setAllDay] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  // A block being edited, or a create form changed from its defaults, is unsaved
-  // work; resetForm() after a successful save puts every field back.
-  // "Today" is fixed at mount, so a page left open past local midnight does not
-  // turn an untouched create form dirty. Editing an existing block is dirty only
-  // once a field differs from the block as opened.
   const [mountDay] = useState(todayLocal);
   const [openedKey, setOpenedKey] = useState<string | null>(null);
   const fieldsKey = [date, startLocal, endLocal, category, privateNote, String(allDay), scope].join("\u0000");
@@ -169,14 +149,9 @@ export function TimedBlocksSection({
     fd.set("end_local", endLocal);
     fd.set("category", category);
     fd.set("private_note", privateNote);
-    // Send all_day on create AND edit: the update action now honours it, so
-    // editing an all-day block keeps it all-day and toggling converts modes.
     if (allDay) {
       fd.set("all_day", "true");
     }
-    // Send the explicit scope whenever capacity is on, INCLUDING whole-day
-    // blocks, which may be scoped to one practitioner (their whole day off) or
-    // studio-wide (All practitioners).
     if (capacityOn) {
       fd.set("practitioner_id", scope);
     }
@@ -191,14 +166,7 @@ export function TimedBlocksSection({
           ? await updateTimedBlockAction(fd)
           : await createTimedBlockAction(fd);
         if (!result.ok) {
-          // Typed-result path: the action returned a specific
-          // owner-facing message (e.g. the appointment-overlap
-          // explanation). Show it inline rather than relying on a
-          // thrown Server Action exception, which Next.js masks
-          // to a generic error in production.
           setError(result.error);
-          // Changed or deleted elsewhere: refetch the list, and drop the stale
-          // form so the next edit starts from what is really stored.
           if ("stale" in result && result.stale) {
             router.refresh();
             resetForm();
@@ -208,9 +176,6 @@ export function TimedBlocksSection({
         }
         resetForm();
       } catch (e) {
-        // Unexpected exception (RLS, network, etc). The
-        // expected-error paths inside the action return typed
-        // results above; anything reaching here is a true crash.
         setError(
           actionFailureMessage(
             e,
@@ -227,9 +192,6 @@ export function TimedBlocksSection({
     setEditingId(b.id);
     setEditingVersion(b.updated_at);
     setDate(formatDateForInput(b.starts_at, studioTimezone));
-    // Detect all-day by the stored local-midnight boundaries (never by 24h
-    // duration), so editing an all-day block PRESERVES all-day mode. A timed
-    // block prefills its explicit times.
     const wasAllDay = isAllDayInterval(b.starts_at, b.ends_at, studioTimezone);
     const openStart = wasAllDay ? DEFAULT_START : formatTimeForInput(b.starts_at, studioTimezone);
     const openEnd = wasAllDay ? DEFAULT_END : formatTimeForInput(b.ends_at, studioTimezone);
@@ -248,7 +210,6 @@ export function TimedBlocksSection({
   function onDelete(id: string) {
     const fd = new FormData();
     fd.set("id", id);
-    // The version of the block as listed here; a block edited elsewhere is not deleted.
     const listed = blocks.find((b) => b.id === id);
     if (listed) fd.set("expected_updated_at", listed.updated_at);
     startTransition(async () => {
@@ -307,11 +268,6 @@ export function TimedBlocksSection({
             className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-950"
           />
         </label>
-        {/* All-day toggle (create AND edit). When checked the start/end inputs
-            are disabled and the action synthesises a full studio-local-day UTC
-            range. On edit it is pre-checked for an all-day block (detected by
-            local-midnight boundaries), so editing preserves the mode; toggling
-            it explicitly converts all-day ↔ timed. */}
         <label className="flex items-start gap-2 self-end text-xs md:col-span-1">
           <input
             type="checkbox"
@@ -372,8 +328,6 @@ export function TimedBlocksSection({
         </label>
         {capacityOn && (
           <div className="md:col-span-2">
-            {/* Usable for all-day too: a whole-day block can be one
-                practitioner's day off or studio-wide (All practitioners). */}
             <ScopeField
               value={scope}
               onChange={setScope}

@@ -1,12 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-8 (Sam): on a SAVED legacy area (the whole-session copy writes one), Thermolysis -> Modality -> MultiPlex swaps the form to the MultiPlex fields IN PLACE.
-// There is no confirmation panel and NOTHING is written on selection; the normal Save performs the switch. Until Save, the selection can go back and forth, the
-// saved chart does not change, and what was typed (notes included) is kept.
-//
-// The connected panel is replaced by a stand-in that speaks the panel's real contract (it answers a MultiPlex request through onIdentityDraft / onKindChange /
-// onMultiplexOutcome, and reports readings through onSettingDraft); the panel's own behaviour is pinned in the machine-panel tests.
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => nav,
@@ -25,8 +18,6 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", (
   rememberMachineSelectionAction: vi.fn(async () => ({ ok: true })),
   clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
 }));
-// `hold`: the load answer waits for `release()` (a Save pressed while MultiPlex is still loading). `unit`/`route`: the unit the panel resolves, and the route it
-// reports first when the studio's registered unit (not the page's placeholder offer) is the MultiPlex route.
 const panel = vi.hoisted(() => ({ fail: false, hold: false, release: null as null | (() => void), unit: "unit-pur", route: null as null | { deviceId: string }, props: null as null | Record<string, (...a: unknown[]) => unknown> & Record<string, unknown> }));
 vi.mock("@/components/machines/machine-first-setup-connected", async () => {
   const { createElement, useEffect } = await import("react");
@@ -60,7 +51,6 @@ vi.mock("@/components/machines/machine-first-setup-connected", async () => {
     },
   };
 });
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
@@ -70,7 +60,6 @@ const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTI
 const { isCanonicalRetryKey } = await import("@/lib/machines/retry-key");
 const { MULTIPLEX_LOAD_FAILED_MESSAGE } = await import("@/lib/machines/multiplex-load");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const BASE = {
   id: "b1", studio_id: "st1", session_id: "s1", sort_order: 1, mode: "thermo", apilus_modality: "Picoflash", energy_level: 10, minutes_performed: null,
   machine_frequency: "13.56 MHz", primary_area: "Chin", side: "left", custom_area_detail: null, probe_key: null, probe_lot_number: null,
@@ -82,7 +71,6 @@ let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 beforeEach(() => { vi.clearAllMocks(); panel.props = null; panel.fail = false; panel.hold = false; panel.release = null; panel.unit = "unit-pur"; panel.route = null; convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "n1" }); });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
-
 async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -121,7 +109,6 @@ async function typeNotes(text: string) {
 const SETTING = { groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: 717 }, observationSource: "machine-displayed" }] }], blocking: null, identity: { deviceId: "unit-pur", profileId: "dectro-apilus:xcell-pur", profileVersion: 1, modeKey: "multiplex" } };
 async function enterReadings() { await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)(SETTING); }); }
 async function press(el: HTMLElement) { await act(async () => { el.click(); }); }
-
 describe("a saved legacy area: MultiPlex swaps the form in place, with no panel and no write", () => {
   it("BEFORE MultiPlex is chosen a legacy area has the ordinary SAVED-AREA panel (block id, no create-mode draft, no convert flag); choosing flips it; switching back restores it", async () => {
     await mount(BASE, READINGS);
@@ -162,7 +149,7 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
   it("switching back restores the original fields and what was typed; nothing was written", async () => {
     await mount(BASE, READINGS);
     const numbers = () => Array.from(host!.querySelectorAll<HTMLInputElement>('input[type="number"]')).map((i) => i.value);
-    expect(numbers()).toContain("2"); // the saved thermolysis duration
+    expect(numbers()).toContain("2");
     await choose("Multiplex");
     expect(host!.textContent, "the legacy thermolysis fields are gone while MultiPlex is chosen").not.toMatch(/Thermolysis duration/);
     await choose("Picoflash");
@@ -295,7 +282,6 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     sync.mockRestore();
   });
 });
-
 describe("a form open on MultiPlex only because the saved label says so", () => {
   const LABEL = { ...BASE, apilus_modality: "Multiplex" };
   const retry = () => host!.querySelector('[data-testid="multiplex-label-retry"]');
@@ -345,7 +331,6 @@ describe("a form open on MultiPlex only because the saved label says so", () => 
     await enterReadings();
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
-    // She clears every MultiPlex reading (the panel reports no draft), then presses Save again.
     await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)(null); });
     await press(save());
     expect(blockActions.updateTreatmentAreaWithEntryAction, "the earlier area is never edited once a replacement may exist").not.toHaveBeenCalled();
@@ -361,7 +346,6 @@ describe("a form open on MultiPlex only because the saved label says so", () => 
     await mount(LABEL, READINGS);
     await enterReadings();
     await press(save());
-    // A plain refusal releases the hold so the form is editable again.
     await press(save());
     await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)(null); });
     await press(save());
@@ -369,7 +353,6 @@ describe("a form open on MultiPlex only because the saved label says so", () => 
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(3);
   });
 });
-
 describe("after an interrupted Save the form stays editable and carries the replacement's version", () => {
   const partial = { ok: false, error: "The MultiPlex area was made, but the earlier area could not be removed yet.", partial: true, replacementToken: "tok-1" };
   it("a PLAIN partial (the retire is unfinished) leaves the draft editable: typing still works, and the next Save sends the version and the NEW text", async () => {
@@ -407,7 +390,6 @@ describe("after an interrupted Save the form stays editable and carries the repl
     expect(panel.props!.settingDraftFrozen).toBe(false);
   });
 });
-
 describe("flips while loading or saving, and typed MultiPlex readings across a flip", () => {
   it("MultiPlex -> Picoflash -> MultiPlex: the form hands the panel ONE host-owned park store both times, so typed readings survive the remount", async () => {
     await mount(BASE, READINGS);
@@ -438,7 +420,6 @@ describe("flips while loading or saving, and typed MultiPlex readings across a f
     await act(async () => { release({ ok: true, newBlockId: "n1" }); });
   });
 });
-
 describe("an unrelated Add-area save's recovery key (area_op) survives a conversion editor", () => {
   afterEach(() => { window.history.replaceState(null, "", "/"); });
   it("open -> MultiPlex -> readings reported -> empty report -> back -> conversion Save: the URL keeps the other save's area_op", async () => {
@@ -472,7 +453,6 @@ describe("an unrelated Add-area save's recovery key (area_op) survives a convers
     expect(convertClaimOldId(opId), "a plain create key is not in the conversion namespace").toBeNull();
   });
 });
-
 describe("a BLANK saved area (no legacy readings): convert mode follows the choice of MultiPlex, never the area", () => {
   const BLANK = { ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null };
   const thermolysis = () => Array.from(host!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find((b) => b.textContent === "Thermolysis")!;
@@ -482,7 +462,6 @@ describe("a BLANK saved area (no legacy readings): convert mode follows the choi
     expect(panel.props!.convertFromLegacy).toBe(false);
     expect(panel.props!.onSettingDraft, "the saved-area panel records its own readings").toBeUndefined();
     expect(panel.props!.onIdentityDraft).toBeUndefined();
-    // Save with no MultiPlex choice is the ordinary edit: nothing is converted and no create key is written to the URL.
     blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
     await press(save());
     expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
@@ -524,7 +503,6 @@ describe("a BLANK saved area (no legacy readings): convert mode follows the choi
     expect(blockActions.updateTreatmentAreaWithEntryAction.mock.calls[0]![0].apilusModality).toBe("Picoflash");
     expect(convert.convertAreaToMultiplexAction, "the parked MultiPlex draft is never sent").not.toHaveBeenCalled();
     expect(window.location.search).not.toContain("area_op");
-    // ... and choosing MultiPlex AGAIN afterwards converts (the swap is repeatable).
   });
   it("MultiPlex -> back -> MultiPlex again, then Save: converts once, notes carried", async () => {
     await mount(BLANK, null);
@@ -539,9 +517,6 @@ describe("a BLANK saved area (no legacy readings): convert mode follows the choi
     expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].shared.readings.comments).toBe("n1");
   });
 });
-
-// Sam's HON-8 retest properties (6 Dec): MultiPlex sits under Thermolysis; Save pressed at once; a failed MultiPlex load, then retry; a studio whose MultiPlex route
-// is its registered unit rather than the page's placeholder offer.
 describe("HON-8 retest properties on a saved legacy area", () => {
   const pill = (label: string) => Array.from(host!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find((b) => b.textContent?.trim() === label) ?? null;
   it("MultiPlex is a Modality UNDER Thermolysis: chosen, the Thermolysis pill stays pressed and Blend/Galvanic do not; the Modality list is Thermolysis's", async () => {
@@ -569,7 +544,6 @@ describe("HON-8 retest properties on a saved legacy area", () => {
     panel.hold = true;
     blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
     await mount(BASE, READINGS);
-    // A dirty form, so an unheld Save would really write (an untouched form has nothing to save, which would make this test vacuous).
     await typeNotes("typed, then Save at once");
     await choose("Multiplex");
     expect(panel.release, "the load is still pending").not.toBeNull();
@@ -632,7 +606,6 @@ describe("HON-8 retest properties on a saved legacy area", () => {
     expect(call.initialSetup.machineId).toBe("unit-b");
   });
 });
-
 describe("where nothing converts", () => {
   it("a NEW area still starts the native MultiPlex load, never the convert action", async () => {
     await mount(null, null);
@@ -659,7 +632,6 @@ describe("where nothing converts", () => {
     expect(summary()).toBeNull();
   });
 });
-
 describe("recovery finds an interrupted switch by the conversion's own record", () => {
   const L = { id: "11111111-1111-4111-8111-111111111111", sort_order: 1, deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-A", primary_area: "Chin", side: "left" };
   const N = { id: "22222222-2222-4222-8222-222222222222", sort_order: 2, deleted_at: null, machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: "u", machine_mode_key: "multiplex", probe_key: "sterex-gold-two-piece-f3-long", probe_lot_number: "LOT-B", primary_area: "Lip", side: "left" };
@@ -731,7 +703,6 @@ describe("recovery finds an interrupted switch by the conversion's own record", 
     expect(pendingMultiplexConversions([L, { ...N, deleted_at: "x" }], [{ oldId: L.id, newId: N.id }]).size).toBe(0);
   });
 });
-
 describe("the pure pieces", () => {
   it("the retry key is canonical and is the OLD area's id, so another conversion has another key", () => {
     const a = multiplexConvertKey("4f9c1e2a-aaaa-bbbb-cccc-000000000001");

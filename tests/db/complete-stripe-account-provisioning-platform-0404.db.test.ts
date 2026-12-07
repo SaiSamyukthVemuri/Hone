@@ -2,13 +2,9 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
-
-// 0404 (#1821 Codex P2 u7OT): complete_stripe_account_provisioning binds the account AND its owning platform in ONE statement. Synthetic data
-// only. Every account id is namespaced: studio_payment_settings.stripe_account_id is globally unique.
 const NS = randomUUID().slice(0, 8);
 let n = 0;
 const acct = () => `acct_p0404_${NS}_${++n}`;
-
 const UP = readFileSync("supabase/migrations/0404_complete_stripe_account_provisioning_records_platform.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0404_complete_stripe_account_provisioning_records_platform.down.sql", "utf8");
 const ORIGINAL_SRC = readFileSync("supabase/migrations/0103_mode_scoped_stripe_connect_provisioning.sql", "utf8");
@@ -16,23 +12,18 @@ const ORIGINAL_FN = ORIGINAL_SRC.slice(
   ORIGINAL_SRC.indexOf("create or replace function public.complete_stripe_account_provisioning("),
   ORIGINAL_SRC.indexOf("\n$$;\n", ORIGINAL_SRC.indexOf("create or replace function public.complete_stripe_account_provisioning(")) + "\n$$;\n".length,
 );
-
 afterAll(async () => {
-  // Leave the database at the 0404 head whatever the DOWN describe did. The up file is not re-runnable over itself (it creates, not replaces), so drop the new function first.
   await adminQuery(`drop function if exists public.complete_stripe_account_provisioning(uuid, uuid, text, boolean, text)`);
   await adminQuery(UP);
   await closePool();
 });
-
 type Claim = { attempt_id: string; out_processing_claim_token: string };
 async function open(studioId: string, livemode = false): Promise<Claim> {
   const { rows } = await adminQuery(`select * from public.create_or_claim_stripe_account_provisioning($1, $2)`, [studioId, livemode]);
   return rows[0] as Claim;
 }
-// The legacy (pre-#1821) call shape: FOUR arguments, positional.
 const completeLegacy = (c: Claim, account: string, livemode = false) =>
   adminQuery(`select public.complete_stripe_account_provisioning($1, $2, $3, $4)`, [c.attempt_id, c.out_processing_claim_token, account, livemode]);
-// The legacy shape as PostgREST sends it: named arguments, four of them.
 const completeLegacyNamed = (c: Claim, account: string, livemode = false) =>
   adminQuery(
     `select public.complete_stripe_account_provisioning(p_attempt_id => $1, p_claim_token => $2, p_stripe_account_id => $3, p_stripe_livemode => $4)`,
@@ -43,7 +34,6 @@ const completeWith = (c: Claim, account: string, platform: string | null, livemo
 const rowOf = async (studioId: string, livemode = false) =>
   (await adminQuery(`select stripe_account_id, stripe_platform from public.studio_payment_settings where studio_id = $1 and stripe_livemode = $2`, [studioId, livemode])).rows;
 const attemptStatus = async (id: string) => (await adminQuery(`select status from public.stripe_account_provisioning_attempts where id = $1`, [id])).rows[0]?.status as string;
-// A binding made before 0402/0404: the account is on the row with NO owner recorded.
 async function preBound(studioId: string, account: string, platform: string | null, livemode = false) {
   await adminQuery(
     `insert into public.studio_payment_settings (studio_id, stripe_account_id, stripe_livemode, stripe_platform) values ($1, $2, $3, $4)
@@ -51,7 +41,6 @@ async function preBound(studioId: string, account: string, platform: string | nu
     [studioId, account, livemode, platform],
   );
 }
-
 describe("0404: one function, no ambiguous overload", () => {
   it("exactly one complete_stripe_account_provisioning exists, with the platform as a defaulted fifth argument", async () => {
     const r = await adminQuery(
@@ -61,7 +50,6 @@ describe("0404: one function, no ambiguous overload", () => {
     expect(r.rows).toEqual([{ args: "p_attempt_id uuid, p_claim_token uuid, p_stripe_account_id text, p_stripe_livemode boolean, p_stripe_platform text DEFAULT NULL::text", defaults: 1 }]);
   });
 });
-
 describe("0404: the bind records the owner in the same statement", () => {
   it("a LEGACY four-argument call (positional) records CA", async () => {
     const s = await seedStudio("p0404-legacy");
@@ -103,7 +91,6 @@ describe("0404: the bind records the owner in the same statement", () => {
     expect(await attemptStatus(c.attempt_id)).not.toBe("succeeded");
   });
 });
-
 describe("0404: an already-bound row", () => {
   it("a NULL owner is FILLED IN by an explicit call (self-healing)", async () => {
     const s = await seedStudio("p0404-heal-us");
@@ -154,7 +141,6 @@ describe("0404: an already-bound row", () => {
     expect(await rowOf(s.studioId)).toEqual([{ stripe_account_id: a, stripe_platform: "CA" }]);
   });
 });
-
 describe("0404: grants are exact", () => {
   it("service_role alone may execute; public, anon and authenticated may not", async () => {
     const sig = "public.complete_stripe_account_provisioning(uuid, uuid, text, boolean, text)";
@@ -172,17 +158,14 @@ describe("0404: grants are exact", () => {
     expect(acl.rows[0].acl).toBe("service_role=EXECUTE");
   });
 });
-
-// The DOWN file. It runs LAST in this file and the up file is re-applied in afterAll. Files run serially (vitest.db.config.ts).
 describe("0404 DOWN: idempotent, and restores the 0103 function exactly", () => {
   const FOUR = "public.complete_stripe_account_provisioning(uuid,uuid,text,boolean)";
   const defMd5 = async () => (await adminQuery(`select md5(pg_get_functiondef('${FOUR}'::regprocedure)) as m`)).rows[0].m as string;
   const functions = async () => (await adminQuery(`select pg_get_function_arguments(p.oid) as args from pg_proc p join pg_namespace ns on ns.oid = p.pronamespace where ns.nspname = 'public' and p.proname = 'complete_stripe_account_provisioning'`)).rows.map((r) => r.args as string);
-
   it("down, then down AGAIN, both succeed and leave the same four-argument function (same pg_get_functiondef md5)", async () => {
     await adminQuery(DOWN);
     const first = await defMd5();
-    await adminQuery(DOWN); // a second run used to fail: "function already exists with same argument types"
+    await adminQuery(DOWN);
     expect(await defMd5()).toBe(first);
     expect(await functions()).toEqual(["p_attempt_id uuid, p_claim_token uuid, p_stripe_account_id text, p_stripe_livemode boolean"]);
   });

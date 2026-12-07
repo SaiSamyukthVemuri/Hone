@@ -1,18 +1,5 @@
 "use client";
 
-/**
- * Retained charting state: one place an editor's unsaved values can live so that a different
- * LAYOUT of the same session can mount the same editor and find the same values.
- *
- * What this is: a keyed holder of values, nothing else. It saves nothing, calls no server action,
- * submits no form, and knows nothing about records, appointments, messages or payments.
- *
- * Opt-in only. `useRetainedState(key, init)` behaves EXACTLY like `useState(init)` unless BOTH a
- * provider is mounted above it AND a key is given. Every existing caller passes no key, so nothing
- * changes until a view opts in. An opted-in editor discards its entry (`discard`) when the
- * practitioner cancels or the save succeeds, so retained values never outlive the edit they belong
- * to.
- */
 import {
   createContext,
   useCallback,
@@ -43,13 +30,10 @@ export function createRetainedStore(): RetainedStore {
   return {
     get: (key) => map.get(key),
     set(key, value) {
-      // A NEW box per write so useSyncExternalStore sees a changed snapshot, even for an
-      // equal-looking object.
       map.set(key, { v: value });
       emit();
     },
     discard(key) {
-      // The key itself and every `${key}:...` entry, so an editor's several retained values go together.
       let removed = map.delete(key);
       for (const k of [...map.keys()]) if (k.startsWith(`${key}:`)) removed = map.delete(k) || removed;
       if (removed) emit();
@@ -79,7 +63,6 @@ export function useRetainedState<T>(
 ): [T, Dispatch<SetStateAction<T>>] {
   const store = useContext(Ctx);
   const [local, setLocal] = useState<T>(init);
-  // A missing or EMPTY key is keyless: never a shared entry. Retention needs a real, non-empty key.
   const hasKey = typeof key === "string" && key !== "";
   const retained = store !== null && hasKey;
   const box = useSyncExternalStore(
@@ -88,8 +71,6 @@ export function useRetainedState<T>(
     () => undefined,
   );
   const value = retained && box !== undefined ? (box.v as T) : local;
-  // The setter's identity is stable per (store, key) and reads the CURRENT value, so a functional
-  // update composes exactly as it does with useState.
   const valueRef = useRef(value);
   valueRef.current = value;
   const set = useCallback<Dispatch<SetStateAction<T>>>(
@@ -104,7 +85,6 @@ export function useRetainedState<T>(
   return [value, set];
 }
 
-/** Drop a retained entry: on cancel and after a successful save. A no-op without a provider. */
 export function useDiscardRetained(): (key: string | null | undefined) => void {
   const store = useContext(Ctx);
   return useCallback(

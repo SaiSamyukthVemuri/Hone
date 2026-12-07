@@ -1,23 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-8 (Insurance P2): the offer on a legacy area with a MultiPlex look-alike. "Finish" lists the readings to be retired and calls the RETIRE-ONLY action, never
-// the create. "Keep both areas" dismisses it and calls nothing.
 const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => nav }));
 const acts = vi.hoisted(() => ({ finishMultiplexSwitchAction: vi.fn(), areaPhotoCountAction: vi.fn(), convertAreaToMultiplexAction: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions", () => acts);
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MultiplexPendingBanner } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/MultiplexPendingBanner");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 beforeEach(() => {
   vi.clearAllMocks();
-  try { window.localStorage.clear(); } catch { /* none */ }
+  try { window.localStorage.clear(); } catch { }
   acts.areaPhotoCountAction.mockResolvedValue({ ok: true, count: 2 });
   acts.finishMultiplexSwitchAction.mockResolvedValue({ ok: true });
 });
@@ -28,7 +23,6 @@ async function mount() {
   root = createRoot(host);
   await act(async () => root!.render(createElement(MultiplexPendingBanner, { clientId: "c1", sessionId: "s1", blockId: "L", legacyUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["p1"], twinBlockId: "N", groups: [{ title: "This area", rows: [{ label: "Modality", value: "Picoflash" }] }, { title: "Pass 1 of 2", rows: [{ label: "Thermolysis intensity", value: "40%" }] }, { title: "Pass 2 of 2", rows: [{ label: "Thermolysis intensity", value: "55%" }, { label: "Notes", value: "second pass note" }] }], passCount: 2, carried: [{ label: "Body areas", value: "Chin (left)" }] })));
 }
-
 describe("the look-alike offer", () => {
   it("opens a panel that lists the readings and the photos, and finish calls the retire-only action with the twin", async () => {
     await mount();

@@ -7,18 +7,9 @@ import { getIntakeLinkAction, resendIntakeEmailAction } from "./actions";
 
 type Props = {
   clientId: string;
-  // The CURRENT in-progress intake row. Resend refreshes the link for
-  // THIS row (preserving saved answers). It never creates a new intake.
   intakeId: string;
   clientHasEmail: boolean;
-  // Best-effort hint only: true when this in-progress intake is older than
-  // the 14-day link TTL, so the last link the client received has likely
-  // expired. Computed server-side from started_at; NOT precise tracking.
-  // Now used only as the LEGACY fallback (rows with no stored metadata yet).
   linkMaybeExpired: boolean;
-  // Precise smart status computed server-side from the migration-0097 display
-  // metadata (last sent, expiry, days left, send count). When present and not
-  // usingFallback, it drives the status copy + the CTA label.
   status: IntakeLinkStatus;
 };
 
@@ -36,13 +27,6 @@ function fmtDateTime(iso: string): string {
   });
 }
 
-// PR #293. Prominent, primary "Resend intake link" CTA on the client
-// Health & Forms tab, shown for an in-progress intake. This is a
-// discoverability fix over existing safe backend behaviour: it reuses
-// resendIntakeEmailAction (mints a fresh 14-day link for the SAME intake
-// row and re-emails it, keeping any answers the client already saved) and
-// getIntakeLinkAction (copy-link fallback). It deliberately does NOT call
-// requestIntakeUpdateAction, that starts a brand-new blank intake.
 export function IntakeResendCard({
   clientId,
   intakeId,
@@ -65,7 +49,6 @@ export function IntakeResendCard({
     startTransition(async () => {
       const res = await resendIntakeEmailAction(fd);
       if (!res.ok) {
-        // Generic message, never surface a token / provider detail.
         setError("Could not send the intake link. Please try again.");
         return;
       }
@@ -105,9 +88,6 @@ export function IntakeResendCard({
         Resend intake link
       </h2>
 
-      {/* Legacy fallback (rows minted before migration 0097 stored metadata):
-          hedge with the started_at heuristic. Once a fresh link is issued the
-          precise status below takes over. */}
       {status.usingFallback && linkMaybeExpired && (
         <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">
           The previous link may have expired. Resend a fresh link so the client
@@ -115,8 +95,6 @@ export function IntakeResendCard({
         </p>
       )}
 
-      {/* Precise smart status (stored metadata). Expiry/close-to-expiry drive a
-          prominent "send a fresh link" prompt. */}
       {!status.usingFallback && status.state === "expired" && (
         <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">
           This intake link has likely expired. Send a fresh link.

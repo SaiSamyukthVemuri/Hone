@@ -6,22 +6,9 @@ import { PendingLink } from "@/components/pending-link";
 import { cx, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS } from "@/components/ui/control-base";
 import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/nav/business-menu";
 
-// The owner's Business menu in the desktop primary navigation: one button, two destinations (Capacity, Statements).
-//
-// OWNER-ONLY PRESENTATION. The layout renders this only for the role it already resolved; the pages keep their own server-side owner
-// check, so hiding it protects nothing and showing it grants nothing.
-//
-// KEYBOARD: Enter or Space opens (it is a button); Escape closes and returns focus to the button; Tab moving focus out of the menu
-// closes it; the links are ordinary links in tab order. It follows the AccountMenu's pattern: a button with aria-expanded and a
-// labelled panel, closed by a press outside. After choosing a page it stays open, showing the link's pending mark, until the
-// navigation commits.
 export function BusinessMenu() {
-  // The menu is open only for the path it was opened on. Choosing another page keeps it (and the link's "Opening…" mark) mounted
-  // until the navigation COMMITS and the pathname changes, so a slow page still shows its acknowledgement; no effect is needed.
   const pathname = usePathname();
   const [openedOn, setOpenedOn] = useState<string | null | undefined>(undefined);
-  // Derived during render: when the pathname changes (a navigation committed, or Back/Forward), forget the open state. Without this
-  // a stale "opened on /dashboard" would pop the menu open again on its own when you return to /dashboard.
   const [seenPath, setSeenPath] = useState(pathname);
   if (seenPath !== pathname) {
     setSeenPath(pathname);
@@ -57,7 +44,6 @@ export function BusinessMenu() {
       ref={rootRef}
       className="relative"
       onBlur={(e) => {
-        // Focus left the whole menu (Tab past the last link, or Shift+Tab before the button): close it.
         if (open && e.relatedTarget && !rootRef.current?.contains(e.relatedTarget as Node)) setOpenedOn(undefined);
       }}
     >
@@ -106,8 +92,6 @@ export function BusinessMenu() {
                 data-testid={item.testId}
                 pendingLabel={`Opening ${item.label}…`}
                 aria-current={here ? "page" : undefined}
-                // The page you are already on never changes the pathname, so nothing would ever close the menu: close it now.
-                // Any other destination stays open (acknowledging) until the navigation commits.
                 onClick={here ? () => setOpen(false) : undefined}
                 className={cx(
                   "flex min-h-[40px] items-center rounded-md px-3 py-2",

@@ -73,9 +73,7 @@ describe("no other surface can append a partial keystroke value", () => {
     expect(FORM).not.toMatch(/<AreaPicker/);
     expect(COPY_DRAFT).not.toMatch(/<AreaPicker/);
   });
-  it("the remaining live-controlled 'Other' input carries a do-not-append warning", () => {
-    const CHIP = read("components/chip-selector.tsx");
-    expect(CHIP).toMatch(/DO NOT wire this component's `onChange` to a handler that APPENDS/);
+  it("every parent of the live-controlled 'Other' input replaces a single value", () => {
     const consumers = [
       "app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx",
       "components/log-electrolysis-entry-form.tsx",

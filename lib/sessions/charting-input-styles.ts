@@ -1,7 +1,3 @@
-// Shared charting input styling. Extracted so the block charting form, the
-// probe picker, and the whole-session copy editor all render identical inputs +
-// chips (no drifting look between the two forms).
-
 export const READING_INPUT_CLS =
   "rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950";
 

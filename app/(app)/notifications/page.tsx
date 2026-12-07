@@ -18,27 +18,11 @@ import { markAllNotificationsAsReadAction } from "./actions";
 import type { PractitionerNotification } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// PR #164. Practitioner notification center. Server component.
-// Lists the studio's notifications newest-first (RLS-scoped via the
-// authenticated client). Unread rows have a small dot + tinted
-// background; clicking a row's title goes to the href the helper
-// composed (today: /calendar/<appointment_id>). "Mark all read"
-// uses the server action in ./actions.ts.
-//
-// Willow follow-up: overdue disinfectant "Replace now" records also surface here
-// as COMPUTED operational safety alerts (lib/notifications/disinfectant-alerts.ts)
-// derived from the same read-time source of truth as the Records page, so they
-// auto-resolve when a replacement is recorded. They are not persisted rows and do
-// not participate in per-row read state: a still-overdue safety item must stay
-// visible, so "Mark all read" (which clears the persisted event rows) never hides
-// it. Recording the replacement is the authoritative resolution.
-
 const NOTIFICATION_LIST_LIMIT = 100;
 
 export default async function NotificationsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   const supabase = await createClient();
-  // WS-D: card-on-file notifications are owner-only; any other role never retrieves them.
   const { data, error } = await scopeNotificationsToViewer(
     supabase
       .from("practitioner_notifications")
@@ -57,8 +41,6 @@ export default async function NotificationsPage() {
   const notifications = (data ?? []) as PractitionerNotification[];
   const unreadCount = notifications.filter((n) => n.read_at == null).length;
 
-  // Computed overdue-disinfactant operational alerts (studio-local "today"). One
-  // bounded, studio-scoped, RLS-gated read; the studio id is server-derived.
   const overdueCheck = await checkOverdueDisinfectantAlerts(
     supabase,
     studio.id,
@@ -72,9 +54,6 @@ export default async function NotificationsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* UI-R02. Was a hand-built h1 + `text-neutral-500` description, and a
-          RAW <button> with no :active, no focus-visible and its own dark: pair
-          — the dead-click shape UI-R01 measured in 108 of 118 button files. */}
       <PageHeader
         title="Notifications"
         description={`Operational alerts, new bookings, cancellations, and reschedules across ${studio.name}.`}
@@ -83,8 +62,6 @@ export default async function NotificationsPage() {
         }
       />
 
-      {/* Operational safety alerts (computed, always visible while unresolved),
-          sorted ahead of routine notifications. */}
       {disinfectantUnavailable && (
         <p
           role="status"
@@ -97,10 +74,6 @@ export default async function NotificationsPage() {
 
       {overdueAlerts.length > 0 && (
         <section aria-label="Operational alerts" className="flex flex-col gap-2">
-          {/* The section-label primitive existed with THREE importers against
-              331 ad-hoc `uppercase tracking-*` occurrences in 109 files. Tone
-              stays `inherit` so the amber severity colour survives — the
-              primitive owns the SHAPE, the surface owns the meaning. */}
           <SectionLabel as="h2" tone="inherit" className="text-amber-800 dark:text-amber-300">
             Operational alerts
           </SectionLabel>
@@ -112,19 +85,8 @@ export default async function NotificationsPage() {
         </section>
       )}
 
-      {/* COPY IS UNCHANGED, VERBATIM. The first draft of this polish reworded it
-          — dropped an Oxford comma, added "as they happen" — and
-          tests/lib/notifications/practitioner-notifications.test.ts caught it by
-          pinning "No notifications yet.". Product copy belongs to Hone; UI-R02
-          moves it into the primitive and does not rewrite it. The original
-          sentence splits at its own full stop into the two halves EmptyState
-          requires. */}
       {!hasAnything ? (
         <EmptyState
-          // h2: the page's h1 is PageHeader's "Notifications", and when this
-          // renders `overdueAlerts` is empty so the "Operational alerts" h2
-          // above is absent — this title is the only content heading under it.
-          // Matches the depth `SectionLabel as="h2"` already establishes here.
           headingLevel={2}
           title="No notifications yet."
           description="Operational alerts and new bookings, cancellations, and reschedules will show up here."
@@ -140,9 +102,6 @@ export default async function NotificationsPage() {
   );
 }
 
-// Computed overdue-disinfactant operational alert card. Warning-toned, but the
-// status is stated in words (not colour alone); the whole card links to the
-// authorized Records disinfectants section, and the action target is ≥44px.
 function OverdueDisinfectantCard({
   alert,
 }: {
@@ -185,26 +144,13 @@ function NotificationRow({
   notification: PractitionerNotification;
 }) {
   const isUnread = notification.read_at == null;
-  // Wrap the row in the deep-link when href is present so the
-  // whole card is clickable; otherwise render as a static row.
   const inner = (
     <div
       className={`flex flex-col gap-1 px-4 py-3 ${isUnread ? "bg-amber-50/60 dark:bg-amber-950/20" : ""}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-          {/* UI-02 (non-colour-only status). Unread was signalled by exactly two
-              things, and BOTH were invisible to assistive technology: this
-              `aria-hidden` dot, and the row's amber background tint. Nothing in
-              the row said "unread" in words — the only occurrence of the word in
-              this file was a code comment. A screen-reader user could not tell a
-              read notification from an unread one at all.
 
-              The dot stays exactly as it is: its presence/absence is already a
-              non-colour visual cue, so sighted and colour-blind users are served.
-              What was missing was the text equivalent, and the row sits inside a
-              Link, so this text also joins that link's accessible name — it reads
-              "Unread. <title>" rather than just "<title>". */}
           {isUnread && (
             <>
               <span className="sr-only">Unread. </span>
