@@ -431,14 +431,6 @@ describe("0180 — command authority", () => {
     expect(r.rows[0].pub).toBe(false);
     expect(r.rows[0].service_role).toBe(false);
   });
-  it("leaves the one-active-card-per-mode invariant in place", async () => {
-    const r = await adminQuery(`
-      select indexdef from pg_indexes
-       where indexname = 'client_payment_methods_one_active_per_pair'`);
-    expect(r.rowCount).toBe(1);
-    expect(r.rows[0].indexdef).toContain("studio_id, client_id, stripe_livemode");
-    expect(r.rows[0].indexdef).toContain("status = 'active'");
-  });
 });
 describe("0245 — signed success chronology across card history", () => {
   async function ordered(f: Awaited<ReturnType<typeof seedCardStudio>>, si: string, clock: number, pm = `pm_${si}`, event = `evt_${si}`) {

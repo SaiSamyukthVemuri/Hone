@@ -41,5 +41,3 @@ export const LEAF_CONTROL_PRESS = cx(
   "active:scale-[0.98] motion-reduce:active:scale-100",
   PRESS_TRANSITION,
 );
-
-export const SURFACE_PRESS = cx("active:bg-surface-sunken", PRESS_TRANSITION);
