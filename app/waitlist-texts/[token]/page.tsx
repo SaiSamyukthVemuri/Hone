@@ -25,7 +25,7 @@ export default async function WaitlistTextsPage({ params }: { params: Promise<{ 
             <p className="text-[16px] leading-relaxed">
               We will text a 6-digit code to the number ending in {loaded.lastFour}. It is only for this check.
             </p>
-            <WaitlistTextsForm token={token} studioName={loaded.studioName} />
+            <WaitlistTextsForm token={token} studioName={loaded.studioName} senderNumber={loaded.senderNumber} />
           </>
         ) : loaded.state === "already_on" ? (
           <p data-testid="waitlist-texts-already-on" className="text-[16px]">

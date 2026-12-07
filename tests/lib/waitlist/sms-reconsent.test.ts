@@ -20,6 +20,9 @@ const ENTRY = "33333333-3333-4333-8333-333333333333";
 const STORED = "(604) 555-0199";
 const E164 = "+16045550199";
 const NOW = new Date("2026-12-06T12:00:00Z");
+// The studio's own approved sending number (synthetic, 555-01xx).
+const SENDER = "+16045550142";
+const SENDER_SHOWN = "+1 (604) 555-0142";
 
 type State = { liftable: boolean; lifted: boolean; cleared_row_ids: string[]; paused: boolean; nonce_used: boolean };
 const db = {
@@ -27,6 +30,7 @@ const db = {
   state: { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false } as State | null,
   begin: "ok" as unknown,
   record: "recorded" as unknown,
+  senders: [{ messaging_service_sid: `MG${"1".repeat(32)}`, phone_number: SENDER }] as unknown,
   stateDelayMs: 0,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   rpc(fn: string, args: Record<string, unknown> = {}) {
@@ -40,6 +44,7 @@ const db = {
     }
     if (fn === "begin_waitlist_sms_reconsent") return Promise.resolve({ data: db.begin, error: null });
     if (fn === "record_waitlist_sms_reconsent") return Promise.resolve({ data: db.record, error: null });
+    if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve({ data: args.p_studio_id === STUDIO ? db.senders : [], error: null });
     return Promise.resolve({ data: null, error: { message: fn } });
   },
 };
@@ -53,18 +58,27 @@ beforeEach(() => {
   db.state = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false };
   db.begin = "ok";
   db.record = "recorded";
+  db.senders = [{ messaging_service_sid: `MG${"1".repeat(32)}`, phone_number: SENDER }];
   db.stateDelayMs = 0;
   db.calls = [];
 });
 
 describe("the page", () => {
-  it("a usable link shows the studio and the last four of the number on the entry, read now", async () => {
+  it("a usable link shows the studio, its sending number, and the last four of the number on the entry, read now", async () => {
     expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({
       state: "ready",
       studioId: STUDIO,
       studioName: "Glow Studio",
+      senderNumber: SENDER_SHOWN,
       lastFour: "0199",
     });
+  });
+
+  it("Sam 7 Dec: with no approved sending number (none, two, or an unreadable answer) there is nothing to agree to: dead page", async () => {
+    for (const senders of [[], [{ messaging_service_sid: `MG${"1".repeat(32)}`, phone_number: SENDER }, { messaging_service_sid: `MG${"2".repeat(32)}`, phone_number: "+16045550143" }], null]) {
+      db.senders = senders;
+      expect(await loadWaitlistReconsent(db, readStudio, token(), NOW), JSON.stringify(senders)).toEqual({ state: "unavailable" });
+    }
   });
 
   it("forged, expired, another studio's, or a number changed since the email: the same dead page, naming nobody", async () => {
@@ -120,6 +134,22 @@ describe("the code request", () => {
 });
 
 describe("the record, after the provider approved the code", () => {
+  it("Sam 7 Dec: the stored wording names the studio AND its sending number", async () => {
+    const t = token();
+    const target = await reconsentCheckResolver(db, readStudio, NOW)({ capability: t, studioId: STUDIO });
+    expect(await reconsentPromote(db, readStudio, t, NOW)(target!)).toBe("verified");
+    const wording = String(db.calls.find((c) => c.fn === "record_waitlist_sms_reconsent")!.args.p_wording_text);
+    expect(wording).toContain("Glow Studio");
+    expect(wording).toContain(SENDER_SHOWN);
+    // 0428 checks the digits of the studio's current number appear in the wording
+    expect(wording.replace(/\D/g, "")).toContain(SENDER.slice(1));
+    // no approved sender at record time: nothing is recorded
+    db.calls = [];
+    db.senders = [];
+    expect(await reconsentPromote(db, readStudio, t, NOW)(target!)).toBe("refused");
+    expect(db.calls.map((c) => c.fn)).not.toContain("record_waitlist_sms_reconsent");
+  });
+
   it("stores the exact wording and version, and is the only thing an approval does", async () => {
     const t = token();
     const target = await reconsentCheckResolver(db, readStudio, NOW)({ capability: t, studioId: STUDIO });
@@ -129,7 +159,7 @@ describe("the record, after the provider approved the code", () => {
       p_studio_id: STUDIO,
       p_entry_id: ENTRY,
       p_expected_phone: STORED,
-      p_wording_text: waitlistSmsReconsentWording("Glow Studio"),
+      p_wording_text: waitlistSmsReconsentWording("Glow Studio", SENDER_SHOWN),
       p_wording_version: WAITLIST_SMS_RECONSENT_VERSION,
     });
     expect(db.calls.map((c) => c.fn)).not.toContain("mark_waitlist_mobile_verified");
@@ -138,7 +168,7 @@ describe("the record, after the provider approved the code", () => {
   it("every refusal is a refusal, an unreadable answer is unavailable", async () => {
     const t = token();
     const target = { entryId: ENTRY, storedPhone: STORED };
-    for (const r of ["used", "number_changed", "no_attempt", "stopped_since", "not_liftable", "invalid_input"]) {
+    for (const r of ["used", "number_changed", "no_attempt", "stopped_since", "not_liftable", "no_sender", "sender_changed", "invalid_input"]) {
       db.record = r;
       expect(await reconsentPromote(db, readStudio, t, NOW)(target), r).toBe("refused");
     }

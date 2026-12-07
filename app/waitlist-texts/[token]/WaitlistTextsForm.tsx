@@ -23,7 +23,7 @@ function message(r: ReconsentStepResult, studioName: string): string | null {
   return `We couldn't confirm that number. Nothing was changed. Contact ${studioName} if you need help.`;
 }
 
-export function WaitlistTextsForm({ token, studioName }: { token: string; studioName: string }) {
+export function WaitlistTextsForm({ token, studioName, senderNumber }: { token: string; studioName: string; senderNumber: string }) {
   const [checked, setChecked] = useState(false);
   const [step, setStep] = useState<"agree" | "code" | "done">("agree");
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export function WaitlistTextsForm({ token, studioName }: { token: string; studio
   if (step === "done") {
     return (
       <p data-testid="waitlist-texts-done" className="text-[16px]">
-        Thank you. {studioName} can text you about its waitlist again. Reply STOP to any of its texts to stop.
+        Thank you. {studioName} can text you about its waitlist again from {senderNumber}. Reply STOP to any of its texts to stop.
       </p>
     );
   }
@@ -66,9 +66,9 @@ export function WaitlistTextsForm({ token, studioName }: { token: string; studio
           className="mt-1 h-4 w-4 flex-none"
         />
         <span>
-          <span className="block">{waitlistSmsReconsentLabel(studioName)}</span>
+          <span className="block">{waitlistSmsReconsentLabel(studioName, senderNumber)}</span>
           <span className="mt-1 block text-[12px]" style={{ color: "#6B6B6B" }}>
-            {waitlistSmsReconsentDisclosure(studioName).map((line) => (
+            {waitlistSmsReconsentDisclosure(studioName, senderNumber).map((line) => (
               <span key={line} className="block">
                 {line}
               </span>

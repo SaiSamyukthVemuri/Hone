@@ -26,8 +26,31 @@ const PHONE = "+16045550611";
 const K1 = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1 }), SMS_PHONE_HASH_ACTIVE_KEY: "k1" };
 const ROTATED = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
 const K2_ONLY = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
-const WORDING = "Yes, Studio may text me about its waitlist. (test wording)";
-const VERSION = "waitlist_sms_reconsent_v1";
+// Sam, 7 Dec 2026: each studio has its own APPROVED sending number, and the agreement's wording names it.
+const OWN_SENDER: Record<"A" | "B", string> = { A: "+15555550602", B: "+15555550603" };
+const wordingFor = (sender: string) => `Yes, Studio may text me from ${sender} about its waitlist. (test wording)`;
+const VERSION = "waitlist_sms_reconsent_v2";
+const ownSender = (studio: SeededStudio) => (studio === A ? OWN_SENDER.A : OWN_SENDER.B);
+
+/** An ACTIVE sender with a VERIFIED campaign binding: 0427 resolve_approved_studio_sms_sender returns it. */
+async function seedApprovedSender(studio: SeededStudio, phone: string) {
+  const hex = randomUUID().replace(/-/g, "");
+  const r = await adminQuery(
+    `insert into public.studio_sms_senders
+       (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+        messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+     values ($1, 'twilio', 'active', 'CA', $2, $2, $3, $4, $5, now(), $6, 1, now(), now())
+     returning id`,
+    [studio.studioId, phone, `PN${hex}`, `MG${hex}`, `hone-sms-${hex}`, studio.practitionerId],
+  );
+  await adminQuery(
+    `insert into public.studio_sms_sender_campaign_bindings
+       (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
+     values ($1, $2, $3, $4, $5, 'verified', 'evidence', now(), now())`,
+    [studio.studioId, r.rows[0].id, phone, `MG${hex}`, "QE" + "9".repeat(32)],
+  );
+}
 
 type Env = Record<string, string>;
 const ROLLBACK = new Error("rollback");
@@ -101,12 +124,20 @@ async function begin(q: UserQuery, studio: SeededStudio, entryId: string, n: Buf
     ).rows[0].r,
   );
 }
-async function record(q: UserQuery, studio: SeededStudio, entryId: string, n: Buffer, env: Env = K1, expected = PHONE) {
+async function record(
+  q: UserQuery,
+  studio: SeededStudio,
+  entryId: string,
+  n: Buffer,
+  env: Env = K1,
+  expected = PHONE,
+  wording = wordingFor(ownSender(studio)),
+) {
   const a = hashArgs(env, expected);
   return String(
     (
       await q(`select public.record_waitlist_sms_reconsent($1, $2, $3, $4::jsonb, $5::text[], $6, $7::bytea, $8, $9) as r`, [
-        studio.studioId, entryId, expected, JSON.stringify(a.p_phone_hashes), a.p_key_ids, a.p_active_key_id, n, WORDING, VERSION,
+        studio.studioId, entryId, expected, JSON.stringify(a.p_phone_hashes), a.p_key_ids, a.p_active_key_id, n, wording, VERSION,
       ])
     ).rows[0].r,
   );
@@ -124,6 +155,8 @@ beforeAll(async () => {
   await registerStudioSenderNumbers("reconsent-0428", [STUDIO_SENDER]);
   A = await seedStudio("hon93-reconsent-a");
   B = await seedStudio("hon93-reconsent-b");
+  await seedApprovedSender(A, OWN_SENDER.A);
+  await seedApprovedSender(B, OWN_SENDER.B);
 });
 
 afterAll(async () => {
@@ -376,7 +409,7 @@ describe("PROOF 1-3: keyed hash", () => {
       await reconsent(q, A, e);
       const row = (await q(`select to_jsonb(r) as r from public.waitlist_sms_reconsent_events r where entry_id = $1`, [e])).rows[0].r;
       expect(JSON.stringify(row)).not.toContain(PHONE.slice(2));
-      expect(row).toMatchObject({ hash_key_id: "k1", wording_text: WORDING, wording_version: VERSION, verification_method: "sms_otp" });
+      expect(row).toMatchObject({ hash_key_id: "k1", wording_text: wordingFor(OWN_SENDER.A), wording_version: VERSION, sender_e164: OWN_SENDER.A, verification_method: "sms_otp" });
     });
   });
 });
@@ -574,5 +607,83 @@ describe("CONCURRENCY: the shared limits hold under two concurrent code requests
     } finally {
       await adminQuery(`delete from public.new_client_waitlist_entries where id = any($1::uuid[])`, [[seed, eD, eE]]);
     }
+  });
+});
+
+describe("Sam 7 Dec: written re-consent names the studio AND the sending number, with an audit record", () => {
+  it("the record stores the studio's approved sending number (read by SQL, not the caller) beside the exact wording", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
+      await stampEntry(q, e, at, "twilio_stop");
+      await reconsent(q, A, e);
+      const row = (await q(`select studio_id, sender_e164, wording_text from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0];
+      expect(row).toMatchObject({ studio_id: A.studioId, sender_e164: OWN_SENDER.A, wording_text: wordingFor(OWN_SENDER.A) });
+      expect(await state(q, A, e)).toMatchObject({ lifted: true });
+    });
+  });
+
+  it("wording that does not show the studio's current sending number records nothing (sender_changed)", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
+      await stampEntry(q, e, at, "twilio_stop");
+      const n = nonce();
+      expect(await begin(q, A, e, n)).toBe("ok");
+      expect(await record(q, A, e, n, K1, PHONE, wordingFor(OWN_SENDER.B))).toBe("sender_changed");
+      expect(await record(q, A, e, n, K1, PHONE, "Yes, Studio may text me about its waitlist.")).toBe("sender_changed");
+      expect(Number((await q(`select count(*)::int as n from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0].n)).toBe(0);
+    });
+  });
+
+  it("a studio with no approved sending number cannot record an agreement (no_sender)", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
+      await stampEntry(q, e, at, "twilio_stop");
+      const n = nonce();
+      expect(await begin(q, A, e, n)).toBe("ok");
+      await q(`update public.studio_sms_sender_campaign_bindings set campaign_status = 'failed', verified_at = null where studio_id = $1`, [A.studioId]);
+      expect(await record(q, A, e, n)).toBe("no_sender");
+      expect(Number((await q(`select count(*)::int as n from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0].n)).toBe(0);
+    });
+  });
+
+  it("the lift holds only while the studio sends from the number the agreement names", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
+      await stampEntry(q, e, at, "twilio_stop");
+      await reconsent(q, A, e);
+      expect(await state(q, A, e)).toMatchObject({ lifted: true });
+      // The studio loses its approved number: nothing is in effect.
+      await q(`update public.studio_sms_sender_campaign_bindings set campaign_status = 'failed', verified_at = null where studio_id = $1`, [A.studioId]);
+      expect(await state(q, A, e)).toMatchObject({ lifted: false });
+    });
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
+      await stampEntry(q, e, at, "twilio_stop");
+      await reconsent(q, A, e);
+      // An agreement that named another number (as if the studio had changed numbers since) is not in effect for this one.
+      await q(`set local session_replication_role = replica`);
+      await q(`update public.waitlist_sms_reconsent_events set sender_e164 = $2 where entry_id = $1`, [e, OWN_SENDER.B]);
+      await q(`set local session_replication_role = origin`);
+      expect(await state(q, A, e)).toMatchObject({ lifted: false });
+    });
+  });
+
+  it("the table refuses a row without a sending number", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      await q(`set local session_replication_role = replica`);
+      await expect(
+        q(
+          `insert into public.waitlist_sms_reconsent_events (studio_id, entry_id, nonce_hash, phone_hash, hash_key_id, wording_text, wording_version, ledger_watermark)
+           values ($1, $2, $3::bytea, $3::bytea, 'k1', 'w', 'v', 0)`,
+          [A.studioId, e, `\\x${randomBytes(32).toString("hex")}`],
+        ),
+      ).rejects.toMatchObject({ code: "23502" });
+    });
   });
 });

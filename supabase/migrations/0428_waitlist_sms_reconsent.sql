@@ -7,6 +7,10 @@
 -- waitlist, proved by a one-time code to the number on that entry (Privacy addendum D.3). This migration holds the evidence and decides
 -- the lift in SQL; the page, the token and the code are in the application.
 --
+-- WRITTEN RE-CONSENT NAMES THE STUDIO AND THE SENDING NUMBER (Sam, 7 Dec 2026). Each agreement records the studio's approved sending
+-- number at the moment it was given (sender_e164, read from 0427 resolve_approved_studio_sms_sender, never from the caller), and the stored
+-- wording must contain that number. The lift holds only while the studio still sends from that number: a new number needs a new agreement.
+--
 -- WHAT IS STORED. Keyed hashes only (sms_keyword_events pattern, 0423): no phone number, no last four, no code, no provider payload.
 -- waitlist_sms_reconsent_attempts records each code request (for the limits and the STOP watermark). waitlist_sms_reconsent_events
 -- records each verified agreement with the exact wording and version. Both are append-only and are deleted with their entry (erasure)
@@ -60,6 +64,8 @@ create table public.waitlist_sms_reconsent_events (
   nonce_hash          bytea       not null unique check (octet_length(nonce_hash) = 32),
   phone_hash          bytea       not null check (octet_length(phone_hash) = 32),
   hash_key_id         text        not null check (hash_key_id ~ '^[a-z0-9_-]{1,32}$'),
+  -- the studio's own sending number the agreement names (a business number, not the person's): the lift applies to texts from it only
+  sender_e164         text        not null check (sender_e164 ~ '^\+[0123456789]{8,15}$'),
   wording_text        text        not null check (char_length(wording_text) between 1 and 4000),
   wording_version     text        not null check (wording_version ~ '^[a-z0-9_]{1,64}$'),
   verification_method text        not null default 'sms_otp' check (verification_method = 'sms_otp'),
@@ -104,7 +110,7 @@ create trigger waitlist_sms_reconsent_events_truncate_guard before truncate on p
 comment on table public.waitlist_sms_reconsent_attempts is
   'HON-93 (0428). One row per one-time code requested from a waitlist re-consent link: studio, entry, the link nonce''s sha-256, the number''s keyed hash and key id, and the STOP ledger''s highest seq at that moment. No number, no code. Append-only; deleted with its entry or studio. Written only by begin_waitlist_sms_reconsent.';
 comment on table public.waitlist_sms_reconsent_events is
-  'HON-93 (0428). A client''s verified agreement to waitlist texts from ONE studio after a STOP: the exact wording and version, the number''s keyed hash, sms_otp, the ledger watermark and the time. Lifts only ledger STOPs to studio numbers for that studio''s waitlist texts; never read by the appointment verdict. Append-only; deleted with its entry or studio. Written only by record_waitlist_sms_reconsent.';
+  'HON-93 (0428). A client''s verified agreement to waitlist texts from ONE studio and ONE of its sending numbers after a STOP: the studio, the sending number (sender_e164), the exact wording (which shows that number) and version, the person''s number''s keyed hash, sms_otp, the ledger watermark and the time. Lifts only ledger STOPs to studio numbers for that studio''s waitlist texts; never read by the appointment verdict. Append-only; deleted with its entry or studio. Written only by record_waitlist_sms_reconsent.';
 
 -- ---------------------------------------------------------------------------
 -- 2. The assessor (internal: no EXECUTE for any API role)
@@ -123,7 +129,11 @@ as $$
 declare
   v_phone   text;
   v_consent timestamptz;
+  v_sender  text;
 begin
+  -- the number the studio's texts would leave from now; none (or an ambiguous pair) means no agreement can be in effect
+  select case when count(*) = 1 then max(a.phone_number) end into v_sender
+    from public.resolve_approved_studio_sms_sender(p_studio_id) a;
   select public.sms_normalized_phone(coalesce(e.phone, '')), e.sms_consent_at
     into v_phone, v_consent
     from public.new_client_waitlist_entries e
@@ -151,6 +161,8 @@ begin
        rc as (select r.ledger_watermark, r.verified_at
                 from public.waitlist_sms_reconsent_events r
                where r.studio_id = p_studio_id and r.entry_id = p_entry_id
+                 -- an agreement names the sending number: it is in effect only while the studio sends from that number
+                 and r.sender_e164 = v_sender
                  and exists (select 1 from h where h.h_key_id = r.hash_key_id and h.h_hash = r.phone_hash)
                order by r.verified_at desc, r.id desc
                limit 1),
@@ -324,7 +336,8 @@ begin
 end;
 $$;
 
--- After the provider approved the code. recorded | used | number_changed | no_attempt | stopped_since | not_liftable | invalid_input.
+-- After the provider approved the code. recorded | used | number_changed | no_attempt | stopped_since | not_liftable | no_sender |
+-- sender_changed (the wording shown does not contain the studio's current sending number) | invalid_input.
 create or replace function public.record_waitlist_sms_reconsent(
   p_studio_id       uuid,
   p_entry_id        uuid,
@@ -342,10 +355,11 @@ set search_path = pg_catalog, pg_temp
 set lock_timeout = '5s'
 as $$
 declare
-  a       jsonb;
-  v_hash  bytea;
-  v_phone text;
-  v_mark  bigint;
+  a        jsonb;
+  v_hash   bytea;
+  v_phone  text;
+  v_mark   bigint;
+  v_sender text;
 begin
   if p_studio_id is null or p_entry_id is null or p_expected_phone is null or p_nonce_hash is null
      or octet_length(p_nonce_hash) <> 32 or p_key_ids is null
@@ -391,10 +405,20 @@ begin
   if (a ->> 'max_stop_seq')::bigint > v_mark then
     return 'stopped_since';
   end if;
+  -- Sam, 7 Dec 2026: the agreement names the studio AND its sending number. The number is the studio's approved sender, read here (never
+  -- taken from the caller), and the wording the person agreed to must show it; otherwise nothing is recorded.
+  select case when count(*) = 1 then max(x.phone_number) end into v_sender
+    from public.resolve_approved_studio_sms_sender(p_studio_id) x;
+  if v_sender is null then
+    return 'no_sender';
+  end if;
+  if pg_catalog.strpos(pg_catalog.regexp_replace(p_wording_text, '[^0-9]', '', 'g'), pg_catalog.substr(v_sender, 2)) = 0 then
+    return 'sender_changed';
+  end if;
 
   insert into public.waitlist_sms_reconsent_events
-    (studio_id, entry_id, nonce_hash, phone_hash, hash_key_id, wording_text, wording_version, ledger_watermark)
-  values (p_studio_id, p_entry_id, p_nonce_hash, v_hash, p_active_key_id, p_wording_text, p_wording_version, v_mark);
+    (studio_id, entry_id, nonce_hash, phone_hash, hash_key_id, sender_e164, wording_text, wording_version, ledger_watermark)
+  values (p_studio_id, p_entry_id, p_nonce_hash, v_hash, p_active_key_id, v_sender, p_wording_text, p_wording_version, v_mark);
   return 'recorded';
 end;
 $$;

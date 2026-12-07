@@ -111,7 +111,18 @@ export async function beginReconsent(
   }
 }
 
-export const RECORD_RESULTS = ["recorded", "used", "number_changed", "no_attempt", "stopped_since", "not_liftable", "invalid_input"] as const;
+export const RECORD_RESULTS = [
+  "recorded",
+  "used",
+  "number_changed",
+  "no_attempt",
+  "stopped_since",
+  "not_liftable",
+  // Sam, 7 Dec 2026: the studio has no approved sending number, or the wording shown does not contain the one it has now
+  "no_sender",
+  "sender_changed",
+  "invalid_input",
+] as const;
 export type RecordResult = (typeof RECORD_RESULTS)[number] | "error";
 
 /** The one writer of the verified agreement, after the provider approved the code. */

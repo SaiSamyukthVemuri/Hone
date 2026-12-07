@@ -12,11 +12,13 @@ import {
 const FINGERPRINTS: Record<string, string> = {
   // PLACEHOLDER wording (D.3.1), NOT FINAL, pending copy approval.
   waitlist_sms_reconsent_v1: "3ab7627cf211480055ff6d3c5e1854404173efd3ccd3bf8ce0d8a71800bba4be",
+  // v2 (Sam, 7 Dec 2026): names the studio AND its sending number. Still PLACEHOLDER wording, pending copy approval.
+  waitlist_sms_reconsent_v2: "c5db1d683d21a2e330bd558102f0374321377e9b1fdc229ceb730de65be44b94",
 };
 
 const fingerprint = () =>
   createHash("sha256")
-    .update(`${waitlistSmsReconsentWording("{studio}")}\n--\n${waitlistSmsReconsentEmailLine("{studio}")}`)
+    .update(`${waitlistSmsReconsentWording("{studio}", "{number}")}\n--\n${waitlistSmsReconsentEmailLine("{studio}")}`)
     .digest("hex");
 
 describe("the re-consent wording cannot change under the same version", () => {

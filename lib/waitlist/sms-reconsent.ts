@@ -2,6 +2,8 @@ import "server-only";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
+import { formatPhoneForDisplay } from "@/lib/waitlist/reply-contact-pure";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import {
   beginReconsent,
@@ -38,7 +40,7 @@ type StudioReader = (studioId: string) => Promise<{ id: string; name?: string | 
 /** The lift-eligibility read an email makes before rendering is bounded; a slow read means no link, and the email still goes. */
 export const WAITLIST_RECONSENT_OFFER_TIMEOUT_MS = 1500;
 
-type Resolved = { studioId: string; entryId: string; storedPhone: string; studioName: string; nonceHash: Buffer };
+type Resolved = { studioId: string; entryId: string; storedPhone: string; studioName: string; senderNumber: string; nonceHash: Buffer };
 
 async function resolveLink(db: Db, readStudio: StudioReader, token: string, now: Date): Promise<Resolved | null> {
   const v = verifyWaitlistReconsentToken(token, now);
@@ -48,17 +50,21 @@ async function resolveLink(db: Db, readStudio: StudioReader, token: string, now:
   if (!entry || !e164 || !v.phoneMatches(e164)) return null;
   const studio = await readStudio(v.studioId);
   if (!studio) return null;
+  // Sam, 7 Dec 2026: the agreement names the studio AND the number its texts come from. No approved sender, no agreement to offer.
+  const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], v.studioId);
+  if (!sender.ok) return null;
   return {
     studioId: v.studioId,
     entryId: entry.entryId,
     storedPhone: entry.phone,
     studioName: await resolveStudioSmsName(db, studio),
+    senderNumber: formatPhoneForDisplay(sender.senderE164),
     nonceHash: v.nonceHash,
   };
 }
 
 export type LoadedWaitlistReconsent =
-  | { state: "ready"; studioId: string; studioName: string; lastFour: string }
+  | { state: "ready"; studioId: string; studioName: string; senderNumber: string; lastFour: string }
   | { state: "already_on"; studioName: string }
   | { state: "unavailable" };
 
@@ -72,7 +78,7 @@ export async function loadWaitlistReconsent(db: Db, readStudio: StudioReader, to
   if (s.lifted) return { state: "already_on", studioName: r.studioName };
   if (s.nonceUsed || !s.liftable || s.paused || !studioMaySendSms(r.studioId)) return { state: "unavailable" };
   const e164 = normalizePhoneForSms(r.storedPhone) as string;
-  return { state: "ready", studioId: r.studioId, studioName: r.studioName, lastFour: e164.slice(-4) };
+  return { state: "ready", studioId: r.studioId, studioName: r.studioName, senderNumber: r.senderNumber, lastFour: e164.slice(-4) };
 }
 
 /**
@@ -109,7 +115,7 @@ export function reconsentPromote(db: Db, readStudio: StudioReader, token: string
       entryId: r.entryId,
       storedPhone: r.storedPhone,
       nonceHash: r.nonceHash,
-      wordingText: waitlistSmsReconsentWording(r.studioName),
+      wordingText: waitlistSmsReconsentWording(r.studioName, r.senderNumber),
       wordingVersion: WAITLIST_SMS_RECONSENT_VERSION,
     });
     if (recorded === "recorded") return "verified";
