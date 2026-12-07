@@ -21,7 +21,7 @@ describe("D2: mode, modality and energy level are NOT pre-filled", () => {
   });
   it("a new block's draft overrides only the area and the sticky frequency", () => {
     const start = form.indexOf("function initialDraft(");
-    const create = form.slice(form.indexOf("if (!block) {", start), form.indexOf("// Migration 0108", start));
+    const create = form.slice(form.indexOf("if (!block) {", start), form.indexOf("const hydrated = ", start));
     const overrides = [...create.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]).sort();
     expect(overrides).toEqual(["areas", "machineFrequency", "primaryArea"]);
   });
