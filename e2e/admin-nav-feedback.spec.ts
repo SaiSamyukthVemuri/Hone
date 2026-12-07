@@ -126,6 +126,13 @@ test("desktop: the six admin header controls show hover, pressed and focus and a
 test("390 px: the six admin header controls show hover, pressed and focus, and the header does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await checkAll(page);
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, "no horizontal scroll at 390 px").toBeLessThanOrEqual(0);
+  const { overflow, culprits } = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const wide = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => el.getBoundingClientRect().right > width + 0.5);
+    // Only the outermost offenders: an element whose parent also overflows adds nothing.
+    const outermost = wide.filter((el) => !wide.includes(el.parentElement as HTMLElement));
+    const name = (el: HTMLElement) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}.${[...el.classList].slice(0, 4).join(".")} right=${Math.round(el.getBoundingClientRect().right)}`;
+    return { overflow: document.documentElement.scrollWidth - width, culprits: outermost.slice(0, 5).map(name) };
+  });
+  expect(overflow, `no horizontal scroll at 390 px; widest offenders: ${culprits.join(" | ") || "none found"}`).toBeLessThanOrEqual(0);
 });

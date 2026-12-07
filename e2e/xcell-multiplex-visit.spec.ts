@@ -1,7 +1,7 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
-import { seedE2eStudio, seedE2eMember, setPlatformRolloutMode, sql } from "./helpers/seed";
+import { enrollStudioInChartingRollout, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
 
@@ -11,11 +11,10 @@ const T = 20_000;
 
 // HONE_E2E_RECORD=1 records a video of each run (the proof recordings); off otherwise.
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
-test.beforeAll(async () => { await setPlatformRolloutMode("all"); });
-test.afterAll(async () => { await setPlatformRolloutMode("off"); });
 
 async function seedStudio() {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const member = await seedE2eMember(seed);
   const clientId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, seed.studioId, `Synthetic Client ${seed.studioId.slice(0, 4)}`, `client-${seed.studioId.slice(0, 8)}@example.test`]);

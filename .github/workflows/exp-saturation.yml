@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/exp-saturation.yml"
+      - "e2e/**"
+      - "e2e-payment/**"
 
 permissions:
   contents: read
@@ -28,30 +30,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - lane: "EXP baseline shard 1/4 workers=1"
-            command: "npx playwright test --project=chromium --shard=1/4 --workers=1 --retries=0"
-            needs_supabase: true
-            needs_browsers: true
-            timeout: 45
-            timing_artifact: exp-w1-shard1
-          - lane: "EXP full suite workers=2"
-            command: "npx playwright test --project=chromium --workers=2 --retries=0"
+          - lane: "QUAL A full suite workers=2"
+            command: "set +e; npx playwright test --project=chromium --workers=2 --retries=0 --grep-invert @exclusive; a=$?; HONE_E2E_REUSE_BUILD=1 npx playwright test --project=chromium --workers=1 --retries=0 --grep @exclusive; b=$?; echo \"parallel pass exit=$a, exclusive pass exit=$b\"; exit $(( a || b ))"
             needs_supabase: true
             needs_browsers: true
             timeout: 120
-            timing_artifact: exp-w2-full
-          - lane: "EXP full suite workers=4"
-            command: "npx playwright test --project=chromium --workers=4 --retries=0"
+            timing_artifact: exp-qa-w2
+          - lane: "QUAL B full suite workers=2"
+            command: "set +e; npx playwright test --project=chromium --workers=2 --retries=0 --grep-invert @exclusive; a=$?; HONE_E2E_REUSE_BUILD=1 npx playwright test --project=chromium --workers=1 --retries=0 --grep @exclusive; b=$?; echo \"parallel pass exit=$a, exclusive pass exit=$b\"; exit $(( a || b ))"
             needs_supabase: true
             needs_browsers: true
             timeout: 120
-            timing_artifact: exp-w4-full
-          - lane: "EXP full suite workers=6"
-            command: "npx playwright test --project=chromium --workers=6 --retries=0"
+            timing_artifact: exp-qb-w2
+          - lane: "INFO full suite workers=4"
+            command: "set +e; npx playwright test --project=chromium --workers=4 --retries=0 --grep-invert @exclusive; a=$?; HONE_E2E_REUSE_BUILD=1 npx playwright test --project=chromium --workers=1 --retries=0 --grep @exclusive; b=$?; echo \"parallel pass exit=$a, exclusive pass exit=$b\"; exit $(( a || b ))"
             needs_supabase: true
             needs_browsers: true
             timeout: 120
-            timing_artifact: exp-w6-full
+            timing_artifact: exp-info-w4
     env:
       # TEST-PORT-01: pin the historical port so the nightly matrix is unaffected
       # by the per-worktree derivation used on developer machines.

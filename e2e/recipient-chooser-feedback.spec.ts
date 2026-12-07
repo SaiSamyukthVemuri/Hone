@@ -97,7 +97,7 @@ const buttons = (chooser: Locator): Array<[string, Locator]> => [
 ];
 
 async function walk(page: Page) {
-  const { serviceId, mark, rows, before } = await setUp(page);
+  const { seed, serviceId, mark, rows, before } = await setUp(page);
   const chooser = await open(page, serviceId);
   const url = page.url();
   for (const [label, el] of buttons(chooser)) {
@@ -118,7 +118,7 @@ async function walk(page: Page) {
   expect(page.url(), "the address did not change").toBe(url);
   await expect(chooser.getByTestId("chooser-count")).toContainText("0 selected in all");
   expect(await rows(), "nothing was written: the waiting entries are identical, no batch, item or invitation exists").toEqual(before);
-  expect(readResendLedger(mark), "nothing was emailed").toHaveLength(0);
+  expect(readResendLedger(mark, { runId: seed.runId }), "nothing was emailed").toHaveLength(0);
 }
 
 test("desktop: the chooser's buttons show hover, pressed and focus; nothing is selected or sent", async ({ page }) => {

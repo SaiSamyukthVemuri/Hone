@@ -88,7 +88,7 @@ test("reception sees client names, opens contact details, and books an afternoon
   await added.click();
   await expect(details).toContainText(returningName);
   await expect(details).toContainText(returningEmail);
-  expect(readResendLedger(mail).filter(message => message.to === returningEmail)).toEqual([]);
+  expect(readResendLedger(mail, { to: returningEmail })).toEqual([]);
 });
 
 // A view change can commit LATE. The receptionist opens "Find an opening" and starts filling it in while the Month response is still in flight; when

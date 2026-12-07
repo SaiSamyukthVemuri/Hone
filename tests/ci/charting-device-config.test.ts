@@ -27,9 +27,12 @@ describe("playwright.charting.config.ts", () => {
 });
 
 describe("e2e/charting-new-view.spec.ts", () => {
-  it("sets the platform rollout row to all before its tests and back to off after them, and reads no environment variable for it", () => {
-    expect(spec).toMatch(/test\.beforeAll\(async \(\) => \{ await setPlatformRolloutMode\("all"\); \}\);/);
-    expect(spec).toMatch(/test\.afterAll\(async \(\) => \{ await setPlatformRolloutMode\("off"\); \}\);/);
+  it("enrolls every studio it seeds, never changes the platform-wide mode, and reads no environment variable for it", () => {
+    // Playwright workers share one stack: a platform-wide 'all' or 'off' changed every other worker's studio mid-test.
+    const seeds = spec.match(/const seed = await seedE2eStudio\(\);\n/g) ?? [];
+    expect(seeds.length).toBeGreaterThan(0);
+    expect(spec.match(/const seed = await seedE2eStudio\(\);\n  await enrollStudioInChartingRollout\(seed\.studioId\);/g) ?? []).toHaveLength(seeds.length);
+    expect(spec).not.toMatch(/setPlatformRolloutMode|update public\.platform_rollouts/);
     expect(spec).not.toMatch(/HONE_CHARTING_NEW_VIEW_STUDIO_IDS|test\.skip\(process\.env/);
   });
   it("uses only the local synthetic seed and reaches no hosted or provider endpoint", () => {
@@ -37,17 +40,19 @@ describe("e2e/charting-new-view.spec.ts", () => {
     expect(spec).not.toMatch(/https?:\/\/(?!localhost|127\.0\.0\.1)/);
     expect(spec).not.toMatch(/supabase\.co|stripe\.com|vercel\.app/);
   });
-  it("the payment-lane spec seeds the row the same way and reaches no real provider", () => {
+  it("the payment-lane spec enrolls its studios the same way and reaches no real provider", () => {
     const pay = readFileSync("e2e-payment/charting-new-view-payment.spec.ts", "utf8");
-    expect(pay).toMatch(/test\.beforeAll\(async \(\) => \{ await setPlatformRolloutMode\("all"\); \}\);/);
-    expect(pay).toMatch(/test\.afterAll\(async \(\) => \{ await setPlatformRolloutMode\("off"\); \}\);/);
+    const seeds = pay.match(/const seed = await seedEligiblePaymentWithLogin\([^\n]*\);\n/g) ?? [];
+    expect(seeds.length).toBeGreaterThan(0);
+    expect(pay.match(/const seed = await seedEligiblePaymentWithLogin\([^\n]*\);\n  await enrollStudioInChartingRollout\(seed\.studioId\);/g) ?? []).toHaveLength(seeds.length);
+    expect(pay).not.toMatch(/setPlatformRolloutMode|update public\.platform_rollouts/);
     expect(pay).not.toMatch(/HONE_CHARTING_NEW_VIEW_STUDIO_IDS/);
     expect(pay).toMatch(/api\\\.stripe\\\.com/);
     expect(pay).toMatch(/configureFakeStripeOutcome/);
     expect(pay).not.toMatch(/supabase\.co|vercel\.app|sk_live|pk_live/);
   });
   it("proves the rollout row took effect instead of skipping silently", () => {
-    expect(spec).toMatch(/the switch must exist: the platform rollout row must be set to all/);
+    expect(spec).toMatch(/the switch must exist: the studio must be enrolled in the platform rollout/);
   });
 });
 
