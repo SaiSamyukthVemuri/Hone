@@ -1,28 +1,3 @@
-// CLIENTS DIRECTORY: the server reads. A CONSTANT number of reads, none per row:
-//   1. the clients of the studio (one id-paged traversal), explicit columns;
-//   2. confirmed upcoming appointments;
-//   3. intake rows (status only, never the answers);
-//   and, for the visible page only, one batched last-visit read (last-visit.ts).
-// 2 and 3 are read for the WHOLE studio only when the request needs them to decide
-// the set or its order (the "no upcoming" and "intake needs review" filters, the
-// next-appointment sort); otherwise they are read for the visible page's clients
-// only (`clientIds`), so an ordinary search or page click never scans every
-// appointment and intake form (Insurance K1). Every ordered paged read ends with an
-// id tie-break, so offset paging cannot skip or repeat a row (K2). Every traversal
-// is capped at MAX_BLOCKS blocks of BLOCK rows and fails honestly past it.
-// Everything is read through the SIGNED-IN client, so row-level security still
-// decides what a viewer may read. Filtering, search, sort, count and paging happen
-// afterwards, in directory-query.ts, over the whole set read here.
-//
-// Explicit column lists: no `*`, no address, nothing clinical, no legal identity
-// (Privacy S2, S3). The preferred name is read through the existing fallback, so
-// the directory works on a database that does not have the column yet.
-//
-// A failed CLIENT read throws a fixed message (the page's error state). A failed
-// AGGREGATE read is reported as `null` for that aggregate, never as an empty
-// answer. No error text, name, email or phone is ever put in a thrown message or
-// a log line (Privacy S6).
-
 import { readWithPreferredName, preferredNameColumn } from "@/lib/clients/preferred-name-read";
 import type { DirectorySourceClient } from "@/lib/clients/directory-rules";
 import type { IntakeStatusValue } from "@/lib/clients/directory-query";
@@ -44,7 +19,6 @@ export type DirectorySupabase = { from: (t: string) => { select: (cols: string) 
 const BLOCK = 1000;
 const MAX_BLOCKS = 50;
 
-/** The studio's clients for one view, as the full authorized set. Throws a fixed message on any failure. */
 export async function readDirectoryClients(
   supabase: DirectorySupabase,
   studioId: string,
@@ -74,11 +48,9 @@ export async function readDirectoryClients(
     }
     afterId = rows[rows.length - 1].id;
   }
-  // Never return a partial directory as if it were whole.
   throw new Error(failure);
 }
 
-/** client id -> earliest upcoming start (status confirmed, starts after now); null when the read failed. */
 export async function readNextAppointments(
   supabase: DirectorySupabase,
   studioId: string,
@@ -110,7 +82,6 @@ export async function readNextAppointments(
   return null;
 }
 
-/** client id -> canonical current intake status (the newest non-deleted form); null when the read failed. */
 export async function readCurrentIntake(
   supabase: DirectorySupabase,
   studioId: string,
@@ -134,7 +105,6 @@ export async function readCurrentIntake(
     const rows = (res.data ?? []) as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
     for (const r of rows) {
       const cur = best.get(r.client_id);
-      // Canonical rule (today-intake.ts): strictly newer created_at wins.
       if (cur !== undefined && r.created_at <= cur) continue;
       best.set(r.client_id, r.created_at);
       out.set(r.client_id, r.status);

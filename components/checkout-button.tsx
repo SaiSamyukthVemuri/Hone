@@ -3,20 +3,10 @@
 import { useState } from "react";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 
-// Entry point for quick checkout. Rendered on practitioner surfaces (appointment
-// detail, today's roster). Payment is session-scoped and requires a COMPLETED
-// appointment, so the button only shows for completed appointments: cancelled /
-// no-show / confirmed appointments never see it. The modal itself resolves the
-// accurate state (already-paid, no card, no session, refunded) server-side.
 export function CheckoutButton({
   appointmentId,
   status,
   variant = "primary",
-  // PAY-SETTLE / 0187. The same entry point, honestly labelled for the one
-  // case where "Checkout" would be a lie: a fully refunded visit is not
-  // awaiting checkout, but it DOES need a route to record how it was settled
-  // instead. Defaults to the historical label so every existing call site is
-  // unchanged.
   label = "Checkout",
   className,
 }: {
@@ -24,7 +14,6 @@ export function CheckoutButton({
   status: string | null;
   variant?: "primary" | "compact";
   label?: string;
-  /** Replaces the variant's look (the Dashboard action row sizes every action the same). */
   className?: string;
 }) {
   const [open, setOpen] = useState(false);

@@ -1,23 +1,12 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
-
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
-
-// ===========================================================================
-// 0319 — decline_waitlist_invitation_times_unsuitable: the recipient says the
-// offered times do not work. The SAME entry returns to waiting with its join
-// date and priority; the optional text is stored owner-only.
-// ===========================================================================
-
 const DECLINE = `select public.decline_waitlist_invitation_times_unsuitable($1,$2,$3) as r`;
-
 afterAll(async () => {
   await closePool();
 });
-
 type Fixture = { studioId: string; userId: string; serviceId: string };
-
 async function fixture(label: string): Promise<Fixture> {
   const s = await seedStudio(`b319-${label}`);
   const svc = await q<{ id: string }>(
@@ -28,7 +17,6 @@ async function fixture(label: string): Promise<Fixture> {
   await q(`select * from public.open_new_client_waitlist_admission_round($1,$2,20)`, [s.studioId, s.userId]);
   return { studioId: s.studioId, userId: s.userId, serviceId: svc[0].id };
 }
-
 async function invitedEntry(f: Fixture, label: string, prove = true) {
   const email = `b319-${label}-${f.studioId.slice(0, 8)}@example.com`;
   const e = await q<any>(
@@ -51,7 +39,6 @@ async function invitedEntry(f: Fixture, label: string, prove = true) {
   }
   return { entryId: e[0].entry_id as string, token: a[0].raw_token as string, cap };
 }
-
 const entryRow = (id: string) =>
   q<{ status: string; joined_at: string }>(
     `select status, joined_at from public.new_client_waitlist_entries where id=$1`, [id],
@@ -60,45 +47,35 @@ const invitation = (entryId: string) =>
   q<{ declined_at: string | null; redeemed_at: string | null }>(
     `select declined_at, redeemed_at from public.new_client_waitlist_invitations where entry_id=$1`, [entryId],
   ).then((r) => r[0]);
-
 describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
   it("returns the SAME entry to waiting, keeping join date and queue priority, and stores the text", async () => {
     const f = await fixture("ok");
     const first = await invitedEntry(f, "first");
     const second = await invitedEntry(f, "second");
     const before = await entryRow(first.entryId);
-
     const r = await q<{ r: string }>(DECLINE, [first.token, first.cap, "  Weekday evenings only  "]);
     expect(r[0].r).toBe("returned_to_waiting");
-
     const after = await entryRow(first.entryId);
     expect(after.status).toBe("waiting");
     expect(new Date(after.joined_at).getTime()).toBe(new Date(before.joined_at).getTime());
     expect((await invitation(first.entryId)).declined_at).not.toBeNull();
     expect((await invitation(first.entryId)).redeemed_at).toBeNull();
-
-    // No second entry was created for the person.
     const n = await q<{ n: number }>(
       `select count(*)::int as n from public.new_client_waitlist_entries where studio_id=$1 and name='Prospect first'`,
       [f.studioId],
     );
     expect(n[0].n).toBe(1);
-    // The other invitee is untouched.
     expect((await entryRow(second.entryId)).status).toBe("invited");
-
-    // PRIORITY: ordered by (joined_at, id), the returned entry is still ahead of the later one.
     const order = await q<{ id: string }>(
       `select id from public.new_client_waitlist_entries where studio_id=$1 and id = any($2::uuid[]) order by joined_at, id`,
       [f.studioId, [second.entryId, first.entryId]],
     );
     expect(order[0].id).toBe(first.entryId);
-
     const note = await q<{ note: string | null }>(
       `select note from public.waitlist_times_feedback where entry_id=$1`, [first.entryId],
     );
     expect(note).toEqual([{ note: "Weekday evenings only" }]);
   });
-
   it("a repeat is refused as not_live and the first text is kept", async () => {
     const f = await fixture("repeat");
     const p = await invitedEntry(f, "r");
@@ -107,7 +84,6 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
     const rows = await q<{ note: string }>(`select note from public.waitlist_times_feedback where entry_id=$1`, [p.entryId]);
     expect(rows).toEqual([{ note: "first" }]);
   });
-
   it("no text is allowed; the item still exists for the owner", async () => {
     const f = await fixture("blank");
     const p = await invitedEntry(f, "b");
@@ -118,7 +94,6 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
     expect(l).toHaveLength(1);
     expect(l[0].note).toBeNull();
   });
-
   it("refuses markup, control characters and over-long text, leaving the invitation live", async () => {
     const f = await fixture("bad");
     const p = await invitedEntry(f, "x");
@@ -129,7 +104,6 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
     expect((await entryRow(p.entryId)).status).toBe("invited");
     expect((await q<{ r: string }>(DECLINE, [p.token, p.cap, "x".repeat(500)]))[0].r).toBe("returned_to_waiting");
   });
-
   it("a wrong capability changes nothing", async () => {
     const f = await fixture("cap");
     const p = await invitedEntry(f, "c");
@@ -139,7 +113,6 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
     const rows = await q(`select 1 from public.waitlist_times_feedback where entry_id=$1`, [p.entryId]);
     expect(rows).toHaveLength(0);
   });
-
   it("a redeemed invitation cannot use it", async () => {
     const f = await fixture("red");
     const p = await invitedEntry(f, "d");
@@ -147,13 +120,11 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
     expect((await q<{ r: string }>(DECLINE, [p.token, p.cap, "x"]))[0].r).toBe("not_live");
     expect((await entryRow(p.entryId)).status).toBe("invited");
   });
-
   it("owner commands are owner-gated and acknowledge clears the count", async () => {
     const f = await fixture("own");
     const other = await fixture("other");
     const p = await invitedEntry(f, "o");
     await q(DECLINE, [p.token, p.cap, "Mornings"]);
-
     const l0 = await q<any>(`select * from public.list_waitlist_times_feedback($1,$2)`, [f.studioId, f.userId]);
     const wrong = await q<any>(`select * from public.count_waitlist_times_feedback($1,$2)`, [f.studioId, other.userId]);
     expect(wrong[0].result).not.toBe("ok");
@@ -163,7 +134,6 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
     expect(await q<{ r: string }>(
       `select public.acknowledge_waitlist_times_feedback($1,$2,$3) as r`, [f.studioId, l0[0].invitation_id, other.userId],
     )).not.toEqual([{ r: "acknowledged" }]);
-
     const l = await q<any>(`select * from public.list_waitlist_times_feedback($1,$2)`, [f.studioId, f.userId]);
     expect(l[0]).toMatchObject({ result: "ok", note: "Mornings", entry_id: p.entryId });
     const ack = await q<{ r: string }>(
@@ -173,7 +143,6 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
     const c = await q<any>(`select * from public.count_waitlist_times_feedback($1,$2)`, [f.studioId, f.userId]);
     expect(c[0].n).toBe(0);
   });
-
   it("the person can be invited again after returning to waiting", async () => {
     const f = await fixture("again");
     const p = await invitedEntry(f, "a");
@@ -185,14 +154,10 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
         `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,null,72,1000)`,
         [f.studioId, f.userId, p.entryId, f.serviceId, from, end],
       );
-    // 0192 refuses only the IDENTICAL offer to an entry that declined it; the
-    // person's return to waiting does not make the same offer reissuable.
     expect((await admit(to))[0].result).toBe("already_declined_offer");
-    // A different window is a new offer and is admitted.
     const later = new Date(Date.now() + 31 * 86_400_000).toISOString().slice(0, 10);
     expect((await admit(later))[0].result).toBe("admitted");
   });
-
   it("is service_role-only, table included, and erased with the studio", async () => {
     const g = await q<{ f: boolean; t: boolean; anon_t: boolean; auth_t: boolean; auth_f: boolean }>(
       `select has_function_privilege('service_role','public.decline_waitlist_invitation_times_unsuitable(text,text,text)','execute') as f,
@@ -202,7 +167,6 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
               has_function_privilege('authenticated','public.decline_waitlist_invitation_times_unsuitable(text,text,text)','execute') as auth_f`,
     );
     expect(g[0]).toEqual({ f: true, t: false, anon_t: false, auth_t: false, auth_f: false });
-
     const f = await fixture("erase");
     const p = await invitedEntry(f, "e");
     await q(DECLINE, [p.token, p.cap, "note"]);

@@ -1,15 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/dashboard/attention-actions", () => ({ dismissAttentionAction: vi.fn(), restoreAttentionAction: vi.fn() }));
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsAttentionPanel } from "@/app/(app)/dashboard/needs-attention-panel";
 import type { NeedsAttention } from "@/lib/dashboard/needs-attention-model";
-
-// "Errors are never shown as zero": an unreadable check must not render the
-// all-clear. Synthetic data only.
-
 const empty: NeedsAttention = {
   clients: [],
   studioItems: [],
@@ -23,9 +18,7 @@ const empty: NeedsAttention = {
 };
 const html = (n: NeedsAttention) =>
   renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: n }));
-
 describe("Needs attention honest states", () => {
-
   it("an unreadable check is stated above a non-empty list", () => {
     const out = html({
       ...empty,
@@ -61,9 +54,7 @@ describe("Needs attention honest states", () => {
     expect(out).toContain("Client One");
     expect(out.indexOf("Could not check")).toBeLessThan(out.indexOf("Client One"));
   });
-
 });
-
 describe("Needs attention truncation note", () => {
   it("anything capped away is never an all-clear, even with nothing to list", () => {
     const out = html({ ...empty, notReturnedCount: 3 });

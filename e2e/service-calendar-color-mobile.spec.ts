@@ -5,9 +5,7 @@ import {
   getServiceCalendarColor,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
 import { SERVICE_COLOR_KEYS } from "../lib/calendar/service-colors";
-
 async function expectNoHorizontalOverflow(page: Page, label: string) {
   const w = await page.evaluate(() => ({
     s: document.documentElement.scrollWidth,
@@ -15,13 +13,11 @@ async function expectNoHorizontalOverflow(page: Page, label: string) {
   }));
   expect(w.s, `${label}: no horizontal overflow (${w.s} vs ${w.c})`).toBeLessThanOrEqual(w.c);
 }
-
 test("owner sets a service's calendar color to violet on iPhone; it persists + renders violet", async ({
   browser,
 }) => {
   const seed = await seedE2eStudio();
   const serviceId = await getE2eServiceId(seed.studioId);
-
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
@@ -30,12 +26,9 @@ test("owner sets a service's calendar color to violet on iPhone; it persists + r
   try {
     const page = await ctx.newPage();
     await loginAsOwner(page, seed);
-
-    // 1) Settings -> Services loads at 390px, no overflow.
     await page.goto("/settings/services");
     await expect(page.getByRole("heading", { name: "Services" })).toBeVisible({ timeout: 20_000 });
     await expectNoHorizontalOverflow(page, "settings/services @390 (loaded)");
-
     const row = page.getByTestId(`service-row-${serviceId}`);
     await row.getByRole("button", { name: `Edit ${seed.serviceName}`, exact: true }).click();
     const editor = page.getByRole("form", { name: `Edit ${seed.serviceName}`, exact: true });
@@ -49,15 +42,11 @@ test("owner sets a service's calendar color to violet on iPhone; it persists + r
       expect(bounds!.width).toBeGreaterThanOrEqual(44);
     }
     await expectNoHorizontalOverflow(page, "settings/services @390 (swatches)");
-
     const violet = editor.getByRole("button", { name: "Calendar color: violet" });
     await violet.tap();
     await expect(violet).toHaveAttribute("aria-pressed", "true");
     await expect(preview).toHaveClass(/bg-violet-100/);
     await editor.getByRole("button", { name: /^Save( changes| service)?$/i }).tap();
-
-    // 3) Persisted as the violet KEY (the canonical map turns it into violet CSS —
-    //    unit-proven in tests/lib/calendar/service-colors.test.ts).
     await expect
       .poll(async () => getServiceCalendarColor(serviceId), { timeout: 15_000 })
       .toBe("violet");
@@ -65,22 +54,18 @@ test("owner sets a service's calendar color to violet on iPhone; it persists + r
     await ctx.close();
   }
 });
-
 test.describe("Settings navigation on touch screens", () => {
   test.use({ hasTouch: true });
-
   test("menu, search, section links and Close have at least a 44px hit area", async ({ page }) => {
     const seed = await seedE2eStudio();
     await loginAsOwner(page, seed);
     await page.goto("/settings/services");
-
     async function expectTouchTarget(control: Locator) {
       await expect(control).toBeVisible();
       const box = await control.boundingBox();
       expect(box?.width, String(control)).toBeGreaterThanOrEqual(44);
       expect(box?.height, String(control)).toBeGreaterThanOrEqual(44);
     }
-
     for (const width of [390, 768]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 1024 });
       expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
@@ -100,7 +85,6 @@ test.describe("Settings navigation on touch screens", () => {
       }
     }
   });
-
   test("overview directory shortcuts and category headings have at least a 44px hit area", async ({ page }) => {
     const seed = await seedE2eStudio();
     await loginAsOwner(page, seed);
@@ -120,7 +104,6 @@ test.describe("Settings navigation on touch screens", () => {
     }
   });
 });
-
 test("Settings uses the standard page width and opens the matching settings section directly", async ({ page }) => {
   const seed = await seedE2eStudio();
   await loginAsOwner(page, seed);
@@ -148,7 +131,6 @@ test("Settings uses the standard page width and opens the matching settings sect
     await expect(page.locator("#new-client-admission")).toBeInViewport();
   }
 });
-
 test("service edits and navigation survive device rotation in the regular page column", async ({ page }) => {
   const seed = await seedE2eStudio();
   const serviceId = await getE2eServiceId(seed.studioId);
@@ -158,13 +140,11 @@ test("service edits and navigation survive device rotation in the regular page c
   await page.getByTestId(`service-row-${serviceId}`).getByRole("button", {
     name: `Edit ${seed.serviceName}`, exact: true,
   }).click();
-
   const editor = page.getByRole("form", { name: `Edit ${seed.serviceName}`, exact: true });
   const value = "Unsaved service name";
   const name = editor.getByRole("textbox", { name: "Service name" });
   await name.fill(value);
   await expect(page.getByRole("button", { name: "Full screen", exact: true })).toHaveCount(0);
-
   const main = page.getByTestId("app-main");
   const menu = page.getByRole("button", { name: "Settings menu" });
   const save = editor.getByRole("button", { name: /^Save( changes| service)?$/i });

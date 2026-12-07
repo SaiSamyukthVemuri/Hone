@@ -4,28 +4,12 @@ import { monthRange } from "@/lib/finance/statement-period";
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { FEE_ITEM_STATE_LABEL, VISIT_STATE_LABEL, balanceText } from "@/lib/finance/statement-screen";
 
-// ===========================================================================
-// A client statement as a spreadsheet file. PURE: no I/O, no clock, no request.
-// ===========================================================================
-//
-// WHAT THE FILE IS. A header block (studio, the selected client's display name, the selection, the prepared date, the currency, and the fixed
-// "not an invoice" label), a blank line, then one row per record exactly as the document model projects them (`toCsvRows`, every column picked
-// explicitly, so no internal id can leave). The client name is in the HEADER only, never per row.
-//
-// MONEY. Decimal amounts ("60.00") with a SEPARATE currency column, because a person opens this in a spreadsheet; the integer-cents form is a
-// machine format and stays in the model. Amounts are written as text so the decimal places survive ("60.00", not 60).
-//
-// SAFETY. Every cell goes through lib/csv's csvCell: a text cell beginning with = + - @ TAB or CR is neutralised so a spreadsheet never runs a
-// formula from a name or a service title, and RFC-4180 quoting applies. A UTF-8 byte order mark leads the file so Excel reads accented names.
-
-/** The fixed label on every printable or downloadable statement until issued invoices exist. */
 export const STATEMENT_NOT_AN_INVOICE = "Statement — not an invoice";
 
 export const CSV_BOM = "﻿";
 
 const MONEY_COLUMNS: ReadonlySet<string> = new Set(["fee_cents", "paid_cents", "refunded_cents", "waived_cents", "owed_cents"]);
 
-/** "60.00" for 6000; null stays empty (an amount that is not recorded is blank, never zero). */
 export function decimalAmount(cents: number | null): string {
   if (cents === null) return "";
   const sign = cents < 0 ? "-" : "";
@@ -33,7 +17,6 @@ export function decimalAmount(cents: number | null): string {
   return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
-/** Plain-words selection, the same wording the screen uses for a month and the history. */
 export function scopeLabel(scope: StatementDocument["scope"]): string {
   switch (scope.kind) {
     case "month":
@@ -47,7 +30,6 @@ export function scopeLabel(scope: StatementDocument["scope"]): string {
   }
 }
 
-/** The file name: the month or "full-history" only. Never a client name, an id or anything typed by a person. */
 export function statementCsvFileName(scope: StatementDocument["scope"]): string {
   switch (scope.kind) {
     case "month":
@@ -63,7 +45,6 @@ export function statementCsvFileName(scope: StatementDocument["scope"]): string 
 
 export const STATEMENT_CSV_COLUMNS = [...CSV_COLUMNS.map((c) => (MONEY_COLUMNS.has(c) ? c.replace(/_cents$/, "") : c)), "currency"] as const;
 
-/** `offDocumentWithMoney` is the count the screen shows its notice for (upcoming bookings with a payment, which no statement lists). */
 export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney = 0): string[][] {
   const currency = doc.currency.toUpperCase();
   const balance = balanceText(doc.balanceDue, decimalAmount);
@@ -77,8 +58,6 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
     ["Selection", scopeLabel(doc.scope)],
     ["Prepared", doc.preparedOn],
     ["Currency", currency],
-    // The same figures the screen shows, from the same document, so the file can be compared with it. A balance that is not established is WORDS
-    // (the screen's own sentence), never 0.00.
     ["Visits", String(doc.totals.visitCount)],
     ["Paid", decimalAmount(doc.totals.paidCents)],
     ["Refunded", decimalAmount(doc.totals.refundedCents)],
@@ -97,8 +76,6 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
       if (MONEY_COLUMNS.has(CSV_COLUMNS[i])) return decimalAmount(typeof cell === "number" ? cell : null);
       return cell === null ? "" : String(cell);
     });
-    // Text columns read EXACTLY as the screen does (a person opens this in a spreadsheet and compares it with the statement): the screen's labels
-    // for the row kind, the payment status, the fee state and the reasons, never the model's names.
     if (r < nVisits) {
       const v = doc.visits[r];
       cells[col("row_type")] = "Visit";
@@ -122,17 +99,12 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
 const MONEY_AT: ReadonlySet<number> = new Set(STATEMENT_CSV_COLUMNS.map((c, i) => (["fee", "paid", "refunded", "waived", "owed"].includes(c) ? i : -1)).filter((i) => i >= 0));
 const PURE_DECIMAL = /^-?\d+\.\d{2}$/;
 
-/**
- * One line of the file. A MONEY cell that is exactly a signed decimal (60.00, -60.00) is written as a plain number so a spreadsheet can sum it:
- * digits and one dot cannot be a formula. EVERY other cell, including a money cell that does not match, goes through csvCell and is neutralised.
- */
 export function statementCsvLine(cells: readonly string[], moneyAt: ReadonlySet<number> = new Set()): string {
   return cells.map((c, i) => (moneyAt.has(i) && PURE_DECIMAL.test(c) ? c : csvCell(c))).join(",");
 }
 
-/** The whole file: BOM, then one line per row. */
 export function statementCsv(doc: StatementDocument, offDocumentWithMoney = 0): string {
   const rows = statementCsvLines(doc, offDocumentWithMoney);
-  const HEADER_ROWS = rows.findIndex((r) => r[0] === STATEMENT_CSV_COLUMNS[0]) + 1; // everything up to and including the column header
+  const HEADER_ROWS = rows.findIndex((r) => r[0] === STATEMENT_CSV_COLUMNS[0]) + 1;
   return `${CSV_BOM}${rows.map((row, r) => statementCsvLine(row, r >= HEADER_ROWS ? MONEY_AT : new Set())).join("\n")}\n`;
 }

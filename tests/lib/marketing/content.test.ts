@@ -13,15 +13,6 @@ import {
   SITEMAP_PATHS,
   WALKTHROUGH,
 } from "@/lib/marketing/content";
-
-// The shared marketing-data module (lib/marketing/content.ts) is the single
-// source of truth every marketing page/component reads. These pins lock the
-// load-bearing, easy-to-erode truths of the flagship rebuild so a later stage
-// cannot silently reintroduce a "Book" CTA on a lead-capture form, a non-USD
-// price, fake scarcity, or a Google Calendar claim.
-
-// Collect every string value reachable from the module's exports so the
-// prohibited-language scans below cover the whole surface, not a hand-picked few.
 const ALL_STRINGS: string[] = [
   ...Object.values(POSITIONING),
   ...Object.values(WALKTHROUGH),
@@ -36,12 +27,10 @@ const ALL_STRINGS: string[] = [
   ...MARKETING_PAGES.flatMap((p) => [p.title, p.description].filter((v): v is string => !!v)),
 ];
 const HAYSTACK = ALL_STRINGS.join("  ").toLowerCase();
-
 describe("marketing content — CTA truthfulness (addendum §3)", () => {
   it("treats /demo as a lead-capture flow", () => {
     expect(DEMO_FLOW).toBe("lead_capture");
   });
-
   it("uses the honest 'Request' verb on every walkthrough surface, never 'Book'", () => {
     const ctaSurfaces = [
       WALKTHROUGH.primaryLabel,
@@ -56,17 +45,14 @@ describe("marketing content — CTA truthfulness (addendum §3)", () => {
     expect(WALKTHROUGH.primaryLabel).toBe("Request a walkthrough");
     expect(WALKTHROUGH.submitLabel.toLowerCase()).toContain("request");
   });
-
   it("points the walkthrough at /demo", () => {
     expect(WALKTHROUGH.href).toBe("/demo");
   });
 });
-
 describe("marketing content — USD pricing (owner decision, 1 Nov 2026)", () => {
   it("declares USD as the SaaS currency", () => {
     expect(CURRENCY).toBe("USD");
   });
-
   it("labels every published price with US$", () => {
     for (const plan of PRICING_PLANS) {
       if (plan.priceLabel !== null) {
@@ -74,7 +60,6 @@ describe("marketing content — USD pricing (owner decision, 1 Nov 2026)", () =>
       }
     }
   });
-
   it("uses the exact solo / studio prices and a priceless contact-us tier", () => {
     const byId = Object.fromEntries(PRICING_PLANS.map((p) => [p.id, p]));
     expect(byId["solo"].priceLabel).toBe("US$49");
@@ -82,13 +67,11 @@ describe("marketing content — USD pricing (owner decision, 1 Nov 2026)", () =>
     expect(byId["larger"].priceLabel).toBeNull();
     expect(byId["larger"].cadence).toBeNull();
     expect(byId["studio"].seats).toBe("up to 3 practitioners");
-    // Deck v2.2 states a seat line on every tier, not only Studio.
     expect(byId["solo"].seats).toBe("1 practitioner");
     expect(byId["larger"].seats).toBe("more than 3 practitioners");
     expect(Object.keys(byId)).not.toContain("founding-solo");
   });
 });
-
 describe("marketing content — no forbidden language", () => {
   it("never leads with banned SaaS filler or claims (prompt §4)", () => {
     for (const banned of [
@@ -104,7 +87,6 @@ describe("marketing content — no forbidden language", () => {
       expect(HAYSTACK).not.toContain(banned);
     }
   });
-
   it("uses no fake scarcity or pilot/beta framing (prompt §7, §15)", () => {
     for (const banned of [
       "spots remaining",
@@ -119,14 +101,12 @@ describe("marketing content — no forbidden language", () => {
       expect(HAYSTACK).not.toContain(banned);
     }
   });
-
   it("never markets Google Calendar synchronization (DORMANT — prompt §3)", () => {
     for (const banned of ["google calendar", "calendar sync", "two-way sync", "busy import"]) {
       expect(HAYSTACK).not.toContain(banned);
     }
   });
 });
-
 describe("marketing content — navigation is dead-link free (prompt §8, §9)", () => {
   const SHIPPED_PATHS = new Set<string>([
     "/",
@@ -143,7 +123,6 @@ describe("marketing content — navigation is dead-link free (prompt §8, §9)",
     "/terms",
     "/login",
   ]);
-
   const PHASE_2_FORBIDDEN = [
     "/features/intake-consent",
     "/features/treatment-photos",
@@ -152,20 +131,17 @@ describe("marketing content — navigation is dead-link free (prompt §8, §9)",
     "/for/solo-electrologists",
     "/for/electrolysis-studios",
   ];
-
   const allLinks = [
     ...PRIMARY_NAV,
     ...PRODUCT_MENU,
     ...FOOTER_GROUPS.flatMap((g) => g.links),
   ];
-
   it("links only to shipped routes, mailto, or /login", () => {
     for (const link of allLinks) {
       const ok = SHIPPED_PATHS.has(link.href) || link.href.startsWith("mailto:");
       expect(ok, `nav href not shipped: ${link.href} (${link.label})`).toBe(true);
     }
   });
-
   it("contains no Phase-2 links", () => {
     const hrefs = new Set(allLinks.map((l) => l.href));
     for (const forbidden of PHASE_2_FORBIDDEN) {
@@ -173,7 +149,6 @@ describe("marketing content — navigation is dead-link free (prompt §8, §9)",
     }
   });
 });
-
 describe("marketing content — page metadata (prompt §21, §22)", () => {
   it("pins the required titles", () => {
     const byPath = Object.fromEntries(MARKETING_PAGES.map((p) => [p.path, p]));
@@ -194,14 +169,12 @@ describe("marketing content — page metadata (prompt §21, §22)", () => {
       "Electrolysis charting and records | Hone",
     );
   });
-
   it("gives every indexable content page a unique, non-empty description", () => {
     const described = MARKETING_PAGES.filter((p) => p.description !== null);
     const descriptions = described.map((p) => p.description);
     expect(new Set(descriptions).size).toBe(descriptions.length);
     for (const d of descriptions) expect((d as string).length).toBeGreaterThan(40);
   });
-
   it("has unique canonical paths and a sitemap of only indexable routes", () => {
     const paths = MARKETING_PAGES.map((p) => p.path);
     expect(new Set(paths).size).toBe(paths.length);
@@ -209,18 +182,15 @@ describe("marketing content — page metadata (prompt §21, §22)", () => {
     expect(SITEMAP_PATHS).toContain("/pricing");
     expect(SITEMAP_PATHS).not.toContain("/login");
   });
-
   it("uses the production canonical host", () => {
     expect(CANONICAL_HOST).toBe("https://hone.care");
   });
 });
-
 describe("marketing content — analytics events are non-PII (prompt §24)", () => {
   it("exposes namespaced event names only", () => {
     for (const name of Object.values(ANALYTICS_EVENTS)) {
       expect(name).toMatch(/^marketing:[a-z_]+$/);
     }
-    // No event name hints at capturing identity/free text.
     const joined = Object.values(ANALYTICS_EVENTS).join(" ");
     for (const leak of ["email", "name", "studio", "token"]) {
       expect(joined).not.toContain(leak);

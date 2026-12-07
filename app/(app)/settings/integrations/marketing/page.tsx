@@ -11,14 +11,6 @@ import {
   saveTrackingProviderConfigAction,
 } from "../../tracking/actions";
 
-// Owner-only marketing/analytics provider settings. Self-serve provider
-// selector: the owner picks a provider and sees its onboarding instructions.
-// Meta is available now with editable token fields; other providers show
-// onboarding overviews but NO editable fields and NO save. The owner adds their
-// own Pixel/Dataset id + CAPI token; the token is encrypted at rest and only
-// its last4 + status are ever shown. The raw/encrypted token is NEVER selected
-// here or sent to the client. Tracking is disabled by default.
-
 type ProviderRow = {
   provider: string;
   enabled: boolean;
@@ -35,7 +27,6 @@ export default async function MarketingAnalyticsPage() {
   }
 
   const admin = createAdminClient();
-  // Redacted status ONLY: encrypted_server_token is never selected.
   const { data } = await admin
     .from("studio_tracking_providers")
     .select(

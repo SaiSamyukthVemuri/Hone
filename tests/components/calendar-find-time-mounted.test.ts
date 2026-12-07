@@ -4,11 +4,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { CalendarFindTime } from "@/app/(app)/calendar/CalendarFindTime";
 import type { CalendarOpening } from "@/app/(app)/calendar/find-time-actions";
-
 const find = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(app)/calendar/find-time-actions", () => ({ findCalendarOpeningsAction: find }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const services = [
   { id: "short", name: "Electrolysis", modality: "electrolysis", default_duration_minutes: 30 },
   { id: "long", name: "Treatment", modality: "electrolysis", default_duration_minutes: 45 },
@@ -67,7 +65,6 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
-
 describe("calendar Find time", () => {
   it("requires the operator to choose among services sharing a duration, then previews the exact result", async () => {
     find.mockResolvedValue({ ok: true, openings: [opening] });
@@ -83,7 +80,6 @@ describe("calendar Find time", () => {
     await click("1:30 PM · Maya");
     expect(onSelect).toHaveBeenCalledWith(opening);
   });
-
   it("keeps a late response from restoring an opening for an earlier search", async () => {
     let finish!: (r: { ok: true; openings: CalendarOpening[] }) => void;
     find.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
@@ -94,7 +90,6 @@ describe("calendar Find time", () => {
     expect(host.textContent).not.toContain("1:30 PM");
     expect(button("Search availability").disabled).toBe(false);
   });
-
   it("uses the current configured duration when rebooking, and returns a recoverable empty state", async () => {
     find.mockResolvedValue({ ok: true, openings: [] });
     await mount(true);
@@ -105,7 +100,6 @@ describe("calendar Find time", () => {
     expect(find.mock.calls[0][0].practitionerId).toBe("maya");
     expect(host.textContent).toContain("No openings match");
   });
-
   it("lets staff change to a service of any duration without dropping the rebook practitioner", async () => {
     find.mockResolvedValue({ ok: true, openings: [] });
     await mount(true);
@@ -118,7 +112,6 @@ describe("calendar Find time", () => {
     });
     expect(onSelect).not.toHaveBeenCalled();
   });
-
   it("finds the earliest opening beyond a full rebooking week and waits for explicit selection", async () => {
     const first = { ...opening, date: "2030-03-16", start: "2030-03-16T17:30:00Z", end: "2030-03-16T18:15:00Z" };
     const later = { ...first, localTime: "14:30", start: "2030-03-16T18:30:00Z", end: "2030-03-16T19:15:00Z" };
@@ -133,7 +126,6 @@ describe("calendar Find time", () => {
     await click("1:30 PM · Maya");
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(first);
   });
-
   it("stops the next-available scan at a read failure without skipping an unverified week", async () => {
     find.mockResolvedValueOnce({ ok: false, error: "Could not load available times. Please try again." });
     await mount(true);
@@ -142,7 +134,6 @@ describe("calendar Find time", () => {
     expect(find).toHaveBeenCalledTimes(1);
     expect(onSelect).not.toHaveBeenCalled();
   });
-
   it("abandons a next-available scan when the service changes", async () => {
     let finish!: (value: { ok: true; openings: CalendarOpening[] }) => void;
     find.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
@@ -154,7 +145,6 @@ describe("calendar Find time", () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(host.querySelector('[aria-label="Available times"]')).toBeNull();
   });
-
   it("searches each selected week from the studio date when the calendar is in the past", async () => {
     await mount(true, { anchorDate: "2030-02-20", today: "2030-03-03" });
     const week = [...host.querySelectorAll("label")].find(label => label.textContent?.includes("Rebook in"))!.querySelector("select")!;
@@ -175,7 +165,6 @@ describe("calendar Find time", () => {
     }
     expect(onSelect).not.toHaveBeenCalled();
   });
-
   it("continues after six empty weeks without repeating the last search", async () => {
     find.mockResolvedValue({ ok: true, openings: [] });
     await mount(true);
@@ -190,8 +179,6 @@ describe("calendar Find time", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 });
-
-// HON-131: the search window is up to seven days. The form says so, checks it itself and says what to change beside the field, instead of leaving it to the browser's bubble.
 describe("calendar Find time: the 7-day window", () => {
   it("states the window beside the fields and leaves the checking to the form, not the browser", async () => {
     await mount();
@@ -200,7 +187,6 @@ describe("calendar Find time: the 7-day window", () => {
     expect(dateInput("Through").hasAttribute("max")).toBe(false);
     expect(alerts()).toEqual([]);
   });
-
   it("names the fix and the latest allowed date when Through alone runs past the window, sends nothing and keeps the selections", async () => {
     await mount();
     await chooseService("consult");
@@ -215,9 +201,8 @@ describe("calendar Find time: the 7-day window", () => {
     expect(select().value).toBe("consult");
     expect((host.querySelectorAll("select")[1] as HTMLSelectElement).value).toBe("ava");
     expect(dateInput("From").value).toBe("2030-03-01");
-    expect(dateInput("Through").value).toBe("2030-03-18"); // what was typed is never rewritten
+    expect(dateInput("Through").value).toBe("2030-03-18");
   });
-
   it("says what to change when Through is before From", async () => {
     await mount();
     await setDate("Through", "2030-02-27");
@@ -225,7 +210,6 @@ describe("calendar Find time: the 7-day window", () => {
     await click("Search availability");
     expect(find).not.toHaveBeenCalled();
   });
-
   it("moves Through with From when it would become invalid, says so politely, keeps the selections and then searches", async () => {
     find.mockResolvedValue({ ok: true, openings: [] });
     await mount();
@@ -241,16 +225,14 @@ describe("calendar Find time: the 7-day window", () => {
     expect(select().value).toBe("consult");
     await click("Search availability");
     expect(find).toHaveBeenCalledWith({ serviceId: "consult", fromDate: "2030-03-20", toDate: "2030-03-22", practitionerId: "ava" });
-    expect(notice.textContent).toBe(""); // a finished search clears the note
+    expect(notice.textContent).toBe("");
   });
-
   it("does not announce a move when Through is still inside the window", async () => {
     await mount();
     await setDate("From", "2030-03-02");
     expect(dateInput("Through").value).toBe("2030-03-03");
     expect(host.querySelector('[data-testid="find-time-notice"]')!.textContent).toBe("");
   });
-
   it.each([7, 14, 21, 28, 35, 41])("searches a week starting %i days from today, up to the full seven days", async (offset) => {
     find.mockResolvedValue({ ok: true, openings: [] });
     await mount();
@@ -262,7 +244,6 @@ describe("calendar Find time: the 7-day window", () => {
     await click("Search availability");
     expect(find).toHaveBeenCalledWith({ serviceId: "short", fromDate: from, toDate: through, practitionerId: null });
   });
-
   it("refuses an eighth day and a From before today with a message, not a request", async () => {
     await mount();
     await setDate("Through", "2030-03-08");

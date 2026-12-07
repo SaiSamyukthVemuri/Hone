@@ -21,8 +21,6 @@ import {
 } from "./manual-fee-types";
 import { loadAppointmentSessionPrice } from "@/lib/billing/authoritative-appointment-price";
 import { computePercentFee, fixedFeeCentsIssue, isValidPercentBp, noFeeOwedMessage, percentFeeRefusalMessage } from "@/lib/billing/manual-fee-percent";
-// Re-export the symbols server-side code already imports from this
-// module so existing call sites keep working without touching them.
 export {
   MANUAL_FEE_AMOUNT_CEILING_CENTS,
   MANUAL_FEE_INTERNAL_NOTE_MAX_LENGTH,
@@ -30,77 +28,15 @@ export {
   type ManualFeeEligibility,
 } from "./manual-fee-types";
 
-// ---------------------------------------------------------------------------
-// Manual fee charge eligibility (PR #145).
-// ---------------------------------------------------------------------------
-//
-// Pure server-side helper. Decides whether a cancelled or no-show
-// appointment is eligible for the practitioner to prepare a manual
-// cancellation/no-show fee charge. v1 only PREPARES; the actual Stripe
-// charge will live in a follow-up PR. This helper exists so the
-// preview UI, the prepare action, and that future Stripe-charge action
-// all see the same eligibility decision computed exactly once per
-// (appointment, charge_type).
-//
-// Evidence Hone requires before any charge is allowed:
-//   1. The appointment is cancelled or no_show (status check).
-//   2. An ACTIVE client_payment_methods row matches (studio_id, client_id)
-//      and the current environment's Stripe livemode. The card row must
-//      carry a non-null card_authorization_signature_id.
-//   3. The client_consent_signatures row that the card points at exists
-//      and matches the same (studio_id, client_id).
-//   4. An appointment_policy_acknowledgements row exists for the
-//      appointment scoped to the same (studio_id, client_id).
-//   5. The studio has a configured fee amount for the chosen charge_type
-//      (late_cancel_fee_cents or no_show_fee_cents).
-//   6. No existing 'active' manual_fee_charge_attempts row (i.e. one
-//      with status in {ready, pending_stripe, succeeded}) is already
-//      sitting against the same (appointment, charge_type) pair.
-//
-// Cancellation timing is derived from the studio’s notice window and local calendar day.
-// No-show classification remains the practitioner’s assertion of the appointment status.
-//
-// What this helper does NOT do
-// ----------------------------
-// * No Stripe call. No PaymentMethod retrieve. No PaymentIntent create.
-//   The helper reads only Hone's own tables.
-// * No row writes. The prepare action does the writes.
-// * The fee's currency is the studio's VERIFIED payment jurisdiction currency
-//   (0214), read here and never a constant (Codex P1 #4369182087 on #1035). An
-//   unknown or unreadable jurisdiction blocks with JURISDICTION_UNVERIFIED_REASON;
-//   it is never Canada by default.
-// * No middleware allowlist changes.
-
 type Args = {
   studioId: string;
   appointmentId: string;
   chargeType: ManualFeeChargeType;
 };
 
-// Looks up every piece of evidence the prepare path needs. Service-role
-// only so the FK targets across client_payment_methods,
-// client_consent_signatures, and appointment_policy_acknowledgements
-// can all be read in one server call without bumping into the
-// authenticated user's row visibility for those rows in particular
-// (the appointment detail page already verified studio membership).
-// PAY-READ-01 PR D. See the twin block in session-payment-eligibility.ts.
-// A Supabase query ERROR looks exactly like a successful empty read, so every
-// read below used to answer a failure with a confident claim - "No card on
-// file", "template is no longer live", "Studio not found" - and the two
-// attempt-history sources used `?? []`, turning a failed read into trusted
-// empty history that removed duplicate protection.
-//
-// A read failure means only: eligibility could not be verified.
-//
-// This string is duplicated from session-payment-eligibility.ts deliberately -
-// the two helpers share no module and this PR is scoped to them - and
-// tests/lib/billing/eligibility-read-failure-source.test.ts pins them equal so
-// they cannot drift.
 export const ELIGIBILITY_READ_FAILED_REASON =
   "Payment eligibility could not be verified. Refresh and try again.";
 
-// At most ONE read-failure reason however many reads failed: several failing
-// reads are still the single fact that eligibility could not be verified.
 function pushReadFailure(reasons: string[]) {
   if (!reasons.includes(ELIGIBILITY_READ_FAILED_REASON)) {
     reasons.push(ELIGIBILITY_READ_FAILED_REASON);
@@ -113,7 +49,6 @@ export async function getManualFeeChargeEligibility(
   const admin = createAdminClient();
   const reasons: string[] = [];
 
-  // 1) Appointment + service join.
   const { data: apptRow, error: apptErr } = await admin
     .from("appointments")
     .select(
@@ -140,8 +75,6 @@ export async function getManualFeeChargeEligibility(
   let clientId: string | null = null;
   const serverChargeType: ManualFeeChargeType = args.chargeType;
   if (apptErr) {
-    // Not "appointment not found". clientId stays null, so every dependent
-    // read below is skipped instead of inventing further reasons.
     pushReadFailure(reasons);
   } else if (!appt) {
     reasons.push("Appointment not found for this studio.");
@@ -165,13 +98,6 @@ export async function getManualFeeChargeEligibility(
     clientSummary = client
       ? { id: client.id, name: client.name }
       : null;
-    // Positive allowlist for (status, charge_type) pairs. Any future
-    // appointment status (e.g. cancelled_late, rescheduled) defaults
-    // to BLOCKED until deliberately added here. The previous
-    // asymmetric pair of one-direction `if` checks let a no_show
-    // appointment be charged as late_cancel and vice-versa; this
-    // table forces both directions to match the billing-evidence rule
-    // status=cancelled -> late_cancel, status=no_show -> no_show.
     const ALLOWED_STATUS_CHARGE_PAIRS: Record<
       string,
       ReadonlySet<ManualFeeChargeType>
@@ -188,15 +114,10 @@ export async function getManualFeeChargeEligibility(
     }
   }
 
-  // 2) Active client_payment_methods row scoped to (studio, client)
-  //    and to the current environment's Stripe livemode.
   let cardSummary: EligibilityCardSummary | null = null;
   let cardSignatureId: string | null = null;
   let cardPaymentMethodId: string | null = null;
   const livemode = inferStripeLivemode();
-  // No-show retains its independent live rollout gate. Cancellation fees are available
-  // after governed owner tier setup; loadCancellationFeeRules below enforces that setup.
-  // Refund/cancel/display are not gated by eligibility.
   const feeChargeReason =
     serverChargeType === "no_show" ? "no_show_fee" : "late_cancellation_fee";
   const liveHold = liveChargeReasonBlockMessage(feeChargeReason, livemode, args.studioId);
@@ -215,14 +136,8 @@ export async function getManualFeeChargeEligibility(
       .eq("stripe_livemode", livemode)
       .maybeSingle();
     if (cardErr) {
-      // A failed read is not an absent card, and the clean-zero copy below
-      // tells the client to go add one they may already have.
       pushReadFailure(reasons);
     } else if (!cardRow) {
-      // PR #158. Practitioner-actionable copy. Chloe was seeing the
-      // older terse "No active card on file" line and asking "what
-      // do I do?" The new copy tells her exactly what to say to the
-      // client and what the prerequisite is.
       reasons.push(
         "No card on file. Ask the client to open their portal and add a card. They must first sign card authorization in the portal before the Add card option appears.",
       );
@@ -236,9 +151,6 @@ export async function getManualFeeChargeEligibility(
       };
       cardPaymentMethodId = cardRow.id;
       if (!cardRow.card_authorization_signature_id) {
-        // PR #158. Matches the practitioner-facing copy on the
-        // <PaymentMethodCard /> AuthorizationNotSignedBlock so both
-        // surfaces say the same thing.
         reasons.push(
           "Card authorization not signed. The client must sign card authorization in the portal before a card can be added or a manual fee can be prepared.",
         );
@@ -248,18 +160,6 @@ export async function getManualFeeChargeEligibility(
     }
   }
 
-  // 3) Card authorization signature lookup. Must match (studio,
-  //    client) AND match the CURRENT live template version
-  //    (PR #170). Before PR #170 the lookup accepted any
-  //    signature row that the card_authorization_signature_id FK
-  //    on client_payment_methods pointed at, which meant a
-  //    signature against the historical placeholder body
-  //    satisfied the gate just as well as a signature against
-  //    the product-ready draft. The current-version gate fixes
-  //    that without invalidating the FK: the card row keeps its
-  //    historical signature reference (audit trail), but the
-  //    eligibility helper refuses to clear the card_authorization
-  //    clause until the client signs the live version.
   let cardAuthorizationSummary: EligibilityCardAuthorizationSummary | null =
     null;
   if (cardSignatureId && clientId) {
@@ -273,17 +173,12 @@ export async function getManualFeeChargeEligibility(
       .eq("client_id", clientId)
       .maybeSingle();
     if (sigErr) {
-      // Never claim a signature is missing because the read failed - that
-      // sends a client who HAS signed into a re-sign they do not need.
       pushReadFailure(reasons);
     } else if (!sigRow) {
       reasons.push(
         "Card authorization signature missing or not scoped to this client.",
       );
     } else {
-      // PR #170. Current-version gate. Read the live template's
-      // current version and compare to the signature's stored
-      // template_version (snapshot field from migration 0057).
       const { data: liveTemplate, error: liveTemplateErr } = await admin
         .from("consent_form_templates")
         .select("id, version")
@@ -294,14 +189,8 @@ export async function getManualFeeChargeEligibility(
         .eq("form_type", "card_authorization")
         .maybeSingle();
       if (liveTemplateErr) {
-        // Not "the template is no longer live" - that accuses the studio of an
-        // archived template on the strength of a timeout.
         pushReadFailure(reasons);
       } else if (!liveTemplate) {
-        // The template the signature points at is no longer live
-        // (archived, draft, or deleted). The client needs to
-        // sign the current live template before any fee can
-        // be charged.
         reasons.push(
           "Card authorization template is no longer live. Ask the client to open their portal and sign the current card authorization.",
         );
@@ -320,7 +209,6 @@ export async function getManualFeeChargeEligibility(
     }
   }
 
-  // 4) Appointment policy acknowledgement scoped to the same triple.
   let policyAckSummary: EligibilityPolicyAckSummary | null = null;
   let policyAckId: string | null = null;
   let policySnapshotHash: string | null = null;
@@ -351,10 +239,6 @@ export async function getManualFeeChargeEligibility(
     }
   }
 
-  // 5) Fee amount lookup. Pulled from studios.<type>_fee_cents at the
-  //    moment of prepare so a later policy edit does not retroactively
-  //    rewrite a prepared row's amount (the prepare action snapshots it
-  //    onto the row).
   let amountCents: number | null = null;
   let feeBasis: ManualFeeBasis | null = null;
   let noFeeOwed = false;
@@ -371,8 +255,6 @@ export async function getManualFeeChargeEligibility(
   } else if (!studioRow) {
     reasons.push("Studio not found.");
   } else {
-    // Cancellation uses the governed tier row; a legacy flat-rate ON flag never enrolls a studio.
-    // No-show retains its existing setting and live release gate.
     const cancellationConfig = serverChargeType === "late_cancel" ? await loadCancellationFeeRules(admin, args.studioId) : null;
     let cancellationRate: { mode: "fixed" | "percent"; value: number } | null = null;
     if (cancellationConfig) {
@@ -389,8 +271,6 @@ export async function getManualFeeChargeEligibility(
     const configuredMode =
       serverChargeType === "late_cancel" ? cancellationRate?.mode : studioRow.no_show_fee_mode;
     if (configuredMode === "percent") {
-      // PERCENT MODE: the amount is computed here, once, on the server, from the appointment's session price, and
-      // frozen onto the attempt by the prepare action. No fallback to the fixed amount on any refusal.
       const bp =
         serverChargeType === "late_cancel" ? cancellationRate?.value : studioRow.no_show_fee_percent_bp;
       if (!isValidPercentBp(bp)) {
@@ -406,11 +286,9 @@ export async function getManualFeeChargeEligibility(
           if (price.reason === "read_failed") pushReadFailure(reasons);
           else reasons.push("Appointment not found for this studio.");
         } else if (price.result.kind === "free") {
-          // An explicit $0 price, menu (FREE-01) or this client's custom price, is a decided price: the fee is $0.00 and nothing is prepared.
           noFeeOwed = true;
           reasons.push(noFeeOwedMessage(0, bp));
         } else if (price.result.kind !== "resolved") {
-          // missing_service / missing_price / ambiguous_ / invalid_custom_pricing: refusals, each with its own message, no fallback.
           reasons.push(
             price.result.kind === "ambiguous_custom_pricing"
               ? "This client has conflicting current custom prices for this service, so a percentage fee cannot be calculated."
@@ -436,20 +314,13 @@ export async function getManualFeeChargeEligibility(
         }
       }
     } else if (configuredMode !== "fixed") {
-      // Anything but a known mode fails closed.
       reasons.push("The fee mode for this studio could not be read.");
     } else {
       const cents =
         serverChargeType === "late_cancel"
           ? cancellationRate?.value
           : studioRow.no_show_fee_cents;
-      // NULL and 0 both block. The DB CHECK on
-      // studios.<type>_fee_cents permits 0 for settings/test clearing
-      // semantics, but a $0.00 fee must never become a 'ready' attempt
-      // because the future Stripe-charge PR would either reject the
-      // PaymentIntent or create a confusing zero-dollar charge. Treat
-      // NULL and 0 as the same "not configured" block reason so the
-      // practitioner sees one calm message.
+      // Constraint: a $0 fee must never become a ready attempt.
       const centsIssue = fixedFeeCentsIssue(cents);
       if (centsIssue === "not_configured") {
         reasons.push(
@@ -466,8 +337,6 @@ export async function getManualFeeChargeEligibility(
     }
   }
 
-  // Currency: the verified jurisdiction, never a constant. A US studio is shown
-  // and prepared USD fees; an unknown or failed jurisdiction read blocks.
   {
     const jurisdictionRead = await getStudioPaymentJurisdiction(args.studioId);
     if (!jurisdictionRead.ok) {
@@ -477,28 +346,6 @@ export async function getManualFeeChargeEligibility(
     }
   }
 
-  // 6) Existing attempts. Both for the duplicate-protection check and
-  //    for surfacing history in the UI. PR #196 unification: fee
-  //    attempts now live on the canonical payment_charge_attempts
-  //    ledger (charge_reason no_show_fee / late_cancellation_fee);
-  //    the legacy manual_fee_charge_attempts table gets no new
-  //    runtime writes. Legacy rows are read too so historical
-  //    attempts stay visible.
-  // Mode-scoped (0105): both lists feed the "an active fee already exists"
-  // decision below, so each is read for the CURRENT deployment mode only,
-  // a test fee attempt must never block (or display as) a live one, and
-  // vice versa. The legacy table's rows are pinned test-mode by its CHECK,
-  // so in live mode the legacy list is empty by construction.
-  // BOTH history sources are load-bearing, and each carries its own error.
-  // Destructuring only `data` here discarded two errors at once, and the
-  // `?? []` below then presented the result as complete history - so a failure
-  // on EITHER source silently removed the duplicate-attempt block.
-  //
-  // Explicit decision on partial history: when one source succeeds and the
-  // other fails we still map what we have, because a found active attempt is a
-  // true fact worth surfacing. What partial history may NEVER do is prove
-  // ABSENCE - so the read-failure reason blocks regardless of what the
-  // surviving source returned.
   const [canonicalRes, legacyRes] = await Promise.all([
     admin
       .from("payment_charge_attempts")
@@ -577,8 +424,6 @@ export async function getManualFeeChargeEligibility(
       cancelled_reason: (row.cancelled_reason as string | null) ?? null,
     })),
   ].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-  // One manual fee per appointment, across BOTH types (lib/billing/manual-fee-one-per-appointment.ts).
-  // Only a failed or cancelled attempt frees the appointment.
   const oneFee = feePrepareBlock(existingAttempts, serverChargeType, new Date());
   if (oneFee) reasons.push(oneFee);
 

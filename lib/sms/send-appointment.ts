@@ -183,7 +183,6 @@ async function readUnsentReminderAttemptNumber(
   }
 }
 
-
 export function logSmsFailure(opts: {
   appointmentId: string;
   smsType: SmsType;

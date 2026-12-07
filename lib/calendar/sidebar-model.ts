@@ -5,13 +5,8 @@ import {
   type PractitionerSelection,
 } from "@/lib/calendar/practitioner-selection";
 
-// HON-48 sidebar: the page-side model. Pure; the page passes the active practitioners it ALREADY
-// loaded (getPractitionersForStudio, the same read the Day view uses), so the sidebar can list
-// no one the calendar would not already draw for this viewer.
-
 export type SidebarModel = {
   selection: PractitionerSelection;
-  /** The selection as a URL param; undefined when it is everyone. */
   param: string | undefined;
   practitioners: Array<{ id: string; name: string; swatchClass: string; colorLabel: string }>;
   selectedIds: string[];

@@ -11,20 +11,12 @@ import {
 } from "@/lib/marketing/content";
 import { MK_FONT_DISPLAY } from "./tokens";
 
-// Accessible mobile navigation: a "Menu" trigger opening a full-viewport dialog
-// with the same routes as desktop (Product group + the rest) and the walkthrough
-// CTA. While CLOSED the dialog is `inert`, removed from the tab order and the
-// accessibility tree (so its links are not tabbable and no aria-modal is exposed)
-// while still keeping the opacity fade. On open, focus moves into the dialog and
-// Tab is trapped; Escape or a link click closes it and restores focus to the
-// trigger. Body scroll-locks while open; 44px targets; no horizontal overflow.
 export function MobileNav() {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  // Scroll-lock + Escape while open.
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
@@ -39,7 +31,6 @@ export function MobileNav() {
     };
   }, [open]);
 
-  // Move focus into the dialog when it opens.
   useEffect(() => {
     if (open) closeRef.current?.focus();
   }, [open]);
@@ -49,7 +40,6 @@ export function MobileNav() {
     triggerRef.current?.focus();
   }
 
-  // Keep Tab focus within the dialog while open.
   function onDialogKeyDown(e: React.KeyboardEvent) {
     if (e.key !== "Tab" || !dialogRef.current) return;
     const items = dialogRef.current.querySelectorAll<HTMLElement>(
@@ -68,9 +58,6 @@ export function MobileNav() {
   }
 
   const rest = PRIMARY_NAV.filter((i) => i.label !== "Product");
-  // HON-124 item 10. The page the visitor is on is announced (aria-current)
-  // and shown (mineral ink + underline, the marketing accent), so the menu
-  // says where they are and not only where they could go.
   const pathname = usePathname();
   const isCurrent = (href: string) => pathname === href;
   const CURRENT = "text-mineral underline underline-offset-4";
@@ -97,11 +84,6 @@ export function MobileNav() {
         aria-label="Site navigation"
         inert={!open}
         onKeyDown={onDialogKeyDown}
-        // OPENS ON THE FIRST FRAME, fades only on close (HON-124 / HON-109).
-        // The 200ms fade-in made the tapped menu take ~215ms to be fully
-        // visible and selectable at 390px (measured, 10 warm runs); the
-        // transition now exists only while CLOSED, so opening is instant and
-        // closing keeps its fade. Reduced motion drops the fade entirely.
         className={`fixed inset-0 z-50 flex flex-col bg-paper ${open ? "" : "transition-opacity duration-200 motion-reduce:transition-none"}`}
         style={{ opacity: open ? 1 : 0, pointerEvents: open ? "auto" : "none" }}
       >

@@ -1,17 +1,9 @@
-// The over-invite recipient chooser, as pure logic. A studio can have thousands of waiting people and the owner may confirm ANY number of them, so
-// this does three separate things and keeps them apart:
-//   - SEARCH narrows what is listed (a name or email fragment). It never changes who is selected.
-//   - PAGINATION bounds how much is rendered at once. It never changes who is selected.
-//   - SELECTION is a set of entry ids that lives outside both, so it survives paging and searching, and it has NO ceiling.
-// Nothing here reads data or calls a command. The server re-validates every posted id (studio, owner, consent); this is a convenience.
-
 export type Candidate = { entryId: string; name: string; email?: string };
 
 export const DEFAULT_PAGE_SIZE = 50;
 
 export type ChooserState = {
   query: string;
-  /** Zero-based. Always clamped when read, so a shrinking search can never leave the owner on an empty page past the end. */
   page: number;
   selected: ReadonlySet<string>;
 };
@@ -29,7 +21,6 @@ export const initialChooserState = (selected: Iterable<string> = []): ChooserSta
 export function chooserReducer(state: ChooserState, action: ChooserAction): ChooserState {
   switch (action.type) {
     case "query":
-      // A new search starts at its first page; the selection is untouched.
       return { ...state, query: action.query, page: 0 };
     case "page":
       return { ...state, page: Number.isFinite(action.page) ? Math.max(0, Math.floor(action.page)) : 0 };
@@ -55,7 +46,6 @@ export function chooserReducer(state: ChooserState, action: ChooserAction): Choo
 
 const norm = (s: string) => s.normalize("NFKC").toLowerCase().trim();
 
-/** Case-insensitive match of every word of the query against the name or email. An empty query lists everyone. */
 export function filterCandidates(all: readonly Candidate[], query: string): Candidate[] {
   const words = norm(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return [...all];
@@ -76,12 +66,10 @@ export function pageOf(filtered: readonly Candidate[], page: number, pageSize: n
   return { items, page: p, pageCount, total, from: total === 0 ? 0 : p * size + 1, to: p * size + items.length };
 }
 
-/** The ids the form posts: every selected id, once, in a stable order. NOT limited to the listed page and NOT capped. */
 export function selectedIds(selected: ReadonlySet<string>): string[] {
   return [...selected];
 }
 
-/** How many of the listed (filtered) people are selected, for "Select all N matching" / "N of M selected" wording. */
 export function selectedAmong(filtered: readonly Candidate[], selected: ReadonlySet<string>): number {
   let n = 0;
   for (const c of filtered) if (selected.has(c.entryId)) n += 1;

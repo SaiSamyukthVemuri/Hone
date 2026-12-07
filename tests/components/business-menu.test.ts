@@ -3,11 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/nav/business-menu";
 import { matchNavEntries, NAV_ENTRIES, NON_SEARCHABLE_ROUTES, type NavSearchContext } from "@/lib/search/navigation-registry";
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
-
-// The owner's Business menu: Capacity, Statements and Analytics. Presentation only; the pages keep their own owner checks.
-
 describe("the Business menu's destinations", () => {
   it("has exactly three items, in order: Capacity, Statements, then Analytics, each pointing at its existing page", () => {
     expect(BUSINESS_MENU_LABEL).toBe("Business");
@@ -17,7 +13,6 @@ describe("the Business menu's destinations", () => {
       ["Analytics", "/financials/analytics"],
     ]);
   });
-
   it("the menu reads as current on each page and its subtree, and on nothing else", () => {
     expect(isBusinessPath("/dashboard/capacity")).toBe(true);
     expect(isBusinessPath("/dashboard/capacity/")).toBe(true);
@@ -33,35 +28,29 @@ describe("the Business menu's destinations", () => {
     expect(isBusinessPath(null)).toBe(false);
   });
 });
-
 describe("who sees the menu (presentation only)", () => {
   it("the desktop shell renders it for the owner role only, from the role it already resolved", () => {
     const layout = read("app/(app)/layout.tsx");
     expect(layout).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu \/>\}/);
     expect(layout.match(/<BusinessMenu/g)).toHaveLength(1);
   });
-
   it("the page's own server-side owner check is untouched and still comes before any read", () => {
     const page = read("app/(app)/financials/statement/page.tsx");
     expect(page).toContain('practitioner.role !== "owner"');
     expect(page.indexOf('practitioner.role !== "owner"')).toBeLessThan(page.indexOf("await searchParams"));
   });
 });
-
 describe("global search advertises the statement to owners only", () => {
   const OWNER: NavSearchContext = { isOwner: true, googleCalendarEnabled: false };
   const PRACTITIONER: NavSearchContext = { isOwner: false, googleCalendarEnabled: false };
-
   it("is a real owner-only navigation entry, registered like Capacity, and no longer listed as unadvertised", () => {
     const entry = NAV_ENTRIES.find((e) => e.href === "/financials/statement");
     expect(entry?.visibility).toBe("owner");
     expect(entry?.category).toBe("Navigation");
     expect(NAV_ENTRIES.find((e) => e.href === "/dashboard/capacity")?.visibility).toBe("owner");
     expect(NON_SEARCHABLE_ROUTES.some((r) => r.route === "/financials/statement")).toBe(false);
-    // /financials itself (no money question yet) stays unadvertised.
     expect(NON_SEARCHABLE_ROUTES.some((r) => r.route === "/financials")).toBe(true);
   });
-
   it("an owner finds it by name; a practitioner finds nothing for the same words", () => {
     expect(matchNavEntries("monthly statement", OWNER).some((m) => m.entry.href === "/financials/statement")).toBe(true);
     for (const q of ["monthly statement", "statement", "money statement", "month end"]) {

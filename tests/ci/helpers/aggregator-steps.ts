@@ -1,12 +1,5 @@
 import { execFileSync } from "node:child_process";
-
-// The `browser-e2e` aggregator is several steps of one job (SHEP-LATEST-01 PR1).
-// This lifts them from ci.yml and runs them the way GitHub does: in order, each in
-// its OWN bash process (so no shell state can leak between steps), a step whose
-// `if:` is false is skipped, and the first failing step stops the job.
-
 export type AggStep = { name: string; ifExpr: string | null; env: string; script: string };
-
 export function aggregatorSteps(ci: string): AggStep[] {
   const lines = ci.split("\n");
   const jobIdx = lines.findIndex((l) => l === "  browser-e2e:");
@@ -20,7 +13,6 @@ export function aggregatorSteps(ci: string): AggStep[] {
   if (starts.length === 0) throw new Error("browser-e2e has no steps");
   return starts.map((s, k) => {
     const e = k + 1 < starts.length ? starts[k + 1] : jobEnd;
-    // a step's own region ends before the next step's leading comment block
     const region = lines.slice(s, e);
     const name = region[0].replace(/^ {6}- name: /, "").trim();
     const ifLine = region.find((l) => /^ {8}if: /.test(l));
@@ -39,14 +31,11 @@ export function aggregatorSteps(ci: string): AggStep[] {
     return { name, ifExpr: ifLine ? ifLine.replace(/^ {8}if: /, "") : null, env: envText, script: body.join("\n") };
   });
 }
-
-// Only one `if:` form exists on these steps: the draft-only step.
 function stepRuns(step: AggStep, env: Record<string, string>): boolean {
   if (step.ifExpr === null) return true;
   if (step.ifExpr === "${{ github.event.pull_request.draft == true }}") return env.IS_DRAFT === "true";
   throw new Error(`unrecognised step condition: ${step.ifExpr}`);
 }
-
 export function runAggregatorSteps(steps: AggStep[], env: Record<string, string>): { code: number; out: string; ran: string[] } {
   let out = "";
   const ran: string[] = [];
