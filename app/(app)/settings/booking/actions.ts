@@ -13,6 +13,7 @@ import {
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
+import { STUDIO_SLUG_RE, isReservedStudioSlug } from "@/lib/studios/reserved-identity";
 
 function trimmed(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
@@ -67,26 +68,6 @@ async function assertOwner(): Promise<{
   };
 }
 
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
-
-const RESERVED_SLUGS: ReadonlySet<string> = new Set([
-  "admin",
-  "api",
-  "auth",
-  "book",
-  "calendar",
-  "clients",
-  "dashboard",
-  "data",
-  "intake",
-  "login",
-  "pricing",
-  "privacy",
-  "reschedule",
-  "settings",
-  "terms",
-]);
-
 export async function updateStudioBookingPrefsAction(
   formData: FormData,
 ): Promise<void> {
@@ -121,10 +102,10 @@ export async function updateStudioBookingPrefsAction(
     let slugRaw = currentSlug;
     if (formData.has("slug")) {
       slugRaw = trimmed(formData.get("slug")).toLowerCase();
-      if (!SLUG_RE.test(slugRaw)) {
+      if (!STUDIO_SLUG_RE.test(slugRaw)) {
         throw new BookingSettingsError("slug_invalid");
       }
-      if (slugRaw !== currentSlug && RESERVED_SLUGS.has(slugRaw)) {
+      if (slugRaw !== currentSlug && isReservedStudioSlug(slugRaw)) {
         throw new BookingSettingsError("slug_reserved");
       }
       update.slug = slugRaw;
@@ -145,6 +126,9 @@ export async function updateStudioBookingPrefsAction(
     if (error) {
       if (error.code === "23505") {
         throw new BookingSettingsError("slug_taken");
+      }
+      if (error.code === "23514" && error.message?.includes("studio_slug_reserved")) {
+        throw new BookingSettingsError("slug_reserved");
       }
       if (error.code === "23P01") {
         throw new BookingSettingsError("timezone_conflict");
