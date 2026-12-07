@@ -279,3 +279,50 @@ describe("acceptBillingInvoice: the first invoice carries a schedule set before 
     errors.mockRestore();
   });
 });
+describe("acceptBillingInvoice: a subscription Stripe cancels while the first invoice is provisioning", () => {
+  function interleaved(after: { status: string }) {
+    const s = setup("solo");
+    const schedule = vi.fn(async () => true);
+    const cancel = vi.fn(async () => true);
+    const run = () => acceptBillingInvoice("raw", "sig", {
+      constructEvent: () => s.event,
+      readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => (s.apply.mock.calls.length === 0 ? s.sub : { ...s.sub, ...after }),
+    } as never, ENV_ON, s.apply, cancel, schedule);
+    return { ...s, schedule, cancel, run };
+  }
+  it("the deletion arrives first and matches nothing (marker), then provisioning records the cancellation it reads back", async () => {
+    const s = setup("solo");
+    Object.assign(s.sub, { status: "canceled" });
+    s.event.type = "customer.subscription.deleted";
+    s.event.object.id = "sub_a";
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const early = vi.fn(async () => false);
+    const status = await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, early);
+    expect(status).toBe(200);
+    expect(early).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+    expect(errors.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
+      expect.objectContaining({ event: "billing_subscription_cancel_unmatched", attempt_id: ATTEMPT, subscription_id: "sub_a" }),
+    ]);
+    errors.mockRestore();
+    const p = interleaved({ status: "canceled" });
+    expect(await p.run()).toBe(200);
+    expect(p.apply).toHaveBeenCalledTimes(1);
+    expect(p.cancel).toHaveBeenCalledTimes(1);
+    expect(p.cancel).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+    expect(p.apply.mock.invocationCallOrder[0]).toBeLessThan(p.cancel.mock.invocationCallOrder[0]);
+    expect(p.schedule).not.toHaveBeenCalled();
+  });
+  it("control: a subscription still active after provisioning records its schedule and no cancellation", async () => {
+    const p = interleaved({ status: "active" });
+    expect(await p.run()).toBe(200);
+    expect(p.cancel).not.toHaveBeenCalled();
+    expect(p.schedule).toHaveBeenCalledWith(expect.objectContaining({ p_subscription: "sub_a", p_cancel_at: null }));
+  });
+  it("a cancellation the store cannot write fails the delivery, so Stripe redelivers the invoice", async () => {
+    const p = interleaved({ status: "canceled" });
+    p.cancel.mockRejectedValueOnce(new Error("billing_store_unavailable"));
+    await expect(p.run()).rejects.toThrow("billing_store_unavailable");
+  });
+});
