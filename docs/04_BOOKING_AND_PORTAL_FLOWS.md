@@ -54,7 +54,7 @@ v1 is appointment-level: a returning client who books again may answer different
 The booking form chooses the path based on `find_or_create_client_for_booking`:
 
 - **New client (no `clients` row in this studio):** the visitor can only pick a consultation service. The booking RPC enforces this via the `isConsultationService(service)` predicate. Reason: the studio needs a consult before any treatment.
-- **Existing client:** the visitor sees the studio's full active service list. The booking proceeds as normal. One exception, EMERG-01: at a studio whose new-client intake is waitlisted (EMERG-01's env list) or whose stored new-client admission mode is anything but open, a **free consultation** is cancel-only, so the client portal does not offer or book it (`lib/portal/queries.ts:getPortalBookableServices`). A client who cancelled one joins the waitlist again, as the cancel page tells them.
+- **Existing client:** the visitor sees the studio's full active service list. The booking proceeds as normal. One exception, EMERG-01: at a studio whose new-client intake is waitlisted (EMERG-01's env list) or whose stored new-client admission mode is anything but open, a **free consultation** is cancel-only, so the client portal does not offer or book it to a client who is not yet ESTABLISHED (no appointment at that studio that took place: `completed`, or `confirmed` with a past start; `cancelled`, `no_show` and future bookings do not count). An established client keeps it (`lib/portal/queries.ts:getPortalBookableServices`). A client who cancelled one joins the waitlist again, as the cancel page tells them.
 
 ### Next available day (PR #131)
 
