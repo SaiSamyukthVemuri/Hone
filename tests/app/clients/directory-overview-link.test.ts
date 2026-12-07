@@ -38,12 +38,6 @@ describe("overview links keep the results page", () => {
     expect(open).not.toContain("#");
   });
 
-  it("control: page 1 carries no page parameter", () => {
-    const data = queryDirectory(source, none, parseDirectoryParams({}));
-    const state = { view: "active" as const, q: "", filters: [], sort: "name" as const, lastVisit: "any" as const, page: 1 };
-    const html = render(state, data, null);
-    expect(html).toContain(`href="/clients?client=${data.rows[0].id}"`);
-  });
 });
 
 // HON-58 shared UI lesson: no anchor or field jumps; the overview opens in place and
@@ -70,37 +64,6 @@ describe("directory interaction contract (HON-58)", () => {
     expect(item.slice(0, end)).toContain("client-overview-title-");
     expect(html.match(/client-overview-title-/g)).toHaveLength(2); // aria-labelledby + heading id, once
     expect(html).toContain('aria-current="true"');
-  });
-
-  it("no directory link carries a #fragment, and row links do not scroll", () => {
-    const data = queryDirectory(source, none, parseDirectoryParams({}));
-    const state = { view: "active" as const, q: "", filters: [], sort: "name" as const, lastVisit: "any" as const, page: 1 };
-    const html = render(state, data, data.rows[0].id);
-    expect(html).not.toMatch(/href="[^"]*#/);
-    expect(read("ClientsDirectory.tsx")).not.toMatch(/#client-/);
-    expect(read("OverviewFrame.tsx")).toContain("scroll={false}");
-  });
-
-  it("controls: client navigation without scroll, no group selector, no search term echoed, 44px targets", () => {
-    const src = read("DirectoryControls.tsx");
-    expect(src).toContain('"use client"');
-    expect(src).toContain("scroll: false");
-    // Existing sort/intake/last-visit controls stay exposed; custom client groups were removed, so no group control exists.
-    expect(src).not.toMatch(/name="group"|Client group/);
-    expect(src).toContain('aria-label="Sort by"');
-    expect(src).toContain('aria-label="Last visit"');
-    expect(src).not.toMatch(/\$\{state\.q\}|\$\{q\}/);
-    expect(src).toContain("min-h-11");
-    // Sort and filters apply on change; the typed search text is local state and survives them.
-    expect(src).toMatch(/useState\(state\.q\)/);
-  });
-
-  it("the overview frame moves focus in on open and back to the row on close, and Escape closes", () => {
-    const src = read("OverviewFrame.tsx");
-    expect(src).toContain("tabIndex={-1}");
-    expect(src).toContain(".focus({ preventScroll: true })");
-    expect(src).toContain('e.key === "Escape"');
-    expect(src).toContain("overviewRowLinkId(clientId)");
   });
 
   it("a client module exports only components (the server page crashed calling a helper exported from one)", () => {

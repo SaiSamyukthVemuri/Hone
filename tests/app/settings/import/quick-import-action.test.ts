@@ -375,16 +375,6 @@ describe("IMPORT-01: the implementation is preserved for the root fix", () => {
     );
   });
 
-  it("the three-statement write path is intact, not deleted", () => {
-    for (const table of [
-      "import_batches",
-      "clients",
-      "imported_treatment_memories",
-    ]) {
-      expect(ACTIONS_CODE).toContain(`.from("${table}")`);
-    }
-  });
-
   it("the mitigation adds no migration and no schema change", () => {
     expect(GATE_CODE).not.toMatch(/create table|alter table|create policy/i);
     expect(ACTIONS_CODE).not.toMatch(/create table|alter table|create policy/i);

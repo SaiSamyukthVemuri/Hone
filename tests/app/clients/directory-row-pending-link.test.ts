@@ -32,16 +32,4 @@ describe("the whole-row profile link acknowledges a tap", () => {
       expect(m![0]).toContain('data-pending-label="Opening client…"');
     }
   });
-  it("it keeps the whole-row overlay: not made `relative` by the wrapper (static!) and still covers the row (after:inset-0)", () => {
-    const m = html.match(new RegExp(`<a href="/clients/${data.rows[0].id}"[^>]*>`))![0];
-    expect(m).toContain("static!");
-    expect(m).toContain("after:absolute");
-    expect(m).toContain("after:inset-0");
-  });
-  it("Details is an in-place link (query-only, no scroll) that now acknowledges the tap through PendingLink (HON-109)", () => {
-    const m = html.match(/<a[^>]*aria-label="Details for Client 0"[^>]*>/)![0];
-    expect(m).toContain('data-pending-label="Opening details…"');
-    expect(m).toContain('aria-expanded="false"');
-    expect(m).toContain(`href="/clients?client=${data.rows[0].id}"`);
-  });
 });

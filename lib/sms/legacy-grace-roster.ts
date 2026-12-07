@@ -5,7 +5,7 @@ import { fetchAllRows, type PageFactory } from "@/lib/export/paginate";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { currentSmsSender, smsSendVerdict } from "./consent-ledger";
 import { readSmsPermissionFacts } from "./consent-ledger-store";
-import { legacyConsentGraceWindow } from "./legacy-consent-grace";
+import { consentPredatesGrace, legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { normalizePhoneForSms } from "./phone";
 
 // Sam, 6 Dec: the legacy-consent grace is VISIBLE to the practitioner. This builds who is on it: an active client with an old row-only
@@ -65,7 +65,10 @@ export async function loadLegacyGraceRoster(a: {
     rows = null;
   }
   if (!rows) return { until: window.until, onGrace: [], uncheckedCount: 0, listFailed: true };
-  const candidates = rows.filter((c) => c.sms_consent_at !== null && c.archived_at === null && c.sms_opt_out_source !== "practitioner");
+  // Only a consent recorded before the grace started is legacy (Codex P2 4820136861): the same rule the send path applies.
+  const candidates = rows.filter(
+    (c) => consentPredatesGrace(window, c.sms_consent_at) && c.archived_at === null && c.sms_opt_out_source !== "practitioner",
+  );
   const onGrace: LegacyGraceRoster["onGrace"] = [];
   let uncheckedCount = 0;
   for (let i = 0; i < candidates.length; i += BATCH) {

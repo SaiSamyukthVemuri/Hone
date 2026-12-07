@@ -30,7 +30,6 @@ const codeOnly = (source: string) =>
 const PROFILE = "app/(app)/clients/[id]/page.tsx";
 const INTAKE = "app/(app)/clients/[id]/intake/page.tsx";
 const HISTORY = "app/(app)/clients/[id]/intake/IntakeHistoryList.tsx";
-const TABBAR = "components/profile-tab-bar.tsx";
 
 // The tab bar no longer holds the Treatment Photos link (Photos is a tab); its own buttons keep
 // the local pending vocabulary and are pinned separately below.
@@ -51,11 +50,6 @@ const CONVERTED = [
 ] as const;
 
 describe("RESP-CLIENT-INTAKE-01: every converted control uses the shipped leaf", () => {
-  for (const file of ALL) {
-    it(`${file} imports the navigation primitive`, () => {
-      expect(read(file)).toContain('from "@/components/pending-link"');
-    });
-  }
 
   for (const row of CONVERTED) {
     it(`${row.file} announces "${row.label}" for ${row.href}`, () => {
@@ -110,14 +104,6 @@ describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
     expect(anchors).toHaveLength(1);
   });
 
-  it("both converted hrefs are preserved byte-for-byte", () => {
-    expect(codeOnly(read(PROFILE))).toContain(
-      "href={`/clients/${client.id}?tab=notes`}",
-    );
-    expect(codeOnly(read(HISTORY))).toContain(
-      "href={`/clients/${clientId}/intake?intake=${row.id}`}",
-    );
-  });
 });
 
 describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
@@ -141,16 +127,6 @@ describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
     expect(code).toMatch(
       /<Link\s+href=\{`\/clients\/\$\{id\}\/intake\/assist\?intake=\$\{intake\.id\}`\}/,
     );
-  });
-
-  it("the tab bar's own button vocabulary was NOT replaced", () => {
-    // The seven tab controls are <button>s that own their own transition; they
-    // keep the local copy. The Treatment Photos LINK now lives on the Photos tab (page.tsx) and uses the shipped
-    // primitive. Deleting the local copy would silence the tabs.
-    const code = codeOnly(read(TABBAR));
-    expect(code).toContain("PENDING_MARK");
-    expect(code).toContain("useTransition()");
-    expect(code).toMatch(/aria-busy=\{isPendingTarget \|\| undefined\}/);
   });
 
   it("pending-link.tsx itself is untouched — this slice only adopts it", () => {

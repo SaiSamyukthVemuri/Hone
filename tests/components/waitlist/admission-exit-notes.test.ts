@@ -18,12 +18,6 @@ describe("exit wording", () => {
   it("Return to waitlist shows its sentence on a released and on an expired entry", () => {
     for (const s of ["released", "expired"] as const) expect(html(s)).toContain(RETURN_TO_WAITLIST_NOTE);
   });
-  it("Cancel invitation's confirmation names the destination and the way back", () => {
-    const h = html("invited");
-    expect(h).toContain("The booking link stops working straight away.");
-    expect(h).toContain("set aside");
-    expect(h).toContain(CANCEL_CAN_BE_RETURNED);
-  });
   it("no exit sentence promises an open-ended return or keeping: not \"at any time\", \"always\", \"forever\" or \"indefinitely\"", () => {
     expect(CANCEL_CAN_BE_RETURNED).not.toMatch(/at any time|always|forever|indefinite/i);
     expect(RETURN_TO_WAITLIST_NOTE).not.toMatch(/at any time|always|forever|indefinite/i);

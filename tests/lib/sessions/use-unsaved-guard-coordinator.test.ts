@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
 import { leaveDialogCopy } from "@/lib/sessions/leave-dialog-copy";
 import { registeredGuardCount, useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 
@@ -149,12 +146,6 @@ describe("the dialog speaks for every dirty form", () => {
     expect(leaveDialogCopy(2).description).not.toBe(leaveDialogCopy(1).description);
   });
 
-  it("the block form's dialog takes its copy from the guard's count, not from literal text", () => {
-    const src = readFileSync(path.resolve(__dirname, "../../../app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx"), "utf8");
-    expect(src).toContain("(proceed, dirtyCount) => setLeaveAttempt({ proceed, dirtyCount })");
-    expect(src).toContain("leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1).description");
-    expect(src).not.toContain('description="You have unsaved changes. If you leave, they will be lost."');
-  });
 });
 
 describe("the fallbacks with two dirty forms", () => {

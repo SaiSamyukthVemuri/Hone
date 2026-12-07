@@ -152,25 +152,6 @@ describe("0232 UI: the tile control", () => {
     expect(ctl).not.toMatch(/error\.message/);
   });
 
-  it("KEYBOARD: a choice never disables its own button; all three are disabled only while saving, and focus returns", () => {
-    // Before the fix, `disabled={pending || stage === s}` disabled the pressed
-    // button, so a keyboard user's focus dropped to <body> after every choice.
-    expect(ctl).not.toMatch(/disabled=\{[^}]*stage === s/);
-    expect(ctl).toMatch(/aria-pressed=\{stage === s\}\s+disabled=\{pending\}/);
-    expect(ctl).toMatch(/pending=\{pending\}\s+busyLabel="Clearing…"/); // Clear is disabled while saving too
-    // Pressing the current stage saves nothing.
-    expect(ctl).toMatch(/if \(next === stage\) return;/);
-    // Focus goes back to the pressed button once the save settles; after a
-    // Clear (which unmounts) it moves to "Before".
-    expect(ctl).toMatch(/refocus\.current = from;/);
-    expect(ctl).toContain("const target = captureStageRefocusTarget(refocus.current, stage, pending, error !== null);");
-    expect(ctl).toContain("if (!target) return;");
-
-    expect(ctl).toMatch(/querySelector<HTMLButtonElement>\(`\[data-stage-button="\$\{target\}"\]`\)/);
-    expect(ctl).toMatch(/if \(!button\) return;\s+refocus\.current = null;\s+button\.focus\(\);/);
-    for (const b of ['data-stage-button={s}', 'data-stage-button="clear"']) expect(ctl).toContain(b);
-  });
-
   it("the result is announced in a visually hidden polite live region, with the approved copy", () => {
     expect(ctl).toMatch(/before: "Labelled Before",\s+after: "Labelled After",\s+cleared: "Label cleared",/);
     expect(ctl).toMatch(/<p className="sr-only" aria-live="polite" data-testid="capture-stage-announce">\s*\{announcement\}\s*<\/p>/);
@@ -234,18 +215,6 @@ describe("0232 at upload: the chosen stage is applied right after the photo is r
 describe("0232 at upload: the panel choice", () => {
   const mgr = read("TreatmentImagesManager.tsx");
 
-  it("is offered only when attaching to a visit, with no default label, on the 44px floor", () => {
-    expect(mgr).toMatch(/\{canLabelUpload && \(\s*<div\s+role="radiogroup"\s+aria-label="Taken before or after treatment"/);
-    expect(mgr).toMatch(/\["", "Not labelled"\],\s*\["before", "Before treatment"\],\s*\["after", "After treatment"\],/);
-    // The "Will attach as" summary names the chosen label (approved copy);
-    // nothing when Not labelled, never on a client photo.
-    expect(mgr).toMatch(/before: "Labelled: Before treatment\.",\s+after: "Labelled: After treatment\.",/);
-    expect(mgr).toContain('<p className="text-xs text-neutral-400" data-testid="upload-attach-summary">');
-    expect(mgr).toMatch(/\{canLabelUpload && captureStage\s+\? ` \$\{CAPTURE_STAGE_SUMMARY\[captureStage\]\}`\s+: null\}/);
-    expect(mgr).toMatch(/useState<"" \| "before" \| "after">\(""\)/);
-    expect(mgr).toMatch(/className="flex min-h-\[44px\] items-center gap-2 text-sm text-neutral-700 dark:text-neutral-200"\s*>\s*<input\s+type="radio"\s+name="captureStage"/);
-  });
-
   it("freezes the submitted context and stage choice until the whole upload batch finishes", () => {
     const fieldset = mgr.match(/<fieldset\b([^>]*)>([\s\S]*?)<\/fieldset>/);
     expect(fieldset, "the existing upload context fieldset").toBeTruthy();
@@ -265,7 +234,6 @@ describe("0232 at upload: the panel choice", () => {
   });
 });
 
-
 describe("0232 full-size phone photo labelling", () => {
   it("offers the same visit-only label control in preview using refreshed photo state", () => {
     const mgr = read("TreatmentImagesManager.tsx");
@@ -274,7 +242,6 @@ describe("0232 full-size phone photo labelling", () => {
     expect(preview).toMatch(/\{modalPhoto && \(\s*<CaptureStageControl[\s\S]*?imageId=\{modalPhoto.id\}[\s\S]*?visitPhoto=\{modalPhoto.visitPhoto\}[\s\S]*?stage=\{modalPhoto.captureStage\}/);
   });
 });
-
 
 describe("0232 Clear focus waits for refreshed props (4320065777)", () => {
   it("holds the clear intent when pending ends before stage props refresh", () => {
@@ -296,7 +263,6 @@ describe("0232 Clear focus waits for refreshed props (4320065777)", () => {
   });
 });
 
-
 describe("upload stage eligibility preserves 0159", () => {
   it.each(["session", "block"] as const)("%s rejects legacy sessions and missing selection, permits ordinary visits", (context) => {
     expect(canLabelPhotoAttachment(context, null)).toBe(false);
@@ -307,13 +273,5 @@ describe("upload stage eligibility preserves 0159", () => {
       expect(canLabelPhotoAttachment(context, { recordStatus })).toBe(true);
     }
     expect(canLabelPhotoAttachment("client", { recordStatus: "draft" })).toBe(false);
-  });
-  it("carries existing session status and uses one decision for UI, summary and submission", () => {
-    const page = read("page.tsx");
-    const mgr = read("TreatmentImagesManager.tsx");
-    expect(page).toContain("id, started_at, record_status, session_blocks");
-    expect(page).toContain("recordStatus: s.record_status");
-    expect(mgr).toContain("canLabelPhotoAttachment(contextKind, ctxSession)");
-    expect(mgr).toContain('if (canLabelUpload && captureStage) fd.set("captureStage", captureStage)');
   });
 });

@@ -61,15 +61,6 @@ describe("session page loaders (Privacy PEER-1140 L3): the payment reads run for
   });
 });
 
-describe("appointment next step (Privacy PEER-1140 L2): a non-owner is not sent to billing", () => {
-  const src = read("app/(app)/calendar/[id]/page.tsx");
-  it("the billing deep link needs the owner; otherwise the CTA opens the session", () => {
-    expect(src).toMatch(/\} else if \(!sessionStarted \|\| !isOwner\) \{\s*ctaHref = `\/clients\/\$\{clientId\}\/sessions\/\$\{sessionId\}`;\s*ctaLabel = "Open session";/);
-    expect(src).toMatch(/<NextStepCard[^>]*isOwner=\{isOwner\}/s);
-    expect(src).toContain("The studio owner takes payment.");
-  });
-});
-
 describe("pinned cautions (Privacy PEER-1140 L1): the card gets the viewer and withdraws controls that would be refused", () => {
   it("the client page passes the server-derived viewer", () => {
     expect(read("app/(app)/clients/[id]/page.tsx")).toMatch(

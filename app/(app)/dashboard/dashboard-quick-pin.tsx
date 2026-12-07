@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { PinnedNoteField, pinnedNotePermissions } from "@/components/client-pinned-notes-card";
+import { PinnedNoteDeleteButton, PinnedNoteField, pinnedNotePermissions } from "@/components/client-pinned-notes-card";
 import type { ClientPinnedNote } from "@/lib/types/database";
 import { addClientPinnedNoteAction, editClientPinnedNoteAction, removeClientPinnedNoteAction } from "../clients/[id]/pinned-notes-actions";
 import { RowPinnedNotes } from "./row-safety-lines";
@@ -160,9 +160,13 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
         <PinnedNoteField autoFocus value={text} onChange={setText} onEnter={save} onEscape={close}
           ariaLabel={`${note ? "Edit pinned note" : "Pinned note"} for ${clientName}`} placeholder="What should stay on this client’s dashboard?" />
         {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="sm" variant="primary" disabled={pending || !text.trim()}>{pending ? "Saving…" : "Save pinned note"}</Button>
           <Button type="button" size="sm" variant="quiet" onClick={close}>Cancel</Button>
+          {/* Chloe (6 Dec 2026): Delete lives inside the editor, apart from Save, and asks first (the ConfirmDialog above).
+              onRemove is passed only when pinnedNotePermissions allows removal (owner only), so who may delete is unchanged. */}
+          {note && onRemove && <PinnedNoteDeleteButton onClick={onRemove} className="ml-auto"
+            ariaLabel={`Delete note for ${clientName}: ${note.text}`} />}
         </div>
       </fieldset>
     </form>
@@ -172,8 +176,6 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
       <div className="flex shrink-0 items-center gap-0.5">
         <button type="button" ref={trigger} className={buttonClasses({ size: "sm", variant: "quiet" })} onClick={open}
           aria-label={`Edit pinned note for ${clientName}: ${note.text}`}>Edit</button>
-        {onRemove && <Button type="button" size="sm" variant="quiet" onClick={onRemove}
-          aria-label={`Delete pinned note for ${clientName}: ${note.text}`} className="text-rose-700 dark:text-rose-300">Delete</Button>}
       </div>
     </div>
   ) : (

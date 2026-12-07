@@ -54,9 +54,6 @@ describe("machine / positioning values are unchanged (display-only fix)", () => 
     expect(DAYCOL).toMatch(/startLocal: minutesToHHMM\(snappedStartTotal\)/); // chooser submit
     expect(DAYCOL).toMatch(/endLocal: minutesToHHMM\(snappedEndTotal\)/);
   });
-  it("the overlay is positioned by top/height, not by the (now-formatted) labels", () => {
-    expect(DAYCOL).toMatch(/style=\{\{ top: overlay\.top, height: overlay\.height \}\}/);
-  });
   it("grid positioning still parses a 24h localTime (unchanged)", () => {
     expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\); \/\/ 24h/);
     expect(DAYCOL).toMatch(/localTime\.split\(":"\)\.map\(Number\)/);

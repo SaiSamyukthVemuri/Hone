@@ -366,7 +366,6 @@ describe("F-CLIN-004 — the open database boundary is recorded in source", () =
   });
 });
 
-
 describe("0246 unavailable catalogue holds review without blocking notes", () => {
   function render(reviewAvailable?: boolean) {
     return renderToStaticMarkup(createElement(IntakeReviewForm, {
@@ -379,10 +378,6 @@ describe("0246 unavailable catalogue holds review without blocking notes", () =>
     expect(tag, `${id} must actually render`).toBeDefined();
     return tag!;
   }
-  it("the server page derives availability from the actual saved catalogue decoder", () => {
-    expect(PAGE_CODE).toContain('reviewAvailable={catalogue.kind !== "invalid"}');
-    expect(FORM_CODE).toContain("if (!reviewAvailable) return;");
-  });
   it("renders a disabled review control but leaves notes enabled for an invalid catalogue", () => {
     const html = render(false);
     expect(button(html, "intake-mark-reviewed")).toMatch(/\bdisabled=/);

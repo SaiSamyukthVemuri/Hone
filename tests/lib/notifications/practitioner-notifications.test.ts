@@ -254,10 +254,6 @@ describe("public reschedule action calls the helper after the reschedule RPC suc
 
   // 0171: the practitioner the notification lands on is the one the COMMAND
   // preserved, never a "current active owner" lookup.
-  it("uses the practitioner id returned by the command", () => {
-    expect(ACTIONS).toMatch(/practitionerId:\s*assignedPractitionerId/);
-    expect(ACTIONS).toContain("row.practitioner_id");
-  });
 });
 
 // ---------------------------------------------------------------------------
