@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eClient, setStudioBufferMinutes, sql } from "./helpers/seed";
 import {
   closeTeam, clientNameOf, openDrawerForColumn, prepareBooking, reservationCount, rows, setupFiveUserTeam,
-  DRAWER, SLOT, TZ, type Team, type User,
+  writeAnswered, DRAWER, SLOT, TZ, type Team, type User,
 } from "./hon48-support/five-user-team";
 import { contestedWindowFailures } from "./hon48-support/contested-window";
 test.describe.configure({ mode: "serial" });
@@ -60,11 +60,12 @@ test("M: two users move different appointments onto the same practitioner and sl
   const confirm = (d: typeof d1) => d.getByRole("button", { name: /^Move appointment$/ });
   await expect(confirm(d1)).toBeEnabled();
   await expect(confirm(d2)).toBeEnabled();
+  const answered = [writeAnswered(owner, "expectedStartsAt"), writeAnswered(boPage, "expectedStartsAt")];
   await Promise.all([confirm(d1).click(), confirm(d2).click()]);
   await expect
     .poll(async () => [(await startOf(a1)) !== orig1, (await startOf(a2)) !== orig2].filter(Boolean).length, { timeout: 20_000 })
     .toBe(1);
-  await owner.waitForTimeout(3_000);
+  await Promise.all(answered);
   const moved = [(await startOf(a1)) !== orig1, (await startOf(a2)) !== orig2].filter(Boolean).length;
   expect(moved, "exactly one appointment holds the contested slot; the other kept its original time").toBe(1);
   const [overlaps] = await sql<{ n: number }>(
@@ -120,8 +121,9 @@ test("K: a block and a booking contend for the same practitioner and window: nev
   await s.getByLabel("End", { exact: true }).fill(endHM);
   await s.getByLabel("Applies to").selectOption({ label: `Only ${cy.name}` });
   const addBlock = s.getByRole("button", { name: "Add block" });
+  const answered = [writeAnswered(cyPage, "starts_at"), writeAnswered(owner, "private_note")];
   await Promise.all([submit.click(), addBlock.click()]);
-  await owner.waitForTimeout(5_000);
+  await Promise.all(answered);
   const bookings = await rows(t.seed, cy.practitionerId, clientId);
   const blocks = await sql<{ id: string }>(
     "select id from public.studio_timed_blocks where studio_id=$1 and practitioner_id=$2 " +
@@ -183,8 +185,9 @@ test("K2: a REPEATING break and a booking contend for the same practitioner and 
   await expect(weekdays.getByRole("button", { name: short })).toHaveAttribute("aria-pressed", "true");
   await s.getByLabel("Applies to").selectOption({ label: `Only ${di.name}` });
   const add = s.getByRole("button", { name: "Add repeating break" });
+  const answered = [writeAnswered(diPage, "starts_at"), writeAnswered(owner, "days_of_week")];
   await Promise.all([submit.click(), add.click()]);
-  await owner.waitForTimeout(6_000);
+  await Promise.all(answered);
   const bookings = await rows(t.seed, di.practitionerId, clientId);
   const rules = await sql<{ id: string }>(
     "select id from public.studio_recurring_break_rules where studio_id=$1 and practitioner_id=$2 and label=$3",
