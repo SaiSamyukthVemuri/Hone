@@ -1,14 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// A receptionist who signs in AGAIN (acceptance already done) gets reconcile_my_pending_invitation = no_invitation. The callback used to keep the default
-// /dashboard, which sends a user with no practitioner membership to /no-access and its paid-signup form. An active receptionist must land on the desk.
 const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), rows: vi.fn(), practitioners: vi.fn(), from: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile, from: h.from }),
 }));
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
 import { GET } from "@/app/(auth)/auth/callback/route";
-
 const ORIGIN = "https://hone.example.test";
 const USER = "11111111-2222-4333-8444-555555555555";
 const req = (next?: string) => {
@@ -18,7 +14,6 @@ const req = (next?: string) => {
   return new Request(u);
 };
 const loc = async (next?: string) => (await GET(req(next))).headers.get("location");
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
@@ -26,7 +21,6 @@ beforeEach(() => {
   h.reconcile.mockResolvedValue({ data: { status: "no_invitation" }, error: null });
   h.rows.mockResolvedValue({ data: [{ id: "r1" }], error: null });
   h.practitioners.mockResolvedValue({ data: [], error: null });
-  // select().eq().eq().limit() chains, as lib/desk/entry.ts reads studio_receptionists and practitioners
   h.from.mockImplementation((table: string) => {
     const q: Record<string, unknown> = {};
     q.eq = () => q;
@@ -35,7 +29,6 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.unstubAllEnvs());
-
 describe("repeat sign-in routing for an active receptionist", () => {
   it("no_invitation + active receptionist row + desk on lands on /desk, not /dashboard", async () => {
     expect(await loc()).toBe(`${ORIGIN}/desk`);

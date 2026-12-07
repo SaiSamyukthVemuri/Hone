@@ -2,9 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
-
-// Platform rollout control: DB behaviour. While the proposal is unnumbered it is applied ONTO AN OWNED local stack once (skipped when numbered).
-// Synthetic data only. The service-role commands run in a COMMITTING transaction (asRole rolls back).
 const KEY = "charting_new_view_xcell";
 const SQL_PATH = "supabase/migrations/0362_platform_rollout_control.sql";
 const ACTOR = randomUUID();
@@ -12,7 +9,6 @@ const EMAIL = "operator@example.invalid";
 let A: SeededStudio;
 let B: SeededStudio;
 const created: string[] = [];
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const svc = <T>(fn: (q: (t: string, p?: unknown[]) => Promise<{ rows: Record<string, any>[] }>) => Promise<T>) =>
   adminTx(async (q) => {
@@ -24,7 +20,6 @@ const add = (studio: string | null) => svc(async (q) => (await q(`select public.
 const remove = (studio: string) => svc(async (q) => (await q(`select public.remove_platform_rollout_studio($1,$2,$3,$4) as r`, [KEY, studio, ACTOR, EMAIL])).rows[0].r as string);
 const enabled = (studio: string | null, key = KEY) => svc(async (q) => (await q(`select public.platform_rollout_enabled_for($1,$2) as r`, [key, studio])).rows[0].r as boolean);
 const audit = () => adminQuery(`select actor_user_id, actor_email, actor_role, studio_id, target_type, target_id, action, outcome, metadata from public.admin_action_events where target_type='platform_rollout' order by created_at, id`).then((r) => r.rows);
-
 beforeAll(async () => {
   const have = await adminQuery(`select to_regclass('public.platform_rollouts') as t`);
   if (!have.rows[0].t) await adminQuery(readFileSync(SQL_PATH, "utf8"));
@@ -34,7 +29,6 @@ beforeAll(async () => {
   await adminQuery(`delete from public.platform_rollout_studios`);
   await adminQuery(`update public.platform_rollouts set mode='off', updated_by=null`);
 });
-
 afterAll(async () => {
   await adminQuery(`delete from public.platform_rollout_studios`).catch(() => undefined);
   await adminQuery(`update public.platform_rollouts set mode='off'`).catch(() => undefined);
@@ -42,7 +36,6 @@ afterAll(async () => {
   for (const id of created) await adminQuery(`delete from public.studios where id=$1`, [id]).catch(() => undefined);
   await closePool();
 });
-
 describe("the resolver (fails closed)", () => {
   it("is OFF for everyone by default, for an unknown key, and for a missing studio id", async () => {
     expect(await enabled(A.studioId)).toBe(false);
@@ -85,7 +78,6 @@ describe("the resolver (fails closed)", () => {
     await setMode("off");
   });
 });
-
 describe("only the service role can use any of it", () => {
   it("authenticated and anon cannot call a command or read either table; service_role cannot read the tables directly either", async () => {
     for (const fn of [`set_platform_rollout_mode('${KEY}','all','${ACTOR}','${EMAIL}')`, `add_platform_rollout_studio('${KEY}','${A.studioId}','${ACTOR}','${EMAIL}')`, `remove_platform_rollout_studio('${KEY}','${A.studioId}','${ACTOR}','${EMAIL}')`, `platform_rollout_enabled_for('${KEY}','${A.studioId}')`, `list_platform_rollout('${KEY}')`, `log_refused_platform_rollout_attempt('${ACTOR}','platform_rollout_mode_set')`]) {
@@ -100,7 +92,6 @@ describe("only the service role can use any of it", () => {
     await expect(asRole("service_role", (q) => q(`select public.platform_rollout_check_actor('${ACTOR}','${EMAIL}')`))).rejects.toThrow(/permission denied/);
   });
 });
-
 describe("commands refuse bad input and write nothing", () => {
   it.each([
     ["unknown mode", () => setMode("sometimes")],
@@ -133,7 +124,6 @@ describe("commands refuse bad input and write nothing", () => {
     await setMode("off");
   });
 });
-
 describe("the audit row", () => {
   it("one row per change with constant action/target_type, the actor id, and metadata of EXACTLY the allowed keys", async () => {
     await adminQuery(`delete from public.admin_action_events where target_type='platform_rollout'`);
@@ -152,7 +142,7 @@ describe("the audit row", () => {
     expect(rows[1].metadata.studio_id).toBe(A.studioId);
     expect(rows[1].studio_id).toBe(A.studioId);
     expect(rows[3].metadata).toEqual({ mode_before: "pilot", mode_after: "all" });
-    expect((await adminQuery(`select updated_by from public.platform_rollouts where key=$1`, [KEY])).rows[0].updated_by).toBe(ACTOR); // a user id, never an email
+    expect((await adminQuery(`select updated_by from public.platform_rollouts where key=$1`, [KEY])).rows[0].updated_by).toBe(ACTOR);
     await setMode("off");
   });
   it("a blocked non-admin attempt: user id only, ONE row per user per action per 10 minutes, none for an unknown action or no user", async () => {
@@ -161,14 +151,13 @@ describe("the audit row", () => {
     const log = (u: string | null, a: string) => svc(async (q) => (await q(`select public.log_refused_platform_rollout_attempt($1,$2) as r`, [u, a])).rows[0].r as boolean);
     expect(await log(user, "platform_rollout_mode_set")).toBe(true);
     for (let i = 0; i < 5; i++) expect(await log(user, "platform_rollout_mode_set")).toBe(false);
-    expect(await log(user, "platform_rollout_studio_added")).toBe(true); // a different action is its own bucket
-    expect(await log(randomUUID(), "platform_rollout_mode_set")).toBe(true); // a different user too
+    expect(await log(user, "platform_rollout_studio_added")).toBe(true);
+    expect(await log(randomUUID(), "platform_rollout_mode_set")).toBe(true);
     expect(await log(null, "platform_rollout_mode_set")).toBe(false);
     expect(await log(user, "something_else")).toBe(false);
     const rows = await audit();
     expect(rows).toHaveLength(3);
     for (const r of rows) expect(r).toMatchObject({ outcome: "blocked", actor_email: null, metadata: {} });
-    // after the window a new row is allowed again
     await adminQuery(`update public.admin_action_events set created_at = now() - interval '11 minutes' where target_type='platform_rollout' and actor_user_id=$1`, [user]);
     expect(await log(user, "platform_rollout_mode_set")).toBe(true);
   });
@@ -181,7 +170,6 @@ describe("the audit row", () => {
     expect((await audit()).length).toBe(1);
   });
 });
-
 describe("INVARIANT: switching the rollout never creates, edits or retires a machine, reading, capture or block", () => {
   it("row counts and content hashes of the studio-facing tables are identical across off, pilot, all, member changes and back", async () => {
     const m = randomUUID();
@@ -198,7 +186,6 @@ describe("INVARIANT: switching the rollout never creates, edits or retires a mac
     await adminQuery(`delete from public.studio_machines where id=$1`, [m]);
   });
 });
-
 describe("admin read", () => {
   it("returns the mode, who set it (user id), and the pilot studios by NAME in one call, and an empty-membership row when there are none", async () => {
     await setMode("pilot");
@@ -214,7 +201,6 @@ describe("admin read", () => {
     await setMode("off");
   });
 });
-
 describe("rollback", () => {
   it("is REFUSED while a mode is live or a pilot row exists, and drops cleanly once Off with no pilots", async () => {
     const RB = readFileSync("supabase/rollbacks/0362_platform_rollout_control.down.sql", "utf8");
@@ -222,14 +208,11 @@ describe("rollback", () => {
     await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/);
     await add(A.studioId);
     await setMode("off");
-    await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/); // off but a pilot row remains
+    await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/);
     await remove(A.studioId);
     await adminQuery(RB);
     expect((await adminQuery(`select to_regclass('public.platform_rollouts') as t`)).rows[0].t).toBeNull();
-    await adminQuery(readFileSync(SQL_PATH, "utf8")); // re-apply so later suites on this stack still find it
-    // The replay recreated the table as 0362 made it. Put back exactly what the later migrations on this stack add to it, or every later file
-    // that switches a studio on finds no row for its key. 0390 (Front Desk, studio_front_desk_seats) adds 'front_desk'; 0394 (split payments,
-    // ensure_visit_bill) adds 'split_payments' and keeps 'front_desk' in its list. Either, both or neither can be on a stack, so build the list.
+    await adminQuery(readFileSync(SQL_PATH, "utf8"));
     const has390 = !!(await adminQuery(`select to_regclass('public.studio_front_desk_seats') as t`)).rows[0].t;
     const has394 = !!(await adminQuery(`select to_regprocedure('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)') as f`)).rows[0].f;
     if (has390 || has394) {
@@ -240,6 +223,12 @@ describe("rollback", () => {
         await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${k}_mode_check check (key <> '${k}' or mode in ('off', 'pilot'));
           insert into public.platform_rollouts (key) values ('${k}') on conflict do nothing;`);
       }
+    }
+    if ((await adminQuery(`select to_regclass('public.studio_tax_settings') as t`)).rows[0].t) {
+      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
+        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments', 'studio_taxes'));
+        alter table public.platform_rollouts add constraint platform_rollouts_studio_taxes_mode_check check (key <> 'studio_taxes' or mode in ('off', 'pilot'));
+        insert into public.platform_rollouts (key) values ('studio_taxes') on conflict do nothing;`);
     }
   });
 });

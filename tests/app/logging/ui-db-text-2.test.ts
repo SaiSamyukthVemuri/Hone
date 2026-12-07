@@ -1,31 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { captureConsole } from "../../lib/sms/helpers/log-capture";
-
-// MSG-LOG-RAW-ERROR (UI-DB-TEXT-2). The remaining places that RETURN database
-// text to the page (or to a caller that throws or prints it): the client
-// budget, personal-notes and treatment-goal actions, the onboarding
-// state writer, the service reorder, the team invite, the area removal, the
-// recurring-break cron response and the payment-webhook attempt lookup. Every
-// case feeds a fake error whose message, details and hint carry synthetic text
-// and asserts none of it reaches the returned value, a thrown message or the
-// log; each site goes red when its old line is restored (see the PR's
-// mutation record). Synthetic values only.
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-
 const EMAIL = "leak.probe@example.test";
 const HOSTILE = `invalid input syntax for type uuid: "${EMAIL}" +1 555 010 0199 violates constraint "clients_email_key"`;
 const LEAKS = ["leak.probe", "example.test", "555 010", "5550100199", "clients_email_key", "invalid input syntax"];
-
 type Hostile = { code?: string; message: string; details: string; hint: string };
 const hostile = (code?: string): Hostile => ({ code, message: HOSTILE, details: HOSTILE, hint: HOSTILE });
-
 const world = vi.hoisted(() => ({
   script: (_table: string, _verb: string): { data: unknown; error: unknown } => ({ data: null, error: null }),
 }));
-
 function makeClient() {
   const builder = (table: string) => {
     let verb = "select";
@@ -50,7 +34,6 @@ function makeClient() {
     rpc: (name: string) => Promise.resolve(world.script(`rpc:${name}`, "rpc")),
   };
 }
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => makeClient() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => makeClient() }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -63,7 +46,6 @@ vi.mock("@/lib/sessions/session-lineage", () => ({ assertSessionForClient: async
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {} }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderSchedulerHealthAlert: async () => {} }));
-
 let logs: ReturnType<typeof captureConsole>;
 beforeEach(() => {
   logs = captureConsole();
@@ -71,7 +53,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
 function expectNoLeak(value: unknown, text = logs.text()) {
   const out = typeof value === "string" ? value : JSON.stringify(value);
   for (const leak of LEAKS) {
@@ -79,14 +60,11 @@ function expectNoLeak(value: unknown, text = logs.text()) {
     expect(text, `log carries "${leak}"`).not.toContain(leak);
   }
 }
-
 function form(entries: Record<string, string>): FormData {
   const f = new FormData();
   for (const [k, v] of Object.entries(entries)) f.set(k, v);
   return f;
 }
-
-// The client row exists; the named table/verb fails.
 function failAt(table: string, verb: string, error: Hostile) {
   world.script = (t, v) => {
     if (t === "clients" && v === "select") return { data: { id: "c1" }, error: null };
@@ -97,7 +75,6 @@ function failAt(table: string, verb: string, error: Hostile) {
 function failClientLookup(error: Hostile) {
   world.script = (t, v) => (t === "clients" && v === "select" ? { data: null, error } : { data: null, error: null });
 }
-
 describe("client actions: budget, personal notes, treatment goal", () => {
   it("budget context: the lookup (:94) and the save (:111)", async () => {
     const { updateClientBudgetContextAction } = await import("@/app/(app)/clients/[id]/budget-context-actions");
@@ -105,12 +82,11 @@ describe("client actions: budget, personal notes, treatment goal", () => {
     const a = await updateClientBudgetContextAction(form({ client_id: "c1", budget_notes: "n", budget_level: "" }));
     expect(a).toMatchObject({ ok: false, error: expect.stringContaining("check the client") });
     expectNoLeak(a);
-    failAt("rpc:upsert_client_budget_context", "rpc", hostile("23514")); // HON-130: the same upsert, now through the invoker command
+    failAt("rpc:upsert_client_budget_context", "rpc", hostile("23514"));
     const b = await updateClientBudgetContextAction(form({ client_id: "c1", budget_notes: "n", budget_level: "" }));
     expect(b).toMatchObject({ ok: false, error: expect.stringContaining("a value could not be accepted") });
     expectNoLeak(b);
   });
-
   it("personal notes: the lookup (:77) and the save (:96)", async () => {
     const { updateClientPersonalNotesAction } = await import("@/app/(app)/clients/[id]/personal-notes-actions");
     failClientLookup(hostile("22P02"));
@@ -122,7 +98,6 @@ describe("client actions: budget, personal notes, treatment goal", () => {
     expect(b).toMatchObject({ ok: false, error: expect.stringContaining("the record is busy") });
     expectNoLeak(b);
   });
-
   it("treatment goal: the lookup (:52) and the save (:71)", async () => {
     const { upsertTreatmentGoalAction } = await import("@/app/(app)/clients/[id]/treatment-time-actions");
     const fields = { client_id: "c1", estimated_hours: "10", status: "active" };
@@ -136,7 +111,6 @@ describe("client actions: budget, personal notes, treatment goal", () => {
     expectNoLeak(b);
   });
 });
-
 describe("lib/onboarding/state.ts :75", () => {
   it("the setup-progress write returns a fixed sentence to the wizard", async () => {
     world.script = (_t, v) => (v === "upsert" ? { data: null, error: hostile("42501") } : { data: null, error: null });
@@ -147,7 +121,6 @@ describe("lib/onboarding/state.ts :75", () => {
     expect(logs.events().find((e) => e.event === "onboarding_state_save_failed")).toMatchObject({ code: "42501" });
   });
 });
-
 describe("settings: service reorder and team invite", () => {
   it("moveServiceAction: a database failure that is not the stale-position signal", async () => {
     world.script = (t) => (t === "rpc:reorder_studio_service" ? { data: null, error: hostile("22P02") } : { data: null, error: null });
@@ -156,7 +129,6 @@ describe("settings: service reorder and team invite", () => {
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("reorder the services") });
     expectNoLeak(r);
   });
-
   it("moveServiceAction: the stale-position signal keeps its meaning", async () => {
     world.script = (t) => (t === "rpc:reorder_studio_service" ? { data: null, error: { code: "40001", message: HOSTILE } } : { data: null, error: null });
     const { moveServiceAction } = await import("@/app/(app)/settings/services/actions");
@@ -164,7 +136,6 @@ describe("settings: service reorder and team invite", () => {
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("The service order changed") });
     expectNoLeak(r);
   });
-
   it("invitePractitionerAction: the invitation insert", async () => {
     world.script = (t, v) => (t === "pending_invitations" && v === "insert" ? { data: null, error: hostile("22P02") } : { data: null, error: null });
     const { invitePractitionerAction } = await import("@/app/(app)/settings/team/actions");
@@ -173,10 +144,8 @@ describe("settings: service reorder and team invite", () => {
     expectNoLeak(r);
   });
 });
-
 describe("area removal: only the function's own sentences are shown", () => {
   const input = { clientId: "c1", sessionId: "se1", blockId: "b1", reason: "entered on the wrong client" };
-
   it("a table CHECK failure (same 23514) carrying database text is the generic message", async () => {
     world.script = (t) => (t === "rpc:soft_delete_session_area" ? { data: null, error: hostile("23514") } : { data: null, error: null });
     const { removeSessionAreaAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
@@ -184,9 +153,7 @@ describe("area removal: only the function's own sentences are shown", () => {
     expect(r).toEqual({ ok: false, error: "Couldn't remove the area right now. Please try again." });
     expectNoLeak(r);
   });
-
 });
-
 describe("the recurring-break cron response", () => {
   it("failures[] in the response body carry a closed code, never the RPC's message", async () => {
     world.script = (t) => {
@@ -203,7 +170,6 @@ describe("the recurring-break cron response", () => {
     expectNoLeak(body);
   });
 });
-
 describe("payment webhook attempt lookup (payment path)", () => {
   it("a lookup failure throws a closed code, not the database text", async () => {
     world.script = (t) => (t === "payment_charge_attempts" ? { data: null, error: hostile("23505") } : { data: null, error: null });

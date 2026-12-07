@@ -9,35 +9,17 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
-// PR #252 (migration 0089): Imported Treatment Memory, proven on the
-// REAL migrated local database.
-//
-//   import_batches / imported_treatment_memories
-//     SELECT  any active member        INSERT  owner only
-//     UPDATE  owner only (soft void)    DELETE  nobody (no policy)
-//   imported_treatment_memory_audit_events
-//     SELECT  any active member; written ONLY by the security-definer
-//     trigger (append-only), studio-scoped, cross-studio isolated.
-//
-// Plus: source_type CHECK, required client_id, and import_batch_id
-// on delete RESTRICT.
-
-let s: SeededStudio; // owner studio
+let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let foreign: SeededStudio;
 let batchId: string;
 let memoryId: string;
-
 beforeAll(async () => {
   s = await seedStudio("imported");
   member = await seedMember(s, "imported-member");
   foreign = await seedStudio("imported-foreign");
   batchId = randomUUID();
   memoryId = randomUUID();
-
-  // The OWNER imports a batch and a memory (so audit rows carry a real
-  // actor and the rows exist for read/void/cross-studio assertions).
   await userQuery(
     s.userId,
     `insert into public.import_batches
@@ -54,11 +36,9 @@ beforeAll(async () => {
     [memoryId, s.studioId, s.clientId, batchId, s.userId],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("owner imports; the audit trigger records 'created' with the owner as actor", () => {
   it("the seeded batch + memory exist (owner INSERT succeeded)", async () => {
     const b = await adminQuery(
@@ -72,7 +52,6 @@ describe("owner imports; the audit trigger records 'created' with the owner as a
     expect(b.rowCount).toBe(1);
     expect(m.rowCount).toBe(1);
   });
-
   it("a 'created' audit event was written for each, with the owner practitioner as actor", async () => {
     const batchAudit = await adminQuery(
       `select action, actor_practitioner_id, actor_user_id
@@ -84,7 +63,6 @@ describe("owner imports; the audit trigger records 'created' with the owner as a
     expect(batchAudit.rows[0].action).toBe("created");
     expect(batchAudit.rows[0].actor_practitioner_id).toBe(s.practitionerId);
     expect(batchAudit.rows[0].actor_user_id).toBe(s.userId);
-
     const memAudit = await adminQuery(
       `select action from public.imported_treatment_memory_audit_events
         where record_type = 'imported_treatment_memory' and record_id = $1`,
@@ -94,7 +72,6 @@ describe("owner imports; the audit trigger records 'created' with the owner as a
     expect(memAudit.rows[0].action).toBe("created");
   });
 });
-
 describe("write access: owner only", () => {
   it("a non-owner member cannot INSERT an import batch", async () => {
     await expect(
@@ -106,7 +83,6 @@ describe("write access: owner only", () => {
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("a non-owner member cannot INSERT an imported memory", async () => {
     await expect(
       userQuery(
@@ -118,7 +94,6 @@ describe("write access: owner only", () => {
       ),
     ).rejects.toThrow(/row-level security/i);
   });
-
   it("an owner of ANOTHER studio cannot INSERT into this studio", async () => {
     await expect(
       userQuery(
@@ -130,7 +105,6 @@ describe("write access: owner only", () => {
     ).rejects.toThrow(/row-level security/i);
   });
 });
-
 describe("read access: same-studio members yes, cross-studio no", () => {
   it("a studio member can SELECT import batches and imported memories", async () => {
     const batches = await userQuery(
@@ -146,7 +120,6 @@ describe("read access: same-studio members yes, cross-studio no", () => {
     expect(Number(batches.rowCount)).toBeGreaterThanOrEqual(1);
     expect(Number(memories.rowCount)).toBeGreaterThanOrEqual(1);
   });
-
   it("a cross-studio user sees neither batches nor memories", async () => {
     const batches = await userQuery(
       foreign.userId,
@@ -162,7 +135,6 @@ describe("read access: same-studio members yes, cross-studio no", () => {
     expect(memories.rowCount).toBe(0);
   });
 });
-
 describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
   it("a non-owner member cannot void (UPDATE) a memory", async () => {
     const r = await userQuery(
@@ -174,7 +146,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
     );
     expect(r.rowCount).toBe(0);
   });
-
   it("a cross-studio user cannot void a memory", async () => {
     const r = await userQuery(
       foreign.userId,
@@ -184,7 +155,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
     );
     expect(r.rowCount).toBe(0);
   });
-
   it("the owner CAN void a memory, and the audit logs 'updated' including voided_at", async () => {
     const r = await userQuery(
       s.userId,
@@ -204,11 +174,9 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
     expect(audit.rowCount).toBe(1);
     expect(audit.rows[0].changed_fields).toContain("voided_at");
     expect(audit.rows[0].changed_fields).toContain("void_reason");
-    // The acting owner is resolved into the audit event.
     expect(audit.rows[0].actor_practitioner_id).toBe(s.practitionerId);
     expect(audit.rows[0].actor_user_id).toBe(s.userId);
   });
-
   it("the owner CAN void a whole batch", async () => {
     const r = await userQuery(
       s.userId,
@@ -219,10 +187,7 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
     );
     expect(r.rowCount).toBe(1);
   });
-
   it("neither member nor owner can hard-DELETE imported memory; the row survives", async () => {
-    // DELETE is revoked from authenticated (privilege layer), so the
-    // attempt errors before RLS — there is no silent no-op delete path.
     await expect(
       userQuery(
         member.userId,
@@ -243,7 +208,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
     );
     expect(survives.rowCount).toBe(1);
   });
-
   it("neither member nor owner can hard-DELETE an import batch; the row survives", async () => {
     await expect(
       userQuery(s.userId, `delete from public.import_batches where id = $1`, [batchId]),
@@ -254,7 +218,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
     );
     expect(survives.rowCount).toBe(1);
   });
-
   it("no authenticated user can TRUNCATE any of the three tables (RLS-exempt hole closed)", async () => {
     for (const table of [
       "public.imported_treatment_memories",
@@ -268,7 +231,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
         userQuery(member.userId, `truncate ${table} cascade`),
       ).rejects.toThrow(/permission denied/i);
     }
-    // Rows survive the attempts.
     const m = await adminQuery(
       `select id from public.imported_treatment_memories where id = $1`,
       [memoryId],
@@ -276,7 +238,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
     expect(m.rowCount).toBe(1);
   });
 });
-
 describe("audit trail: member-readable, cross-studio isolated, append-only", () => {
   it("a member can read the import audit trail; a cross-studio user cannot", async () => {
     const memberView = await userQuery(
@@ -294,11 +255,7 @@ describe("audit trail: member-readable, cross-studio isolated, append-only", () 
     );
     expect(foreignView.rowCount).toBe(0);
   });
-
   it("no normal authenticated user can INSERT, UPDATE, or DELETE audit rows (privilege-revoked, trigger-only)", async () => {
-    // INSERT/UPDATE/DELETE are revoked from authenticated on the audit
-    // table, so every direct write errors at the privilege layer; rows are
-    // written ONLY by the security-definer trigger.
     await expect(
       userQuery(
         s.userId,
@@ -325,7 +282,6 @@ describe("audit trail: member-readable, cross-studio isolated, append-only", () 
     ).rejects.toThrow(/permission denied/i);
   });
 });
-
 describe("constraints: provenance, required client, restricted batch FK", () => {
   it("source_type is constrained to the known set", async () => {
     await expect(
@@ -336,7 +292,6 @@ describe("constraints: provenance, required client, restricted batch FK", () => 
       ),
     ).rejects.toThrow(/check constraint/i);
   });
-
   it("client_id is required on imported memory", async () => {
     await expect(
       adminQuery(
@@ -347,9 +302,7 @@ describe("constraints: provenance, required client, restricted batch FK", () => 
       ),
     ).rejects.toThrow(/not-null|null value/i);
   });
-
   it("a batch with imported memories cannot be hard-deleted (on delete RESTRICT)", async () => {
-    // Fresh, isolated pair so this never depends on other tests.
     const b = randomUUID();
     const m = randomUUID();
     await adminQuery(

@@ -12,34 +12,17 @@ import type { MissingRecordsAssistant } from "@/lib/dashboard/missing-records-as
 import type { ClientsNeedingAttention } from "@/lib/dashboard/clients-needing-attention";
 import type { ProcedureActionMetrics } from "@/lib/dashboard/practice-metrics";
 import { COMPOSED_DASHBOARD } from "../../app/dashboard/helpers/composed-dashboard";
-
-// ===========================================================================
-// Dashboard V2 Part 2B — ONE To-do model.
-// ===========================================================================
-//
-// These are BEHAVIOURAL tests against the normalizer, not snapshot tests
-// against markup. The product law under test:
-//
-//     Completed work disappears. Unfinished work comes back to To do.
-//
-// and the structural law:
-//
-//     four domains → one normalization/dedupe layer → one list
-
 const TODAY = "2026-08-09";
-
 function assistant(
   items: MissingRecordsAssistant["items"],
 ): MissingRecordsAssistant {
   return { items, hasItems: items.length > 0, totalFound: items.length };
 }
-
 function attention(
   clients: ClientsNeedingAttention["clients"],
 ): ClientsNeedingAttention {
   return { totalClients: clients.length, clients, scanCapped: false };
 }
-
 const NO_METRICS: ProcedureActionMetrics = {
   reviewedSessions: 0,
   incompleteRecords: 0,
@@ -47,7 +30,6 @@ const NO_METRICS: ProcedureActionMetrics = {
   aftercareNotMarked: 0,
   recordsMissingDetails: 0,
 };
-
 const NO_STUDIO: BuildDashboardTodoInput["studio"] = {
   isOwner: true,
   intakesAwaitingReviewCount: 0,
@@ -58,7 +40,6 @@ const NO_STUDIO: BuildDashboardTodoInput["studio"] = {
     payoutsEnabled: true,
   },
 };
-
 function input(
   over: Partial<BuildDashboardTodoInput> = {},
 ): BuildDashboardTodoInput {
@@ -72,7 +53,6 @@ function input(
     ...over,
   };
 }
-
 function aftercareItem(clientId: string, clientName: string, sessionId: string) {
   return {
     id: `aftercare:${sessionId}`,
@@ -87,7 +67,6 @@ function aftercareItem(clientId: string, clientName: string, sessionId: string) 
     chip: "Aftercare not marked",
   };
 }
-
 function attentionClient(
   clientId: string,
   clientName: string,
@@ -105,9 +84,6 @@ function attentionClient(
     ...over,
   };
 }
-
-// ---------------------------------------------------------------------------
-
 describe("To-do model — all four source domains are still represented", () => {
   const built = buildDashboardTodo(
     input({
@@ -126,7 +102,6 @@ describe("To-do model — all four source domains are still represented", () => 
       studio: { ...NO_STUDIO, intakesAwaitingReviewCount: 2 },
     }),
   );
-
   it.each([
     ["Follow-up assistant (record gaps)", "aftercare"],
     ["Action needed (clinical treatment memory)", "treatment_memory"],
@@ -135,17 +110,13 @@ describe("To-do model — all four source domains are still represented", () => 
   ])("%s survives into the unified list", (_label, kind) => {
     expect(built.items.map((i) => i.kind)).toContain(kind);
   });
-
   it("produces ONE list, not four groups", () => {
     expect(built.items).toHaveLength(4);
     expect(built.hasItems).toBe(true);
   });
-
 });
-
 describe("To-do model — deterministic ordering", () => {
   it("orders by priority tier, and the tiers are the documented ones", () => {
-    // Blocking (10s) < record gaps (20s) < context (30s) < soft nudges (40s).
     expect(TODO_PRIORITY.intake_review).toBeLessThan(TODO_PRIORITY.charting);
     expect(TODO_PRIORITY.charting).toBeLessThan(TODO_PRIORITY.aftercare);
     expect(TODO_PRIORITY.aftercare).toBeLessThan(TODO_PRIORITY.probe_lot);
@@ -159,14 +130,12 @@ describe("To-do model — deterministic ordering", () => {
       TODO_PRIORITY.payment_setup,
     );
   });
-
   it("the assistant's own 1..5 relative order is preserved, not re-litigated", () => {
     const order = (
       ["charting", "aftercare", "probe_lot", "intake_incomplete"] as const
     ).map((k) => TODO_PRIORITY[k]);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
-
   it("a blocking studio item outranks every record gap", () => {
     const built = buildDashboardTodo(
       input({
@@ -176,7 +145,6 @@ describe("To-do model — deterministic ordering", () => {
     );
     expect(built.items[0].kind).toBe("intake_review");
   });
-
   it("expired stock is blocking; expiring-soon is not", () => {
     const built = buildDashboardTodo(
       input({
@@ -205,7 +173,6 @@ describe("To-do model — deterministic ordering", () => {
       kinds.indexOf("supply_expiry:soon"),
     );
   });
-
   it("ties break newest-first, then by id — a TOTAL order", () => {
     const mk = (id: string, occurredAt: string | null): DashboardTodoItem => ({
       id,
@@ -221,18 +188,13 @@ describe("To-do model — deterministic ordering", () => {
     const older = mk("aftercare:a", "2026-01-01T00:00:00.000Z");
     const newer = mk("aftercare:b", "2026-06-01T00:00:00.000Z");
     expect(compareTodoItems(newer, older)).toBeLessThan(0);
-
-    // Same timestamp -> id decides, deterministically and symmetrically.
     const sameA = mk("aftercare:a", "2026-06-01T00:00:00.000Z");
     const sameB = mk("aftercare:b", "2026-06-01T00:00:00.000Z");
     expect(compareTodoItems(sameA, sameB)).toBeLessThan(0);
     expect(compareTodoItems(sameB, sameA)).toBeGreaterThan(0);
     expect(compareTodoItems(sameA, sameA)).toBe(0);
-
-    // Nulls sort last within their tier.
     expect(compareTodoItems(mk("aftercare:c", null), older)).toBeGreaterThan(0);
   });
-
   it("is stable: the same input always yields the same order", () => {
     const build = () =>
       buildDashboardTodo(
@@ -251,19 +213,14 @@ describe("To-do model — deterministic ordering", () => {
     );
   });
 });
-
 describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
   it("PINNED: the same unresolved aftercare cannot appear twice for one client", () => {
-    // Two aftercare rows reach the normalizer for the SAME client — the exact
-    // shape the old dashboard produced when the assistant listed a session and
-    // the Action-needed tile counted the same gap over a different window.
     const built = buildDashboardTodo(
       input({
         assistant: assistant([
           aftercareItem("c1", "Maya", "s1"),
           aftercareItem("c1", "Maya", "s2"),
         ]),
-        // ...and the completeness sweep also saw it.
         metrics: { ...NO_METRICS, aftercareNotMarked: 4, reviewedSessions: 40 },
       }),
     );
@@ -271,10 +228,7 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
     expect(aftercare).toHaveLength(1);
     expect(aftercare[0].id).toBe("aftercare:c1");
   });
-
   it("the aftercare COUNT never becomes a competing row", () => {
-    // `aftercareNotMarked` and `missingProbeLots` must not create To-do rows:
-    // they are the same conditions the assistant itemizes.
     const built = buildDashboardTodo(
       input({
         metrics: {
@@ -289,20 +243,18 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
     expect(built.items).toHaveLength(0);
     expect(built.hasItems).toBe(false);
   });
-
   it("dedupe is NOT by rendered text — identical text for two clients stays two rows", () => {
     const built = buildDashboardTodo(
       input({
         assistant: assistant([
           aftercareItem("c1", "Maya", "s1"),
-          aftercareItem("c2", "Maya", "s2"), // same displayed name AND reason
+          aftercareItem("c2", "Maya", "s2"),
         ]),
       }),
     );
     expect(built.items).toHaveLength(2);
     expect(built.items.map((i) => i.subject.id).sort()).toEqual(["c1", "c2"]);
   });
-
   it("two genuinely distinct unresolved items for ONE client remain two", () => {
     const built = buildDashboardTodo(
       input({
@@ -324,10 +276,7 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
       "probe_lot",
     ]);
   });
-
   it("intake AWAITING REVIEW and intake INCOMPLETE are never collapsed", () => {
-    // Different states of different rows, different actions. The assistant
-    // deliberately excludes submitted intakes; that must survive normalization.
     const built = buildDashboardTodo(
       input({
         assistant: assistant([
@@ -352,10 +301,6 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
       "intake_review",
     ]);
   });
-
-  // DASH-TRUTH-01. A plan for the next visit is CLINICAL MEMORY. It is not
-  // unresolved work merely because nothing has been rebooked, so it neither
-  // creates a To-do nor contributes a reason to one.
   it("P1 plan-only produces NO treatment-memory To-do at all", () => {
     const built = buildDashboardTodo(
       input({
@@ -365,7 +310,6 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
     expect(built.items).toHaveLength(0);
     expect(built.hasItems).toBe(false);
   });
-
   it("P3 watch + plan keeps the row for the WATCH, and never names the plan", () => {
     const built = buildDashboardTodo(
       input({
@@ -379,7 +323,6 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
     expect(built.items[0].reason).toContain("Watch note");
     expect(built.items[0].reason).not.toContain("Plan for next visit");
   });
-
   it("P4 reaction + plan keeps the row for the REACTION, and never names the plan", () => {
     const built = buildDashboardTodo(
       input({
@@ -395,7 +338,6 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
     expect(built.items[0].reason).toContain("Blistering");
     expect(built.items[0].reason).not.toContain("Plan for next visit");
   });
-
   it("no To-do reason anywhere can name the plan", () => {
     const built = buildDashboardTodo(
       input({
@@ -410,7 +352,6 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
     }
   });
 });
-
 describe("To-do model — one client's item never adopts another's identity", () => {
   it("subject, href and id all stay bound to the same client", () => {
     const built = buildDashboardTodo(
@@ -447,7 +388,6 @@ describe("To-do model — one client's item never adopts another's identity", ()
     expect(byClient.get("client-c")!.subject.label).toBe("Cara");
   });
 });
-
 describe("To-do model — completed work disappears", () => {
   it.each([
     [
@@ -502,7 +442,6 @@ describe("To-do model — completed work disappears", () => {
     expect(buildDashboardTodo(unresolved()).items.length).toBeGreaterThan(0);
     expect(buildDashboardTodo(resolved()).items).toHaveLength(0);
   });
-
   it("a supply with no expiry recorded never becomes a to-do", () => {
     const built = buildDashboardTodo(
       input({
@@ -519,7 +458,6 @@ describe("To-do model — completed work disappears", () => {
     expect(built.items).toHaveLength(0);
   });
 });
-
 describe("To-do model — existing actions are preserved, none are dead", () => {
   it("the assistant's deep links survive verbatim", () => {
     const deep = "/clients/c1/sessions/new?appointment_id=appt-1";
@@ -546,7 +484,6 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
       label: "Chart appointment",
     });
   });
-
   it.each([
     ["intake_review", "/clients", { intakesAwaitingReviewCount: 1 }],
     ["no_services", "/settings/services", { activeServicesCount: 0 }],
@@ -557,7 +494,6 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
     const item = built.items.find((i) => i.kind === kind)!;
     expect(item.action.href).toBe(href);
   });
-
   it("the payment nudge keeps its precedence ladder and its route", () => {
     const at = (over: Record<string, boolean>) =>
       buildDashboardTodo(
@@ -573,7 +509,6 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
           },
         }),
       ).items.find((i) => i.kind === "payment_setup");
-
     expect(at({ hasAccount: false })!.reason).toBe("Stripe not connected yet");
     expect(at({ onboardingCompleted: false })!.reason).toBe(
       "Stripe setup not finished",
@@ -582,7 +517,6 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
       "Payout setup needs attention",
     );
     expect(at({})).toBeUndefined();
-    // Only ever ONE payment row, even when several steps are unmet.
     const many = buildDashboardTodo(
       input({
         studio: {
@@ -597,7 +531,6 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
     );
     expect(many.items.filter((i) => i.kind === "payment_setup")).toHaveLength(1);
   });
-
   it("non-owners never see owner-only setup items", () => {
     const built = buildDashboardTodo(
       input({
@@ -615,7 +548,6 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
     );
     expect(built.items).toHaveLength(0);
   });
-
   it("every emitted action href is a real internal route, never a placeholder", () => {
     const built = buildDashboardTodo(
       input({
@@ -649,14 +581,12 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
     }
   });
 });
-
 describe("To-do model — empty state", () => {
   it("nothing unresolved => no items at all", () => {
     const built = buildDashboardTodo(input());
     expect(built.items).toEqual([]);
     expect(built.hasItems).toBe(false);
   });
-
   it("the list component renders ONE empty state, not four", () => {
     const src = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/todo-list.tsx"),
@@ -667,13 +597,11 @@ describe("To-do model — empty state", () => {
     expect(src).toMatch(/Nothing to do right now/);
   });
 });
-
 describe("To-do model — no I/O, no N+1", () => {
   const SRC = readFileSync(
     join(process.cwd(), "lib/dashboard/todo-model.ts"),
     "utf8",
   );
-
   it("the normalizer is synchronous and pure — it cannot query", () => {
     expect(buildDashboardTodo(input())).not.toBeInstanceOf(Promise);
     expect(SRC).not.toMatch(/\bawait\b/);
@@ -681,7 +609,6 @@ describe("To-do model — no I/O, no N+1", () => {
     expect(SRC).not.toMatch(/createClient|supabase|\.from\(/);
     expect(SRC).not.toMatch(/new Date\(|Date\.now\(/);
   });
-
   it("the rendered list issues no query inside its row loop", () => {
     const view = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/todo-list.tsx"),
@@ -693,13 +620,10 @@ describe("To-do model — no I/O, no N+1", () => {
     expect(loop).not.toMatch(/createClient|supabase|\.from\(/);
     expect(view).not.toMatch(/\basync\b/);
   });
-
   it("the page gained NO loader for the unified list", () => {
     const page = COMPOSED_DASHBOARD;
-    // buildDashboardTodo is called once, and it is not awaited.
     expect(page.match(/buildDashboardTodo\(/g) ?? []).toHaveLength(1);
     expect(page).not.toMatch(/await buildDashboardTodo/);
-    // The remaining domain loaders are still called exactly once each.
     for (const re of [
       /getMissingRecordsAssistant\(/g,
       /getExpiringSterileItems\(/g,

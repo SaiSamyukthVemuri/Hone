@@ -3,30 +3,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { compactBeforeToday } from "@/lib/dashboard/before-today-previews";
 import type { BeforeToday } from "@/lib/sessions/before-today";
-
-// PR #212: compact Before-today previews on the Dashboard Today
-// roster. Same PR #211 pipeline, compacted; four batched reads for
-// the whole roster, never per-appointment.
-//
-// CLIN-BEFORE-TODAY-F2: those four reads now report their own outcome, and the
-// fail-closed behaviour is proven behaviourally in
-// tests/lib/dashboard/before-today-fail-closed.test.ts. Everything here is a
-// SUCCESSFUL read.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const PAGE = read("app/(app)/dashboard/page.tsx");
 const PREVIEWS = read("lib/dashboard/before-today-previews.ts");
 const SNAPSHOT = read("app/(app)/dashboard/practice-snapshot.tsx");
 const OVERVIEW = read("app/(app)/clients/[id]/page.tsx");
-
 function briefing(over: Partial<BeforeToday> = {}): BeforeToday {
   return {
-    // CLIN-BEFORE-TODAY-F2: the dashboard preview path DOES set this now, and
-    // `compactBeforeToday` branches on it before `hasHistory`. Every briefing
-    // in this file is one that was read, so it is false throughout.
     unavailable: false,
     hasHistory: true,
     lastTreated: {
@@ -59,7 +44,6 @@ function briefing(over: Partial<BeforeToday> = {}): BeforeToday {
     ...over,
   };
 }
-
 describe("compactBeforeToday", () => {
   it("no charted history collapses to the compact empty state", () => {
     const p = compactBeforeToday(
@@ -68,7 +52,6 @@ describe("compactBeforeToday", () => {
     expect(p.hasHistory).toBe(false);
     expect(p.rememberLine).toBeNull();
   });
-
   it("Watch wins over Plan for the single Remember line", () => {
     expect(compactBeforeToday(briefing()).rememberLine).toBe(
       "start lower next time",
@@ -94,7 +77,6 @@ describe("compactBeforeToday", () => {
     );
     expect(none.rememberLine).toBeNull();
   });
-
   it("records line summarizes (count, not checklist) and agrees with the full card", () => {
     expect(compactBeforeToday(briefing()).recordsLine).toBe(
       "Records look complete.",
@@ -106,7 +88,6 @@ describe("compactBeforeToday", () => {
       compactBeforeToday(briefing({ reminders: ["a", "b"] })).recordsLine,
     ).toBe("Records: 2 reminders");
   });
-
   it("setup line passes through; null means Not recorded at render time", () => {
     expect(compactBeforeToday(briefing()).setupLine).toBe(
       "27.12 MHz · Ballet F3 · Thermolysis",
@@ -116,14 +97,11 @@ describe("compactBeforeToday", () => {
     ).toBeNull();
   });
 });
-
 describe("placement + reuse", () => {
-
   it("preview is NOT in the snapshot metric cards; full card stays on the Overview", () => {
     expect(SNAPSHOT).not.toMatch(/BeforeToday|Remember:/);
     expect(OVERVIEW).toMatch(/<BeforeTodayCard/);
   });
-
   it("the preview reuses the exact PR #211 pipeline (no duplicated rules)", () => {
     for (const fn of [
       "pickLastTreatment",
@@ -136,23 +114,17 @@ describe("placement + reuse", () => {
       expect(PREVIEWS).toMatch(new RegExp(fn));
     }
   });
-
   it("batched: four bounded reads for the roster, never per-appointment", () => {
-    // sessions, session_blocks, clients, and (migration 0128) session_block_areas
-    // — each ONE bounded query over the whole roster, never a per-appointment or
-    // per-session read (no N+1). The areas read is keyed by the loaded block ids.
     expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
     expect(PREVIEWS).toMatch(/\.in\("client_id", ids\)/);
     expect(PREVIEWS).toMatch(/\.in\("session_id", sessionIds\)/);
     expect(PREVIEWS).toMatch(/\.from\("session_block_areas"\)/);
     expect(PREVIEWS).toMatch(/\.in\(\s*\n?\s*"session_block_id",/);
-    // One previews call per page load, fed with the whole roster.
     expect(PAGE).toMatch(
       /getBeforeTodayPreviews\(\s*\n?\s*studio\.id,\s*\n?\s*visibleAppointments\.map/,
     );
   });
 });
-
 describe("safety", () => {
   it("read-only and no unsafe wording", () => {
     expect(PREVIEWS).not.toMatch(/\.insert\(|\.update\(|\.delete\(/);

@@ -3,11 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// The dismissals gate (HONE_DASHBOARD_DISMISSALS_ENABLED, default OFF). Migration 0298 is held, so the app must ship and work with the
-// gate OFF: no Dismiss, no Dismissed view, no "could not read" note, none of the three database commands called. The one count in the
-// heading and the unpaid reminders (authoritative amounts, 90 days / All outstanding) do not depend on it.
-
 const rpc = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<{ data: unknown; error: unknown }> => ({ data: { ok: true, changed: true }, error: null })));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: vi.fn(async () => ({ practitioner: { role: "owner" }, studio: { id: "studio-1" } })),
@@ -16,19 +11,15 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ rpc
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), redirect: vi.fn() }));
 vi.mock("next/link", () => ({ default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never), useLinkStatus: () => ({ pending: false }) }));
-
 const { dashboardDismissalsEnabled } = await import("@/lib/dashboard/dismissals-gate");
 const { dismissAttentionAction, restoreAttentionAction } = await import("@/app/(app)/dashboard/attention-actions");
 const { NeedsAttentionPanel } = await import("@/app/(app)/dashboard/needs-attention-panel");
 const { buildNeedsAttention } = await import("@/lib/dashboard/needs-attention-model");
-
 const read = (p: string) => readFileSync(p, "utf8");
-
 beforeEach(() => {
   vi.unstubAllEnvs();
   rpc.mockClear();
 });
-
 describe("the gate fails closed", () => {
   it("is ON only for exactly the string true", () => {
     expect(dashboardDismissalsEnabled()).toBe(false);
@@ -40,7 +31,6 @@ describe("the gate fails closed", () => {
     expect(dashboardDismissalsEnabled()).toBe(true);
   });
 });
-
 describe("gate OFF: the actions do nothing", () => {
   it("an owner's dismiss and restore are refused as unavailable and call no command", async () => {
     expect(await dismissAttentionAction("intake:c1:intake_review", "t1")).toEqual({ ok: false, code: "unavailable" });
@@ -48,7 +38,6 @@ describe("gate OFF: the actions do nothing", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 });
-
 describe("gate OFF: the panel", () => {
   const model = buildNeedsAttention({
     assistant: { items: [], hasItems: false, totalFound: 0, allItems: [], allTotal: 0 } as never,
@@ -61,7 +50,6 @@ describe("gate OFF: the panel", () => {
     unavailableChecks: [],
   } as never);
   const render = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: model, isOwner: true, ...over } as never));
-
   it("an owner sees no Dismiss, no Dismissed view and no note, by default and even if the read had failed", () => {
     for (const html of [render(), render({ dismissalsEnabled: false }), render({ dismissalsEnabled: false, dismissalsUnavailable: true })]) {
       expect(html).not.toContain("attention-dismiss");
@@ -72,11 +60,9 @@ describe("gate OFF: the panel", () => {
     }
   });
 });
-
 describe("source pins: gate OFF never calls the three commands", () => {
   const actions = read("app/(app)/dashboard/attention-actions.ts");
   const stack = read("app/(app)/dashboard/secondary-stack.tsx");
-
   it("each command name appears only in the actions file and the store, nowhere else in app/ or lib/", () => {
     const out = execFileSync("grep", ["-rlE", "dismiss_attention_item|restore_attention_item|list_dismissed_attention", "app", "lib"], { encoding: "utf8" })
       .split("\n")

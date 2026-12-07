@@ -1272,6 +1272,22 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Practitioner-attested settlement of a visit (paid cash / e-transfer / another way / waived / still owes), live since migration 0187. Customer-owned financial truth. Field review first: the table carries actor attribution and supersession lineage, and the export shape has to state that an attestation is not a Stripe receipt.",
   },
+  studio_tax_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The studio's tax settings history (migration 0432), one append-only version per change: tax name and rate, registration number, start date, pricing mode, the accountant-confirmed rules with who confirmed them and a reference, and whether collection was on. Customer-owned tax record. NOT included in this CSV export yet: field review first, together with the tax columns on the sale and refund tables, so a studio's taxes are exported as one coherent set.",
+  },
+  studio_tax_services: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Which of the studio's services are taxed (migration 0432), with who decided and when. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+  },
   studios: {
     kind: "pending",
     ticket: "TRUTH-01B",

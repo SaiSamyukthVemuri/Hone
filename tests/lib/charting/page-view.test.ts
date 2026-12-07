@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { chartingViewForPage } from "@/lib/charting/page-view";
-
 const stored = (v: unknown) => vi.fn(async () => ({ full_name: "Avery Example", charting_view: v }));
-
 describe("turning the rollout off, end to end (the decision the page makes)", () => {
   it("rollout off: no toggle, Current, even with New stored, and the profile is not even read", async () => {
     const read = stored("new");

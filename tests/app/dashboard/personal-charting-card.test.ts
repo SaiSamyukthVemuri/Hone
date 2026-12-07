@@ -3,10 +3,8 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PersonalChartingCard } from "@/app/(app)/dashboard/personal-charting-card";
-
 const html = (m: Parameters<typeof PersonalChartingCard>[0]["metrics"]) =>
   renderToStaticMarkup(createElement(PersonalChartingCard, { metrics: m }));
-
 describe("PersonalChartingCard", () => {
   it("a failed read is stated, never 0/0", () => {
     const out = html(null);

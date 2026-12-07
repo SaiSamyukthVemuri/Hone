@@ -1,15 +1,10 @@
-// Fixture copied from the Overview screen test: synthetic appointments and money, classified by the real finance code.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import { buildOverview, type OverviewInput, type OverviewView } from "@/lib/business-analytics/overview-model";
 import type { OverviewParams } from "@/lib/business-analytics/overview-params";
 import { resolvePeriod } from "@/lib/business-analytics/period";
-
-// Synthetic appointments and money, classified by the real finance code. Ids are recognisable so a leak can be found by searching for them.
 const NOW = "2026-11-30T20:00:00Z";
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `client-${id}`) => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
 const appointments = [
@@ -55,7 +50,6 @@ import { FIGURE_UNAVAILABLE_COPY } from "@/lib/business-analytics/figure";
 import { reconcileClientsMoney } from "@/lib/business-analytics/clients-table";
 import { clientsCsv } from "@/lib/business-analytics/clients-csv";
 import type { ClientChip, ClientSort } from "@/lib/business-analytics/clients-table";
-
 const NAMES: Record<string, string> = { "client-done-quoted": "Quinn Quoted", "client-done-over": "Olive Over", "client-done-noprice": "Nia Noprice", "client-noshow": "Nora Noshow" };
 const lookup = (names: Record<string, string> = NAMES) => ({ ok: true as const, names: new Map(Object.entries(names)) });
 const lifetime = (): OverviewInput["clients"] extends infer C ? C extends { lifetimeHistory: infer L } ? L : never : never => ({ ok: true, value: { appointments: [appt("old", "completed", "2026-10-01T15:00:00Z", "pr-1", "client-done-quoted")], money: { ok: true, value: { cardRows: [], settlementRows: [{ appointmentId: "old", method: "paid_cash", amountCents: 7000, currency: "cad", quotedAmountCents: 7000 }], legacyFeeRows: [] } as never } } });
@@ -65,19 +59,18 @@ const render = (v: OverviewView, clients = { sort: "spend" as ClientSort, chip: 
   renderToStaticMarkup(createElement(ClientsScreen, { view: v, params, clients, notices: [], practitionerOptions: [{ id: "pr-1", label: "Ada Example" }], format: fmt }));
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 const table = (v: OverviewView) => (v.clientsTable && v.clientsTable.available ? v.clientsTable.value : null);
-
 describe("the Clients tab: the table", () => {
   it("lists the clients seen in the period by display name, in spend order, with the population stated", () => {
     const html = render(view());
     expect(text(html)).toContain("This table lists the clients seen in this period");
     const names = [...html.matchAll(/<th scope="row"[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]);
-    expect(names).toEqual(["Olive Over", "Quinn Quoted", "Nia Noprice"]); // $95, $90, $30; Nora had no completed visit
+    expect(names).toEqual(["Olive Over", "Quinn Quoted", "Nia Noprice"]);
   });
   it("shows first visit, last visit and the lifetime figure through the period's last day", () => {
     const v = view();
     const rows = table(v)?.rows ?? [];
     const quinn = rows.find((r) => r.name === "Quinn Quoted");
-    expect(quinn?.firstVisitDate).toBe("2026-10-01"); // the earlier visit
+    expect(quinn?.firstVisitDate).toBe("2026-10-01");
     expect(quinn?.lastVisitDate).toBe("2026-11-05");
     expect(quinn?.lifetimePaidCents).toBe(7000 + 9000);
     expect(rows.find((r) => r.name === "Olive Over")?.lifetimePaidCents).toBe(9500);
@@ -102,7 +95,6 @@ describe("the Clients tab: the table", () => {
     expect(table(b)?.paidAcrossSeenCents).toBe(table(a)?.paidAcrossSeenCents);
   });
 });
-
 describe("the Clients tab: a failed or over-cap history read", () => {
   it("never treats the period as the whole history: first visit, gap and beyond usual are Not available with the fixed sentence", () => {
     const failed = view({}, { history: { ok: false, reason: "too_many_appointments" } });
@@ -114,7 +106,7 @@ describe("the Clients tab: a failed or over-cap history read", () => {
       expect(r.beyondUsual).toBeNull();
     }
     const quinn = rows.find((r) => r.name === "Quinn Quoted");
-    expect(quinn?.lastVisitDate).toBe("2026-11-05"); // the latest visit is in the period, so it needs no history
+    expect(quinn?.lastVisitDate).toBe("2026-11-05");
     expect(quinn?.periodPaidCents).toBe(9000);
     const html = render(failed);
     expect(html).toContain("data-history-unavailable");
@@ -130,7 +122,6 @@ describe("the Clients tab: a failed or over-cap history read", () => {
     expect(table(view())?.rows.find((r) => r.name === "Quinn Quoted")?.firstVisitDate).toBe("2026-10-01");
   });
 });
-
 describe("the Clients tab: unreadable period money", () => {
   const noMoney = () => view({}, { current: { ok: true, value: { appointments, money: { ok: false, reason: "read_failed" } } } as never });
   it("says the paid figure is unavailable with the fixed sentence, never that every client has no confirmed payment", () => {
@@ -156,11 +147,10 @@ describe("the Clients tab: unreadable period money", () => {
     expect(line).not.toMatch(/,\d+,/);
   });
 });
-
 describe("the Clients tab: sort, chip and page", () => {
   it("sorts by name, visits and last visit with the documented tiebreaks", () => {
     expect(table(view({ sort: "name" }))?.rows.map((r) => r.name)).toEqual(["Nia Noprice", "Olive Over", "Quinn Quoted"]);
-    expect(table(view({ sort: "visits" }))?.rows[0].name).toBe("Olive Over"); // one visit each, so money kept breaks the tie
+    expect(table(view({ sort: "visits" }))?.rows[0].name).toBe("Olive Over");
   });
   it("the no-next-booking chip shows clients with no confirmed booking to come, and the count says how many", () => {
     const future = [{ clientId: "client-done-over", startsAt: "2026-12-10T15:00:00Z", status: "confirmed" }];
@@ -182,7 +172,7 @@ describe("the Clients tab: sort, chip and page", () => {
       ["beyond_usual", { history: { ok: false, reason: "too_many_appointments" } }],
     ] as const) {
       const html = render(view({ chip }, over as Partial<OverviewInput>), { sort: "spend", chip, page: 1 });
-      expect(html).toContain('data-figure="cl-table"'); // the table really is unavailable
+      expect(html).toContain('data-figure="cl-table"');
       const reset = html.match(/<a[^>]*data-clients-reset=""[^>]*>(?:(?!<\/a>)[\s\S])*?All clients[\s\S]*?<\/a>/)?.[0] ?? "";
       expect(reset).not.toBe("");
       expect(reset).not.toContain("chip=");
@@ -197,14 +187,13 @@ describe("the Clients tab: sort, chip and page", () => {
     expect(text(render(view()))).toContain("Showing 1 to 3 of 3 clients.");
   });
 });
-
 describe("the Clients tab: honest when something cannot be read", () => {
   it("a lifetime read that failed affects only the lifetime column", () => {
     const v = view({ lifetimeHistory: { ok: false, reason: "too_many_appointments" } });
     const t = table(v);
     expect(t?.lifetime).toEqual({ available: false, reason: "too_many_appointments" });
     expect(t?.rows.every((r) => r.lifetimePaidCents === null)).toBe(true);
-    expect(t?.rows.map((r) => r.periodPaidCents)).toEqual([9500, 9000, 3000]); // period money is untouched
+    expect(t?.rows.map((r) => r.periodPaidCents)).toEqual([9500, 9000, 3000]);
     expect(text(render(v))).toContain(`Lifetime paid: ${FIGURE_UNAVAILABLE_COPY.too_many_appointments}`);
   });
   it("a failed name read makes the table unavailable with its sentence and leaves the cards", () => {
@@ -230,7 +219,6 @@ describe("the Clients tab: honest when something cannot be read", () => {
     expect(render(some)).not.toMatch(/Unknown/);
   });
 });
-
 describe("the Clients tab: reconciliation", () => {
   it("shows the clients' money, the money with no client, the Overview figure and the difference", () => {
     const v = view();
@@ -243,7 +231,6 @@ describe("the Clients tab: reconciliation", () => {
     expect(html).toContain("Difference");
   });
 });
-
 describe("the Clients tab: nothing personal leaves it", () => {
   it("no client id, email or phone in the markup, no link on a row, and no search field", () => {
     const html = render(view());
@@ -266,7 +253,7 @@ describe("the Clients tab: nothing personal leaves it", () => {
   it("the form submits only period, team member, dates, comparison, and the kept sort and filter", () => {
     const html = renderToStaticMarkup(createElement(ClientsScreen, { view: view(), params, clients: { sort: "name", chip: "beyond_usual", page: 3 }, notices: [], practitionerOptions: [], format: fmt }));
     const form = html.match(/<form[\s\S]*?<\/form>/)?.[0] ?? "";
-    expect([...form.matchAll(/name="([a-z]+)"/g)].map((m) => m[1]).sort()).toEqual(["chip", "compare", "from", "period", "practitioner", "sort", "to"]); // no page: a new period starts at page 1
+    expect([...form.matchAll(/name="([a-z]+)"/g)].map((m) => m[1]).sort()).toEqual(["chip", "compare", "from", "period", "practitioner", "sort", "to"]);
     expect(form).toContain('action="/financials/analytics/clients"');
   });
   it("the browser's own Print hides the table and says so in print only", () => {
@@ -283,7 +270,6 @@ describe("the Clients tab: nothing personal leaves it", () => {
     expect(csv).toContain("Paid in period across every client seen,305.00".replace("305.00", "215.00") + ",cad".toUpperCase().replace(",CAD", ",CAD"));
   });
 });
-
 describe("the Clients tab: money on a visit with no client recorded", () => {
   it("is shown on its own line, is not in any client's figure, and the difference stays zero", () => {
     const extra = [...appointments, appt("done-noclient", "completed", "2026-11-10T15:00:00Z", "pr-1", null as never)];
@@ -293,14 +279,12 @@ describe("the Clients tab: money on a visit with no client recorded", () => {
     expect(r && r.available && r.value.noClientPaidCents).toBe(4000);
     expect(r && r.available && r.value.clientsPaidCents).toBe(9000 + 9500 + 3000);
     expect(r && r.available && r.value.differenceCents).toBe(0);
-    expect(table(v)?.seen).toBe(3); // the no-client visit is not a client seen
+    expect(table(v)?.seen).toBe(3);
     expect(text(render(v))).toContain("Money on completed visits with no client recorded $40.00");
   });
 });
-
 describe("the Clients tab: a no-client visit whose payment is unverified", () => {
   it("adds nothing to the no-client money, even though part of a payment is on record", () => {
-    // 20.00 paid in cash against a 90.00 quote, no attestation: partial_payment_unverified, so the visit is UNKNOWN with 2000 cents recorded.
     const extra = [
       ...appointments,
       appt("done-noclient", "completed", "2026-11-10T15:00:00Z", "pr-1", null as never),
@@ -319,7 +303,6 @@ describe("the Clients tab: a no-client visit whose payment is unverified", () =>
     expect(r && r.available && r.value.noClientPaidCents).toBe(4000);
   });
 });
-
 describe("the Clients tab: the sort indicator under a failed read", () => {
   const paidHeader = (html: string) => [...html.matchAll(/<th scope="col"([^>]*)>([\s\S]*?)<\/th>/g)].find((m) => m[2]!.includes("Paid in period"))?.[1] ?? "";
   it("the Paid column is not marked descending while the period money could not be read", () => {
@@ -328,7 +311,6 @@ describe("the Clients tab: the sort indicator under a failed read", () => {
     expect(paidHeader(render(v))).not.toContain("aria-sort");
   });
 });
-
 describe("the Clients tab: a nonzero reconciliation difference is computed and shown", () => {
   it("completed-visit money above the clients' money plus the no-client money gives a positive difference", () => {
     const r = reconcileClientsMoney({ clientsPaidCents: 21_500, noClientPaidCents: 4_000, completedVisitsCents: 26_734 });
@@ -346,7 +328,6 @@ describe("the Clients tab: a nonzero reconciliation difference is computed and s
     expect(recon).not.toContain("Difference $0.00");
   });
 });
-
 describe("the Clients tab: a client whose every payment is unconfirmed has no lifetime figure, not $0", () => {
   it("the earlier and the current visit both have no payment on record: lifetime is null and the page says Not available", () => {
     const earlier = appt("earlier-unrecorded", "completed", "2026-10-02T15:00:00Z", "pr-1", "client-unconfirmed");
@@ -361,12 +342,11 @@ describe("the Clients tab: a client whose every payment is unconfirmed has no li
     expect(row?.lifetimePaidCents).toBeNull();
     const tr = render(v).match(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*Uma Unconfirmed[\s\S]*?<\/tr>/)?.[0] ?? "";
     const cells = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => text(m[1]).trim());
-    expect(cells[2]).toBe("Not available"); // paid in period
-    expect(cells[3]).toBe("Not available"); // lifetime paid, never $0.00
+    expect(cells[2]).toBe("Not available");
+    expect(cells[3]).toBe("Not available");
     expect(tr).not.toContain("$0.00");
   });
 });
-
 describe("the Clients spreadsheet: exact rows with nonzero values", () => {
   const extra = [...appointments, appt("done-unrecorded2", "completed", "2026-11-09T15:00:00Z", "pr-1", "client-unrecorded")];
   const nonzero = () => {
