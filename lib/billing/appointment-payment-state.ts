@@ -321,6 +321,19 @@ export async function getAppointmentPaymentStates(
 
   const supabase = await createClient();
 
+  // PERF-02. The settlement, free-visit and billed reads need only `ids`, so they
+  // start now and run alongside the sessions -> attempts pair instead of three
+  // waves after it. They are AWAITED exactly where they were, after the
+  // transaction-truth check below, so that check still decides first and a
+  // failed read still reads as unavailable. The no-op catch only marks a
+  // rejection handled while nothing awaits it; the await below still sees it.
+  const settlementLoadPromise = getAppointmentSettlements(studioId, ids, viewerIsOwner);
+  const freeLoadPromise = getFreeAppointmentIds(studioId, ids, studioTimezone);
+  const billedLoadPromise = readBilledVisits(supabase, studioId, ids);
+  for (const pending of [settlementLoadPromise, freeLoadPromise, billedLoadPromise]) {
+    pending.catch(() => undefined);
+  }
+
   // 1) Sessions for these appointments (studio-scoped + RLS). One bounded query.
   // Review 3778292139, transaction state must be TRUSTWORTHY before freeness
   // may be applied. `deriveAppointmentPaymentState` returns
@@ -429,13 +442,13 @@ export async function getAppointmentPaymentStates(
   // settled": an absence produced by a failed query is not a fact, and
   // rendering Checkout over a visit already recorded as paid in cash is exactly
   // the double-collection prompt this release removes.
-  const settlementLoad = await getAppointmentSettlements(studioId, ids, viewerIsOwner);
+  const settlementLoad = await settlementLoadPromise;
 
-  const freeLoad = await getFreeAppointmentIds(studioId, ids, studioTimezone);
+  const freeLoad = await freeLoadPromise;
 
   // HON-123. A visit with a split-payments BILL is paid when its ledger says nothing is owed and stays chargeable while something is: a $100 card
   // payment on a $225 visit is NOT "Paid" (that hid Checkout, so the balance could never be collected). A failed read is unavailable.
-  const billedLoad = await readBilledVisits(supabase, studioId, ids);
+  const billedLoad = await billedLoadPromise;
 
   for (const apptId of ids) {
     const bill = billedLoad.ok ? billedLoad.billed.get(apptId) : undefined;
