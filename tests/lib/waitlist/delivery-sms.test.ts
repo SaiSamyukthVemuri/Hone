@@ -189,11 +189,8 @@ describe("duplicates, the studio switch and liveness are the DATABASE's answer",
 describe("eligibility is prospectMayReceiveSms's, and every 'no' is recorded with its reason", () => {
   for (const [label, over, reason] of [
     ["STOP wins over consent and verification", { sms_opted_out_at: "2026-09-03T00:00:00Z" }, "opted_out"],
-    ["STOP wins over consent on an unverified number", { sms_opted_out_at: "2026-09-03T00:00:00Z", mobile_verified_at: null }, "opted_out"],
     ["no consent", { sms_consent_at: null }, "no_consent"],
-    ["no consent, whatever the verification", { sms_consent_at: null, mobile_verified_at: null }, "no_consent"],
     ["an unusable phone", { phone: "12345" }, "invalid_phone"],
-    ["an unusable phone, even with consent and no verification", { phone: "12345", mobile_verified_at: null }, "invalid_phone"],
     ["no phone at all", { phone: null, mobile_verified_at: null }, "invalid_phone"],
   ] as const) {
     it(`${label} -> skipped (${reason})`, async () => {

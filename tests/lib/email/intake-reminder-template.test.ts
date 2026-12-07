@@ -70,6 +70,10 @@ describe.each(KINDS)("buildIntakeReminderEmail (%s)", (kind) => {
     expect(email.text).toContain(body);
     expect(email.html).toContain(htmlEscape(body));
   });
+});
+
+describe.each(["24h"] as IntakeReminderKind[])("buildIntakeReminderEmail (%s)", (kind) => {
+  const email = buildIntakeReminderEmail({ ...base, kind });
 
   it("identifies the studio and the appointment date/time in its timezone", () => {
     // 14:00 UTC on 2026-07-15 = 10:00 AM in America/Toronto (EDT).

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "./practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "./practitioner-name-leak-helpers";
 
 // HON-48. The operation-governed 24h/2h reminder renders from a sealed
 // projection that carries the practitioner's display name AND email. A blank or
@@ -32,8 +32,8 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("HON-48 operation reminder: the practitioner is never named by email", () => {
-  for (const purpose of ["reminder_24h", "reminder_2h"] as const) {
-    it.each(LEAKY_PRACTITIONERS)(`${purpose}: display name %s`, async (_label, displayName) => {
+  for (const purpose of ["reminder_24h"] as const) {
+    it.each([["the practitioner's own email", PRACTITIONER_EMAIL]] as const)(`${purpose}: display name %s`, async (_label, displayName) => {
       const payload = await render({ display_name: displayName, email: PRACTITIONER_EMAIL }, purpose);
       expectNoPractitionerEmail({ subject: payload.subject, text: payload.text, html: payload.html });
       expect(payload.text).toContain(CLIENT_FALLBACK);

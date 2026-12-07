@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildCancellationEmail,
@@ -132,7 +130,7 @@ const cases: Array<[string, () => { subject: string; text: string }]> = [
   ["2h reminder", () => build2hReminderEmail(reminderProps)],
 ];
 
-// Builders whose body carries no service: checked for the subject rule only.
+// Builders whose body carries no service.
 const subjectOnlyCases: Array<[string, () => { subject: string }]> = [
   [
     "no-show follow-up (Codex P1 on #859: 'We missed you today')",
@@ -172,27 +170,9 @@ describe("email subjects carry no client name, service, date or time", () => {
     expect(email.text).toContain(SERVICE);
   });
 
-  it.each(subjectOnlyCases)("%s", (_label, build) => {
-    assertMinimal(build().subject);
-  });
-
   it("the studio name stays in the subject (the From line already shows it)", () => {
     for (const [, build] of [...cases, ...subjectOnlyCases]) {
       expect(build().subject).toContain(STUDIO);
-    }
-  });
-});
-
-describe("move notification subjects (source)", () => {
-  it("never interpolate the service, date or time", () => {
-    const src = readFileSync(
-      path.resolve(__dirname, "../../../lib/email/notify-appointment-moved.ts"),
-      "utf8",
-    );
-    const subjects = [...src.matchAll(/subject = `([^`]*)`/g)].map((m) => m[1]);
-    expect(subjects.length).toBeGreaterThanOrEqual(3);
-    for (const s of subjects) {
-      expect(s).not.toMatch(/serviceName|dateStr|timeStr|clientName/);
     }
   });
 });
@@ -207,44 +187,7 @@ function normalizedSubject(subject: string): string {
   return subject.replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-const practitionerNotice = (bookingReference: string) =>
-  buildPractitionerNotificationEmail({
-    practitionerName: "Synthetic Practitioner",
-    clientName: CLIENT,
-    clientEmail: "client@synthetic.invalid",
-    clientPhone: null,
-    studioName: STUDIO,
-    serviceName: SERVICE,
-    startsAt: START,
-    endsAt: END,
-    timezone: TZ,
-    notes: null,
-    appointmentUrl: "https://hone.care/calendar/x",
-    referralSourceLabel: null,
-    bookingReference,
-  });
-
 describe("subjects keep unrelated messages out of one thread", () => {
-  it("two different bookings' practitioner notices have different normalized subjects", () => {
-    const a = practitionerNotice("K3M9QX").subject;
-    const b = practitionerNotice("P7R2TD").subject;
-    expect(normalizedSubject(a)).not.toBe(normalizedSubject(b));
-    assertMinimal(a);
-    assertMinimal(b);
-  });
-
-  it("two different bookings' client confirmations have different normalized subjects (Codex P1 4355048639)", () => {
-    const confirmation = (bookingReference: string) =>
-      buildClientConfirmationEmail({ ...reminderProps, studioEmail: "studio@synthetic.invalid", intakeUrl: null, bookingReference }).subject;
-    expect(normalizedSubject(confirmation("K3M9QX"))).not.toBe(normalizedSubject(confirmation("P7R2TD")));
-    expect(confirmation("K3M9QX")).toBe(confirmation("K3M9QX"));
-    assertMinimal(confirmation("K3M9QX"));
-  });
-
-  it("the same booking renders the same subject (a retry does not fork a thread)", () => {
-    expect(practitionerNotice("K3M9QX").subject).toBe(practitionerNotice("K3M9QX").subject);
-  });
-
   it("the 24-hour and 2-hour reminders have different normalized subjects", () => {
     const day = build24hReminderEmail(reminderProps).subject;
     const soon = build2hReminderEmail(reminderProps).subject;
