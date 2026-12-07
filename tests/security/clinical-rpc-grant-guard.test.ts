@@ -2,22 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-// ===========================================================================
-// Authenticated-only clinical RPCs must revoke EVERY default-granted role
-// ===========================================================================
-//
+// Authenticated-only clinical RPCs must revoke EVERY default-granted role.
 // Supabase's `ALTER DEFAULT PRIVILEGES` grants EXECUTE on a newly created
 // function to `anon`, `authenticated` AND `service_role`, and PostgreSQL grants
 // it to PUBLIC. A migration that creates an authenticated-only command must
 // therefore revoke from ALL THREE of `public`, `anon` and `service_role`
 // explicitly, by name. Granting to `authenticated` does not remove the others.
-//
-// This rule has now been learned three times:
-//   * 0129 revoked only `from public`, leaving `anon` with EXECUTE — 0130 had
-//     to clean it up.
-//   * 0164 revoked `from public` and `from anon`, leaving `service_role` with
-//     EXECUTE, while its own comment claimed there was "deliberately no
-//     service_role grant". 0165 repairs it.
 //
 // The check is textual and deliberately narrow. It looks only at migrations
 // that CREATE a **directly callable** function whose body requires a non-null
