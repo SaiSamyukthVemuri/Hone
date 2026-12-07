@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import {
   SIGN_IN_BROWSER_SECRET_ENV,
   SIGN_IN_BROWSER_SECRET_UNUSABLE_EVENT,
@@ -11,7 +11,7 @@ const COOKIE_SECRET = "cookie-secret-for-the-sign-in-browser-0123456789";
 const APPOINTMENT_SECRET = "appointment-signing-secret-0123456789-abcdef";
 const EMAIL = "jane.doe@example.com";
 
-let warn: ReturnType<typeof vi.spyOn>;
+let warn: MockInstance<typeof console.warn>;
 beforeEach(() => {
   vi.unstubAllEnvs();
   vi.stubEnv(SIGN_IN_BROWSER_SECRET_ENV, COOKIE_SECRET);
