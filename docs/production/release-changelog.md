@@ -1275,3 +1275,13 @@ deployment, route smoke and human acceptance.
 | **#2040** | `01-ops/2040-release-receipt.json` | Squash-merged | Invitation refusal privacy | `4390f853c`, READY on Vercel Production (`dpl_5P1mRFvLg26ie4XYnmfvWenw6FBD`), GitHub deployment success. |
 | **#2042** | `01-ops/2042-release-receipt.json` | Squash-merged | Partial refund alerts | `d7911ba44`, READY on Vercel Production (`dpl_2NYsNbMxJndCFfs8G79ngSgoEMdp`), GitHub deployment success. |
 | **#2049** | `01-ops/2049-release-receipt.json` | Squash-merged | Studio settings cross-tab save protection | `84ca88f3e`, READY on Vercel Production (`dpl_5KdibLFvxp8xRFwvDzxxWCDFkGQH`), GitHub deployment success. |
+| **#2057** | none | Squash-merged | Production record refresh 119 | `49c6d7045`, READY on Vercel Production (`dpl_5ac5yFvqA8ZJ1wiuNnYngxQp5aXG`). |
+| **#2054** | `01-ops/2054-release-receipt.json` | Squash-merged | Lockfile advisory refresh | `c9805c7cd`, Vercel Production build `dpl_8ycrKB2jWnbWjum2bCFcgzQgtNF1` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2053** | `01-ops/2053-release-receipt.json` | Squash-merged | Platform-admin authority on account ids | `f02ebc5d5`, READY on Vercel Production (`dpl_AuKcqDW9tMHg1FTBcp3GfUXE7RBb`). |
+| **#2052** | `01-ops/2052-release-receipt.json` | Squash-merged | Exact sign-in invitation lookup | `2f196e2fa`, Vercel Production build `dpl_CMPCteaz16czzAnZ3vqXXZ3PRANF` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2051** | `01-ops/2051-release-receipt.json` | Squash-merged | Cross-studio record link switch | `a661ef9fd`, READY on Vercel Production (`dpl_F62J1BDdEage78LZkQG34yN6bgcV`). |
+| **#2061** | `01-ops/2061-release-receipt.json` | Squash-merged | Records test cleanup | `1a16393d9`, READY on Vercel Production (`dpl_8gzwathvyfuQ7d8qKcjgqiDWYFyk`). |
+| **#2060** | `01-ops/2060-release-receipt.json` | Squash-merged | Messaging test cleanup | `ef38a7352`, READY on Vercel Production (`dpl_GYNbN3NP7qWWZqpMQosRAcsJytJ1`). |
+| **#2062** | `01-ops/2062-release-receipt.json` | Squash-merged | Scheduling test cleanup | `58ffca507`, READY on Vercel Production (`dpl_6Vs7U8EjyUi5J7zmjVr48aAp5rHo`). |
+| **#2059** | `01-ops/2059-release-receipt.json` | Squash-merged | UI test cleanup | `b5bba828c`, READY on Vercel Production (`dpl_2e6NKTFW2zdPMykfs1Qf7kS1F9cp`). |
+| **#2063** | `01-ops/2063-release-receipt.json` | Squash-merged | Guard test cleanup | `9279cf56b`, READY on Vercel Production (`dpl_FK46kNjhKMV1XBJShZkqbRQUgupp`). |

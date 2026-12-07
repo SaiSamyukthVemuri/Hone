@@ -97,7 +97,6 @@ describe("storage + sanitizer + orphan cleanup unchanged", () => {
   });
 
   it("still validates the storage path is studio/client-bound (PR #276)", () => {
-    expect(ACTIONS).toMatch(/validateTreatmentImagePath/);
     expect(ACTIONS).toMatch(/buildTreatmentImagePath/);
   });
 

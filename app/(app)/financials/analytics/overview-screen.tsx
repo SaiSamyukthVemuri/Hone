@@ -46,16 +46,6 @@ import type { Fact } from "@/lib/dashboard/owner-capacity-model";
 
 import { Donut, HBars, LineChart } from "./charts";
 
-// ===========================================================================
-// The Overview screen. PRESENTATION ONLY: it renders the one OverviewView it is given and computes nothing about money or people.
-// ===========================================================================
-// Every figure goes through <Card>: an unavailable figure shows its fixed reason sentence in the same place, never a blank card, a 0 or a dropped
-// section. The view holds aggregates only, so nothing here can show a client or an appointment id, and no text names a practitioner id. A SELECTED
-// team member's id sits in the filter form's option value AND in the screen's own link hrefs (the chart toggle, Export data and Print / Save PDF here;
-// Back on the print page): owner-only, the same URL as the request. It must stay OUT of print, CSV and any chart, table or link text.
-// Colour: white, charcoal and neutral greys. A change is words and a sign, never green or red.
-// The other four tabs are drawn as plain, disabled text: no link, no route.
-
 export const OVERVIEW_PATH = "/financials/analytics";
 export const CLIENTS_PATH = "/financials/analytics/clients";
 const PERIOD_LABELS: Record<string, string> = { month_to_date: "Month to date", previous_month: "Previous month", year_to_date: "Year to date", custom: "Custom range" };
@@ -66,7 +56,6 @@ export type OverviewScreenProps = {
   notices: readonly string[];
   practitionerOptions: ReadonlyArray<{ id: string; label: string }>;
   format: (cents: number) => string;
-  /** The printable form: no controls, tabs, toggle or buttons; every disclosure open; the owner-only note as a footer. The figures are the same cards. */
   print?: boolean;
 };
 
@@ -85,7 +74,6 @@ function bucketLabel(key: string): string {
   if (!(mi >= 0 && mi < 12)) return key;
   return d ? `${Number(d)} ${MONTHS[mi]}` : `${MONTHS[mi]} ${y}`;
 }
-/** "day"/"days" or "month"/"months" for the series' own unit. */
 const unitWord = (unit: "day" | "month", n: number): string => (unit === "day" ? (n === 1 ? "day" : "days") : n === 1 ? "month" : "months");
 function asOfText(local: string): string {
   const [y, m, d] = local.split("-");
@@ -93,7 +81,6 @@ function asOfText(local: string): string {
   return mi >= 0 && mi < 12 ? `${MONTHS[mi]} ${Number(d)}, ${y}` : local;
 }
 
-/** One figure's card. `figure` unavailable renders the reason sentence; there is no other path to a blank card. */
 function Card<T>({ id, title, figure, children, note, tone = "plain", className }: { id: string; title: string; figure: Figure<T>; children: (v: T) => ReactNode; note?: ReactNode; tone?: "plain" | "soft"; className?: string }) {
   return (
     <section aria-labelledby={id} className={cx("space-y-2 rounded-xl border border-line p-4", tone === "soft" ? "bg-surface-sunken" : "bg-surface", className)} data-figure={id} data-print-hidden={className?.includes("print:hidden") ? "" : undefined}>
@@ -104,12 +91,10 @@ function Card<T>({ id, title, figure, children, note, tone = "plain", className 
   );
 }
 
-/** A figure inside a figure: unavailable when the outer one is, else the picked inner one. */
 function flatten<T, U>(outer: Figure<T>, pick: (v: T) => Figure<U>): Figure<U> {
   return outer.available ? pick(outer.value) : outer;
 }
 
-/** One ranked list: a display name and one figure per row, in the order given. No link, no id; the row key is the rank, never a client. */
 function NamedList({ rows, show, format }: { rows: readonly NamedRow[]; show: "spend" | "visits" | "gap"; format: (cents: number) => string }) {
   if (rows.length === 0) return <p className="text-sm text-fg-muted">No clients to list.</p>;
   const value = (r: NamedRow): string =>
@@ -130,16 +115,11 @@ const BIG = "text-3xl font-semibold tabular-nums tracking-tight text-fg";
 const INPUT = cx("rounded-lg border border-line bg-surface px-2 text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 export const BUTTON = cx("inline-flex items-center rounded-lg border border-line bg-surface px-4 text-sm font-medium text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING);
 
-/** A submitted date is put back in the form only when it is a plain YYYY-MM-DD; anything else (junk, a long string, a non-date) leaves the field empty rather than echoing the query. */
 const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const shownDate = (v: string | undefined): string => (v !== undefined && PLAIN_DATE.test(v) ? v : "");
 
 export function Controls({ params, options, action = OVERVIEW_PATH, hidden = [] }: { params: OverviewParams; options: OverviewScreenProps["practitionerOptions"]; action?: string; hidden?: ReadonlyArray<readonly [string, string]> }) {
   const selected = params.practitioner.kind === "one" ? params.practitioner.practitionerId : params.practitioner.kind === "unattributed" ? "unattributed" : "all";
-  // Compact controls: a period list and a team-member list. Choosing "Custom range" reveals the dates and the comparison, with no script: the form's own
-  // :has() rule shows that group while the Custom option is selected. The submit button is always there, so every choice works without script, and the
-  // submitted names and values are exactly the ones the loader's strict parser reads.
-  // The form remounts from the applied values on every navigation (PendingGetForm keys itself on the full applied address), so no per-screen key is needed here.
   return (
     <PendingGetForm action={action} className="group flex flex-wrap items-end justify-end gap-2" aria-label="Period and team member">
       <label className="flex flex-col gap-1 text-xs text-fg-muted">
@@ -186,7 +166,6 @@ export function Controls({ params, options, action = OVERVIEW_PATH, hidden = [] 
   );
 }
 
-/** The current tab is plain text. Overview and Clients carry their period/team query; Waitlist starts with its own capacity controls. Unbuilt tabs stay disabled. */
 export function Tabs({ current = "Overview", query = "" }: { current?: "Overview" | "Clients" | "Waitlist"; query?: string }) {
   const href = (t: string): string | null => (t === "Overview" ? `${OVERVIEW_PATH}${query}` : t === "Clients" ? `${CLIENTS_PATH}${query}` : t === "Waitlist" ? "/financials/analytics/waitlist" : null);
   return (
@@ -218,7 +197,6 @@ export function PageTitle() {
   );
 }
 
-/** The dates were not accepted: the header and controls stay (with what was submitted, parsed to safe values) so the owner can correct the range, and the reason sits beside them. */
 export function OverviewInvalidPeriod({ params, notices, practitionerOptions }: { params: OverviewParams; notices: readonly string[]; practitionerOptions: OverviewScreenProps["practitionerOptions"] }) {
   return (
     <div className="space-y-8">
@@ -237,12 +215,10 @@ export function OverviewInvalidPeriod({ params, notices, practitionerOptions }: 
   );
 }
 
-/** "+3.1% ..." under a headline number. A comparison that is not available says so; it is never a +0.0%. */
 function ChangeLine({ change, cmp }: { change: Change; cmp: string }) {
   return <p className="text-sm text-fg-muted">{changeText(change, cmp)}</p>;
 }
 
-/** Words for the model's difference: "$248 more collected", "$40 less collected" or "No change in collected". The screen only formats; the subtraction is the model's. */
 function differenceText(d: CollectedDifference, fmt: (c: number) => string): string {
   return d.direction === "same" ? "No change in collected" : `${fmt(d.cents)} ${d.direction} collected`;
 }
@@ -256,14 +232,12 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
         ? "These are whole calendar months. Each month's collected total can be compared with that month on Statements."
         : "This period is not whole months, so it is not compared with a Statements page. It follows the same rules applied to the same dates.";
   const chartIsMoney = params.series === "money";
-  // The filter in force, in words, so the data is never filtered without saying so. An id not in the list is a former team member.
   const showing =
     params.practitioner.kind === "all"
       ? "Everyone"
       : params.practitioner.kind === "unattributed"
         ? UNATTRIBUTED_LABEL
         : (practitionerOptions.find((o) => o.id === (params.practitioner as { practitionerId: string }).practitionerId)?.label ?? FORMER_TEAM_MEMBER_LABEL);
-  // The period line is already said once above; the model's own copy of it is not repeated.
   const periodLine = `${view.currentLabel} compared with ${cmp}.`;
   const pageNotes = view.notes.filter((n) => n !== periodLine);
   const currencyWord = view.currency ? view.currency.toUpperCase() : null;
@@ -360,7 +334,6 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
           )}
         </Card>
       </section>
-      {/* The basis of the Collected figure, in full, beside the cards it belongs to (not inside one card, so the four cards stay level). */}
       <p className="-mt-4 text-xs text-fg-muted" data-collected-basis="">{COLLECTED_LABEL}: {MONEY_BASIS_NOTE} {claim}</p>
 
       <section aria-label="Over time and returning clients" className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -444,7 +417,6 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
           <p className="text-sm text-fg-muted" data-named-omitted="">{NAMED_CLIENTS_PRINT_NOTE}</p>
         ) : (
           <>
-            {/* The browser's own Print on this page must not print names or spending either: the lists are hidden in print media and a print-only line says so. */}
             <p className="hidden text-sm text-fg-muted print:block" data-print-only-note="">{NAMED_CLIENTS_PRINT_NOTE}</p>
             <div className="grid gap-3 lg:grid-cols-3 print:hidden" data-print-hidden="">
               <Card id="ov-top-spenders" title="Top spenders" figure={flatten(view.namedClients, (n) => n.spenders)} note={TOP_SPENDERS_NOTE}>
@@ -632,4 +604,3 @@ function SplitRow({ label, value, strong = false }: { label: string; value: stri
     </tr>
   );
 }
-

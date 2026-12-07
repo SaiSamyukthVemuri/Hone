@@ -6,7 +6,6 @@ import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import { readSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { findRecordInOtherStudio, type RecordKind } from "@/lib/studio/record-in-other-studio";
 
-// Shown in place of a 404 when a staff link opens a record in another of the viewer's studios.
 export function OtherStudioRecordNotice(props: { kind: RecordKind; recordId: string; studioId: string; studioName: string }) {
   const noun = props.kind === "appointment" ? "appointment" : "client";
   return (
@@ -27,13 +26,7 @@ export function OtherStudioRecordNotice(props: { kind: RecordKind; recordId: str
   );
 }
 
-/**
- * A record page's not-found gate. Staff email links name no studio, so before the 404 this offers the viewer's other
- * active studio that holds the record. Runs only when the selected studio's read found nothing.
- */
 export async function otherStudioRecordOrNotFound(kind: RecordKind, recordId: string, currentStudioId: string) {
-  // No studio selection means the page resolved the viewer's ONE membership (two or more need a selection to get here),
-  // so there is no other studio to look in: the 404 is decided without a further read.
   if (!(await readSelectedStudioId())) notFound();
   const other = await findRecordInOtherStudio(await createClient(), {
     kind,

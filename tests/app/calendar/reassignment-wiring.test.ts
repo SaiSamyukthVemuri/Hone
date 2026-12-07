@@ -34,8 +34,8 @@ describe("Item 7 server — reassignment context + target-aware slots + submit",
     expect(ACTIONS).not.toMatch(/\.select\("id, email/);
   });
   it("fails closed on an eligibility lookup error + resolves NO slots when reassignment is required", () => {
-    expect(ACTIONS).toMatch(/if \(error\) return null; \/\/ fail closed/);
-    expect(ACTIONS).toMatch(/slotTarget = null; \/\/ reassignment required/);
+    expect(ACTIONS).toMatch(/if \(error\) return null;/);
+    expect(ACTIONS).toMatch(/slotTarget = null;/);
   });
   it("moveAppointmentAction re-validates the target and never trusts a member/forged one", () => {
     expect(ACTIONS).toMatch(/if \(reassignEnabled && requestedTarget && requestedTarget !== appt\.practitioner_id\)/);

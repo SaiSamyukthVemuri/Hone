@@ -2,12 +2,6 @@ import { createClient } from "@/lib/supabase/server";
 import { readInChunks } from "./in-chunks";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
-// The period vocabulary and its range algorithm live in the PURE layer
-// (lib/booking/reporting-period). They were defined here until PR #646:
-// this module reads service prices and payment_charge_attempts, so owning
-// them forced every surface that merely wanted to know what "this week"
-// means to depend on a money module. This module is now one of their
-// consumers, not their home. Do not re-export them from here.
 import {
   resolvePeriodRange,
   type ReportingPeriod,
@@ -16,16 +10,6 @@ import {
   getClientProcedureRecords,
   type ClientProcedureRecord,
 } from "@/lib/record-keeping/queries";
-
-// PR #208: Practice Dashboard V1 metrics. Read-only aggregation over
-// EXISTING tables (appointments + services price join, sessions /
-// session_blocks via the record-keeping procedure read, and
-// CURRENT-mode payment_charge_attempts counts: the card labels flip
-// between test and live with inferStripeLivemode()). No payment
-// calculation, executor, or gate is touched; live payments remain
-// disabled, so nothing here is "revenue": the UI labels everything
-// as booked/completed SERVICE VALUE based on service menu prices.
-
 
 export type AppointmentMetricsInput = ReadonlyArray<{
   status: string;
@@ -41,14 +25,10 @@ export type AppointmentMetrics = {
   cancelled: number;
   noShows: number;
   lateCancellations: number;
-  // Service-menu price totals; NOT collected revenue. Booked = active
-  // bookings (confirmed + completed); appointments without a service
-  // price contribute nothing (never invented).
   bookedValueCents: number;
   completedValueCents: number;
 };
 
-// Pure: fold appointment rows into the dashboard counts/values.
 export function summarizeAppointments(
   rows: AppointmentMetricsInput,
   nowIso: string,
@@ -89,40 +69,16 @@ export type ProcedureActionMetrics = {
   incompleteRecords: number;
   missingProbeLots: number;
   aftercareNotMarked: number;
-  // Dashboard V2 Part 2B. Records incomplete for a reason NO per-item To-do
-  // covers: client DOB / phone / email / address, the operator, or a record
-  // with no treatment area at all.
-  //
-  // Why this exists. `incompleteRecords` is a UNION that also counts the
-  // aftercare and probe-lot gaps, and those two are now surfaced as their own
-  // per-client, per-session To-do items by the missing-records assistant. A
-  // To-do list built from `incompleteRecords` would therefore ask for the same
-  // unresolved work twice, in two different units (a count over the 100 most
-  // recent PROCEDURE RECORDS here vs a row per SESSION there) and over two
-  // different windows. This is the same-loop, no-new-query complement:
-  // everything `incompleteRecords` counts EXCEPT the two itemized gaps.
-  //
-  // `incompleteRecords` itself is unchanged: it remains the honest
-  // completeness figure for any reporting surface that wants the union.
   recordsMissingDetails: number;
-  // WS-DB. The SAME records `recordsMissingDetails` counts, itemized per session
-  // so Needs attention can group them with that visit's other gaps. Additive:
-  // the count above is unchanged and always equals this list's length.
   detailGaps?: Array<{
     sessionId: string;
     clientId: string;
     clientName: string;
     startedAt: string;
-    // HON-48 B1: the session's practitioner, so the Dashboard's "Mine" can keep only the viewer's own gaps.
     practitionerId?: string | null;
   }>;
 };
 
-// Pure: completeness sweep over generated procedure records (the same
-// shape Record Keeping renders). A record is incomplete when ANY of
-// the health-inspection fields is missing: client DOB/phone/email/
-// address, operator, at least one treatment area, a probe lot on
-// every area, and the aftercare/risks mark.
 export function summarizeProcedureCompleteness(
   records: ReadonlyArray<ClientProcedureRecord>,
 ): ProcedureActionMetrics {
@@ -137,8 +93,6 @@ export function summarizeProcedureCompleteness(
     ).length;
     missingLots += areaLotsMissing;
     if (!r.aftercareExplainedAt) aftercareNotMarked += 1;
-    // The non-itemized half of the union, computed in the SAME pass so the two
-    // can never drift and no extra read is issued.
     const detailsMissing =
       !r.dateOfBirth ||
       !r.phone?.trim() ||
@@ -170,27 +124,8 @@ export function summarizeProcedureCompleteness(
   };
 }
 
-// PR #225: charted-within-24h, the treatment-memory loop health
-// metric. v1 definition (documented in docs/13):
-//   Denominator: appointments with status 'completed' whose ends_at
-//     falls in the ROLLING last 7 days (independent of the period
-//     selector, so the denominator stays stable).
-//   Numerator: those whose first treatment-area save (the earliest
-//     non-deleted session_block.created_at on a LINKED, non-deleted
-//     session) is at most 24 hours after the appointment's ends_at.
-//   "Charted" requires at least one treatment area: a session row
-//     with zero areas has no recorded treatment details and does not
-//     count. Unlinked sessions are not counted (the charting flow
-//     that completes an appointment also stamps the link, so a
-//     completed appointment charted normally is always linked).
-// Boundary: exactly 24h counts as within. This is practice-health
-// feedback for the studio as a whole; it is never grouped or ranked
-// by practitioner.
 export const CHARTED_WINDOW_DAYS = 7;
 
-// How many of the studio's most recent charted sessions the procedure-record
-// completeness check looks at. Printed on Needs attention so a clean list is not
-// read as "every session ever is complete" (Insurance N3).
 export const PROCEDURE_RECORD_WINDOW = 100;
 export const CHARTED_WITHIN_MS = 24 * 60 * 60 * 1000;
 
@@ -218,10 +153,6 @@ export function summarizeChartedWithin24h(
   return { completedCount: rows.length, chartedWithin24hCount: charted };
 }
 
-// CURRENT-mode payment-attempt counts (the query is scoped by
-// inferStripeLivemode()). The historical "testPayments" field/type names
-// are kept for API stability; in a live deployment these are LIVE counts
-// and the snapshot card labels them accordingly.
 export type TestPaymentMetrics = {
   prepared: number;
   charged: number;
@@ -233,8 +164,6 @@ export type AppointmentCounts = Omit<
   "bookedValueCents" | "completedValueCents"
 >;
 
-// HON-44: studio money is OWNER-ONLY. It travels in its own object so a
-// non-owner's metrics carry no money field at all, not a zero to hide.
 export type PracticeMoneyMetrics = {
   bookedValueCents: number;
   completedValueCents: number;
@@ -245,7 +174,6 @@ export type PracticeDashboardMetrics = {
   period: ReportingPeriod;
   periodLabel: string;
   appointments: AppointmentCounts;
-  // null for a non-owner: the price and payment reads were never issued.
   money: PracticeMoneyMetrics | null;
   actions: ProcedureActionMetrics;
   chartedWithin24h: ChartedWithin24hMetrics;
@@ -255,15 +183,6 @@ export async function getPracticeDashboardMetrics(
   studioId: string,
   timezone: string,
   period: ReportingPeriod,
-  // REQUIRED, so every caller states who is looking. Membership RLS lets any
-  // practitioner read service prices and payment_charge_attempts; HON-44
-  // restricts studio totals to the owner, so the gate is here, before the read.
-  //
-  // WS-DB: the loader no longer RUNS for anyone else. Its other reads (the
-  // studio-wide appointment counts and the charted-within-24h figures) are not
-  // a non-owner's to load, so the type admits only `true` and a runtime refusal
-  // backs it. A non-owner needs only the procedure-record roll-up, which has its
-  // own loader below.
   viewer: { viewerIsOwner: true },
 ): Promise<PracticeDashboardMetrics> {
   if (viewer.viewerIsOwner !== true) {
@@ -300,12 +219,6 @@ export async function getPracticeDashboardMetrics(
         .eq("studio_id", studioId)
         .gte("starts_at", startUtc.toISOString())
         .lt("starts_at", endUtc.toISOString()),
-      // CURRENT-mode ledger counts for the period. (The pre-0101
-      // all-rows-are-test-mode invariant is defunct: 0101 dropped that
-      // CHECK, prepare stamps inferStripeLivemode(), and 0105 allows one
-      // test AND one live attempt per slot: an unscoped count would mix
-      // modes and could double-count a single real-world payment. The
-      // card labels flip with the mode.)
       includeMoney
         ? supabase
             .from("payment_charge_attempts")
@@ -315,11 +228,7 @@ export async function getPracticeDashboardMetrics(
             .gte("created_at", startUtc.toISOString())
             .lt("created_at", endUtc.toISOString())
         : Promise.resolve({ data: null, error: null }),
-      // Same 100-session window as before; only the parameter shape
-      // changed when PR #223 added the per-client filter option.
       getClientProcedureRecords(studioId, { limit: PROCEDURE_RECORD_WINDOW }),
-      // PR #225 charted-within-24h denominator: completed
-      // appointments that ENDED in the rolling last 7 days.
       supabase
         .from("appointments")
         .select("id, ends_at")
@@ -328,26 +237,16 @@ export async function getPracticeDashboardMetrics(
         .gte("ends_at", windowStartIso)
         .lte("ends_at", nowIso),
     ]);
-  // DAT-002: unread activity is unknown, not a successful empty period. Refuse
-  // the snapshot through the existing route error boundary; never expose a
-  // database diagnostic (which can quote clinical or payment row contents).
   if (appointmentsError || paymentsError || completedError) {
     throw new Error("Failed to load practice metrics");
   }
 
-  // PR #225 numerator: earliest non-deleted treatment-area save on a
-  // linked, non-deleted session, per completed appointment. Two
-  // batched reads; no N+1.
   const completedRows = (completedAppts ?? []) as Array<{
     id: string;
     ends_at: string;
   }>;
   const firstChartedByAppointment = new Map<string, string>();
   if (completedRows.length > 0) {
-    // CHUNKED (lib/dashboard/in-chunks.ts): a week of completed appointments,
-    // and their sessions, in one `.in()` could overrun the gateway's ~8 KiB
-    // request line, and neither read had a row-cap check. Any errored or
-    // row-capped chunk refuses the snapshot, exactly as an error did.
     const linkedRead = await readInChunks<{ id: string; appointment_id: string }>(
       completedRows.map((r) => r.id),
       (chunk) =>
@@ -392,8 +291,6 @@ export async function getPracticeDashboardMetrics(
   );
 
   const { bookedValueCents, completedValueCents, ...appointments } = summarizeAppointments(
-    // `unknown` first: the column list is chosen at runtime (owner vs not),
-    // which the client's select-string type parser cannot follow.
     ((apptRows ?? []) as unknown as Array<{
       status: string;
       starts_at: string;
@@ -439,10 +336,6 @@ export async function getPracticeDashboardMetrics(
   };
 }
 
-// The procedure-record roll-up on its own: the "records missing details" count
-// every role sees on the To do / Needs attention list. Same 100-session window
-// and the same summarizer as `getPracticeDashboardMetrics(...).actions`, so the
-// number is identical; it just does not drag the owner's reads along.
 export async function getProcedureActionMetrics(
   studioId: string,
 ): Promise<ProcedureActionMetrics> {

@@ -199,21 +199,6 @@ describe("guard 3: the archive and the registry agree, both ways", () => {
     failingTables = new Set();
   });
 
-  it("every file the registry declares exported is in the archive", async () => {
-    const zip = await buildArchive();
-    const emitted = new Set(csvNames(zip));
-    for (const file of expectedCsvFiles()) {
-      expect(emitted.has(file), `${file} declared exported but absent`).toBe(true);
-    }
-  });
-
-  it("the archive contains no CSV the registry does not declare", async () => {
-    const zip = await buildArchive();
-    for (const name of csvNames(zip)) {
-      expect(expectedCsvFiles().has(name), `${name} emitted but undeclared`).toBe(true);
-    }
-  });
-
   it("the two sets are equal, and the archive also carries the manifest and README", async () => {
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
@@ -248,11 +233,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
     auditInsert = null;
     failingTables = new Set();
     mutateSelect = null;
-  });
-
-  it("CONTROL E — the real export, unmutated, succeeds", async () => {
-    const zip = await buildArchive();
-    expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
   });
 
   it("no table-level union or static declaration survives, here or in the exporter", () => {
@@ -312,12 +292,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
     // the exact confusion the by-table union had.
     mutateSelect = dropColumn("practitioners", "display_name", "role");
     await expect(buildArchive()).rejects.toThrow(/practitioners\.display_name/);
-  });
-
-  it("CONTROL D — the correct final query still succeeds", async () => {
-    mutateSelect = null;
-    const zip = await buildArchive();
-    expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
   });
 
   it("CONTROL F — an unreadable request FAILS CLOSED rather than auditing nothing", async () => {
@@ -565,15 +539,6 @@ describe("the registry cannot read the database", () => {
     );
     expect(imports).toEqual(["@/lib/export/clinical-notes"]);
   });
-
-  it("the exporter still uses the RLS-scoped client, never the admin one", () => {
-    const actions = readFileSync(
-      path.resolve(__dirname, "../../../../app/(app)/settings/data/actions.ts"),
-      "utf8",
-    );
-    expect(actions).not.toMatch(/createAdminClient|admin-server/);
-    expect(actions).toMatch(/from "@\/lib\/supabase\/server"/);
-  });
 });
 
 // ===========================================================================
@@ -614,12 +579,6 @@ describe("a failed session_block_areas read fails closed", () => {
     // The audit row is written only on success, so a refused run leaves no
     // record claiming an export happened.
     expect(auditInsert).toBeNull();
-  });
-
-  it("and the SUCCESS path is unchanged: the same archive is still produced", async () => {
-    const zip = await buildArchive();
-    expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
-    expect(auditInsert).not.toBeNull();
   });
 });
 

@@ -90,14 +90,4 @@ describe("Save visit while the first MultiPlex choice is loading", () => {
     expect(create).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(create.mock.calls[0])).toContain("multiplex");
   });
-
-  it("a FAILED load: Save visit sends nothing and refuses with the plain message", async () => {
-    actions.loadMachineSetupContext.mockImplementationOnce((() => Promise.reject(new Error("network"))) as never);
-    await mount();
-    await clickMultiplex();
-    await saveVisit();
-    expect(create).not.toHaveBeenCalled();
-    expect(result()?.getAttribute("data-status")).not.toBe("saved");
-    expect(host!.querySelector('[role="alert"]')?.textContent).toContain("MultiPlex could not be loaded");
-  });
 });

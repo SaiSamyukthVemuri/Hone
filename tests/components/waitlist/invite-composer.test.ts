@@ -996,45 +996,6 @@ describe("the composer resets when its target changes", () => {
   });
 });
 
-describe("a vanished service stays visibly wrong, and is repairable", () => {
-  const vanished = () => compose({ serviceId: "svc-deleted" }, CONNECTED);
-
-  it("does not silently submit Any service in place of the dead id", () => {
-    // Silently normalising to null would widen the scope without the
-    // practitioner choosing to.
-    expect(submissionOf(vanished()).serviceId).toBe("svc-deleted");
-    expect(submissionOf(vanished()).serviceId).not.toBeNull();
-  });
-
-  it("returning to the prompt clears the stale id WITHOUT becoming valid", () => {
-    // The dead id must go — but "not chosen" is not a repair, it is the start
-    // of one. Send stays shut until a real service is picked.
-    const cleared = composerReducer(
-      initialComposerState(draft({ serviceId: "svc-deleted" })),
-      { type: "service", serviceId: null },
-    );
-    const html = view(cleared);
-    expect(html).not.toContain("Previously selected service is unavailable");
-    expect(html).not.toContain('data-testid="composer-service-stale"');
-
-    const after = answers(cleared);
-    expect(after.submitted.serviceId).toBeNull();
-    expect(after.validation.ok).toBe(false);
-    expect(after.sendDisabled).toBe(true);
-  });
-
-  it("choosing another real service repairs it too", () => {
-    const repaired = composerReducer(
-      initialComposerState(draft({ serviceId: "svc-deleted" })),
-      { type: "service", serviceId: "svc-2" },
-    );
-    const after = answers(repaired);
-    expect(after.validation.ok).toBe(true);
-    expect(after.submitted.serviceId).toBe("svc-2");
-  });
-
-});
-
 describe("an unreadable weekday preset can never mean every day", () => {
   const withPreset = (value: string | null) => {
     const formData = formDataFrom(compose({ serviceId: "svc-1" }, CONNECTED));

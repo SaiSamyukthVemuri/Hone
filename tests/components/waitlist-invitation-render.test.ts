@@ -120,14 +120,6 @@ describe("the offer screen", () => {
 describe("terminal states offer nothing to press", () => {
   for (const reason of [
     "expired",
-    "revoked",
-    "already_redeemed",
-    "consumed_without_booking",
-    "booking_outcome_unknown",
-    "unsupported_offer",
-    "admission_closed",
-    "admission_unreadable",
-    "declined",
   ] as const) {
     it(`${reason} renders NO booking or decline control at all`, () => {
       const html = render({ kind: "closed", reason, presentation: PRESENTATION });

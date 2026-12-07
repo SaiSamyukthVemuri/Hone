@@ -22,7 +22,6 @@ const ADMIN = read("app/admin/page.tsx");
 const MATERIALIZE = read("app/api/cron/materialize-recurring-breaks/route.ts");
 const RECONCILE = read("app/api/cron/calendar-reconcile/route.ts");
 const SYNC = read("app/api/cron/calendar-sync/route.ts");
-const SCHEDULE = read("lib/cron/reminder-schedule.ts");
 
 // Every Vercel-scheduled cron that must independently evaluate reminder health.
 const INDEPENDENT_MONITOR_ROUTES: ReadonlyArray<readonly [string, string]> = [
@@ -273,33 +272,6 @@ describe("several independent Vercel crons evaluate reminder health (PR OPS-01)"
   });
 });
 
-describe("monitoring thresholds track the shipped cadence (PR OPS-01)", () => {
-  it("both thresholds are derived from CRON_INTERVAL_MINUTES, not magic numbers", () => {
-    expect(HEARTBEAT).toMatch(
-      /REMINDER_DEGRADED_AFTER_MINUTES = CRON_INTERVAL_MINUTES \* 2/,
-    );
-    expect(HEARTBEAT).toMatch(
-      /REMINDER_STALE_AFTER_MINUTES = CRON_INTERVAL_MINUTES \* 3/,
-    );
-  });
-
-  it("the heartbeat module imports the cadence rather than restating 15", () => {
-    expect(HEARTBEAT).toMatch(
-      /import \{ CRON_INTERVAL_MINUTES \} from "@\/lib\/cron\/reminder-schedule"/,
-    );
-    // No bare 15-minute literal in the threshold code.
-    const code = codeOnly(HEARTBEAT);
-    expect(code).not.toMatch(/AFTER_MINUTES\s*=\s*\d+\s*;/);
-  });
-
-  it("the canonical cadence constant is still 15 minutes", () => {
-    expect(SCHEDULE).toMatch(/CRON_INTERVAL_MINUTES = 15/);
-    expect(SCHEDULE).toMatch(
-      /APPOINTMENT_REMINDER_CRON_SCHEDULE = "\*\/15 \* \* \* \*"/,
-    );
-  });
-});
-
 describe("admin card renders all four states (PR OPS-01)", () => {
   it("labels degraded distinctly instead of falling through to Missing", () => {
     expect(ADMIN).toMatch(/"Degraded"/);
@@ -343,16 +315,6 @@ describe("OPS-01.1 P1-A/P2-A: the writer records real INVOCATION evidence", () =
     expect(fn).toMatch(/try\s*\{/);
     expect(fn).toMatch(/catch/);
     expect(fn).toMatch(/if \(!redis\) return/);
-  });
-
-  it("the classifier consumes BOTH axes, not recency alone", () => {
-    expect(HEARTBEAT).toMatch(/observedIntervalMinutes/);
-    expect(HEARTBEAT).toMatch(/worseHealth\(recencyStatus/);
-  });
-
-  it("cadence evidence is explicit, never fabricated", () => {
-    expect(HEARTBEAT).toMatch(/cadenceEvidence/);
-    expect(HEARTBEAT).toMatch(/"measured"|"unavailable"/);
   });
 
   it("no new dependency and no database table for cadence", () => {

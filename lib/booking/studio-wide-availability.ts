@@ -4,24 +4,8 @@ import type {
   StudioAvailabilityOverride,
 } from "@/lib/types/database";
 
-// Migration-order-safe STUDIO-WIDE availability loaders (PR B Part 3A).
-//
-// The rollback lifecycle: capacity enabled -> per-practitioner rows created ->
-// capacity disabled (rows RETAINED for future reactivation), means a flag-OFF
-// studio can hold both studio-wide (practitioner_id IS NULL) AND practitioner
-// rows. Every OFF read path (settings page, slot generation) and the flag-ON
-// Studio-default scope MUST see ONLY the studio-wide rows, or a weekday/date
-// would resolve to multiple rows (breaking the single-row UI + slot maybeSingle).
-//
-// These loaders query `practitioner_id IS NULL`. If (and ONLY if) the column
-// is genuinely absent (code temporarily running before migration 0135 is
-// applied) they fail over to the exact legacy studio-wide query. Any OTHER
-// error (auth, network, malformed response, other DB error) FAILS CLOSED. We
-// never log query contents or row data, only a safe operational marker.
-
 type PgErr = { code?: string | null } | null | undefined;
 
-// undefined_column (Postgres) / column-not-in-schema-cache (PostgREST).
 const UNDEFINED_COLUMN_CODES = new Set(["42703", "PGRST204"]);
 
 function isUndefinedColumn(error: PgErr): boolean {
@@ -29,12 +13,10 @@ function isUndefinedColumn(error: PgErr): boolean {
 }
 
 function failClosed(error: PgErr, what: string): never {
-  // Safe operational code only, never the raw message (which can echo data).
   throw new Error(`availability_read_failed:${what}:${error?.code ?? "unknown"}`);
 }
 
 function warnColumnAbsent(what: string): void {
-  // Safe marker only. Reached solely when the 0135 column is absent (pre-apply).
   // eslint-disable-next-line no-console
   console.warn(`availability_studio_wide_column_absent:${what}`);
 }
@@ -95,8 +77,6 @@ type WindowRow = {
   close_time: string | null;
 };
 
-// Single studio-wide weekly row for a weekday (or null). Used by the slot
-// engine's OFF path so retained practitioner rows never make maybeSingle throw.
 export async function getStudioWideDaySafe(
   supabase: SupabaseClient,
   studioId: string,
@@ -122,7 +102,6 @@ export async function getStudioWideDaySafe(
   return (legacy.data as WindowRow | null) ?? null;
 }
 
-// Single studio-wide date override for a date (or null).
 export async function getStudioWideOverrideDaySafe(
   supabase: SupabaseClient,
   studioId: string,

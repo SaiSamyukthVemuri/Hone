@@ -1,5 +1,3 @@
-// PostgreSQL bigint revisions travel as canonical decimal strings, never a
-// rounded JavaScript number. Missing revision is NOT legacy revision zero.
 export function intakeRevision(value: unknown): string | null {
   if (typeof value === "number") {
     return Number.isSafeInteger(value) && value >= 0 ? String(value) : null;

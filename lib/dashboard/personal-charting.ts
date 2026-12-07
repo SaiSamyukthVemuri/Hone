@@ -6,23 +6,6 @@ import {
   type ChartedWithin24hMetrics,
 } from "./practice-metrics";
 
-// ===========================================================================
-// A practitioner's OWN "charted within 24 hours", for the practitioner
-// themselves.
-// ===========================================================================
-//
-// Same definition as the studio figure in the owner's Practice Snapshot
-// (practice-metrics.ts: completed appointments that ended in the rolling last 7
-// days; charted = earliest non-deleted treatment-area save on the linked,
-// non-deleted session within 24h), narrowed to appointments ASSIGNED to this
-// practitioner. It is shown only to that person. It is never shown to anyone
-// else, never compared with another practitioner and never ranked: the studio
-// figure's rule "never grouped or ranked by practitioner" stands.
-//
-// Read-only, studio-scoped by the caller's session, narrow projections (ids and
-// timestamps only; no client, service or price column). A read error THROWS so
-// the caller can say "unavailable"; it is never rendered as 0/0.
-
 export async function getPersonalChartedWithin24h(
   studioId: string,
   practitionerId: string,
@@ -46,10 +29,6 @@ export async function getPersonalChartedWithin24h(
 
   const firstCharted = new Map<string, string>();
   if (completed.length > 0) {
-    // CHUNKED (lib/dashboard/in-chunks.ts), as the studio figure: a week of
-    // appointment ids, then their session ids, in one `.in()` could overrun the
-    // gateway's ~8 KiB request line, and neither read had a row-cap check. Any
-    // errored or row-capped chunk throws, exactly as an error did.
     const sessionsRead = await readInChunks<{ id: string; appointment_id: string }>(
       completed.map((a) => a.id),
       (chunk) =>

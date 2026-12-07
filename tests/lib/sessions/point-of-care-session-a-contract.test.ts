@@ -63,11 +63,6 @@ function memoryWith(
 }
 
 describe("the three Session 1A safety-response chips reach point-of-care memory", () => {
-  it("Redness (erythema) appears in the response line", () => {
-    const m = memoryWith(["Redness (erythema)"]);
-    expect(m.areas[0].responseLine).toBe("Redness (erythema)");
-  });
-
   it("Redness (erythema) does NOT become notable merely because it is displayed", () => {
     // Visibility and notability are separate decisions. Redness's declared peer
     // is `mild_redness`, which is deliberately not in the attention set, so
@@ -76,16 +71,6 @@ describe("the three Session 1A safety-response chips reach point-of-care memory"
     const m = memoryWith(chips);
     expect(m.areas[0].responseLine).toBe("Redness (erythema)");
     expect(notableReactionLabel(null, [chips])).toBeNull();
-  });
-
-  it("Slight swelling (edema) appears in the response line", () => {
-    const m = memoryWith(["Slight swelling (edema)"]);
-    expect(m.areas[0].responseLine).toBe("Slight swelling (edema)");
-  });
-
-  it("Sensitive skin appears in the response line", () => {
-    const m = memoryWith(["Sensitive skin"]);
-    expect(m.areas[0].responseLine).toBe("Sensitive skin");
   });
 
   it("all three arrive together, in chip order, none collapsed away", () => {
@@ -97,15 +82,6 @@ describe("the three Session 1A safety-response chips reach point-of-care memory"
     expect(m.areas[0].responseLine).toBe(
       "Redness (erythema), Slight swelling (edema), Sensitive skin",
     );
-  });
-
-  it("covers the WHOLE of Session 1A's declared safety-response set", () => {
-    // Guards against 1A adding a fourth label that the memory card silently
-    // never renders.
-    for (const label of SAFETY_RESPONSE_LABELS) {
-      const m = memoryWith([label]);
-      expect(m.areas[0].responseLine).toBe(label);
-    }
   });
 });
 

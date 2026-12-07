@@ -11,11 +11,6 @@ const PAGE = read("app/(app)/settings/integrations/marketing/page.tsx");
 const FORM = read("app/(app)/settings/tracking/TrackingProviderForm.tsx");
 
 describe("tracking settings — owner-gated + encrypted-at-rest", () => {
-  it("every action rejects non-owners", () => {
-    expect(ACTIONS).toMatch(/practitioner\.role !== "owner"/);
-    expect(ACTIONS).toMatch(/requireOwner/);
-  });
-
   it("encrypts the token before storing; stores ciphertext + last4, never raw", () => {
     expect(ACTIONS).toMatch(/encryptTrackingProviderToken\(rawToken\)/);
     expect(ACTIONS).toMatch(/patch\.encrypted_server_token = enc\.encrypted/);

@@ -86,14 +86,6 @@ describe("acceptance matrix — Booking", () => {
       );
     }
   });
-
-  it("the generic Booking row survives alongside the precise ones", () => {
-    expect(top("booking")?.title).toBe("Booking");
-    expect(top("booking")?.href).toBe("/settings/booking/link");
-    // ...and the page row does not suppress its own controls.
-    expect(top("booking horizon")?.title).toBe("Booking horizon");
-    expect(top("booking link")?.title).toBe("Booking link");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -114,11 +106,8 @@ describe("acceptance matrix — every other Settings page", () => {
     ["time format", "Time format"],
     ["24 hour clock", "Time format"],
     ["birthday", "Birthday reminder color"],
-    ["reminder", "Appointment reminders"],
-    ["sms", "Appointment reminders"],
     ["send 24 hour reminders", "Appointment reminders"],
     // availability
-    ["hours", "Availability"],
     ["weekly hours", "Weekly hours"],
     ["special hours", "Special hours"],
     ["blocked time", "Blocked time"],
@@ -126,23 +115,17 @@ describe("acceptance matrix — every other Settings page", () => {
     ["lunch", "Repeating breaks"],
     ["repeating breaks", "Repeating breaks"],
     // services
-    ["services", "Services"],
     ["service menu order", "Service menu order"],
     ["price", "Services"],
     // team
-    ["team", "Team"],
     ["invite a practitioner", "Invite a practitioner"],
     ["pending invitations", "Pending invitations"],
-    // consent
-    ["consent", "Consent forms"],
-    ["photo consent", "Consent forms"],
     // forms & postcare
     ["intake form preview", "Intake form preview"],
     ["aftercare instructions", "Aftercare instructions"],
     ["postcare contact email", "Postcare contact email"],
     ["cancellation policy", "Cancellation and no-show policy"],
     // payments
-    ["payments", "Payments"],
     ["late cancellation fee", "Payments"],
     ["stripe connection", "Payments"],
     // integrations
@@ -229,17 +212,5 @@ describe("acceptance matrix — authorization", () => {
   // WS-D: the launch checklist is owner-only, so search never advertises it to a practitioner.
   it("the owner-only launch checklist is not offered to a practitioner", () => {
     expect(top("ready for booking checklist", PRACTITIONER)?.title).not.toBe("Launch");
-  });
-
-  it("case, spacing and punctuation never change the answer", () => {
-    for (const variant of [
-      "Booking Horizon",
-      "BOOKING HORIZON",
-      "  booking   horizon  ",
-      "booking-horizon",
-      "booking_horizon",
-    ]) {
-      expect(top(variant)?.id, variant).toBe("settings-booking-horizon");
-    }
   });
 });

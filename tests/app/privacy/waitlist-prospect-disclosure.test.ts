@@ -407,10 +407,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     const action = read("app/book/[slug]/waitlist-actions.ts");
     // The commit law itself: accepted -> success.
     expect(action).toMatch(/if \(studioSend\.status !== "accepted"\)/);
-    // And the file says, in terms, that acceptance is not delivery.
-    expect(action).toMatch(
-      /"Accepted" means the Resend API accepted the request AND returned an id for\s*\n\/\/ it\. It does NOT mean inbox delivery/,
-    );
     // WAIT-01 writes NO row: the only rpc in the file is the durable path's.
     const legacy = action.slice(
       action.indexOf("async function submitViaStudioNotification"),
@@ -472,7 +468,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     );
     // And the durable path is OFF unless a studio is named in the allowlist.
     const lib = read("lib/booking/new-client-waitlist.ts");
-    expect(lib).toMatch(/DEFAULT OFF/);
     expect(lib).toMatch(/return slugIsListed\(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, studioSlug\)/);
   });
 
@@ -614,7 +609,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
 
     // Mode comes from CURRENT config, read per call rather than cached.
     expect(lib).toMatch(/return parseWaitlistSlugs\(process\.env\[envVar\]\)\.has\(slug\)/);
-    expect(lib).toMatch(/UNCACHED/);
 
     // The durable command carries no handling/mode argument...
     // SMS-04 (0210): the successor of 0208's command, with the same arguments.
@@ -673,10 +667,6 @@ describe("policy dates — the section 13 rule is stated, not invented", () => {
     expect(PRIVACY).toMatch(/lastUpdated=\{LAST_UPDATED\}/);
   });
 
-  it("records that the effective date is an operator/legal decision, not a repository one", () => {
-    expect(PRIVACY).toMatch(/notice date \+ 30 days/);
-    expect(PRIVACY).toMatch(/THIS CONSTANT IS THE ONE PLACE THAT CHANGES/);
-  });
 
   it("the revision moved lastUpdated forward without back-dating the text", () => {
     const effective = PRIVACY.match(/const EFFECTIVE_DATE = "([^"]+)";/)?.[1];

@@ -43,131 +43,43 @@ export async function updateSession(request: NextRequest) {
     pathname === "/demo" ||
     pathname === "/privacy" ||
     pathname === "/terms" ||
-    // Public evidence of the appointment-SMS opt-in flow (carrier / reviewer link). No login, no data.
     pathname === "/sms-consent" ||
     pathname === "/sms-terms" ||
-    // Public marketing category / feature / resource pages (the flagship
-    // marketing site). Anonymous visitors and search-engine crawlers must reach
-    // these without a /login bounce. Feature routes are listed by exact match
-    // (only the three shipped features) rather than a /features/* prefix so no
-    // unbuilt route is allowlisted; resources use a prefix to cover the hub and
-    // its articles, all of which are public content.
     pathname === "/electrolysis-software" ||
     pathname === "/features/treatment-memory" ||
     pathname === "/features/booking-calendar" ||
     pathname === "/features/charting-records" ||
     pathname === "/resources" ||
     pathname.startsWith("/resources/") ||
-    // Generated crawler files (Next file conventions). Googlebot fetches these
-    // while logged out; without this they would redirect to /login and break
-    // indexing.
     pathname === "/sitemap.xml" ||
     pathname === "/robots.txt" ||
-    // Sentry same-origin event tunnel (tunnelRoute: "/monitoring" in
-    // next.config.ts). The browser SDK POSTs error/trace envelopes here from
-    // any page, including public ones and before login; a /login redirect
-    // would silently drop all client-side error reporting. It carries only
-    // scrubbed telemetry, never app data.
     pathname === "/monitoring" ||
-    // PostHog same-origin analytics ingest proxy (rewritten to *.i.posthog.com
-    // in next.config.ts). PostHog initializes on every route, so pageview /
-    // event POSTs fire from PUBLIC pages too (marketing pageview capture is
-    // intended); a /login redirect would silently drop them. Token-bearing URLs
-    // are sanitized in instrumentation-client.ts before send.
     pathname === "/ingest" ||
     pathname.startsWith("/ingest/") ||
-    // Metadata image routes (Next file conventions: opengraph-image, icon,
-    // apple-icon). Social scrapers and browsers fetch these while logged out;
-    // they are generated, public, branded images with no sensitive data, so
-    // the middleware must not redirect them to /login (or social/OG cards and
-    // the favicon break for anonymous visitors).
     pathname === "/opengraph-image" ||
     pathname === "/icon" ||
     pathname === "/apple-icon" ||
     pathname.startsWith("/book/") ||
     pathname.startsWith("/cancel/") ||
-    // Token-authenticated public flows: clients click links from email
-    // (intake form completion, reschedule picker) without being logged in.
-    // The route handlers verify the signed token themselves.
     pathname.startsWith("/intake/") ||
-    // /manage/<token> is the single neutral SMS landing page that
-    // surfaces both reschedule and cancel after the studio's
-    // policies. It resolves the same column-or-HMAC token as /cancel
-    // and must clear the same anonymous-visitor gate; without this
-    // entry, every "Manage appointment:" SMS link bounces to /login.
     pathname.startsWith("/manage/") ||
-    // /invitation/<token> is the WAIT-03 recipient surface: a new-client
-    // prospect opens it from an email, having never had an account, and it is
-    // the only way an issued invitation can be seen, proved, booked or
-    // declined. Without this entry EVERY recipient is bounced to the
-    // practitioner /login before the page or its actions run, which makes the
-    // whole invitation feature unreachable by the only people it is for.
-    //
-    // Reaching the page is not authorisation. The route resolves a 64-hex
-    // bearer token itself and shows nothing without it; the times are already
-    // public at /book/<slug>; and both mutations additionally require a
-    // recipient proof capability the database re-checks inside the locked
-    // command. The token path is registered in TOKEN_ROUTE_PREFIXES so it is
-    // kept out of Referer headers and scrubbed from observability payloads.
     pathname.startsWith("/invitation/") ||
-    // Client portal lives in a separate auth realm: email magic
-    // links + an httpOnly cookie session (client_portal_sessions,
-    // migration 0052). The portal pages handle their own session
-    // checks server-side and redirect to /portal/login when no
-    // portal session is present; the practitioner Supabase auth
-    // guard here must never bounce a portal visitor to /login (the
-    // practitioner login).
-    //
-    // Important: this allowlist is INTENTIONALLY narrow. We list
-    // only the three known portal-public routes by exact match (or
-    // by /portal/verify/ prefix so the [token] segment is honored)
-    // rather than blanket-allowlisting /portal/*. A future /portal
-    // route MUST add its own portal-session check (via
-    // getCurrentPortalSession from lib/portal/session.ts) AND its
-    // own entry here. A typo or a forgotten entry should fall back
-    // to the practitioner /login redirect, which is loud and easy
-    // to spot, rather than silently exposing a new portal surface
-    // to anonymous visitors.
+    // Security: portal routes are a separate auth realm; their pages check the portal session server-side.
     pathname === "/portal" ||
     pathname === "/portal/login" ||
     pathname.startsWith("/portal/verify/") ||
     pathname.startsWith("/reschedule/") ||
-    // Read-only iCal subscription feed at /calendar-feed/<token>.ics.
-    // Google Calendar / Apple Calendar fetch the feed server-side and
-    // are never logged in. The route handler looks up the practitioner
-    // by token via the admin client; any unknown / rotated-out token
-    // returns 404 from the handler itself.
     pathname.startsWith("/calendar-feed/") ||
-    // Cron endpoints authenticate via the CRON_SECRET Bearer header
-    // checked inside each route handler; don't let middleware redirect
-    // them to /login.
     pathname.startsWith("/api/cron/") ||
-    // Stripe webhook authenticates via Stripe-Signature header verified
-    // by stripe.webhooks.constructEvent inside the route handler. Exact
-    // path match: do NOT broaden to /api/stripe/* because future Stripe
-    // routes (refresh, dashboard link, etc.) should remain owner-only.
     pathname === "/api/stripe/webhook" ||
-    // HON-90: the US platform's own webhook endpoint (its own signing secret). The SAME rule applies: exact path, authenticated by the
-    // Stripe-Signature check inside the route. /api/stripe/webhook-usx or any other path under /api/stripe/ is NOT public.
     pathname === "/api/stripe/webhook-us" ||
-    // Twilio inbound SMS webhook authenticates via X-Twilio-Signature
-    // (HMAC-SHA1 over the full URL plus sorted POST fields, validated
-    // inside the route handler before any DB write). Exact path match
-    // for the same reason as Stripe: do NOT broaden to /api/twilio/*
-    // because any future Twilio endpoint (status callbacks, etc.)
-    // should remain explicitly gated.
     pathname === "/api/twilio/inbound-sms" ||
-    // SMS-00 delivery-status callback. Same model as the inbound webhook:
-    // X-Twilio-Signature over the full URL (the ledger row id rides in its
-    // query) plus sorted POST fields, validated before any DB write. Exact
-    // path, for the reason above.
     pathname === "/api/twilio/message-status";
 
   if (!user && !isPublicRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     const redirect = NextResponse.redirect(url);
-    // HON-7. Remember WHICH allowlisted internal page was asked for (a key, never a path), so the sign-in can land there. See lib/auth/return-to.ts.
     const returnKey = returnToKeyFor(pathname, request.nextUrl.search);
     if (returnKey) {
       redirect.cookies.set(RETURN_TO_COOKIE, returnKey, {
@@ -181,28 +93,9 @@ export async function updateSession(request: NextRequest) {
     return redirect;
   }
 
-  // The receptionist desk. Only while the desk flag is ON, /desk is exempt from the practitioner gate below: a
-  // receptionist-only user has no practitioners row, so the gate would send them to /no-access before any desk page
-  // could resolve them. Authentication above still applies, and the exemption grants NOTHING by itself: every desk
-  // page and action must resolve an active receptionist itself and the database refuses everyone else. Flag off
-  // (the default), /desk follows the ordinary gate exactly as every other path does.
   const isDeskRoute = isDeskEnabled() && isDeskPath(pathname);
 
-  // PR #253 invite-only gate: an AUTHENTICATED user with no active
-  // practitioner row (an uninvited sign-in, auth.users exists but the
-  // 0081 handle_new_user trigger created no studio/practitioner) is sent
-  // to the safe /no-access page BEFORE any (app) layout or page renders.
-  // Doing it here (not only in the shell layout) means no-studio users
-  // never execute an app loader, so there is no raw error and no studio
-  // data is ever loaded. Exempt: public routes, the /no-access gate
-  // itself, and its sign-out (a POST to /no-access). The practitioners
-  // read is studio-RLS-scoped to the caller; a no-studio user matches no
-  // row. The shell layout keeps its own requirePractitionerWithStudio
-  // guard as defense in depth.
-  // /accept-invitation is authenticated (the !user gate above still applies)
-  // but MUST be reachable by a signed-in user who has a pending invitation and
-  // no active membership yet (the existing-account reconciliation path), so it
-  // is exempt from the no-studio gate, like /no-access itself.
+  // Security: an authenticated user with no active practitioner row is not admitted (invite-only).
   if (
     user &&
     !isPublicRoute &&
@@ -210,29 +103,10 @@ export async function updateSession(request: NextRequest) {
     pathname !== "/no-access" &&
     pathname !== "/accept-invitation"
   ) {
-    // PR #254: platform operators (the ADMIN_EMAILS allowlist, fail-closed in
-    // production) may reach the internal /admin surface WITHOUT a studio. The
-    // New Studio Wizard must be usable by an operator who is bootstrapping a
-    // studio and is not yet a practitioner anywhere; without this carve-out
-    // the PR #253 no-studio gate would bounce them to /no-access before the
-    // /admin layout's own isAdmin check ever runs. This does NOT weaken
-    // invite-only for anyone else: the carve-out is limited to /admin paths
-    // AND an isAdmin email, the /admin layout plus every admin server action
-    // re-check isAdmin, and a no-studio NON-admin still falls through to
-    // /no-access below.
     const isAdminRoute =
       pathname === "/admin" || pathname.startsWith("/admin/");
     if (!(isAdminRoute && isAdmin(user))) {
-      // Load active memberships explicitly (NOT .maybeSingle(), which errors on
-      // 2+ rows). A user may be an active practitioner in more than one studio
-      // (unique key is (studio_id, user_id)):
-      //   * 0 active   -> /no-access (invite-only gate)
-      //   * exactly 1  -> proceed unchanged (the single-studio pilot path)
-      //   * 2+ active  -> proceed IF the hone_selected_studio cookie names one
-      //                   of the active studios; otherwise send to the chooser
-      //                   (/no-access?reason=multiple-studios). The cookie is
-      //                   validated against the RLS-scoped membership set here,
-      //                   so a stale/forged value never grants access.
+      // Constraint: a user may be active in several studios; never use maybeSingle here.
       const { data: memberships } = await supabase
         .from("practitioners")
         .select("studio_id")
@@ -256,7 +130,7 @@ export async function updateSession(request: NextRequest) {
           url.searchParams.set("reason", "multiple-studios");
         }
         const redirectResponse = NextResponse.redirect(url);
-        // Clear a stale/forged selection so it can't linger.
+        // Security: clear a stale or forged studio selection.
         if (selectedStudioId != null && !hasValidSelection) {
           redirectResponse.cookies.delete("hone_selected_studio");
         }

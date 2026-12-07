@@ -12,101 +12,7 @@ import {
 } from "@/lib/billing/provider-money-facts";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// ---------------------------------------------------------------------------
-// PR #178. refundPaymentChargeAttempt.
-// ---------------------------------------------------------------------------
-//
-// Manual refund helper for a succeeded payment_charge_attempts row.
-// Mode-aware: runs in the deployment's Stripe mode (test or live) and
-// refuses rows whose stripe_livemode does not match it.
-// Reason-agnostic by construction:
-// today only `session_payment` rows reach status='succeeded' in
-// production, but the same helper will refund a future
-// `late_cancellation_fee` or `no_show_fee` row without code
-// change. The discriminator the helper reads is the row's
-// charge_reason (recorded as metadata on the Stripe refund).
-//
-// What this helper DOES
-// ---------------------
-//   1. Refuses a row whose stripe_livemode differs from the deployment
-//      mode (outcome 'live_mode_blocked', the historical enum name for
-//      the mode-mismatch refusal; renaming it is an API change). The
-//      Stripe key/env gate remains the platform-level brace.
-//   2. Loads the attempt row. Verifies studio scope (the action
-//      layer is responsible for resolving studio_id from the
-//      authenticated practitioner; this helper additionally re-
-//      checks that the row belongs to that studio).
-//   3. Validates eligibility:
-//      * status = 'succeeded'
-//      * stripe_livemode = false (defence in depth)
-//      * stripe_charge_id is not null
-//      * stripe_payment_intent_id is not null (PaymentIntent
-//        flow; refund must reference the Charge id directly)
-//      * charged_at is not null
-//      * refund_status is null OR refund_status = 'failed'
-//        (failed refunds may be retried; succeeded refunds and
-//        in-flight refunds are refused)
-//      * amount_cents > 0
-//   4. Atomically claims the refund slot via a conditional UPDATE
-//      matching the eligibility predicates. Sets refund_status =
-//      'pending_stripe', refund_idempotency_key (deterministic),
-//      refund_amount_cents (v1: equals amount_cents), refund_
-//      initiated_by_practitioner_id, refund_internal_note,
-//      refunded_at = null (cleared in case of a prior failed
-//      attempt), stripe_refund_id = null, refund_failure_code =
-//      null, refund_failure_message_safe = null. The claim is the
-//      only place that goes null/failed -> pending_stripe.
-//   5. Calls the Stripe refunds SDK (refund creation) with
-//      {charge, amount, metadata} + {stripeAccount, idempotencyKey}.
-//      The call site is below; this docblock deliberately does NOT
-//      repeat the SDK access verbatim because the gate script
-//      counts substring occurrences and PR #178's allowlist is
-//      exactly one. The connected-account
-//      context is the studio's stripe_account_id. The
-//      deterministic idempotency key is hone:payment_refund:
-//      <attemptId>:v1 so a network-retry produces the same key
-//      and Stripe's 24-hour replay catches the duplicate. No
-//      application_fee_amount. No transfer reversal (Connect
-//      'direct charge' mode does not require reverse_transfer for
-//      the studio-as-MoR posture).
-//   6. Writes the outcome onto the same row:
-//        success -> refund_status='succeeded', stripe_refund_id,
-//                    refunded_at = now()
-//        failure (terminal Stripe error) -> refund_status='failed',
-//                    refund_failure_code, refund_failure_message_safe
-//        unknown (network error / no response after claim) ->
-//                    leaves refund_status='pending_stripe'; records
-//                    a critical ops_alert with the deterministic
-//                    idempotency key so a future reconciliation can
-//                    safely re-query Stripe for that key.
-//
-// What this helper DOES NOT do
-// ----------------------------
-//   * No new PaymentIntent / SetupIntent / Charge create call.
-//   * No live mode. The function refuses immediately.
-//   * No automatic refund triggered by anything other than a
-//     practitioner click via the action layer.
-//   * No webhook reconciliation. The row's refund_status reflects
-//     the helper's own outcome, not a webhook-driven flip.
-//     A future PR may add charge.refunded handling; today the
-//     refund row's status is the source of truth.
-//   * No partial refund. v1 sets refund_amount_cents = amount_cents
-//     always. The CHECK refund_amount_cents <= amount_cents leaves
-//     room for a later partial-refund PR to write a smaller
-//     value without migration.
-//   * No multiple refunds per attempt. The partial unique on
-//     stripe_refund_id (migration 0078) enforces 1 per attempt.
-//   * No client portal refund UI. Refunds are practitioner-only.
-//   * No SMS, no email refund receipt. (A future PR may add a
-//     reason-agnostic refund receipt mirroring PR #175.)
-//   * No DML against manual_fee_charge_attempts.
-//   * No RLS relaxation.
-
 const FAILURE_CODE_MAX = 100;
-// Mode-mismatch refusal (PR C): fires when the ROW's stripe_livemode does
-// not equal the deployment mode. The old wording falsely claimed live
-// refunds were disabled; live refunds are real (proven in the controlled
-// live test). Mirrors payment-receipt.ts's mode-mismatch wording.
 const MODE_MISMATCH_MESSAGE =
   "This payment's mode does not match the current deployment mode.";
 const ROUTE = "lib/billing/payment-refund:refundPaymentChargeAttempt";
@@ -140,7 +46,6 @@ function sanitizeInternalNote(
   if (!raw) return null;
   const trimmed = raw.trim();
   if (trimmed.length === 0) return null;
-  // Migration 0078 caps this at 500.
   return trimmed.replace(/\s+/g, " ").slice(0, 500);
 }
 
@@ -202,23 +107,10 @@ export async function refundPaymentChargeAttempt(args: {
   practitionerId: string;
   internalNote?: string | null;
 }): Promise<PaymentRefundResult> {
-  // ============================================================
-  // 1. PR #323: the `inferStripeLivemode()` dormancy early-return was removed to
-  //    make refunds live-CAPABLE. Live refunds stay gated by the env/key layer
-  //    (getStripe() throws on sk_live_ unless STRIPE_ALLOW_LIVE_MODE === "true").
-  //    The row-mode consistency guard below now compares against the current
-  //    deployment mode instead of a hardcoded false.
-  // ============================================================
   const livemode = inferStripeLivemode();
 
   const admin = createAdminClient();
 
-  // ============================================================
-  // 2. Load the attempt. The action layer has already resolved
-  //    studioId from the practitioner; we re-check scope here so
-  //    a stale URL or a malicious attemptId from another studio
-  //    cannot pass the gate.
-  // ============================================================
   const { data: rawRow, error: loadErr } = await admin
     .from("payment_charge_attempts")
     .select(
@@ -253,16 +145,6 @@ export async function refundPaymentChargeAttempt(args: {
     };
   }
 
-  // ============================================================
-  // 2b. Owner-only re-check, defense in depth (PR #296). Refund
-  //     INITIATION is owner-only and is already gated in BOTH action
-  //     callers (refundPaymentChargeAttemptAction, refundFeeAttemptAction).
-  //     Re-verify it HERE so a FUTURE caller that reaches this helper
-  //     without the action-layer gate still cannot move money out as a
-  //     non-owner. The actor is scoped to the same studio as the resolved
-  //     studioId; this runs BEFORE the claim UPDATE and the Stripe refund.
-  //     Reads only the existing practitioners.role column, no schema change.
-  // ============================================================
   const { data: actorRow, error: actorErr } = await admin
     .from("practitioners")
     .select("role")
@@ -271,8 +153,6 @@ export async function refundPaymentChargeAttempt(args: {
     .eq("active", true)
     .maybeSingle();
   if (actorErr || !actorRow || actorRow.role !== "owner") {
-    // Safe IDs + event name only, no client name/email/phone, no health/
-    // treatment data, no Stripe secret or raw payload.
     logInternal("payment_refund_helper_not_owner", {
       attemptId: args.attemptId,
       studioId: args.studioId,
@@ -286,12 +166,6 @@ export async function refundPaymentChargeAttempt(args: {
     };
   }
 
-  // ============================================================
-  // 3. Eligibility predicates. Each branch returns a distinct
-  //    outcome so the action layer + UI can render the precise
-  //    reason. Test-mode invariants enforced even though the
-  //    DB CHECK already guarantees stripe_livemode=false.
-  // ============================================================
   if (attempt.status !== "succeeded") {
     return {
       ok: false,
@@ -299,7 +173,6 @@ export async function refundPaymentChargeAttempt(args: {
       message: "Only a succeeded charge can be refunded.",
     };
   }
-  // Mode-consistency: the row's mode must match the deployment mode.
   if (attempt.stripe_livemode !== livemode) {
     return {
       ok: false,
@@ -353,9 +226,6 @@ export async function refundPaymentChargeAttempt(args: {
         "A refund is already in flight for this charge. Wait a moment and refresh.",
     };
   }
-  // Actual provider evidence needs governed reconciliation/new generation,
-  // never a reset of its object identity or signed chronology. Legacy local
-  // failure without any provider object/evidence retains its existing retry.
   if (attempt.stripe_refund_id !== null || attempt.stripe_refund_status !== null
       || attempt.stripe_refund_event_created !== null || attempt.stripe_refund_event_id !== null) {
     return { ok: false, outcome: "needs_manual_review", message: "A refund outcome is already recorded for this payment. The studio owner must review it before starting another refund." };
@@ -368,24 +238,12 @@ export async function refundPaymentChargeAttempt(args: {
     };
   }
 
-  // ============================================================
-  // 4. Atomic claim. Conditional UPDATE matching the same
-  //    predicates a second click would also pass; only one row
-  //    will be returned. Loser of the race sees claim_lost and
-  //    the UI re-reads to surface the in-flight / succeeded
-  //    state. The claim establishes the row's
-  //    refund_idempotency_key BEFORE any Stripe call so a
-  //    network-retry can use the same key.
-  // ============================================================
-  // HON-90 (Codex P1): the Stripe client is resolved BEFORE the claim. Resolving it reads the studio's jurisdiction, and a transient failure there
-  // AFTER the claim had saved refund_status='pending_stripe' left a refund that was never sent and could never be retried (every retry saw
-  // refund_in_flight). Nothing is claimed yet, so a failure here is a plain, retryable refusal.
+  // Constraint: this conditional UPDATE is the atomic claim; only one concurrent refund wins.
   let stripe: Awaited<ReturnType<typeof getSessionPaymentStripe>>;
   try {
     stripe = await getSessionPaymentStripe(args.studioId, "existing_account", { accountId: attempt.stripe_account_id, livemode: attempt.stripe_livemode });
   } catch (err) {
     logInternal("payment_refund_stripe_client_unavailable", { attemptId: attempt.id, errorClass: err instanceof Error ? err.name : "unknown" });
-    // A payment taken through a previous Stripe connection is not retryable: say so, truthfully (fixed sentence, no ids).
     if (err instanceof StripePlatformUnavailableError && err.reason === "account_mismatch") {
       return { ok: false, outcome: "database_error", message: ACCOUNT_MISMATCH_MESSAGE };
     }
@@ -414,37 +272,10 @@ export async function refundPaymentChargeAttempt(args: {
     .eq("status", "succeeded")
     .eq("stripe_livemode", livemode)
     .or("refund_status.is.null,refund_status.eq.failed")
-    // Recheck under the row UPDATE if a signed result arrived after the read.
     .is("stripe_refund_id", null)
     .is("stripe_refund_status", null)
     .is("stripe_refund_event_created", null)
     .is("stripe_refund_event_id", null)
-    // RECIPROCAL WITH THE RECEIPT CLAIM. A refund may not start while a receipt
-    // send holds the row.
-    //
-    // THE ONE-DIRECTION FIX WAS NOT ENOUGH. The automatic receipt claim requires
-    // `refund_status IS NULL`, which closes REFUND-FIRST: a refund in flight makes
-    // the receipt claim match zero rows. RECEIPT-FIRST stayed open, because this
-    // claim filtered refund_status, status and mode but never receipt_status -- so
-    // a receipt claim could win, and this UPDATE could then set
-    // `pending_stripe` while that receipt was still rendering its PDF, and the
-    // client received a receipt for a charge already being refunded.
-    //
-    // AN EXPLICIT ADMISSIBLE SET, NOT `!= 'sending'`. Fail-closed: a state nobody
-    // has thought about yet is refused rather than admitted.
-    //
-    //   NULL    no receipt activity                      -> refund allowed
-    //   sent    receipt completed                        -> refund allowed
-    //   failed  not currently dispatching                -> refund allowed
-    //   sending in flight, or ambiguous and deliberately
-    //           held (see payment-receipt.ts)            -> refund REFUSED
-    //
-    // SAME ROW IS THE WHOLE MECHANISM. Both claims are conditional UPDATEs on this
-    // one row, so Postgres serializes them: whichever transitions first makes the
-    // other re-evaluate against the new state and affect zero rows. No advisory
-    // lock, no owner column, no migration -- and deliberately NOT a long
-    // transaction spanning the Stripe or email network calls, which is not what
-    // serializes anything here.
     .or("receipt_status.is.null,receipt_status.eq.sent,receipt_status.eq.failed")
     .select("id");
   if (claimErr) {
@@ -459,15 +290,6 @@ export async function refundPaymentChargeAttempt(args: {
     };
   }
   if (!claimedRows || claimedRows.length === 0) {
-    // The loser of the row transition. Two concurrent refund clicks produce this,
-    // and so does a RECEIPT SEND holding the row -- which is why the copy no
-    // longer names a refund as the only possible competitor. Saying "another
-    // refund attempt is in flight" when the competitor is a receipt would send a
-    // practitioner looking for a refund that does not exist.
-    //
-    // It stays deliberately vague about which operation won: the internal state
-    // is not the practitioner's problem, and "refresh and try again" is the same
-    // correct action either way.
     return {
       ok: false,
       outcome: "claim_lost",
@@ -476,18 +298,6 @@ export async function refundPaymentChargeAttempt(args: {
     };
   }
 
-  // ============================================================
-  // 5. Stripe refund. Connect direct-charge mode passes the
-  //    studio's connected account context. v1 always refunds the
-  //    full amount; the schema's CHECK leaves room for a later
-  //    partial-refund PR to send a smaller amount.
-  //    Metadata records the Hone identity tuple + charge reason
-  //    + environment=test so an operator triaging the Stripe
-  //    dashboard can find the source row.
-  //    Idempotency key is keyed on the attempt id so a Stripe
-  //    SDK retry / a same-Stripe-keyed redelivery cannot produce
-  //    a second refund object.
-  // ============================================================
   let refund: Stripe.Refund | null = null;
   try {
     refund = await stripe.refunds.create(
@@ -508,14 +318,6 @@ export async function refundPaymentChargeAttempt(args: {
       },
     );
   } catch (err) {
-    // Distinguish a terminal Stripe error (StripeError with code +
-    // message) from a network / unknown error. Terminal errors
-    // can be classified; network errors leave the row pending so
-    // a manual reconciliation can re-query Stripe with the
-    // deterministic idempotency key.
-    // HON-11: only a DEFINITIVE refusal is terminal. A connection or API
-    // error may mean Stripe processed the request, so it falls through to
-    // the unknown-outcome path below (row stays pending_stripe).
     if (
       err instanceof Stripe.errors.StripeError &&
       isDefinitiveStripeRefusal(err)
@@ -539,10 +341,6 @@ export async function refundPaymentChargeAttempt(args: {
         .is("stripe_refund_event_created", null)
         .is("stripe_refund_event_id", null)
         .select("id");
-      // PR #263: a zero-row update (no matching pending_stripe row)
-      // persisted nothing even though Stripe terminally refused the
-      // refund. Treat it like a write error so the failed outcome is
-      // never silently dropped.
       const failedWriteZeroRows =
         !writeFailedErr && (!failedRows || failedRows.length === 0);
       if (writeFailedErr || failedWriteZeroRows) {
@@ -593,10 +391,7 @@ export async function refundPaymentChargeAttempt(args: {
       };
     }
 
-    // Non-Stripe error (network, timeout, etc.). The row stays
-    // pending_stripe; an operator reconciliation can re-query
-    // Stripe using the deterministic idempotency key. The
-    // critical ops_alert is the operator's wake-up signal.
+    // Constraint: on a network error the row stays pending_stripe; reconciliation reuses the idempotency key.
     const safeMessage = "Refund Stripe call did not return a response.";
     logInternal("payment_refund_stripe_unknown_outcome", {
       attemptId: attempt.id,
@@ -625,16 +420,7 @@ export async function refundPaymentChargeAttempt(args: {
     };
   }
 
-  // ============================================================
-  // 6. Success path. Stamp refund_status='succeeded', the Stripe
-  //    refund id, and refunded_at. The DB UPDATE matches on
-  //    refund_status='pending_stripe' so a concurrent
-  //    reconciliation cannot overwrite a row that's already been
-  //    handled.
-  // ============================================================
   if (!refund) {
-    // Defensive. Stripe SDK contract should mean refund is set
-    // here, but the type allows null. Treat as unknown outcome.
     await recordOpsAlert({
       severity: "critical",
       event: "payment_refund_stripe_returned_null",
@@ -656,13 +442,6 @@ export async function refundPaymentChargeAttempt(args: {
     };
   }
 
-  // PAY-CCY-01. The refund Stripe made must be the refund Hone asked for: the
-  // claimed amount, in the attempt's own prepared currency. Stripe derives a
-  // refund's currency from the charge, so a different currency means the
-  // charge id on this row is not the prepared charge. Recording `succeeded`
-  // would then say this payment was returned when different money was. The
-  // row stays `pending_stripe`, the same unresolved state an unclear Stripe
-  // answer leaves above, and the operator reconciles it.
   {
     const prepared = {
       amountCents: refundAmountCents,
@@ -719,13 +498,9 @@ export async function refundPaymentChargeAttempt(args: {
         safeDetails: { attempt_id: attempt.id, stripe_refund_id: typeof refund.id === "string" ? refund.id : null },
       });
     } catch {
-      // Preserve deployed identity refusal when its diagnostic sink fails.
     }
     return { ok: false, outcome: "needs_manual_review", message: "The refund response could not be matched to this payment. The studio owner will reconcile it." };
   }
-  // Owner998 union: preserve the locked observation/status/provenance path,
-  // but recognize only the SAME complete durable refund when a signed callback
-  // beats this older action response. Never hide an RPC error or other refusal.
   async function verifiedSavedRefundTimestamp(original: AttemptRow, refundId: string): Promise<string | null> {
     try {
       const { data: saved, error: savedError } = await admin
@@ -753,7 +528,6 @@ export async function refundPaymentChargeAttempt(args: {
         return saved.refunded_at;
       }
     } catch {
-      // An unreadable row remains unresolved; never expose a private read error.
     }
     return null;
   }
@@ -796,8 +570,6 @@ export async function refundPaymentChargeAttempt(args: {
         safeDetails: { attempt_id: attempt.id, stripe_refund_id: refund.id, result: observation?.result ?? null },
       });
     } catch {
-      // A diagnostic failure cannot complete or rearm an unresolved refund.
-      // Preserve the pending claim and the same truthful manual-review result.
     }
     return { ok: false, outcome: "needs_manual_review", message: "The refund outcome could not be saved. The studio owner will reconcile it." };
   }
@@ -807,8 +579,6 @@ export async function refundPaymentChargeAttempt(args: {
   if (observation?.result === "refund_failed") {
     return { ok: false, outcome: "failed", failureCode: `provider_refund_${refund.status}`, message: "Stripe did not complete the refund. The studio owner can review the payment before retrying." };
   }
-  // Read the timestamp actually committed by the command; never invent a local
-  // completion time after a refused/missing write or a concurrent event.
   const refundedAtIso = await verifiedSavedRefundTimestamp(attempt, refund.id);
   if (!refundedAtIso) {
     return { ok: false, outcome: "needs_manual_review", message: "The saved refund could not be confirmed. The studio owner will reconcile it." };

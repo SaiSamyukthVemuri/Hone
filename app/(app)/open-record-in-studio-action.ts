@@ -6,11 +6,8 @@ import { getCurrentPractitionerWithStudio, listActiveStudioMemberships } from "@
 import { setSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { findRecordInOtherStudio, recordPath } from "@/lib/studio/record-in-other-studio";
 
-// Switches to the studio that holds a record and opens it. Every input is re-checked here, because a form post can carry
-// anything: the kind and id must form a fixed record path, the studio must be one of the viewer's active memberships, and
-// the record must be in that studio. Anything else goes to the Dashboard with the selection unchanged.
+// Security: every form field is re-checked; the studio must be an active membership holding the record.
 export async function openRecordInStudioAction(formData: FormData): Promise<void> {
-  // Only a signed-in practitioner working in a studio reaches the switch (the page that renders it requires the same).
   await getCurrentPractitionerWithStudio();
   const kind = formData.get("kind");
   const id = formData.get("record_id");

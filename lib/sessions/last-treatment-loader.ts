@@ -20,28 +20,6 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { mayBeTruncated } from "@/lib/supabase/row-cap";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 
-// THE loader behind every "last treatment" surface changed by this PR.
-//
-// It costs exactly ONE round-trip, because the caller already has the client's
-// sessions (and their live entries) in memory from getClientById, a read both
-// the charting page and the new-session page already pay for. Only the prior
-// settings blocks are missing, and they are fetched for the whole candidate
-// window in a single batched `.in("session_id", …)`, never one query per
-// session and never one per area.
-//
-// It is RLS-scoped: createClient() is the authenticated user client. There is
-// no service-role client anywhere in this feature.
-//
-// It FAILS SOFT. A first-visit client, a client whose only other session is an
-// abandoned empty one, and a failed blocks read all return null, and the caller
-// renders nothing. A memory-panel failure must never take charting down.
-
-// Everything the point-of-care card and the compact clinical summary need from
-// a prior settings block, in one select. No entry columns: entries come from
-// the sessions the caller already loaded.
-// Hard ceiling on the batched candidate read, so a studio with a very large
-// day can never ask PostgREST for an unbounded payload. Crossing it is not
-// silent: see the truncation contract on loadLastChartedTreatmentsForClients.
 const MAX_BATCH_CANDIDATE_ROWS = 600;
 
 export const BLOCK_COLUMNS =
@@ -67,8 +45,6 @@ type RawBlock = Omit<PointOfCareBlock, "structured_areas" | "entries"> & {
   structured_areas?: RawArea[] | null;
 };
 
-// A session as getClientById returns it: entries embedded and already stripped
-// of soft-deleted rows.
 export type SessionWithLoadedEntries = ChartedSessionCandidate & {
   modality: string;
   next_session_note?: string | null;
@@ -80,21 +56,11 @@ export type SessionWithLoadedEntries = ChartedSessionCandidate & {
 export type LastChartedTreatment<T extends SessionWithLoadedEntries> = {
   session: T;
   blocks: PointOfCareBlock[];
-  // True when a NEWER candidate session exists that carries no charting at
-  // all: the exact situation that used to hide this treatment.
   supersededByEmptySession: boolean;
 };
 
-// PrepNarrativeItem is defined in the pure module and re-exported here for
-// callers that already import from the loader. Deliberately NOT part of
-// LastChartedTreatment: narrative can exist when no treatment does, and nesting
-// it inside the treatment made it structurally impossible to return in exactly
-// that case.
 export type { PrepNarrativeItem };
 
-// Deterministic child-row order, matching session_block_areas_block_order_idx:
-// (display_order, created_at, id). PostgREST does not order embedded rows
-// reliably, so the order is established here.
 function orderAreas(rows: ReadonlyArray<RawArea>): BlockArea[] {
   return [...rows]
     .sort((a, b) => {
@@ -109,10 +75,6 @@ function orderAreas(rows: ReadonlyArray<RawArea>): BlockArea[] {
     .map((r) => ({ area: r.area, laterality: r.laterality }));
 }
 
-
-// The newest candidate carrying a next-visit note. Candidates are already
-// newest-first, already time-bounded and already appointment-filtered, so the
-// first hit is the answer. Charted-ness is deliberately NOT required.
 function newestPlanOf<T extends SessionWithLoadedEntries>(
   candidates: ReadonlyArray<T>,
 ): PrepNarrativeItem | null {
@@ -125,27 +87,6 @@ function newestPlanOf<T extends SessionWithLoadedEntries>(
   return null;
 }
 
-// The legacy `sessions.session_notes` of the NEWEST eligible prior row.
-//
-// Deliberately the newest row and not a scan: before this feature the
-// appointment page selected the newest non-deleted session before the
-// appointment and rendered THAT row's session_notes. Preserving the same rule
-// is what keeps a note the product previously displayed from silently
-// disappearing: sessions.session_notes has no surviving writer, so the text on
-// existing rows can never be recreated.
-//
-// THE INVARIANT, stated accurately: this reads the newest row of the CANDIDATE
-// window, which is stricter than the old `limit 1` query: void rows and this
-// appointment's own sessions are excluded before it is applied.
-//
-// That is NOT the same as "can never surface something the old page would have
-// hidden", which an earlier version of this comment claimed and which is false:
-// when the newest RAW row is void (or belongs to this appointment), the old page
-// showed its notes or nothing, whereas this falls through to the next eligible
-// candidate and may show an OLDER row's notes instead. That fall-through is the
-// intended behaviour (an excluded row must not speak) and it is exactly why
-// every fallback item carries its own date rather than being read as belonging
-// to whatever treatment is displayed above it.
 function newestLegacyNotesOf<T extends SessionWithLoadedEntries>(
   candidates: ReadonlyArray<T>,
 ): PrepNarrativeItem | null {
@@ -160,10 +101,7 @@ export async function loadLastChartedTreatment<
   T extends SessionWithLoadedEntries,
 >(input: {
   studioId: string;
-  // The client's sessions, as already loaded by getClientById.
   sessions: ReadonlyArray<T>;
-  // Strict upper bound on started_at (the current session's start, when
-  // charting). Omit on the new-session page, where no session exists yet.
   before?: string | null;
   excludeSessionId?: string | null;
   limit?: number;
@@ -173,36 +111,15 @@ export async function loadLastChartedTreatment<
     excludeSessionId: input.excludeSessionId,
     limit: input.limit,
   });
-  // The charting screen and /sessions/new keep their existing FAIL-SOFT
-  // contract: they render nothing when there is nothing to render, and a
-  // memory panel must never take those pages down. Only the appointment-prep
-  // companion, whose surface makes an explicit statement to the practitioner,
-  // needs to tell "none" and "unavailable" apart, so the distinction is not
-  // forced on unrelated callers.
   const outcome = await selectFromCandidates(input.studioId, candidates);
   return outcome.status === "selected" ? outcome.treatment : null;
 }
 
-// Why this is a discriminated union and not `| null`.
-//
-// Three outcomes are CLINICALLY different and were previously collapsed into
-// one `null`: a successful read that found a treatment, a successful read that
-// found none, and a read that FAILED. A caller cannot tell the last two apart
-// from a null, so the appointment page rendered "No previous treatment charted
-// for this client." (an affirmative clinical denial) whenever the block read
-// errored. Never infer failure from an absent value.
 type SelectOutcome<T extends SessionWithLoadedEntries> =
   | { status: "selected"; treatment: LastChartedTreatment<T> }
-  // The reads succeeded; this client genuinely has no charted prior treatment.
   | { status: "none" }
-  // The batched block read failed. We know nothing about whether a treatment
-  // exists, and must never claim one does not.
   | { status: "unavailable" };
 
-// The half of the loader that runs AFTER the candidate window is known: one
-// batched block read, THE shared selector, and the assembly of the returned
-// shape. Factored out so the appointment-prep companion below reuses it
-// verbatim rather than restating any part of it.
 async function selectFromCandidates<T extends SessionWithLoadedEntries>(
   studioId: string,
   candidates: ReadonlyArray<T>,
@@ -213,8 +130,6 @@ async function selectFromCandidates<T extends SessionWithLoadedEntries>(
   const { data, error } = await supabase
     .from("session_blocks")
     .select(BLOCK_COLUMNS)
-    // RLS already scopes to the caller's studio; the explicit filter is
-    // defence-in-depth so a foreign session id could never surface a block.
     .eq("studio_id", studioId)
     .in(
       "session_id",
@@ -224,23 +139,9 @@ async function selectFromCandidates<T extends SessionWithLoadedEntries>(
     .order("sort_order", { ascending: true });
 
   if (error) {
-    // CLASSIFICATION ONLY. Observable enough to operate, carrying nothing a log
-    // aggregator should not hold.
-    //
-    // `error.message` is a raw PostgREST/Postgres string. It routinely echoes
-    // the failing statement, and this query's statement embeds candidate
-    // SESSION IDS and every clinical column name in the select, so a single
-    // failed read could put a client's treatment structure into the log
-    // pipeline. The SQLSTATE alone answers the only operational question that
-    // matters (permission vs. schema vs. timeout), and the studio id and
-    // candidate count answer "how big and whose".
-    //
-    // Never logged: the raw message, the client id, treatment areas, note
-    // excerpts, entry values, or any part of the query payload.
     console.error(
       JSON.stringify({
         event: "last_charted_treatment_blocks_read_failed",
-        // SQLSTATE, e.g. "42501" (insufficient privilege) or "PGRST200".
         code: typeof error.code === "string" ? dbErrorCode(error) : null,
         studio_id: studioId,
         candidate_count: candidates.length,
@@ -250,7 +151,6 @@ async function selectFromCandidates<T extends SessionWithLoadedEntries>(
     return { status: "unavailable" };
   }
 
-  // Same fail-closed rule as the batched read: a result at the API row cap may have been cut.
   if (mayBeTruncated((data ?? []).length)) {
     console.error(
       JSON.stringify({
@@ -265,19 +165,9 @@ async function selectFromCandidates<T extends SessionWithLoadedEntries>(
   }
   const rows = (data ?? []) as unknown as RawBlock[];
   const bySession = groupBlocksBySession(rows);
-  // THE selector, not a second copy of its rule. `candidates` is already the
-  // filtered, ordered, bounded window, so this only applies the content half,
-  // but routing it through pickNewestChartedSession is what guarantees the
-  // charting page, the new-session panel and the unit/DB tests can never drift
-  // apart on what "the last treatment" means.
   const selected = pickNewestChartedSession(candidates, bySession);
-  // A SUCCESSFUL read that found nothing charted. Distinct from the failure
-  // above, and the distinction is the whole point of this type.
   if (!selected) return { status: "none" };
 
-  // Live electrolysis passes for the selected session, grouped by block. The
-  // caller's sessions were already stripped of soft-deleted entries; the
-  // deleted_at guard below keeps this correct for a caller that was not.
   const entriesByBlock = new Map<string, PointOfCareEntry[]>();
   for (const entry of selected.electrolysis_entries ?? []) {
     if (entry.deleted_at != null) continue;
@@ -306,62 +196,6 @@ async function selectFromCandidates<T extends SessionWithLoadedEntries>(
   };
 }
 
-// ---------------------------------------------------------------------------
-// APPOINTMENT-PREP COMPANION
-// ---------------------------------------------------------------------------
-//
-// loadLastChartedTreatment above requires the caller to ALREADY hold the
-// client's sessions with their live entries: true on the charting screen and
-// on /sessions/new, because both pay for getClientById anyway. The calendar
-// appointment-detail page does not: it is appointment-scoped and deliberately
-// reads eight client columns, not the whole profile.
-//
-// So it used to run its own newest-non-deleted-ROW query
-// (`order started_at desc limit 1`) and inspect only that row, which is the
-// exact defect charted-session.ts exists to eliminate: an abandoned empty
-// session, or a newer administrative row, permanently won the lookup and
-// rendered an empty "Last session" over a real treatment sitting one row below.
-//
-// This companion closes that without importing getClientById (unbounded: every
-// session the client ever had, `*, electrolysis_entries(*), laser_entries(*)`,
-// plus pricing, plus the whole client row, plus the studio's practitioners,
-// four round-trips and a materially wider PII surface on an appointment route).
-// It performs ONE bounded candidate read and then delegates to exactly the same
-// selector and the same batched block read the other two surfaces use. It does
-// NOT restate what "charted" means.
-//
-// Cost: TWO round-trips, independent of history length, block count, area count
-// and pass count. The page it replaces spent three (newest row → that row's
-// blocks → attachStructuredAreas).
-
-// The candidate read's columns.
-//
-// KNOWN TRADE-OFF, stated rather than hidden: the entry columns are consumed in
-// full only for the SELECTED session. For the other candidates in the window the
-// single field read is `deleted_at` (liveCount, for the charted test), yet the
-// embed materialises every entry of all of them. For a two-year weekly client
-// that is on the order of hundreds of pass rows per appointment-page render.
-// The remedy, if this ever shows up in practice, is to narrow the embeds to
-// `electrolysis_entries(deleted_at), laser_entries(deleted_at)` and re-fetch the
-// selected session's entries in a third round-trip, a payload win paid for with
-// a wave. It is left at two waves deliberately; see the per-column
-// justification in tests/lib/sessions/appointment-prep-memory.test.ts.
-//
-//   * id / started_at / record_status / deleted_at → ChartedSessionCandidate.
-//   * modality            → the laser discriminator in blocklessTreatmentCopy.
-//   * session_notes       → the prior visit's general narrative.
-//   * next_session_note   → "For next visit".
-//   * appointment_id      → so THIS appointment's own linked session can never
-//                           be presented as its own previous treatment.
-//   * electrolysis_entries: deleted_at + block_id + created_at are structural
-//     (live-count, block grouping, canonical-pass selection); `area` labels a
-//     pre-0019 pass that carries NO block_id, whose narrative reaches no block
-//     and would otherwise be invisible; the readings are
-//     the PointOfCareEntry surface; `comments` is the live "Additional notes"
-//     narrative. galvanic_intensity_percent is DELIBERATELY absent: a retired
-//     input is never read.
-//   * laser_entries: deleted_at proves a laser visit is charted; zone +
-//     observation_notes carry the only narrative a laser visit has.
 export const PREP_ENTRY_COLUMNS =
   "id, block_id, area, created_at, deleted_at, mode, hairs_treated, observation_chips, " +
   "comments, thermolysis_intensity_percent, thermolysis_duration_seconds, " +
@@ -369,61 +203,23 @@ export const PREP_ENTRY_COLUMNS =
   "pulse_delay_seconds";
 
 export const PREP_SESSION_COLUMNS =
-  // `client_id` is selected only so the BATCHED companion can route each row
-  // back to its client. It is not part of the prep model and no surface reads
-  // it. Harmless for the single-client path, which already filters on it.
   "id, client_id, started_at, modality, record_status, deleted_at, appointment_id, " +
   "session_notes, next_session_note, " +
   `electrolysis_entries(${PREP_ENTRY_COLUMNS}), ` +
   "laser_entries(id, deleted_at, zone, observation_notes)";
 
-// The session shape this companion returns. A superset of
-// SessionWithLoadedEntries, so it satisfies the shared selector unchanged.
 export type AppointmentPrepSession = SessionWithLoadedEntries & {
   session_notes?: string | null;
   appointment_id?: string | null;
   laser_entries?: ReadonlyArray<PrepLaserEntry> | null;
 };
 
-// "No prior treatment" and "the read failed" are CLINICALLY DIFFERENT answers,
-// and the appointment page renders a sentence for the first one. Collapsing
-// both into null made a transient timeout on a forty-visit client read as a
-// confident "No previous treatment charted for this client.", which the code
-// this replaced could never do, because it threw instead.
 export type AppointmentPrepLoad = {
   treatment: LastChartedTreatment<AppointmentPrepSession> | null;
-  // True ONLY when a read actually failed: the candidate read OR the batched
-  // block read. A first-visit client, and a client whose only other sessions
-  // carry no charting, both leave this false.
   unavailable: boolean;
-  // Practitioner narrative recovered from the CANDIDATE WINDOW, independent of
-  // whether a charted treatment was selected.
-  //
-  // WHY IT IS SEPARATE FROM `treatment`
-  // -----------------------------------
-  // A plan can be written on a visit that never got charted. `start_session`
-  // (0167) creates a row the instant a modality is tapped, and
-  // `set_next_session_note` (0167) has no charting gate, so a
-  // consultation-only or abandoned visit can legitimately carry
-  // "Client started doxycycline, do not treat" with zero blocks and zero
-  // entries. While this lived inside LastChartedTreatment it was structurally
-  // unreachable in exactly that case, and the page said there was nothing to
-  // know. The note-only row is still NOT a treatment: the shared charted
-  // definition is untouched: it simply has narrative worth showing.
-  //
-  // Also survives a FAILED block read: the candidate rows were already fetched
-  // successfully, so their narrative is known even when treatment detail is not.
-  //
-  // Free: every candidate already carries both columns.
   narrative: {
-    // newestPlanOf, the one plan authority, charted-ness not required.
     plan: PrepNarrativeItem | null;
-    // The newest eligible row's legacy session_notes, matching what the
-    // pre-Session-1D page rendered.
     legacySessionNotes: PrepNarrativeItem | null;
-    // The newest eligible (live, non-void, before the visit) session, charted or not: "the latest visit".
-    // Lets the dashboard say when the plan note is from an EARLIER visit than this one. Optional so a
-    // caller that builds a narrative by hand is unaffected.
     latestVisit?: { id: string; at: string } | null;
   };
 };
@@ -431,14 +227,7 @@ export type AppointmentPrepLoad = {
 export async function loadLastChartedTreatmentForClient(input: {
   studioId: string;
   clientId: string;
-  // Strict upper bound on started_at, the appointment's starts_at. A session
-  // that began at or after this appointment is not "last treatment BEFORE this
-  // appointment".
   before?: string | null;
-  // This appointment's id. Every session linked to it is the CURRENT visit
-  // record, never the prior treatment. Passed as an id rather than resolved
-  // from the page's linked-session query so the exclusion holds even when more
-  // than one session carries the FK (no unique constraint exists on it).
   excludeAppointmentId?: string | null;
   excludeSessionId?: string | null;
   limit?: number;
@@ -446,17 +235,6 @@ export async function loadLastChartedTreatmentForClient(input: {
   const limit = Math.max(1, input.limit ?? DEFAULT_CHARTED_SESSION_LIMIT);
   const supabase = await createClient();
 
-  // THE SQL HALF, exactly as charted-session.ts specifies it (studio, client,
-  // soft-delete, newest-first), plus two bounds that must be pushed down rather
-  // than left to the pure filter:
-  //
-  //   * `before`, WITHOUT it the LIMIT window is spent on sessions that start
-  //     after this appointment (a client with 25 future bookings already charted
-  //     would push the real prior treatment out of the window entirely). This is
-  //     a CORRECTNESS requirement, not an optimisation. The pure selector still
-  //     re-applies the same bound.
-  //   * `limit`, the window is bounded in SQL so an unbounded client history
-  //     can never turn into an unbounded IN(...) list in the block read.
   let query = supabase
     .from("sessions")
     .select(PREP_SESSION_COLUMNS)
@@ -469,9 +247,6 @@ export async function loadLastChartedTreatmentForClient(input: {
     .limit(limit);
 
   if (error) {
-    // CLASSIFICATION ONLY: same contract as the block read above. A raw
-    // PostgREST message echoes the failing statement, and this statement names
-    // every clinical column in the select plus the client id filter.
     console.error(
       JSON.stringify({
         event: "appointment_prep_sessions_read_failed",
@@ -481,8 +256,6 @@ export async function loadLastChartedTreatmentForClient(input: {
         at: new Date().toISOString(),
       }),
     );
-    // The candidate read itself failed, so nothing (not even narrative) was
-    // successfully loaded.
     return {
       treatment: null,
       unavailable: true,
@@ -491,22 +264,14 @@ export async function loadLastChartedTreatmentForClient(input: {
   }
 
   const rows = (data ?? []) as unknown as AppointmentPrepSession[];
-  // HON-10. The SQL LIMIT runs BEFORE the content half below, so a full window
-  // whose rows are all empty, void or this visit's own proves nothing about the
-  // older history it cut off. Same rule as the batched path's `truncated`.
   const truncated = rows.length >= limit;
 
-  // THE CONTENT HALF: the same shared selector, with the appointment boundary
-  // expressed through its own option rather than restated here.
   const candidates = chartedSessionCandidates(rows, {
     before: input.before,
     excludeSessionId: input.excludeSessionId,
     excludeAppointmentId: input.excludeAppointmentId,
     limit,
   });
-  // Narrative is resolved from the candidate rows we already hold, BEFORE and
-  // independently of the block read. That is what lets it survive both "nothing
-  // is charted" and "the block read failed".
   const narrative = {
     plan: newestPlanOf(candidates),
     legacySessionNotes: newestLegacyNotesOf(candidates),
@@ -518,79 +283,23 @@ export async function loadLastChartedTreatmentForClient(input: {
     case "selected":
       return { treatment: outcome.treatment, unavailable: false, narrative };
     case "none":
-      // No charted prior treatment IN THE WINDOW: genuine absence unless the
-      // window was truncated (HON-10, see `truncated`). Narrative still shown.
       return { treatment: null, unavailable: truncated, narrative };
     case "unavailable":
-      // The block read failed. Say so, and keep the narrative that WAS loaded,
-      // discarding it would hide a safety instruction we already have in hand.
       return { treatment: null, unavailable: true, narrative };
   }
 }
 
-// ---------------------------------------------------------------------------
-// BATCHED COMPANION: many clients, a CONSTANT number of round-trips.
-// ---------------------------------------------------------------------------
-//
-// WHY THIS EXISTS. `loadLastChartedTreatmentForClient` above is per-client and
-// costs two waves. The dashboard renders every appointment of the day at once,
-// so calling it per appointment would be a textbook N+1: twenty appointments,
-// forty round-trips, growing with the studio's day.
-//
-// WHAT IT IS NOT. It is NOT a second treatment-memory model. It performs the
-// I/O in bulk and then delegates, unchanged, to exactly the same pure pieces
-// the appointment page uses: `chartedSessionCandidates`, `pickNewestChartedSession`,
-// `groupBlocksBySession`, `orderAreas`, `newestPlanOf`, `newestLegacyNotesOf`,
-// and returns the same `AppointmentPrepLoad` shape, so the caller can hand the
-// result straight to `buildAppointmentPrepMemory`. If the definition of "the
-// last charted treatment" ever changes, it changes in one place and this
-// follows, because none of that rule is restated here.
-//
-// COST. Two waves total, independent of how many appointments the day holds:
-// one bounded candidate read across every client, then one block read across
-// every candidate session. Same shape as `getBeforeTodayPreviews`.
-//
-// THE PER-CLIENT BOUND. Each appointment has its own `before` (its own
-// starts_at), but SQL gets only the LOOSEST of them: the exclusive upper bound
-// is pushed down once so the window is not spent on far-future rows, and the
-// exact per-client bound is re-applied by `chartedSessionCandidates`, which
-// already takes `before` and is the same code the single-client path relies on
-// for that. Narrowing in SQL per client is what would force a query per client.
-//
-// TRUNCATION IS REPORTED, NOT GUESSED. One `.in(...)` read shares a single row
-// budget between clients, so a client with a long history can crowd out a
-// quieter one. If that happened, a client with no candidates has NOT been shown
-// to have no treatment: we simply did not read far enough. Those clients come
-// back `unavailable: true`, which the card already renders as "couldn't load"
-// rather than as "new client". Presenting a forty-visit client as a first visit
-// is the exact failure the charted-session authority exists to prevent, and it
-// must not be reintroduced by a batching optimisation.
-
 export type PrepMemoryRequest = {
-  /**
-   * The caller's identity for THIS request, and the key of the returned map.
-   *
-   * Required, and deliberately not defaulted to `clientId`. A client can have
-   * two appointments in one day, and each carries its own `before` and its own
-   * exclusion, so the ANSWER differs per appointment even though the client is
-   * the same. Keying anything by clientId makes the second request silently
-   * overwrite the first and hands both appointments one answer. The dashboard
-   * passes the appointment id.
-   */
   requestKey: string;
   clientId: string;
-  /** Exclusive upper bound on started_at, this appointment's starts_at. */
   before?: string | null;
-  /** This appointment's id; sessions linked to it are the CURRENT visit. */
   excludeAppointmentId?: string | null;
 };
 
 export async function loadLastChartedTreatmentsForClients(input: {
   studioId: string;
   requests: ReadonlyArray<PrepMemoryRequest>;
-  /** Candidate window per client. Defaults to the shared charted-session limit. */
   limitPerClient?: number;
-  /** Keyed by `requestKey`, NOT by clientId. See PrepMemoryRequest. */
 }): Promise<Map<string, AppointmentPrepLoad>> {
   const out = new Map<string, AppointmentPrepLoad>();
   const requests = input.requests.filter((r) => Boolean(r.clientId) && Boolean(r.requestKey));
@@ -598,20 +307,14 @@ export async function loadLastChartedTreatmentsForClients(input: {
 
   const perClient = Math.max(1, input.limitPerClient ?? DEFAULT_CHARTED_SESSION_LIMIT);
   const clientIds = [...new Set(requests.map((r) => r.clientId))];
-  // Named separately so the redaction guard never sees an identifier-shaped
-  // token inside a log payload.
   const clientCount = clientIds.length;
 
-  // The loosest bound across the batch. `undefined` only when no request set
-  // one, in which case no upper bound is pushed down at all.
   const bounds = requests.map((r) => r.before).filter((b): b is string => Boolean(b));
   const loosestBefore =
     bounds.length === requests.length && bounds.length > 0
       ? bounds.reduce((a, b) => (a > b ? a : b))
       : null;
 
-  // Budget the single read so each client could, in the even case, fill its own
-  // window. Capped so a large day cannot ask for an unbounded payload.
   const budget = Math.min(perClient * clientIds.length, MAX_BATCH_CANDIDATE_ROWS);
 
   const supabase = await createClient();
@@ -627,9 +330,6 @@ export async function loadLastChartedTreatmentsForClients(input: {
     .limit(budget);
 
   if (error) {
-    // CLASSIFICATION ONLY, same contract as the single-client path: never the
-    // raw message (it echoes the statement, which names every clinical column
-    // and the client ids), never a client id, never any clinical value.
     console.error(
       JSON.stringify({
         event: "appointment_prep_sessions_batch_read_failed",
@@ -652,8 +352,6 @@ export async function loadLastChartedTreatmentsForClients(input: {
   const rows = (data ?? []) as unknown as AppointmentPrepSession[];
   const truncated = rows.length >= budget;
 
-  // Partition by client. `client_id` is selected below purely to route rows;
-  // it is not part of the prep model.
   const byClient = new Map<string, AppointmentPrepSession[]>();
   for (const row of rows) {
     const cid = (row as { client_id?: string | null }).client_id;
@@ -663,13 +361,6 @@ export async function loadLastChartedTreatmentsForClients(input: {
     else byClient.set(cid, [row]);
   }
 
-  // THE SHARED SELECTOR, applied ONCE PER REQUEST, not once per client.
-  //
-  // Two requests can name the same client and still deserve different answers,
-  // because `before` and `excludeAppointmentId` belong to the APPOINTMENT.
-  // Keying this map by clientId let the second request overwrite the first, so
-  // a client with a morning and an afternoon booking saw one memory on both
-  // rows. Pure, no I/O in this loop.
   const candidatesByRequest = new Map<string, AppointmentPrepSession[]>();
   for (const r of requests) {
     candidatesByRequest.set(
@@ -682,33 +373,22 @@ export async function loadLastChartedTreatmentsForClients(input: {
     );
   }
 
-  // ONE block read for the UNION of every request's candidates. Two requests
-  // over the same client overlap heavily; the Set collapses them, so per-request
-  // evaluation never becomes a per-request query.
   const allCandidateIds = [
     ...new Set([...candidatesByRequest.values()].flat().map((c) => c.id)),
   ];
   let blocksBySession = new Map<string, RawBlock[]>();
   let blocksUnavailable = false;
   if (allCandidateIds.length > 0) {
-    // CHUNKED (lib/dashboard/in-chunks.ts). Up to 600 candidate ids in ONE
-    // `.in()` overran the gateway's ~8 KiB request line. Every chunk carries the
-    // studio filter; ANY errored or row-capped chunk fails the whole read. The
-    // first error is captured here so the log keeps its code, and a failure with
-    // no error seen is the row cap.
-    // `as`: assigned inside the chunk callback, which control-flow analysis cannot see.
     let blockError = null as { code?: unknown } | null;
     const blockRead = await readInChunks<RawBlock>(allCandidateIds, async (chunk) => {
       const res = await supabase
         .from("session_blocks")
         .select(BLOCK_COLUMNS)
-        // RLS already scopes to the caller's studio; explicit for defence in depth.
         .eq("studio_id", input.studioId)
         .in("session_id", chunk)
         .is("deleted_at", null)
         .order("sort_order", { ascending: true });
       if (res.error && !blockError) blockError = res.error as { code?: unknown };
-      // Only the classified code leaves the callback, never the error object.
       return {
         data: (res.data ?? null) as unknown as RawBlock[] | null,
         error: res.error ? dbErrorCode(res.error) : null,
@@ -726,8 +406,6 @@ export async function loadLastChartedTreatmentsForClients(input: {
       );
       blocksUnavailable = true;
     } else if (!blockRead.ok) {
-      // FAIL CLOSED. A chunk at the API row cap may have lost blocks of ANY of its sessions, the newest included.
-      // A cut read is not an answer: say "could not be loaded" rather than build a treatment from part of the blocks.
       console.error(
         JSON.stringify({
           event: "appointment_prep_blocks_batch_row_cap_reached",
@@ -739,8 +417,6 @@ export async function loadLastChartedTreatmentsForClients(input: {
       );
       blocksUnavailable = true;
     } else {
-      // Each chunk is sorted; a stable sort of the merge restores the single read's global sort_order order
-      // (Postgres ascending puts nulls last).
       blocksBySession = groupBlocksBySession(
         blockRead.rows.sort(
           (a, b) => (a.sort_order ?? Number.POSITIVE_INFINITY) - (b.sort_order ?? Number.POSITIVE_INFINITY),
@@ -751,8 +427,6 @@ export async function loadLastChartedTreatmentsForClients(input: {
 
   for (const r of requests) {
     const candidates = candidatesByRequest.get(r.requestKey) ?? [];
-    // Narrative is resolved from the candidates already held, independently of
-    // the block read, so it survives "nothing charted" and "blocks failed".
     const narrative = {
       plan: newestPlanOf(candidates),
       legacySessionNotes: newestLegacyNotesOf(candidates),
@@ -764,19 +438,12 @@ export async function loadLastChartedTreatmentsForClients(input: {
       continue;
     }
     if (candidates.length === 0) {
-      // Truthful: with a truncated window we did not prove there is nothing.
       out.set(r.requestKey, { treatment: null, unavailable: truncated, narrative });
       continue;
     }
 
     const selected = pickNewestChartedSession(candidates, blocksBySession);
     if (!selected) {
-      // Same truthfulness rule as the zero-candidate branch above, and it was
-      // missing here. Candidates exist but none carries charting — which is
-      // the COMMON abandoned-empty-session shape — so with a truncated window
-      // the client's real treatment may simply have fallen below the global
-      // cut while their recent empties survived. Reporting `false` there is an
-      // unproven absence: exactly what this module's own contract forbids.
       out.set(r.requestKey, { treatment: null, unavailable: truncated, narrative });
       continue;
     }

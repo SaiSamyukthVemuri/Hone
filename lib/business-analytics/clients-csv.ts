@@ -7,12 +7,6 @@ import { MONEY_BASIS_NOTE } from "./money-metrics";
 import { FILTER_TEXT } from "./overview-csv";
 import type { OverviewView } from "./overview-model";
 
-// ===========================================================================
-// The Clients tab as a spreadsheet file. PURE: no I/O, no clock, no request.
-// ===========================================================================
-// COUNTS AND TOTALS ONLY. No client's name, date of first visit, payment or any other per-client row is written: the file carries the numbers that sit
-// above and below the table, so a named list can never leave through the download. The file name is the period only.
-
 const PLAIN_NUMBER = /^-?\d+(\.\d{2})?$/;
 const cell = (v: string): string => (PLAIN_NUMBER.test(v) ? v : csvCell(v));
 
@@ -30,7 +24,7 @@ export function clientsCsv(view: OverviewView, opts: { preparedOn: string }): st
   rows.push(["Period", view.currentLabel]);
   rows.push(["Prepared on", opts.preparedOn]);
   rows.push(["Currency", cur || "Not set"]);
-  rows.push(["Team members", FILTER_TEXT[view.filterKind]]); // the kind only, never a name or an id, so a filtered total never reads as the whole studio
+  rows.push(["Team members", FILTER_TEXT[view.filterKind]]);
   rows.push(["Basis", MONEY_BASIS_NOTE]);
   rows.push(["Who sees this", ANALYTICS_ACCESS_NOTE]);
   rows.push(["Contents", "Counts and totals only. No client is named in this file."]);

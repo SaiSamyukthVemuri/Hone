@@ -88,10 +88,6 @@ function Section({ bucket, format }: { bucket: StatementBucket; format: (c: numb
   );
 }
 
-// ---- The summary card: the studio's collected total at display size and how it was paid. ---------------------------------------------------------
-// The figures are the bucket's own. The proportional bar and the method list appear ONLY when the non-zero methods add up to the collected total to the
-// cent (bucketMethodBreakdown); with nothing collected, or segments that cannot be explained, the card says so in words and draws no bar.
-
 function SummaryCard({ bucket, visitCount, monthLabel, studioName, format }: { bucket: StatementBucket; visitCount: number; monthLabel: string; studioName?: string | null; format: (c: number) => string }) {
   const methods = bucketMethodBreakdown(bucket);
   const { amount, unit } = splitCurrency(format(bucket.collectedCents));
@@ -127,7 +123,6 @@ function SummaryCard({ bucket, visitCount, monthLabel, studioName, format }: { b
   );
 }
 
-// ---- The visits table ---------------------------------------------------------------------------------------------------------------------------
 const LINE_GRID = "grid grid-cols-[52px_1fr_1fr_74px_24px] items-center gap-1.5 px-2 py-3 text-xs min-[781px]:grid-cols-[83px_minmax(145px,1.4fr)_minmax(110px,1fr)_minmax(140px,1.1fr)_105px_26px] min-[781px]:gap-3 min-[781px]:px-[18px] min-[781px]:py-[14px] min-[781px]:text-sm";
 const TAG = "inline-block rounded-[20px] px-[9px] py-0.5 text-xs max-[540px]:px-[5px] max-[540px]:text-[11px]";
 
@@ -137,7 +132,6 @@ function shortDate(ymd: string): string {
 
 type OkView = Extract<View, { ok: true }>;
 type VisitT = OkView["statement"]["visits"][number];
-// A row of the visit table: a visit with recorded money, or a COMPLETED visit with no payment recorded (no lines, no amount; in no total).
 type Row = VisitT & { noPayment: boolean };
 
 function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: number) => string }) {
@@ -146,10 +140,7 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
   const ymd = localDateString(when, view.timezone);
   const status: VisitStatus = v.noPayment ? { label: "No payment recorded", tone: "neutral" } : studioVisitStatus(v.lines, view.settlementQuotes[v.appointmentId] ?? null);
   const collected = v.noPayment ? null : visitCollectedCents(v.lines);
-  // The short method words under the pill ("Card", "E-transfer"). A still-owing note or a waiver is kept in its full words BESIDE money (the pill alone
-  // would not say it); with no money the pill already says it, so it is not repeated.
   const methods = v.lines.filter((l) => (COLLECTED_KINDS.includes(l.kind) && l.cents !== null) || (collected !== null && (l.kind === "still_owes_note" || l.kind === "waived")));
-  // Under the client on a phone the reference shows only the length ("60 min"); the service name is the fallback when no length is known.
   const serviceText = info?.minutes ? `${info.minutes} min` : info?.serviceName ?? "";
   return (
     <details className="group border-t border-line first:border-t-0">
@@ -221,14 +212,12 @@ export function StatementView({
   page?: number;
   tabs?: ReactNode;
   studioName?: string | null;
-  /** The data behind "Find a client"; absent (undefined) draws no box. */
   finder?: ClientsViewProps["finder"];
 }) {
   if (view.access === "refused") {
     return <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">Only the studio owner can see the money statement.</section>;
   }
   if (!view.ok) {
-    // The Studio and Clients tabs stay on the error screen, so an owner whose Studio read failed can still reach Clients.
     return (
       <div className="space-y-6">
         {tabs}
@@ -238,10 +227,6 @@ export function StatementView({
   }
   const { statement } = view;
   const r = statement.reconciliation;
-  // Latest first, as the reference draws it. The ORDER only decides which visits fall on which page: the totals, the counts and every figure above are
-  // computed from the whole list and cannot depend on it or on the page being viewed.
-  // Completed visits with no payment recorded join the table as rows with no amount. They are a LISTING only: the summary, the breakdown and every count of
-  // money above are computed from statement.visits and statement.all, which never include them.
   const rows: Row[] = [
     ...statement.visits.map((v) => ({ ...v, noPayment: false })),
     ...view.noPaymentVisits.map((n) => ({ appointmentId: n.appointmentId, startsAt: n.startsAt, practitionerId: n.practitionerId, lines: [], noPayment: true })),

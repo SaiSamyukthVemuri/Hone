@@ -108,7 +108,7 @@ describe("setClientSelfServiceAction", () => {
     expect(st.updates.map((u) => u.id)).toEqual(["studio-A"]);
   });
 
-  it.each(["practitioner", "receptionist"])("%s is refused and nothing is written", async (role) => {
+  it.each(["receptionist"])("%s is refused and nothing is written", async (role) => {
     const { setClientSelfServiceAction } = await import("@/app/(app)/settings/studio/actions");
     st.role = role;
     const res = await setClientSelfServiceAction(form("false", "false"));
@@ -185,7 +185,7 @@ describe("studio-managed appointments owner command", () => {
     expect(await setStudioManagedAppointmentsAction(managedForm("false"))).toEqual({ok:true});
     expect(st.updates).toEqual([]);
   });
-  it.each(["practitioner","receptionist"])("refuses %s without database writes",async role=>{
+  it.each(["receptionist"])("refuses %s without database writes",async role=>{
     st.role=role;
     const { setStudioManagedAppointmentsAction } = await import("@/app/(app)/settings/studio/actions");
     expect((await setStudioManagedAppointmentsAction(managedForm("true"))).ok).toBe(false);

@@ -1023,10 +1023,6 @@ describe("no studio is enabled at merge time", () => {
     expect(filesNamingTheFlag()).toEqual([
       "e2e/helpers/local-env.ts",
       "e2e/new-client-waitlist.spec.ts",
-      // The migration bridge, and the ONLY consumer of this flag. It exists so
-      // the flag has exactly one reader and one deletion point; when it goes,
-      // this entry goes with it. Sorts BEFORE the module below: "-" < ".".
-      "lib/booking/new-client-waitlist-durability-bridge.ts",
       "lib/booking/new-client-waitlist.ts",
       "scripts/check-production-env-gates.mjs",
       "tests/app/book/new-client-waitlist-action.test.ts",

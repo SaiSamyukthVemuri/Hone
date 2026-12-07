@@ -29,52 +29,8 @@ import {
 import { WALKTHROUGH, ANALYTICS_EVENTS, POSITIONING } from "@/lib/marketing/content";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 
-// Pillar: /electrolysis-software. Intent: commercial electrolysis-software
-// research. Broad overview of what specialist electrolysis practice software
-// manages, why specialist beats generic salon tools, and where treatment memory
-// fits. Links out to the three feature pages, pricing, and the walkthrough.
-// Distinct H1/copy from the homepage to avoid cannibalization.
-//
-// MKT-02E. Structure and copy follow marketing copy deck v2.2 section 7, which
-// states the page's job: it "carries the mechanism, not just the vocabulary,
-// because a landing page with the word 'electrologist' on it is copyable and the
-// schema is not. It is allowed to be denser than the homepage."
-//
-// STILLS, NOT THE FILM — deck section 7, and an owner ruling on this lane. The
-// page stays light and text-forward for search, so the product film is NOT
-// embedded here; it lives on /demo. One still is used, the film's own setup
-// frame, which is the only approved product still that exists. The deck
-// references a larger screenshot set (S1–S4, S11) that has not been produced.
-//
-// The alt text was written after LOOKING at the frame, not from its filename: it
-// is the treatment-memory "setup used" panel for two areas, and the frame
-// carries its own baked-in provenance label, "DEMO DATA. ACTUAL HONE
-// APPLICATION." Nothing on this page describes it as anything else.
-//
-// THE FOUR-AREA CLAIM WAS WRONG AND IS CORRECTED. This section said "A four-area
-// appointment is recorded as four treatments, each attached to its area." It is
-// one record: `create_block_with_entry` (0166:390) writes ONE `session_blocks`
-// row with its area set and at most ONE entry, and every treatment field is a
-// block column that 0019 calls "Treatment-level params that apply to every entry
-// in this block". `session_block_areas` (0128:26) holds only area, laterality and
-// order. The heading stays, because per-area history IS real:
-// `lib/sessions/treatment-intelligence.ts:41-45` has a multi-area block contribute
-// to EVERY area's intelligence, and `lib/search/treatment-memory-merge.ts` makes a
-// secondary area findable by name. Full reasoning in the charting-records page.
-//
-// NO COMPETITOR NAMES. The truth register's stale-claim 4 retires the absolute
-// "You do not need Calendly, Jane, or Square Appointments on top" in favour of a
-// conditional. This page carries the conditional idea — specialist fit for how
-// electrolysis is charted — and names nothing.
-
 export const metadata: Metadata = marketingMetadata("/electrolysis-software");
 
-// SHAPE PRESERVED FROM PRODUCTION: flat `href` + `link` strings, mapped into the
-// matrix at the call site below. An earlier pass here collapsed both into a
-// `MatrixItem.link` object, which is tidier and identical at runtime — and broke
-// tests/app/marketing-desktop.test.ts, which asserts that mapping expression by
-// its source text. The guard is brittle, but rewriting a shipped guard is not
-// this lane's job, so the original shape stays.
 const MANAGES: { title: string; body: string; href?: string; link?: string }[] = [
   {
     title: "Booking and schedule",
@@ -138,10 +94,6 @@ export default function ElectrolysisSoftwarePage() {
               >
                 {WALKTHROUGH.primaryLabel}
               </CTAButton>
-              {/* Label AND destination from the constants, deliberately together:
-                  #762 pairs `secondaryLabel` with `secondaryHref` because a
-                  control may only promise what its destination delivers. Spelled
-                  by hand here, the two could drift apart in a later edit. */}
               <CTAButton
                 href={WALKTHROUGH.secondaryHref}
                 variant="secondary"
@@ -151,23 +103,7 @@ export default function ElectrolysisSoftwarePage() {
               </CTAButton>
             </div>
           </div>
-          {/* THE EVIDENCE OPENS THE PAGE. This still sat four sections down;
-              it is the real treatment-memory panel, so it now stands beside
-              the headline it proves.
 
-              THE SAME FRAME THE CANONICAL PLAYER USES, imported rather than
-              fetched from a path of this lane's own. It was a second copy of
-              that PNG under public/film with an identical sha256; #764 put it
-              in app/_media so next/image can serve AVIF/WebP at the rendered
-              width, and types/static-images.d.ts is what makes the import
-              typecheck on a fresh CI checkout.
-
-              alt IS DESCRIPTIVE HERE, unlike on the homepage. There the same
-              frame is the visual layer of a play button that already names
-              itself, so alt="" is correct. Here it is a still with no control
-              over it and nothing else describing it, and it was written after
-              LOOKING at the frame: two areas, and the frame carries its own
-              baked-in provenance label. */}
           <figure className="m-0 overflow-hidden rounded-[var(--mk-radius-frame)] border border-[color:var(--color-hairline)] bg-warm">
             <Image
               src={posterFrame}
@@ -179,13 +115,6 @@ export default function ElectrolysisSoftwarePage() {
           </figure>
         </Container>
 
-        {/* ONE SPEC SHEET, NOT SIX BANDS (see sections.tsx SpecRows). Each row
-            was a section of its own, alternating backgrounds, a label, a
-            heading and two lines. Where a body restated its own heading, the
-            repeat is trimmed; nothing is added. */}
-        {/* NO TAGLINE UNDER EACH ROW HEAD (MKT-03 revision 3). Every row opened
-            with a short line ("Traceable to the day.") that restated its head
-            as a slogan before the body said it plainly; the bodies stand. */}
         <Section tone="warm">
           <Container>
             <Title className="max-w-2xl">How Hone works</Title>
