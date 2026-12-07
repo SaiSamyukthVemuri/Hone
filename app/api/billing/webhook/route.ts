@@ -38,8 +38,9 @@ export async function POST(request: Request): Promise<Response> {
         return data;
       },
       async (command) => {
-        const { error } = await createAdminClient().rpc("record_hone_subscription_canceled", command);
+        const { data, error } = await createAdminClient().rpc("record_hone_subscription_canceled", command);
         if (error) throw new Error("billing_store_unavailable");
+        return data === true;
       },
       async (command) => {
         const { data, error } = await createAdminClient().rpc("record_hone_cancel_schedule", command);

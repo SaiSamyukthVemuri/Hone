@@ -29,6 +29,10 @@ function scheduledEnd(sub: Awaited<ReturnType<BillingStripeClient["retrieveSubsc
   return end === null ? null : new Date(end * 1000).toISOString();
 }
 
+function unmatched(event: string, attempt: string, subscription: string): void {
+  console.error(JSON.stringify({ event, attempt_id: attempt, subscription_id: subscription, timestamp: new Date().toISOString() }));
+}
+
 export async function acceptBillingInvoice(
   raw: string,
   signature: string,
@@ -36,7 +40,7 @@ export async function acceptBillingInvoice(
     Pick<Client, "readInvoice">,
   env: SubscriptionEnv,
   apply: (command: PaidInvoiceCommand) => Promise<string>,
-  recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<void>,
+  recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<boolean>,
   recordSchedule?: (command: ScheduleCommand) => Promise<boolean>,
 ): Promise<number> {
   let event;
@@ -54,7 +58,8 @@ export async function acceptBillingInvoice(
     const sub = await client.retrieveSubscription(event.object.id);
     const { hone_attempt_id: attempt, hone_user_id: user } = sub.metadata;
     if (sub.id === event.object.id && !sub.livemode && sub.status === "canceled" && isUserId(attempt) && isUserId(user)) {
-      await recordCancellation({ p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user });
+      const recorded = await recordCancellation({ p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user });
+      if (recorded === false) unmatched("billing_subscription_cancel_unmatched", attempt, sub.id);
     }
     return 200;
   }
@@ -67,14 +72,7 @@ export async function acceptBillingInvoice(
         p_cancel_at: scheduledEnd(sub),
         p_event_at: new Date(event.created * 1000).toISOString(),
       });
-      if (recorded === false) {
-        console.error(JSON.stringify({
-          event: "billing_cancel_schedule_unmatched",
-          attempt_id: attempt,
-          subscription_id: sub.id,
-          timestamp: new Date().toISOString(),
-        }));
-      }
+      if (recorded === false) unmatched("billing_cancel_schedule_unmatched", attempt, sub.id);
     }
     return 200;
   }
@@ -152,9 +150,16 @@ export async function acceptBillingInvoice(
     p_event_at: new Date(event.created * 1000).toISOString(),
   });
   if (result === "retry_after_initial") return 503;
-  if (kind === "initial_paid" && recordSchedule) {
+  if (kind === "initial_paid" && (recordSchedule || recordCancellation)) {
     const current = await client.retrieveSubscription(subscription.id);
-    if (current.id === subscription.id && !current.livemode && current.status !== "canceled") {
+    if (current.id !== subscription.id || current.livemode) return 200;
+    if (current.status === "canceled") {
+      if (recordCancellation) {
+        await recordCancellation({
+          p_subscription: current.id, p_customer: invoice.customer, p_attempt: attempt, p_user: decision.entitlement.userId,
+        });
+      }
+    } else if (recordSchedule) {
       await recordSchedule({
         p_subscription: current.id, p_customer: invoice.customer, p_attempt: attempt, p_user: decision.entitlement.userId,
         p_cancel_at: scheduledEnd(current),
