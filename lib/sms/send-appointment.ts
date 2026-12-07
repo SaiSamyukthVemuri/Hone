@@ -32,17 +32,8 @@ import { currentSmsSender } from "./consent-ledger";
 import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
 
-/** The phone-wide STOP read. Defaults to the database lookup; tests inject one. */
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
-// STOP IS PHONE-WIDE FOR APPOINTMENT TEXTS TOO (0208, same law as the waitlist sends). An inbound STOP stamps every
-// client row that has the number when it arrives; a row created later (a booking at another studio, an owner adding the
-// client) carries no stamp, and fresh consent on it must not reopen the number. So after the row's own gate, the send
-// asks whether the NUMBER is on the STOP list anywhere in Hone, at ANY sender (a STOP to one number blocks every number).
-// A read that fails or cannot be shown complete does not send. Nothing here restores consent: only an explicit START to the
-// number this text goes from lifts it, for that number only (Sam, 7 Dec 2026; lib/sms/phone-suppression-lookup.ts, appointment scope).
-// Checked AFTER the 0409/0410 permission check (so its specific reasons survive) and BEFORE the claim, so a refusal spends
-// no attempt and raises no alert.
 async function phoneWideStopSkip(
   admin: SupabaseClient,
   normalizedPhone: string,
@@ -53,61 +44,13 @@ async function phoneWideStopSkip(
   return answer.suppressed ? "phone_opted_out" : null;
 }
 
-// SMS send helpers used by the booking, reschedule, and reminder cron
-// paths. Each top-level function follows the strict claim-then-send-
-// then-record pattern documented in the migration 0049 header:
-//
-//   1. claimSmsSend (DB RPC) atomically reserves the right to send
-//      one SMS of this type for this appointment. Increments the
-//      send_attempts counter, stamps claimed_at. If another process
-//      holds a fresh claim, or attempts are exhausted, or the SMS has
-//      already been sent, returns false and we bail.
-//   2. Only after a successful claim do we POST to Twilio.
-//   3. In a `finally`, recordSmsResult (DB RPC) stamps sent_at on
-//      success and clears claimed_at; on failure it just clears
-//      claimed_at. Attempts are NOT incremented here; the claim
-//      already did.
-//
-// A crashed process between claim and record leaves a stale claim;
-// after 5 minutes the next claim_sms_send call can reclaim. That is
-// the intended fallback for hard crashes; ordinary failures are
-// covered by the finally block.
-//
-// SMS-00/SMS-02: every provider attempt also gets a row in the delivery
-// ledger (lib/sms/delivery-ledger.ts), named in its StatusCallback so
-// Twilio's delivery reports land on it. The ledger records; it never
-// decides. claim_sms_send stays the authority on whether a send happens,
-// and record_sms_result is written BEFORE the ledger row is settled: the
-// settle is best-effort and must never stand between the provider's answer
-// and the authoritative record.
-//
-// Every send path also checks the studio toggle, the client's
-// sms_consent_at / sms_opted_out_at, that we have a normalizable
-// phone, and that the appointment has not already been sent (the
-// last is also enforced by claim_sms_send; we short-circuit early to
-// avoid an unnecessary DB roundtrip on common skip cases).
 
-// ---------------------------------------------------------------------------
-// Result types
-// ---------------------------------------------------------------------------
 
 export type SmsSendResult =
   | { ok: true; messageSid: string }
   | { ok: false; skipped: true; reason: string }
   | { ok: false; skipped?: false; error: string; retryable: boolean };
 
-/**
- * SMS-02: what a reminder send tells the cron. It says two things SmsSendResult
- * cannot (Codex P2 4232680581):
- * - POSSIBLY SENT. The provider was asked and its answer was lost (a 5xx, a
- *   timeout, a reset mid-request, a success without a readable SID), so it may
- *   have the message. It is recorded as sent and never retried, and the cron
- *   still counts it as a failed attempt -- but it is no longer
- *   indistinguishable from a definite refusal.
- * - WHAT THE MESSAGE CARRIED. Whether the message the provider has, or may
- *   have, carries the intake link, read from the message itself, so the cron
- *   accounts for that link exactly when it may be in the client's hands.
- */
 export type ReminderSmsResult =
   | { ok: true; messageSid: string; intakeLinkIncluded: boolean }
   | { ok: false; skipped: true; reason: string }
@@ -121,11 +64,8 @@ export type ReminderSmsResult =
     }
   | { ok: false; skipped?: false; possiblySent?: false; error: string; retryable: boolean };
 
-// Re-export for callers that import alongside the send helpers.
 export type { SmsType };
 
-// Closed diagnostic fields only: provider text, recipient details and provider
-// identifiers never enter the third-party console. RPC/result authority is unchanged.
 function smsTypeForLog(value: unknown): string {
   return value === "confirmation" || value === "reminder_24h" || value === "reminder_2h" ? value : "unknown";
 }
@@ -147,14 +87,10 @@ function smsFailureForLog(value: unknown): string {
     ? `${tag}${ambiguous ? ":outcome_unknown" : ""}` : "provider_or_transport";
 }
 
-// Best-effort diagnostics must not replace RPC outcomes or suppress alerts.
 function logSmsDiagnostic(payload: string): void {
-  try { safeLog.error(payload); } catch { /* Best-effort logging only. */ }
+  try { safeLog.error(payload); } catch {}
 }
 
-// ---------------------------------------------------------------------------
-// Low-level claim/record wrappers
-// ---------------------------------------------------------------------------
 
 export async function claimSmsSend(
   admin: SupabaseClient,
@@ -190,12 +126,6 @@ export async function recordSmsResult(
     p_success: success,
   });
   if (error) {
-    // We intentionally do not throw. record_sms_result running after a
-    // successful Twilio POST is the only way to stamp sent_at, so a
-    // failure here means the row may still appear "not sent" in the DB
-    // and the next cron pass could attempt a duplicate. The 5-minute
-    // claim window provides a partial backstop; this log is the
-    // operator's signal that something is wrong with Postgres.
     logSmsDiagnostic(
       JSON.stringify({
         event: "record_sms_result_failed",
@@ -207,15 +137,8 @@ export async function recordSmsResult(
   }
 }
 
-// PR #153. SMS give-up threshold. SMS retries are bounded by the
-// claim_sms_send RPC's claim window (see migration 0049 + 0062);
-// most non-retryable failures are Twilio rejections that should not
-// be re-attempted (e.g. opt-out code 21610). We surface a
-// warning-severity ops alert when retryable=false OR the attempt
-// hit a cap. Lower-numbered retryable attempts stay log-only.
 const SMS_GIVE_UP_ATTEMPT_THRESHOLD = 3;
 
-/** Observation only: never reserves, releases, authorizes or retries a send. */
 async function readUnsentReminderAttemptNumber(
   admin: SupabaseClient,
   studioId: string,
@@ -230,9 +153,6 @@ async function readUnsentReminderAttemptNumber(
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("reminder accounting unavailable")), 1_000);
     });
-    // Run after authoritative result recording and ledger settlement. A
-    // current sent marker or active claim cannot be called exhausted. Abort
-    // is best effort; the race also bounds a read that ignores cancellation.
     const { data, error } = await Promise.race([
       admin.from("appointments")
         .select(`${attemptsColumn}, ${sentColumn}, ${claimedColumn}`)
@@ -256,7 +176,7 @@ async function readUnsentReminderAttemptNumber(
         event: "sms_reminder_attempt_read_failed", smsType,
         timestamp: new Date().toISOString(),
       }));
-    } catch { /* Preserve the send result even when its observer diagnostic fails. */ }
+    } catch {}
     return undefined;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -270,7 +190,6 @@ export function logSmsFailure(opts: {
   error: string;
   retryable: boolean;
   attemptNumber?: number;
-  // PR #153. Optional studio id surfaces on the ops alert.
   studioId?: string | null;
 }): void {
   logSmsDiagnostic(
@@ -288,7 +207,6 @@ export function logSmsFailure(opts: {
     (typeof opts.attemptNumber === "number" &&
       opts.attemptNumber >= SMS_GIVE_UP_ATTEMPT_THRESHOLD);
   if (!isFinalAttempt) return;
-  // Fire-and-forget; recordOpsAlert never throws to the caller.
   void (async () => {
     try {
       const { recordOpsAlert } = await import("@/lib/ops/alerts");
@@ -307,14 +225,10 @@ export function logSmsFailure(opts: {
         },
       });
     } catch {
-      // Swallow alerting exceptions so the SMS path is never broken.
     }
   })();
 }
 
-// ---------------------------------------------------------------------------
-// Public send helpers
-// ---------------------------------------------------------------------------
 
 type SendConfirmationInput = {
   admin: SupabaseClient;
@@ -323,34 +237,19 @@ type SendConfirmationInput = {
   timezone: string;
   studio: Pick<
     Studio,
-    // PR #155: "id" included so SMS alerts carry studio_id (see
-    // ConsentGateInput comment above).
     | "id"
     | "name"
     | "send_confirmation_sms"
     | "send_24h_sms_reminders"
     | "send_2h_sms_reminders"
   > &
-    // HON-47. Required on Studio since 0234, but absent on a hand-built input and
-    // then meaning today's behaviour: only clientSelfServicePolicyFromStudio reads them.
     ClientSelfServiceStudioFlags;
   client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
   intakeUrl: string | null;
-  // Single neutral manage-appointment link the SMS carries. Resolves
-  // to /manage/<token>, which surfaces both reschedule and cancel as
-  // follow-on actions after showing the studio's policies. Null when
-  // the appointment has no cancellation_token (very old rows that
-  // pre-date the PR 0025 token backfill); in that case the SMS omits
-  // the manage line entirely.
   manageUrl: string | null;
-  /** Test seam: the phone-wide STOP read. Defaults to the database lookup. */
   phoneSuppression?: PhoneSuppressionRead;
 };
 
-// HON-47. The SMS carries one link, /manage, which exists to reach cancel,
-// reschedule or the portal. When the studio offers none of them online the line
-// is dropped and the message still sends. Decided here, in the sender, so every
-// caller inherits it. Exported for its unit test.
 export function smsManageUrlFor(
   studio: ClientSelfServicePolicyColumns,
   manageUrl: string | null,
@@ -369,8 +268,6 @@ export async function sendBookingConfirmationSmsToClient(
     smsType: "confirmation",
     studio: input.studio,
     client: input.client,
-    // Body builder does not depend on the phone; the callback API is
-    // shared with the reminder helpers below to keep sendOne uniform.
     buildBody: () =>
       buildBookingConfirmationSms({
         studioName: input.studio.name,
@@ -384,52 +281,26 @@ export async function sendBookingConfirmationSmsToClient(
   });
 }
 
-/** A cron reminder window, as reminderWindowIso returns it. */
 export type ReminderWindow = { startIso: string; endIso: string };
 
 export type SendReminderInput = {
   admin: SupabaseClient;
   appointmentId: string;
-  /**
-   * The cron window this reminder belongs to (reminderWindowIso). The start is
-   * RE-READ after the claim and must still fall inside it.
-   */
   window: ReminderWindow;
   timezone: string;
-  // A FRESH secure intake link, or null. The cron passes non-null ONLY when
-  // send_intake_reminders is on, this window's SMS toggle is on, and the LIVE
-  // intake read said in_progress. The consent gate, the claim and the Twilio
-  // contract below are untouched by it.
   intakeUrl?: string | null;
   studio: Pick<
     Studio,
-    // PR #155: "id" included so SMS alerts carry studio_id (see
-    // ConsentGateInput comment above).
     | "id"
     | "name"
     | "send_confirmation_sms"
     | "send_24h_sms_reminders"
     | "send_2h_sms_reminders"
   > &
-    // HON-47. Required on Studio since 0234, but absent on a hand-built input and
-    // then meaning today's behaviour: only clientSelfServicePolicyFromStudio reads them.
     ClientSelfServiceStudioFlags;
   client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
-  /**
-   * The neutral /manage/<token> link for a start, or null. A BUILDER rather
-   * than a URL: the token expires at the appointment's start, so it is minted
-   * from the start read after the claim -- never from the one the window
-   * query saw, which a move may already have replaced.
-   */
   manageUrlFor: (startsAt: Date) => string | null;
-  /**
-   * The cron run's ledger budget (createLedgerBudget), or absent. Both SMS
-   * passes of one run share it, so their ledger waits together stay within
-   * LEDGER_RUN_BUDGET_MS. Absent, each ledger step is bounded on its own, as
-   * the booking confirmation's are.
-   */
   ledgerBudget?: LedgerBudget;
-  /** Test seam: the phone-wide STOP read. Defaults to the database lookup. */
   phoneSuppression?: PhoneSuppressionRead;
 };
 
@@ -448,8 +319,6 @@ export async function send2hReminderSmsToClient(
 type ReminderClaim =
   | { result: "claimed"; startsAt: Date }
   | { result: "not_claimed" | "not_confirmed" | "outside_window" | "not_found" | "invalid_input" }
-  /** The command could not be reached or answered unreadably. It is one
-   *  transaction, so nothing was claimed and no attempt was spent. */
   | { result: "unavailable" };
 
 const REMINDER_CLAIM_REFUSALS = new Set([
@@ -460,12 +329,6 @@ const REMINDER_CLAIM_REFUSALS = new Set([
   "invalid_input",
 ]);
 
-/**
- * claim_reminder_sms_send (0206): under the appointment row lock, refuse
- * unless the appointment is confirmed and starts inside this cron window, then
- * claim with claim_sms_send -- one transaction. The start it returns is the one
- * the reminder names.
- */
 async function claimReminderSmsSend(
   admin: SupabaseClient,
   appointmentId: string,
@@ -498,50 +361,6 @@ async function claimReminderSmsSend(
   }
 }
 
-/**
- * SMS-02 — one appointment reminder SMS: gated, claimed, re-validated, sent,
- * settled. Beyond sendOne's gate and claim it closes the two gaps the
- * reminder path had:
- *
- *  1. CANCELLED OR MOVED AFTER THE WINDOW QUERY. claim_sms_send validates
- *     nothing, and the old re-check ran before it. The claim now goes through
- *     claim_reminder_sms_send, which checks status and window under the
- *     appointment row lock and claims in the same transaction: a cancelled
- *     appointment, or one moved out of this window, is refused without
- *     spending an attempt, and the message and its manage link are built from
- *     the start the claim returns -- so a move made before the send is
- *     reminded at its new start.
- *
- *  2. AN ANSWER THAT WAS LOST. Twilio takes no idempotency key, so an
- *     ambiguous attempt may already have reached the client, and retrying it
- *     could send the reminder twice. It is recorded as sent -- no automatic
- *     retry -- and the ledger keeps it `unknown` until a delivery callback
- *     says what happened; a failure then raises an ops alert. It is returned
- *     as POSSIBLY SENT (ReminderSmsResult), never as a definite failure, so
- *     the cron can account for the intake link it may have carried. A
- *     definite refusal (including a connection that never opened) is retried
- *     on a later fire, within the 3-attempt budget, as before.
- *
- *  3. THE RECORD BEFORE THE LEDGER. record_sms_result is written as soon as
- *     the provider answers; only then is the ledger row settled. A settle
- *     that hangs, or an invocation killed during it, can no longer leave an
- *     accepted (or possibly accepted) reminder holding only its claim, which
- *     goes stale after five minutes and is reclaimed -- a duplicate. What is
- *     left is the one round trip between the answer and that record. Each
- *     ledger step is also bounded (LEDGER_STEP_BOUND_MS), so neither the row
- *     before the send nor the settle after it can outlast the claim lease;
- *     and the cron's run shares ONE ledger budget across both of its SMS
- *     passes (LEDGER_RUN_BUDGET_MS), so the ledger cannot stall the batch
- *     however many reminders it carries.
- *
- * A claim that could not be reached is a SKIP: no provider request was made
- * and no attempt spent, so the cron never counts it as an attempt.
- *
- * NOT HERE: a fresh reminder after a move whose reminder already went out.
- * The slot is recorded exactly as the provider answered; re-arming it safely
- * needs start-bound claims for email and SMS alike (follow-up SMS-03,
- * docs/13_BACKLOG_AND_DECISIONS.md).
- */
 async function sendReminder(
   smsType: "reminder_24h" | "reminder_2h",
   args: SendReminderInput,
@@ -560,8 +379,6 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
-  // 0409 / 0410: consent for THIS purpose at this studio and phone, and no standing STOP, read at send time. A scheduled reminder for a
-  // phone that said STOP after it was queued stops here. A read failure is a skip (no SMS); the email pass is separate and unaffected.
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
@@ -579,9 +396,6 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: stopSkip };
   }
 
-  // (1) Validate and claim in ONE transaction. A refusal spends no attempt;
-  // an unreachable command spends none either (it rolled back), and is
-  // retried on a later fire.
   const claim = await claimReminderSmsSend(args.admin, args.appointmentId, smsType, args.window);
   if (claim.result === "unavailable") {
     logSmsFailure({
@@ -591,7 +405,6 @@ async function sendReminder(
       retryable: true,
       studioId: args.studio.id,
     });
-    // Logged, but a skip: nothing reached the provider.
     return { ok: false, skipped: true, reason: "reminder_claim_unavailable" };
   }
   if (claim.result !== "claimed") {
@@ -610,7 +423,6 @@ async function sendReminder(
       manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt)),
       intakeUrl: args.intakeUrl ?? null,
     });
-    // What this message carries, read from the message itself.
     intakeLinkIncluded = Boolean(args.intakeUrl) && body.includes(args.intakeUrl as string);
     attempt = await sendWithLedgerRow({
       admin: args.admin,
@@ -622,8 +434,6 @@ async function sendReminder(
       budget: args.ledgerBudget,
     });
   } catch {
-    // sendSmsSafely and the ledger never throw, so an exception here came from
-    // building the message: nothing reached the provider.
     attempt = {
       result: { ok: false, error: "sms_render_failed", retryable: false, attempt: "none" },
       messageId: null,
@@ -631,17 +441,12 @@ async function sendReminder(
   }
   const result = attempt.result;
 
-  // (2) The AUTHORITATIVE record, first. Sent, or possibly sent, counts as
-  // sent: an ambiguous attempt is never retried automatically.
   const providerMayHaveIt = result.ok || result.attempt === "ambiguous";
   await recordSmsResult(args.admin, args.appointmentId, smsType, providerMayHaveIt);
 
-  // (3) Then the best-effort ledger settle, within the run's ledger budget.
   await settleLedgerRow(args.admin, attempt, args.ledgerBudget);
 
   if (result.ok) {
-    // MSG-007: minimum necessary. No appointment id (#828 G-26) and no
-    // destination, masked or not: the delivery ledger row carries both.
     safeLog.info(
       JSON.stringify({
         event: "sms_sent",
@@ -661,22 +466,16 @@ async function sendReminder(
     appointmentId: args.appointmentId,
     smsType,
     error: ambiguous ? `${result.error}:outcome_unknown` : result.error,
-    // An ambiguous attempt is never retried automatically, so it is final.
     retryable: ambiguous ? false : result.retryable,
     attemptNumber,
     studioId: args.studio.id,
   });
   if (ambiguous) {
-    // POSSIBLY SENT: recorded as sent above, never retried, and still a failed
-    // attempt to the cron, which keeps the intake link's accounting.
     return { ok: false, possiblySent: true, error: result.error, retryable: false, intakeLinkIncluded };
   }
   return { ok: false, error: result.error, retryable: result.retryable };
 }
 
-// ---------------------------------------------------------------------------
-// Ledger plumbing shared by every appointment SMS (SMS-00 / SMS-02)
-// ---------------------------------------------------------------------------
 
 const LEDGER_PURPOSE: Record<SmsType, AppointmentSmsPurpose> = {
   confirmation: "appointment_confirmation",
@@ -684,46 +483,18 @@ const LEDGER_PURPOSE: Record<SmsType, AppointmentSmsPurpose> = {
   reminder_2h: "appointment_reminder_2h",
 };
 
-/** One provider attempt and the ledger row that names it (null without one). */
 type LedgeredAttempt = { result: SendSmsResult; messageId: string | null };
 
-/**
- * The ledger is bookkeeping, so it may never hold up an SMS. Each ledger step
- * is bounded far inside the five-minute claim lease, so a ledger row that
- * stalls cannot keep this worker paused until another run reclaims the stale
- * slot and sends it too. A step that runs out of time is abandoned, and the
- * send continues exactly as it does without a ledger. Its request may still
- * land later; a row left `claimed` is what monitoring surfaces as unresolved.
- */
 export const LEDGER_STEP_BOUND_MS = 5_000;
 
-/**
- * The reminder cron's allowance for the ledger: ONE budget per run, shared by
- * both SMS passes (Codex P1 4232680578). A bound per step alone is paid again
- * for every reminder in the sequential batch, so a stalled ledger would cost
- * the run seconds per reminder. With the budget:
- * - every ledger step waits at most what is left of it, and its wait is
- *   charged to it;
- * - a step that runs out of time spends the rest;
- * - once it is spent, no further ledger request is started in that run.
- * Every reminder is still claimed, sent and recorded, and the record still
- * comes before the settle; what is lost is only the ledger row, and with it
- * the delivery report, for the rest of that run. The next run starts afresh.
- */
 export const LEDGER_RUN_BUDGET_MS = 5_000;
 
-/** Milliseconds of ledger wait left to one cron run. Mutated as steps run. */
 export type LedgerBudget = { remainingMs: number };
 
 export function createLedgerBudget(): LedgerBudget {
   return { remainingMs: LEDGER_RUN_BUDGET_MS };
 }
 
-/**
- * Run one ledger step within LEDGER_STEP_BOUND_MS and, when given, within the
- * run's budget. `work` is a thunk so that a step the budget refuses is never
- * started: no request leaves.
- */
 async function boundedLedgerStep<T>(
   step: "begin" | "settle",
   work: () => Promise<T>,
@@ -760,8 +531,6 @@ async function boundedLedgerStep<T>(
     }, boundMs);
   });
   try {
-    // The ledger commands never reject (they log and answer null). An answer
-    // that arrives after the bound is ignored.
     return await Promise.race([work(), expired]);
   } finally {
     clearTimeout(timer);
@@ -773,17 +542,6 @@ async function boundedLedgerStep<T>(
   }
 }
 
-/**
- * One provider attempt with its ledger row: created after the claim and named
- * in the StatusCallback, so delivery reports land on it. FAIL-SOFT: without a
- * row the message is sent exactly as before, only without delivery reports.
- * Never throws.
- *
- * It does NOT settle the row. The caller records the authoritative slot
- * (record_sms_result) first and only then calls settleLedgerRow. A row that
- * does not come back within its bound, or that the run's spent budget never
- * requests, is abandoned and the message goes without a StatusCallback.
- */
 async function sendWithLedgerRow(args: {
   admin: SupabaseClient;
   studioId: string;
@@ -809,17 +567,10 @@ async function sendWithLedgerRow(args: {
     body: args.body,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
-  // 21610: the provider already blocks this pair; Hone records it as a STOP on this sender.
   await noteProviderOptOut(args.admin, args.to, result);
   return { result, messageId };
 }
 
-/**
- * Best-effort: settle the attempt's ledger row with the provider's answer.
- * Call only AFTER record_sms_result. Never throws, and never waits longer than
- * LEDGER_STEP_BOUND_MS, or than what is left of the run's budget; a row it
- * never settles stays `claimed`, which monitoring surfaces as unresolved.
- */
 async function settleLedgerRow(
   admin: SupabaseClient,
   attempt: LedgeredAttempt,
@@ -836,9 +587,6 @@ async function settleLedgerRow(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Shared one-shot send (private)
-// ---------------------------------------------------------------------------
 
 type SendOneArgs = {
   admin: SupabaseClient;
@@ -851,19 +599,6 @@ type SendOneArgs = {
   phoneSuppression?: PhoneSuppressionRead;
 };
 
-/**
- * The confirmation send path (the reminders use sendReminder, which adds
- * the post-claim re-validation a scheduled send needs). Encapsulates:
- *   - consent gate and deployment fence
- *   - claim
- *   - Twilio POST with its ledger row (sendWithLedgerRow)
- *   - record_sms_result in finally
- *   - then the best-effort ledger settle (settleLedgerRow)
- *   - structured failure log
- *
- * Returns ok / skipped / error in a shape the caller can ignore
- * without breaking the booking or reschedule flow.
- */
 async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   const gate = passesConsentGate({
     studio: args.studio,
@@ -874,16 +609,11 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: gate.reason };
   }
 
-  // SMS-00: a deployment that may not send (a Vercel preview) skips BEFORE the
-  // claim, so it neither spends an attempt nor reports a provider failure --
-  // and an ops alert -- for a message it was never allowed to send.
-  // sendSmsSafely refuses as well; this keeps that refusal silent here.
   const fence = outboundSmsFence();
   if (!fence.allowed) {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
-  // 0409 / 0410: the same send-time permission as sendReminder (consent for the purpose, no standing STOP), before any claim.
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
@@ -940,11 +670,6 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
         smsType: args.smsType,
         error: result.error,
         retryable: result.retryable,
-        // PR #155: stamp studio_id on the resulting ops_alerts row so
-        // the operator can filter alerts by studio. PR #153 already
-        // accepted studioId as optional but the appointment SMS path
-        // was not threading it through. studio.id is always available
-        // because the SMS input types Pick "id" since PR #155.
         studioId: args.studio.id ?? null,
       });
     }
@@ -961,8 +686,6 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       smsType: args.smsType,
       error: `exception:${message}`,
       retryable: true,
-      // PR #155: stamp studio_id (see comment on the result-failure
-      // branch above).
       studioId: args.studio.id ?? null,
     });
   } finally {
@@ -973,13 +696,8 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       success,
     );
   }
-  // Only after the authoritative record: the best-effort ledger settle.
   if (attempt) await settleLedgerRow(args.admin, attempt);
 
-  // Light, log-only side effect so the operator sees the outcome in
-  // production logs. MSG-007: minimum necessary. No appointment id (#828
-  // G-26) and no destination, masked or not ("+1***99" still discloses the
-  // last two digits): the delivery ledger row carries both.
   if (success && outcome.ok) {
     safeLog.info(
       JSON.stringify({

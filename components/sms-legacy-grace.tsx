@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { formatGraceDate, graceNoticeText, type GraceRenewal, type LegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 
-// Sam, 6 Dec: the practitioner can SEE the legacy-consent grace. Studio-level notice plus the clients on it (Clients page), and a
-// badge on each such client's chart. Renders nothing when there is no current grace. Never shows a phone number.
 
 const RENEWAL_LABEL: Record<GraceRenewal, string> = { not_renewed: "Not renewed yet" };
 
@@ -13,7 +11,6 @@ export function LegacyGraceNotice({
 }: {
   roster: LegacyGraceRoster | null;
   timeZone: string;
-  /** The sms-copy lane's "Request text consent" path. Without it, no action is offered. */
   requestConsentHref?: (clientId: string) => string;
 }) {
   if (!roster) return null;

@@ -1,22 +1,3 @@
-// 0206 — SMS-00 DELIVERY FOUNDATION, against a real database.
-//
-// What these cases pin:
-//
-//   * the ledger is reachable ONLY through its four service_role commands --
-//     no browser role holds a table privilege or an EXECUTE grant;
-//   * a waitlist invitation can be texted at most once, only while it is live,
-//     only by its own studio, and only when the studio has switched it on;
-//   * a settle records what the provider answered and nothing settles twice;
-//   * delivery-status callbacks only move forward, never cross attempts, and
-//     resolve an ambiguous settle into the provider's own answer;
-//   * the invitation claim holds the invitation row, so a lifecycle command
-//     racing it is either seen (not_live) or waits for it -- never missed;
-//   * claimers of one invitation run one at a time (0207): a claim that waited
-//     behind one that rolled back re-decides, so an invitation that expired
-//     meanwhile is not_live and nothing is written;
-//   * the reminder claim validates status and window and claims in one
-//     transaction: a refusal spends no attempt, and a cancel or move racing
-//     it is waited for and then seen.
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -32,16 +13,12 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { waitUntilBlocked } from "./helpers/waitlist-concurrency";
-
 const q = async <T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
-
 const sid = () => `SM${randomUUID().replace(/-/g, "")}`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 let A: SeededStudio;
 let B: SeededStudio;
-
 beforeAll(async () => {
   A = await seedStudio("sms-ledger-a");
   B = await seedStudio("sms-ledger-b");
@@ -49,9 +26,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
-// Each appointment gets its own future slot: the studio-wide overlap exclusion
-// constraint is real and would refuse a second row in the same interval.
 let slot = 0;
 async function seedAppointment(s: SeededStudio): Promise<string> {
   const hoursOut = 30 + slot++ * 2;
@@ -68,21 +42,16 @@ async function seedAppointment(s: SeededStudio): Promise<string> {
   );
   return r[0]!.id;
 }
-
 type EntrySms = {
   phone?: string | null;
   consent?: boolean;
   optedOut?: boolean;
   verified?: boolean;
 };
-
-/** An entry and one invitation, written directly: these cases are about the
- *  SMS commands, not about how an invitation comes to exist. */
 async function seedInvitation(
   s: SeededStudio,
   opts: EntrySms & {
     lifecycle?: "live" | "lapsed" | "released";
-    /** A live invitation that expires this many seconds from now, by the DATABASE clock. */
     expiresInSeconds?: number;
   } = {},
 ): Promise<{ invitationId: string; entryId: string }> {
@@ -129,17 +98,14 @@ async function seedInvitation(
   );
   return { invitationId, entryId };
 }
-
 const setWaitlistSms = (s: SeededStudio, on: boolean) =>
   q(`update public.studios set send_waitlist_invitation_sms = $2 where id = $1`, [s.studioId, on]);
-
 const begin = (s: SeededStudio, apptId: string, purpose: string) =>
   q<{ id: string | null }>(`select public.begin_appointment_sms_message($1,$2,$3) as id`, [
     s.studioId,
     apptId,
     purpose,
   ]).then((r) => r[0]!.id);
-
 type ClaimRow = {
   result: string;
   message_id: string | null;
@@ -154,7 +120,6 @@ const claim = (studioId: string, invitationId: string) =>
     studioId,
     invitationId,
   ]).then((r) => r[0]!);
-
 const settle = (
   id: string,
   outcome: string,
@@ -169,7 +134,6 @@ const settle = (
     errorCode,
     skipReason,
   ]).then((r) => r[0]!.r);
-
 type StatusRow = {
   result: string;
   studio_id: string | null;
@@ -184,7 +148,6 @@ const report = (id: string, messageSid: string, status: string, errorCode: numbe
     status,
     errorCode,
   ]).then((r) => r[0]!);
-
 const row = (id: string) =>
   q<{
     status: string;
@@ -199,7 +162,6 @@ const row = (id: string) =>
        from public.sms_outbound_messages where id = $1`,
     [id],
   ).then((r) => r[0]);
-
 const COMMANDS = [
   "public.begin_appointment_sms_message(uuid,uuid,text)",
   "public.claim_waitlist_invitation_sms(uuid,uuid)",
@@ -207,9 +169,6 @@ const COMMANDS = [
   "public.record_sms_delivery_status(uuid,text,text,integer)",
   "public.claim_reminder_sms_send(uuid,text,timestamptz,timestamptz)",
 ] as const;
-
-// ---------------------------------------------------------------------------
-
 describe("privilege closure", () => {
   it("no role holds any table privilege on the ledger", async () => {
     for (const role of ["anon", "authenticated", "service_role"]) {
@@ -222,7 +181,6 @@ describe("privilege closure", () => {
       }
     }
   });
-
   it("RLS is on and no policy exists, so no browser session can ever read a row", async () => {
     const [rls] = await q<{ on: boolean }>(
       `select relrowsecurity as on from pg_class where oid = 'public.sms_outbound_messages'::regclass`,
@@ -233,7 +191,6 @@ describe("privilege closure", () => {
     );
     expect(p!.n).toBe(0);
   });
-
   it("only service_role may execute the five commands", async () => {
     for (const fn of COMMANDS) {
       for (const [role, expected] of [
@@ -249,10 +206,7 @@ describe("privilege closure", () => {
       }
     }
   });
-
   it("an authenticated session calling a command is refused by the privilege layer", async () => {
-    // Anti-vacuity: the same statement succeeds for service_role, so the
-    // refusal below is the grant, not a malformed call.
     await expect(
       asRole("service_role", (query) =>
         query(`select public.settle_sms_message($1,'unknown',null,null,null)`, [randomUUID()]),
@@ -266,7 +220,6 @@ describe("privilege closure", () => {
     );
     expect(code).toBe("42501");
   });
-
   it("the switch defaults OFF for a new studio", async () => {
     const [r] = await q<{ on: boolean }>(
       `select send_waitlist_invitation_sms as on from public.studios where id = $1`,
@@ -275,7 +228,6 @@ describe("privilege closure", () => {
     expect(r!.on).toBe(false);
   });
 });
-
 describe("begin_appointment_sms_message", () => {
   it("creates one claimed attempt for the studio's own appointment", async () => {
     const appt = await seedAppointment(A);
@@ -283,7 +235,6 @@ describe("begin_appointment_sms_message", () => {
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect((await row(id!))!.status).toBe("claimed");
   });
-
   it("refuses another studio's appointment with null and writes nothing", async () => {
     const appt = await seedAppointment(A);
     expect(await begin(B, appt, "appointment_reminder_24h")).toBeNull();
@@ -293,19 +244,16 @@ describe("begin_appointment_sms_message", () => {
     );
     expect(n!.n).toBe(0);
   });
-
   it("refuses a waitlist purpose and an unknown purpose", async () => {
     const appt = await seedAppointment(A);
     expect(await begin(A, appt, "waitlist_invitation")).toBeNull();
     expect(await begin(A, appt, "marketing")).toBeNull();
   });
 });
-
 describe("claim_waitlist_invitation_sms: at most one text per live invitation", () => {
   afterEach(async () => {
     await setWaitlistSms(A, false);
   });
-
   it("is refused while the studio switch is off, and writes no row", async () => {
     const { invitationId } = await seedInvitation(A);
     expect((await claim(A.studioId, invitationId)).result).toBe("studio_disabled");
@@ -315,7 +263,6 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
     );
     expect(n!.n).toBe(0);
   });
-
   it("claims once and returns the prospect's SMS facts; the second claim is refused", async () => {
     await setWaitlistSms(A, true);
     const { invitationId } = await seedInvitation(A);
@@ -327,7 +274,6 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
     expect(first.mobile_verified_at).not.toBeNull();
     expect(first.sms_opted_out_at).toBeNull();
     expect(first.expires_at).not.toBeNull();
-
     const second = await claim(A.studioId, invitationId);
     expect(second.result).toBe("already_claimed");
     expect(second.message_id).toBeNull();
@@ -337,10 +283,7 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
     );
     expect(n!.n).toBe(1);
   });
-
   it("returns consent facts without deciding them: an opted-out prospect is still claimed", async () => {
-    // The application's prospectMayReceiveSms is the one authority on
-    // consent; the claim reports, and the settle records the decision.
     await setWaitlistSms(A, true);
     const { invitationId } = await seedInvitation(A, { optedOut: true, verified: false });
     const r = await claim(A.studioId, invitationId);
@@ -348,7 +291,6 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
     expect(r.sms_opted_out_at).not.toBeNull();
     expect(r.mobile_verified_at).toBeNull();
   });
-
   it("0410: an owner-recorded attestation (0208, no wording or version) is reported as NO consent; the row is unchanged", async () => {
     await setWaitlistSms(A, true);
     const { invitationId, entryId } = await seedInvitation(A, { consent: false });
@@ -369,7 +311,6 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
     expect(row!.at).not.toBeNull();
     expect(row!.src).toBe("practitioner");
   });
-
   it("another studio cannot claim the invitation", async () => {
     await setWaitlistSms(A, true);
     await setWaitlistSms(B, true);
@@ -377,7 +318,6 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
     expect((await claim(B.studioId, invitationId)).result).toBe("not_found");
     await setWaitlistSms(B, false);
   });
-
   it("a lapsed or released invitation is not live and is not claimed", async () => {
     await setWaitlistSms(A, true);
     const lapsed = await seedInvitation(A, { lifecycle: "lapsed" });
@@ -385,13 +325,11 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
     expect((await claim(A.studioId, lapsed.invitationId)).result).toBe("not_live");
     expect((await claim(A.studioId, released.invitationId)).result).toBe("not_live");
   });
-
   it("refuses null input without a row", async () => {
     const r = await q<ClaimRow>(`select * from public.claim_waitlist_invitation_sms(null, null)`);
     expect(r[0]!.result).toBe("invalid_input");
   });
 });
-
 describe("settle_sms_message", () => {
   it("accepted records the SID; nothing settles twice", async () => {
     const id = (await begin(A, await seedAppointment(A), "appointment_reminder_2h"))!;
@@ -401,47 +339,40 @@ describe("settle_sms_message", () => {
     expect(r.status).toBe("accepted");
     expect(r.provider_message_sid).toBe(s);
     expect(r.settled_at).not.toBeNull();
-
     expect(await settle(id, "accepted", s)).toBe("already_settled");
     expect(await settle(id, "refused")).toBe("not_claimed");
     expect((await row(id))!.status).toBe("accepted");
   });
-
   it("refused and unknown carry a numeric provider code; skipped carries a reason", async () => {
     const refused = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
     expect(await settle(refused, "refused", null, 21211)).toBe("settled");
     expect((await row(refused))!.provider_error_code).toBe(21211);
-
     const unknown = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
     expect(await settle(unknown, "unknown")).toBe("settled");
     expect((await row(unknown))!.status).toBe("unknown");
-
     const skipped = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
     expect(await settle(skipped, "skipped", null, null, "non_production_deployment")).toBe("settled");
     expect((await row(skipped))!.skip_reason).toBe("non_production_deployment");
   });
-
   it("refuses incoherent input and leaves the row claimed", async () => {
     const id = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
-    expect(await settle(id, "accepted", null)).toBe("invalid_input"); // no SID
+    expect(await settle(id, "accepted", null)).toBe("invalid_input");
     expect(await settle(id, "accepted", "not-a-sid")).toBe("invalid_input");
-    expect(await settle(id, "refused", sid())).toBe("invalid_input"); // SID on a refusal
-    expect(await settle(id, "skipped")).toBe("invalid_input"); // no reason
-    expect(await settle(id, "skipped", null, null, "+16475550123")).toBe("invalid_input"); // a phone is not a slug
-    expect(await settle(id, "accepted", sid(), 30003)).toBe("invalid_input"); // code on success
-    expect(await settle(id, "delivered", sid())).toBe("invalid_input"); // callbacks own that word
+    expect(await settle(id, "refused", sid())).toBe("invalid_input");
+    expect(await settle(id, "skipped")).toBe("invalid_input");
+    expect(await settle(id, "skipped", null, null, "+16475550123")).toBe("invalid_input");
+    expect(await settle(id, "accepted", sid(), 30003)).toBe("invalid_input");
+    expect(await settle(id, "delivered", sid())).toBe("invalid_input");
     expect((await row(id))!.status).toBe("claimed");
     expect(await settle(randomUUID(), "unknown")).toBe("not_found");
   });
 });
-
 describe("record_sms_delivery_status", () => {
   it("moves forward only; the three end states are terminal", async () => {
     const appt = await seedAppointment(A);
     const id = (await begin(A, appt, "appointment_reminder_24h"))!;
     const s = sid();
     await settle(id, "accepted", s);
-
     const sent = await report(id, s, "sent");
     expect(sent).toMatchObject({
       result: "updated",
@@ -450,12 +381,11 @@ describe("record_sms_delivery_status", () => {
       status: "sent",
       appointment_id: appt,
     });
-    expect((await report(id, s, "queued")).result).toBe("stale"); // late and out of order
+    expect((await report(id, s, "queued")).result).toBe("stale");
     expect((await report(id, s, "delivered")).result).toBe("updated");
-    expect((await report(id, s, "failed")).result).toBe("stale"); // terminal
+    expect((await report(id, s, "failed")).result).toBe("stale");
     expect((await row(id))!.status).toBe("delivered");
   });
-
   it("records a failure's numeric error code", async () => {
     const id = (await begin(A, await seedAppointment(A), "appointment_reminder_24h"))!;
     const s = sid();
@@ -466,19 +396,15 @@ describe("record_sms_delivery_status", () => {
     expect(r.provider_error_code).toBe(30003);
     expect(r.provider_status_at).not.toBeNull();
   });
-
   it("a callback that beats the settle lands on the claimed row, and the settle then agrees", async () => {
     const id = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
     const s = sid();
     expect((await report(id, s, "queued")).result).toBe("updated");
     expect((await row(id))!.provider_message_sid).toBe(s);
     expect(await settle(id, "accepted", s)).toBe("already_settled");
-    // An ambiguous settle that arrives after the provider's own report cannot
-    // overwrite it.
     expect(await settle(id, "unknown")).toBe("already_settled");
     expect((await row(id))!.status).toBe("queued");
   });
-
   it("resolves an ambiguous settle into the provider's answer", async () => {
     const id = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
     expect(await settle(id, "unknown")).toBe("settled");
@@ -488,7 +414,6 @@ describe("record_sms_delivery_status", () => {
     expect(r.status).toBe("delivered");
     expect(r.provider_message_sid).toBe(s);
   });
-
   it("never crosses attempts: a different SID is refused", async () => {
     const id = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
     const s = sid();
@@ -496,7 +421,6 @@ describe("record_sms_delivery_status", () => {
     expect((await report(id, sid(), "delivered")).result).toBe("sid_mismatch");
     expect((await row(id))!.status).toBe("accepted");
   });
-
   it("a skipped or refused attempt cannot receive a delivery report", async () => {
     const skipped = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
     await settle(skipped, "skipped", null, null, "provider_not_configured");
@@ -505,7 +429,6 @@ describe("record_sms_delivery_status", () => {
     await settle(refused, "refused", null, 21610);
     expect((await report(refused, sid(), "delivered")).result).toBe("not_sent");
   });
-
   it("an unknown row id or a malformed SID changes nothing", async () => {
     expect((await report(randomUUID(), sid(), "delivered")).result).toBe("unknown_message");
     const id = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
@@ -514,7 +437,6 @@ describe("record_sms_delivery_status", () => {
     expect((await row(id))!.status).toBe("claimed");
   });
 });
-
 describe("identity is write-once even for the table owner", () => {
   it("purpose, subject and a written SID cannot be rewritten", async () => {
     const id = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
@@ -539,24 +461,15 @@ describe("identity is write-once even for the table owner", () => {
     ).toBe("42501");
   });
 });
-
-// ---------------------------------------------------------------------------
-// The claim cannot race a lifecycle command (Codex P2 4211982451).
-// ---------------------------------------------------------------------------
-
 describe("claim_waitlist_invitation_sms waits for, then sees, a racing lifecycle command", () => {
   afterEach(async () => {
     await setWaitlistSms(A, false);
   });
-
   async function connect(): Promise<Client> {
     const c = new Client({ connectionString: resolveLocalDbUrl() });
     await c.connect();
     return c;
   }
-
-  /** Hold the invitation row the way a lifecycle command does: an uncommitted
-   *  write to it. Then claim from a second session. */
   async function raceClaimAgainst(outcome: "commit" | "rollback") {
     await setWaitlistSms(A, true);
     const { invitationId } = await seedInvitation(A);
@@ -573,7 +486,6 @@ describe("claim_waitlist_invitation_sms waits for, then sees, a racing lifecycle
         A.studioId,
         invitationId,
       ]);
-      // The claim must PARK on the lifecycle write rather than read past it.
       expect(await waitUntilBlocked(pid), "the claim did not wait for the lifecycle write").not.toBeNull();
       await lifecycle.query(outcome);
       const r = (await pending).rows[0] as ClaimRow;
@@ -587,41 +499,24 @@ describe("claim_waitlist_invitation_sms waits for, then sees, a racing lifecycle
       await claimer.end().catch(() => undefined);
     }
   }
-
   it("a release that commits first is SEEN: not_live, and no row", async () => {
     expect(await raceClaimAgainst("commit")).toEqual({ result: "not_live", rows: 0 });
   });
-
   it("a lifecycle write that rolls back leaves the invitation live: claimed (the control)", async () => {
     expect(await raceClaimAgainst("rollback")).toEqual({ result: "claimed", rows: 1 });
   });
 });
-
-// ---------------------------------------------------------------------------
-// claim_waitlist_invitation_sms: claimers of one invitation run one at a time
-// (0207; Codex P2 4225516723 on #812). Under 0206's FOR SHARE two claims could
-// both pass the liveness and clock check. The second then waited at the
-// per-invitation unique index and, if the first rolled back after expiry,
-// inserted WITHOUT re-deciding and returned 'claimed' for an expired
-// invitation. These are real two-session races; the last case runs the same
-// race against a test-only copy of 0206's exact function, so the first case
-// cannot pass vacuously.
-// ---------------------------------------------------------------------------
 describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a time (0207)", () => {
   const LIVE = "claim_waitlist_invitation_sms";
   const CONTROL = "claim_waitlist_invitation_sms_0206_control";
-
   afterEach(async () => {
     await setWaitlistSms(A, false);
   });
-
   async function connect(): Promise<Client> {
     const c = new Client({ connectionString: resolveLocalDbUrl() });
     await c.connect();
     return c;
   }
-
-  /** Poll the DATABASE clock (never this process's) until the invitation has lapsed. */
   async function waitUntilExpired(invitationId: string): Promise<void> {
     for (let i = 0; i < 150; i++) {
       const [r] = await q<{ expired: boolean }>(
@@ -634,12 +529,6 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
     }
     throw new Error("the invitation never expired");
   }
-
-  /**
-   * Session one claims and holds its transaction open; session two claims the
-   * same invitation and must PARK behind it; optionally the invitation's
-   * expires_at passes; then session one commits or rolls back.
-   */
   async function raceTwoClaims(opts: {
     fn: string;
     first: "commit" | "rollback";
@@ -672,34 +561,25 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
       await two.end().catch(() => undefined);
     }
   }
-
   it("THE REPORTED RACE: the first rolls back after expiry; the waiting claim is not_live and writes nothing", async () => {
-    // rows 0: the refused claim consumed nothing, so the invitation's one claim
-    // is still unspent.
     expect(await raceTwoClaims({ fn: LIVE, first: "rollback", expireWhileWaiting: true })).toEqual({
       second: "not_live",
       rows: 0,
     });
   });
-
   it("a rollback BEFORE expiry consumes nothing: the waiting claim takes the invitation", async () => {
     expect(await raceTwoClaims({ fn: LIVE, first: "rollback", expireWhileWaiting: false })).toEqual({
       second: "claimed",
       rows: 1,
     });
   });
-
   it("a first claim that commits leaves the waiting one already_claimed: exactly once", async () => {
     expect(await raceTwoClaims({ fn: LIVE, first: "commit", expireWhileWaiting: false })).toEqual({
       second: "already_claimed",
       rows: 1,
     });
   });
-
   it("NEGATIVE CONTROL: 0206's exact FOR SHARE function, run through the same race, claims the expired invitation", async () => {
-    // The control is 0206's function text, verbatim apart from its name, so this
-    // reproduces the defect 0207 corrects. If this ever stops returning
-    // 'claimed', the race above is no longer being exercised.
     const migration = readFileSync(
       path.join(process.cwd(), "supabase/migrations/0206_sms_delivery_foundation.sql"),
       "utf8",
@@ -720,12 +600,6 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// claim_reminder_sms_send: validate and claim in one transaction (Codex P2
-// 4212576115 on #813 -- a failed post-claim read used to spend an attempt).
-// ---------------------------------------------------------------------------
-
 describe("claim_reminder_sms_send", () => {
   type Rc = { result: string; starts_at: string | null };
   const window = async (apptId: string, beforeH: number, afterH: number) => {
@@ -752,7 +626,6 @@ describe("claim_reminder_sms_send", () => {
          from public.appointments where id = $1`,
       [apptId],
     ).then((r) => r[0]!);
-
   it("claims a confirmed appointment inside the window and returns its start", async () => {
     const appt = await seedAppointment(A);
     const [ws, we] = await window(appt, 1, 1);
@@ -760,11 +633,9 @@ describe("claim_reminder_sms_send", () => {
     expect(r.result).toBe("claimed");
     expect(r.starts_at).not.toBeNull();
     expect(await slot(appt)).toEqual({ attempts: 1, claimed: true, sent: false });
-    // A second claim while the first is fresh is refused and spends nothing.
     expect((await rclaim(appt, "reminder_24h", ws, we)).result).toBe("not_claimed");
     expect((await slot(appt)).attempts).toBe(1);
   });
-
   it("a cancelled appointment is refused and spends NO attempt", async () => {
     const appt = await seedAppointment(A);
     const [ws, we] = await window(appt, 1, 1);
@@ -775,16 +646,14 @@ describe("claim_reminder_sms_send", () => {
     expect((await rclaim(appt, "reminder_24h", ws, we)).result).toBe("not_confirmed");
     expect(await slot(appt)).toEqual({ attempts: 0, claimed: false, sent: false });
   });
-
   it("a start outside the window is refused, spends NO attempt, and reports the start", async () => {
     const appt = await seedAppointment(A);
-    const [ws, we] = await window(appt, -2, 4); // the window begins after the start
+    const [ws, we] = await window(appt, -2, 4);
     const r = await rclaim(appt, "reminder_24h", ws, we);
     expect(r.result).toBe("outside_window");
     expect(r.starts_at).not.toBeNull();
     expect((await slot(appt)).attempts).toBe(0);
   });
-
   it("refuses a confirmation type, a missing window and an unknown appointment", async () => {
     const appt = await seedAppointment(A);
     const [ws, we] = await window(appt, 1, 1);
@@ -796,14 +665,12 @@ describe("claim_reminder_sms_send", () => {
     expect((await rclaim(randomUUID(), "reminder_24h", ws, we)).result).toBe("not_found");
     expect((await slot(appt)).attempts).toBe(0);
   });
-
   describe("a cancel or move racing the claim is waited for, then seen", () => {
     async function connect(): Promise<Client> {
       const c = new Client({ connectionString: resolveLocalDbUrl() });
       await c.connect();
       return c;
     }
-
     async function raceAgainst(change: string, outcome: "commit" | "rollback") {
       const appt = await seedAppointment(A);
       const [ws, we] = await window(appt, 1, 1);
@@ -826,7 +693,6 @@ describe("claim_reminder_sms_send", () => {
         await claimer.end().catch(() => undefined);
       }
     }
-
     it("a cancellation that commits first is SEEN: not_confirmed, no attempt", async () => {
       expect(
         await raceAgainst(
@@ -835,7 +701,6 @@ describe("claim_reminder_sms_send", () => {
         ),
       ).toEqual({ result: "not_confirmed", attempts: 0 });
     });
-
     it("a move out of the window that commits first is SEEN: outside_window, no attempt", async () => {
       expect(
         await raceAgainst(
@@ -846,7 +711,6 @@ describe("claim_reminder_sms_send", () => {
         ),
       ).toEqual({ result: "outside_window", attempts: 0 });
     });
-
     it("a racing write that rolls back leaves the claim to proceed (the control)", async () => {
       expect(
         await raceAgainst(
