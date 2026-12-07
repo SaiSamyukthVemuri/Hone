@@ -1005,7 +1005,7 @@ test.describe("an invited new client at a waitlisted studio", () => {
       await page.getByRole("button", { name: /^email me a code$/i }).click();
       await expect(page.getByLabel(/enter the code we sent to/i)).toBeVisible({ timeout: 30_000 });
 
-      const sent = readResendLedger(mark).filter((r) => r.to === email);
+      const sent = readResendLedger(mark, { to: email });
       expect(sent, "exactly one proof email, to the stored address").toHaveLength(1);
       expect(sent[0].mode).toBe("success");
 
