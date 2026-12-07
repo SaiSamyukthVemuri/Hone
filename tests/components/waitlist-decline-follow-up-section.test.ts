@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("@/app/(app)/settings/waitlist/follow-up-actions", () => ({
   markHandledAction: vi.fn(),
   keepWithdrawalAction: vi.fn(),
@@ -12,7 +11,6 @@ vi.mock("@/app/(app)/settings/waitlist/follow-up-actions", () => ({
 import { DeclineFollowUpSection } from "@/components/waitlist/decline-follow-up-section";
 import { emptyOutboxCounts } from "@/lib/waitlist/decline-status-lines";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
-
 const row = (o: Partial<FollowUpRow> = {}): FollowUpRow => ({
   followupId: "33333333-3333-4333-8333-333333333333",
   kind: "decline",
@@ -41,7 +39,6 @@ const render = (rows: FollowUpRow[], over: Record<string, unknown> = {}) =>
       ...over,
     }),
   );
-
 describe("the owner follow-up section", () => {
   it("bell and email are separate lines, and email off reads off, not sent", () => {
     const on = render([row()]);
@@ -68,7 +65,6 @@ describe("the owner follow-up section", () => {
       const html = render([row({ status })]);
       expect(html, status).toContain('data-testid="more-actions"');
       expect(html, status).toContain('data-testid="erase-control"');
-      // More actions opens the erase disclosure; the submit button lives inside the inner <details>, so it is not a one-click action
       const d = html.slice(html.indexOf('<details data-testid="erase-control"'), html.indexOf("</details>", html.indexOf('<details data-testid="erase-control"')));
       expect(d).toContain("<summary");
       expect(d).toContain("This cannot be undone");
@@ -106,9 +102,7 @@ describe("the owner follow-up section", () => {
     expect(html.indexOf("OpenOne")).toBeLessThan(closedAt);
     expect(html.indexOf("ClosedOne")).toBeGreaterThan(closedAt);
     expect(html.indexOf("ClosedTwo")).toBeGreaterThan(closedAt);
-    // not open by default
     expect(html.slice(closedAt - 10, closedAt + 40)).not.toContain(" open");
-    // no closed rows: no Closed disclosure
     expect(render([row()])).not.toContain("closed-responses");
   });
   it("500 rows (capped) shows the notice and a 500+ style count; 499 shows neither", () => {
@@ -122,9 +116,6 @@ describe("the owner follow-up section", () => {
     expect(under).not.toContain("Showing the first 500");
     expect(under).toContain("Waitlist responses (499)");
   });
-  // X1 (Photos, ae4e592cb): opening /settings/waitlist#follow-up scrolled the section so its heading sat at 17 px under a sticky bar reaching 69 px
-  // (hit-test: covered at 1280 and 390). The anchor target needs the same scroll offset the invite composer uses for its own anchor: the settings
-  // shell hands the header height down as --settings-top; below 700px a second sticky bar sits under it.
   const SCROLL_MT = "scroll-mt-[calc(var(--settings-top,4.5rem)+4rem)]";
   const SCROLL_MT_WIDE = "min-[700px]:scroll-mt-[calc(var(--settings-top,4.5rem)+1rem)]";
   it("X1: the #follow-up anchor target clears the sticky bars (section, both widths)", () => {
@@ -140,7 +131,6 @@ describe("the owner follow-up section", () => {
     expect(fallback).toContain(SCROLL_MT_WIDE);
   });
 });
-
 describe('what "Mark handled" means is said on the card', () => {
   it("an open decline card says handled closes the response only: no booking recorded, nobody removed from the list", () => {
     const html = render([row()]);
@@ -151,7 +141,6 @@ describe('what "Mark handled" means is said on the card', () => {
     expect(text).toMatch(/does not record a booking/);
     expect(text).toMatch(/or remove them from the waiting list/);
     expect(text).toMatch(/link that booking first/);
-    // and never claims the opposite
     expect(text).not.toMatch(/removes them|is booked|will be booked/i);
   });
 });

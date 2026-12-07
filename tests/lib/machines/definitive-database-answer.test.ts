@@ -1,27 +1,5 @@
 import { describe, expect, it } from "vitest";
-
 import { isDefinitiveDatabaseAnswer } from "@/lib/machines/save-attempt";
-
-// ===========================================================================
-// MPX-03 — DID THE DATABASE ANSWER, OR DID WE NEVER HEAR BACK?
-//
-// Codex #860 4301722737 / 4301722740. A lost response is not always a thrown
-// exception: when the connection to PostgREST drops AFTER the command
-// commits, supabase-js can report the transport failure in the returned
-// `error` field instead of rejecting. Both machine save paths treated every
-// `error` as a definitive refusal, which unfreezes the draft and releases the
-// retry key — so the next save mints a new key and appends a DUPLICATE
-// immutable capture.
-//
-// THE ASYMMETRY IS THE DESIGN, and these cases are chosen to pin it:
-//   * a refusal misread as unknown costs one redundant retry, which is
-//     answered with the same refusal (carrying a SQLSTATE) and then
-//     unfreezes normally — it self-corrects;
-//   * an unknown misread as a refusal costs a duplicate clinical record,
-//     which is immutable.
-// So anything not provably from the database is unknown.
-// ===========================================================================
-
 describe("a definitive database answer carries a code", () => {
   const DEFINITIVE: Array<[string, string]> = [
     ["23505", "unique_violation — the duplicate-key refusal"],
@@ -30,14 +8,12 @@ describe("a definitive database answer carries a code", () => {
     ["PGRST116", "PostgREST answered: no rows"],
     ["PGRST301", "PostgREST answered: JWT problem"],
   ];
-
   for (const [code, why] of DEFINITIVE) {
     it(`${code} is definitive (${why})`, () => {
       expect(isDefinitiveDatabaseAnswer({ code })).toBe(true);
     });
   }
 });
-
 describe("anything else means the outcome is UNKNOWN", () => {
   const UNKNOWN: Array<[unknown, string]> = [
     [
@@ -53,7 +29,6 @@ describe("anything else means the outcome is UNKNOWN", () => {
     [null, "no error object"],
     [undefined, "nothing at all"],
   ];
-
   for (const [error, why] of UNKNOWN) {
     it(`treated as unknown: ${why}`, () => {
       expect(
@@ -61,11 +36,7 @@ describe("anything else means the outcome is UNKNOWN", () => {
       ).toBe(false);
     });
   }
-
   it("a lowercase five-character code is NOT assumed to be a SQLSTATE", () => {
-    // SQLSTATE is uppercase and numeric. Accepting anything five characters
-    // long would classify an arbitrary transport token as definitive, which
-    // is the failure direction that costs a clinical record.
     expect(isDefinitiveDatabaseAnswer({ code: "abcde" })).toBe(false);
   });
 });
