@@ -50,16 +50,29 @@ describe("0437 paid signup: team invitations and booking page review", () => {
     expect(fn(UP, start.replace(/^create function/, "create or replace function"))).toBe(expected);
   });
 
-  it("only the service role and definer functions may set operator_origin; others get false or the old value", () => {
+  it("only the service role and definer functions may set operator_origin; any other insert or update leaves it false", () => {
     const body = fn(UP, "create function public.hone_pending_invitation_origin_guard(");
     expect(body).not.toMatch(/security definer/);
-    expect(body).toContain("if current_user not in ('service_role', 'postgres') then");
+    expect(body).toContain("if current_user not in ('service_role', 'postgres') then\n    new.operator_origin := false;\n  end if;");
+    expect(body).not.toContain("old.operator_origin");
     expect(UP).toContain("before insert or update on public.pending_invitations");
-    expect(UP).toContain("update public.pending_invitations set operator_origin = true where invited_by is null;");
-    expect(UP).not.toMatch(/(?<!-- .*)invited_by is (not )?null(?!;)/m);
+    expect(UP).toContain(
+      "update public.pending_invitations set operator_origin = true where invited_by is null and status = 'pending';",
+    );
+    const withoutBackfill = stripComments(UP).replace(
+      "update public.pending_invitations set operator_origin = true where invited_by is null and status = 'pending';",
+      "",
+    );
+    expect(withoutBackfill).not.toMatch(/invited_by is (not )?null/);
   });
 
-  it("the rollback restores the three sealed definitions verbatim", () => {
+  it("the rollback restores all four sealed definitions verbatim", () => {
+    expect(REDEFINED.map(([name]) => name)).toEqual([
+      "hone_paid_attempt_candidates",
+      "claim_hone_signup",
+      "apply_hone_billing_invoice",
+      "hone_admin_invite_studio_owner",
+    ]);
     for (const [, start, sealed] of REDEFINED) {
       const original = fn(sealed, start).replace(/^create function/, "create or replace function");
       expect(DOWN).toContain(original);

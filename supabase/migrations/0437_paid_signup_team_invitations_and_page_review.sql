@@ -9,10 +9,11 @@
 --    'owner' invitation cannot make a buyer pay for that team's studio.
 --    Which is which is pending_invitations.operator_origin (Sam, 7 Dec, option B), not invited_by: an owner inserts
 --    through the Data API (0007 "invitations_owner_insert") and could leave invited_by null. A BEFORE trigger lets
---    only the service role and definer functions (current_user postgres) set it; any other writer gets false on insert
---    and keeps the old value on update. Owners' insert and update policies are unchanged. The operator path,
---    hone_admin_invite_studio_owner (0430), is restated to set it; existing rows are backfilled by the rule this
---    migration used before the column (invited_by is null).
+--    only the service role and definer functions (current_user postgres) set it; any other writer's insert OR update
+--    leaves it false, so an owner cannot re-point an accepted operator invitation at a stranger by updating it back to
+--    pending with a new email. Owners' insert and update policies are unchanged. The operator path,
+--    hone_admin_invite_studio_owner (0430), is restated to set it; existing PENDING rows with no inviter are
+--    backfilled as the operator's (the rule this migration used before the column); no other row is marked.
 --    When a purchase is paid (state becomes 'paid'), each pending TEAM invitation for the buyer's verified address to
 --    another studio is revoked, with one admin_action_events row each. No email is sent: revoking an invitation has
 --    never emailed the inviter, and this follows that.
@@ -53,11 +54,7 @@ create function public.hone_pending_invitation_origin_guard() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if current_user not in ('service_role', 'postgres') then
-    if tg_op = 'INSERT' then
-      new.operator_origin := false;
-    else
-      new.operator_origin := old.operator_origin;
-    end if;
+    new.operator_origin := false;
   end if;
   return new;
 end;
@@ -67,7 +64,7 @@ create trigger hone_pending_invitation_origin_guard
   before insert or update on public.pending_invitations
   for each row execute function public.hone_pending_invitation_origin_guard();
 
-update public.pending_invitations set operator_origin = true where invited_by is null;
+update public.pending_invitations set operator_origin = true where invited_by is null and status = 'pending';
 
 create or replace function public.hone_admin_invite_studio_owner(p_studio uuid, p_email text, p_display_name text, p_second_studio boolean)
 returns text language plpgsql security definer set search_path = '' as $$

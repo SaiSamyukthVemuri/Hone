@@ -132,6 +132,31 @@ describe("a studio team's pending invitation does not stop a purchase", () => {
     expect((await adminQuery("select status from public.pending_invitations where id=$1", [inv])).rows[0].status).toBe("revoked");
   });
 
+  it("an owner cannot re-point an accepted operator invitation at a stranger by updating it back to pending", async () => {
+    const team = await seedStudio("repoint");
+    const used = `used-${randomUUID().slice(0, 8)}@example.test`;
+    expect(
+      (await adminQuery("select public.hone_admin_invite_studio_owner($1,$2,'Owner',true) as r", [team.studioId, used])).rows[0].r,
+    ).toBe("invited");
+    const inv = (await adminQuery("select id from public.pending_invitations where studio_id=$1 and email=$2", [team.studioId, used]))
+      .rows[0].id as string;
+    await adminQuery("update public.pending_invitations set status='accepted' where id=$1", [inv]);
+    const b = await buyer();
+    const patched = await asUser(team.userId, (q) =>
+      q("update public.pending_invitations set status='pending', email=lower($2) where id=$1 returning status, operator_origin", [
+        inv,
+        b.email,
+      ]),
+    );
+    expect(patched.rows).toEqual([{ status: "pending", operator_origin: false }]);
+    const a = await b.claim();
+    expect(a.state).toBe("open");
+    expect(await b.pay(a.id)).toBe("provisioned");
+    const row = await b.attempt(a.id);
+    expect(row.studio_id).not.toBe(team.studioId);
+    expect(row.held_at).toBeNull();
+  });
+
   it("CONTROL: an unpaid claim revokes nothing", async () => {
     const b = await buyer();
     const inv = await teamInvite(b.email, "practitioner");
