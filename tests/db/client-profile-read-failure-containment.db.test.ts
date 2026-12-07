@@ -55,6 +55,7 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => {
     },
   };
 });
+// Constraint: the clinical-notes summary must not be contained; swallowing its failure would hide the briefing silently.
 const notesFault = vi.hoisted(() => ({
   mode: "off" as "off" | "null" | "undefined" | "error",
   seen: 0,

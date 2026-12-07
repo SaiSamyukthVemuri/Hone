@@ -2,20 +2,34 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-// Security: a form must never render a caught error's own text.
+
+// HON-124 item 19. A form must never put a caught error's OWN text on screen. Next redacts a thrown server-action message in production
+// (the person sees "An error occurred in the Server Components render..."), and in development the message can carry internal codes.
+// Forms map a caught error through actionFailureMessage(), and expected failures are RETURNED as { ok: false, error } (lib/actions/action-result.ts).
+//
+// THE ALLOW-LIST BELOW ONLY SHRINKS. Each entry is a not-yet-converted site with the reason it is still here. A later PR deletes its entries
+// as it converts the files; an entry whose file no longer leaks FAILS this test (delete it), and the list can never grow past the ceiling.
 const ROOT = path.resolve(__dirname, "../..");
+
 const NOT_YET_CONVERTED: Record<string, string> = {
+  // outside item 19: the sign-in provider's own message, a different surface
   "app/(auth)/login/LoginForm.tsx": "auth provider message; not a settings/client server action",
 };
 const CEILING = 1;
+
+// err/e/error/ex/caught . message, or `instanceof Error ? x.message`, after comments are removed.
 const LEAK = /\b(?:err|e|error|ex|caught)(?: as [A-Za-z]+)?\.message\b/;
+
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
+
 const files = execFileSync("git", ["ls-files", "app", "components"], { cwd: ROOT, encoding: "utf8" })
   .split("\n")
   .filter((f) => f.endsWith(".tsx"));
+// Route error boundaries render fixed copy (and say so); a server component never has a caught client error to print.
 const leaking = files.filter((f) => LEAK.test(stripComments(readFileSync(path.join(ROOT, f), "utf8"))));
+
 describe("no form renders a caught error's own text", () => {
   it("every leaking file is on the explicit allow-list", () => {
     const unexpected = leaking.filter((f) => !(f in NOT_YET_CONVERTED));
@@ -39,6 +53,7 @@ describe("no form renders a caught error's own text", () => {
     }
   });
 });
+
 describe("the fallback catches name the next step", () => {
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
   it("the display-preferences action returns a code-free sentence", () => {

@@ -6,6 +6,7 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+// Security: the DB lane cannot run the TS reader; the reader half of this parity proof lives in tests/lib/booking/.
 let s: SeededStudio;
 const PREV_START = "2030-06-11T23:00:00Z";
 const PREV_END = "2030-06-11T23:50:00Z";

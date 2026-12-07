@@ -202,6 +202,7 @@ describe("0166 — authorized workflows succeed", () => {
        values ($1,$2,$3,'electrolysis') returning id`,
       [A.studioId, A.clientId, A.practitionerId]);
     const sid = fresh.rows[0].id as string;
+    // Security: a forged value is ignored, not applied.
     const r = await userQuery(A.userId, PASS_SQL, passArgs({
       session: sid, block: null, area: "neck",
       defaults: JSON.stringify({

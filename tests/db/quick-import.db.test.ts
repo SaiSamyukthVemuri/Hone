@@ -49,6 +49,7 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
       "Upper lip",
       "Chin",
     ]);
+    // Constraint: import must not create live charting or booking rows for the client.
     const sessions = await adminQuery(
       `select count(*)::int as n from public.sessions where client_id = $1`,
       [clientId],

@@ -7,6 +7,7 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedStudio } from "@/tests/db/helpers/harness";
+// Constraint: a large clinical history must not break the read, and a failed read must never look complete.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }

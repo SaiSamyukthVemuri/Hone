@@ -11,6 +11,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+// Security: a source-contract test cannot see inside a plpgsql body and a clean apply proves only parsing, so every command is called here.
 const PROFILE = "fixture:db-multineedle";
 const VERSION = 2;
 afterAll(async () => {
@@ -934,6 +935,7 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
     expect(firstStill.rows[0].v).toBe("80");
   });
   it("a reading outlives the unit being retired", async () => {
+    // Constraint: retiring a machine must not erase the clinical readings it recorded.
     const studio = await seedStudio("mpx-outlive");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -1164,6 +1166,7 @@ describe("0223 · setup writes are bound to the authorized route", () => {
     ).rejects.toThrow(/unknown treatment block/i);
   });
 });
+// Security: a forged call naming only some required fields must not commit a capture later shown as a complete setup.
 describe("0223 · a capture must carry every required field", () => {
   const REQ = "fixture:required-fields";
   async function publishRequired(version: number): Promise<void> {

@@ -339,6 +339,7 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
     const before = await rowsFor(s.clientId);
     expect(before.map((r) => r.action).sort()).toEqual(["clinical_records_previewed", "clinical_records_printed"]);
     await expect(call("clinical_records_previewed", scope)).rejects.toSatisfy((e) => refused(e) === "22023");
+    // Security: a still-recent genuine preview must not authorize printing a deleted session.
     await expect(call("clinical_records_printed", printScope)).rejects.toSatisfy((e) => refused(e) === "22023");
     expect(await rowsFor(s.clientId)).toEqual(before);
   });

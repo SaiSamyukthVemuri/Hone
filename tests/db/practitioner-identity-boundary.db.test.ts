@@ -1,3 +1,4 @@
+// Security: under RLS a zero-row write looks like success, so both the safe path and the closed escape hatch are proved.
 import { afterAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import {

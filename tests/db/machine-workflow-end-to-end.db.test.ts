@@ -31,6 +31,7 @@ import { resolveSelection, selectableDevices } from "@/lib/machines/selection";
 import { machinesByIds } from "@/lib/machines/machine-queries";
 import { nativeFieldGroups, priorSetupView } from "@/lib/machines/charting";
 import { activeModes, type MachineProfile } from "@/lib/machines/profile-contract";
+// Security: this runs the module the server actions use; identity resolution in the actions is proved separately in tests/app/machines/.
 const SYNTH: MachineProfile = {
   profileId: "synthetic:e2e-demo",
   version: 1,

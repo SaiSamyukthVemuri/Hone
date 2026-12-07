@@ -165,6 +165,7 @@ beforeAll(async () => {
     [chartedSessionId, multiAreaBlockId],
   );
   const deletedEntryId = randomUUID();
+  // Constraint: a soft-deleted pass must never be counted.
   await adminQuery(
     `insert into public.electrolysis_entries
        (id, session_id, block_id, area, mode, hairs_treated, pulse_count, created_at, deleted_at)

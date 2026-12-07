@@ -269,6 +269,7 @@ describe("claim_calendar_sync_op", () => {
     expect(lease).toBeLessThan(6 * 60_000);
   });
   it("priority ASC, then next_attempt_at, then created_at, governs WHICH rows are claimed", async () => {
+    // Security: the ORDER BY decides which rows survive the LIMIT; UPDATE ... RETURNING order is not guaranteed, so only the set is asserted.
     const a = await seedStudio("clmOrd");
     const conn = await seedConnection(a);
     const p200 = await insertOutbox(a, conn, { priority: 200 });

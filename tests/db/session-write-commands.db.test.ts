@@ -325,6 +325,7 @@ describe("0167 — validation and existing clinical protections are preserved", 
   it("30. the immutable LEGACY artifact is still protected", async () => {
     const s = (await seedSession(A)).sessionId;
     await seedLegacyRecordStatus(s, "finalized");
+    // Security: the preserved legacy record must not be editable through the commands.
     let blocked = false;
     try {
       await userQuery(A.userId, PRICE, [s, A.clientId, 999]);
