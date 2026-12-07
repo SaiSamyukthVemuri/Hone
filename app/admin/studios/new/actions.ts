@@ -35,7 +35,7 @@ export async function createStudioWithOwnerInvite(
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user || !isAdmin(user.email)) {
+  if (!user || !isAdmin(user)) {
     // Record the blocked attempt (an authenticated non-admin reaching an admin
     // action) with the actor's own id/email; safe metadata only.
     await logAdminAction({

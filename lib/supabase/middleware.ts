@@ -222,7 +222,7 @@ export async function updateSession(request: NextRequest) {
     // /no-access below.
     const isAdminRoute =
       pathname === "/admin" || pathname.startsWith("/admin/");
-    if (!(isAdminRoute && isAdmin(user.email))) {
+    if (!(isAdminRoute && isAdmin(user))) {
       // Load active memberships explicitly (NOT .maybeSingle(), which errors on
       // 2+ rows). A user may be an active practitioner in more than one studio
       // (unique key is (studio_id, user_id)):

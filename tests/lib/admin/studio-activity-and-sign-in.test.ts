@@ -185,7 +185,7 @@ describe("source pins (operator-only, read-only)", () => {
     for (const f of ["lib/admin/studio-activity.ts", "lib/admin/staff-sign-in.ts"]) {
       expect(read(f).replace(/^\s*\/\/.*$/gm, "")).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
     }
-    expect(read("app/admin/layout.tsx")).toMatch(/isAdmin\(user\.email\)/);
+    expect(read("app/admin/layout.tsx")).toMatch(/isAdmin\(user\)/);
   });
   it("the sections render no email, user id or client content", () => {
     const code = read("app/admin/studios/[id]/activity-sections.tsx").replace(/^\s*\/\/.*$/gm, "");

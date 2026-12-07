@@ -8,7 +8,7 @@ import { orderByRecency } from "@/lib/sessions/charted-session";
 // in the measured slice and are deliberately left alone.
 import { PendingLink } from "@/components/pending-link";
 import { studioPublishableKeyOk } from "@/lib/stripe/studio-publishable-key";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import {
   buildLastSessionSummary,
   pickLastTreatment,
@@ -45,6 +45,7 @@ import {
   requirePractitionerWithStudio,
   sessionPerformerName,
 } from "@/lib/supabase/queries";
+import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-notice";
 import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { SessionTimeline } from "@/components/session-timeline";
@@ -275,9 +276,8 @@ export default async function ClientCheatSheetPage({
   const priceReads = { includePrices: isOwner };
   const data = await getClientById(studio.id, id, priceReads);
 
-  if (!data) {
-    notFound();
-  }
+  // A portal-reply email's link names no studio: before the 404, offer the owner's other studio that holds this client.
+  if (!data) return otherStudioRecordOrNotFound("client", id, studio.id);
 
   const { client, pricing, sessions, practitioners, attributionRoster } = data;
   // HON-58: ONE display identity for the whole profile (preferred name alone when set; else the stored name, labelled Name on file).

@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getSessionPaymentStripe } from "@/lib/stripe/session-payment-stripe";
+import { recordOpsAlert } from "@/lib/ops/alerts";
 
 // Partial card refunds on a split visit (HON-122). request_payment_refund (0394) has already checked the owner, the amount and what is still
 // refundable under the visit's lock and made the pending_stripe row; this sends that ONE row to Stripe and records Stripe's answer once.
@@ -103,6 +104,14 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   }
   const chargeId = attempt.stripe_charge_id as string;
   const accountId = (attempt.stripe_account_id as string | null) ?? null;
+  // The operator's signal, as payment-refund.ts gives it for a whole-payment refund: the event names start with payment_refund_ so they land in the
+  // manual-review queue. Ids only. The row stays pending_stripe; a recheck is still safe (the row id is the Stripe idempotency key).
+  const alert = (event: string, message: string, extra: Record<string, unknown> = {}) =>
+    recordOpsAlert({
+      severity: "critical", event, message, studioId: row.studioId, clientId: (attempt.client_id as string | null) ?? null,
+      route: "lib/billing/payment-partial-refund:refundCardPaymentPartial",
+      safeDetails: { payment_refund_id: row.id, attempt_id: attempt.id, stripe_charge_id: chargeId, refund_idempotency_key: buildPartialRefundIdempotencyKey(row.id), ...extra },
+    });
 
   const finish = async (outcome: "succeeded" | "failed", stripeRefundId: string | null, stripeStatus: string | null, code: string | null, fee: number | null) => {
     const { data, error: finErr } = await admin.rpc("finish_payment_refund", {
@@ -123,11 +132,15 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   const settle = async (refund: Stripe.Refund): Promise<PartialCardRefundOutcome> => {
     if (refund.status === "succeeded") {
       const f = await finish("succeeded", refund.id, refund.status, null, args.feeReturnedCents);
-      return f.ok ? { outcome: f.result === "already_settled" ? "already_settled" : "succeeded", message: "Refund recorded." } : UNKNOWN;
+      if (f.ok) return { outcome: f.result === "already_settled" ? "already_settled" : "succeeded", message: "Refund recorded." };
+      await alert("payment_refund_partial_succeeded_write_failed", "Stripe returned this partial refund but Hone could not record it. The refund row remains pending_stripe until reconciled.", { stripe_refund_id: refund.id });
+      return UNKNOWN;
     }
     if (refund.status === "failed" || refund.status === "canceled") {
       const f = await finish("failed", refund.id, refund.status, sanitizeFailureCode(refund.failure_reason ?? refund.status), null);
-      return f.ok ? { outcome: "failed", message: "Stripe could not complete this refund. Nothing was returned." } : UNKNOWN;
+      if (f.ok) return { outcome: "failed", message: "Stripe could not complete this refund. Nothing was returned." };
+      await alert("payment_refund_partial_failed_write_failed", "Stripe reported this partial refund failed but Hone could not record it. The refund row remains pending_stripe until reconciled.", { stripe_refund_id: refund.id });
+      return UNKNOWN;
     }
     // pending / requires_action: Stripe has it but has not finished. Not a recorded outcome yet.
     return UNKNOWN;
@@ -144,6 +157,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
     }
     if (refund.id !== row.stripeRefundId || chargeIdOf(refund.charge) !== chargeId) {
       logInternal("payment_partial_refund_blocked", { refundId: row.id, why: "stored_refund_mismatch" });
+      await alert("payment_refund_partial_stored_refund_mismatch", "The Stripe refund stored for this partial refund names a different refund or charge. Nothing was recorded.", { stripe_refund_id: row.stripeRefundId });
       return UNKNOWN;
     }
     return settle(refund);
@@ -182,6 +196,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
     }
     // Connection error, 409, 429, 5xx or any other error: Stripe may have refunded. The row stays pending_stripe; checking again is safe.
     logInternal("payment_partial_refund_unknown_outcome", { refundId: row.id, errorName: err instanceof Error ? err.name : typeof err });
+    await alert("payment_refund_partial_stripe_unknown_outcome", "The Stripe call for this partial refund did not return a clear outcome. The refund row remains pending_stripe until reconciled.");
     return UNKNOWN;
   }
   // Store Stripe's id now (before the outcome is known) so a retry retrieves it. Best effort: finish_payment_refund stores it too.

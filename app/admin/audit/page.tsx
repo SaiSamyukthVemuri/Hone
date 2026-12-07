@@ -40,7 +40,7 @@ export default async function AdminAuditPage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user || !isAdmin(user.email)) {
+  if (!user || !isAdmin(user)) {
     redirect("/no-access");
   }
 
