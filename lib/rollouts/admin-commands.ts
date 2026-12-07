@@ -30,6 +30,12 @@ export const addPilotStudio = (studioId: string, actor: Actor, rpc: RolloutRpc =
   call(rpc, "add_platform_rollout_studio", { p_key: CHARTING_ROLLOUT_KEY, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
 export const removePilotStudio = (studioId: string, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
   call(rpc, "remove_platform_rollout_studio", { p_key: CHARTING_ROLLOUT_KEY, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
+// Constraint: split payments exposes enrol and remove only; its mode is an activation, never set here.
+export const SPLIT_PAYMENTS_ROLLOUT_KEY = "split_payments";
+export const addSplitPaymentsPilotStudio = (studioId: string, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
+  call(rpc, "add_platform_rollout_studio", { p_key: SPLIT_PAYMENTS_ROLLOUT_KEY, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
+export const removeSplitPaymentsPilotStudio = (studioId: string, actor: Actor, rpc: RolloutRpc = defaultRpc) =>
+  call(rpc, "remove_platform_rollout_studio", { p_key: SPLIT_PAYMENTS_ROLLOUT_KEY, p_studio: studioId, p_actor_user_id: actor.userId, p_actor_email: actor.email });
 export async function logBlockedAttempt(userId: string, action: "platform_rollout_mode_set" | "platform_rollout_studio_added" | "platform_rollout_studio_removed", rpc: RolloutRpc = defaultRpc): Promise<void> {
   try {
     await rpc("log_refused_platform_rollout_attempt", { p_actor_user_id: userId, p_action: action });
