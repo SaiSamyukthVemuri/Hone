@@ -1,18 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-
 vi.mock("@supabase/ssr", () => ({ createServerClient: () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }) }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => false }));
 import { middleware } from "@/middleware";
 import { updateSession } from "@/lib/supabase/middleware";
-
-// HON-7. Signed out: the redirect to /login remembers WHICH allowlisted page was asked for (a key in an HttpOnly cookie), and nothing else.
-
 const ORIGIN = "https://hone.example.test";
 const req = (pathAndQuery: string) => new NextRequest(new URL(pathAndQuery, ORIGIN));
-
 beforeEach(() => vi.clearAllMocks());
-
 describe("signed-out redirect", () => {
   it("permanently forwards an old link and applies sign-in on the new route", async () => {
     const first = await middleware(req("/settings/waitlist?followup=1"));
@@ -23,7 +17,6 @@ describe("signed-out redirect", () => {
     expect(new URL(second.headers.get("location")!).pathname).toBe("/login");
     expect(second.headers.get("set-cookie")).toContain("hone_return_to=waitlist_followup");
   });
-
   it("preserves a filtered search URL through the permanent move", async () => {
     const query = "?q=sample%20person&section=invited&page=2";
     const result = await middleware(req("/settings/waitlist/search" + query));
@@ -60,13 +53,9 @@ describe("signed-out redirect", () => {
     expect((res.headers.get("set-cookie") ?? "").includes("hone_return_to")).toBe(false);
   });
 });
-
-// HON-90 (Insurance F1). Stripe POSTs to the webhook routes with no session, so middleware must let EXACTLY those two paths through. Driven
-// through the real middleware (importing the route directly cannot see this layer).
 describe("Stripe webhook routes are public by EXACT path only", () => {
   const post = (path: string) => middleware(new NextRequest(new URL(path, ORIGIN), { method: "POST", body: "{}" }));
   const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "/", ORIGIN).pathname === "/login";
-
   it.each(["/api/stripe/webhook", "/api/stripe/webhook-us"])("%s is NOT redirected to /login", async (path) => {
     expect(redirectsToLogin(await post(path))).toBe(false);
   });

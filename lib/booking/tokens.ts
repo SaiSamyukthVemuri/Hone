@@ -1,24 +1,10 @@
 import { createHmac, timingSafeEqual } from "crypto";
 
-// HMAC-signed cancellation token payload.
-// Format: base64url(payload).base64url(signature)
-// payload = JSON { appointment_id, expires_at }
-// signature = HMAC-SHA256(payload, secret)
-
 type Payload = {
   appointment_id: string;
-  expires_at: string; // ISO timestamp
+  expires_at: string;
 };
 
-// Booking tokens REQUIRE a dedicated APPOINTMENT_SIGNING_SECRET. The
-// previous fallback to the Supabase service-role key was unsafe: signing
-// cancellation/reschedule tokens with the bypass-RLS service-role key
-// means any leak of that key (e.g. an accidental client-side import)
-// would also hand over token-signing power. Mirrors lib/intake/tokens.ts.
-//
-// Deployment requirement: set APPOINTMENT_SIGNING_SECRET to a high-entropy
-// random string (>= 32 bytes) in every environment. Apps that fail to set
-// it fail fast server-side rather than silently signing with a fallback.
 function getSecret(): string {
   const secret = process.env.APPOINTMENT_SIGNING_SECRET;
   if (!secret) {

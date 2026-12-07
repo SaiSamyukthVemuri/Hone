@@ -1,22 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// People who said none of the offered times suit them, and are waiting for the owner to return them.
-//
-// DERIVED, NEVER STORED, and it reads no text. Declining (0192) closes the invitation and releases the
-// entry in one function that stamps the SAME instant on both rows (`invitations.declined_at` and
-// `entries.released_at`, one `v_now`). An entry that is `released` and whose invitation was declined at
-// exactly its own released instant was released BY the decline; one that was set aside by the owner
-// has no such invitation, and one declined in an earlier cycle and set aside later does not match
-// (the instants differ). "Return to waitlist" (requeue, 0200) puts the same row back to `waiting`:
-// id and joined_at are immutable (0188), so the person keeps their original place.
-
 export type DeclinedAttention =
   | { kind: "unknown" }
   | { kind: "ok"; total: number; shown: Array<{ id: string; name: string }>; ids: ReadonlySet<string> };
 
 export const DECLINED_SHOW_LIMIT = 20;
-// A safety cap on released entries read, and a chunk size that keeps each id list a short URL.
-// Exceeding the cap is reported as unknown rather than silently truncated.
 const RELEASED_CAP = 1000;
 const CHUNK = 100;
 

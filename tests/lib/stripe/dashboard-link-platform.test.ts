@@ -1,8 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-90 Option A. A US studio has a FULL Stripe Dashboard: Stripe refuses an Express login link for it, so Hone points the studio at Stripe's
-// own sign-in and makes no createLoginLink call. Canada keeps the Express login link exactly as before.
-
 const h = vi.hoisted(() => ({ platform: "CA" as "CA" | "US", loginCalls: [] as string[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
@@ -13,11 +9,8 @@ vi.mock("@/lib/stripe/studio-platform", () => ({
     accounts: { createLoginLink: async (id: string) => { h.loginCalls.push(id); return { url: "https://connect.stripe.com/express/login-link" }; } },
   }),
 }));
-
 const { createExpressDashboardLoginLink, FULL_DASHBOARD_SIGN_IN_URL } = await import("@/lib/stripe/account");
-
 beforeEach(() => { h.loginCalls = []; });
-
 describe("the Open Stripe dashboard action", () => {
   it("US (full Dashboard): Stripe's own sign-in, and NO Express login link is requested", async () => {
     h.platform = "US";

@@ -34,7 +34,6 @@ import {
 
 export type ClientFormValues = {
   name: string;
-  /** HON-58: the name the client goes by; blank means none. */
   preferred_name: string;
   pronouns: string;
   date_of_birth: string;
@@ -61,16 +60,6 @@ export const EMPTY_CLIENT_FORM: ClientFormValues = {
   emergency_contact_phone: "",
 };
 
-// The save action returns void on success (it calls redirect()) or
-// { ok: false, error } when validation fails. Server actions in
-// Next.js production redact thrown errors to an opaque crash; this
-// return-shape lets the form render a clean error banner instead.
-//
-// HON-58: `possibleDuplicates` (staff create, and an edit that changes the
-// name, phone or date of birth) means nothing was saved because the studio
-// already has clients with the same phone, or the same name and date of
-// birth. The form names EVERY one and offers to save anyway, confirming each
-// listed client (Team L1).
 export type ClientFormActionResult = {
   ok: false;
   error: string;
@@ -80,7 +69,6 @@ export type ClientFormActionResult = {
     clientName: string;
     archived: boolean;
   }>;
-  /** Edit only: a changed field was changed by someone else after this page loaded (current vs yours). */
   conflicts?: ReadonlyArray<ProfileConflict>;
 };
 
@@ -90,27 +78,16 @@ type Props = {
   pendingLabel: string;
   cancelHref: string;
   hiddenFields?: Record<string, string>;
-  /** Edit only: the stored values this page loaded. Sent back so only real changes are written, conditionally. */
   baseline?: ProfileBaseline;
-  // HON-58: the probable-duplicate "save anyway" button. Create saves a new
-  // record; the edit page saves the existing one and says so.
   saveAnywayLabel?: string;
   action: (formData: FormData) => Promise<ClientFormActionResult | ClientFormSavedResult | void>;
-  /**
-   * HON-109 (edit page only): ask the action to RETURN on success instead of redirecting, so "Saved." shows the moment the server has confirmed
-   * and the form then soft-navigates to the profile. The action still redirects for any caller that does not send the flag.
-   */
   softSave?: boolean;
 };
 
-/** What a saved edit returns to a form that asked for it (`softSave`). The address comes from the server. */
 export type ClientFormSavedResult = { ok: true; redirectTo: string };
 
-// Only an in-app client profile address is ever navigated to; anything else is ignored (the form then just says Saved).
 const SAVED_REDIRECT = /^\/clients\/[0-9a-f-]{36}$/i;
 
-// Blocks the browser's implicit submit-on-Enter for single-line text inputs;
-// textareas keep normal Enter (newline) behavior.
 function blockEnterSubmit(e: React.KeyboardEvent<HTMLInputElement>) {
   if (e.key === "Enter") {
     e.preventDefault();
@@ -150,7 +127,6 @@ function ConflictSideText({
           onToggle={(e) => {
             if (!(e.currentTarget as HTMLDetailsElement).open) return;
             onOpened?.();
-            // Bring the differing region into view inside the box (the box itself scrolls; the page does not).
             const box = boxRef.current;
             const mark = markRef.current;
             if (box && mark) box.scrollTop = scrollTopForMark(mark.offsetTop);
@@ -182,7 +158,6 @@ function ConflictSideText({
 function ConflictRow({ conflict, onOpened }: { conflict: ProfileConflict; onOpened: (key: string, side: ConflictSideName) => void }) {
   const preview = previewFor(conflict);
   const truncated = preview.current.regionTruncated || preview.yours.regionTruncated;
-  // Both sides get a toggle whenever either is clipped, so neither is a dead end.
   const anyClipped = preview.current.clipped || preview.yours.clipped;
   return (
     <li className="flex flex-col gap-1 [overflow-wrap:anywhere]">
@@ -227,14 +202,11 @@ export function ClientForm({
   softSave = false,
 }: Props) {
   const router = useRouter();
-  // "Saved." only ever appears after the server returned ok. `inFlight` closes the window between two clicks before React re-renders.
   const [saved, setSaved] = useState(false);
   const inFlight = useRef(false);
   const [values, setValues] = useState<ClientFormValues>(initialValues);
   const [error, setError] = useState<string | null>(null);
-  // "Apply my change" stays a deliberate click and is only offered once the review panel has actually rendered.
   const [panelRendered, setPanelRendered] = useState(false);
-  // Conflicts whose FULL current text the person has actually expanded (the details toggle opened).
   const [openedFull, setOpenedFull] = useState<ReadonlySet<string>>(new Set());
   const [possibleDuplicates, setPossibleDuplicates] =
     useState<ClientFormActionResult["possibleDuplicates"]>(undefined);
@@ -244,8 +216,6 @@ export function ClientForm({
   const [clearPreferred, setClearPreferred] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
 
-  // Bounded pending state: if the save never reports back (offline, navigation never commits), leave a neutral
-  // line, never a success and never a false failure.
   useEffect(() => {
     if (!pending) {
       setUnconfirmed(false);
@@ -260,7 +230,6 @@ export function ClientForm({
     value: ClientFormValues[K],
   ) {
     setValues((v) => ({ ...v, [key]: value }));
-    // HON-58: an edit may change who this matches; ask again on the next save.
     setPossibleDuplicates(undefined);
   }
 
@@ -294,18 +263,12 @@ export function ClientForm({
     startTransition(async () => {
       const outcome = await runClientSave(action, fd);
       if (outcome.kind === "saved" && outcome.redirectTo && SAVED_REDIRECT.test(outcome.redirectTo)) {
-        // Confirmed by the server: say so now, then move on. The push stays inside the transition, so the button stays pending (and the
-        // form stays closed to a second submit) until the profile has been applied.
-        // flushSync: an update made after an await inside a transition is otherwise held until the navigation below commits (measured: Saved
-        // appeared with the profile, ~0.9 s, although the server had answered at ~0.4 s).
         flushSync(() => setSaved(true));
         router.push(outcome.redirectTo);
         return;
       }
       inFlight.current = false;
       if (outcome.kind === "redirect") {
-        // The server confirmed the save and asked the router to move on. Hand the redirect back to the
-        // router untouched: showing an error here is the false "could not save" flash.
         throw outcome.redirect;
       }
       if (outcome.kind === "refused") {
@@ -315,14 +278,11 @@ export function ClientForm({
         return;
       }
       if (outcome.kind === "failed") {
-        // Server actions redact thrown errors in production; a genuine failure shows a generic line and
-        // keeps every typed value.
         setError("Couldn't save the client. Please try again.");
       }
     });
   }
 
-  // Review of a conflict: keep what is stored now for the conflicting fields, or apply my change on top of it.
   useEffect(() => {
     setPanelRendered(Boolean(conflicts && conflicts.length > 0));
     setOpenedFull(new Set());
@@ -345,8 +305,6 @@ export function ClientForm({
     setBaseline(next);
     const guards = conflicts.filter((c) => c.guard);
     if (guards.length > 0) {
-      // A field this page did not change moved underneath it (it feeds the duplicate check). Show the new
-      // value and let the staff member look again before saving; never write the old one back.
       setValues((v) => {
         const nv = { ...v } as Record<string, string>;
         for (const c of guards) nv[c.key] = c.current;
@@ -461,25 +419,6 @@ export function ClientForm({
           ))}
         </select>
       </label>
-
-      {/* RETIRED EDITOR (Chloe Session 1A). `clients.skin_notes` used to be an
-          editable textarea with quick-tap condition chips, and it visually
-          outranked the real clinical record: it sat on the profile Overview
-          well above the append-only "Consultation & skin/hair" card and on the
-          appointment detail page, which showed no clinical notes at all.
-          Production reflected that hierarchy exactly: legacy skin_notes carried
-          text for several clients while ZERO skin/hair-analysis notes existed.
-
-          Every edit to that column destroyed the prior clinical text with no
-          author, no date and no revision lineage. The canonical record,
-          client_clinical_notes kind='skin_hair_analysis', is append-only,
-          attributed and dated, so the editor is removed here and new skin/hair
-          observations are recorded through "Add skin & hair analysis".
-
-          The COLUMN is untouched: historical values are preserved, still
-          rendered read-only under a "Legacy skin notes" heading on the profile,
-          and still exported. Nothing is dropped, nulled, backfilled or copied
-          into the append-only record. */}
 
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Allergies</span>

@@ -1,6 +1,3 @@
-// Plain-HTML invitation template. Matches the magic-link email style: warm
-// off-white background, Georgia serif headline, sharp-cornered black CTA.
-
 const SIGN_IN_URL = "https://hone.care/login";
 
 function escapeHtml(value: string): string {

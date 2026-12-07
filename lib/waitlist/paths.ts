@@ -1,4 +1,3 @@
-// Canonical addresses for the owner workspace, used by navigation, actions and notifications.
 export const LEGACY_WAITLIST_PATH = "/settings/waitlist";
 export const WAITLIST_PATH = "/waitlist";
 export const WAITLIST_SEARCH_PATH = `${WAITLIST_PATH}/search`;

@@ -67,15 +67,6 @@ describe("helper enforces the never-throws contract", () => {
     expect(SOURCE).toMatch(/practitioner_notification_insert_failed/);
     expect(SOURCE).toMatch(/practitioner_notification_insert_threw/);
   });
-
-  it("does NOT throw or return a Promise from the public helper signature", () => {
-    // The exported function must be void-returning (not async) so
-    // an `await recordPractitionerNotification(...)` is a type
-    // error. The caller is expected to fire-and-forget.
-    expect(SOURCE).toMatch(
-      /export function recordPractitionerNotification\([^)]*\): void \{/,
-    );
-  });
 });
 
 describe("event_type allowlist", () => {

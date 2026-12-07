@@ -43,7 +43,6 @@ export async function searchDeskBookingClientsAction(input: { studioId: string; 
   const db = await createClient();
   const search = await db.rpc("receptionist_booking_clients_v3", { p_studio_id: studioId, p_query: query, p_limit: 11 });
   if (search.error || !Array.isArray(search.data)) return { ok: false, error: "Could not search for clients. Try again." };
-  // An omitted eleventh match could make two indistinguishable clients look unique.
   if (search.data.length > 10) return { ok: false, error: "Many clients match. Enter more of the name, phone number, or email." };
   const clients: DeskBookingClient[] = [];
   for (const row of search.data) {
@@ -138,13 +137,12 @@ export async function bookDeskOpeningAction(input: {
   } catch {
     return uncertainBooking;
   }
-  // The RPC has committed. Refresh failures must not encourage a second booking.
   try {
     revalidatePath("/desk");
     revalidatePath("/calendar");
     revalidatePath("/calendar/upcoming");
     revalidatePath("/dashboard");
     revalidatePath(`/clients/${input.clientId}`);
-  } catch { /* the desk also refreshes after a successful booking */ }
+  } catch { }
   return { ok: true };
 }

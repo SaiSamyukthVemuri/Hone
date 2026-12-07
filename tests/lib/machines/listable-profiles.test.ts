@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "../../../lib/machines/catalogue";
 import { listableProfiles } from "../../../lib/machines/listable-profiles";
 import { activeModes, activeProfiles } from "../../../lib/machines/profile-contract";
-
 describe("owner settings list needs a published contract (HON-8, no unfinished controls)", () => {
   const active = activeProfiles(MACHINE_CATALOGUE);
   it("the real catalogue has active Apilus profiles, so an ungated list WOULD show them", () => {

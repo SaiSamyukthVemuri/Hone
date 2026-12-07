@@ -5,14 +5,7 @@ import {
   type StudioPaymentJurisdiction,
 } from "@/lib/billing/payment-jurisdiction";
 
-// PAY-CCY-02 (#824). The server's ONLY read of a studio's payment country and
-// currency. The studio id comes from the caller's server-resolved studio
-// (getCurrentPractitionerWithStudio), never from a form, and the table is
-// service_role-read-only (0214), so this is the one path.
-//
-// A failed or unparseable read is NOT "Canada". It is unknown, and every caller
-// refuses on it: defaulting would charge a US studio in CAD on a timeout.
-
+// Security: the studio id comes from the server-resolved studio, never from a form.
 export type JurisdictionRead =
   | { ok: true; jurisdiction: StudioPaymentJurisdiction }
   | { ok: false; reason: "read_failed" | "missing" | "invalid" };

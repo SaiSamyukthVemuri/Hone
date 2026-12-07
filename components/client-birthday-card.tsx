@@ -1,30 +1,9 @@
-// Practitioner-only Birthday row inside the Client info card on the
-// client profile Overview tab.
-//
-// PR #199 (Chloe iPad retest): this was a nested card with its own
-// border, a reminders helper line, and
-// inline month/day/year editor; inside the PR #198 Client info card
-// that read as a box-in-a-box with two Edit affordances. It is now a
-// plain row like Emergency contact and Address. Editing happens
-// through the Client info card's single Edit link (the edit client
-// page has the full Date of birth field), so the inline editor and
-// its extra Edit/Clear buttons are gone. The "Birthday today / month"
-// callouts keep the studio accent (migration 0040), never red/rose.
-//
-// Practitioner-facing only. Never imported by public/email/cron/api
-// surfaces (audited by grep in PR #28).
-
 import { resolveBirthdayColor } from "@/lib/birthday-colors";
 import type { BirthdayReminderColor } from "@/lib/types/database";
 
 type Props = {
-  // YYYY-MM-DD from clients.date_of_birth, or null when unset.
   dateOfBirth: string | null;
-  // Studio-local today, used to compute the "today" and "this month"
-  // callouts. Computed by the server component from todayInTz().
   studioToday: { month: number; day: number };
-  // Studio-chosen birthday accent (migration 0040). Never red/rose.
-  // Falls back to purple if unset.
   accentColor: BirthdayReminderColor;
 };
 
@@ -62,8 +41,6 @@ export function ClientBirthdayCard({
   accentColor,
 }: Props) {
   const md = parseMonthDay(dateOfBirth);
-  // PR #194: surface a REAL stored year (sentinel/placeholder years
-  // outside the plausible range stay hidden).
   const storedYear = dateOfBirth ? parseInt(dateOfBirth.slice(0, 4), 10) : NaN;
   const realYear =
     Number.isFinite(storedYear) &&

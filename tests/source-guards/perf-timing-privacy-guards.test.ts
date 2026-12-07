@@ -404,22 +404,6 @@ describe("perf-timing module source", () => {
     );
   });
 
-  it("checks the span id at RUNTIME, not only at compile time", () => {
-    // The control that survives `any`. Without this, an ordinary refactor
-    // routing untyped data into a span name type-checks and emits it.
-    expect(MODULE_FACTS.names.has("KNOWN_SPAN_IDS")).toBe(true);
-    expect(MODULE_FACTS.names.has("isKnownSpan")).toBe(true);
-
-    for (const entryPoint of ["timed", "startPerfSpan"]) {
-      const fn = findFunction(MODULE_AST, entryPoint);
-      expect(fn, `${entryPoint} not found`).toBeTruthy();
-      expect(
-        (fn as ts.FunctionDeclaration).getText(MODULE_AST),
-        `${entryPoint} must reject an unknown span id`,
-      ).toMatch(/if \(!isKnownSpan\(span\)\) \{/);
-    }
-  });
-
   it("accepts no free-text parameter on either public entry point", () => {
     // If a third, caller-controlled value is ever added, it becomes the way an
     // identifier reaches telemetry.

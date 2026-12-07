@@ -1,68 +1,18 @@
 #!/usr/bin/env node
-/**
- * scripts/verify-production.mjs, PR #308
- *
- * Operator-run, READ-ONLY health check that PRODUCTION matches the repo's
- * required state. Production is LIVE-CAPABLE (live billing was proven on a
- * controlled test studio); run this before Willow's own live onboarding,
- * before broadening sensitive-data use, or any time remote production state
- * must be independently confirmed. It answers the P0 "we cannot independently
- * confirm remote production state" gap: it proves remote Supabase =
- * repo-required (the latest migration: derived from supabase/migrations/, not
- * hardcoded, plus the 0093/0097/0098/0099 effects), that the treatment-image
- * bucket is private with hardened policies, that RLS is on for the critical
- * tables, that there are no unresolved critical payment ops alerts, that the
- * Stripe source gates are intact, and that the reminder scheduler heartbeat is
- * fresh, and it REPORTS the current live/test payment posture (mode-separated
- * counts, redacted; never a pass/fail gate) for operator visibility.
- *
- * Run (from the production-linked Mac):
- *   node --env-file=.env.local scripts/verify-production.mjs
- *
- * SAFETY (hard rules: enforced by tests/scripts/verify-production.test.ts):
- *   - READ-ONLY. Uses `supabase db query --linked` for every DB read. It NEVER
- *     runs `supabase db push` / `supabase db execute`, never applies a
- *     migration, never INSERT/UPDATE/DELETE/UPSERT, never calls a Stripe write
- *     API, never sends email, never triggers cron.
- *   - NO SECRETS / NO PII. Every query returns SCALARS only (counts, booleans,
- *     the migration version, table/column names). The script prints only
- *     PASS/FAIL/INCOMPLETE + those scalars. It never prints the service-role
- *     key, the Upstash token, client names/emails/phones, raw tokens, health/
- *     treatment data, notes, or ops-alert message bodies.
- *   - FAIL-CLOSED. A required check that cannot run (CLI not linked, Upstash
- *     env absent for the heartbeat) is FAIL/INCOMPLETE, never a silent PASS,
- *     and the script exits non-zero.
- *
- * This is NOT a CI gate (CI has no production link, by design) and NOT a
- * live-payment enablement script. It performs the AUTOMATED subset only; the
- * MANUAL dashboard checks (Vercel prod env presence, Stripe dashboard, log
- * sample) are documented in docs/16 §17.13.
- */
 
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { getMigrationState } from "./migration-state.mjs";
 
-// Mirrored from lib/cron/reminder-heartbeat.ts (a .mjs script can't import the
-// TS module). CRON_INTERVAL_MINUTES = 15; stale after 3 missed runs = 45 min.
 const HEARTBEAT_KEY = "reminder_cron:last_success";
 const REMINDER_STALE_AFTER_MINUTES = 45;
 
-// Expected repo-required production state. DERIVED from supabase/migrations/ at
-// run time (PR #314) (NOT hardcoded) so this pre-live verifier can never go
-// stale against the repo. The expected max is the highest 4-digit migration
-// prefix in the repo (e.g. 0100_postcare_send_state.sql -> "0100"). If the repo
-// gains a migration, the expected value tracks automatically.
 function deriveExpectedMigrationMax() {
-  // Canonical: one derivation, shared with the tests and the docs guards.
-  // Previously this scanned supabase/migrations itself, which meant the repo
-  // max was computed in two places that could disagree.
   return getMigrationState().repo_migration_max;
 }
 const EXPECTED_MIGRATION_MAX = deriveExpectedMigrationMax();
 
-// Critical tables that must have RLS enabled. All confirmed to exist in prod.
 const CRITICAL_RLS_TABLES = [
   "clients",
   "appointments",
@@ -78,9 +28,6 @@ const CRITICAL_RLS_TABLES = [
   "record_keeping_sterile_items",
 ];
 
-// ---------------------------------------------------------------------------
-// Output helpers: PASS / FAIL / INCOMPLETE, scalars only.
-// ---------------------------------------------------------------------------
 const results = [];
 function record(status, name, detail) {
   results.push({ status, name });
@@ -91,19 +38,10 @@ function record(status, name, detail) {
 const pass = (n, d) => record("PASS", n, d);
 const fail = (n, d) => record("FAIL", n, d);
 const incomplete = (n, d) => record("INCOMPLETE", n, d);
-// Informational report line: printed for operator visibility, NOT a
-// pass/fail gate: it does NOT push to `results`, so it never affects the
-// summary counts or the exit code. Scalars only (counts / booleans / key
-// shapes), never ids, secrets, or client data.
 function report(name, detail) {
   console.log(`  INFO   ${name}${detail ? `: ${detail}` : ""}`);
 }
 
-// ---------------------------------------------------------------------------
-// Read-only DB access via the linked Supabase CLI. `db query` is READ-ONLY;
-// we NEVER use `db push` / `db execute`. Returns the parsed `rows` array, or
-// throws (fail-closed) if the CLI is unavailable / not linked / errors.
-// ---------------------------------------------------------------------------
 function dbRows(sql) {
   const out = spawnSync(
     "supabase",
@@ -117,8 +55,6 @@ function dbRows(sql) {
     );
   }
   if (out.status !== 0) {
-    // Do NOT echo stderr verbatim (could contain a connection string); surface
-    // only that the read failed.
     throw new Error(
       `supabase db query failed (exit ${out.status}). Is the CLI linked?`,
     );
@@ -140,7 +76,6 @@ function dbRows(sql) {
   }
   return parsed.rows;
 }
-// Convenience: first row's single scalar column.
 function scalar(sql) {
   const rows = dbRows(sql);
   const row = rows[0] ?? {};
@@ -148,10 +83,6 @@ function scalar(sql) {
   return keys.length ? row[keys[0]] : undefined;
 }
 
-// ---------------------------------------------------------------------------
-// 1. Remote migration max = the repo-derived expected max (0105 at time of
-//    writing; derived at run time so it tracks the repo automatically).
-// ---------------------------------------------------------------------------
 function checkMigrationMax() {
   try {
     const v = scalar(
@@ -170,11 +101,7 @@ function checkMigrationMax() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 2. Required migration effects (0093 / 0097 / 0098 / 0099)
-// ---------------------------------------------------------------------------
 function checkMigrationEffects() {
-  // 0093, treatment image storage hardening.
   try {
     const bucket = dbRows(
       "select count(*) as n, coalesce(bool_and(public = false), false) as private " +
@@ -192,13 +119,6 @@ function checkMigrationEffects() {
     fail("0093 bucket", e.message);
   }
   try {
-    // storage.objects policies are owned by supabase_storage_admin and are NOT
-    // introspectable from the linked query role (pg_policies returns nothing
-    // for storage.objects here), so we verify the introspectable 0093 surface:
-    // the public.treatment_images RLS policies (0092 members select/insert/
-    // update) + the 0093 integrity trigger. The private-bucket state above is
-    // the headline storage hardening; the storage.objects policy list is a
-    // MANUAL runbook check (docs/16 §17.13).
     const policies = Number(
       scalar(
         "select count(*) as n from pg_policies " +
@@ -223,7 +143,6 @@ function checkMigrationEffects() {
     fail("0093 policies/trigger", e.message);
   }
 
-  // 0097, intake link metadata columns on client_intake_forms.
   columnCountCheck(
     "0097 intake link columns",
     "client_intake_forms",
@@ -231,7 +150,6 @@ function checkMigrationEffects() {
     3,
   );
 
-  // 0098, intake reminder columns + indexes + RPC branches on appointments.
   columnCountCheck(
     "0098 intake reminder columns",
     "appointments",
@@ -275,7 +193,6 @@ function checkMigrationEffects() {
     fail("0098 RPC branches", e.message);
   }
 
-  // 0099, treatment_images.practitioner_note.
   columnCountCheck(
     "0099 practitioner_note column",
     "treatment_images",
@@ -302,9 +219,6 @@ function columnCountCheck(name, table, columns, expected) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 3. RLS enabled on the critical tables
-// ---------------------------------------------------------------------------
 function checkRls() {
   try {
     const list = CRITICAL_RLS_TABLES.map((t) => `'${t}'`).join(", ");
@@ -329,9 +243,6 @@ function checkRls() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 4. Unresolved critical payment ops alerts (count only, never message bodies)
-// ---------------------------------------------------------------------------
 function checkOpsAlerts() {
   try {
     const n = Number(
@@ -350,9 +261,6 @@ function checkOpsAlerts() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 5. Stripe source gates: spawn the existing read-only source-grep gate.
-// ---------------------------------------------------------------------------
 function checkStripeGates() {
   const out = spawnSync("node", ["scripts/check-stripe-gates.mjs"], {
     encoding: "utf8",
@@ -367,20 +275,7 @@ function checkStripeGates() {
     : fail("Stripe gates (1/1/0/0)", `check-stripe-gates.mjs exit ${out.status}`);
 }
 
-// ---------------------------------------------------------------------------
-// 6. Payments posture (REPORT, not gates). Mode-separated counts + redacted
-//    status for the current live/test state. Every read returns COUNTS and
-//    BOOLEANS only, no account/PaymentIntent/customer ids, no card data, no
-//    client data. A read that errors degrades to an "unavailable" report line
-//    and never changes the exit code (these are observations, not gates).
-// ---------------------------------------------------------------------------
 function reportRuntimeMode() {
-  // Reflects the env-file loaded for THIS run (mirrors inferStripeLivemode():
-  // live on an sk_live_ or rk_live_ key; lib/stripe/key-shape.ts is TS and
-  // cannot be imported here, so this inline table must match its four
-  // prefixes). Prints only the key SHAPE and
-  // the flag boolean, never the secret value. The authoritative DEPLOYMENT
-  // runtime mode is confirmed via the Dashboard "Live payments" stat.
   const key = process.env.STRIPE_SECRET_KEY || "";
   const shape = key.startsWith("sk_live_")
     ? "sk_live_"
@@ -488,10 +383,6 @@ function reportPaymentsPosture() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 7. Reminder scheduler heartbeat (fresh ≤ 45 min). Upstash REST GET, read-only.
-//    Missing Upstash env → INCOMPLETE (fail-closed), NOT pass.
-// ---------------------------------------------------------------------------
 async function checkHeartbeat() {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -528,14 +419,10 @@ async function checkHeartbeat() {
       ? pass("Reminder scheduler heartbeat", `fresh (${ageMinutes} min ≤ ${REMINDER_STALE_AFTER_MINUTES})`)
       : fail("Reminder scheduler heartbeat", `stale (${ageMinutes} min > ${REMINDER_STALE_AFTER_MINUTES})`);
   } catch {
-    // Never surface the Upstash URL/token in an error.
     incomplete("Reminder scheduler heartbeat", "Upstash read errored");
   }
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
 async function main() {
   console.log("Read-only production verification (PR #308)");
   console.log("Automated remote checks, no writes, no secrets, no PII.\n");
@@ -597,7 +484,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  // Fail-closed on any unexpected error; never print secrets.
   console.log(`  FAIL   verify-production crashed, ${e?.message ?? "unknown error"}`);
   console.log("\nNOT VERIFIED ✗");
   process.exit(1);

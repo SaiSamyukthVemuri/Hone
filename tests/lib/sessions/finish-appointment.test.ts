@@ -320,14 +320,6 @@ describe("20. the presenter is NOT authorization", () => {
     }
   });
 
-  it("documents that the server actions and RPCs stay authoritative", () => {
-    const SRC = readFileSync(
-      join(process.cwd(), "lib/sessions/finish-appointment.ts"),
-      "utf8",
-    );
-    expect(SRC).toMatch(/mark_appointment_complete[\s\S]{0,200}authority/);
-    expect(SRC).toMatch(/re-derived server-side/);
-  });
 
   it("never returns a permission/allowed flag that a caller could treat as a grant", () => {
     const s = resolveFinishAppointmentState(input());

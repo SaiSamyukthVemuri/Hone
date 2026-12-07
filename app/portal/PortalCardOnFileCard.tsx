@@ -4,23 +4,6 @@ import { useState } from "react";
 import { PortalPaymentMethodForm } from "./PortalPaymentMethodForm";
 import { TEST_MODE_CARD_NOTE } from "@/lib/payments/portal-card-copy";
 
-// PR #151. Read-only card-on-file summary + Replace card affordance.
-//
-// Rendered in the portal "Your info" zone when the visitor already
-// has an active card. Clicking Replace opens the existing
-// PortalPaymentMethodForm in `replace` mode; the form reuses
-// createCardSetupIntentAction (server-side) and the webhook's
-// pre-flip + idempotency logic (set_intent.succeeded handler in
-// app/api/stripe/webhook/route.ts) handles the active -> removed
-// transition atomically.
-//
-// What this component does NOT do:
-//   * No Stripe call directly. The form below handles loadStripe.
-//   * No row mutation. The webhook is the only writer.
-//   * Mode-aware copy only: the livemode prop (from the server's
-//     inferStripeLivemode()) picks the lawyer-approved live wording
-//     vs the shared test-mode note; no behavior differs by mode here.
-
 type ActiveCardSummary = {
   brand: string;
   last4: string;
@@ -35,15 +18,8 @@ export function PortalCardOnFileCard({
   studioName = "",
 }: {
   card: ActiveCardSummary;
-  // Resolved by the server-rendered portal page via
-  // resolveStripePublishableKey(). Passed in only when the gate
-  // returned ok; this component never renders if the gate is closed.
   publishableKey: string;
-  // PR #323: deployment mode (server-computed). Gates the client-facing
-  // card-authorization copy. In live mode it shows the lawyer-approved
-  // authorization; in test mode the "no live card will be charged" warning.
   livemode?: boolean;
-  // Studio name for the authorization copy. Falls back to "the studio".
   studioName?: string;
 }) {
   const studio = studioName.trim() || "the studio";
@@ -139,12 +115,6 @@ export function PortalCardOnFileCard({
         Replace card
       </h3>
       {summary}
-      {/* PR #152. autoStart=true makes the inner form skip its own
-          idle "Replace card" button and immediately fetch the
-          SetupIntent client_secret. The outer "Replace card" button
-          (above) is the single user click that drives the flow; the
-          visitor previously had to click a SECOND identically-
-          labelled button before Stripe Elements appeared. */}
       <PortalPaymentMethodForm
         publishableKey={publishableKey}
         livemode={livemode}
