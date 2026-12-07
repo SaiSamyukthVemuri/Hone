@@ -10,6 +10,7 @@ import {
   getE2eServiceId,
   seedServiceEligibility,
   getClientAppointmentsWithPractitioner,
+  getOwnerPractitionerId,
   type E2eSeed,
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
@@ -92,13 +93,17 @@ test("member sees no selector and books only themselves", async ({ page }) => {
   const appts = await getClientAppointmentsWithPractitioner(seed.studioId, clientId);
   expect(appts.some((a) => a.practitioner_id === A.practitionerId)).toBe(true);
 });
-test("Legacy capacity-OFF studio shows no practitioner selector", async ({ page }) => {
+test("Legacy capacity-OFF studio: the owner's selector offers the studio's practitioners (#1320)", async ({ page }) => {
   const legacy = await seedE2eStudio();
   const { clientId: legacyClientId } = await seedE2eClient(legacy);
+  const legacyOwner = await getOwnerPractitionerId(legacy.studioId);
   await loginByMagicLink(page, legacy.ownerEmail);
   await page.goto(`/clients/${legacyClientId}`);
   await page.getByRole("button", { name: /\+ Book appointment/i }).click();
-  await expect(page.getByLabel("Practitioner")).toHaveCount(0);
+  const selector = page.getByLabel("Practitioner");
+  await expect(selector).toBeVisible({ timeout: 20_000 });
+  await expect(selector.getByRole("option")).toHaveCount(1);
+  await expect(selector).toHaveValue(legacyOwner);
   const slot = page.getByRole("button", { name: SLOT });
   await expect(slot.first()).toBeVisible({ timeout: 20_000 });
 });

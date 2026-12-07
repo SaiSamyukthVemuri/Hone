@@ -85,7 +85,7 @@ test("a member sees no practitioner selector on their own appointment", async ({
   await expect(dialog.getByLabel("New date")).toBeVisible({ timeout: 20_000 });
   await expect(dialog.getByLabel("Practitioner")).toHaveCount(0);
 });
-test("Legacy capacity-OFF studio: the Move dialog has no practitioner selector", async ({ page }) => {
+test("Legacy capacity-OFF studio: the owner's Move dialog offers the studio's practitioners, current selected (#1320)", async ({ page }) => {
   const legacy = await seedE2eStudio();
   const legacyTz = await getStudioTimezone(legacy.studioId);
   const { clientId: legacyClient } = await seedE2eClient(legacy);
@@ -94,5 +94,8 @@ test("Legacy capacity-OFF studio: the Move dialog has no practitioner selector",
   await loginByMagicLink(page, legacy.ownerEmail);
   const dialog = await openMove(page, legacyId);
   await expect(dialog.getByLabel("New date")).toBeVisible({ timeout: 20_000 });
-  await expect(dialog.getByLabel("Practitioner")).toHaveCount(0);
+  const selector = dialog.getByLabel("Practitioner");
+  await expect(selector).toBeVisible({ timeout: 20_000 });
+  await expect(selector.getByRole("option")).toHaveCount(1);
+  await expect(selector).toHaveValue(legacyOwner);
 });
