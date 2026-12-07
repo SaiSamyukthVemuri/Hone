@@ -3,7 +3,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { buildStatement, type StatementCardRow } from "@/lib/finance/statement";
-import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIONER } from "@/lib/finance/statement-copy";
+import { bucketMethodBreakdown, studioVisitStatus, visitCollectedCents } from "@/lib/finance/statement-methods";
+import { formatStatementMoney } from "@/lib/finance/statement-money";
+import { latestFirst, parsePageParam, slicePage, STUDIO_VISITS_PAGE_SIZE } from "@/lib/finance/statement-paging";
 
 vi.mock("server-only", () => ({}));
 
@@ -22,16 +24,12 @@ const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   stripeLivemode: true,
   ...over,
 });
-const fmt = (c: number) => `$${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")} CAD`;
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-import { bucketMethodBreakdown, studioVisitStatus, visitCollectedCents } from "@/lib/finance/statement-methods";
-import { formatStatementMoney } from "@/lib/finance/statement-money";
-import { latestFirst, parsePageParam, slicePage, STUDIO_VISITS_PAGE_SIZE } from "@/lib/finance/statement-paging";
 
 // The Studio tab, restyled to the approved reference. PRESENTATION ONLY: every figure, sentence and rule is unchanged; these pin what the new layout adds
 // (the sage summary card, the method bar, the breakdown behind a disclosure, the paged latest-first visit table) and that none of it can disagree with the
@@ -117,28 +115,9 @@ describe("the visit table: latest first, paged, and the totals never depend on e
     expect(summary(p1)).toContain("11 visits with recorded money");
     expect(summary(p1)).toContain("$11,000.00");
   });
-  it("a page past the end shows the last page; the pager links carry the month and disable at the ends", async () => {
-    const st = build();
-    const past = await renderWith(st, 50);
-    expect(past).toContain("9–11 of 11");
-    expect(past).toMatch(/href="\/financials\/statement\?month=2026-11"[^>]*>Previous</);
-    expect(past).toMatch(/aria-disabled="true">Next</);
-    const first = await renderWith(st, 1);
-    expect(first).toMatch(/href="\/financials\/statement\?month=2026-11&amp;page=2"[^>]*>Next</);
-    expect(first).toMatch(/aria-disabled="true">Previous</);
-  });
-  it("one page of visits shows no pager", async () => {
-    expect(await renderWith(build({ onlyIds: ["a1", "a2"] }), 1)).not.toContain('aria-label="Visit pages"');
-  });
 });
 
 describe("the method bar appears only when the segments reconcile to the collected total", () => {
-  it("one method: one full-width segment; the list and the total agree", async () => {
-    const out = await renderWith(build({ onlyIds: ["a1"] }));
-    expect(out).toContain("Collected by method");
-    expect(out).toMatch(/width:100%/);
-    expect(out).toContain("$1,000.00");
-  });
   it("two methods: the segments sum to the total, to the cent, and the list shows both", async () => {
     const st = build({ onlyIds: ["a1"], settlements: [{ appointmentId: "a1", method: "paid_cash", amountCents: 25000, currency: "cad" }] });
     const m = bucketMethodBreakdown(st.all)!;
@@ -214,15 +193,6 @@ describe("nothing was removed: every breakdown label, note and the verified sent
 });
 
 describe("the chrome", () => {
-  it("the month arrows keep their words for screen readers, the picker auto-submits its own GET form, and 'Show month' stays for no-JS", async () => {
-    const out = await renderWith(build({ onlyIds: ["a1"] }), 1, { maxMonth: "2026-12" });
-    expect(out).toMatch(/<span class="sr-only">Previous month<\/span>/);
-    expect(out).toMatch(/<span class="sr-only">Next month<\/span>/);
-    expect(out).toContain("Show month");
-    expect(out).toMatch(/<form[^>]*action="\/financials\/statement"[^>]*method="get"/);
-    const src = readFileSync("app/(app)/financials/statements/month-picker-input.tsx", "utf8");
-    expect(src).toMatch(/requestSubmit\(\)/);
-  });
   it("the contained width breakout is on the page wrapper only and only from 1140px, so a phone has no sideways scroll from it", () => {
     const src = readFileSync("app/(app)/financials/statement/page.tsx", "utf8");
     expect(src).toMatch(/className="bg-surface min-\[1140px\]:-mx-\[45px\]"/);

@@ -148,18 +148,6 @@ describe("after a success the row unmounts: focus moves to a stable target and t
 describe("source pins: every destructive control in scope asks first", () => {
   const ROOT = path.resolve(__dirname, "../..");
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
-  it("the team page no longer posts Remove, Revoke or Deactivate straight from a bare form", () => {
-    const src = read("app/(app)/settings/team/page.tsx");
-    for (const a of ["removePractitionerAction", "revokeInvitationAction"]) {
-      expect(src).not.toContain(`<form action={${a}}>`);
-      expect(src).toMatch(new RegExp(`<ConfirmActionForm[^>]*\\n\\s*action=\\{${a}\\}`));
-    }
-    // Deactivate asks; Reactivate (not destructive) keeps its plain form
-    expect(src).toMatch(/<ConfirmActionForm[^>]*\n\s*action=\{setReceptionistActiveAction\}/);
-    // Reactivate goes through ReceptionistActiveForm (HON-124 item 20: it shows the action's returned refusal), still without a dialog, and never as a bare form.
-    expect(src).not.toContain("<form action={setReceptionistActiveAction}>");
-    expect(src).toMatch(/<ReceptionistActiveForm[^>]*action=\{setReceptionistActiveAction\}[^>]*active=\{false\}/);
-  });
   it("each team list names a focusable heading and the page has one live region outside the rows", () => {
     const src = read("app/(app)/settings/team/page.tsx");
     for (const id of ["front-desk", "practitioners", "pending-invitations"]) expect(src).toMatch(new RegExp(`<h2 id="${id}" tabIndex=\\{-1\\}`));

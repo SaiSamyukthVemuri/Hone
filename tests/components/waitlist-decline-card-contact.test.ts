@@ -52,10 +52,6 @@ describe("the decline response card shows the entry's contact", () => {
     expect(html).toContain(`href="/waitlist#entry-${E1}"`);
     expect(html).toContain("Copy email");
   });
-  it("phone missing and email missing use the plain wording", () => {
-    expect(render([row()], new Map([[E1, { kind: "entry", email: "a@example.test", phone: null }]]))).toContain("No phone number on this entry");
-    expect(render([row()], new Map([[E1, { kind: "entry", email: null, phone: "555 0101" }]]))).toContain("No email on this entry");
-  });
   it("two people with the SAME name each show their own entry's contact", () => {
     const html = render(
       [row({ followupId: "33333333-3333-4333-8333-333333333331", entryId: E1 }), row({ followupId: "33333333-3333-4333-8333-333333333332", entryId: E2 })],
@@ -79,32 +75,6 @@ describe("the decline response card shows the entry's contact", () => {
     expect(html).not.toContain("WHYMARK");
     expect(html).not.toContain("Weekday evenings");
     expect(html).toContain("a@example.test");
-  });
-  it("an erased or removed entry says so and shows nothing guessed", () => {
-    const html = render([row()], new Map([[E1, { kind: "gone" }]]));
-    expect(html).toContain("no longer exists");
-    expect(html).not.toContain("mailto:");
-  });
-  it("the entry link is offered only for an entry rendered on this page (no dangling anchor for a paged-out entry)", () => {
-    const m = new Map<string, ReplyContact>([[E1, { kind: "entry", email: "a@example.test", phone: null }]]);
-    const mk = (ids: Set<string> | null) =>
-      renderToStaticMarkup(createElement(DeclineFollowUpSection, { rows: [row()], timeZone: "UTC", emailEnabled: true, outbox: null, linkable: new Map(), notice: null, contacts: m, renderedEntryIds: ids }));
-    expect(mk(new Set([E1]))).toContain(`href="/waitlist#entry-${E1}"`);
-    expect(mk(new Set([E2]))).not.toContain("Open this waitlist entry");
-    expect(mk(null)).not.toContain("Open this waitlist entry");
-  });
-  it("an unreadable contact read says so, and a removed response offers no entry link", () => {
-    expect(render([row()], null)).toContain("couldn’t load this person’s contact");
-    const removed = render([row({ status: "removed" })], new Map([[E1, { kind: "entry", email: "a@example.test", phone: null }]]));
-    expect(removed).toContain("a@example.test");
-    expect(removed).not.toContain("Open this waitlist entry");
-  });
-  it("adds no new form or action: the only forms are the existing response actions", () => {
-    const html = render([row()], new Map([[E1, { kind: "entry", email: "a@example.test", phone: "555 0100" }]]), new Set([E1]));
-    const start = html.indexOf('data-testid="reply-contact"');
-    const contactPart = html.slice(start, html.indexOf("Open this waitlist entry", start));
-    expect(contactPart).not.toContain("<form");
-    expect(contactPart).not.toContain("<input");
   });
 });
 

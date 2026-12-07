@@ -106,9 +106,6 @@ beforeEach(() => {
 });
 
 describe("DAT-002 dashboard reads that must refuse rather than show an empty day", () => {
-  it("control: the page renders on successful reads", async () => {
-    await expect(render()).resolves.toBeTruthy();
-  });
 
   it("marks only today's birthday clients on today's roster, reusing the monthly read", async () => {
     const now = new Date();

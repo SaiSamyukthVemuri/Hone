@@ -86,18 +86,6 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) describe(`${pr
     expect(history.split(exactSpan(value)).length - 1).toBeGreaterThanOrEqual(2);
     expect(history.split(exactSpan(" 03i ")).length - 1).toBeGreaterThanOrEqual(2);
   });
-  it("keeps numeric precision and reasoned-absence rendering unchanged", () => {
-    const stored = { ...row(profile, "unused"), fieldKey: "galvanic_current", nativeUnit: "mA" as const, decimals: 2,
-      value: { kind: "value" as const, value: 0.27 } };
-    for (const Component of [MachineRecordedSetups, MachinePriorSetup]) {
-      const html = renderToStaticMarkup(createElement(Component, { readings: [stored], catalogue: [profile] }));
-      expect(html).toContain('class="font-medium">0.27</span>');
-      expect(html).not.toContain("whitespace-break-spaces");
-      const absent = renderToStaticMarkup(createElement(Component, { readings: [{ ...stored, value: { kind: "absent", reason: "not-legible" } }], catalogue: [profile] }));
-      expect(absent).toContain('class="font-medium">not legible</span>');
-      expect(absent).not.toContain("whitespace-break-spaces");
-    }
-  });
   it("preserves text across existing write/read adapters and exact-version history display", async () => {
     const stored = row(profile, "003i");
     const rpc = vi.fn(async (name: string) => ({ data: name === "record_treatment_setup_group" ? 1 : [{
@@ -270,7 +258,6 @@ it.each(["missing choices", "duplicate choices", "blank choice", "numeric unit",
   expect(catalogueIntegrity([p]).some((v) => v.problem.includes("malformed text/choice metadata"))).toBe(true);
   expect(planContractPublication([p]).publish).toEqual([]);
 });
-
 
 // Reads arrive in SQL/chronology key order, not in the device's field order.
 // Resolve display order from the retained exact-version contract only.

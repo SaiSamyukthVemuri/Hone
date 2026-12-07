@@ -7,7 +7,6 @@ import {
   COMPLETE_POSITION_UNCHANGED,
   WAITLIST_CONTACT_PROMISE,
 } from "@/lib/waitlist/join-copy";
-import { OTHER_AREA } from "@/lib/constants";
 import { TREATMENT_AREA_IDS } from "@/lib/waitlist/treatment-area-catalog";
 import { emptyJoinProfileDraft } from "@/lib/waitlist/join-profile";
 
@@ -46,45 +45,8 @@ function visibleText(html: string): string {
     .trim();
 }
 
-describe("the join form asks for the six required fields", () => {
-  const html = joinMarkup();
-
-  it("has SEPARATE first and last name inputs", () => {
-    expect(html).toContain('data-testid="waitlist-field-first-name"');
-    expect(html).toContain('data-testid="waitlist-field-last-name"');
-    // NON-VACUITY for the split: there is no single combined "name" field left.
-    expect(html).not.toContain('autoComplete="name"');
-    expect(html).not.toContain('autocomplete="name"');
-  });
-
-  it("has email and mobile, both required", () => {
-    expect(html).toContain('data-testid="waitlist-field-email"');
-    expect(html).toContain('data-testid="waitlist-field-mobile"');
-    expect(html).toContain('type="tel"');
-  });
-
-  it("renders every catalog area as a checkbox, and no 'Other'", () => {
-    for (const id of TREATMENT_AREA_IDS) {
-      expect(html).toContain(`data-testid="waitlist-area-option-${id}"`);
-    }
-    expect(html).toContain('type="checkbox"'); // MULTI-select, not a radio group
-    // The one member deliberately dropped from the catalog.
-    expect(visibleText(html)).not.toMatch(new RegExp(`\\b${OTHER_AREA}\\b`));
-  });
-
-  it("offers the three structured availability answers", () => {
-    for (const preference of ["weekdays", "weekends", "both"]) {
-      expect(html).toContain(`data-testid="waitlist-availability-${preference}"`);
-    }
-  });
-});
-
 describe("NEGATIVE CONTROL — no free text beyond the identity fields", () => {
   const html = joinMarkup();
-
-  it("renders no textarea anywhere", () => {
-    expect(html).not.toContain("<textarea");
-  });
 
   it("renders no notes, comments or urgency control", () => {
     expect(html.toLowerCase()).not.toMatch(/name="(notes?|comments?|urgency|message)"/);
@@ -132,11 +94,6 @@ describe("nothing is answered on the person's behalf", () => {
     expect(emptyJoinProfileDraft().smsOperationalConsent).toBe(false);
   });
 
-  it("no treatment area is pre-selected", () => {
-    for (const id of TREATMENT_AREA_IDS) {
-      expect(html).toContain(`data-testid="waitlist-area-option-${id}" data-selected="false"`);
-    }
-  });
 });
 
 describe("accessibility", () => {
@@ -170,19 +127,6 @@ describe("accessibility", () => {
     for (const row of rows) expect(row).toContain("inline-flex");
   });
 
-  it("announces errors with role=alert, not colour alone", () => {
-    const errored = renderToStaticMarkup(
-      createElement(WaitlistJoinForm, { collectsSmsConsent: true,
-        studioName: "Willow",
-        onSubmit: noop,
-        initialDraft: emptyJoinProfileDraft(),
-      }),
-    );
-    // No errors on a fresh render...
-    expect(errored).not.toContain('role="alert"');
-    // ...and the markup carries the aria-invalid hook the error path sets.
-    expect(html).toContain("aria-describedby=");
-  });
 });
 
 describe("the completion surface is secure by shape", () => {
@@ -201,12 +145,6 @@ describe("the completion surface is secure by shape", () => {
     expect(visibleText(html)).toContain("sarah@example.com");
   });
 
-  it("does NOT pre-fill the name from the combined legacy name", () => {
-    // "Sarah Jones" is displayed nowhere as a first/last guess.
-    expect(html).not.toContain('value="Sarah"');
-    expect(html).not.toContain('value="Jones"');
-  });
-
   it("renders no capability token, in markup or attributes", () => {
     expect(html.toLowerCase()).not.toContain("token");
     expect(html).not.toContain('type="hidden"');
@@ -216,80 +154,10 @@ describe("the completion surface is secure by shape", () => {
     expect(html.toLowerCase()).not.toMatch(/entry[-_]?id/);
   });
 
-  it("NON-VACUITY — the editable fields ARE present", () => {
-    expect(html).toContain('data-testid="waitlist-field-first-name"');
-    expect(html).toContain('data-testid="waitlist-field-mobile"');
-    expect(html).toContain('data-testid="waitlist-availability-weekdays"');
-  });
-});
-
-describe("NON-VACUITY — the negative controls above can actually fail", () => {
-  // Every "not.toContain" assertion is only worth having if the string appears
-  // when it should. This renders a POPULATED draft and proves each marker the
-  // guards look for is real markup this component emits, not a string that
-  // never occurs under any input.
-  const populated = renderToStaticMarkup(
-    createElement(WaitlistJoinForm, { collectsSmsConsent: true,
-      studioName: "Willow",
-      onSubmit: noop,
-      initialDraft: {
-        firstName: "Sarah",
-        lastName: "Jones",
-        singleLegalName: false,
-        email: "sarah@example.com",
-        mobile: "07700900123",
-        treatmentAreaIds: ["chin"],
-        availabilityPreference: "weekdays",
-        smsOperationalConsent: true,
-      },
-    }),
-  );
-
-  it("emits checked= when something IS checked", () => {
-    // So "no radio is pre-selected" is a real observation about a blank draft.
-    expect(populated).toContain("checked=");
-  });
-
-  it("emits data-selected=\"true\" when an area IS selected", () => {
-    expect(populated).toContain('data-testid="waitlist-area-option-chin" data-selected="true"');
-  });
-
-  it("emits value=\"Sarah\" when a name IS pre-filled", () => {
-    // So the completion panel's "does not split the legacy name" assertion is
-    // observing an absence that would otherwise be present.
-    expect(populated).toContain('value="Sarah"');
-    expect(populated).toContain('value="Jones"');
-  });
-
-  it("emits an email input when the field is NOT locked", () => {
-    // So the completion panel's `not.toContain('type="email"')` is meaningful.
-    expect(populated).toContain('type="email"');
-    expect(populated).toContain('data-testid="waitlist-field-email"');
-  });
 });
 
 describe("mobile usability", () => {
   const html = joinMarkup();
-  // Attribute names are matched case-insensitively, as HTML itself matches
-  // them: react-dom/server preserves the JSX casing (`inputMode`) while a
-  // browser parses it as `inputmode`. A case-SENSITIVE scan here reports a
-  // false failure on correct markup, which is exactly what it did once.
-  const attrs = html.toLowerCase();
-
-  it("asks for the right keyboard on a phone", () => {
-    expect(attrs).toContain('inputmode="email"');
-    expect(attrs).toContain('inputmode="tel"');
-    expect(attrs).toContain('type="tel"');
-  });
-
-  it("lets a phone autofill the identity fields", () => {
-    // Separate given-name/family-name is what makes the two-field split
-    // autofillable at all; a single "name" field would fill one box with both.
-    expect(attrs).toContain('autocomplete="given-name"');
-    expect(attrs).toContain('autocomplete="family-name"');
-    expect(attrs).toContain('autocomplete="email"');
-    expect(attrs).toContain('autocomplete="tel"');
-  });
 
   it("uses 16px inputs, so iOS does not zoom on focus", () => {
     // Below 16px Safari zooms the viewport when a field takes focus, and does

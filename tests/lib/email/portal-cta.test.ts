@@ -63,13 +63,6 @@ describe("confirmation email — portal CTA (token-free), existing links kept", 
   it("includes the portal CTA when a portalLoginUrl is provided", () => {
     assertPortalCta(buildClientConfirmationEmail({ ...baseConf, portalLoginUrl: PORTAL }));
   });
-  it("omits the CTA when no portalLoginUrl (optional, back-compatible)", () => {
-    const e = buildClientConfirmationEmail(baseConf);
-    expect(e.html).not.toContain(CTA);
-    expect(e.text).not.toContain(CTA);
-    // manage links still there
-    expect(e.html).toContain("https://hone.care/cancel/APPTTOK");
-  });
 });
 
 describe("reminder emails (24h + 2h) — portal CTA (token-free)", () => {

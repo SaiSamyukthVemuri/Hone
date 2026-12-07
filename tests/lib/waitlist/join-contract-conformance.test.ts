@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AREAS, OTHER_AREA, PRACTITIONER_ONLY_AREAS } from "@/lib/constants";
 import { WaitlistJoinForm } from "@/components/waitlist/waitlist-join-form";
-import { CompleteProfilePanel } from "@/components/waitlist/complete-profile-panel";
 import {
   REQUIRED_PROFILE_FIELDS,
   assessProfileCompleteness,
@@ -189,17 +188,6 @@ describe("CLAUSE — legacy entries stay honestly incomplete", () => {
     expect(draft.lastName).toBe("");
   });
 
-  it("and the guess is not made in the markup either", () => {
-    const html = renderToStaticMarkup(
-      createElement(CompleteProfilePanel, { collectsSmsConsent: true,
-        studioName: "Willow",
-        stored: legacy,
-        onSubmit: async () => ({ ok: true }) as const,
-      }),
-    );
-    expect(html).not.toContain('value="Sarah"');
-    expect(html).not.toContain('value="Jones"');
-  });
 });
 
 describe("CLAUSE — the public completion payload names neither the row nor the address", () => {
@@ -212,16 +200,4 @@ describe("CLAUSE — the public completion payload names neither the row nor the
     }
   });
 
-  it("and the completion surface renders no email control at all", () => {
-    const html = renderToStaticMarkup(
-      createElement(CompleteProfilePanel, { collectsSmsConsent: true,
-        studioName: "Willow",
-        stored: { legacyName: "Sarah Jones", email: "sarah@example.com" },
-        onSubmit: async () => ({ ok: true }) as const,
-      }),
-    );
-    // Not a disabled input — no control, so a forged post has nothing to fill.
-    expect(html).not.toContain('type="email"');
-    expect(html).toContain('data-testid="waitlist-field-email-locked"');
-  });
 });

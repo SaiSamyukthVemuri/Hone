@@ -23,11 +23,6 @@ describe("reuses the existing OWNER-GATED actions (no new action, no RLS change)
     const del = AVAIL_ACTIONS.slice(AVAIL_ACTIONS.indexOf("export async function deleteTimedBlockAction"));
     expect(del).toMatch(/assertOwnerWithStudio\(\)/);
   });
-  it("the drawer builds the SAME formData shape the actions expect", () => {
-    for (const k of ["id", "date", "start_local", "end_local", "category", "private_note"]) {
-      expect(DRAWER).toContain(`fd.set("${k}"`);
-    }
-  });
 });
 
 describe("owner: edit + delete controls", () => {

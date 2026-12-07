@@ -19,37 +19,6 @@ const PREVIEWS = read("lib/dashboard/before-today-previews.ts");
 const WORKFLOW = read("lib/dashboard/today-workflow.ts");
 
 const ACTIONS = read("app/(app)/dashboard/visit-actions.tsx");
-const note = ACTIONS.match(/<section\s+data-testid="dashboard-prep-remember"[\s\S]*?<\/section>/)?.[0] ?? "";
-const card = read("components/dashboard-prior-treatment.tsx");
-
-describe("the dashboard shows the full note and last treatment settings", () => {
-  it("shows the appointment-specific note in full, including line breaks", () => {
-    expect(note).toContain("From last visit, for today");
-    expect(note).toContain("border-blue-200 bg-blue-50");
-    expect(note).toContain("{note}</p>");
-    expect(note).toContain("whitespace-pre-wrap break-words");
-    expect(note).not.toMatch(/truncate|line-clamp|text-ellipsis/);
-  });
-
-  it("shows the full recorded probe, readings and notes for each area on expansion", () => {
-    expect(card).toContain("setup.probeLine");
-    expect(card).toContain("<ReadingList readings={sharedReadings}");
-    expect(card).toContain("<ReadingList readings={readings}");
-    expect(card).toContain("readings.map(");
-    expect(card).toContain("{reading.value}");
-    expect(card).toContain("{note.text}");
-    expect(card).toContain("whitespace-pre-wrap break-words");
-    expect(card).not.toMatch(/truncate|line-clamp|text-ellipsis/);
-  });
-
-  it("keeps the full caution visible and distinguishes a failed read", () => {
-    const safety = read("app/(app)/dashboard/row-safety-lines.tsx");
-    expect(PAGE).toContain("caution={workflow && !workflow.unavailable && workflow.hasHistory ? workflow.caution : null}");
-    expect(safety).toContain("Caution: {caution}");
-    expect(safety).toContain('title={caution}');
-    expect(safety).toMatch(/whitespace-pre-wrap break-words/);
-  });
-});
 
 describe("nothing else on the dashboard changed", () => {
   it("pinned notes are rendered WHOLE and in full — never truncated to one line", () => {

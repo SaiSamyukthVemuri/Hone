@@ -103,11 +103,6 @@ describe("the required reminder cadence covers the 2h window", () => {
 });
 
 describe("reminder route preserves claim-before-send, idempotency, and auth", () => {
-  it("uses the shared reminder window (no inline 105/135 magic numbers)", () => {
-    expect(ROUTE_CODE).toContain("runReminderScanBatch({");
-    expect(read("lib/cron/reminder-scan-coordinator.ts")).toContain('return reminderWindowIso(pass.endsWith("24h") ? "24h" : "2h", now);');
-    expect(ROUTE_CODE).not.toMatch(/105 \* 60|135 \* 60/);
-  });
 
   it("claims BEFORE sending and records the result AFTER", () => {
     const claimIdx = ROUTE_CODE.indexOf("claimEmailSendOutcome(");

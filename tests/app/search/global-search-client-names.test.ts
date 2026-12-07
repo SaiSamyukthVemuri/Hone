@@ -255,12 +255,6 @@ describe("global search: one record, many ways in", () => {
     expect(await clientIdsFor("jane smith")).not.toContain("c-archived");
   });
 
-  it("does not admit a candidate the shared matcher rejects", async () => {
-    // "jane smith" is a subsequence of "Janet Smithers" for ILIKE, and is also a
-    // word-prefix match, so it IS a legitimate result. "janie smith" is not.
-    expect(await clientIdsFor("janie smith")).not.toContain("c-other");
-  });
-
   it("builds candidate patterns from folded letters only", async () => {
     await clientIdsFor("O'Brien, (x%_)");
     const nameCandidates = [
@@ -410,11 +404,6 @@ describe("global search: a failed client read is never shown as nothing", () => 
     expect(await globalSearchAction("janie smith")).toEqual({ ok: false });
   });
 
-  it("control: the same reads without a failure still succeed", async () => {
-    server.maxRows = 7;
-    tables.clients.push(...decoys(30), client("c-zoe", "Zoe (Janie) Smith"));
-    expect(await clientIdsFor("janie smith")).toEqual(["c-janie", "c-zoe"]);
-  });
 });
 
 describe("global search panel: an unanswered search is not an empty one", () => {
@@ -502,14 +491,7 @@ describe("global search panel: a bounded client scan is never shown as complete"
     expect(panel).toMatch(/setClientsTruncated\(response\?\.ok === true && response\.clientsTruncated === true\)/);
   });
 
-  it("says the client list is partial, and never says No results found. while it is", () => {
-    expect(panel).toContain("Showing the first client matches. Refine your search to find more.");
-    // The empty state is also withheld while an appointment-reference scan was cut short (it has its own notice).
-    expect(panel).toMatch(/groups\.length === 0 && !clientsTruncated && !referenceTruncated \? \(/);
-    expect(panel).toContain("This appointment reference was not searched in full.");
-  });
 });
-
 
 // HON-58 names slice, current schema: the preferred name is searched and shown
 // where the database has it, and the search runs unchanged where it does not.

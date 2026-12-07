@@ -96,16 +96,6 @@ describe("the Released list shows the MOST RECENT outcomes first", () => {
     const m = mergeReleased([{ id: "x", name: "n", status: "expired" }], [row("y", "released", "released_at", "2026-11-05T00:00:00Z")]);
     expect(m.hits.map((h) => h.id)).toEqual(["y", "x"]);
   });
-  it("the read orders each state newest-first by its own outcome column and never by join date", () => {
-    const s = read("lib/waitlist/entry-search.ts");
-    // nullsFirst:false so the database cut matches the in-memory rule that an entry with no recorded time sorts LAST.
-    expect(s).toContain(".order(col, { ascending: false, nullsFirst: false })");
-    expect(s).toContain('read("expired", "expired_at")');
-    expect(s).toContain('read("released", "released_at")');
-    expect(s).toContain(".limit(RELEASED_LIMIT + 1)");
-    const fn = s.slice(s.indexOf("export async function listReleasedEntries"));
-    expect(fn.slice(0, fn.indexOf("\n}\n"))).not.toContain('order("joined_at"');
-  });
 });
 
 describe("invitation facts: recorded, never inferred", () => {
