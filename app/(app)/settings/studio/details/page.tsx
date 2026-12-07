@@ -22,6 +22,7 @@ export default async function StudioDetailsPage() {
         Change your studio name and legal entity. Visible to your team.
       </SettingsViewHeading>
       <StudioSettingsForm
+        studioId={studio.id}
         initialName={studio.name}
         initialLegalEntity={studio.legal_entity_name ?? ""}
         ownerEmail={studio.owner_email}
