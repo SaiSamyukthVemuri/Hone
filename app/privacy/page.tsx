@@ -574,7 +574,8 @@ export default function PrivacyPolicyPage() {
         added to a new client or waitlist record. Replying START to the same
         studio number lifts the block for texts from that number you have
         already agreed to receive: appointment texts, and that studio&rsquo;s
-        own waitlist texts. It does not lift an opt-out whose studio number we
+        own waitlist texts unless you chose email only for its waitlist. It
+        does not lift an opt-out whose studio number we
         cannot tell, it does not delete the record, and it does not give
         consent you did not give. Until then, waitlist invitations come by
         email; see <strong>Choosing texts or email for a waitlist</strong>{" "}
