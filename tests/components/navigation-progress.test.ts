@@ -91,6 +91,18 @@ describe("the navigation progress bar", () => {
     click(link("/receipt.pdf", { download: "" }));
     click(link("/clients"), { metaKey: true });
     click(link("/clients"), { button: 1 });
+    click(link("/financials/analytics/overview/export.csv?range=30d"));
+    expect(phase()).toBe("idle");
+  });
+
+  it("never starts when a leave guard cancels the click", () => {
+    const guard = (e: MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    document.addEventListener("click", guard, true);
+    click(link("/clients"));
+    document.removeEventListener("click", guard, true);
     expect(phase()).toBe("idle");
   });
 

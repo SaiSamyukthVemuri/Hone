@@ -21,6 +21,7 @@ function isInAppNavigation(event: MouseEvent): boolean {
   if (anchor.getAttribute("aria-disabled") === "true") return false;
   const url = new URL(anchor.href, window.location.href);
   if (url.origin !== window.location.origin) return false;
+  if (/\.[a-z0-9]+$/i.test(url.pathname)) return false;
   return url.pathname !== window.location.pathname || url.search !== window.location.search;
 }
 
@@ -34,8 +35,9 @@ export function NavigationProgress() {
     const onClick = (event: MouseEvent) => {
       if (isInAppNavigation(event)) setPhase("loading");
     };
-    document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
+    // Constraint: bubble on window, so a click a guard stops (unsaved changes) never starts the bar.
+    window.addEventListener("click", onClick);
+    return () => window.removeEventListener("click", onClick);
   }, []);
 
   useEffect(() => {
