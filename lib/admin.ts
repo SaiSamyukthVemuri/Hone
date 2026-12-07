@@ -35,8 +35,8 @@
 // DEFAULT_ADMIN_EMAILS is empty: no personal address is kept in the
 // repository. To reach /admin locally, set ADMIN_EMAILS in .env.local
 // (see .env.local.example). The e2e harness sets it in
-// e2e/helpers/local-env.ts. Production behaviour is unchanged: it reads
-// ADMIN_EMAILS only and fails closed when it is unset.
+// e2e/helpers/local-env.ts. Production fails closed when ADMIN_EMAILS is
+// unset, and also requires ADMIN_USER_IDS when that is set.
 
 const DEFAULT_ADMIN_EMAILS: ReadonlyArray<string> = [];
 
