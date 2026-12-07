@@ -737,10 +737,8 @@ describe("no studio is enabled at merge time", () => {
   it("only the module that reads it, the e2e harness and its own tests name it", () => {
     expect(filesNamingTheFlag()).toEqual([
       "e2e/helpers/local-env.ts",
-      "e2e/new-client-waitlist.spec.ts",
       "lib/booking/new-client-waitlist.ts",
       "scripts/check-production-env-gates.mjs",
-      "tests/app/book/new-client-waitlist-action.test.ts",
       "tests/app/book/new-client-waitlist-durable-commit.test.ts",
       "tests/app/privacy/waitlist-prospect-disclosure.test.ts",
       "tests/scripts/check-production-env-gates.test.ts",
