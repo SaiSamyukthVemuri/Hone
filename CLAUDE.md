@@ -340,18 +340,21 @@ Playwright job's hard timeout clears its measured time plus that ceiling
 from the script's constants.
 
 **Test time has its own budget, separate from the timeouts.** Each timed lane's
-`Lane time budget (<lane>)` step (`scripts/ci/lane-time-budget.mjs`) fails when the
-lane's test execution, read from the JUnit the job already wrote, is more than 20%
-over `scripts/ci/lane-time-baseline.json` for the same Vitest files or Playwright
-tests. Setup is never timed. On an unchanged tree runner speed moved whole lanes by up
-to 1.5x, so the median per-unit ratio is factored out first (bounded to 0.9-1.5). A
-single Vitest file also fails once it is 20% and 5 s over its adjusted baseline;
-Playwright lanes are judged whole, because a retried test's JUnit time sums both
-attempts. A slowdown spread evenly over a whole lane passes until it exceeds 1.8x, and
-tests new since the baseline are listed, not budgeted. **Refresh the baseline
+`Lane time budget (<lane>)` step (`scripts/ci/lane-time-budget.mjs`) compares the
+lane's test execution, read from the JUnit the job already wrote, with
+`scripts/ci/lane-time-baseline.json` for the same Vitest files or Playwright tests.
+Setup is never timed. Its limits are `POLICY` and `LANES` in that script, not restated
+here. Runner speed alone moved whole unchanged lanes by up to 1.5x, so the median
+per-unit ratio is divided out first, within a band: a slowdown spread evenly over a
+whole lane reads as runner speed until it leaves the band. Vitest files are also judged
+one by one; Playwright tests are not, because a retried test's JUnit time sums both
+attempts. Tests new since the baseline are listed, not budgeted, but new cases in an
+existing Vitest file count. For an intended slowdown, set that unit's entry in the
+baseline to the seconds the step printed, in the same PR. **Refresh the whole baseline
 deliberately** after a merge that changes lane speed (a speed-up, a worker or shard
-change): `git fetch origin main && node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`.
-It replays every run it used against the others and warns if any would fail.
+change): `node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`, after
+fetching main. It replays every run it used against the others and warns if any would
+fail.
 
 ---
 

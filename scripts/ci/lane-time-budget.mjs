@@ -15,15 +15,16 @@ export const POLICY = Object.freeze({
 });
 
 // Constraint: a retried Playwright test's JUnit time sums both attempts, so only Vitest files are judged alone.
+// Constraint: only the browser lane's specs vary by PR; elsewhere a run matching no baselined unit is a broken key.
 export const LANES = Object.freeze({
-  unit: { artifact: /^junit-vitest-unit$/, minDeltaSeconds: 30, unitMinDeltaSeconds: 5 },
-  db: { artifact: /^junit-vitest-db$/, minDeltaSeconds: 30, unitMinDeltaSeconds: 5 },
-  browser: { artifact: /^junit-playwright-shard-\d+$/, minDeltaSeconds: 30, unitMinDeltaSeconds: null },
-  payment: { artifact: /^junit-playwright-payment$/, minDeltaSeconds: 30, unitMinDeltaSeconds: null },
-  mobile: { artifact: /^junit-playwright-mobile$/, minDeltaSeconds: 15, unitMinDeltaSeconds: null },
-  google: { artifact: /^junit-playwright-google$/, minDeltaSeconds: 15, unitMinDeltaSeconds: null },
-  "storage-photos": { artifact: /^junit-playwright-storage-photos$/, minDeltaSeconds: 15, unitMinDeltaSeconds: null },
-  webkit: { artifact: /^junit-playwright-webkit$/, minDeltaSeconds: 15, unitMinDeltaSeconds: null },
+  unit: { artifact: /^junit-vitest-unit$/, minDeltaSeconds: 30, unitMinDeltaSeconds: 5, selectsPerPr: false },
+  db: { artifact: /^junit-vitest-db$/, minDeltaSeconds: 30, unitMinDeltaSeconds: 5, selectsPerPr: false },
+  browser: { artifact: /^junit-playwright-shard-\d+$/, minDeltaSeconds: 30, unitMinDeltaSeconds: null, selectsPerPr: true },
+  payment: { artifact: /^junit-playwright-payment$/, minDeltaSeconds: 30, unitMinDeltaSeconds: null, selectsPerPr: false },
+  mobile: { artifact: /^junit-playwright-mobile$/, minDeltaSeconds: 15, unitMinDeltaSeconds: null, selectsPerPr: false },
+  google: { artifact: /^junit-playwright-google$/, minDeltaSeconds: 15, unitMinDeltaSeconds: null, selectsPerPr: false },
+  "storage-photos": { artifact: /^junit-playwright-storage-photos$/, minDeltaSeconds: 15, unitMinDeltaSeconds: null, selectsPerPr: false },
+  webkit: { artifact: /^junit-playwright-webkit$/, minDeltaSeconds: 15, unitMinDeltaSeconds: null, selectsPerPr: false },
 });
 
 export function laneForArtifact(name) {
@@ -103,7 +104,7 @@ export const median = (values) => {
 /**
  * @param {Record<string, number>} baseline seconds per unit
  * @param {Map<string, number>} current seconds per unit
- * @param {{ minDeltaSeconds: number, unitMinDeltaSeconds: number | null }} lane
+ * @param {{ minDeltaSeconds: number, unitMinDeltaSeconds: number | null, selectsPerPr: boolean }} lane
  */
 export function compareLane(baseline, current, lane, policy = POLICY) {
   const matched = [];
@@ -151,7 +152,7 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
   if (![baseSeconds, currentSeconds, factor, excessSeconds].every(Number.isFinite) || (ratio !== null && !Number.isFinite(ratio))) {
     return { verdict: "invalid", ...facts };
   }
-  if (ratio === null) return { verdict: "no-comparable-time", ...facts };
+  if (ratio === null) return { verdict: lane.selectsPerPr ? "no-comparable-time" : "unmatched", ...facts };
   const laneOver = ratio > 1 + policy.threshold && excessSeconds >= lane.minDeltaSeconds;
   return { verdict: laneOver || overUnits.length > 0 ? "over-budget" : "within-budget", ...facts };
 }
@@ -181,10 +182,13 @@ export function describe(laneName, result, policy = POLICY) {
     for (const u of [...result.unbaselined].sort((a, b) => b.cur - a.cur).slice(0, 10)) lines.push(`    ${fmt(u.cur).padStart(8)}  ${u.key}`);
   }
   if (result.verdict === "no-comparable-time") lines.push("  nothing that ran has a baseline yet; refresh the baseline once these tests are on main.");
+  if (result.verdict === "unmatched") {
+    lines.push("  This lane runs a fixed set, yet no unit matches the baseline: the JUnit key format or the baseline is wrong. Regenerate it.");
+  }
   if (result.verdict === "over-budget") {
     lines.push(
-      "  This lane's tests take more than the budget allows. Make them faster, or, when the slowdown is intended," +
-        " refresh scripts/ci/lane-time-baseline.json in the same PR (see scripts/ci/lane-time-budget-baseline.mjs).",
+      "  This lane's tests take more than the budget allows. Make them faster. When the slowdown is intended, set each" +
+        " unit's entry in scripts/ci/lane-time-baseline.json to its seconds now, shown above, in this PR.",
     );
   }
   return lines.join("\n");

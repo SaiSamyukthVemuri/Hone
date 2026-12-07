@@ -7,9 +7,9 @@ import * as untypedBudget from "../../scripts/ci/lane-time-budget.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import * as untypedGenerator from "../../scripts/ci/lane-time-budget-baseline.mjs";
 
-type Lane = { artifact: RegExp; minDeltaSeconds: number; unitMinDeltaSeconds: number | null };
+type Lane = { artifact: RegExp; minDeltaSeconds: number; unitMinDeltaSeconds: number | null; selectsPerPr: boolean };
 type Result = {
-  verdict: "within-budget" | "over-budget" | "no-comparable-time" | "invalid";
+  verdict: "within-budget" | "over-budget" | "no-comparable-time" | "unmatched" | "invalid";
   ratio: number | null;
   factor: number;
   measuredFactor: number | null;
@@ -24,7 +24,7 @@ const budget = untypedBudget as {
   BASELINE_PATH: string;
   laneForArtifact(name: string): string | null;
   parseJUnit(xml: string, source?: string): { units: Map<string, number>; testcases: number; skipped: number };
-  compareLane(baseline: Record<string, number>, current: Map<string, number>, lane: Pick<Lane, "minDeltaSeconds" | "unitMinDeltaSeconds">): Result;
+  compareLane(baseline: Record<string, number>, current: Map<string, number>, lane: Omit<Lane, "artifact">): Result;
   main(argv: string[], io: { log: (s: string) => void; error: (s: string) => void; summaryFile?: string }): number;
 };
 const generator = untypedGenerator as {
@@ -58,7 +58,7 @@ function playwrightXml(tests: Record<string, number>, skipped: string[] = []) {
   );
 }
 
-const LANE = { minDeltaSeconds: 30, unitMinDeltaSeconds: null };
+const LANE = { minDeltaSeconds: 30, unitMinDeltaSeconds: null, selectsPerPr: false };
 const forty = () => Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`tests/f${String(i).padStart(2, "0")}.test.ts`, 10]));
 /** Adds `fraction` of the lane total to the first `count` units only: a localized slowdown, which the runner factor cannot absorb. */
 function localized(base: Record<string, number>, fraction: number, count = 4) {
@@ -148,9 +148,9 @@ describe("compareLane", () => {
 
   it("assumes the slowest runner when too few units can measure it, and needs the minimum absolute excess", () => {
     const small = { a: 4, b: 4, c: 4 };
-    const r = budget.compareLane(small, new Map([["a", 4], ["b", 4], ["c", 12]]), { minDeltaSeconds: 15, unitMinDeltaSeconds: null });
+    const r = budget.compareLane(small, new Map([["a", 4], ["b", 4], ["c", 12]]), { minDeltaSeconds: 15, unitMinDeltaSeconds: null, selectsPerPr: false });
     expect(r).toMatchObject({ measuredFactor: null, factor: budget.POLICY.factorBand[1], verdict: "within-budget" });
-    expect(budget.compareLane(small, new Map([["a", 4], ["b", 4], ["c", 40]]), { minDeltaSeconds: 15, unitMinDeltaSeconds: null }).verdict).toBe("over-budget");
+    expect(budget.compareLane(small, new Map([["a", 4], ["b", 4], ["c", 40]]), { minDeltaSeconds: 15, unitMinDeltaSeconds: null, selectsPerPr: false }).verdict).toBe("over-budget");
     expect(budget.compareLane({ a: 1 }, new Map([["a", 25]]), LANE).verdict).toBe("within-budget");
   });
 
@@ -159,7 +159,8 @@ describe("compareLane", () => {
     const r = budget.compareLane(base, current, LANE);
     expect(r.verdict).toBe("within-budget");
     expect(r.unbaselined).toEqual([{ key: "tests/new.test.ts", cur: 500 }]);
-    expect(budget.compareLane(base, new Map([["tests/new.test.ts", 500]]), LANE).verdict).toBe("no-comparable-time");
+    expect(budget.compareLane(base, new Map([["tests/new.test.ts", 500]]), LANE).verdict).toBe("unmatched");
+    expect(budget.compareLane(base, new Map([["tests/new.test.ts", 500]]), budget.LANES.browser).verdict).toBe("no-comparable-time");
   });
 });
 
@@ -219,6 +220,15 @@ describe("lane-time-budget CLI", () => {
     expect(empty.out).toMatch(/no timed tests/);
     expect(run("unit", { "vitest-unit.xml": vitestXml({ "tests/f00.test.ts": 1 }).replace('time="1">', 'time="Infinity">') }).code).toBe(1);
     expect(run("unit", { "vitest-unit.xml": "" }).code).toBe(1);
+  });
+
+  it("a report whose units all miss the baseline fails a fixed lane, and passes with a notice where specs vary by PR", () => {
+    const renamed = run("unit", { "vitest-unit.xml": vitestXml({ "tests/renamed.test.ts": 10 }) });
+    expect(renamed.code).toBe(1);
+    expect(renamed.out).toMatch(/UNMATCHED/);
+    const newSpecOnly = run("browser", { "playwright-1.xml": playwrightXml({ "a new test": 10 }) }, { "a.spec.ts › [chromium] old": 10 });
+    expect(newSpecOnly.code).toBe(0);
+    expect(newSpecOnly.out).toMatch(/NO-COMPARABLE-TIME/);
   });
 
   it("fails when the baseline has no entry for the lane, and refuses an unknown lane", () => {

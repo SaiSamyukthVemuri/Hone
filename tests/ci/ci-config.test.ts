@@ -3484,4 +3484,10 @@ describe("lane time budget: every timed lane checks its test time from the JUnit
   it("nightly is not budgeted: its shard count differs from the PR lanes the baseline was built from", () => {
     expect(NIGHTLY).not.toContain("lane-time-budget");
   });
+
+  it("CLAUDE.md points at the limits in the script and names the one refresh command", () => {
+    const claude = readFileSync("CLAUDE.md", "utf8");
+    expect(claude).toContain("Its limits are `POLICY` and `LANES` in that script, not restated");
+    expect(claude).toContain("`node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`");
+  });
 });
