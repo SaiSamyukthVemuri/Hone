@@ -20,6 +20,10 @@ const createClientMock = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({
   createClient: (...a: unknown[]) => createClientMock(...a),
 }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined, delete: () => undefined }),
+}));
 vi.mock("@/lib/app-origin", () => ({
   getRequiredAppOrigin: () => "https://app.example.test",
 }));

@@ -317,8 +317,15 @@ async function limitMarketingForm(
   form: MarketingForm,
   args: { headers: Headers; email: string },
 ): Promise<RateLimitResult> {
-  const ipLimiter = marketingLimiter(form, "ip");
-  const emailLimiter = marketingLimiter(form, "email");
+  return limitIpThenEmail(form, marketingLimiter(form, "ip"), marketingLimiter(form, "email"), args);
+}
+
+async function limitIpThenEmail(
+  form: string,
+  ipLimiter: Ratelimit | null,
+  emailLimiter: Ratelimit | null,
+  args: { headers: Headers; email: string },
+): Promise<RateLimitResult> {
   if (!ipLimiter || !emailLimiter) return { allowed: true };
   const ip = clientIpFromHeaders(args.headers);
   try {
@@ -339,6 +346,90 @@ async function limitMarketingForm(
     logBackendUnavailable(form, err);
     return { allowed: true };
   }
+}
+
+const PRACTITIONER_SIGN_IN_LIMITS = {
+  link: {
+    ip: { limit: 40, window: "10 m" },
+    pair: { limit: 6, window: "15 m" },
+    email: { limit: 20, window: "1 h" },
+    browser: { limit: 10, window: "1 h" },
+  },
+  code: {
+    ip: { limit: 60, window: "10 m" },
+    email: { limit: 10, window: "15 m" },
+    browser: { limit: 10, window: "15 m" },
+  },
+} as const;
+
+type PractitionerSignInStep = keyof typeof PRACTITIONER_SIGN_IN_LIMITS;
+type PractitionerSignInBucket = "ip" | "pair" | "email" | "browser";
+
+export type PractitionerSignInLimitArgs = { headers: Headers; email: string; browserId?: string | null };
+
+const practitionerSignInLimiterCache = new Map<string, Ratelimit | null>();
+function practitionerSignInLimiter(step: PractitionerSignInStep, bucket: PractitionerSignInBucket): Ratelimit | null {
+  const cacheKey = `${step}:${bucket}`;
+  const cached = practitionerSignInLimiterCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const limits: Partial<Record<PractitionerSignInBucket, { limit: number; window: Parameters<typeof Ratelimit.slidingWindow>[1] }>> = PRACTITIONER_SIGN_IN_LIMITS[step];
+  const cfg = limits[bucket];
+  const redis = getRedis();
+  const limiter = redis && cfg
+    ? new Ratelimit({
+        redis,
+        limiter: Ratelimit.slidingWindow(cfg.limit, cfg.window),
+        prefix: `rl:practitioner_sign_in_${step}_${bucket}`,
+        analytics: false,
+      })
+    : null;
+  practitionerSignInLimiterCache.set(cacheKey, limiter);
+  return limiter;
+}
+
+function practitionerSignInBuckets(
+  step: PractitionerSignInStep,
+  args: PractitionerSignInLimitArgs,
+): Array<{ bucket: PractitionerSignInBucket; key: string }> {
+  if (args.browserId) return [{ bucket: "browser", key: hashId(`${args.browserId}|${args.email}`) }];
+  const ip = clientIpFromHeaders(args.headers);
+  const buckets: Array<{ bucket: PractitionerSignInBucket; key: string }> = [{ bucket: "ip", key: hashId(ip) }];
+  if ("pair" in PRACTITIONER_SIGN_IN_LIMITS[step]) buckets.push({ bucket: "pair", key: hashId(`${ip}|${args.email}`) });
+  buckets.push({ bucket: "email", key: hashId(args.email) });
+  return buckets;
+}
+
+// Security: a signed browser uses only its browser+address bucket and skips the IP, pair and address caps.
+async function limitPractitionerSignIn(
+  step: PractitionerSignInStep,
+  args: PractitionerSignInLimitArgs,
+): Promise<RateLimitResult> {
+  const routeClass = `practitioner_sign_in_${step}`;
+  const checks = practitionerSignInBuckets(step, args).map((c) => ({ ...c, limiter: practitionerSignInLimiter(step, c.bucket) }));
+  if (checks.some((c) => c.limiter === null)) return { allowed: true };
+  try {
+    for (const check of checks) {
+      const res = await check.limiter!.limit(check.key);
+      if (!res.success) {
+        const retry = retryAfterSeconds(res.reset);
+        logRateLimitExceeded(routeClass, retry, check.bucket);
+        return { allowed: false, retryAfterSeconds: retry };
+      }
+    }
+    return { allowed: true };
+  } catch (err) {
+    logBackendUnavailable(routeClass, err);
+    return { allowed: true };
+  }
+}
+
+export function limitPractitionerSignInLink(args: PractitionerSignInLimitArgs): Promise<RateLimitResult> {
+  return limitPractitionerSignIn("link", args);
+}
+
+// Security: unsigned guesses share one address cap across all IPs; a signed browser skips it for its own bucket.
+export function limitPractitionerSignInCode(args: PractitionerSignInLimitArgs): Promise<RateLimitResult> {
+  return limitPractitionerSignIn("code", args);
 }
 
 export async function limitWaitlistSubmit(args: {
