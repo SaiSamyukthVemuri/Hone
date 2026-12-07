@@ -399,7 +399,7 @@ function practitionerSignInBuckets(
   return buckets;
 }
 
-// Security: a signed recent-sign-in browser has its own bucket, so an address flood cannot lock it out.
+// Security: a signed browser uses only its browser+address bucket and skips the IP, pair and address caps.
 async function limitPractitionerSignIn(
   step: PractitionerSignInStep,
   args: PractitionerSignInLimitArgs,
@@ -427,7 +427,7 @@ export function limitPractitionerSignInLink(args: PractitionerSignInLimitArgs): 
   return limitPractitionerSignIn("link", args);
 }
 
-// Security: the address cap is global, so code guesses spread across IPs cannot outrun it.
+// Security: unsigned guesses share one address cap across all IPs; a signed browser skips it for its own bucket.
 export function limitPractitionerSignInCode(args: PractitionerSignInLimitArgs): Promise<RateLimitResult> {
   return limitPractitionerSignIn("code", args);
 }

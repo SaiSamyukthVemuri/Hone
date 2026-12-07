@@ -47,10 +47,12 @@ import { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie } from "@/lib/auth/sig
 import {
   PROVIDER_EMAIL_CAP_ALERT_EVENT,
   PROVIDER_EMAIL_LIMIT_EVENT,
+  PROVIDER_REQUEST_RATE_ALERT_EVENT,
   resetProviderEmailCapAlertThrottle,
 } from "@/lib/auth/provider-email-limit";
 
 const SECRET = "test-secret-for-sign-in-browser-cookie-0123456789";
+const APPOINTMENT_SECRET = "test-appointment-signing-secret-0123456789abcdef";
 const SIGNED_IN_USER = { id: "11111111-2222-4333-8444-555555555555", email: "jane.doe@example.com" };
 
 function loggedEvents(spy: { mock: { calls: unknown[][] } }): Array<Record<string, unknown>> {
@@ -73,7 +75,8 @@ beforeEach(() => {
   h.codeLimit.mockResolvedValue({ allowed: true });
   h.jar.clear();
   h.alert.mockResolvedValue(undefined);
-  vi.stubEnv("APPOINTMENT_SIGNING_SECRET", SECRET);
+  vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
+  vi.stubEnv("APPOINTMENT_SIGNING_SECRET", APPOINTMENT_SECRET);
   resetProviderEmailCapAlertThrottle();
 });
 
@@ -106,10 +109,31 @@ describe("a normal practitioner sign-in", () => {
     expect(h.setCookie).not.toHaveBeenCalled();
   });
 
-  it("without the signing secret, sign-in still works and no cookie is set", async () => {
-    vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "");
+  it("without the cookie secret, sign-in still works, no cookie is set and every browser is unsigned", async () => {
+    const earned = issueSignInBrowserCookie("jane.doe@example.com", { secure: true })!.value;
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", "");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.jar.set(SIGN_IN_BROWSER_COOKIE, earned);
+    await requestPractitionerMagicLinkAction("jane.doe@example.com");
+    expect((h.linkLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
     h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
     await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    expect((h.codeLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
+    expect(h.redirect).toHaveBeenCalledWith("/dashboard");
+    expect(h.setCookie).not.toHaveBeenCalled();
+  });
+
+  it("a cookie secret equal to the appointment signing secret is refused: no cookie is issued or honoured, sign-in still works", async () => {
+    const earned = issueSignInBrowserCookie("jane.doe@example.com", { secure: true })!.value;
+    vi.stubEnv("APPOINTMENT_SIGNING_SECRET", SECRET);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(issueSignInBrowserCookie("jane.doe@example.com", { secure: true })).toBeNull();
+    h.jar.set(SIGN_IN_BROWSER_COOKIE, earned);
+    await requestPractitionerMagicLinkAction("jane.doe@example.com");
+    expect((h.linkLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
+    h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
+    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    expect((h.codeLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
     expect(h.redirect).toHaveBeenCalledWith("/dashboard");
     expect(h.setCookie).not.toHaveBeenCalled();
   });
@@ -203,6 +227,49 @@ describe("practitioner sign-in link: provider email limits are visible to operat
     h.signInWithOtp.mockResolvedValue({ error: { message: "Email rate limit exceeded", status: 429, code: "over_email_send_rate_limit" } });
     for (let i = 0; i < 5; i++) await requestPractitionerMagicLinkAction(`p${i}@example.com`);
     expect(h.after).toHaveBeenCalledTimes(1);
+  });
+
+  it("the provider request-rate limit is labelled as such, never as the email cap, and raises its own alert", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.signInWithOtp.mockResolvedValue({ error: { message: "Request rate limit reached", status: 429, code: "over_request_rate_limit" } });
+    expect(await requestPractitionerMagicLinkAction("jane.doe@example.com")).toEqual({ ok: true });
+    expect(loggedEvents(error).filter((e) => e.event === PROVIDER_EMAIL_LIMIT_EVENT)).toEqual([
+      expect.objectContaining({ kind: "provider_request_rate", code: "over_request_rate_limit" }),
+    ]);
+    expect(h.after).toHaveBeenCalledTimes(1);
+    await (h.after.mock.calls[0][0] as () => Promise<void>)();
+    expect(h.alert).toHaveBeenCalledTimes(1);
+    const alert = h.alert.mock.calls[0][0] as { event: string; message: string };
+    expect(alert.event).toBe(PROVIDER_REQUEST_RATE_ALERT_EVENT);
+    expect(alert.event).not.toBe(PROVIDER_EMAIL_CAP_ALERT_EVENT);
+    expect(alert.message).toMatch(/request rate limit/i);
+    expect(alert.message).not.toMatch(/email limit/i);
+    expect(JSON.stringify(h.alert.mock.calls)).not.toContain("jane");
+  });
+
+  it("the email-sending cap keeps the cap alert, and its text names the email limit", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.signInWithOtp.mockResolvedValue({ error: { message: "Email rate limit exceeded", status: 429, code: "over_email_send_rate_limit" } });
+    await requestPractitionerMagicLinkAction("jane.doe@example.com");
+    await (h.after.mock.calls[0][0] as () => Promise<void>)();
+    const alert = h.alert.mock.calls[0][0] as { event: string; message: string };
+    expect(alert.event).toBe(PROVIDER_EMAIL_CAP_ALERT_EVENT);
+    expect(alert.message).toMatch(/email limit/i);
+    expect(alert.message).not.toMatch(/request rate/i);
+  });
+
+  it("a request-rate refusal does not hold back an email-cap alert in the same interval", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.signInWithOtp.mockResolvedValue({ error: { message: "Request rate limit reached", status: 429, code: "over_request_rate_limit" } });
+    await requestPractitionerMagicLinkAction("p1@example.com");
+    h.signInWithOtp.mockResolvedValue({ error: { message: "Email rate limit exceeded", status: 429, code: "over_email_send_rate_limit" } });
+    await requestPractitionerMagicLinkAction("p2@example.com");
+    expect(h.after).toHaveBeenCalledTimes(2);
+    for (const call of h.after.mock.calls) await (call[0] as () => Promise<void>)();
+    expect(h.alert.mock.calls.map((c) => (c[0] as { event: string }).event)).toEqual([
+      PROVIDER_REQUEST_RATE_ALERT_EVENT,
+      PROVIDER_EMAIL_CAP_ALERT_EVENT,
+    ]);
   });
 
   it("an unknown address raises no provider-limit event", async () => {

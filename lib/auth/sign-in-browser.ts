@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { safeLog } from "@/lib/logging/safe-log";
 
 export const SIGN_IN_BROWSER_COOKIE = "hone_signin_browser";
 export const SIGN_IN_BROWSER_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
@@ -12,10 +13,38 @@ export type SignInBrowserCookie = {
   options: { httpOnly: true; sameSite: "lax"; secure: boolean; path: "/"; maxAge: number };
 };
 
+export const SIGN_IN_BROWSER_SECRET_ENV = "SIGNIN_BROWSER_COOKIE_SECRET";
+export const SIGN_IN_BROWSER_SECRET_UNUSABLE_EVENT = "signin_browser_cookie_secret_unusable";
+const MIN_SECRET_BYTES = 32;
+
+let warnedUnusableSecret = false;
+
+export function resetSignInBrowserSecretWarning(): void {
+  warnedUnusableSecret = false;
+}
+
+type UnusableSecretReason = "missing" | "too_short" | "same_as_appointment_secret";
+
+function unusableSecretReason(secret: string | undefined): UnusableSecretReason | null {
+  if (!secret) return "missing";
+  if (Buffer.byteLength(secret, "utf8") < MIN_SECRET_BYTES) return "too_short";
+  const appointment = process.env.APPOINTMENT_SIGNING_SECRET;
+  if (appointment && secret.trim() === appointment.trim()) return "same_as_appointment_secret";
+  return null;
+}
+
+// Security: an unusable secret signs and honours no cookie, so every browser falls back to the stricter caps.
 function derivedKey(): Buffer | null {
-  const secret = process.env.APPOINTMENT_SIGNING_SECRET;
-  if (!secret) return null;
-  return createHmac("sha256", secret).update(KEY_LABEL).digest();
+  const secret = process.env[SIGN_IN_BROWSER_SECRET_ENV];
+  const reason = unusableSecretReason(secret);
+  if (reason) {
+    if (!warnedUnusableSecret) {
+      warnedUnusableSecret = true;
+      safeLog.warn(JSON.stringify({ event: SIGN_IN_BROWSER_SECRET_UNUSABLE_EVENT, reason }));
+    }
+    return null;
+  }
+  return createHmac("sha256", secret!).update(KEY_LABEL).digest();
 }
 
 function normalizeEmail(email: string): string {
@@ -30,8 +59,9 @@ export function issueSignInBrowserCookie(
   email: string,
   opts: { secure: boolean; now?: number },
 ): SignInBrowserCookie | null {
+  if (!email) return null;
   const key = derivedKey();
-  if (!key || !email) return null;
+  if (!key) return null;
   const id = randomBytes(16).toString("base64url");
   const expiresAt = Math.floor((opts.now ?? Date.now()) / 1000) + SIGN_IN_BROWSER_MAX_AGE_SECONDS;
   const sig = signature(key, id, expiresAt, email).toString("base64url");
