@@ -1323,3 +1323,8 @@ deployment, route smoke and human acceptance.
 | **#2071** | `01-ops/2071-release-receipt.json` | Squash-merged | Immediate navigation feedback | `4b26918e8`, READY on Vercel Production (`dpl_6wYN7YwNKdS3KaUDxvnqXFNap4nU`). |
 | **#2076** | `01-ops/2076-release-receipt.json` | Squash-merged | Practitioner sign-in rate limit | `c781371a3`, READY on Vercel Production (`dpl_3zmUv9W6Rkho7znzDSBoK28eDuX5`). |
 | **#2129** | `01-ops/2129-release-receipt.json` | Squash-merged | Immutable consent signature (migration not applied to production) | `14e027d1d`, READY on Vercel Production (`dpl_4rjjwdSccR2DLuqTdj9U8h9uWBnV`). |
+| **#2119** | `01-ops/2119-release-receipt.json` | Squash-merged | Lead-alert worker released on a failed assertion | `209b519c7`, READY on Vercel Production (`dpl_DzthtTjEznxUQdpJa7n5TqEWKpdv`). |
+| **#2135** | `01-ops/2135-release-receipt.json` | Squash-merged | Eight unreferenced modules deleted | `00bd1d620`, READY on Vercel Production (`dpl_3JPNcFEQvVSwHtyDyrUxtrw1bwyg`). |
+| **#2130** | `01-ops/2130-release-receipt.json` | Squash-merged | Final team-invitation status (migration not applied to production) | `e9deb88d8`, READY on Vercel Production (`dpl_4mJUjPkxLJ8kwbFmim4N5q4JznSq`). |
+| **#2126** | `01-ops/2126-release-receipt.json` | Squash-merged | Unit-lane compile cache | `015ff4409`, READY on Vercel Production (`dpl_6StY14obhWDeuaFBPw3z8ohS3E8U`). |
+| **#2141** | none | Squash-merged | Production record refresh 124 | `2fd3467bc`, READY on Vercel Production (`dpl_ETA3WnaEeBVHHLGSsLYb8RmNu2Lm`). |
