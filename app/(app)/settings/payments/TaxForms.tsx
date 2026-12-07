@@ -54,7 +54,7 @@ export function NewTaxForm() {
 
 const STOP_COPY = {
   end: { open: "End", confirm: (label: string) => `Stop charging ${label} from today? This can't be undone.`, action: "End tax", busy: "Ending…", run: endStudioTaxAction },
-  withdraw: { open: "Withdraw", confirm: (label: string) => `Withdraw ${label}? It hasn't started, so it will be removed.`, action: "Withdraw tax", busy: "Withdrawing…", run: withdrawStudioTaxAction },
+  withdraw: { open: "Withdraw", confirm: (label: string) => `Withdraw ${label}? It will be removed from your taxes.`, action: "Withdraw tax", busy: "Withdrawing…", run: withdrawStudioTaxAction },
 } as const;
 
 export function StopTaxButton({ id, label, kind }: { id: string; label: string; kind: keyof typeof STOP_COPY }) {

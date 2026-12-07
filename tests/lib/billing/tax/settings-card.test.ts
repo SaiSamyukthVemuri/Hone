@@ -33,12 +33,12 @@ const current: StudioTaxRow = { id: "t-cur", label: "Studio tax", rate_milli_pct
 describe("taxCardRows", () => {
   it("a tax that starts in the future shows its start date in the settings date format", () => {
     expect(taxCardRows([startsJan1], new Date("2026-12-07T15:00:00Z"), TORONTO)).toEqual([
-      { id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" },
+      { id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true },
     ]);
   });
 
   it("a tax already in effect shows nothing extra", () => {
-    expect(taxCardRows([current], new Date("2026-12-07T15:00:00Z"), TORONTO)).toEqual([{ id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null }]);
+    expect(taxCardRows([current], new Date("2026-12-07T15:00:00Z"), TORONTO)).toEqual([{ id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }]);
   });
 
   it("the start day is judged in the studio's timezone, not UTC", () => {
@@ -47,6 +47,12 @@ describe("taxCardRows", () => {
     expect(taxCardRows([startsJan1], lateDec31Toronto, TORONTO)[0].starts).toBe("Starts Jan 1, 2027");
     expect(taxCardRows([startsJan1], earlyJan1Toronto, TORONTO)[0].starts).toBeNull();
     expect(taxCardRows([startsJan1], lateDec31Toronto, "Pacific/Auckland")[0].starts).toBeNull();
+  });
+
+  it("a tax starting today has no 'Starts' note but can still be withdrawn; one that started yesterday cannot (review P3)", () => {
+    const now = new Date("2026-12-07T15:00:00Z");
+    expect(taxCardRows([{ ...current, effective_from: "2026-12-07" }], now, TORONTO)[0]).toMatchObject({ starts: null, withdrawable: true });
+    expect(taxCardRows([{ ...current, effective_from: "2026-12-06" }], now, TORONTO)[0]).toMatchObject({ starts: null, withdrawable: false });
   });
 
   it("an ended tax is left out; one ending today is still listed", () => {
@@ -88,7 +94,7 @@ describe("loadTaxCardRows", () => {
     rpc.mockResolvedValue({ data: true, error: null });
     const rows = await loadTaxCardRows({ practitioner: owner, studio, now: new Date("2026-12-07T15:00:00Z") });
     expect(select).toHaveBeenCalledWith("studio_taxes", "studio-1");
-    expect(rows).toEqual({ rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }], services: [] });
+    expect(rows).toEqual({ rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }], services: [] });
   });
 });
 
@@ -118,7 +124,7 @@ describe("loadTaxCardRows services", () => {
 describe("TaxesCard", () => {
   it("renders the start date next to a future tax and nothing extra next to a current one", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
-      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null }],
+      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
       services: [],
     }));
     expect(html).toContain("HST");
@@ -129,7 +135,7 @@ describe("TaxesCard", () => {
 
   it("offers Withdraw on a tax that has not started and End on one in effect", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
-      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null }],
+      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
       services: [],
     }));
     expect(html.match(/>Withdraw</g)).toHaveLength(1);
@@ -137,9 +143,18 @@ describe("TaxesCard", () => {
     expect(html.indexOf(">End<")).toBeGreaterThan(html.indexOf("Studio tax"));
   });
 
+  it("offers Withdraw, not End, on a tax that starts today (review P3)", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ id: "t-today", label: "Starts today tax", rate: "5%", starts: null, withdrawable: true }],
+      services: [],
+    }));
+    expect(html).toContain(">Withdraw<");
+    expect(html).not.toContain(">End<");
+  });
+
   it("offers End only on a tax already in effect, and always offers Add a tax", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
-      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null }],
+      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
       services: [],
     }));
     expect(html.match(/>End</g)).toHaveLength(1);
@@ -149,7 +164,7 @@ describe("TaxesCard", () => {
 
   it("lists each service with Not taxed or a tax, and shows the added-on-top preview (no 'included' option anywhere)", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
-      rows: [{ id: "t-hst", label: "HST", rate: "10%", starts: null }],
+      rows: [{ id: "t-hst", label: "HST", rate: "10%", starts: null, withdrawable: false }],
       services: [
         { serviceId: "svc-1", name: "Facial", taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null },
         { serviceId: "svc-2", name: "Peel", taxId: null, preview: null, starts: null },
