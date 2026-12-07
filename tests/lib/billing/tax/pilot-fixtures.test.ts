@@ -3,7 +3,9 @@ import {
   computeRefundReversal,
   computeServiceLineTax,
   parseRatePercent,
+  selectApplicableTaxes,
   sumVisitLines,
+  type ConfiguredTax,
   type SaleTax,
   type ServiceLineTax,
   type ServiceTaxChoice,
@@ -172,5 +174,28 @@ describe("HON-137 rounding remainder across partial refunds, with the cap", () =
         }
       }
     }
+  });
+});
+
+describe("Sam, 7 Dec: a tax that starts in the future applies from the visit date on", () => {
+  const service = { kind: "service", serviceId: "svc-treatment" } as const;
+  const startsJan1: ConfiguredTax = {
+    ...tenPercent(),
+    effectiveFrom: "2027-01-01",
+    effectiveTo: null,
+    position: 1,
+    appliesTo: [service],
+  };
+  function visitLine(visitDate: string) {
+    const [tax] = selectApplicableTaxes([startsJan1], service, visitDate);
+    return line(8000, tax ? { kind: "named_tax", tax, pricingMode: "exclusive" } : { kind: "no_tax_configured" });
+  }
+
+  it("a visit the day before the start date is charged no tax", () => {
+    expect(cents(visitLine("2026-12-31"))).toEqual({ net: 8000, tax: 0, gross: 8000 });
+  });
+
+  it.each(["2027-01-01", "2027-01-02", "2027-06-30"])("a visit on %s, on or after the start date, is taxed", (day) => {
+    expect(cents(visitLine(day))).toEqual({ net: 8000, tax: 800, gross: 8800 });
   });
 });

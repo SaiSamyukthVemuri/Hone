@@ -183,6 +183,18 @@ describe("0442 collection", () => {
     await choose(s, "named_tax", id, "exclusive");
     expect(await on()).toMatchObject({ result: "on", version: 3 });
   });
+  it("a tax whose start date is still in the future unlocks the switch (Sam, 7 Dec)", async () => {
+    const s = await studio();
+    const start = (await adminQuery(`select (current_date + 30)::text as d`)).rows[0].d as string;
+    await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,$3::date)`, [s.studioId, REG, start]));
+    await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$2,$3)`,
+      [s.studioId, ACTOR, EMAIL]);
+    await adminQuery(`update public.services set active = false where studio_id = $1 and id <> $2`, [s.studioId, s.serviceId]);
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, start);
+    expect(await choose(s, "named_tax", id, "exclusive")).toMatchObject({ result: "saved" });
+    expect(await asOwner(s, (q) => q(`select * from public.set_studio_tax_collection($1,2,true)`, [s.studioId])).then((r) => r.rows[0]))
+      .toMatchObject({ result: "on", version: 3 });
+  });
   it("collection counts only services whose named tax has not ended", async () => {
     const s = await studio();
     await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,'2020-01-01'::date)`, [s.studioId, REG]));
