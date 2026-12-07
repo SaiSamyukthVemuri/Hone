@@ -62,7 +62,7 @@ if (c.docs_only) {
   if (plan.browser.groups.length > 0) {
     if (plan.browser.extended) {
       addSuggested(
-        "EXTENDED browser suite (all specs: CI shards this in two)",
+        `EXTENDED browser suite (all specs: CI shards this in ${plan.browser.shards} at ${plan.browser.workers} workers)`,
         "npm run test:e2e",
         plan.browser.reason,
       );

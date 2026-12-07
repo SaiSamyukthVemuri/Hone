@@ -133,6 +133,12 @@ jobs:
       # targeted shard a selection past 75 specs gets).
       browser_extended_shards: ${{ steps.browser.outputs.browser_extended_shards }}
       browser_targeted_shard_max: ${{ steps.browser.outputs.browser_targeted_shard_max }}
+      # Saturate-then-shard: the Playwright worker count every shard runs, and the
+      # runner size it was derived for (scripts/browser-groups.mjs). Surfaced here
+      # for the same reason as browser_shard_total: an unsurfaced step output
+      # resolves empty downstream, which would make the flag `--workers=`.
+      browser_workers: ${{ steps.browser.outputs.browser_workers }}
+      browser_runner_vcpus: ${{ steps.browser.outputs.browser_runner_vcpus }}
       browser_reason: ${{ steps.browser.outputs.browser_reason }}
     steps:
       - name: Checkout repository
@@ -231,7 +237,7 @@ jobs:
               // This job is gated on `browser_run || full_matrix_required`, so
               // reaching it with NO groups can only mean the second: the whole
               // suite, unselected. That is extended coverage by definition, and
-              // it must be treated as such -- 4 shards and the 35 min ceiling.
+              // it must be treated as such -- EXTENDED_SHARDS and the 35 min ceiling.
               // Before this line it fell through the targeted branch and ran the
               // entire suite split across the TARGETED shard count under the
               // TARGETED 19 min cap, which is strictly less time and fewer
@@ -240,17 +246,23 @@ jobs:
               const extended = r.extended || fullSuite;
               // Extended runs the whole suite, which is never fewer files than
               // shards. Targeted is capped at what it actually selected.
-              // A targeted selection past 75 specs gets a 4th shard (#1563,
-              // run 47455959776: 111 specs on three cut shard 1 at 19 min with
-              // zero failures). See browserShardTotal.
+              // Targeted is never more shards than extended. With two workers
+              // per runner both lanes run on EXTENDED_SHARDS (3) shards; the
+              // #1563 fourth targeted shard (run 47455959776: 111 specs on three
+              // cut shard 1 at 19 min at ONE worker) is replaced by the second
+              // worker and a targeted ceiling sized to the per-shard budget.
+              // See browserShardTotal.
               const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });
               const out = [
                 `browser_run=${r.groups.length > 0}`,
                 `browser_extended=${extended}`,
                 `browser_specs=${specs ? specs.map(s => "e2e/" + s).join(" ") : ""}`,
-                // Extended coverage is split across two SEPARATE JOBS, so each
-                // shard gets its own runner and its own Supabase stack. That
-                // preserves the isolation the single-worker config protects.
+                // Extended coverage is split across SEPARATE JOBS, so each shard
+                // gets its own runner and its own Supabase stack. Inside a shard,
+                // BROWSER_WORKERS Playwright workers share that one stack: the
+                // specs scope every seeded row and mail read to their own run,
+                // and the few that change stack-global state are tagged
+                // @exclusive and run alone, in a single-worker pass on shard 1.
                 //
                 // TARGETED IS SPLIT TOO, AND IT WAS THE LANE THAT NEEDED IT.
                 // It ran every selected spec in ONE shard while extended - the
@@ -291,6 +303,10 @@ jobs:
                 // this diff selected. Read by the post-merge proof (shadow).
                 `browser_extended_shards=${m.browserShardTotal({ extended: true, specCount: 0 })}`,
                 `browser_targeted_shard_max=${Math.max(...Array.from({ length: 2001 }, (_, n) => m.browserShardTotal({ extended: false, specCount: n })))}`,
+                // Saturate-then-shard: workers per shard and the runner size they
+                // assume. The shard job checks nproc against the second one.
+                `browser_workers=${m.BROWSER_WORKERS}`,
+                `browser_runner_vcpus=${m.BROWSER_RUNNER_VCPUS}`,
                 `browser_shards=[${Array.from({ length: shardTotal }, (_, i) => i + 1).join(",")}]`,
                 `browser_reason=${r.reason.replace(/\n/g," ").slice(0,300)}`,
               ].join("\n");
@@ -489,7 +505,7 @@ jobs:
   #
   # validate runs these same two files inside `npm test`, but only after install,
   # typecheck, lint and build: p50 10.5 min after the run starts. By then every
-  # heavy lane (four browser shards, db, payment, mobile, google, storage, webkit)
+  # heavy lane (the browser shards, db, payment, mobile, google, storage, webkit)
   # is already running and runs to the end. Measured 3-17 Nov: the unit step failed
   # in 352 PR runs, and the heavy lanes in those runs held 28,647 runner-minutes,
   # 39% of all PR CI. In a 40-run sample of those failures, 36 included one of
@@ -678,7 +694,7 @@ jobs:
   #     repo, whose changed-path detection job states it tested THIS PR into THIS
   #     branch on the pushed tree (step "PR tested merge ..."), count; and each candidate
   #     job's latest attempt concluded `success` (a skip is not a pass). A targeted
-  #     shard is proven only by all four extended shards: selections can differ.
+  #     shard is proven only by all extended shards: selections can differ.
   # Never candidates: changed-path detection, validate (it carries the push-only
   # enforced record freshness), records pre-flight, canonical record, the browser
   # aggregator, and every lane on a push whose tree differs from the PR head.
@@ -1243,8 +1259,24 @@ jobs:
     # minutes is still too slow and still worth investigating; it now reports
     # its own result instead of being cut mid-run and misread as a test failure.
     #
-    #   targeted  : target <10 min per shard, hard timeout 19 min  (3 shards, 4 past 75 specs; see browserShardTotal)
-    #   extended  : target <10 min per shard, hard timeout 35 min  (4 shards; they also run the native 3G proof, see AUGMENTED 35 below)
+    #   targeted  : target <15 min per shard, hard timeout 30 min  (3 shards at BROWSER_WORKERS workers; see TARGETED 19 -> 30 below)
+    #   extended  : target <25 min per shard, hard timeout 35 min  (EXTENDED_SHARDS = 3 at BROWSER_WORKERS workers; they also run the native 3G proof, see AUGMENTED 35 below)
+    #
+    # SATURATE THEN SHARD (2 workers, 3 shards). Every runner used to run ONE
+    # Playwright worker and sat ~47% CPU-busy, so the suite was spread over four
+    # runners that each paid 5-8.5 min of setup. Each worker chain (chromium +
+    # next-server + postgres) needs ~2 cores, so the 4-vCPU runner saturates at
+    # 2 workers; the whole suite at 2 workers took 40.8-56.9 min of test time on
+    # one runner. Extended worst case: 56.9 / 3 = 19.0 min + 8.5 min setup + the
+    # native 3G share (~3 min) = ~30.5 min, under 35. The targets above moved
+    # because the shards now carry a third of the suite each, not a quarter.
+    # TARGETED 19 -> 30. The targeted shard count now equals the extended one
+    # (3), so the fourth targeted shard #1563 added for big selections is gone
+    # and the per-shard load is bounded by the ceiling instead. At the worst
+    # measured rate (56.9 min / 191 specs = 0.30 min per spec at 2 workers): a
+    # shard at its budget of TARGETED_SPECS_PER_SHARD = 50 specs is 14.9 min +
+    # 8.5 min setup = ~23.4 min; the heaviest selection possible (every group,
+    # 191 specs, 64 per shard) is 19.0 + 8.5 = ~27.5 min. Both are over 19.
     #
     # NEITHER CEILING MOVED WHEN TARGETED WAS SPLIT. The targeted lane was the
     # one breaching its budget, and the repair was to give it the sharding
@@ -1258,10 +1290,10 @@ jobs:
     # TARGETED 15 -> 19 (2026-10-23, Codex P2 4362256407 on #1059): the Playwright system-package install is now BOUNDED at a 6 min step
     # ceiling (scripts/ci/playwright-system-deps.sh, worst case 325 s) and every job must clear it on top of its own time.
     # AUGMENTED 35 (HON-18, finite35m): an extended shard, or a shard that selects machine-create-mode-journey.spec.ts, also runs the guarded
-    # native 3G proof (a second build and six cases per runner); run 39620772010 took 15m59s before native20 (9.1m unsharded) was added.
+    # native 3G proof (a reused build and eight of its 24 cases per runner); run 39620772010 took 15m59s before native20 (9.1m unsharded) was added.
     # MERGE NOTE (hon8-slice, local): this combines production df33a762's 19-minute targeted ceiling with the stack's 35-minute augmented
     # ceiling. It RAISES extended from production's 25 to 35 because extended shards run the native proof; General must confirm at push.
-    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 19 }}
+    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1420,6 +1452,28 @@ jobs:
         if: steps.sb_start.outcome == 'failure'
         run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api
 
+      # SATURATE THEN SHARD: BROWSER_WORKERS is derived from the DECLARED runner
+      # size, so a smaller runner would oversubscribe its CPUs and turn into
+      # timeouts that read like test failures. Fail loudly instead, with the fix.
+      # Placed after the ghcr.io credential window (the D7b rule bars repo-naming
+      # commands before the login) and before `npm ci`, so it costs no install.
+      - name: Runner size guard (Playwright workers need the declared vCPUs)
+        env:
+          WANT_VCPUS: ${{ needs.changes.outputs.browser_runner_vcpus }}
+          WORKERS: ${{ needs.changes.outputs.browser_workers }}
+        run: |
+          set -euo pipefail
+          HAVE_VCPUS="$(nproc)"
+          if ! [[ "$WANT_VCPUS" =~ ^[1-9][0-9]*$ ]] || ! [[ "$WORKERS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::browser_runner_vcpus ('$WANT_VCPUS') or browser_workers ('$WORKERS') is missing or malformed; the changes job must publish both"
+            exit 1
+          fi
+          if [ "$HAVE_VCPUS" -lt "$WANT_VCPUS" ]; then
+            echo "::error::this runner has $HAVE_VCPUS vCPUs but BROWSER_RUNNER_VCPUS declares $WANT_VCPUS (and $WORKERS Playwright workers). Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs to this runner size (a private repo standard runner has 2 vCPUs), then RE-MEASURE EXTENDED_SHARDS and the shard ceilings at the new worker count: 3 shards is valid only at 2 workers (2-vCPU evidence: PR 2019)."
+            exit 1
+          fi
+          echo "runner vCPUs $HAVE_VCPUS >= declared $WANT_VCPUS: $WORKERS Playwright workers"
+
       - name: Install dependencies
         run: npm ci
 
@@ -1488,23 +1542,50 @@ jobs:
         run: |
           set -euo pipefail
           echo "reason: ${{ needs.changes.outputs.browser_reason }}"
+          # THE DENOMINATOR AND THE WORKER COUNT ARE DERIVED, NEVER LITERAL. Both
+          # come from scripts/browser-groups.mjs via the changes job, so the
+          # matrix width, the --shard divisor and the aggregator cannot disagree.
+          SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
+          WORKERS="${{ needs.changes.outputs.browser_workers }}"
           if [ "${{ needs.changes.outputs.browser_extended }}" = "true" ]; then
-            echo "extended coverage: native Playwright shard ${{ matrix.shard }} of 4"
-            npx playwright test --shard=${{ matrix.shard }}/4
+            SPECS=""
+            NO_TESTS_OK=""
+            echo "extended coverage: native Playwright shard ${{ matrix.shard }} of ${SHARD_TOTAL}, ${WORKERS} workers"
           else
             # SHARDED OVER THE SELECTED SET, not over the whole suite. Playwright
             # partitions exactly the specs it is handed, so the group selection
             # above still decides WHAT runs and this only decides who runs which
-            # half. Disjoint and exhaustive by construction - proved, not
+            # part. Disjoint and exhaustive by construction - proved, not
             # assumed, by tests/ci/browser-shard-coverage.test.ts.
-            # THE DENOMINATOR IS DERIVED, NEVER LITERAL. It is capped at the
-            # selected file count upstream, so a two-file selection runs 1/2 and
-            # 2/2 rather than launching an empty 3/3 that fails "No tests found"
-            # and blocks the required aggregator.
-            SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
-            echo "targeted coverage: native Playwright shard ${{ matrix.shard }} of ${SHARD_TOTAL}"
-            echo "targeted specs: ${{ needs.changes.outputs.browser_specs }}"
-            npx playwright test ${{ needs.changes.outputs.browser_specs }} --shard=${{ matrix.shard }}/${SHARD_TOTAL}
+            # The total is capped at the selected file count upstream, so a
+            # two-file selection runs 1/2 and 2/2 rather than launching an empty
+            # 3/3 that fails "No tests found" and blocks the required aggregator.
+            SPECS="${{ needs.changes.outputs.browser_specs }}"
+            # A targeted selection need not contain an @exclusive spec.
+            NO_TESTS_OK="--pass-with-no-tests"
+            echo "targeted coverage: native Playwright shard ${{ matrix.shard }} of ${SHARD_TOTAL}, ${WORKERS} workers"
+            echo "targeted specs: ${SPECS}"
+          fi
+          # PASS A: everything except @exclusive, on BROWSER_WORKERS workers that
+          # share this runner's one Supabase stack. The specs scope what they
+          # seed and read to their own run, so parallel workers do not collide.
+          PARALLEL_RC=0
+          npx playwright test ${SPECS} --shard=${{ matrix.shard }}/${SHARD_TOTAL} --workers=${WORKERS} --grep-invert @exclusive || PARALLEL_RC=$?
+          # PASS B: the @exclusive specs change stack-global state (DAT-002
+          # revokes a grant from every signed-in read), so they run ALONE, one
+          # worker, after pass A has finished. Exactly once across the matrix:
+          # only shard 1 runs it, and pass A excludes it everywhere, so the union
+          # of the shards still equals the unsharded run. It reuses pass A
+          # build (as the native 3G step does) and writes its own output and
+          # report dirs, so a red pass A keeps its traces. ALWAYS runs: a failed
+          # pass A must not hide an exclusive failure, nor the reverse.
+          EXCLUSIVE_RC=0
+          if [ "${{ matrix.shard }}" = "1" ]; then
+            HONE_E2E_REUSE_BUILD=1 PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-exclusive npx playwright test ${SPECS} --workers=1 --grep @exclusive ${NO_TESTS_OK} --output=test-results/exclusive-shard-1 || EXCLUSIVE_RC=$?
+          fi
+          echo "parallel pass exit: ${PARALLEL_RC}; exclusive pass exit: ${EXCLUSIVE_RC}"
+          if [ "$PARALLEL_RC" -ne 0 ] || [ "$EXCLUSIVE_RC" -ne 0 ]; then
+            exit 1
           fi
         env:
           # Enables the guarded fake-Resend transport (success /
@@ -1530,11 +1611,7 @@ jobs:
         if: needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')
         run: |
           set -euo pipefail
-          if [ "${{ needs.changes.outputs.browser_extended }}" = "true" ]; then
-            SHARD_TOTAL=4
-          else
-            SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
-          fi
+          SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
           npx playwright test e2e/machine-create-mode-journey.spec.ts --project=chromium --grep='native 3G (durability|text durability|uncommitted recovery)' --fully-parallel --workers=1 --shard=${{ matrix.shard }}/${SHARD_TOTAL} --retries=0 --max-failures=1 --reporter=list,json,junit --output=test-results/native-3g-shard-${{ matrix.shard }}
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
@@ -1835,8 +1912,10 @@ jobs:
             exit 0
           fi
 
-          if [ "$EXTENDED" = "true" ] && [ "$EXPECTED" -ne 4 ]; then
-            echo "::error::extended coverage must run exactly 4 shards, got $EXPECTED"
+          # A literal on purpose: this job has no checkout. tests/ci pins it to
+          # EXTENDED_SHARDS in scripts/browser-groups.mjs.
+          if [ "$EXTENDED" = "true" ] && [ "$EXPECTED" -ne 3 ]; then
+            echo "::error::extended coverage must run exactly 3 shards, got $EXPECTED"
             exit 1
           fi
 
