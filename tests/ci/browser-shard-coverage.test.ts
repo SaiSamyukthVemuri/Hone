@@ -173,7 +173,8 @@ describe("the targeted browser lane's shard count is stated consistently", () =>
     // sized to the 3-shard load (tests/ci/ci-config.test.ts).
     expect(TARGETED_SPECS_PER_SHARD).toBe(25 * BROWSER_WORKERS);
     const shards = (specCount: number) => browserShardTotal({ extended: false, specCount });
-    for (const files of [3, 28, 52, 55, 75, 76, 97, 111, 191]) expect(shards(files)).toBe(3);
+    // Saturate first: a selection that fits one saturated runner gets ONE runner, not three paying setup each.
+    for (const [files, want] of [[1, 1], [3, 1], [28, 1], [50, 1], [51, 2], [100, 2], [101, 3], [111, 3], [191, 3]] as const) expect(shards(files), `${files} specs`).toBe(want);
     for (let files = 1; files <= 400; files++) {
       // Never more runners than the whole suite gets.
       expect(shards(files), `${files} specs`).toBeLessThanOrEqual(

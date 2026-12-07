@@ -329,7 +329,7 @@ export const EXTENDED_SHARDS = 3;
 
 export function browserShardTotal({ extended, specCount }) {
   if (extended) return EXTENDED_SHARDS;
-  const wanted = Math.max(3, Math.ceil(specCount / TARGETED_SPECS_PER_SHARD));
+  const wanted = Math.ceil(specCount / TARGETED_SPECS_PER_SHARD);
   return Math.max(1, Math.min(specCount, EXTENDED_SHARDS, wanted));
 }
 

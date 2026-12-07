@@ -264,22 +264,16 @@ jobs:
                 // and the few that change stack-global state are tagged
                 // @exclusive and run alone, in a single-worker pass on shard 1.
                 //
-                // TARGETED IS SPLIT TOO, AND IT WAS THE LANE THAT NEEDED IT.
-                // It ran every selected spec in ONE shard while extended - the
-                // lane with FEWER specs per shard - already had four. On a diff
-                // touching `booking` + `owner_admin` that is 36 specs in one
-                // job: measured at 680s, 745s and 761s of tests on identical
-                // work, against a 15 min budget that ~180s of setup eats into.
-                // One of those four runs passed. The workload was never the
-                // variable; the runner was.
-                //
-                // THREE, NOT TWO, AND THE SETUP COST IS WHY.
-                // Each shard pays the fixed cost again, and this file records
-                // that cost swinging 266s -> 508s between runners. Two shards
-                // put the worst case at 380s of tests plus 508s of setup =
-                // ~14m48s against a 15 min cap, which is not a margin. Three
-                // brings the test phase to ~254s and the worst case to ~12m42s.
-                // Still no ceiling moves: no OTHER lane pays for this one.
+                // SATURATE A RUNNER BEFORE ADDING ANOTHER ONE.
+                // Each shard pays the whole setup again (266s-508s measured per
+                // runner), so a second runner only pays for itself once the
+                // first is saturated. At one worker the 4 vCPU runner sat 47%
+                // busy. Targeted coverage therefore takes
+                // ceil(specs / TARGETED_SPECS_PER_SHARD) shards, where that
+                // constant is 25 specs per worker, capped at EXTENDED_SHARDS. Its
+                // worst case is a full 50-spec shard: ~15 min of tests at two
+                // workers plus ~8.5 min of setup, ~23.5 min, under the
+                // targeted hard timeout.
                 //
                 // ...BUT NEVER MORE SHARDS THAN THERE ARE SPEC FILES.
                 // `playwright.config.ts` sets `fullyParallel: false`, so
