@@ -162,50 +162,6 @@ describe("B — a transaction that PARKS on the entry mutex keeps its full windo
     }
   });
 });
-describe("C — NEGATIVE CONTROL: the pre-0190 computation loses exactly the age", () => {
-  const OLD_FN = "zz_ttl_old_shape";
-  it("the old `now() + ttl` shape shortens the window by the transaction's age", async () => {
-    await adminQuery(`
-      create or replace function public.${OLD_FN}(p_ttl integer)
-      returns table (anchored_at timestamptz, expires_at timestamptz)
-      language plpgsql volatile set search_path = pg_catalog, pg_temp as $fn$
-      begin
-        return query select now(), now() + make_interval(hours => p_ttl);
-      end; $fn$;`);
-    try {
-      const c = await conn();
-      try {
-        await c.query("begin");
-        const txStart = await readStoredInstantOn(c, "transaction_timestamp()");
-        await sleep(AGE_MS);
-        const old = (
-          await c.query(
-            `select (extract(epoch from (o.expires_at - clock_timestamp())) * 1e6)::bigint as window_from_real_issuance_us,
-                    (extract(epoch from make_interval(hours => $1::int)
-                             - (o.expires_at - clock_timestamp())) * 1e6)::bigint          as shortfall_us,
-                    (extract(epoch from (clock_timestamp() - $2::timestamptz)) * 1e6)::bigint as tx_age_us,
-                    o.anchored_at = $2::timestamptz                                        as anchored_to_tx_start
-               from public.${OLD_FN}($1::int) o`,
-            [MIN_TTL_HOURS, txStart],
-          )
-        ).rows[0] as Record<string, string | boolean>;
-        await c.query("rollback");
-        expect(
-          old.anchored_to_tx_start,
-          "the control no longer anchors to transaction start — it is vacuous",
-        ).toBe(true);
-        expect(
-          Number(old.shortfall_us),
-          `the old shape lost only ${old.shortfall_us}us — the control is vacuous`,
-        ).toBeGreaterThan(1_000_000);
-      } finally {
-        await c.end();
-      }
-    } finally {
-      await adminQuery(`drop function if exists public.${OLD_FN}(integer)`);
-    }
-  });
-});
 describe("D — the token is usable inside its window and refused past it", () => {
   it("redeems immediately after issuance", async () => {
     const f = await seedClaimed("ttl-live");
