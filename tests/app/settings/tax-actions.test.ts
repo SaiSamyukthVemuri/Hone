@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { createStudioTaxAction, endStudioTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
+const { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
 const { taxCardRows } = await import("@/lib/billing/tax/settings-card");
 
 function form(fields: Record<string, string>): FormData {
@@ -132,5 +132,32 @@ describe("endStudioTaxAction", () => {
       ok: false,
       error: "A tax can be ended only after its start date.",
     });
+  });
+});
+
+describe("withdrawStudioTaxAction", () => {
+  it("withdraws a tax that has not started through withdraw_studio_tax", async () => {
+    h.result = [{ result: "withdrawn" }];
+    expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: true });
+    expect(h.calls).toEqual([{ fn: "withdraw_studio_tax", args: { p_studio_id: "s1", p_studio_tax_id: "t1" } }]);
+  });
+
+  it("refuses a practitioner who is not the owner, on the server, without calling the command", async () => {
+    h.role = "practitioner";
+    expect((await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses when the rollout is off", async () => {
+    h.rollout = { data: false, error: null };
+    expect((await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("explains a tax that has started, and one a service still uses", async () => {
+    h.result = [{ result: "started" }];
+    expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: false, error: "This tax has already started. End it instead." });
+    h.result = [{ result: "in_use" }];
+    expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: false, error: "A service still uses this tax. Change that service first." });
   });
 });

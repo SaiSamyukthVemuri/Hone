@@ -78,3 +78,24 @@ export async function endStudioTaxAction(formData: FormData): Promise<TaxActionR
   revalidatePath("/settings/payments/setup");
   return { ok: true };
 }
+
+export async function withdrawStudioTaxAction(formData: FormData): Promise<TaxActionResult> {
+  const studio = await ownerStudio();
+  if ("error" in studio) return { ok: false, error: studio.error };
+
+  const taxId = text(formData, "studio_tax_id");
+  if (!taxId) return { ok: false, error: TRY_AGAIN };
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("withdraw_studio_tax", { p_studio_id: studio.id, p_studio_tax_id: taxId });
+    const result = error ? null : firstRow(data)?.result;
+    if (result === "started") return { ok: false, error: "This tax has already started. End it instead." };
+    if (result === "in_use") return { ok: false, error: "A service still uses this tax. Change that service first." };
+    if (result !== "withdrawn") return { ok: false, error: TRY_AGAIN };
+  } catch {
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/settings/payments/setup");
+  return { ok: true };
+}

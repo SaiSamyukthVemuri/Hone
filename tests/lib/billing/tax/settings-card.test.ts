@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const rpc = vi.fn();
 const select = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn() }));
+vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn(), withdrawStudioTaxAction: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -94,6 +94,15 @@ describe("TaxesCard", () => {
     expect(html).toContain("Starts Jan 1, 2027");
     expect(html.match(/Starts [A-Z][a-z]{2} \d/g)).toHaveLength(1);
     expect(html).toContain("9.975%");
+  });
+
+  it("offers Withdraw on a tax that has not started and End on one in effect", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null }],
+    }));
+    expect(html.match(/>Withdraw</g)).toHaveLength(1);
+    expect(html.indexOf(">Withdraw<")).toBeLessThan(html.indexOf("Studio tax"));
+    expect(html.indexOf(">End<")).toBeGreaterThan(html.indexOf("Studio tax"));
   });
 
   it("offers End only on a tax already in effect, and always offers Add a tax", () => {

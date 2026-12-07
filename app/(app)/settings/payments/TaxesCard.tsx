@@ -1,5 +1,5 @@
 import type { TaxCardRow } from "@/lib/billing/tax/settings-card";
-import { EndTaxButton, NewTaxForm } from "./TaxForms";
+import { NewTaxForm, StopTaxButton } from "./TaxForms";
 
 export function TaxesCard({ rows }: { rows: readonly TaxCardRow[] }) {
   return (
@@ -18,7 +18,7 @@ export function TaxesCard({ rows }: { rows: readonly TaxCardRow[] }) {
                   {row.rate}
                   {row.starts && <span className="ml-2 text-fg-muted">{row.starts}</span>}
                 </span>
-                {!row.starts && <EndTaxButton id={row.id} label={row.label} />}
+                <StopTaxButton id={row.id} label={row.label} kind={row.starts ? "withdraw" : "end"} />
               </li>
             ))}
           </ul>

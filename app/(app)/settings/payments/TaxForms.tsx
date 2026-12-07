@@ -4,7 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { createStudioTaxAction, endStudioTaxAction } from "./tax-actions";
+import { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction } from "./tax-actions";
 
 export function NewTaxForm() {
   const router = useRouter();
@@ -52,30 +52,36 @@ export function NewTaxForm() {
   );
 }
 
-export function EndTaxButton({ id, label }: { id: string; label: string }) {
+const STOP_COPY = {
+  end: { open: "End", confirm: (label: string) => `Stop charging ${label} from today? This can't be undone.`, action: "End tax", busy: "Ending…", run: endStudioTaxAction },
+  withdraw: { open: "Withdraw", confirm: (label: string) => `Withdraw ${label}? It hasn't started, so it will be removed.`, action: "Withdraw tax", busy: "Withdrawing…", run: withdrawStudioTaxAction },
+} as const;
+
+export function StopTaxButton({ id, label, kind }: { id: string; label: string; kind: keyof typeof STOP_COPY }) {
+  const copy = STOP_COPY[kind];
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   if (!confirming) {
-    return <Button type="button" size="sm" variant="quiet" onClick={() => setConfirming(true)}>End</Button>;
+    return <Button type="button" size="sm" variant="quiet" onClick={() => setConfirming(true)}>{copy.open}</Button>;
   }
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-fg">Stop charging {label} from today? This can&apos;t be undone.</span>
+      <span className="text-sm text-fg">{copy.confirm(label)}</span>
       <Button
         type="button"
         size="sm"
         variant="danger"
         pending={pending}
-        busyLabel="Ending…"
+        busyLabel={copy.busy}
         onClick={() => {
           const data = new FormData();
           data.set("studio_tax_id", id);
           setError(null);
           startTransition(async () => {
-            const result = await endStudioTaxAction(data);
+            const result = await copy.run(data);
             if (!result.ok) {
               setError(result.error);
               return;
@@ -85,7 +91,7 @@ export function EndTaxButton({ id, label }: { id: string; label: string }) {
           });
         }}
       >
-        End tax
+        {copy.action}
       </Button>
       <Button type="button" size="sm" variant="quiet" disabled={pending} onClick={() => setConfirming(false)}>Cancel</Button>
       {error && <span role="alert" className="w-full text-sm text-danger-fg">{error}</span>}
