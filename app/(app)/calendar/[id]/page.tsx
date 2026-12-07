@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
-import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-notice";
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getClientTags } from "@/lib/client-tags/queries";
 import { getLatestIntakeForClient } from "@/lib/intake/queries";
@@ -130,7 +130,8 @@ export default async function AppointmentDetailPage({
       .maybeSingle<Joined>(),
   );
   if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
-  if (!data) notFound();
+  // A staff email's link names no studio: before the 404, offer the owner's other studio that holds this booking.
+  if (!data) return otherStudioRecordOrNotFound("appointment", id, studio.id);
   // Client communications keep the STORED name until the studio decides whether they use the preferred name: the send action
   // greets with the stored name, so every preview on this page must too. Captured before the display name replaces it.
   const storedClientName = data.client?.name ?? "";

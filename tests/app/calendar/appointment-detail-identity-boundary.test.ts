@@ -68,6 +68,10 @@ vi.mock("@/lib/supabase/server", () => ({
           read.filters.push([column, value]);
           return builder;
         },
+        in(column: string, values: unknown[]) {
+          read.filters.push([`${column} in`, values]);
+          return builder;
+        },
         maybeSingle: async () => settle(),
         then<T>(resolve: (v: ReturnType<typeof settle>) => T, reject?: (e: unknown) => T) {
           return Promise.resolve()
@@ -188,11 +192,19 @@ describe("a resolved identity scopes the appointment to the RESOLVED studio", ()
     state.selectedStudioId = "s2";
     const outcome = await renderDetail();
     expect(outcome).toEqual({ kind: "notFound" });
+    // The second read is the staff-link fallback (a booking in the viewer's OTHER studio offers a switch instead of a
+    // 404). It is scoped to the viewer's other active memberships only, never the first row or an unscoped id.
     expect(appointmentReads()).toEqual([
       expect.objectContaining({
         filters: [
           ["id", APPOINTMENT_ID],
           ["studio_id", "s2"],
+        ],
+      }),
+      expect.objectContaining({
+        filters: [
+          ["id", APPOINTMENT_ID],
+          ["studio_id in", ["s1"]],
         ],
       }),
     ]);
