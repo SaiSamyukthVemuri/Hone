@@ -1,14 +1,5 @@
 "use client";
 
-// Client component that wraps the Stripe Connect settings UI.
-// Server actions surface generic errors; this component renders them
-// in a small status panel.
-//
-// Phase 1 scope: this page only manages Stripe Connect onboarding +
-// account status display. It does NOT collect cards, create
-// PaymentIntents, set up SetupIntents, open Checkout, save cards, or
-// flip require_card_on_file. The copy here must keep that clear.
-
 import { useTransition, useState } from "react";
 import { useRouter } from "next/navigation";
 import { actionFailureMessage } from "@/lib/actions/action-result";
@@ -28,11 +19,6 @@ export type StripeStatusView = {
 
 export type PaymentsSettingsProps = {
   status: StripeStatusView;
-  // Shared payment-status presenter outputs (PR A). ALL status copy is
-  // derived server-side (lib/payments/payment-status-presenter.ts) and
-  // passed in as plain data: this client component makes no payment-state
-  // claims of its own. runtimeMode comes from the DEPLOYMENT
-  // (inferStripeLivemode()), never from the nullable settings row.
   runtimeMode: "test" | "live";
   banner: {
     tone: "ready" | "warning" | "info";
@@ -41,25 +27,12 @@ export type PaymentsSettingsProps = {
   };
   portalCardMessage: string;
   bookingCardMessage: string;
-  // Count of active services with positive price_cents. Used by the
-  // C1 readiness card only. Not a card-collection gate. Free
-  // consultations are intentionally not counted because the product
-  // rule is that they remain card-free.
   paidServiceCount: number;
-  // C2a-core: readiness booleans for the cancellation / no-show
-  // policy row. Only the booleans cross the wire; the policy text
-  // itself is rendered in Settings → Intake & Postcare.
   hasCancellationPolicy: boolean;
   hasNoShowPolicy: boolean;
-  // R2: Payment setup and Card-on-file readiness are separate focused views.
-  // Each view renders only its own part; neither adds, removes or changes a
-  // control, a status claim or any authority.
   view: "setup" | "card-on-file";
 };
 
-// Plain-English status headline + supporting note. Owners shouldn't
-// need to translate Stripe terminology to understand where they
-// stand.
 function statusCopy(status: StripeStatusView): {
   headline: string;
   detail: string;
@@ -103,7 +76,6 @@ export const ONBOARDING_FAILURE =
 export const DASHBOARD_FAILURE =
   "Could not open the Stripe dashboard. Check your connection and try again. If it keeps happening, contact support.";
 
-// Next performs a server-action redirect by throwing an error whose digest starts with NEXT_REDIRECT.
 function isRedirectSignal(err: unknown): boolean {
   const digest = (err as { digest?: unknown } | null)?.digest;
   return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
@@ -130,15 +102,9 @@ export function PaymentsSettings({
     setHint(null);
     startTransition(async () => {
       try {
-        // The server action issues a redirect(); under the server-action
-        // flow Next will throw a redirect signal that propagates here.
         await startStripeConnectOnboardingAction();
       } catch (err) {
-        // NEXT_REDIRECT is the internal signal Next throws to perform
-        // server-action redirects; let it bubble so the navigation
-        // actually happens.
         if (isRedirectSignal(err)) throw err;
-        // Never the caught error's own text (HON-124): production redacts it, development can leak internals.
         setError(actionFailureMessage(err, ONBOARDING_FAILURE));
       }
     });
@@ -179,11 +145,6 @@ export function PaymentsSettings({
   const dashboardEnabled = status.chargesEnabled || status.payoutsEnabled;
   const copy = statusCopy(status);
 
-  // State-driven status banner (presenter-derived, passed in as data).
-  // Pre-PR-A this was an amber "Test mode" banner keyed off the ROW's
-  // livemode: null (not connected) read as test even on a live
-  // deployment. The banner now reflects runtime mode + Connect capability:
-  // live-ready, test-ready, payouts-pending WARNING, or setup guidance.
   const bannerStyles =
     banner.tone === "ready"
       ? "border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950/30"
@@ -305,12 +266,6 @@ export function PaymentsSettings({
       </>
       )}
 
-      {/* State-driven card-on-file + booking-collection facts (presenter).
-          Replaces the pre-PR-A static payments-not-enabled/coming-later
-          block, which was false once live billing shipped. Shown on the
-          readiness view too: the checklist below does not check the
-          authorization template or the publishable key, so this derived
-          message is the only place a missing prerequisite is named. */}
       {(view === "setup" || view === "card-on-file") && (
       <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4 text-sm dark:border-neutral-800 dark:bg-neutral-900/50">
         <p className="font-medium">{portalCardMessage}</p>
@@ -420,17 +375,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-// Card-on-file readiness card (C1). Read-only. Purpose: make
-// prerequisites visible so studio owners can finish setup steps
-// they control while card collection itself remains off.
-//
-// This card does NOT collect cards, save cards, create SetupIntents
-// or PaymentIntents, open Checkout, or change require_card_on_file.
-// It exposes no enable toggle. Status is always "Not enabled".
-//
-// The CTAs are read-only / navigational: review services, or read
-// the Connect status above. No "Enable", no "Save card", no
-// "Require card".
 function CardOnFileReadiness({
   connectComplete,
   paidServiceCount,
@@ -446,9 +390,6 @@ function CardOnFileReadiness({
 }) {
   const hasPaidService = paidServiceCount > 0;
   const hasBothPolicies = hasCancellationPolicy && hasNoShowPolicy;
-  // Mode display comes from the DEPLOYMENT runtime, never from the
-  // nullable settings row (pre-PR-A, a not-yet-connected studio on a
-  // LIVE deployment rendered "Test mode" here: the row-null bug).
   const isTestMode = runtimeMode !== "live";
 
   return (
@@ -460,10 +401,6 @@ function CardOnFileReadiness({
             Booking collection off
           </span>
         </div>
-        {/* Two separate facts (post-live-billing cleanup): public BOOKING
-            never collects cards, while PORTAL card-on-file is available once
-            the client signs the authorization. The old copy conflated them
-            as "card collection is not enabled". */}
         <p className="text-sm text-neutral-700 dark:text-neutral-300">
           Public booking does not collect cards from clients. Card-on-file is
           available through the client portal: after a client signs the
@@ -503,9 +440,6 @@ function CardOnFileReadiness({
                 : "No-show policy still missing; cancellation policy on file"
           }
         />
-        {/* Factual mode line: informational, never an incomplete/grey item.
-            Pre-cleanup the check-state was tied to isTestMode, which rendered
-            "Live mode enabled" as a grey unfinished task once live. */}
         <ReadinessItem
           ok
           okLabel={
@@ -520,8 +454,6 @@ function CardOnFileReadiness({
         />
       </ul>
 
-      {/* Truthful posture note (replaces the stale "when card-on-file
-          becomes available / fees not part of this release" footer). */}
       <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
         <p>
           Card-on-file applies to paid services only; free consultations

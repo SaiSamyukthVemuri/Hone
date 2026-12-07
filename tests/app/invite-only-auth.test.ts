@@ -64,7 +64,7 @@ describe("server-side guards: no-studio users are gated", () => {
 
   it("getCurrentPractitionerWithStudio remains the throwing backstop for actions", () => {
     const start = QUERIES.indexOf("export async function getCurrentPractitionerWithStudio");
-    const fn = QUERIES.slice(start, QUERIES.indexOf("\n// Route-guard variant", start));
+    const fn = QUERIES.slice(start, QUERIES.indexOf("\nexport async function requirePractitionerWithStudio", start));
     // THE CLAIM IS THROW-VERSUS-REDIRECT, which is what this guard is named
     // for: a redirect raised inside an action's try/catch is swallowed into
     // that action's generic denial, so the action backstop must THROW while

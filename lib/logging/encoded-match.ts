@@ -1,17 +1,11 @@
-// Detection mechanics only: callers own detectors, tokenization, placeholders
-// and failure policy. Unmatched original escapes are never decoded for output.
 export type Detector = { re: RegExp; placeholder: string };
 
 const MAX_DECODE_ROUNDS = 4;
 
-/** One decoded character and the [start, end) range of the original token it
- *  decodes from. */
 type Unit = { ch: string; start: number; end: number };
 
 const isHex = (u: Unit | undefined): boolean => u !== undefined && /^[0-9a-f]$/i.test(u.ch);
 
-/** One round of ASCII %XX decoding over units, left to right. Returns null
- *  when nothing changed. */
 function decodeRound(units: Unit[]): Unit[] | null {
   const out: Unit[] = [];
   let changed = false;
@@ -33,13 +27,7 @@ function decodeRound(units: Unit[]): Unit[] | null {
   return changed ? out : null;
 }
 
-/** Replace every detector match found in the token's decoded form, at its
- *  original range. `undefined` means the token is still changing after the
- *  bound and must be dropped. */
 export function replaceDecodedMatches(token: string, detectors: readonly Detector[]): string | undefined {
-  // UTF-16 code units, not code points (Codex P2 4301959849 / 4301959252):
-  // regex indexes and String.slice count code units, so an astral character
-  // (an emoji is two units) must be two units here too.
   let units: Unit[] = Array.from({ length: token.length }, (_v, i) => ({ ch: token[i]!, start: i, end: i + 1 }));
   for (let round = 0; ; round += 1) {
     const next = decodeRound(units);
@@ -61,7 +49,7 @@ export function replaceDecodedMatches(token: string, detectors: readonly Detecto
   let out = "";
   let at = 0;
   for (const h of hits) {
-    if (h.start < at) continue; // overlapped by an earlier (wider) hit
+    if (h.start < at) continue;
     out += token.slice(at, h.start) + h.placeholder;
     at = h.end;
   }

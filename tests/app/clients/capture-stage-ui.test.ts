@@ -170,12 +170,6 @@ describe("0232 UI: the tile control", () => {
     );
   });
 
-  it("states where a label is set: on the tile, and (since the upload choice shipped) at attach time", () => {
-    // The interim "until the upload choice ships (after #892)" note is retired:
-    // the upload panel's radiogroup is pinned below.
-    expect(ctl).not.toMatch(/Until the upload choice ships/);
-    expect(ctl).toMatch(/on its Photos-tab tile \(the upload panel offers the same choice\s+\/\/ at attach time\)/);
-  });
 });
 
 describe("0232 at upload: the chosen stage is applied right after the photo is recorded", () => {

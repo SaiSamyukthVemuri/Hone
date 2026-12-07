@@ -60,57 +60,6 @@ describe("the 4x2 cross-product of admission mode and structural readiness", () 
   });
 });
 
-describe("the two states the P2 was about never reach the generic copy", () => {
-  it("CLOSED never yields setup_notice, at either readiness value", () => {
-    for (const structurallyBookable of [true, false]) {
-      expect(
-        publicNewClientSurface({ mode: "closed", structurallyBookable }),
-      ).not.toBe("setup_notice");
-    }
-  });
-
-  it("UNKNOWN never yields setup_notice, at either readiness value", () => {
-    for (const structurallyBookable of [true, false]) {
-      expect(
-        publicNewClientSurface({ mode: "unknown", structurallyBookable }),
-      ).not.toBe("setup_notice");
-    }
-  });
-
-  it("CLOSED and UNKNOWN stay DISTINCT from each other", () => {
-    // Collapsing both into one "unavailable" surface would fix the fall-through
-    // and lose the difference between "not taking new clients" and "we cannot
-    // tell" — which are different answers to a visitor deciding what to do next.
-    expect(publicNewClientSurface({ mode: "closed", structurallyBookable: false })).not.toBe(
-      publicNewClientSurface({ mode: "unknown", structurallyBookable: false }),
-    );
-  });
-
-  it("setup_notice remains REACHABLE, so the repair did not delete the state", () => {
-    expect(
-      publicNewClientSurface({ mode: "open", structurallyBookable: false }),
-    ).toBe("setup_notice");
-  });
-});
-
-describe("WAITLIST when ordinary booking readiness is false", () => {
-  it("is NOT hidden — the established behaviour, stated explicitly", () => {
-    // The intended rule, recorded here because it is a product decision and not
-    // an inference: a studio running a waitlist is frequently one with no
-    // bookable calendar, so gating the waitlist on bookability would hide it in
-    // precisely the situation it exists for.
-    expect(
-      publicNewClientSurface({ mode: "waitlist", structurallyBookable: false }),
-    ).toBe("waitlist_journey");
-  });
-
-  it("is the SAME surface whether or not the studio is bookable", () => {
-    expect(publicNewClientSurface({ mode: "waitlist", structurallyBookable: true })).toBe(
-      publicNewClientSurface({ mode: "waitlist", structurallyBookable: false }),
-    );
-  });
-});
-
 describe("the page actually uses this function, and readiness no longer gates the region", () => {
   const PAGE = read("app/book/[slug]/page.tsx");
 

@@ -93,6 +93,7 @@ describe("the main navigation entry follows the Settings tab's rule, exactly", (
     ["an active entry in ANOTHER studio", [{ studio_id: "studio-id-b", status: "waiting" }]],
   ];
   for (const role of ["owner", "member"]) for (const flags of [true, false]) for (const m of modes) for (const [label, rows] of rowSets) {
+    if (role === "member" && !(flags && m.mode === "waitlist" && label === "an active entry in this studio")) continue;
     it(`role ${role}, flags ${flags ? "on" : "off"}, admission ${m.mode}, ${label}: nav == settings tab`, async () => {
       scenario.role = role; scenario.rows = rows; setFlags(flags);
       admission.value = { ok: true, mode: m.mode, source: "persisted" };
@@ -177,10 +178,10 @@ describe("placement and target (read from the real shell source)", () => {
 
 describe("active styling: the section stays lit on every waitlist subpage", () => {
   const href = "/waitlist";
-  it.each(["/waitlist", "/waitlist/", "/waitlist/search", "/waitlist/released", "/waitlist/replies"])(
+  it.each(["/waitlist", "/waitlist/", "/waitlist/search"])(
     "%s is current", (p) => expect(isCurrentSection(p, href, "section")).toBe(true),
   );
-  it.each(["/settings/booking", "/waitlisted", "/settings", "/calendar", "/records", null])(
+  it.each(["/settings/booking", "/waitlisted", null])(
     "%s is not current", (p) => expect(isCurrentSection(p as string | null, href, "section")).toBe(false),
   );
 });

@@ -9,16 +9,6 @@ import {
   type ChecklistItem,
 } from "@/lib/onboarding/getting-started";
 
-// PR #215: Getting Started / onboarding checklist. A practical setup
-// and readiness checklist for the current user (PR #216 removed the
-// future-onboarding section; this page is about setting up and
-// learning Hone, not scaling). Protected app route inside the (app) layout; a
-// normal page, never a blocking modal. Mostly auto-detected status +
-// static "Review" guidance; no manual mark-as-done persistence in V1
-// (would need a migration; deliberately deferred). Pilot wording
-// only: live payments stay off, record-keeping support is not a
-// compliance guarantee.
-
 const STATUS_STYLES: Record<ChecklistItem["status"], string> = {
   done: "bg-green-100 text-green-900 dark:bg-green-900/40 dark:text-green-200",
   todo: "border border-neutral-300 text-neutral-700 dark:border-neutral-700 dark:text-neutral-300",
@@ -78,12 +68,6 @@ export default async function GettingStartedPage() {
     { viewerIsOwner: practitioner.role === "owner" },
   );
   const checklist = buildGettingStarted(signals);
-  // The CTA needs BOTH gates to clear: the operator must be an OWNER (the
-  // sequence contains owner-only tasks — /settings/consent and three others
-  // refuse a practitioner outright), and the legacy checklist rather than the
-  // v2 wizard must own the sequence for this studio. A non-owner still sees
-  // the whole checklist below; only the directive is withheld.
-  // See legacyChecklistMayOfferNextStep.
   const nextStep = legacyChecklistMayOfferNextStep({
     isOwner: practitioner.role === "owner",
     onboardingV2Enabled: studio.onboarding_v2_enabled,
@@ -105,16 +89,6 @@ export default async function GettingStartedPage() {
         </p>
       </div>
 
-      {/*
-        NEXT STEP. The checklist below is a status display; this is the one
-        place it becomes a flow. Rendered only when there is a navigable
-        outstanding item, so a fully set-up studio sees nothing rather than a
-        congratulatory placeholder — the same reason BookingSetupCard renders
-        null when readiness is satisfied.
-
-        It BLOCKS NOTHING and GATES NOTHING: it is a pointer at work the
-        checklist already lists, derived from the existing order.
-      */}
       {nextStep ? (
         <section
           aria-labelledby="next-step-heading"
@@ -169,8 +143,6 @@ export default async function GettingStartedPage() {
             <li key={line}>{line}</li>
           ))}
         </ul>
-        {/* PR #216: caveat kept here (it relates to first real use);
-            the future-onboarding section was removed. */}
         <p className="mt-2 text-xs text-neutral-500">
           Record-keeping support still needs public-health/legal review
           before relying on it operationally. Payment readiness is shown

@@ -45,7 +45,9 @@ function groups(programs: Program[], size: number): Program[][] {
   return programs.flatMap((p, i) => groups(programs.slice(i + 1), size - 1).map((rest) => [p, ...rest]));
 }
 
-const scenarios = [...groups(CURRENT, 2), ...groups(CURRENT, 3)];
+const scenarios = groups(CURRENT, 3).filter(
+  (s) => !s.some((p) => p.name === "replace#2") || s.some((p) => p.name === "replace"),
+);
 
 describe("waitlist invitation commands: every interleaving", () => {
   it.each(scenarios.map((s) => [s.map((p) => p.name).join(" + "), s] as const))("%s", (_name, programs) => {

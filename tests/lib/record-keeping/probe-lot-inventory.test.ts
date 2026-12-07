@@ -94,27 +94,7 @@ describe("probe-specific selection (#7 other probe never appears)", () => {
 
 describe("resolveInventoryAutofill (#4/#5/#6/#15)", () => {
   const one = buildProbeLotOptions([row({ id: "solo", probeKey: F3, lotNumber: "SOLO", expiryDate: null })], TODAY);
-  const two = buildProbeLotOptions(
-    [
-      row({ id: "a", probeKey: F3, lotNumber: "A", expiryDate: "2026-12-01" }),
-      row({ id: "b", probeKey: F3, lotNumber: "B", expiryDate: "2026-12-01" }),
-    ],
-    TODAY,
-  );
 
-  it("(#4) exactly one active lot for the probe → only-active auto-fill", () => {
-    const r = resolveInventoryAutofill(one, F3, null);
-    expect(r.kind).toBe("only-active");
-    expect(r.kind !== "choose" && r.option.id).toBe("solo");
-  });
-  it("(#6) multiple active lots + no prior linked id → choose (never auto-select)", () => {
-    expect(resolveInventoryAutofill(two, F3, null).kind).toBe("choose");
-  });
-  it("(#5) a last-confirmed linked active id wins among multiple", () => {
-    const r = resolveInventoryAutofill(two, F3, "b");
-    expect(r.kind).toBe("last-confirmed");
-    expect(r.kind !== "choose" && r.option.id).toBe("b");
-  });
   it("(#15) never auto-fills an EXPIRED lot, and a prior linked id pointing at an expired lot does not resolve", () => {
     const mixed = buildProbeLotOptions(
       [

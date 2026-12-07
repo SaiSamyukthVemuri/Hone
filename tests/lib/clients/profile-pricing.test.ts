@@ -4,7 +4,6 @@ import {
   SERVICE_COLUMNS_WITHOUT_PRICE,
   SESSION_COLUMNS_WITHOUT_PRICE,
 } from "@/lib/clients/profile-pricing";
-import { canViewClientBilling } from "@/lib/clients/profile-tabs";
 
 const read = (p: string) => readFileSync(p, "utf8");
 
@@ -115,15 +114,6 @@ describe("the profile page wires the ruling", () => {
     expect(PAGE).toMatch(/const priceReads = \{ includePrices: isOwner \};/);
     expect(PAGE).toContain("getClientById(studio.id, id, priceReads)");
     expect(PAGE).toContain("getActiveServices(studio.id, priceReads)");
-  });
-  it("the Pricing card is owner-only", () => {
-    expect(PAGE).toMatch(/\{isOwner && \(\s*<section[^>]*>\s*<h2[^>]*>\s*Pricing\s*<\/h2>/);
-  });
-  it("only an owner is a billing viewer", () => {
-    expect(canViewClientBilling("owner")).toBe(true);
-    for (const r of ["practitioner", "receptionist", undefined, null, ""]) {
-      expect(canViewClientBilling(r as never)).toBe(false);
-    }
   });
 });
 

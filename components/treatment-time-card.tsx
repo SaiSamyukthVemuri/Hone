@@ -29,8 +29,6 @@ export function TreatmentTimeCard({
 }: Props) {
   const lastSession = relativeLastSession(totals.lastSessionAt);
 
-  // Skip the per-area block when there's only one bucket and it's the
-  // generic "Other" because rendering it would just repeat the total.
   const showAreaBreakdown =
     breakdown.length > 1 ||
     (breakdown.length === 1 && breakdown[0].area !== "Other");
@@ -75,12 +73,6 @@ export function TreatmentTimeCard({
         </div>
       )}
 
-      {/* PR #194 (Chloe retest): the goal-setting UI is hidden. "Set
-          treatment goal" here read as a competing treatment-plan
-          surface; this card is a TRACKER. Goal data is preserved in
-          the DB and the GoalSection code stays for a future move
-          into Treatment Plans; only when a goal already exists do we
-          keep showing its progress so prior setups lose nothing. */}
       {goal && (
         <GoalSection
           clientId={clientId}
@@ -97,11 +89,6 @@ export function TreatmentTimeCard({
 function AreaRow({ row }: { row: AreaBreakdownRow }) {
   return (
     <div className="flex items-center gap-3 text-sm">
-      {/* A multi-area block buckets under a COMBINED label ("Cheek · Sideburn",
-          lib/treatment-time/area-bucket.ts). `truncate` would cut that at the
-          column edge and hide the very secondary area this breakdown exists to
-          stop losing, so the label wraps instead and carries a title for the
-          full string. */}
       <span
         title={row.area}
         className="w-32 shrink-0 break-words text-neutral-700 dark:text-neutral-300"
@@ -167,9 +154,6 @@ function GoalSection({
 
   if (editing || (!goal && !hasAny)) {
     if (!editing) {
-      // Inline prompt when there's no goal yet and the client has no
-      // sessions either: don't expand the form unless the practitioner
-      // explicitly opens it.
       return (
         <div className="mt-5 border-t border-neutral-200 pt-4 dark:border-neutral-800">
           <button

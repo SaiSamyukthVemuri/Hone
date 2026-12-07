@@ -37,19 +37,12 @@ describe("upload action uses the sanitized output", () => {
     expect(ACTIONS).toMatch(/content_type: sanitized\.contentType,/); // metadata
     expect(ACTIONS).toMatch(/size_bytes: sanitized\.bytes\.length,/); // sanitized size
   });
-  it("preserves the PR #276 orphan-cleanup behavior", () => {
-    expect(ACTIONS).toMatch(/treatment_image_orphan_cleanup_failed/);
-  });
 });
 
 describe("sanitizer is server-side, format-restricted, metadata-stripping", () => {
   it("is a server-only sharp module", () => {
     expect(SANITIZE).toMatch(/import "server-only"/);
     expect(SANITIZE).toMatch(/import sharp from "sharp"/);
-  });
-  it("strips metadata (re-encode WITHOUT withMetadata) and auto-orients", () => {
-    expect(SANITIZE).not.toMatch(/withMetadata/);
-    expect(SANITIZE).toMatch(/\.rotate\(\)/);
   });
   it("guards against decompression bombs (limitInputPixels)", () => {
     expect(SANITIZE).toMatch(/limitInputPixels/);

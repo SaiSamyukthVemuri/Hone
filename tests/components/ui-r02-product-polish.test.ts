@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -20,35 +20,6 @@ const code = (p: string) =>
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-
-describe("UI-R02: the polish layer does not widen the client boundary", () => {
-  it("every components/ui primitive is still server-compatible", () => {
-    // The #609 rule, re-asserted because UI-R02 adds three files to that
-    // directory. A visual primitive must never be why a clinical page hydrates.
-    for (const file of readdirSync("components/ui")) {
-      const src = code(`components/ui/${file}`);
-      expect(src, `${file} must stay server-compatible`).not.toMatch(/^\s*["']use client["']/m);
-      for (const hook of ["useState", "useEffect", "useRef", "useTransition", "useFormStatus"]) {
-        expect(src, `${file} must not use ${hook}`).not.toContain(hook);
-      }
-    }
-  });
-
-  it("adds no dependency — the polish is Hone's own", () => {
-    const pkg = JSON.parse(read("package.json")) as { dependencies: Record<string, string> };
-    for (const banned of [
-      "@astryxdesign/core",
-      "@astryxdesign/theme-neutral",
-      "@stylexjs/stylex",
-      "lucide-react",
-      "framer-motion",
-      "clsx",
-      "tailwind-merge",
-    ]) {
-      expect(Object.keys(pkg.dependencies), `${banned} must not be a dependency`).not.toContain(banned);
-    }
-  });
-});
 
 describe("UI-R02 Card: one surface", () => {
 

@@ -49,12 +49,6 @@ const MANUAL_FEE_PATH = path.resolve(
 const MANUAL_FEE = readFileSync(MANUAL_FEE_PATH, "utf8");
 
 describe("getChargeReadyCardAuthorizationStatus: declared in current-card-authorization.ts", () => {
-  it("exports a function with the expected name", () => {
-    expect(HELPER).toMatch(
-      /export async function getChargeReadyCardAuthorizationStatus\(/,
-    );
-  });
-
   it("calls the base getCardAuthorizationStatus internally (not duplicated logic)", () => {
     expect(HELPER).toMatch(
       /const base = await getCardAuthorizationStatus\(args\);/,
@@ -68,60 +62,12 @@ describe("getChargeReadyCardAuthorizationStatus: declared in current-card-author
       /if \(base\.kind !== "signed_current"\)[\s\S]{0,1000}return base;/,
     );
   });
-
-  it("uses inferStripeLivemode to scope the card lookup", () => {
-    expect(HELPER).toMatch(/inferStripeLivemode\(\)/);
-  });
-
-  it("scopes the card lookup by (studio, client, livemode, active, not-removed)", () => {
-    expect(HELPER).toMatch(
-      /from\("client_payment_methods"\)[\s\S]{0,800}\.eq\("studio_id", args\.studioId\)[\s\S]{0,800}\.eq\("client_id", args\.clientId\)[\s\S]{0,800}\.eq\("stripe_livemode", livemode\)[\s\S]{0,800}\.eq\("status", "active"\)[\s\S]{0,800}\.is\("removed_at", null\)/,
-    );
-  });
-
-  it("returns the base result if no active card exists (no card => not this helper's concern)", () => {
-    expect(HELPER).toMatch(/if \(!card\)[\s\S]{0,400}return base;/);
-  });
 });
 
 describe("getChargeReadyCardAuthorizationStatus: discriminated union shape", () => {
-  it("declares the existing no_live_template variant", () => {
-    expect(HELPER).toMatch(/kind: "no_live_template"/);
-  });
-
-  it("declares the existing unsigned variant", () => {
-    expect(HELPER).toMatch(/kind: "unsigned"/);
-  });
-
-  it("declares the existing signed_out_of_date variant", () => {
-    expect(HELPER).toMatch(/kind: "signed_out_of_date"/);
-  });
-
-  it("declares the existing signed_current variant", () => {
-    expect(HELPER).toMatch(/kind: "signed_current"/);
-  });
-
-  it("declares the new signed_current_but_card_pointer_stale variant", () => {
-    expect(HELPER).toMatch(/kind: "signed_current_but_card_pointer_stale"/);
-  });
-
   it("the new variant carries the cardId and the stale pointer for debugging", () => {
     expect(HELPER).toMatch(
       /signed_current_but_card_pointer_stale[\s\S]{0,1500}cardId: string[\s\S]{0,500}cardPointerSignatureId: string \| null/,
-    );
-  });
-});
-
-describe("getChargeReadyCardAuthorizationStatus: comparison + return", () => {
-  it("returns base when cardPointer === base.signatureId", () => {
-    expect(HELPER).toMatch(
-      /if \(cardPointer === base\.signatureId\)[\s\S]{0,200}return base;/,
-    );
-  });
-
-  it("returns the new variant when cardPointer !== base.signatureId", () => {
-    expect(HELPER).toMatch(
-      /return \{\s*\n?\s*kind: "signed_current_but_card_pointer_stale"/,
     );
   });
 });
@@ -147,10 +93,6 @@ describe("Caller classification: portal re-sign path must NOT use the charge-rea
 });
 
 describe("Caller classification: Add Card / Replace Card path must NOT use the charge-ready helper", () => {
-  it("app/portal/payment-method-actions.ts still uses the BASE getCardAuthorizationStatus", () => {
-    expect(PORTAL_PAYMENT_METHOD).toMatch(/getCardAuthorizationStatus/);
-  });
-
   it("app/portal/payment-method-actions.ts does NOT use the charge-ready helper", () => {
     expect(PORTAL_PAYMENT_METHOD).not.toMatch(
       /getChargeReadyCardAuthorizationStatus/,

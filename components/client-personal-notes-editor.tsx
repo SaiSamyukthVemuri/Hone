@@ -1,23 +1,5 @@
 "use client";
 
-// Practitioner-only client personal notes editor.
-//
-// Renders two freeform text areas: Personal notes (always visible)
-// and Private warnings (collapsed by default inside a <details>).
-// The Private warnings collapse is the load-bearing piece of the UX:
-// it stays closed when a client can see the practitioner's screen.
-//
-// Bound directly to updateClientPersonalNotesAction via <form action>.
-// useFormStatus() drives the Save button's pending label. The action's
-// return value is captured via React 19's useActionState so success
-// and error states render without a transition wrapper.
-//
-// This component is rendered ONLY on the authenticated client profile
-// page (app/(app)/clients/[id]/page.tsx) under the "personal" tab.
-// It must NOT be imported by app/book/*, lib/email/*, app/intake/*,
-// app/cancel/*, app/reschedule/*, app/api/cron/*, or
-// app/api/stripe/*. The import audit in PR #27 enforces this contract.
-
 import { useActionState, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import {
@@ -50,9 +32,6 @@ export function ClientPersonalNotesEditor({
     personal_notes: string;
     private_warnings: string;
   };
-  // The underlying server action (returns { ok } | { ok: false, error }).
-  // The page wraps it into a useActionState-compatible reducer so we can
-  // surface saved/error state without changing the action's shape.
   action: (formData: FormData) => Promise<
     { ok: true } | { ok: false; error: string }
   >;
@@ -69,16 +48,8 @@ export function ClientPersonalNotesEditor({
     INITIAL_STATE,
   );
 
-  // <details> with `open` set only when there is existing content makes
-  // the section discoverable for editing while still defaulting to
-  // closed for empty/new clients. Practitioners can collapse it at any
-  // time; the textarea inside keeps its value across collapse/expand.
   const hasWarnings = initial.private_warnings.length > 0;
 
-  // Plain-text bullet helpers, applied directly to the UNCONTROLLED Personal
-  // notes textarea via a ref (so existing saved notes are never rewritten and no
-  // bullets appear on load). The value stays plain text; the existing action and
-  // maxLength are unchanged.
   const notesRef = useRef<HTMLTextAreaElement>(null);
   function applyEdit(edit: { value: string; cursor: number } | null): boolean {
     const ta = notesRef.current;
@@ -96,7 +67,7 @@ export function ClientPersonalNotesEditor({
   }
   function onNotesKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     const ta = e.currentTarget;
-    if (ta.selectionStart !== ta.selectionEnd) return; // only act on a collapsed caret
+    if (ta.selectionStart !== ta.selectionEnd) return;
     if (e.key === "Enter") {
       const edit = bulletEnter(ta.value, ta.selectionStart, MAX_NOTE_LENGTH);
       if (edit) {
@@ -210,8 +181,6 @@ export function ClientPersonalNotesEditor({
   );
 }
 
-// Sits inside the <form action={formAction}> so useFormStatus() picks up
-// the in-flight state of the server action.
 function SaveButton() {
   const { pending } = useFormStatus();
   return (
