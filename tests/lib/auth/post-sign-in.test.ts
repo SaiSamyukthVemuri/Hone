@@ -7,7 +7,7 @@ vi.mock("@/lib/auth/receptionist-landing", () => ({
     return ctx.receptionistOnly;
   },
 }));
-import { resolvePostSignInDestination } from "@/lib/auth/post-sign-in";
+import { resolvePostSignInDestination, sameOriginDestination } from "@/lib/auth/post-sign-in";
 type RpcResult = { data: unknown; error: unknown };
 const client = (result: RpcResult) =>
   ({ rpc: vi.fn(async () => result) }) as unknown as Parameters<typeof resolvePostSignInDestination>[0];
@@ -48,4 +48,46 @@ describe("resolvePostSignInDestination", () => {
     expect(r.dest).toBe("/dashboard");
     vi.restoreAllMocks();
   });
+});
+
+describe("sameOriginDestination refuses protocol-relative results (HON-171)", () => {
+  const ORIGIN = "https://hone.test";
+  const relative = (u: URL) => `${u.pathname}${u.search}${u.hash}`;
+  const browserReads = (redirectTo: string) => new URL(redirectTo, ORIGIN);
+  it.each([
+    "/.//evil.com",
+    "/..//evil.com",
+    "/a/..//evil.com",
+    "/.//evil.com/x?y=1#z",
+    "/./\\evil.com",
+    "/.\\/evil.com",
+    "/..\\\\evil.com",
+  ])("%s falls back to /dashboard", (dest) => {
+    const target = sameOriginDestination(dest, ORIGIN);
+    expect(relative(target)).toBe("/dashboard");
+    expect(browserReads(relative(target)).origin).toBe(ORIGIN);
+  });
+  it.each(["/.%2F/evil.com", "/%2F%2Fevil.com", "/./%5Cevil.com", "/%5C%5Cevil.com"])(
+    "encoded %s stays a single-slash path on this origin",
+    (dest) => {
+      const path = relative(sameOriginDestination(dest, ORIGIN));
+      expect(path.startsWith("//")).toBe(false);
+      expect(path.startsWith("/\\")).toBe(false);
+      expect(browserReads(path).origin).toBe(ORIGIN);
+    },
+  );
+  it.each(["//evil.com", "https://evil.com/x", "evil.com", "\\\\evil.com"])(
+    "%s off-origin or non-path input falls back to /dashboard",
+    (dest) => {
+      expect(relative(sameOriginDestination(dest, ORIGIN))).toBe("/dashboard");
+    },
+  );
+  it.each(["/dashboard", "/clients/abc?tab=notes#top", "/desk/choose", "/a/../settings"])(
+    "valid same-origin %s is kept",
+    (dest) => {
+      const target = sameOriginDestination(dest, ORIGIN);
+      expect(relative(target)).toBe(relative(new URL(dest, ORIGIN)));
+      expect(target.origin).toBe(ORIGIN);
+    },
+  );
 });
