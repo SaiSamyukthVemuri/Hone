@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ElectrolysisEntryRow } from "@/components/entry-row";
+import type { ElectrolysisEntry } from "@/lib/types/database";
 import {
   MACHINE_READING_ORDER,
   READING_FIELD_LABELS,
@@ -204,21 +208,42 @@ describe("ACTIVE surface: whole-session copy preview/editor (CopyDraftCard)", ()
 });
 
 describe("ACTIVE surface: saved record display (ElectrolysisEntryRow)", () => {
+  const blendEntry = (overrides: Partial<ElectrolysisEntry> = {}) =>
+    ({
+      id: "entry-1",
+      session_id: "session-1",
+      area: "Chin",
+      areas: ["Chin"],
+      mode: "blend",
+      block_id: null,
+      units_of_lye: 12,
+      galvanic_duration_seconds: 4,
+      galvanic_ma: 0.3,
+      galvanic_intensity_percent: 55,
+      thermolysis_duration_seconds: 0.2,
+      thermolysis_intensity_percent: 40,
+      pulse_count: 3,
+      pulse_delay_seconds: "0.5" as unknown as number,
+      ...overrides,
+    }) as ElectrolysisEntry;
+
+  function renderedOrder(html: string, labels: string[]) {
+    const at = labels.map((label) => ({ field: label, at: html.indexOf(label) }));
+    for (const { field, at: i } of at) expect(i, `"${field}" not rendered`).toBeGreaterThan(-1);
+    expectAscending(at);
+  }
+
   it("reads back in the order it was entered", () => {
-    const galvStart = ROW.indexOf("const galvanicParts");
-    const galvBlock = ROW.slice(galvStart, ROW.indexOf("const isThermoish"));
-    expectAscending([
-      { field: "unitsOfLye", at: galvBlock.indexOf("units_of_lye") },
-      { field: "galvanicDurationSeconds", at: galvBlock.indexOf("galvanic_duration_seconds") },
-      { field: "galvanicMa", at: galvBlock.indexOf("galvanic_ma") },
-    ]);
-    const thermoStart = ROW.indexOf("const thermoParts");
-    const thermoBlock = ROW.slice(thermoStart, ROW.indexOf("const hasStructured"));
-    expectAscending([
-      { field: "duration", at: thermoBlock.indexOf("thermolysis_duration_seconds") },
-      { field: "intensity", at: thermoBlock.indexOf("thermolysis_intensity_percent") },
-      { field: "pulse", at: thermoBlock.indexOf("pulse_count") },
-    ]);
+    const html = renderToStaticMarkup(createElement(ElectrolysisEntryRow, { entry: blendEntry() }));
+    renderedOrder(html, ["12 UL", "4s", "0.3 mA"]);
+    renderedOrder(html, ["0.2 seconds", "40%", "3 pulses", "0.50s delay"]);
+    expect(html).not.toContain("55%");
+  });
+
+  it("shows a pulse delay only after more than one pulse", () => {
+    const html = renderToStaticMarkup(createElement(ElectrolysisEntryRow, { entry: blendEntry({ pulse_count: 1 }) }));
+    expect(html).toContain("1 pulse");
+    expect(html).not.toContain("delay");
   });
 
   it("still routes duration through formatSeconds (exact 3dp display preserved)", () => {

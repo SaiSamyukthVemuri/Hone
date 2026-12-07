@@ -59,6 +59,7 @@ Code no longer carries these reasons, so this file does. Change the code and the
 
 - `components/appointment-checkout-cell.tsx`: AppointmentCheckoutCell shows a text-labelled badge, never colour alone, for paid, processing and refunded visits so a paid visit never shows a misleading Checkout. SETTLED_LABEL is kept in this file next to the emerald verified-payment branch, not imported, so anyone editing one sees the other.
 - `components/appointment-checkout-cell.tsx`: AppointmentCheckoutOutcome offers 'Record outcome' only for refunded_full. A partial or unreadable refund stays 'refunded' with no settlement entry, because the studio still holds card money and the payment card would hide every control anyway; the row state already carries the answer, so the cell makes no second eligibility guess.
+- `components/appointment-checkout-cell.tsx`: AppointmentCheckoutOutcome labels a chargeable visit 'Not paid yet' as a neutral fact (never green, no amount) and claims nothing for no_session or unavailable. It is owner-only because both callers render it and load payment state only for owners; a non-owner version needs an amount-free derivation first, not a flag flip here.
 
 ## checkout-prepared-banner
 

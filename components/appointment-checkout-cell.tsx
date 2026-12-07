@@ -191,20 +191,6 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
     );
   }
 
-  // chargeable or no_session → the shared Checkout entry. The modal resolves the
-  // accurate state (and routes to charting when there is no session yet).
-  //
-  // A completed visit with a session, NO card money and NO settlement, whose
-  // service the studio has not priced at zero, is unpaid, and the row now says
-  // so beside Checkout. A visit whose price is simply not set also qualifies
-  // (`chargeable` does not require a known price). A neutral fact: never
-  // green, never "Paid", no amount, no charge. Claimed only for
-  // `chargeable`; `no_session` and `unavailable` claim nothing.
-  //
-  // OWNER-ONLY BY CONSTRUCTION, not by this component: both callers render the
-  // cell for the owner only and load payment state for the owner only (money
-  // reads are owner-only). A non-owner version is therefore NOT a
-  // flag flip here; it needs a non-owner-safe, amount-free derivation first.
   if (paymentState === "chargeable") {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">

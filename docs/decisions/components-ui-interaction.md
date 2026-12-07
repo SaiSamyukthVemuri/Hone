@@ -144,6 +144,10 @@ Code no longer carries these reasons, so this file does. Change the code and the
 
 - `components/profile-tab-bar.tsx`: The pending tab is derived from React's transition pending flag rather than stored, so a settled, superseded or failed transition clears the mark with no timers or abort bookkeeping, a second tap simply replaces the request, and a stale request is unreadable once pending is false. Governs pendingTab in ProfileTabBar.
 
+## postgrest-numeric-coercion
+
+- `components/entry-row.tsx`: PostgREST can return Postgres numeric values as strings, so pulse delay is coerced before formatting to two decimals; it is shown only when more than one pulse was done and a value was recorded. Governs pulseDelayLabel in EntryRow.
+
 ## progressive-enhancement-forms
 
 - `components/pending-button.tsx`: A form that keeps its server action attached (so it still posts before hydration or without JavaScript) but runs its own preventDefault submit handler has in-flight state useFormStatus cannot see, so the caller reports it through the pending prop. Governs PendingButton's pending prop.

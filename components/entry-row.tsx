@@ -114,9 +114,6 @@ export function ElectrolysisEntryRow({
   if (entry.thermolysis_intensity_percent != null) {
     thermoParts.push(`${entry.thermolysis_intensity_percent}%`);
   }
-  // Pulse delay only reads when multiple pulses were done (pulse_count > 1) and
-  // a value was recorded. numeric may arrive as string via PostgREST, so
-  // coerce before formatting to 2 decimals.
   const pulseDelayLabel =
     pulseCount != null &&
     pulseCount > 1 &&
