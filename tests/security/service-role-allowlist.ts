@@ -409,6 +409,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "app/admin/rollouts/split-payments/page.tsx",
+    purpose: "Operator-only split payments pilot page: reads the split_payments rollout mode and enrolled studio NAMES, and the studio list to enrol from.",
+    why: "No practitioner session; the platform rollout tables have no client grant at all, and pilot studios are cross-studio by nature. Gated by the platform-admin check on the page (and the layout); it shows names only, never an owner email or payment data.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "lib/rollouts/admin-commands.ts",
     purpose: "Operator-only platform rollout commands (set mode, add or remove a pilot studio, log a blocked attempt).",
     why: "The commands are service-role-only database functions that audit every change in the same transaction. The only callers are the admin server actions, which re-check isAdmin and pass the actor taken from the authenticated session.",

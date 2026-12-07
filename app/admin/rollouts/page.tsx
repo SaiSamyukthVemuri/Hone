@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -46,7 +47,8 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
 
   return (
     <main className="mx-auto max-w-3xl px-5 py-8 md:px-8">
-      <h1 className="text-2xl font-semibold">xCell MultiPlex and New view rollout</h1>
+      <p className="text-sm">Also: <Link href="/admin/rollouts/split-payments" className="underline">Split payments pilot</Link></p>
+      <h1 className="mt-2 text-2xl font-semibold">xCell MultiPlex and New view rollout</h1>
       <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
         Off: nobody sees it. Pilot: only the studios listed below. All: every studio. This changes what the app offers; it never creates a machine, block or reading in any studio. Existing saved MultiPlex blocks stay readable in every mode.
       </p>

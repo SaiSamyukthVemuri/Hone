@@ -455,6 +455,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     addPilotStudioAction: "not_staff(platform_admin)",
     removePilotStudioAction: "not_staff(platform_admin)",
   },
+  "app/admin/rollouts/split-payments/actions.ts": {
+    enrolSplitPaymentsStudioAction: "not_staff(platform_admin)",
+    unenrolSplitPaymentsStudioAction: "not_staff(platform_admin)",
+  },
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
   },

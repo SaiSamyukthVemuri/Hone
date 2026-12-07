@@ -197,6 +197,7 @@ export const BROWSER_GROUPS = {
       "welcome-email-admin.spec.ts",
       "consent-templates-feedback.spec.ts",
       "admin-nav-feedback.spec.ts",
+      "split-payments-pilot-admin.spec.ts",
       "availability-hours-editor.spec.ts",
       "availability-feedback.spec.ts",
       "pending-states-mobile.spec.ts",
