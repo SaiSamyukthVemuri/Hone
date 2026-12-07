@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 
-// REPRODUCTION (no fix in this change). Can one session be charged twice?
+// Can one session be charged twice? Regression test: red on main before the fix, green after.
 //
 // THE SEQUENCE.
 //   1. Staff run a prepared session payment. The claim moves the attempt to
@@ -36,7 +36,7 @@ import Stripe from "stripe";
 // built by stripe-node's own status mapping (`generateV1Error`), so each class is
 // the one the SDK raises for that HTTP status. Two controls show the fake is
 // faithful: a replay that reaches the ledger returns the original intent, and a
-// 409 is not definitive. Only the pre-idempotency refusal is red.
+// 409 is not definitive.
 
 const h = vi.hoisted(() => ({
   ledger: new Map<string, Record<string, unknown>>(),
