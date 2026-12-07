@@ -3,10 +3,7 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// ===========================================================================
-// HON-44 — NO SERVER ACTION INSIDE THE AUTHENTICATED APP SHELL IS WITHOUT AN
-// IDENTITY GATE.
-//
+// HON-44: no server action inside the authenticated app shell is without an identity gate.
 // A receptionist is a studio member but NOT a practitioner (migration 0216,
 // studio_receptionists). Every route in app/(app) is reached only through
 // resolveActivePractitionerMembership, which returns "none" for a receptionist,
@@ -25,15 +22,13 @@ import { describe, expect, it } from "vitest";
 // before every data access inside a file (the recording-stub tests do that for
 // the money actions), and it does not read the role. It deliberately does NOT
 // touch the payment_charge_attempts read held on 0254.
-// ===========================================================================
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const APP_SHELL = "app/(app)";
 
 const RESOLVERS = new Set(["getCurrentPractitionerWithStudio", "requirePractitionerWithStudio"]);
 
-// A resolver must be CALLED. A name in an import or a comment is not a gate
-// (Codex P2 4407711582): removing every call while keeping the import must fail.
+// A resolver must be CALLED. A name in an import or a comment is not a gate: removing every call while keeping the import must fail.
 // Import-aware like server-render-identity-guard: the callee must be the imported
 // binding (or its alias) from lib/supabase/queries, and a call is any
 // CallExpression whose callee is that identifier.
