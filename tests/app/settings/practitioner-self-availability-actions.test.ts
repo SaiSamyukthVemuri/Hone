@@ -15,6 +15,7 @@ const scenario = {
   rpcData: "ok" as unknown,
   rpcError: null as null | { code: string; message: string },
   ruleScope: ME as string | null,
+  ruleReadFails: false,
 };
 const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
 
@@ -46,7 +47,9 @@ function chain(table: string) {
     eq: () => self,
     is: () => self,
     maybeSingle: async () =>
-      table === "studio_recurring_break_rules"
+      table === "studio_recurring_break_rules" && scenario.ruleReadFails
+        ? { data: null, error: { code: "08006", message: "connection failure" } }
+        : table === "studio_recurring_break_rules"
         ? {
             data: {
               practitioner_id: scenario.ruleScope,
@@ -97,6 +100,7 @@ beforeEach(() => {
   scenario.rpcData = "ok";
   scenario.rpcError = null;
   scenario.ruleScope = ME;
+  scenario.ruleReadFails = false;
   rpcCalls.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -174,6 +178,13 @@ describe("a practitioner is refused for a colleague's or the studio's availabili
     }
     scenario.ruleScope = null; // a studio-wide break
     expect(await deleteRecurringBreakRuleAction(form({ id: "r1" }))).toEqual({ ok: false, error: expect.stringMatching(SELF_ONLY) });
+    expect(rpcCalls).toHaveLength(0);
+  });
+
+  it("a failed read of the break says the delete could not be checked, never that the break is someone else's, and deletes nothing", async () => {
+    scenario.ruleReadFails = true;
+    const r = await deleteRecurringBreakRuleAction(form({ id: "r1" }));
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/^Could not remove this break/) });
     expect(rpcCalls).toHaveLength(0);
   });
 

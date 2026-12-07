@@ -1481,12 +1481,16 @@ export async function deleteRecurringBreakRuleAction(
   if (practitioner.role !== "owner") {
     // HON-48: a practitioner may delete only a break on their own schedule.
     const supabase = await createClient();
-    const { data: rule } = await supabase
+    const { data: rule, error: ruleErr } = await supabase
       .from("studio_recurring_break_rules")
       .select("practitioner_id")
       .eq("id", id)
       .eq("studio_id", studio.id)
       .maybeSingle();
+    if (ruleErr) {
+      logAvailabilityDbError("delete_recurring", "read", dbErrorCode(ruleErr));
+      return { ok: false, error: "Could not remove this break. Try again, and contact support if it keeps happening." };
+    }
     if (!scheduleEditorAllowed(practitioner, rule?.practitioner_id ?? null)) {
       return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
     }
