@@ -54,6 +54,7 @@ What replaces it (migration `0442`):
 
 - Each studio enters its own named taxes in `studio_taxes`: a label, a rate in thousandths of a percent (1 to 30000) and an effective-from date. Hone seeds none.
 - A tax is never edited in place. Ending it sets its effective-to date once. A rate change or a rename is a new tax.
+- A tax whose start date is still after today in the studio's timezone can be withdrawn by the owner (`withdraw_studio_tax`), which deletes it. A tax that has started, or that a service is pointed at, cannot be withdrawn. No sale can reference a tax before its start date.
 - Each service has one choice: no tax configured (no row), exempt, or one named tax added to the price (`exclusive`) or included in it (`inclusive`). Taxes on one service never compound or stack.
 - `studio_tax_settings` keeps the registration number, the accountant-confirmed rules and collection on or off. It no longer holds a tax name, a rate or a pricing mode.
 - Collection can be turned on only when at least one service has a named tax.

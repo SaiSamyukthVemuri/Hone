@@ -100,7 +100,11 @@ begin
     return new;
   end if;
   if tg_op = 'DELETE' then
-    if exists (select 1 from public.studios s where s.id = old.studio_id) then
+    -- Two deletes are allowed: the studio itself is being erased, or withdraw_studio_tax is removing a tax that has not
+    -- started yet in the studio's own timezone. Everything else ends a tax instead.
+    if exists (select 1 from public.studios s where s.id = old.studio_id)
+       and not (coalesce(current_setting('hone.withdraw_studio_tax', true), '') = old.id::text
+                and old.effective_from > (select (now() at time zone s.timezone)::date from public.studios s where s.id = old.studio_id)) then
       raise exception 'studio_taxes: a tax is never deleted; end it instead' using errcode = '23514';
     end if;
     return old;
@@ -298,6 +302,40 @@ begin
 end;
 $$;
 
+-- Withdraw a tax that has not started yet (its start date is after today in the studio's timezone), so a mistyped future
+-- tax never has to be charged before it can be ended. The row is deleted: no sale can reference it, because nothing
+-- writes the sale tax columns yet and a sale is dated on or after a tax's start. A tax a service is pointed at is
+-- refused until the service changes, so the collection switch never loses its taxed service underneath it.
+create function public.withdraw_studio_tax(p_studio_id uuid, p_studio_tax_id uuid)
+returns table (result text)
+language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_tax public.studio_taxes%rowtype;
+  v_today date;
+begin
+  perform public.session_actor_practitioner(p_studio_id);
+  if not public.is_studio_owner(p_studio_id) then
+    return query select 'not_owner'::text; return;
+  end if;
+  select * into v_tax from public.studio_taxes t where t.id = p_studio_tax_id and t.studio_id = p_studio_id for update;
+  if v_tax.id is null then
+    return query select 'not_found'::text; return;
+  end if;
+  select (now() at time zone s.timezone)::date into v_today from public.studios s where s.id = p_studio_id;
+  if v_today is null or v_tax.effective_from <= v_today then
+    return query select 'started'::text; return;
+  end if;
+  if exists (select 1 from public.studio_tax_services ts where ts.studio_tax_id = v_tax.id) then
+    return query select 'in_use'::text; return;
+  end if;
+  perform set_config('hone.withdraw_studio_tax', v_tax.id::text, true);
+  delete from public.studio_taxes where id = v_tax.id;
+  perform set_config('hone.withdraw_studio_tax', '', true);
+  return query select 'withdrawn'::text;
+end;
+$$;
+
 create function public.set_studio_tax_service_choice(
   p_studio_id uuid, p_service_id uuid, p_choice text, p_studio_tax_id uuid, p_pricing_mode text
 ) returns table (result text)
@@ -350,6 +388,7 @@ revoke all privileges on function public.record_studio_tax_rules(uuid, integer, 
 revoke all privileges on function public.set_studio_tax_collection(uuid, integer, boolean) from public, anon, authenticated, service_role;
 revoke all privileges on function public.create_studio_tax(uuid, text, integer, date) from public, anon, authenticated, service_role;
 revoke all privileges on function public.end_studio_tax(uuid, uuid, date) from public, anon, authenticated, service_role;
+revoke all privileges on function public.withdraw_studio_tax(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.set_studio_tax_service_choice(uuid, uuid, text, uuid, text) from public, anon, authenticated, service_role;
 
 grant execute on function public.set_studio_tax_settings(uuid, integer, text, date) to authenticated;
@@ -357,6 +396,7 @@ grant execute on function public.record_studio_tax_rules(uuid, integer, text, bo
 grant execute on function public.set_studio_tax_collection(uuid, integer, boolean) to authenticated;
 grant execute on function public.create_studio_tax(uuid, text, integer, date) to authenticated;
 grant execute on function public.end_studio_tax(uuid, uuid, date) to authenticated;
+grant execute on function public.withdraw_studio_tax(uuid, uuid) to authenticated;
 grant execute on function public.set_studio_tax_service_choice(uuid, uuid, text, uuid, text) to authenticated;
 
 do $$
@@ -384,6 +424,7 @@ begin
       'public.set_studio_tax_collection(uuid,integer,boolean)',
       'public.create_studio_tax(uuid,text,integer,date)',
       'public.end_studio_tax(uuid,uuid,date)',
+      'public.withdraw_studio_tax(uuid,uuid)',
       'public.set_studio_tax_service_choice(uuid,uuid,text,uuid,text)',
       'public.studio_taxes_guard()'] loop
     if has_function_privilege('anon', f, 'execute') then
@@ -395,6 +436,7 @@ begin
      or has_function_privilege('service_role', 'public.set_studio_tax_collection(uuid,integer,boolean)', 'execute')
      or has_function_privilege('service_role', 'public.create_studio_tax(uuid,text,integer,date)', 'execute')
      or has_function_privilege('service_role', 'public.end_studio_tax(uuid,uuid,date)', 'execute')
+     or has_function_privilege('service_role', 'public.withdraw_studio_tax(uuid,uuid)', 'execute')
      or has_function_privilege('service_role', 'public.set_studio_tax_service_choice(uuid,uuid,text,uuid,text)', 'execute')
      or has_function_privilege('authenticated', 'public.studio_taxes_guard()', 'execute') then
     raise exception '0442: a command is executable by a role it was not granted to' using errcode = '55000';
