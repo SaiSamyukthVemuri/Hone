@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Stripe from "stripe";
+import { STRIPE_NO_INTENT_CREATED } from "@/lib/billing/manual-fee-attempt-state";
 
 // HON-11 #1, CHARGE. A Stripe error that does not prove "no money moved" must
 // never be recorded as a terminal `failed`.
@@ -38,14 +39,16 @@ const h = vi.hoisted(() => ({
   rows: {} as Record<string, unknown>,
   claimResult: "claimed" as string,
   claimUpdatedAt: null as string | null,
+  sdk: null as Stripe | null,
   /** Negative control: restore the pre-HON-11 rule. */
   legacyRule: false,
 }));
 
 const fakeStripe = {
   paymentIntents: {
-    create: async (_params: unknown, opts: { idempotencyKey: string }) => {
+    create: async (params: unknown, opts: { idempotencyKey: string }) => {
       h.createKeys.push(opts.idempotencyKey);
+      if (h.sdk) return h.sdk.paymentIntents.create(params as Stripe.PaymentIntentCreateParams, opts);
       if (h.createReply) return h.createReply;
       throw h.createError;
     },
@@ -214,6 +217,7 @@ beforeEach(() => {
   h.updates = [];
   h.claimResult = "claimed";
   h.claimUpdatedAt = null;
+  h.sdk = null;
   h.legacyRule = false;
   h.rows = {
     payment_charge_attempts: ATTEMPT_ROW,
@@ -697,4 +701,40 @@ describe("B3: a pending attempt with no PaymentIntent id is re-sent only while S
     expect(minutes).toBe(60);
     expect(minutes).toBeLessThan(24 * 60);
   });
+});
+
+// B3, REPRODUCED. stripe-node resends a create on a lost connection, under the
+// same idempotency key, inside ONE runner call (maxNetworkRetries defaults to 2;
+// the fee path already turns this off). If that resend is refused before Stripe's
+// idempotency layer (401 key not valid, 403 no access to the connected account),
+// the runner sees a definitive refusal on a "claimed" attempt and records failed
+// plus no_intent_created, although the lost first request may have charged the
+// card. failed frees the session, a new attempt gets a new key, and a second run
+// charges the client again. Driven through the real SDK with a fake fetch.
+describe("B3: an SDK resend that is refused never frees an attempt whose first send was lost", () => {
+  function sdkWithLostFirstSend(refusal: { status: number; body: unknown }) {
+    let sends = 0;
+    const fetchFn = async () => {
+      sends += 1;
+      if (sends === 1) throw new TypeError("fetch failed: the connection closed after Stripe accepted the request");
+      return new Response(JSON.stringify(refusal.body), { status: refusal.status, headers: { "content-type": "application/json", "request-id": "req_test" } });
+    };
+    const client = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+    return { client };
+  }
+  const REFUSALS: Array<[string, { status: number; body: unknown }]> = [
+    ["401 authentication_error", { status: 401, body: { error: { type: "invalid_request_error", message: "Invalid API Key provided" } } }],
+    ["403 permission_error", { status: 403, body: { error: { type: "invalid_request_error", message: "The provided key does not have access to account" } } }],
+  ];
+  for (const [name, refusal] of REFUSALS) {
+    it(`${name} on the resend: the attempt stays pending for manual review, with no failed and no 'no intent' fact`, async () => {
+      h.sdk = sdkWithLostFirstSend(refusal).client;
+      const result = await run();
+      expect({
+        outcome: result.outcome,
+        wroteFailed: wroteFailed(),
+        recordedNoIntent: h.updates.some((u) => u.stripe_status === STRIPE_NO_INTENT_CREATED),
+      }).toEqual({ outcome: "needs_manual_review", wroteFailed: false, recordedNoIntent: false });
+    });
+  }
 });
