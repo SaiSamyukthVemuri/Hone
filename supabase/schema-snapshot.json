@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
+    "count": 305,
     "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "sha256": "de7fd88d9f2fa572b408fd3b62944df2001ad1c85ee7b4c1a506453d345bbf58"
   },
   "public": {
     "tables": [
@@ -637,6 +637,7 @@
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
+      "set_service_practitioners_locked",
       "set_session_aftercare_explained",
       "set_session_performer",
       "set_session_price",

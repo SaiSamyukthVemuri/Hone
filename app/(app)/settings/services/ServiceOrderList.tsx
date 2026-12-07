@@ -21,6 +21,7 @@ export type OrderRow = {
   colorKey: ServiceColorKey | null;
   editor: React.ReactNode;
   visibility: React.ReactNode;
+  practitioners?: React.ReactNode;
 };
 
 type MenuGroup = { label: string; ids: string[] };
@@ -289,7 +290,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
             const isCurrent = current === id;
             return (
               <div id={`service-editor-${id}`} key={id} hidden={!isCurrent}>
-                {(isCurrent || visited.has(id)) && (
+                {(isCurrent || visited.has(id)) && (<>
                   <div key={formKeys[id] ?? 0}>
                     {row ? row.editor : createEditor}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
@@ -306,7 +307,9 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
                       }}>Discard edits</Button>
                     </div>
                   </div>
-                )}
+                  {}
+                  {row?.practitioners}
+                </>)}
               </div>
             );
           })}
