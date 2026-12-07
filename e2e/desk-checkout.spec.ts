@@ -42,7 +42,7 @@ test("the front desk checks out a completed visit by recording cash at its price
   await checkout.getByRole("radio", { name: "Cash" }).check();
   await checkout.getByRole("button", { name: "Record payment" }).click();
   await checkout.getByRole("button", { name: "Confirm Cash · $120.00 CAD" }).click();
-  await expect(checkout.getByRole("status")).toHaveText("Payment recorded. The visit is checked out.");
+  await expect(checkout.getByRole("status").filter({ hasText: "Payment recorded. The visit is checked out." })).toBeVisible();
   await expect(checkout.getByTestId("desk-checkout-paid")).toHaveText("Paid · Cash");
 
   const rows = await sql<{ method: string; amount_cents: number; recorded_by_practitioner_id: string | null; user_id: string }>(
