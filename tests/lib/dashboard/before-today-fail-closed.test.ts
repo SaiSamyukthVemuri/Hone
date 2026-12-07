@@ -327,8 +327,12 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const PREVIEWS = read("lib/dashboard/before-today-previews.ts");
 describe("no read on this path may discard its error again", () => {
   it("every read goes through the fail-closed wrapper", () => {
-    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
-    expect(PREVIEWS.match(/readRows\(\s*\n?\s*"before_today_previews_/g)?.length).toBe(4);
+    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(3);
+    expect(PREVIEWS.match(/readRows\(\s*\n?\s*"before_today_previews_/g)?.length).toBe(2);
+    expect(PREVIEWS.match(/readRowsInChunks\(\s*\n?\s*"before_today_previews_/g)?.length).toBe(1);
+    expect(PREVIEWS).toMatch(
+      /try \{\s*areasByBlock = await getSessionBlockAreasByBlockIds\([\s\S]{0,400}?\} catch \{[\s\S]{0,400}?areasFailed = true;/,
+    );
     expect(PREVIEWS).not.toMatch(/const \{ data[^}]*\} = await supabase/);
   });
   it("both failure channels are handled, not just PostgREST's", () => {

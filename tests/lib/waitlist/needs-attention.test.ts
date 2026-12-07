@@ -75,3 +75,57 @@ describe("loadNeedsAttention", () => {
     expect(await loadNeedsAttention(db, "s")).toEqual({ kind: "unknown" });
   });
 });
+
+// The redeemed-invitation read is CHUNKED (lib/dashboard/in-chunks.ts): up to
+// 1,000 entry ids in one `.in()` overran the gateway's ~8 KiB request line.
+describe("loadNeedsAttention — chunked redeemed read", () => {
+  // Answers each invitations request from ITS OWN id list, so a dropped or
+  // duplicated chunk changes the total; `failChunk` errors one request.
+  function chunkDb(entries: Array<{ id: string; name: string }>, failChunk: number | null) {
+    const calls: Array<{ ids: string[]; studio: unknown }> = [];
+    const db = {
+      from(table: string) {
+        let ids: string[] = [];
+        let studio: unknown = null;
+        const b: Record<string, unknown> = {};
+        Object.assign(b, {
+          select() { return b; },
+          eq(col: string, v: unknown) { if (col === "studio_id") studio = v; return b; },
+          in(_c: string, v: string[]) { ids = v; return b; },
+          not() { return b; }, order() { return b; }, limit() { return b; },
+          then(res: (v: unknown) => unknown) {
+            if (table === "new_client_waitlist_entries") {
+              return Promise.resolve({ data: entries, count: entries.length, error: null }).then(res);
+            }
+            calls.push({ ids, studio });
+            if (failChunk !== null && calls.length - 1 === failChunk) {
+              return Promise.resolve({ data: null, error: { code: "x" } }).then(res);
+            }
+            return Promise.resolve({ data: ids.map((entry_id) => ({ entry_id })), error: null }).then(res);
+          },
+        });
+        return b;
+      },
+    } as unknown as SupabaseClient;
+    return { db, calls };
+  }
+  const many = Array.from({ length: 250 }, (_, i) => entry(`e${String(i).padStart(3, "0")}`));
+
+  it("250 invited entries: every chunk is read, studio-scoped, and the total is complete", async () => {
+    const { db, calls } = chunkDb(many, null);
+    const r = await loadNeedsAttention(db, "studio-a");
+    expect(r.kind === "ok" && r.total).toBe(250);
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    for (const c of calls) {
+      expect(c.studio).toBe("studio-a");
+      expect(c.ids.length).toBeLessThanOrEqual(80);
+    }
+    expect(calls.flatMap((c) => c.ids).sort()).toEqual(many.map((m) => m.id).sort());
+  });
+
+  it("one failed chunk makes the whole answer unknown, never a smaller total", async () => {
+    const { db, calls } = chunkDb(many, 1);
+    expect(await loadNeedsAttention(db, "studio-a")).toEqual({ kind: "unknown" });
+    expect(calls.length).toBeGreaterThanOrEqual(3); // the seam fired on a later chunk
+  });
+});

@@ -18,6 +18,7 @@ import type {
 import type { BlockArea } from "@/lib/sessions/block-areas";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { mayBeTruncated } from "@/lib/supabase/row-cap";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
 
 const MAX_BATCH_CANDIDATE_ROWS = 600;
 
@@ -378,13 +379,21 @@ export async function loadLastChartedTreatmentsForClients(input: {
   let blocksBySession = new Map<string, RawBlock[]>();
   let blocksUnavailable = false;
   if (allCandidateIds.length > 0) {
-    const { data: blockData, error: blockError } = await supabase
-      .from("session_blocks")
-      .select(BLOCK_COLUMNS)
-      .eq("studio_id", input.studioId)
-      .in("session_id", allCandidateIds)
-      .is("deleted_at", null)
-      .order("sort_order", { ascending: true });
+    let blockError = null as { code?: unknown } | null;
+    const blockRead = await readInChunks<RawBlock>(allCandidateIds, async (chunk) => {
+      const res = await supabase
+        .from("session_blocks")
+        .select(BLOCK_COLUMNS)
+        .eq("studio_id", input.studioId)
+        .in("session_id", chunk)
+        .is("deleted_at", null)
+        .order("sort_order", { ascending: true });
+      if (res.error && !blockError) blockError = res.error as { code?: unknown };
+      return {
+        data: (res.data ?? null) as unknown as RawBlock[] | null,
+        error: res.error ? dbErrorCode(res.error) : null,
+      };
+    });
     if (blockError) {
       console.error(
         JSON.stringify({
@@ -396,7 +405,7 @@ export async function loadLastChartedTreatmentsForClients(input: {
         }),
       );
       blocksUnavailable = true;
-    } else if (mayBeTruncated((blockData ?? []).length)) {
+    } else if (!blockRead.ok) {
       console.error(
         JSON.stringify({
           event: "appointment_prep_blocks_batch_row_cap_reached",
@@ -409,7 +418,9 @@ export async function loadLastChartedTreatmentsForClients(input: {
       blocksUnavailable = true;
     } else {
       blocksBySession = groupBlocksBySession(
-        (blockData ?? []) as unknown as RawBlock[],
+        blockRead.rows.sort(
+          (a, b) => (a.sort_order ?? Number.POSITIVE_INFINITY) - (b.sort_order ?? Number.POSITIVE_INFINITY),
+        ),
       );
     }
   }
