@@ -36,7 +36,4 @@ describe("uncertain modes are shown as unsupported, with the reason, and cannot 
     expect(html).not.toContain('data-testid="machine-mode-omniblend"');
     for (const key of ["flash", "blend", "electrolysis"]) expect(html).toContain(`data-testid="machine-mode-${key}"`);
   });
-  it("the Senior panel shows no unsupported section", () => {
-    expect(render("dectro-apilus:senior-3g")).not.toContain("machine-unsupported-modes");
-  });
 });

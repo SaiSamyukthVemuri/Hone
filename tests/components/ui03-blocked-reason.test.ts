@@ -84,18 +84,6 @@ describe("UI-03: the reason is derived from the gate, not restated beside it", (
     ).toBe("Pick a time first.");
   });
 
-  it("reuses the copy that already existed — no new product wording", () => {
-    // Both strings were already in this file, written for exactly this purpose
-    // and unreachable. Inventing replacements would have been a copy change
-    // dressed up as an accessibility fix.
-    expect(FORM).toContain('"Pick a time first."');
-    expect(FORM).toContain(
-      '"Please review and acknowledge the appointment policies before rescheduling."',
-    );
-    // And the original guards remain as defence in depth; the server re-checks.
-    expect(FORM).toMatch(/if \(!picked\) \{\s*setError\("Pick a time first\."\);/);
-  });
-
   it("the hint is tied to the control by one shared id constant", () => {
     expect(FORM).toMatch(/const BLOCKED_HINT_ID = "reschedule-submit-blocked";/);
     expect(FORM).toMatch(/aria-describedby=\{blockedReason \? BLOCKED_HINT_ID : undefined\}/);

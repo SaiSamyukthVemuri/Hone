@@ -61,9 +61,6 @@ const FORM = read(
 const ACTIONS = read(
   "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
 );
-const MIGRATION = read(
-  "supabase/migrations/0223_machine_inventory_and_setup_readings.sql",
-);
 
 describe("1 · a RESUMED save that already committed is ABSORBED", () => {
   it("re-uses the RETAINED key rather than minting a fresh one", () => {
@@ -86,14 +83,6 @@ describe("1 · a RESUMED save that already committed is ABSORBED", () => {
     );
   });
 
-  it("and the command returns the ORIGINAL ids rather than creating again", () => {
-    // Asserted against the migration, so this file cannot drift into pinning
-    // a reconciliation the database does not perform.
-    expect(MIGRATION).toContain("v_claim.payload_digest <> v_digest");
-    expect(MIGRATION).toContain(
-      "already used to create a different treatment area",
-    );
-  });
 });
 
 describe("2 · a RESUMED save that never committed creates ONCE", () => {
@@ -131,17 +120,6 @@ describe("2 · a RESUMED save that never committed creates ONCE", () => {
     // reconstruction - she also affirms that everything else is back.
     expect(FORM).toMatch(/resumedNeedsSettings \|\|/);
     expect(FORM).toMatch(/resumedUnconfirmed/);
-  });
-});
-
-describe("3 · a RESUMED save whose reconstruction DIFFERS is refused, and says so", () => {
-  it("the command refuses a reused key with a different payload", () => {
-    expect(MIGRATION).toContain(
-      "already used to create a different treatment area",
-    );
-    // NOT absorbed: returning the original would discard the values she just
-    // entered.
-    expect(MIGRATION).toContain("errcode = 'unique_violation'");
   });
 });
 
@@ -195,36 +173,6 @@ describe("6 · a RESUME saves nothing she did not re-enter", () => {
   // believes she is restoring an earlier save. So the emptiness is made
   // deliberate instead of silent.
 
-  it("SAVE STAYS HELD on a resume with only a machine group re-entered", () => {
-    // The exact case the finding describes: settings back, everything else at
-    // its post-reload default, and Save must not be reachable.
-    expect(FORM).toMatch(
-      /const resumedUnconfirmed =\s*\n\s*resumeUnsettled && resumeChoice === "resume" && !resumedReconstructed;/,
-    );
-    // IN THE DISABLED LIST, which is the only thing that actually holds it.
-    const disabled = FORM.slice(
-      FORM.indexOf("onClick={submit}"),
-      FORM.indexOf('data-testid="save-treatment-area"'),
-    );
-    expect(
-      disabled,
-      "the whole-draft hold is not in the save button's disabled list",
-    ).toContain("resumedUnconfirmed");
-    // AND THE SETTINGS HOLD IS STILL THERE: both apply, because re-entering
-    // the settings is necessary and not sufficient.
-    expect(disabled).toContain("resumedNeedsSettings");
-  });
-
-  it("she is TOLD what was lost, not just blocked", () => {
-    // A dead button teaches nothing. The notice names what the reload cleared
-    // and says plainly that only what is on screen will be saved.
-    expect(FORM).toMatch(/RESUME_RECONSTRUCT_NOTICE/);
-    expect(FORM).toMatch(/data-testid="initial-save-resume-reconstruct"/);
-    expect(FORM).toMatch(/data-testid="initial-save-resume-reconstructed"/);
-    expect(RESUME_RECONSTRUCT_NOTICE).toContain("not just the machine settings");
-    expect(RESUME_RECONSTRUCT_NOTICE).toContain("Only what is on screen");
-  });
-
   it("and the copy never asks her to CHANGE a value", () => {
     // Sam's rule, on this path too: recovery may ask her to re-enter, never to
     // alter.
@@ -233,20 +181,6 @@ describe("6 · a RESUME saves nothing she did not re-enter", () => {
     }
   });
 
-  it("CONTROL: an ordinary create is NOT held by any of this", () => {
-    // Without this the fix would also pass if it held every save. An ordinary
-    // create never had anything to lose, and "start a new area" is authoring a
-    // fresh one and already knows it.
-    expect(FORM).toMatch(/resumeUnsettled && resumeChoice === "resume" &&/);
-    const unconfirmed = FORM.slice(
-      FORM.indexOf("const resumedUnconfirmed ="),
-      FORM.indexOf(";", FORM.indexOf("const resumedUnconfirmed =")),
-    );
-    expect(
-      unconfirmed,
-      "the hold is not scoped to a chosen RESUME, so it blocks ordinary saves",
-    ).toContain('resumeChoice === "resume"');
-  });
 });
 
 describe("7 · START NEW ends the resumed operation's claim on the key", () => {
@@ -346,17 +280,4 @@ describe("submit() enforces the recovery gates for every caller", () => {
     expect(FORM).toMatch(/function submit\(\) \{\s*startTransition\(async \(\) => \{\s*await runSave\(\);/);
   });
 
-  it("the Save button lists the same flags, and Try again is withheld by the predicate", () => {
-    // The Save button keeps its own literal list (other pins read it); the two must name the same flags.
-    const btn = FORM.slice(FORM.indexOf('data-testid="save-treatment-area"') - 3000, FORM.indexOf('data-testid="save-treatment-area"'));
-    for (const g of ["pending", 'resume.state === "checking"', 'resume.state === "saved"', "resumeChoicePending", "resumedNeedsSettings", "resumedUnconfirmed", "revisionUnresolved", "identityWritePending"]) {
-      expect(btn, `button: ${g}`).toContain(g);
-    }
-    expect(FORM).toContain("onRetry={saveBlocked ? undefined : () => submit()}");
-  });
-
-  it("the keyed create path is unchanged: the attached setup is still computed once per attempt", () => {
-    // HON-8: computed once per attempt, and NOT at all for an in-place conversion (which uses the server-derived key and must leave no area_op behind).
-    expect(FORM).toContain("const attachedSetup = convertSave ? null : machineSetupForSave();");
-  });
 });

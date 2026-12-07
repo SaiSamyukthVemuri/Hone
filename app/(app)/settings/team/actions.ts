@@ -215,7 +215,7 @@ export async function invitePractitionerAction(
     if (error.code === PG_UNIQUE_VIOLATION) {
       return {
         ok: false,
-        error: `${email} already has a pending invite at another studio. Ask them to accept or revoke that one first.`,
+        error: `${email} can't be invited right now because an earlier invitation to this address is still open. Contact Hone support to clear it, then invite them again.`,
       };
     }
     return { ok: false, error: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };

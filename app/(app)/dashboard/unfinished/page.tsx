@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { getPractitionersForStudio, requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { practitionerFilterForScope, resolveRosterScope, rosterScopeParam, type RosterScope } from "@/lib/dashboard/roster-scope";
+import { RosterScopeToggle } from "../roster-scope-toggle";
 import { loadUnfinishedPage, parseUnfinishedPage, UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 import { unfinishedTotalLabel } from "../unfinished-visits-note";
 
@@ -11,21 +13,43 @@ function fmt(iso: string, tz: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 }
 
-export default async function UnfinishedVisitsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
-  const { studio } = await requirePractitionerWithStudio();
+export default async function UnfinishedVisitsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string | string[]; who?: string | string[] }>;
+}) {
+  const { studio, practitioner } = await requirePractitionerWithStudio();
+  const isOwner = practitioner.role === "owner";
   const sp = await searchParams;
   const page = parseUnfinishedPage(sp.page);
+  // HON-48 B1: the same Mine / Everyone choice as the dashboard, with the same role defaults. It narrows the studio-scoped read
+  // to the viewer's own visits for Mine; it never widens it.
+  const scope = resolveRosterScope(sp.who, { isOwner });
+  const who = rosterScopeParam(scope, { isOwner });
+  const mine = scope === "mine";
   let result: Awaited<ReturnType<typeof loadUnfinishedPage>> | null = null;
   try {
-    result = await loadUnfinishedPage(studio.id, new Date().toISOString(), page);
+    result = await loadUnfinishedPage(studio.id, new Date().toISOString(), page, practitionerFilterForScope(scope, practitioner.id));
   } catch {
     result = null;
   }
-  const href = (p: number) => `${UNFINISHED_VIEW_ALL_HREF}?page=${p}`;
+  const team = await getPractitionersForStudio(studio.id).then((rows) => rows.length > 1).catch(() => false);
+  const query = (p: number | null, w: string | null) => {
+    const params = new URLSearchParams();
+    if (p !== null && p > 1) params.set("page", String(p));
+    if (w) params.set("who", w);
+    const q = params.toString();
+    return q ? `${UNFINISHED_VIEW_ALL_HREF}?${q}` : UNFINISHED_VIEW_ALL_HREF;
+  };
+  const href = (p: number) => query(p, who);
+  const scopeHref = (s: RosterScope) => query(null, rosterScopeParam(s, { isOwner }));
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-6">
-      <p className="text-sm"><Link href="/dashboard" className="underline underline-offset-2">Back to dashboard</Link></p>
-      <h1 className="mt-2 text-xl font-semibold">Visits not finished</h1>
+      <p className="text-sm"><Link href={who ? `/dashboard?who=${who}` : "/dashboard"} className="underline underline-offset-2">Back to dashboard</Link></p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">{mine ? "Your visits not finished" : "Visits not finished"}</h1>
+        {team && <RosterScopeToggle scope={scope} mineHref={scopeHref("mine")} everyoneHref={scopeHref("everyone")} />}
+      </div>
       {result === null ? (
         <p data-testid="unfinished-list-unavailable" className="mt-4 text-sm">Could not load the list. Nothing was changed. Reload to try again.</p>
       ) : result.total === 0 ? (
@@ -33,7 +57,7 @@ export default async function UnfinishedVisitsPage({ searchParams }: { searchPar
       ) : (
         <>
           <p data-testid="unfinished-list-total" className="mt-1 text-sm text-neutral-600 dark:text-neutral-300">
-            {unfinishedTotalLabel(result.total)}. Page {result.page} of {result.pageCount}. Opening a visit does not finish, send or charge anything.
+            {unfinishedTotalLabel(result.total, mine)}. Page {result.page} of {result.pageCount}. Opening a visit does not finish, send or charge anything.
           </p>
           <ul data-testid="unfinished-list" className="mt-4 divide-y divide-neutral-200 dark:divide-neutral-800">
             {result.rows.map((r) => (

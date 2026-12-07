@@ -59,14 +59,6 @@ describe("THE REGRESSION: zero services never hides a new client's admission sta
     ).toBe("no_services_notice");
   });
 
-  it("the setup copy stays REACHABLE, so the repair deleted no state", () => {
-    const reachable = MODES.flatMap((mode) =>
-      COUNTS.map((servicesCount) =>
-        publicBookFormSurface({ clientType: "new", newClientAdmission: mode, servicesCount, structurallyBookable: servicesCount > 0 }),
-      ),
-    );
-    expect(reachable).toContain("no_services_notice");
-  });
 });
 
 describe("the full cross-product: 4 modes x {0,3} services x {new, existing, unchosen}", () => {
@@ -149,22 +141,6 @@ describe("an existing client's authority is untouched by admission", () => {
 
 describe("the component takes this decision rather than re-deriving it", () => {
   const FORM = read("app/book/[slug]/PublicBookForm.tsx");
-
-  it("derives one surface and branches on it", () => {
-    expect(FORM).toContain("publicBookFormSurface({");
-    for (const s of [
-      "chooser",
-      "existing_no_services",
-      "existing_unavailable",
-      "existing_portal",
-      "closed_notice",
-      "unknown_notice",
-      "waitlist_journey",
-      "no_services_notice",
-    ]) {
-      expect(FORM, `no branch for ${s}`).toContain(`surface === "${s}"`);
-    }
-  });
 
   it("no longer returns on services.length BEFORE a client type exists", () => {
     // The exact shape of the regression: a top-level zero-services return

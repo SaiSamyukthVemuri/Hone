@@ -266,12 +266,12 @@ for (const device of DEVICES) {
       await expect(recorded).toContainText("3");
       await noOverflow(page);
       // ... and the client's pages. FINDING (stated, asserted): the client's Overview names the area ("Treatment area: Left Chin") but prints no pulse or
-      // readings for any area, and the Treatment tab lists no session areas at all, so neither can show 1 or 3; both must carry no "pulse" text.
+      // readings for any area, and the Notes tab (formerly Treatment) lists no session areas at all, so neither can show 1 or 3; both must carry no "pulse" text.
       await page.goto(`/clients/${s.clientId}?tab=overview`);
       await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
       await expect(page.locator("body")).toContainText("Left Chin", { timeout: T });
       await expect(page.locator("body")).not.toContainText(/\bpulses?\b/i);
-      await page.goto(`/clients/${s.clientId}?tab=treatment`);
+      await page.goto(`/clients/${s.clientId}?tab=notes`);
       await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: T });
       await expect(page.locator("body")).not.toContainText(/\bpulses?\b/i);

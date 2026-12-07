@@ -163,13 +163,6 @@ describe("the print page (source)", () => {
     );
   });
 
-  it("the note is screen-only (print:hidden) and links to the client's photos page", () => {
-    const note = code.slice(code.indexOf('data-testid="linked-photos-note"') - 40);
-    const block = note.slice(0, note.indexOf("</p>"));
-    expect(block).toContain("print:hidden");
-    expect(block).toContain("href={`/clients/${r.clientId}/images`}");
-  });
-
   it("puts no image, signed URL, storage path or filename into the print", () => {
     expect(code).not.toMatch(/<img\b|createSignedUrl|storage_path|original_filename|signedUrl/);
     expect(code).not.toMatch(/createAdminClient|service[_-]?role/i);

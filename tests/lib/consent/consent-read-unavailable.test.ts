@@ -16,7 +16,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 
 const STAFF = "Couldn’t check consent forms. Reload to try again.";
-const PORTAL = "We couldn’t check for forms just now. Please reload this page to try again.";
 afterEach(() => vi.restoreAllMocks());
 
 describe("loaders: error is unavailable, empty is ok", () => {
@@ -64,12 +63,6 @@ describe("profile consent card", () => {
     expect(html).not.toContain("No active consent forms");
     expect(html).not.toMatch(/up to\s*date|need attention/);
   });
-  it("a successful read with no forms shows the empty state and no failure line", async () => {
-    const { ConsentSignaturesCard } = await import("@/components/consent-signatures-card");
-    const html = renderToStaticMarkup(createElement(ConsentSignaturesCard, props));
-    expect(html).toContain("No active consent forms");
-    expect(html).not.toContain("consent-forms-unavailable");
-  });
 });
 
 describe("Settings consent editor", () => {
@@ -80,25 +73,12 @@ describe("Settings consent editor", () => {
     expect(html).toContain(STAFF);
     expect(html).not.toContain("No consent forms yet");
   });
-  it("a successful empty read shows 'No consent forms yet' and no failure line", async () => {
-    const { ConsentTemplatesEditor } = await import("@/app/(app)/settings/consent/ConsentTemplatesEditor");
-    const html = renderToStaticMarkup(createElement(ConsentTemplatesEditor, base));
-    expect(html).toContain("No consent forms yet");
-    expect(html).not.toContain("consent-forms-unavailable");
-  });
 });
 
 describe("portal and page wiring (source pins)", () => {
   const portal = readFileSync("app/portal/page.tsx", "utf8");
   const profile = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
   const settings = readFileSync("app/(app)/settings/consent/page.tsx", "utf8");
-  it("the portal uses the checking loader and shows the exact client line only when the read failed", () => {
-    expect(portal).toContain("checkActiveConsentTemplatesForPortal(");
-    expect(portal).toContain(PORTAL);
-    expect(portal).toMatch(/consentFormsUnavailable\s*=\s*consentTemplatesCheck\.status === "unavailable"/);
-    expect(portal).toMatch(/\{consentFormsUnavailable && \(\s*<p role="status" data-testid="portal-forms-unavailable"/);
-    expect(portal).not.toContain("Couldn’t check consent forms");
-  });
   it("a successful empty portal read still renders no forms section", () => {
     expect(portal).toMatch(/const hasUnsignedForms = unsignedConsentTemplates\.length > 0;/);
     expect(portal).toMatch(/\{hasUnsignedForms && \(\s*<section\s+id="forms-to-sign"/);

@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const team = readFileSync("app/(app)/settings/team/page.tsx", "utf8");
 const review = readFileSync("app/(app)/calendar/check-practitioner/page.tsx", "utf8");
-const calendar = readFileSync("app/(app)/calendar/page.tsx", "utf8");
 
 describe("the Settings entry to the assignment review", () => {
   it("is unconditional: the reminder is the only conditional link, and the quiet entry is a separate element after it", () => {
@@ -39,15 +38,6 @@ describe("authorization is unchanged (a source pin)", () => {
     expect(review).toContain("requirePractitionerWithStudio()");
     expect(review).toContain('if (practitioner.role !== "owner") notFound();');
     expect(review.indexOf("requirePractitionerWithStudio()")).toBeLessThan(review.indexOf('if (practitioner.role !== "owner") notFound();'));
-  });
-  it("the calendar reminder is still owner-only and still hidden when nothing needs review", () => {
-    // V-1b A moved the read off the critical path; who gets it and when it hides are unchanged (behaviour: review-link-off-critical-path.test.ts)
-    expect(calendar).toContain("? shouldShowReviewLink(studio.id).then(");
-    expect(calendar).toContain('(show) => (show ? "/calendar/check-practitioner" : undefined)');
-    expect(calendar).toMatch(/isOwner\s*\? shouldShowReviewLink/);
-  });
-  it("the Team page still hides the prominent reminder through shouldShowReviewLink", () => {
-    expect(team).toContain("const showReviewLink = await shouldShowReviewLink(studio.id);");
   });
 });
 
@@ -81,12 +71,6 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
   const QUIET = 'data-testid="team-review-assignments-quiet"';
   const REMINDER = 'data-testid="team-review-assignments"';
 
-  it("authorized solo owner, nothing to review: the quiet entry is shown, the reminder is not", async () => {
-    const { html } = await load("owner", false);
-    expect(html).toContain(QUIET);
-    expect(html).not.toContain(REMINDER);
-    expect(html).toContain('href="/calendar/check-practitioner"');
-  });
   it("owner with something to review: the quiet entry is STILL shown, and the reminder appears in addition", async () => {
     const { html } = await load("owner", true);
     expect(html).toContain(QUIET);

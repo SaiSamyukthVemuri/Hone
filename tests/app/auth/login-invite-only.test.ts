@@ -15,7 +15,7 @@ const ACTION = readFileSync(
   "utf8",
 );
 const PAGE = readFileSync(
-  path.resolve(__dirname, "../../../app/(auth)/login/page.tsx"),
+  path.resolve(__dirname, "../../../app/(auth)/login/LoginForm.tsx"),
   "utf8",
 );
 

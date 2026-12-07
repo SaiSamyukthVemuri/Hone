@@ -296,4 +296,4 @@ export function summarizeSnapshot(
  * WHY the number is unavailable, or they will read the absence as a defect.
  */
 export const ACTIVE_TREATMENT_BASIS =
-  "A client with an open treatment plan (the client's Treatment tab). Hone records no other explicit statement that someone is in a course of treatment, and a client record on its own is not one.";
+  "A client with an open treatment plan (on the client's Notes tab). Hone records no other explicit statement that someone is in a course of treatment, and a client record on its own is not one.";

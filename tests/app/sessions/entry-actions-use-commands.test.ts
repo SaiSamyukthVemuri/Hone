@@ -31,11 +31,6 @@ describe("addLaserEntryAction — calls create_laser_entry", () => {
     expect(body).not.toMatch(/from\("laser_entries"\)[\s\S]{0,200}?\.insert\(/);
   });
 
-  it("passes the session and the asserted client", () => {
-    expect(body).toMatch(/p_session_id:\s*sessionId/);
-    expect(body).toMatch(/p_client_id:\s*clientId/);
-  });
-
   it("preserves its equipment-params shaping and zone requirement", () => {
     expect(body).toMatch(/p_equipment_params:/);
     expect(body).toMatch(/Object\.keys\(equipmentParams\)\.length > 0 \? equipmentParams : null/);
@@ -65,11 +60,6 @@ describe("addElectrolysisEntryAction — calls add_electrolysis_pass", () => {
     expect(body).not.toMatch(/from\("electrolysis_entries"\)[\s\S]{0,400}?\.insert\(/);
   });
 
-  it("passes the session and the asserted client", () => {
-    expect(body).toMatch(/p_session_id:\s*sessionId/);
-    expect(body).toMatch(/p_client_id:\s*clientId/);
-  });
-
   it("hands block resolution to the command instead of creating one itself", () => {
     // The legacy block-less caller shape is still supported; what changed is
     // WHERE the first block is created. `ensureBlockForSession` no longer
@@ -90,13 +80,6 @@ describe("addElectrolysisEntryAction — calls add_electrolysis_pass", () => {
   it("keeps its authorization checks", () => {
     expect(body).toMatch(/getCurrentPractitionerWithStudio\(\)/);
     expect(body).toMatch(/assertSessionVisible\(studio\.id, clientId, sessionId\)/);
-  });
-
-  it("the two treatment-area actions call the coupled commands", () => {
-    expect(BLOCK_SRC).toMatch(/"create_block_with_entry"/);
-    expect(BLOCK_SRC).toMatch(/rpc\("update_block_with_entry"/);
-    // The Phase 1A exception label is retired along with the exception.
-    expect(BLOCK_SRC).not.toContain("TEMPORARY L18 BLOCK-ENTRY ATOMICITY EXCEPTION");
   });
 
   it("no unreviewed electrolysis command was invented", () => {

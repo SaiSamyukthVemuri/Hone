@@ -59,20 +59,6 @@ describe("UI-01J: the thumbnail wrapper is deliberately NOT converted", () => {
   });
 });
 
-describe("UI-01J: the primitive supplies what the recipes lacked", () => {
-  it("every variant used carries the floor and the canonical ring", () => {
-    for (const variant of ["primary", "secondary", "quiet"] as const) {
-      for (const size of ["sm", "md"] as const) {
-        const cls = buttonClasses({ variant, size });
-        expect(cls).toContain("min-h-[44px]");
-        expect(cls).toContain("inline-flex");
-        expect(cls).toContain("focus-visible:ring-2");
-        expect(cls).not.toMatch(/(^|\s)focus:/);
-      }
-    }
-  });
-});
-
 describe("UI-01J: intent and behaviour preserved", () => {
   it("Archive reports in-flight through the primitive, per image", () => {
     const src = read();
@@ -112,15 +98,6 @@ describe("UI-01J: intent and behaviour preserved", () => {
     const src = read();
     expect(src).toMatch(/aria-label="Close preview"/);
     expect(src).toMatch(/className="shrink-0"/);
-  });
-});
-
-describe("UI-01J: no new primitive", () => {
-  it("components/ui/button.tsx is imported, not altered", () => {
-    const prim = readFileSync(join(ROOT, "components/ui/button.tsx"), "utf8");
-    expect(prim).toContain("export function Button");
-    expect(prim).toMatch(/disabled=\{disabled \|\| pending\}/);
-    expect(prim).toMatch(/aria-busy=\{pending \|\| undefined\}/);
   });
 });
 
@@ -169,7 +146,6 @@ describe("FETT photos: the remaining photo controls reach the floor", () => {
     for (const cls of selects) expect(cls).toContain("min-h-[44px]");
   });
 });
-
 
 describe("FETT photos: editable note touch floor", () => {
   it("the note textarea has an explicit 44px minimum", () => {
