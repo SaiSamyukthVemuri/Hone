@@ -8,9 +8,6 @@ import { readSmsPermissionFacts } from "./consent-ledger-store";
 import { consentPredatesGrace, legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { normalizePhoneForSms } from "./phone";
 
-// Sam, 6 Dec: the legacy-consent grace is VISIBLE to the practitioner. This builds who is on it: an active client with an old row-only
-// consent, no worded consent (0409) and no standing STOP, judged by the SAME verdict the send path uses, for a reminder. Nothing is read
-// when the studio has no current grace. The phone is used only to read the 0410 facts; it is never returned.
 
 export type GraceClientRow = {
   id: string;
@@ -23,25 +20,17 @@ export type GraceClientRow = {
   archived_at: string | null;
 };
 
-/** The consent-renewal status. The sms-copy lane's request path adds "requested" and "declined". */
 export type GraceRenewal = "not_renewed";
 
 export type LegacyGraceRoster = {
   until: Date;
   onGrace: Array<{ clientId: string; displayName: string; renewal: GraceRenewal }>;
-  /** Clients whose facts could not be read: shown as a count, never silently dropped. */
   uncheckedCount: number;
-  /** The client list itself could not be read: the notice says so rather than claiming nobody is on grace. */
   listFailed?: true;
 };
 
 const BATCH = 10;
 
-/**
- * EVERY matching client, not the first 1000 (PostgREST's max_rows) (Codex P2 4818680409). Pages through the shared export paginator
- * with the boundary check keyed on `id`, so the caller's page factory must order by `id` and select it. Any page failure, or the table
- * moving under the read, returns null: the roster then shows "could not be loaded", never a partial list presented as complete.
- */
 export async function readGraceClientRows(makePage: PageFactory<GraceClientRow>): Promise<GraceClientRow[] | null> {
   const { data, error } = await fetchAllRows<GraceClientRow>(makePage, { rowKey: (r) => r.id });
   return error ? null : (data ?? []);
@@ -53,7 +42,6 @@ export async function loadLegacyGraceRoster(a: {
   env: Readonly<Record<string, string | undefined>>;
   now: Date;
   sender: string | null;
-  /** The studio's clients, or a reader called ONLY when the studio has a current grace (null = the read failed). */
   clients: ReadonlyArray<GraceClientRow> | (() => Promise<ReadonlyArray<GraceClientRow> | null>);
 }): Promise<LegacyGraceRoster | null> {
   const window = legacyConsentGraceWindow(a.env, a.now);
@@ -65,7 +53,6 @@ export async function loadLegacyGraceRoster(a: {
     rows = null;
   }
   if (!rows) return { until: window.until, onGrace: [], uncheckedCount: 0, listFailed: true };
-  // Only a consent recorded before the grace started is legacy (Codex P2 4820136861): the same rule the send path applies.
   const candidates = rows.filter(
     (c) => consentPredatesGrace(window, c.sms_consent_at) && c.archived_at === null && c.sms_opt_out_source !== "practitioner",
   );
@@ -92,10 +79,6 @@ export async function loadLegacyGraceRoster(a: {
   return { until: window.until, onGrace, uncheckedCount };
 }
 
-/**
- * For a page: the studio's roster with today's sender and clock. The service-role client is used ONLY for 0410's
- * sms_send_permission_facts (service_role only), for this server-resolved studio, and only when that studio has a current grace.
- */
 export function loadStudioLegacyGraceRoster(
   studioId: string,
   clients: () => Promise<ReadonlyArray<GraceClientRow> | null>,

@@ -8,12 +8,7 @@ import {
   APPOINTMENT_SMS_CONSENT_VERSION_FIELD,
   appointmentSmsConsentWording,
 } from "@/lib/sms/appointment-sms-copy";
-
-// 0409: the wording stored in sms_consent_events at booking is the wording the form RENDERED, and the version travels with the form.
-// The server records consent only for the version whose text it stores (tests/app/book/sec-004-public-booking-no-attach.test.ts).
-
 const decode = (s: string) => s.replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-
 describe("stored consent wording = rendered consent wording", () => {
   for (const studio of ["Willow Electrolysis", "  ", "O'Brien & Co"]) {
     it(`every stored line is rendered, in order, for studio "${studio}"`, () => {
@@ -23,7 +18,6 @@ describe("stored consent wording = rendered consent wording", () => {
       expect(spans.slice(0, stored.length)).toEqual(stored);
     });
   }
-
   it("the booking form submits the version of the wording it rendered", () => {
     const src = readFileSync("app/book/[slug]/PublicBookForm.tsx", "utf8");
     expect(src).toContain("fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, APPOINTMENT_SMS_CONSENT_VERSION);");

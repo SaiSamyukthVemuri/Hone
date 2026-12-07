@@ -1,13 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
-// HON-93: the one-studio pilot gate, proved on the REAL module at every call site that can reach the shared sender. The other unit
-// files run with the gate open (tests/setup/sms-studio-allowlist-open.ts); this file un-mocks it.
 vi.unmock("@/lib/sms/studio-allowlist");
-
 const sends: Array<{ to: string }> = [];
 const settles: Array<{ messageId: string; outcome: Record<string, unknown> }> = [];
-
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
   return {
@@ -43,7 +38,6 @@ vi.mock("@/lib/sms/consent-ledger-store", async (importOriginal) => ({
   noteProviderOptOut: () => Promise.resolve(),
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-
 import {
   SMS_STUDIO_ALLOWLIST_ENV,
   STUDIO_NOT_ALLOWLISTED,
@@ -54,12 +48,10 @@ import { SMS_SKIP_REASONS } from "@/lib/sms/delivery-ledger";
 import { passesConsentGate, type ConsentGateInput } from "@/lib/sms/consent-gate";
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
 import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
-
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const admin = {} as SupabaseClient;
 const notSuppressed = () => Promise.resolve({ ok: true as const, suppressed: false });
-
 const saved = process.env[SMS_STUDIO_ALLOWLIST_ENV];
 beforeEach(() => {
   sends.length = 0;
@@ -70,7 +62,6 @@ afterEach(() => {
   if (saved === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
   else process.env[SMS_STUDIO_ALLOWLIST_ENV] = saved;
 });
-
 function gate(studioId: string) {
   const input: ConsentGateInput = {
     studio: { id: studioId, send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true },
@@ -83,7 +74,6 @@ function gate(studioId: string) {
     reminder2h: passesConsentGate({ ...input, smsType: "reminder_2h" }),
   };
 }
-
 async function waitlist(studioId: string) {
   const invitation = await sendWaitlistInvitationSms({
     admin,
@@ -102,7 +92,6 @@ async function waitlist(studioId: string) {
   });
   return { invitation, joinAck };
 }
-
 describe("parseSmsStudioAllowlist: strict, fail closed", () => {
   it("unset or blank is unset; a UUID list parses; any bad entry makes the whole value malformed", () => {
     expect(parseSmsStudioAllowlist(undefined)).toEqual({ ok: false, reason: "unset" });
@@ -124,7 +113,6 @@ describe("parseSmsStudioAllowlist: strict, fail closed", () => {
     expect(SMS_SKIP_REASONS).toContain(STUDIO_NOT_ALLOWLISTED);
   });
 });
-
 describe("unset: nothing sends", () => {
   it("appointment confirmations and both reminders are refused by the gate", () => {
     for (const r of Object.values(gate(A))) expect(r).toEqual({ ok: false, reason: STUDIO_NOT_ALLOWLISTED });
@@ -140,7 +128,6 @@ describe("unset: nothing sends", () => {
     ]);
   });
 });
-
 describe("studio A allowlisted: A sends, B does not", () => {
   beforeEach(() => {
     process.env[SMS_STUDIO_ALLOWLIST_ENV] = A;
@@ -161,7 +148,6 @@ describe("studio A allowlisted: A sends, B does not", () => {
     expect(sends).toEqual([]);
   });
 });
-
 describe("a malformed value: nothing sends", () => {
   for (const bad of [`${A},`, "*", `${A};${B}`]) {
     it(JSON.stringify(bad), async () => {
