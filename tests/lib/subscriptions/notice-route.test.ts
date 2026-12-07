@@ -158,3 +158,102 @@ describe("subscription mail worker", () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+// HON-203: in production every due notice goes to its own studio owner; staging keeps the one test inbox. The mode is decided
+// server-side from a positive production signal (the canonical app origin), never from a setting merely being unset.
+describe("who the subscription mail worker writes to", () => {
+  const PROD = "https://hone.care";
+  const studio = "6b1f5d2a-8c3e-4f7a-9b2d-0e1c2a3b4c5d";
+  const notice = (id: string, recipient: string) => ({
+    id, kind: "receipt", lease: "lease-" + id, recipient, invoice_id: "in_" + id, customer_id: "cus_" + id,
+    subscription_id: "sub_" + id, timezone: "UTC", deadline: null, studio_id: studio,
+  });
+  const invoice = (id: string) => ({
+    id: "in_" + id, live: false, customer: "cus_" + id, subscription: "sub_" + id, status: "paid", amountPaid: 4900,
+    paidAt: 1795611600, number: "N-" + id, price: SOLO_PRICE, period: { start: 1795611600, end: 1798203600 }, hostedUrl: null,
+    currency: "usd", total: 4900, subtotal: 4900, tax: 0,
+  });
+  const names = () => rpc.mock.calls.map((call) => call[0]);
+  const claims = () => rpc.mock.calls.filter((call) => /claim_hone_(owner_)?subscription_notice/.test(call[0]));
+  function mode(origin: string, testRecipient: string) {
+    setup();
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", origin);
+    vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", testRecipient);
+    readInvoice.mockImplementation(async (id: string) => invoice(id.replace(/^in_/, "")));
+    send.mockResolvedValue({ data: { id: "mail" }, error: null });
+  }
+
+  it("production: each due notice goes to its own owner, exactly once, through the owner claim", async () => {
+    mode(PROD, "");
+    rpc
+      .mockResolvedValueOnce({ data: null })
+      .mockResolvedValueOnce({ data: notice("a", "owner-a@example.test") })
+      .mockResolvedValueOnce({ data: true })
+      .mockResolvedValueOnce({ data: true })
+      .mockResolvedValueOnce({ data: notice("b", "owner-b@example.test") })
+      .mockResolvedValueOnce({ data: true })
+      .mockResolvedValueOnce({ data: true })
+      .mockResolvedValueOnce({ data: null });
+    const result = await GET(request());
+    expect(await result.json()).toEqual({ accepted: 2, failures: 0, alerts: 0, welcomes: 0 });
+    expect(names()).toEqual([
+      "claim_hone_paid_signup_alert",
+      "claim_hone_owner_subscription_notice", "authorize_hone_subscription_notice", "finish_hone_subscription_notice",
+      "claim_hone_owner_subscription_notice", "authorize_hone_subscription_notice", "finish_hone_subscription_notice",
+      "claim_hone_owner_subscription_notice",
+    ]);
+    for (const call of claims()) expect(call[1] ?? {}).toEqual({});
+    expect(send.mock.calls.map((call) => [call[0].to, call[1].idempotencyKey])).toEqual([
+      ["owner-a@example.test", "hone-subscription/a"],
+      ["owner-b@example.test", "hone-subscription/b"],
+    ]);
+    expect(rpc.mock.calls[2][1]).toMatchObject({ p_id: "a", p_lease: "lease-a", p_recipient: "owner-a@example.test" });
+    expect(rpc.mock.calls[5][1]).toMatchObject({ p_id: "b", p_lease: "lease-b", p_recipient: "owner-b@example.test" });
+  });
+
+  it("production: a second run with nothing due sends nothing, and a notice the database will not authorize is never sent", async () => {
+    mode(PROD, "");
+    rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: null });
+    expect(await (await GET(request())).json()).toEqual({ accepted: 0, failures: 0, alerts: 0, welcomes: 0 });
+    rpc.mockReset();
+    rpc
+      .mockResolvedValueOnce({ data: null })
+      .mockResolvedValueOnce({ data: notice("a", "owner-a@example.test") })
+      .mockResolvedValueOnce({ data: false })
+      .mockResolvedValueOnce({ data: null });
+    await GET(request());
+    expect(send).not.toHaveBeenCalled();
+    expect(names()).not.toContain("finish_hone_subscription_notice");
+  });
+
+  it.each([
+    ["staging", "https://staging.hone.example.test"],
+    ["production with a test inbox set", PROD],
+  ])("%s with a test inbox: only notices addressed to that inbox are claimed and sent", async (_label, origin) => {
+    mode(origin, owner);
+    rpc
+      .mockResolvedValueOnce({ data: null })
+      .mockResolvedValueOnce({ data: notice("a", owner) })
+      .mockResolvedValueOnce({ data: true })
+      .mockResolvedValueOnce({ data: true })
+      .mockResolvedValueOnce({ data: null });
+    expect(await (await GET(request())).json()).toEqual({ accepted: 1, failures: 0, alerts: 0, welcomes: 0 });
+    expect(names()).not.toContain("claim_hone_owner_subscription_notice");
+    for (const call of claims()) expect(call).toEqual(["claim_hone_subscription_notice", { p_recipient: owner }]);
+    expect(send.mock.calls.map((call) => call[0].to)).toEqual([owner]);
+  });
+
+  it.each([
+    "https://staging.hone.example.test",
+    "http://localhost:3000",
+    "https://hone.care.example.test",
+    "http://hone.care",
+    "https://www.hone.care",
+  ])("%s with no test inbox: no notice is claimed and nothing is sent", async (origin) => {
+    mode(origin, "");
+    rpc.mockResolvedValue({ data: null });
+    expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 0, welcomes: 0 });
+    expect(claims()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
