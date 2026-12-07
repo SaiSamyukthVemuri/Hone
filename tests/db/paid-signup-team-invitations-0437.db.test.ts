@@ -1,0 +1,132 @@
+// 0437 (Sam, 7 Dec). AUD1878-06: any studio owner can invite any address, so before 0437 a pending invitation for the
+// buyer's address made claim_hone_signup answer 'ineligible' and a first paid invoice hold as 'owner_works_elsewhere':
+// any owner could stop a stranger buying a studio. Now a studio TEAM's invitation (invited_by set) never blocks, is never
+// a studio the purchase binds to, and is revoked when the purchase is paid, with one audit row and no email.
+// The operator's own owner invitation (admin path, invited_by null) keeps its 0424 meaning; the existing 0424/0430
+// suites prove that and must stay green.
+// AUD1878-07: a studio the paid signup provisions gets a studio_booking_page_reviews row, unreviewed, so its booking
+// page is noindex until an operator marks it reviewed; only the service role can read or change it.
+
+import { randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it } from "vitest";
+import { adminQuery, closePool, seedStudio } from "./helpers/harness";
+
+afterAll(closePool);
+
+const applySql = "select public.apply_hone_billing_invoice($1,$2,$3,$4,$5,$6,$7,$8,now()) as result";
+
+async function buyer() {
+  const user = randomUUID();
+  const email = `Buyer-${user.slice(0, 8)}@Example.test`;
+  await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
+  const claim = async () => (await adminQuery("select public.claim_hone_signup($1,'solo','Buyer studio','Buyer') as a", [user])).rows[0].a;
+  const pay = async (attemptId: string) => {
+    const n = randomUUID();
+    return (await adminQuery(applySql, ["evt_" + n, attemptId, user, "solo", "cus_" + n, "sub_" + n, "in_" + n, "initial_paid"])).rows[0]
+      .result as string;
+  };
+  const attempt = async (id: string) => (await adminQuery("select * from public.hone_signup_attempts where id=$1", [id])).rows[0];
+  return { user, email, claim, pay, attempt };
+}
+
+async function teamInvite(email: string, role: "practitioner" | "receptionist" | "owner") {
+  const team = await seedStudio(`griefer-${role}`);
+  const id = (
+    await adminQuery(
+      "insert into public.pending_invitations(studio_id,email,role,invited_by) values($1,lower($2),$3,$4) returning id",
+      [team.studioId, email, role, team.practitionerId],
+    )
+  ).rows[0].id as string;
+  const status = async () => (await adminQuery("select status from public.pending_invitations where id=$1", [id])).rows[0].status;
+  return { team, id, status };
+}
+
+describe("a studio team's pending invitation does not stop a purchase", () => {
+  it.each(["practitioner", "receptionist", "owner"] as const)(
+    "a %s invitation from another studio: the buyer can claim and pay, a NEW studio is made, and the invitation is revoked and audited",
+    async (role) => {
+      const b = await buyer();
+      const inv = await teamInvite(b.email, role);
+      const a = await b.claim();
+      expect(a.state).toBe("open");
+      expect(await b.pay(a.id)).toBe("provisioned");
+      const row = await b.attempt(a.id);
+      expect(row.state).toBe("paid");
+      expect(row.studio_id).not.toBe(inv.team.studioId);
+      expect(await inv.status()).toBe("revoked");
+      const audit = await adminQuery(
+        "select studio_id, target_type, action, outcome, source, metadata from public.admin_action_events where target_id=$1",
+        [inv.id],
+      );
+      expect(audit.rows).toEqual([
+        {
+          studio_id: inv.team.studioId,
+          target_type: "pending_invitation",
+          action: "pending_invitation_revoked_on_purchase",
+          outcome: "succeeded",
+          source: "billing",
+          metadata: { attempt_id: a.id, role, purchased_studio_id: row.studio_id },
+        },
+      ]);
+    },
+  );
+
+  it("an invitation that arrives while checkout is open does not hold the first payment", async () => {
+    const b = await buyer();
+    const a = await b.claim();
+    const inv = await teamInvite(b.email, "practitioner");
+    expect(await b.pay(a.id)).toBe("provisioned");
+    expect((await b.attempt(a.id)).held_at).toBeNull();
+    expect(await inv.status()).toBe("revoked");
+  });
+
+  it("CONTROL: the operator's owner invitation (no inviter) still refuses a new claim and is not revoked", async () => {
+    const b = await buyer();
+    const studio = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Operator studio',$1,$2) returning id", [
+      b.email,
+      "s-" + randomUUID(),
+    ])).rows[0].id;
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,lower($2),'owner')", [studio, b.email]);
+    expect((await b.claim()).state).toBe("ineligible");
+    expect((await adminQuery("select status from public.pending_invitations where studio_id=$1", [studio])).rows[0].status).toBe("pending");
+  });
+
+  it("CONTROL: an unpaid claim revokes nothing", async () => {
+    const b = await buyer();
+    const inv = await teamInvite(b.email, "practitioner");
+    expect((await b.claim()).state).toBe("open");
+    expect(await inv.status()).toBe("pending");
+  });
+});
+
+describe("a self-serve studio's booking page waits for an operator review", () => {
+  it("a provisioned studio gets one unreviewed row; only the service role can read or mark it", async () => {
+    const b = await buyer();
+    const a = await b.claim();
+    expect(await b.pay(a.id)).toBe("provisioned");
+    const studio = (await b.attempt(a.id)).studio_id as string;
+    const rows = await adminQuery("select reviewed_at, reviewed_by from public.studio_booking_page_reviews where studio_id=$1", [studio]);
+    expect(rows.rows).toEqual([{ reviewed_at: null, reviewed_by: null }]);
+
+    const priv = await adminQuery(
+      `select r.role, has_table_privilege(r.role, 'public.studio_booking_page_reviews', 'select') as sel,
+              has_table_privilege(r.role, 'public.studio_booking_page_reviews', 'insert') as ins,
+              has_column_privilege(r.role, 'public.studio_booking_page_reviews', 'reviewed_at', 'update') as upd
+         from (values ('anon'), ('authenticated'), ('service_role')) r(role) order by 1`,
+    );
+    expect(priv.rows).toEqual([
+      { role: "anon", sel: false, ins: false, upd: false },
+      { role: "authenticated", sel: false, ins: false, upd: false },
+      { role: "service_role", sel: true, ins: false, upd: true },
+    ]);
+    await expect(
+      adminQuery("update public.studio_booking_page_reviews set reviewed_at=now() where studio_id=$1", [studio]),
+    ).rejects.toMatchObject({ code: "23514" });
+    await adminQuery("update public.studio_booking_page_reviews set reviewed_at=now(), reviewed_by='operator@example.test' where studio_id=$1", [studio]);
+  });
+
+  it("CONTROL: a studio the operator made (bound, not provisioned) gets no row", async () => {
+    const seeded = await seedStudio("operator-made");
+    expect((await adminQuery("select count(*)::int as n from public.studio_booking_page_reviews where studio_id=$1", [seeded.studioId])).rows[0].n).toBe(0);
+  });
+});

@@ -2,8 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // /no-access with self-serve checkout on (HON-70, Sam's rules of 6 Dec 2026).
-//  1. A receptionist always follows their role-specific invitation and Front Desk journey and is NEVER offered owner signup or payment,
-//     whatever the state of their receptionist row (active, ended, refused) or invitation (pending). A user with no studio still gets the form.
+//  1. A receptionist always follows their Front Desk journey and is NEVER offered owner signup or payment, whatever the state of their
+//     receptionist row (active, ended, refused). A pending receptionist invitation no longer blocks (Sam, 7 Dec, AUD1878-06; see below).
+//     A user with no studio still gets the form.
 //     The page reads only the signed-in user's own rows: studio_receptionists (self select, 0216) and my_pending_invitation() (0141).
 //  2. 0424 binds a first payment to the studio the operator already made for this owner (a pending OWNER invitation). The owner has no
 //     membership until they accept it, so the page stops "confirming" and sends them to /accept-invitation.
@@ -106,11 +107,13 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(await render()).not.toMatch(PURCHASE);
   });
 
-  it("a pending receptionist invitation (not yet joined, or refused by the Front Desk gate): no form", async () => {
+  // Sam, 7 Dec (AUD1878-06): a pending invitation does not block a purchase; buying cancels it (0437). Any owner can
+  // invite any address, so an invitation alone is not proof the person is a receptionist. A receptionist ROW still is.
+  it("a pending receptionist invitation: the form, with a note that buying cancels the invitation", async () => {
     S.invitation = { status: "ok", role: "receptionist", studio_name: "Twin Studio" };
     const html = await render({ plan: "solo" });
-    expect(html).not.toMatch(PURCHASE);
-    expect(html).toContain("front desk invitation");
+    expect(html).toMatch(PURCHASE);
+    expect(html).toContain("front desk invitation from a studio; buying your own studio cancels it");
   });
 
   it("several pending invitations, one of which may be a receptionist's: no form", async () => {

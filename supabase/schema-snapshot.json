@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 313,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "b94b1295b4afe823dcb76468a7bff0b031f037f7b416e68dcef83ea71ebf2388"
+    "count": 314,
+    "last": "0437_paid_signup_team_invitations_and_page_review.sql",
+    "sha256": "9fdf57a7334a0ed7db63362097f4f17d0771611704eef8545aeab51dccd8439b"
   },
   "public": {
     "tables": [
@@ -116,6 +116,7 @@
       "studio_availability_default",
       "studio_availability_overrides",
       "studio_blockouts",
+      "studio_booking_page_reviews",
       "studio_calendar_reservations",
       "studio_cancellation_fee_rule_changes",
       "studio_cancellation_fee_rules",
@@ -440,9 +441,11 @@
       "hone_admin_invite_studio_owner",
       "hone_finish_paid_attempt",
       "hone_lock_owner_signup",
+      "hone_owe_booking_page_review",
       "hone_owner_signup_state",
       "hone_paid_attempt_blocker",
       "hone_paid_attempt_candidates",
+      "hone_revoke_team_invitations_on_purchase",
       "hone_set_cancel_schedule",
       "hone_stamp_signup_consent",
       "hone_sync_included_desk",
