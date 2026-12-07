@@ -798,9 +798,13 @@ describe("the delivery worker, through the existing fake Resend transport", () =
         throw new Error(`the worker finished without reaching the send: ${JSON.stringify(out)}`);
       }),
     ]);
-    const sweep = await delivery.sweepPlatformLeadAlerts(deps(OPS, sent));
-    expect(sweep.attempted).toBe(0);
-    openGate();
+    try {
+      const sweep = await delivery.sweepPlatformLeadAlerts(deps(OPS, sent));
+      expect(sweep.attempted).toBe(0);
+    } finally {
+      openGate();
+      await inFlight.catch(() => {});
+    }
     expect(await inFlight).toEqual({ result: "accepted" });
     expect(sent).toHaveLength(1);
   });
