@@ -172,7 +172,7 @@ async function insertClinicalNote(params: {
     }
     if (error.code && MISSING_COMMAND_CODES.includes(error.code)) {
       logNoteFailure("clinical_note_command_missing", {
-        code: error.code === "42883" ? "42883" : "PGRST202", // a closed pair, never the raw error value
+        code: error.code === "42883" ? "42883" : "PGRST202",
         kind,
         clientId,
         studioId: studio.id,

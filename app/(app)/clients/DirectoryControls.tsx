@@ -62,7 +62,6 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
     setFilters(state.filters);
     setSort(state.sort);
     setLastVisit(state.lastVisit);
-    // filtersKey stands in for the array identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtersKey, state.sort, state.lastVisit, state.view]);
 

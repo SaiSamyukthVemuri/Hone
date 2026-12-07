@@ -233,9 +233,6 @@ export async function getClientsNeedingAttention(
     sessions.length > 0
       ? await supabase
           .from("session_blocks")
-          // Set-based, studio-scoped, one query: block fields + the block's live
-          // entries' observation_chips embedded (PostgREST join, NOT N+1) so the
-          // unified notable-reaction rule can read reaction chips too.
           .select(
             "session_id, caution_for_next_session, caution_note, reaction_type, tolerance_rating, electrolysis_entries(observation_chips, deleted_at)",
           )

@@ -253,7 +253,6 @@ export function ClientBudgetCard({
               if (JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;
             }
-            // The reset itself ran when the registry published the confirmed Discard (resetAfterDiscard), for this card and any replacement.
           }}
         />
       )}

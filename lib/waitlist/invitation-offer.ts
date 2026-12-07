@@ -45,11 +45,6 @@ export type ProofStage =
   | { kind: "required" }
   | { kind: "requesting" }
   | { kind: "sent"; maskedContact: string; expiresAt: string }
-  /**
-   * A submitted code is being checked. Carries the same context as `sent` so
-   * the screen can keep showing WHAT was submitted and to which address --
-   * blanking the field mid-verification loses the recipient's place.
-   */
   | { kind: "verifying"; maskedContact: string; expiresAt: string; submittedCode: string }
   | {
       kind: "failed";
@@ -64,104 +59,30 @@ export type UnprovenProofStage = Exclude<ProofStage, { kind: "proven" }>;
 
 export type BookingRefusal =
   | "slot_taken"
-  /** The offer does not cover that request -- wrong service, day or date. */
   | "not_permitted"
-  /** In doubt: the attempt may or may not have reached the studio. */
   | "unavailable"
-  /** 0319: the optional text was refused. Nothing changed; the offer is intact. */
   | "note_invalid"
-  /** The phone number sent with a "none of these times work" answer was refused (a class only: nothing typed is echoed). Nothing changed. */
   | "contact_invalid"
-  /** 0319: the "these times don't work" tap did not complete. Nothing changed. */
   | "feedback_unavailable";
 
 export type ProofNotice =
   | "proof_lapsed"
-  /** In doubt: the decline may or may not have reached the studio. */
   | "decline_unavailable"
-  /**
-   * Proof succeeded but this server could not keep it, so the recipient has to
-   * start the exchange again. Distinct from `decline_unavailable` because it is
-   * not about declining, and distinct from the `unavailable` STAGE because that
-   * one says "we couldn't send your code" -- here the code arrived and worked.
-   */
   | "proof_not_retained";
 
 export type InvitationClosedReason =
   | "expired"
   | "revoked"
   | "already_redeemed"
-  /**
-   * The invitation is spent and the holder has NOT proven they are its
-   * recipient in this browser. Says only that it was used: no service, time,
-   * studio detail or booking outcome (a link alone must not disclose them).
-   */
   | "already_used"
-  /**
-   * The invitation is spent, the holder is proven, and the database cannot
-   * confirm a live booking behind it. Says nothing about an appointment.
-   */
   | "used_contact_studio"
-  /**
-   * The redeem committed and the appointment did not.
-   *
-   * DISTINCT FROM `already_redeemed`, which is not a near-synonym here. That one
-   * means an appointment EXISTS and a confirmation was sent, so its copy tells
-   * the recipient to check their email. In this case no appointment was created
-   * and no confirmation will ever arrive -- reusing it asserted a booking that
-   * does not exist and sent the recipient looking for mail that never comes.
-   */
   | "consumed_without_booking"
-  /**
-   * The invitation was spent and THIS SERVER CANNOT SAY whether the booking
-   * committed.
-   *
-   * DISTINCT FROM `consumed_without_booking`, and the distinction is the whole
-   * point. That reason asserts no appointment exists — it tells the recipient
-   * nothing is booked and the studio can book the time. Both statements are
-   * unsafe here.
-   *
-   * Migration 0195 writes the appointment, its audit row and the conversion in
-   * ONE transaction. When the RPC response is lost, the transaction may well
-   * have COMMITTED: the appointment can already exist. Treating a transport
-   * failure as "nothing happened" invites a second booking for a person who may
-   * already hold one.
-   *
-   * So this reason claims neither outcome. It says the state is unknown and the
-   * studio must CHECK before acting.
-   */
   | "booking_outcome_unknown"
-  /**
-   * The offer names a service the public booking path cannot accept from a new
-   * client -- not a consultation, or no longer active.
-   *
-   * ITS OWN REASON, not folded into `revoked`. Nobody withdrew this offer: it
-   * is still live, and the studio can still see it as live. Saying "the studio
-   * has withdrawn this" would be a factual claim about the operator's actions
-   * that nothing here knows to be true, and it would send the recipient into a
-   * conversation starting from a false premise.
-   *
-   * Nor is it the retryable `error` state. Retrying is exactly what cannot
-   * help: the service will still be the wrong service on the next tap.
-   */
   | "studio_managed"
   | "unsupported_offer"
-  /**
-   * The studio is not taking NEW-client bookings at all (admission `closed`, or
-   * unreadable). 0204's `invited_book` refuses even a valid invitation there, so
-   * no times are shown and nothing is consumed. Says nothing about the offer.
-   */
   | "admission_closed"
-  /**
-   * Same refusal, but the mode could NOT be read. Fails closed like `admission_closed`,
-   * and must not claim the studio is closed.
-   */
   | "admission_unreadable"
   | "declined"
-  /**
-   * 0325: the answers command said the invitation is not live (or the token is not valid) although the page could still read it. Says only that
-   * it is no longer active: not that it expired, was revoked, used or declined, and nothing about proof.
-   */
   | "no_longer_active";
 
 export type InvitationViewState =
@@ -186,7 +107,6 @@ export type InvitationViewState =
     }
   | { kind: "closed"; reason: InvitationClosedReason; presentation: OfferPresentation | null }
   | { kind: "booked"; presentation: OfferPresentation; startLabel: string; dateLabel: string }
-  /** `keptOnList` is true only when 0319 returned the entry to waiting. */
   | { kind: "declined"; keptOnList?: boolean; answered?: "answers" | "withdrawal" }
   | { kind: "error"; retryable: boolean };
 

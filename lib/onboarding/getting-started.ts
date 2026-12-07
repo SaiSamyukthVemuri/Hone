@@ -433,9 +433,6 @@ export async function getGettingStartedSignals(
     getTreatmentConsentReadiness(studio.id),
     supabase
       .from("session_blocks")
-      // Charting unification: reactions may live as chips in the block's live
-      // entries' observation_chips; embed them so the completeness check reads
-      // the unified representation.
       .select(
         "machine_frequency, probe_label, probe_key, probe_lot_number, reaction_type, tolerance_rating, electrolysis_entries(observation_chips, deleted_at)",
       )

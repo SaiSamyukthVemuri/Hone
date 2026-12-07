@@ -24,48 +24,16 @@ export type RefusalCode =
   | "unknown_profile"
   | "profile_not_offered"
   | "unknown_mode"
-  // A mode the catalogue is not ready to record against, as distinct from a
-  // mode the model does not have (Codex, #855 4304921312).
   | "mode_not_offered"
   | "unknown_field"
   | "stale_profile_version"
-  // The version exists but has been SUPERSEDED, and this is new capture
-  // (Codex, #855 4305019839). Distinct from `stale_profile_version`, which
-  // means the catalogue carries no such version at all.
   | "superseded_profile_version"
   | "mode_requires_installed_option"
   | "malformed_value"
-  // The contract declares the association mandatory and none was given
-  // (Codex, #855 4304921322). Distinct from an out-of-range channel.
   | "channel_required"
   | "channel_not_supported"
   | "channel_out_of_range"
   | "outside_hardware_limit"
-  /**
-   * MORE DECIMAL PLACES THAN THE CONTRACT DOCUMENTS — a REFUSAL since #860
-   * 4289974660, and it was a note until then.
-   *
-   * The note said "Stored exactly as entered", and that was a promise this
-   * system could not keep: 0223's recording command refuses the same value
-   * (`scale(v_value) > v_decimals`), so an advisory precision could never
-   * reach a row. App and database disagreed, and the app's half was the one
-   * making a claim to the practitioner.
-   *
-   * REFUSING IS THE SIDE THAT SURVIVES SCRUTINY, and the reason is one layer
-   * further on than the disagreement. A reading row carries `value_numeric`
-   * AND `decimals`, where decimals is the CONTRACT's, never the caller's
-   * (`validate-submitted-readings` derives it). Persisting 1.234 against a
-   * 2-decimal contract would store a row that disagrees with itself, and any
-   * renderer formatting by `decimals` then shows 1.23 — the silent rewrite
-   * both sides were written to prevent, reappearing at render time instead of
-   * at save. So relaxing the database would not have preserved her reading; it
-   * would have hidden a digit later and more quietly.
-   *
-   * IF THE DOCUMENTED PRECISION IS WRONG, the remedy is the catalogue's own:
-   * `unverified: ["decimals"]` exists precisely because an inferred precision
-   * is a known hazard, and the fix is an evidence review that republishes the
-   * contract — not a row the record cannot render faithfully.
-   */
   | "precision_beyond_contract";
 
 export type NoteCode =

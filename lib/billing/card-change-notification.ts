@@ -118,7 +118,7 @@ export async function ensureCardChangeNotification(
   const dedupeKey = `stripe:setup_intent:${livemode ? "live" : "test"}:${setupIntentId}`;
   const { deduped } = await ensurePractitionerNotification(admin, {
     studioId,
-    practitionerId: owner.id as string, // owner only (WS-D)
+    practitionerId: owner.id as string,
     eventType,
     title,
     body,

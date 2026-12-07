@@ -41,8 +41,6 @@ export async function getAppointmentSettlements(
       "id, appointment_id, method, amount_cents, quoted_amount_cents, recorded_at, supersedes_id",
     )
     .eq("studio_id", studioId)
-    // LIVE ONLY. The single-truth partial unique index guarantees at most one
-    // such row per appointment, so this cannot silently pick between two.
     .is("superseded_at", null)
     .in("appointment_id", ids);
 

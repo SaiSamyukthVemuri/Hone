@@ -160,13 +160,6 @@ export function buildMissingRecordsAssistant(
         appointmentId: null,
       });
     }
-    // DASH-TRUTH-01: a recorded for-next-visit note with no upcoming
-    // appointment is NOT a missing record. It is clinical memory the
-    // practitioner wrote deliberately, and whether to rebook is their call, not
-    // an outstanding task this assistant should manufacture. The note itself is
-    // untouched (sessions.next_session_note) and still surfaces in Today →
-    // Before today → Remember, Treatment Memory, appointment prep and history.
-    // The `follow_up` candidate that used to be pushed here is gone.
   }
 
   for (const i of input.incompleteIntakes) {

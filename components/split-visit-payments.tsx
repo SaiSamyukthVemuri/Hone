@@ -94,8 +94,6 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       if (tries < POLL_MAX) await new Promise<void>((res) => setTimeout(res, POLL_MS)).then(attempt);
     };
     await attempt();
-    // Lint exemption, on purpose: `form`, `dispatch` and the id helpers (releaseAttempt) are re-created each render but only read refs and stable setters, so listing them would
-    // re-create runCard every render and restart the poll. The loop is guarded by pollRef, so a stale closure can never act on a newer check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appointmentId, onChanged]);
 

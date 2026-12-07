@@ -39,7 +39,6 @@ export function worktreeIdentity(cwd = process.cwd()) {
     }).trim();
     if (root) return { root, source: "git-toplevel" };
   } catch {
-    // fall through
   }
   return { root: cwd, source: "cwd" };
 }

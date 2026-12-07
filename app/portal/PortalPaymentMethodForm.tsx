@@ -119,10 +119,6 @@ export function PortalPaymentMethodForm({
     if (start.kind !== "idle") return;
     autoStartedRef.current = true;
     onClickAddCard();
-    // We intentionally do NOT include `start` in deps. The effect is
-    // a one-shot kickoff; the ref guard plus the start.kind check
-    // above is the gate. Re-running on every state change would
-    // either double-start or be redundant.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart]);
 

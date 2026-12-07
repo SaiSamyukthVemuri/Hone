@@ -231,8 +231,6 @@ function PreparePanel({
         }
         return;
       }
-      // Server action revalidates; the page will re-render with the
-      // new attempt row visible.
     });
   }
 
@@ -409,8 +407,6 @@ function ReadyPanel({
         setError(r.error);
         return;
       }
-      // Success path: server revalidates; the page will re-render
-      // showing the succeeded panel.
     });
   }
 
@@ -426,7 +422,6 @@ function ReadyPanel({
         setError(r.error);
         return;
       }
-      // Success path: page revalidates.
     });
   }
 

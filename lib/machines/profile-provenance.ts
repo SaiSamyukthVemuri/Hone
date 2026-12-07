@@ -33,8 +33,6 @@ export function profileProvenance(profile: MachineProfile): ProfileProvenance {
     .filter((e) => MANUFACTURER_KINDS.has(e.kind))
     .map((e) =>
       [KIND_LABEL[e.kind], e.locator, `consulted ${e.consultedOn}`]
-        // The locator may carry a document hash for audit; the reader gets the
-        // human part (edition and pages), not the digest.
         .filter((part): part is string => Boolean(part))
         .map((part) => part.replace(/;?\s*SHA256 [0-9a-f]{64}/i, ""))
         .join(", "),

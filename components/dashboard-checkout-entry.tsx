@@ -77,7 +77,6 @@ export function DashboardCheckoutEntry({
         ? defaultMethod(state.paymentState, state.cardOnFile)
         : prev);
     }).catch(() => {
-      // The state already shown stays in force when the fresh read fails.
     }).finally(() => { if (readInFlight.current === request) readInFlight.current = null; });
   }, [appointmentId]);
 
@@ -113,7 +112,6 @@ export function DashboardCheckoutEntry({
         setFeeDraft(createCheckoutFeeDraft(quote.referenceCents));
         setCurrency(quote.currency);
       }).catch(() => {
-        // Finishing treatment is still available when pricing cannot be read.
       }).finally(() => {
         if (request === quoteRequest.current) setLoadingQuote(false);
       });

@@ -21,8 +21,6 @@ export type WaitlistInvitationSmsOutcome =
   | { state: "accepted" }
   | { state: "refused" | "unknown" }
   | { state: "skipped"; reason: SmsSkipReason }
-  /** No claim was taken: switched off, not live, already texted, or the
-   *  claim could not be reached (fail closed). */
   | { state: "not_claimed"; reason: string };
 
 export const WAITLIST_SMS_RETRY_DELAY_MS = 750;

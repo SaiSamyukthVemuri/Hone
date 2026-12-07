@@ -193,10 +193,6 @@ export async function createPortalMessageAction(
         timestamp: new Date().toISOString(),
       }),
     );
-    // The message row still exists with whatever the trigger /
-    // defaults set. The practitioner UI will refresh and show the
-    // notification state on the next load; we don't fail the entire
-    // action just because a status stamp lagged.
   }
 
   revalidatePath(`/clients/${clientId}`);

@@ -31,7 +31,6 @@ async function safeMoveAlert(studioId: string, appointmentId: string, category: 
       safeDetails: { channel: "email", reason: category },
     });
   } catch {
-    // alerting is itself fail-open; never surface an alerting error to the move flow.
   }
 }
 

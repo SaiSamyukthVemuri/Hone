@@ -212,10 +212,6 @@ export function QuickBookDrawer({
       setOverrideConfirmed(false);
       autoOverrideRef.current = false;
     }
-    // This effect keys on the DRAFT identity, so a new slot always resets the
-    // override above. Within the SAME draft it does not re-fire, so a manual
-    // override toggle sticks until the slot changes or the drawer closes: we
-    // intentionally do NOT add overrideEnabled / overrideConfirmed to the deps.
   }, [open, draft?.localDate, draft?.localTime, draft?.durationMinutes, rebookDuration]);
 
   useEffect(() => {
@@ -223,9 +219,6 @@ export function QuickBookDrawer({
     if (autoOverrideRef.current) {
       setOverrideDurationMinutes("");
     }
-    // Intentionally deps on serviceId only (plus open as a render
-    // gate); the snap should fire when the practitioner picks a
-    // different service, not on every override-mode toggle.
   }, [open, serviceId]);
 
   useEffect(() => {
@@ -247,8 +240,6 @@ export function QuickBookDrawer({
         return resolveDefaultTarget(r.practitioners, prev);
       });
     });
-    // resolveDefaultTarget + startLoadingPractitioners are stable; excluded to
-    // avoid re-fetching the eligible list on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, showSelector, serviceId]);
 
@@ -268,7 +259,6 @@ export function QuickBookDrawer({
     return () => {
       cancelled = true;
     };
-    // startLoadingLastService is a stable transition starter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, selectedClient?.id, rebook]);
 
@@ -329,9 +319,6 @@ export function QuickBookDrawer({
     return () => {
       cancelled = true;
     };
-    // startLoadingSlots is a stable transition starter and intentionally
-    // excluded to avoid a re-fetch on every render. target/showSelector are in
-    // the deps so changing the practitioner refetches target-specific slots.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, draft?.localDate, draft?.localTime, serviceId, showSelector, target]);
 

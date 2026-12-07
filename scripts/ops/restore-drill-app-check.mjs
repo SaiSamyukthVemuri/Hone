@@ -20,7 +20,7 @@ export const SEED = {
   clientName: "Synthetic Client Restore-Drill",
   note: "SYNTHETIC restore-drill note. Not a real person.",
   imageId: "d0d0d0d0-0000-4000-8000-000000000011",
-  imageObject: "obj-1.bin", // its line in the drill's objects-before.sha256
+  imageObject: "obj-1.bin",
 };
 
 export const RECORD_TAB = "notes";
@@ -107,7 +107,6 @@ export function answered(status, location) {
     try {
       target = new URL(location, "http://127.0.0.1").pathname;
     } catch {
-      // keep the raw value
     }
     return `${status} -> ${target}`;
   }

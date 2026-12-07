@@ -9,14 +9,8 @@ import {
 
 export type ClientBudgetContextState =
   | { status: "available"; budgetLevel: ClientBudgetLevel | null; budgetNotes: string; updatedAt: string | null }
-  // The table exists, the query succeeded, and this client has no row yet.
-  // The normal state for every client until their first save.
   | { status: "empty" }
-  // Migration-first skew ONLY: 0183 has not been applied (or was rolled
-  // back). The feature is not installed; the rest of the page is unaffected.
   | { status: "not_installed" }
-  // Anything else: permission, RLS, network, timeout, malformed response.
-  // The truth is unknown, so the UI must NOT offer a blank editable form.
   | { status: "unavailable" };
 
 export async function getClientBudgetContext(

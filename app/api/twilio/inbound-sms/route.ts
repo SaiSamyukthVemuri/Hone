@@ -107,8 +107,6 @@ export async function POST(req: Request): Promise<Response> {
   });
   if (!validSignature) {
     logError("twilio_inbound_invalid_signature", {
-      // Do not log the signature or any body field; the From/Body in
-      // formParams cannot be trusted yet.
     });
     return NextResponse.json({ ok: false }, { status: 403 });
   }

@@ -19,13 +19,8 @@ export const INCONSISTENT_APPOINTMENT = "inconsistent:appointment_without_id";
 
 export type NormalizedBookingResult =
   | { kind: "created" }
-  /** A refusal the action already knows how to render — the nested booking
-   *  command's own vocabulary, unwrapped. */
   | { kind: "booking_refusal"; code: string }
-  /** A refusal that belongs to the invitation, not to the calendar. */
   | { kind: "invitation_refusal"; code: WaitlistBookingResult }
-  /** Anything this contract does not recognise, INCLUDING a conversion failure
-   *  and the inconsistency sentinel. Never a success. */
   | { kind: "unrecognised"; code: string };
 
 export function normalizeWaitlistBookingResult(

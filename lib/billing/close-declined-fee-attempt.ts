@@ -11,7 +11,6 @@ function logInternal(event: string, detail: unknown) {
   try {
     console.error(JSON.stringify({ event, detail, timestamp: new Date().toISOString() }));
   } catch {
-    // logging must never throw into the money path
   }
 }
 

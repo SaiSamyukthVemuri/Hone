@@ -26,7 +26,6 @@ export function createPgRefreshCoordinator(pool: PgPoolLike): RefreshCoordinator
         try {
           await client.query("rollback");
         } catch {
-          /* ignore rollback failure */
         }
         throw err;
       } finally {

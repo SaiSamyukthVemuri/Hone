@@ -70,7 +70,7 @@ try {
       try {
         const names = execFileSync("docker", ["ps", "--format", "{{.Names}}"], { env: scrubbed, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
         if (/supabase_db_hone-/.test(names)) return "a local hone-* Supabase container";
-      } catch { /* no docker: not a VPS marker */ }
+      } catch { }
       return null;
     },
     readToken: () => {

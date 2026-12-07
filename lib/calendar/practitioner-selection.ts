@@ -111,7 +111,6 @@ export function clearLegacySelection(storage: Pick<Storage, "removeItem"> | null
     if (!studioId) return;
     storage?.removeItem(SELECTION_STORAGE_PREFIX + studioId);
   } catch {
-    // storage unavailable: nothing was stored here to remove.
   }
 }
 
@@ -126,7 +125,6 @@ export function writeStoredSelection(
     if (key === null) return;
     storage?.setItem(key, param ?? ALL);
   } catch {
-    // storage unavailable (private window, blocked): the URL alone carries the selection.
   }
 }
 

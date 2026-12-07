@@ -272,37 +272,10 @@ export async function refundPaymentChargeAttempt(args: {
     .eq("status", "succeeded")
     .eq("stripe_livemode", livemode)
     .or("refund_status.is.null,refund_status.eq.failed")
-    // Recheck under the row UPDATE if a signed result arrived after the read.
     .is("stripe_refund_id", null)
     .is("stripe_refund_status", null)
     .is("stripe_refund_event_created", null)
     .is("stripe_refund_event_id", null)
-    // RECIPROCAL WITH THE RECEIPT CLAIM. A refund may not start while a receipt
-    // send holds the row.
-    //
-    // THE ONE-DIRECTION FIX WAS NOT ENOUGH. The automatic receipt claim requires
-    // `refund_status IS NULL`, which closes REFUND-FIRST: a refund in flight makes
-    // the receipt claim match zero rows. RECEIPT-FIRST stayed open, because this
-    // claim filtered refund_status, status and mode but never receipt_status -- so
-    // a receipt claim could win, and this UPDATE could then set
-    // `pending_stripe` while that receipt was still rendering its PDF, and the
-    // client received a receipt for a charge already being refunded.
-    //
-    // AN EXPLICIT ADMISSIBLE SET, NOT `!= 'sending'`. Fail-closed: a state nobody
-    // has thought about yet is refused rather than admitted.
-    //
-    //   NULL    no receipt activity                      -> refund allowed
-    //   sent    receipt completed                        -> refund allowed
-    //   failed  not currently dispatching                -> refund allowed
-    //   sending in flight, or ambiguous and deliberately
-    //           held (see payment-receipt.ts)            -> refund REFUSED
-    //
-    // SAME ROW IS THE WHOLE MECHANISM. Both claims are conditional UPDATEs on this
-    // one row, so Postgres serializes them: whichever transitions first makes the
-    // other re-evaluate against the new state and affect zero rows. No advisory
-    // lock, no owner column, no migration -- and deliberately NOT a long
-    // transaction spanning the Stripe or email network calls, which is not what
-    // serializes anything here.
     .or("receipt_status.is.null,receipt_status.eq.sent,receipt_status.eq.failed")
     .select("id");
   if (claimErr) {
@@ -525,7 +498,6 @@ export async function refundPaymentChargeAttempt(args: {
         safeDetails: { attempt_id: attempt.id, stripe_refund_id: typeof refund.id === "string" ? refund.id : null },
       });
     } catch {
-      // Preserve deployed identity refusal when its diagnostic sink fails.
     }
     return { ok: false, outcome: "needs_manual_review", message: "The refund response could not be matched to this payment. The studio owner will reconcile it." };
   }
@@ -556,7 +528,6 @@ export async function refundPaymentChargeAttempt(args: {
         return saved.refunded_at;
       }
     } catch {
-      // An unreadable row remains unresolved; never expose a private read error.
     }
     return null;
   }
@@ -599,8 +570,6 @@ export async function refundPaymentChargeAttempt(args: {
         safeDetails: { attempt_id: attempt.id, stripe_refund_id: refund.id, result: observation?.result ?? null },
       });
     } catch {
-      // A diagnostic failure cannot complete or rearm an unresolved refund.
-      // Preserve the pending claim and the same truthful manual-review result.
     }
     return { ok: false, outcome: "needs_manual_review", message: "The refund outcome could not be saved. The studio owner will reconcile it." };
   }

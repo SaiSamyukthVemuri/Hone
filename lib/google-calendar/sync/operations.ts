@@ -40,7 +40,6 @@ async function handleGoogleError(ctx: SyncOperationContext, deps: OperationDeps,
       try {
         await deps.invalidateAccessToken(ctx.job.connectionId);
       } catch {
-        /* invalidation is best-effort; never surfaces a token */
       }
       return { code: "retry_transient", errorCode: err.code };
     case "insufficient_scope":
@@ -251,7 +250,7 @@ async function adoptViaPatch(ctx: SyncOperationContext, deps: OperationDeps, lin
   if ("stop" in pay) return pay.stop;
   const res = await deps.rest.patchEvent({ accessToken: ctx.accessToken, calendarId: f.link.googleCalendarId, eventId, event: pay.payload, etag });
   if (res.ok) return bindFromResponse(ctx, deps, f.link, eventId, res.event, res.etag);
-  if (res.error.kind === "precondition_failed") return patch412(ctx, deps, f.link, eventId, /*bind*/ true);
+  if (res.error.kind === "precondition_failed") return patch412(ctx, deps, f.link, eventId, true);
   if (res.error.kind === "not_found") return insertFlow(ctx, deps);
   return handleGoogleError(ctx, deps, res.error);
 }
@@ -285,7 +284,7 @@ async function realUpdate(ctx: SyncOperationContext, deps: OperationDeps, appoin
   }
   const err = res.error;
   if (err.kind === "not_found") return rotateAndCreate(ctx, deps, link);
-  if (err.kind === "precondition_failed") return patch412(ctx, deps, link, providerId, /*bind*/ false);
+  if (err.kind === "precondition_failed") return patch412(ctx, deps, link, providerId, false);
   if (err.kind === "conflict") return { code: "terminal_conflict", errorCode: "update_conflict" };
   return handleGoogleError(ctx, deps, err);
 }

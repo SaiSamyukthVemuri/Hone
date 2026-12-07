@@ -143,6 +143,6 @@ export async function bookDeskOpeningAction(input: {
     revalidatePath("/calendar/upcoming");
     revalidatePath("/dashboard");
     revalidatePath(`/clients/${input.clientId}`);
-  } catch { /* the desk also refreshes after a successful booking */ }
+  } catch { }
   return { ok: true };
 }

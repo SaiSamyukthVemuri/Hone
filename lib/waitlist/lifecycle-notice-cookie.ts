@@ -7,6 +7,5 @@ export async function clearLifecycleNotice(): Promise<void> {
     const jar = await cookies();
     jar.delete({ name: LIFECYCLE_NOTICE_COOKIE, path: WAITLIST_PATH });
   } catch {
-    // no request scope: nothing to clear
   }
 }

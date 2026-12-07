@@ -51,12 +51,9 @@ export type PollerState = {
 
 export type PollerEvent =
   | { type: "tick"; nowMs: number; env: PollerEnv }
-  /** The tab became visible, took focus, or came back online: probe now. */
   | { type: "returned"; nowMs: number; env: PollerEnv }
   | { type: "hidden" }
-  /** A new server render arrived carrying its own fingerprint. */
   | { type: "baseline"; fingerprint: string }
-  /** `jitter` is a number in [0, 1) supplied by the caller, so this stays deterministic. */
   | { type: "probed"; nowMs: number; env: PollerEnv; result: ProbeResult; jitter: number };
 
 export type PollerEffect =

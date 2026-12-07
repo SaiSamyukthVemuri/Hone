@@ -107,8 +107,6 @@ export function groupsFromRecorded(
   if (keys.length === 0) return firstGroup();
   return [...keys]
     .sort((a, b) => (ordinalOf(a) ?? 0) - (ordinalOf(b) ?? 0) || a.localeCompare(b))
-    // RECORDED, BY CONSTRUCTION: every key here came out of the database, so
-    // each of these groups revises rather than asking for a new identity.
     .map((id) => ({ id, recorded: true, channels: [], values: {} }));
 }
 

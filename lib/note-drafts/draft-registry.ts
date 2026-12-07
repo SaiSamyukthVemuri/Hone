@@ -152,7 +152,6 @@ function publishDiscarded(scope: string, key: NoteDraftKey): void {
     try {
       fn(key);
     } catch {
-      /* a broken view must not stop the others resetting */
     }
   }
 }
@@ -164,7 +163,6 @@ export function publishSaved(scope: string, e: SavedNote): number {
     try {
       fn(e);
     } catch {
-      /* a listener that throws is that card's problem; the Save itself already succeeded */
     }
   }
   return set.size;

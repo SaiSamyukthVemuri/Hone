@@ -29,8 +29,6 @@ export default function PublicBookingError({
     try {
       Sentry.captureException(error);
     } catch {
-      // Reporting must never be able to break the screen that is already
-      // handling a failure. See app/(app)/error.tsx.
     }
   }, [error]);
 

@@ -129,7 +129,6 @@ export function recordFakeResendSend(
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 });
   } catch {
-    // The ledger observes; it never decides the outcome of a send.
   }
 }
 

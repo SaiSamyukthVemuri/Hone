@@ -4,11 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 export type SaveOutcome =
   | { status: "saved" }
-  /** Nothing unsaved, so no call was made. */
   | { status: "nothing" }
-  /** Not attempted: the section is mid-save or holds an unresolved outcome. */
   | { status: "held"; message: string }
-  /** The answer was LOST (a thrown error, a dropped reply): a save may or may not have happened. Never retried by Save visit. */
   | { status: "unknown" }
   | { status: "failed"; message: string };
 

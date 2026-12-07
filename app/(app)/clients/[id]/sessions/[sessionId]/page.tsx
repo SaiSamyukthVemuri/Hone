@@ -142,9 +142,6 @@ export default async function SessionDetailPage({
       )
       .eq("id", linkedAppointmentId)
       .eq("studio_id", studio.id)
-      // Lineage: the appointment must belong to THIS client too. A session
-      // pointing at another client's appointment yields no row, so the Finish
-      // workflow renders no completion or postcare controls for it.
       .eq("client_id", id)
       .maybeSingle();
     return result;

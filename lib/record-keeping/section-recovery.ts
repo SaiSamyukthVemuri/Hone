@@ -22,7 +22,6 @@ export async function recoverRecordsRead<T>(
         }),
       );
     } catch {
-      // Logging must never turn a recovered failure back into a throw.
     }
     return { ok: false };
   }

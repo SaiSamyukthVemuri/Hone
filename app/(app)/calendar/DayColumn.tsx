@@ -307,9 +307,6 @@ export function DayColumn({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // setPointerCapture can throw in some test envs; the drag still
-      // works without capture, the overlay just stops updating if the
-      // cursor leaves the column.
     }
     setDragState({ pointerId: e.pointerId, startY: y, currentY: y });
   }
@@ -326,7 +323,6 @@ export function DayColumn({
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
-      // releasePointerCapture can throw if capture was never set.
     }
     const startY = dragState.startY;
     setDragState(null);

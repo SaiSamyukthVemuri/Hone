@@ -214,7 +214,6 @@ function StatefulInviteComposer(props: InviteComposerProps) {
       cancelled = true;
       clearTimeout(timer);
     };
-    // weekdaysKey stands in for the array identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [estimateCapacity, serviceId, windowDays, weekdaysKey, recheck]);
 
@@ -577,7 +576,7 @@ export function InviteComposerView({
         )}
         {validation.ok && (
           <p data-testid="composer-summary" className="text-sm leading-snug text-fg-muted">
-            {/* States the SCOPE, never that anything has been sent. */}
+            {}
             They will be able to book {scopeSummary(draft, serviceName)}.
           </p>
         )}

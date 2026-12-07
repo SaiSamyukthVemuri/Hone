@@ -372,10 +372,6 @@ export async function beginDedicatedProvisioningAttempt(
     .eq("destination_mode", "dedicated_app_created")
     .is("app_created_calendar_id", null)
     .is("destination_provisioning_ambiguous_at", null)
-    // CAS: only the FIRST caller mints the STABLE attempt token. A later retry
-    // (token already present) or a concurrent caller matches 0 rows and re-reads
-    // the claimed token, so every retry reconciles under ONE stable token and a
-    // concurrent double-create is detected as ambiguous (never silently adopted).
     .is("destination_provisioning_attempt_token", null)
     .select("id")
     .maybeSingle();

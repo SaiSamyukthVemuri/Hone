@@ -18,8 +18,6 @@ const FULL_MATRIX = [
   /^lib\/supabase\//,
   /^lib\/env\//,
   /^e2e\/helpers\//,
-  // tests/db/helpers/** is NOT here (CI-SELECT-02 R1): it forces the full matrix only when the whole-repo import graph shows something outside the
-  // DB suites, the dependency tests and the payment e2e fixtures can run it. See dbHelperReach in scripts/import-graph.mjs.
 ];
 
 const RULES = [

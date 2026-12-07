@@ -183,12 +183,10 @@ export type CardEvent =
   | { type: "submit" }
   | { type: "prepared"; attemptId: string }
   | { type: "prepare_refused"; text: string }
-  /** `attemptId` binds the answer to the attempt it is about: a result for a DIFFERENT attempt than the one in the state is ignored (a sleeping poll loop of an earlier attempt). */
   | { type: "result"; outcome: "succeeded" | "failed" | "unknown"; text?: string; attemptId?: string }
   | { type: "lost_response"; attemptId?: string }
   | { type: "status"; outcome: "succeeded" | "failed" | "unknown"; text?: string; attemptId?: string }
   | { type: "restore"; attemptId: string }
-  /** The ledger (re-read, or changed on another device) now says this attempt is no longer pending at Stripe. */
   | { type: "ledger_settled"; attemptId: string; status: "succeeded" | "failed" };
 
 export function cardReduce(s: CardPhase, e: CardEvent): CardPhase {

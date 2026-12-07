@@ -289,11 +289,8 @@ export function MachineReadingEntry({
         )}
         {partial.length > 0 && (
           <span className="text-xs text-amber-700 dark:text-amber-500" role="status">
-            {/*
-              NAMED, not skipped. A group with some values and a missing
-              required field is neither ready nor empty, and silently leaving it
-              out would discard numbers she had typed.
-            */}
+            {
+}
             Setting group
             {partial.length > 1 ? "s " : " "}
             {partial

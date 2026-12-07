@@ -82,7 +82,6 @@ export async function recordReconcileRun(heartbeat: ReconcileHeartbeat): Promise
     if (!redis) return;
     await redis.set(HEARTBEAT_KEY, heartbeat, { ex: HEARTBEAT_TTL_SECONDS });
   } catch {
-    // A heartbeat write must never break the reconcile run.
   }
 }
 

@@ -4,11 +4,7 @@ export type FinishAftercareState = "recorded" | "not_marked";
 
 export type FinishCompletionState =
   | { kind: "unlinked" }
-  // Linked, confirmed, but the appointment has not STARTED yet.
-  // B6: renamed from before_end, explicit completion waits for the START.
   | { kind: "before_start"; startsAt: string }
-  // Linked, confirmed, and already STARTED: the completion action is offered.
-  // It need not have ended: the practitioner decides treatment is finished.
   | { kind: "ready"; appointmentId: string; startsAt: string }
   | { kind: "completed" }
   | { kind: "cancelled" }
@@ -16,17 +12,11 @@ export type FinishCompletionState =
 
 export type FinishPostcareState =
   | { kind: "unlinked" }
-  // The client has no email on file.
   | { kind: "no_client_email" }
-  // The studio has not written its aftercare text yet.
   | { kind: "not_configured"; isOwner: boolean }
-  // A fresh claim with no outcome yet.
   | { kind: "sending" }
-  // Provider handed off. `sentAt` is the provider-confirmed timestamp.
   | { kind: "sent"; sentAt: string; attempts: number }
-  // The last attempt failed. Retry is explicit.
   | { kind: "failed"; attempts: number }
-  // Never sent, and sendable.
   | { kind: "not_sent"; requiresConsultationConfirmation: boolean };
 
 export type FinishAppointmentInput = {

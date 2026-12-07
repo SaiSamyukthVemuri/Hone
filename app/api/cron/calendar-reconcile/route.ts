@@ -35,7 +35,6 @@ async function emitRouteSignal(severity: "info" | "warning", event: string, safe
   try {
     await recordOpsAlert({ severity, event, message: `Google Calendar reconcile route: ${event}`, route: "/api/cron/calendar-reconcile", safeDetails });
   } catch {
-    // A failed signal write must never change route/lock/cursor behaviour.
   }
 }
 
@@ -71,7 +70,6 @@ export async function GET(req: Request) {
       const cutoff = new Date(startedAt - METRIC_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
       metricsPruned = await pruneMetricEvents(admin, cutoff, METRIC_PRUNE_LIMIT);
     } catch {
-      // maintenance: a prune failure must not fail the run
     }
 
     const deadAlertCoordinator = createUpstashReconcileDeadAlertCoordinator();
@@ -158,7 +156,6 @@ export async function GET(req: Request) {
         errorClass: err instanceof Error ? err.name : "unknown",
       });
     } catch {
-      // fail-open
     }
     return NextResponse.json({ ok: false, error: "cron_failed" }, { status: 500 });
   } finally {

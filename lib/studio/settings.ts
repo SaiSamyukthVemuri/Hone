@@ -2,9 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type StudioSettingKind =
   | "preference"
-  /** A rollout or containment switch that is not a lasting preference. */
   | "rollout"
-  /** Locked by the database (CHECK) and not a product capability. Never expose. */
   | "retired";
 
 export type StudioSettingDef = {

@@ -137,7 +137,6 @@ export async function refreshAccessToken(refreshToken: string): Promise<RefreshR
           const err = (await res.json()) as { error?: string };
           invalidGrant = err.error === "invalid_grant";
         } catch {
-          /* ignore parse error */
         }
       }
       return { ok: false, reason: `refresh_http_${res.status}`, invalidGrant };
@@ -217,7 +216,6 @@ export async function fetchCalendarList(accessToken: string): Promise<CalendarLi
       .filter((c): c is { id: string; summary?: string; accessRole?: string; primary?: boolean } =>
         typeof c.id === "string" && c.id.length > 0,
       )
-      // Never expose Google-supplied descriptions; only id + summary + role.
       .map((c) => ({
         id: c.id,
         summary: typeof c.summary === "string" ? c.summary : c.id,

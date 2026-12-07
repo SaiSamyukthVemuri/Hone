@@ -558,7 +558,7 @@ export async function GET(req: Request) {
               message: "The reminder email authority could not be determined; email reminders are held this run.",
               route: "/api/cron/appointment-reminders", safeDetails: { reason: "authority_probe_inconclusive" },
             });
-          } catch { /* The run still reports claim_unavailable per row. */ }
+          } catch { }
         }
         return mode;
       });
@@ -607,7 +607,7 @@ export async function GET(req: Request) {
             read_timeouts: batch.readRetry.timeouts, read_retries: batch.readRetry.attempted ? 1 : 0,
             read_retry_recovered: true, candidate_queries: batch.queries },
         });
-      } catch { /* Best-effort observation; completion still requires all passes. */ }
+      } catch { }
     }
     if (batch.kind !== "complete" || batch.coverageUnconfirmed) {
       try {
@@ -628,7 +628,7 @@ export async function GET(req: Request) {
             } : {}),
           },
         });
-      } catch { /* An incomplete run remains incomplete if its diagnostic fails. */ }
+      } catch { }
       const lead_alerts = await runLeadAlertRecovery(startedAt);
       return NextResponse.json(
         { ok: false, error: "cron_failed", lead_alerts },
@@ -674,7 +674,7 @@ export async function GET(req: Request) {
             : failureStage === "heartbeat" ? "heartbeat_failed" : "scan_failed",
         },
       });
-    } catch { /* The original run remains failed if its diagnostic cannot be stored. */ }
+    } catch { }
     const lead_alerts = await runLeadAlertRecovery(startedAt);
     return NextResponse.json(
       { ok: false, error: "cron_failed", lead_alerts },

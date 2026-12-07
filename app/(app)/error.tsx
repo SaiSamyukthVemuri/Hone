@@ -25,10 +25,6 @@ export default function AuthenticatedAreaError({
     try {
       Sentry.captureException(error);
     } catch {
-      // Reporting must never be able to break the screen that is already
-      // handling a failure. A hostile or exotic thrown value can make
-      // serialization throw; losing that one report is strictly better than
-      // losing the recovery UI.
     }
   }, [error]);
 

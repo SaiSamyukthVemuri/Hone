@@ -44,7 +44,7 @@ export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlock
   }, [open, clientId, sessionId, blockId]);
   if (kept) return null;
   function keepBoth() {
-    try { window.localStorage.setItem(keepKey(blockId), "1"); } catch { /* the offer simply returns on reload */ }
+    try { window.localStorage.setItem(keepKey(blockId), "1"); } catch { }
     setKept(true);
   }
   async function finish() {

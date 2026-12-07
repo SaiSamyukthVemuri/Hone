@@ -87,11 +87,6 @@ export async function saveIntakeStepAction(payload: {
   const admin = createAdminClient();
   const { data: existing, error: lookupErr } = await admin
     .from("client_intake_forms")
-    // studio_id is needed to re-resolve the studio's own live consent
-    // templates when normalising a draft consent response below. It is read
-    // from the intake row the verified token addresses, never from the
-    // request, so a claim can only ever be checked against ITS OWN studio's
-    // forms.
     .select("id, status, responses, studio_id, client_id, revision, questionnaire_snapshot")
     .eq("id", v.intake_id)
     .is("deleted_at", null)

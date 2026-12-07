@@ -37,9 +37,6 @@ export async function getOrCreateStripeCustomerForCardOnFile(params: {
   clientId: string;
   stripeAccountId: string;
   stripeLivemode: boolean;
-  // No client name, email or phone goes to Stripe (HIPAA-READY-01 G-09,
-  // #828). The connected-account customer is identified by opaque Hone ids
-  // only; reconciliation resolves the client through Hone's own rows.
 }): Promise<StripeCustomerResolution> {
   const { admin, studioId, clientId, stripeAccountId, stripeLivemode } = params;
 

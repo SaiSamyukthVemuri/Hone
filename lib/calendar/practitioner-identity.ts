@@ -19,9 +19,9 @@ export function calendarPractitionerIdentity(
 }
 
 export const CARD_LINE_PX = {
-  small: 12.5, // text-[10px]: time, practitioner and service rows
-  desktopBody: 13.75, // text-[11px]: the desktop client row
-  mobileBody: 15, // text-[12px]: the mobile client row
+  small: 12.5,
+  desktopBody: 13.75,
+  mobileBody: 15,
 } as const;
 const CARD_VERTICAL_PADDING_PX = 8;
 

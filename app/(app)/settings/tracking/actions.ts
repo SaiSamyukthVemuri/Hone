@@ -99,7 +99,7 @@ export async function clearTrackingTokenAction(
       encrypted_server_token: null,
       server_token_last4: null,
       token_status: "absent",
-      enabled: false, // no token → cannot send; disable to make intent explicit
+      enabled: false,
     })
     .eq("studio_id", gate.studioId)
     .eq("provider", provider);

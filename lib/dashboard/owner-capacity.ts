@@ -114,12 +114,8 @@ async function readSnapshot(
     .select(CAPACITY_SELECT, { count: "exact" })
     .eq("studio_id", studioId)
     .is("archived_at", null)
-    // Both plan aliases are filtered identically, or the count would answer a
-    // different question from the one being asked.
     .eq("plan_count.status", "active")
     .eq("plan_count.studio_id", studioId)
-    // ...and so are both booking aliases, or the per-client comparison below
-    // would compare two different populations and see phantom truncation.
     .in("bookings.status", [...BOOKED_STATUSES])
     .gte("bookings.starts_at", nowIso)
     .eq("bookings.studio_id", studioId)

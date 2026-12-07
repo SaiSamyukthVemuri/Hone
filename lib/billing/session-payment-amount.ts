@@ -11,16 +11,8 @@ export type ResolvedSessionPaymentAmount = {
 
 export type UnresolvedSessionPaymentAmount =
   | { kind: "missing_service" }
-  // A service is booked but neither a custom price nor a menu price exists.
   | { kind: "missing_price"; serviceName: string }
-  // Two or more equally-current custom rows disagree about the price. There is
-  // no uniqueness constraint on client_pricing (traced: only a PK on id), so
-  // this is genuinely reachable, and picking one would mean charging a client
-  // an amount decided by database row order.
   | { kind: "ambiguous_custom_pricing"; serviceName: string; candidateCents: number[] }
-  // A current client-specific row for this service holds a price that cannot be a price (negative, fractional or not a
-  // finite number). The DB CHECK forbids it, so only a hand-built row can reach this. It is NOT "no custom price recorded":
-  // falling through to the menu price would charge a client whose recorded price is unreadable.
   | { kind: "invalid_custom_pricing"; serviceName: string };
 
 export type FreeSessionPayment = {

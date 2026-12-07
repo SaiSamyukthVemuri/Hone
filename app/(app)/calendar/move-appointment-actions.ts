@@ -145,9 +145,9 @@ export async function loadMoveSlotsAction(input: {
             admin,
             studioRow(studio),
             localDate,
-            appt.duration_minutes, // use the appointment's EXISTING duration
-            { sourceKind: "appointment", sourceId: appointmentId }, // exclude ONLY this appointment's own reservation
-            slotTarget, // Part 4/Item 7: the CURRENT practitioner (time-only) OR the proposed target
+            appt.duration_minutes,
+            { sourceKind: "appointment", sourceId: appointmentId },
+            slotTarget,
             INTERNAL_SLOT_PACKING,
           ),
         ).map((s) => ({ start: s.start, end: s.end, label: s.startLabel }))
@@ -288,8 +288,8 @@ export async function moveAppointmentAction(input: {
           localDate,
           appt.duration_minutes,
           { sourceKind: "appointment", sourceId: appointmentId },
-          slotTarget, // Item 7: recheck against the FINAL target (reassignment) or the current practitioner
-          INTERNAL_SLOT_PACKING, // MUST match loadMoveSlotsAction, or an offered slot becomes unbookable
+          slotTarget,
+          INTERNAL_SLOT_PACKING,
         ),
       );
       const targetMs = newStart.getTime();

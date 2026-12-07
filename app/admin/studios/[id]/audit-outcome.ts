@@ -8,7 +8,7 @@ export function auditOutcomeFor(status: WelcomeEmailResult): AdminActionOutcome 
     case "failed":
       return "failed";
     case "not_configured":
-    case "already_in_progress": // no-op, a live attempt owns the claim
+    case "already_in_progress":
       return "blocked";
   }
 }

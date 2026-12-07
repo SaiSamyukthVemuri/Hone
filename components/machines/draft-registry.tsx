@@ -85,7 +85,6 @@ export function useReportDraft(flags: DraftFlags, apiOverride?: DraftRegistryApi
   }, [api, id, draft, unresolved]);
   useLayoutEffect(() => {
     return () => api?.remove(id);
-    // Unmount only: the owner's id is fixed for its life, and the api is stable. A dependency here would remove on a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }

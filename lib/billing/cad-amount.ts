@@ -1,11 +1,6 @@
 export type CadAmountParseFailure =
   | "blank"
-  // Outside the grammar. Deliberately ONE reason: enumerating "you used
-  // scientific notation" versus "you used three decimals" would multiply the
-  // practitioner-facing copy without changing what she has to do, which is
-  // type an ordinary dollar amount.
   | "malformed"
-  // Well-formed, but larger than this payment surface supports.
   | "above_ceiling";
 
 export type CadAmountParse =

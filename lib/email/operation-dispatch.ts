@@ -111,8 +111,6 @@ export function createEmailOperationDispatchAdapter(ports: {
       });
       try { return await Promise.race([completion, timeout]); } finally {
         clearTimeout(timer);
-        // A timed-out SDK cannot be cancelled. completion still retains late
-        // evidence against the ORIGINAL capability, never a successor lease.
       }
     },
   });

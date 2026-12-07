@@ -38,7 +38,6 @@ export type SelectableSession = {
 
 export type SelectedDay<T extends SelectableSession> =
   | { kind: "empty"; day: string; clientId: string }
-  // The day's bounds could not be resolved (bad timezone/date). NOT an empty day.
   | { kind: "unavailable"; day: string; clientId: string; reason: "unresolvable_day" | "malformed_rows" | "missing_scope" }
   | { kind: "sessions"; day: string; clientId: string; sessions: T[] };
 

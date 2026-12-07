@@ -114,8 +114,6 @@ export function protectedIntervals(
 ): ProtectedInterval[] {
   const bufferMs = Math.max(0, bufferMinutes) * 60_000;
   return reservations
-    // Exclude ONLY the exact own-reservation of the appointment being moved (the
-    // (source_kind, source_id) pair is unique). Every other reservation stays a conflict.
     .filter(
       (r) =>
         !(
@@ -249,9 +247,6 @@ export async function getAvailableSlots(
     .from("studio_calendar_reservations")
     .select("starts_at, ends_at, source_kind, source_id")
     .lt("starts_at", windowEndUtc.toISOString())
-    // Widened by the buffer: see reservationWindowStartUtc. Filtering on the
-    // raw end dropped a previous-day appointment whose protected end crossed
-    // into this window, and the write authority then refused the offer.
     .gt(
       "ends_at",
       reservationWindowStartUtc(windowStartUtc, buffer).toISOString(),

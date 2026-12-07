@@ -20,8 +20,6 @@ export async function loadAppointmentSessionPrice(args: {
   const { admin } = args;
   const { data: apptRow, error: apptError } = await admin
     .from("appointments")
-    // BARE-TABLE embed WITHOUT the service's studio_id: migration 0151's composite (service_id, studio_id) FK makes a
-    // studio_id inside the embed resolve to a NULL service. Copied from authoritative-session-payment.ts.
     .select("id, client_id, duration_minutes, service:services(name, price_cents)")
     .eq("id", args.appointmentId)
     .eq("studio_id", args.studioId)

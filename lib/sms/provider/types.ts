@@ -61,9 +61,7 @@ export type NumberAssociation =
   | { kind: "in_expected_service"; messagingServiceSid: string }
   | { kind: "in_other_service"; messagingServiceSid: string }
   | { kind: "not_associated" }
-  /** More than one service claims the number. Contradictory: fail closed. */
   | { kind: "ambiguous"; messagingServiceSids: string[] }
-  /** The census could not be COMPLETED. Never a synonym for absence. */
   | { kind: "unavailable"; reason: string };
 
 export type OwnedNumberFacts = {

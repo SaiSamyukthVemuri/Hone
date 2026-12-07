@@ -3,7 +3,6 @@ import type { StudioDevice } from "./selection";
 
 export type InventorySource =
   | "empty-for-studio"
-  /** The read failed. Emptiness here means nothing about the studio. */
   | "unreadable";
 
 export type StudioInventory = {

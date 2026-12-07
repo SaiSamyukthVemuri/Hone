@@ -7,7 +7,6 @@ export type SmsPurpose =
   | "appointment_reminder_24h"
   | "appointment_reminder_2h"
   | "waitlist_invitation"
-  // SMS-04 (0210): the one text a genuinely new self-service waitlist join gets.
   | "waitlist_join_acknowledgement";
 
 export type AppointmentSmsPurpose = Exclude<
@@ -159,7 +158,6 @@ export type WaitlistInvitationSmsClaim =
         | "studio_disabled"
         | "invalid_input";
     }
-  /** The claim could not be taken or read. Fail closed: no text. */
   | { result: "unavailable" };
 
 const CLAIM_REFUSALS = new Set([
@@ -237,7 +235,6 @@ export type WaitlistJoinAckSmsClaim =
         | "not_found"
         | "invalid_input";
     }
-  /** The claim could not be taken or read. Fail closed: no text. */
   | { result: "unavailable" };
 
 const JOIN_ACK_CLAIM_REFUSALS = new Set([

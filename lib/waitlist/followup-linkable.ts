@@ -83,7 +83,6 @@ export async function loadLinkableAppointments(
       if (mine.length > 0) out.set(r.followupId, { items: mine, more });
     }
   } catch {
-    // The list is a convenience; the database still decides every link. An unreadable list just offers none.
   }
   return out;
 }

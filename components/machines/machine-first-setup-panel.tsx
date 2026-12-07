@@ -446,9 +446,6 @@ function MachineFirstSetupPanelImpl({
           >
             <option value="">Choose machine…</option>
             {pickerUnits(selectable, { legacyOffered: legacyMachine !== null, xcellRouted, currentDeviceId: deviceId })
-              // ONE xCell CHOICE: the MultiPlex unit is reached through the xCell entry's mode, never listed as a second xCell.
-              // Hidden whenever the existing xCell is offered (even before a route exists), so there is never both; the exception keeps a unit that is
-              // already this area's chosen identity visible when no route is active.
               .map(({ device, profile }) => (
               <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
                 {device.displayName} — {machineModelLabel(profile)}

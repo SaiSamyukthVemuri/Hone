@@ -75,7 +75,6 @@ async function request(
     try {
       json = await res.json();
     } catch {
-      // Non-JSON body. Left null; callers fail closed on the shape check.
     }
     return { ok: true, status: res.status, json };
   } catch (err) {

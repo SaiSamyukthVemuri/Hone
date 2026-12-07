@@ -3,9 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type StudioSenderRefusal =
   | "no_active_sender"
-  /** More than one ACTIVE sender: a violated invariant. Never guess. */
   | "ambiguous_active_sender"
-  /** The command errored, or returned a shape this file does not recognise. */
   | "read_failed";
 
 export type StudioSenderResolution =

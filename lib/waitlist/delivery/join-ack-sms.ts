@@ -20,8 +20,6 @@ export type WaitlistJoinAckSmsOutcome =
   | { state: "accepted" }
   | { state: "refused" | "unknown" }
   | { state: "skipped"; reason: SmsSkipReason }
-  /** No claim was taken: switched off, not a new self-service join with its
-   *  own Yes, already texted, or the claim could not be reached (fail closed). */
   | { state: "not_claimed"; reason: string };
 
 export const WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS = 750;

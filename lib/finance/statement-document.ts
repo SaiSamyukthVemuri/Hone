@@ -478,7 +478,7 @@ export function buildStatementDocument(input: BuildDocumentInput): BuildDocument
         feePaidCents: feePaid,
         refundedCents: refunded,
         waivedCents: waived,
-        originalPaidCents: paid + refunded - visits.reduce((n, v) => n + sumKinds(v.lines, ["refunded_partial"]), 0) - feeItems.reduce((n, f) => n + sumKinds(f.lines, ["refunded_partial"]), 0), // payment-only items (an uncompleted booking) carry split refunds too
+        originalPaidCents: paid + refunded - visits.reduce((n, v) => n + sumKinds(v.lines, ["refunded_partial"]), 0) - feeItems.reduce((n, f) => n + sumKinds(f.lines, ["refunded_partial"]), 0),
         recordedFeeCents: recordedFee,
         feeTotalComplete: feeComplete,
         byState,

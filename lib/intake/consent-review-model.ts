@@ -6,11 +6,7 @@ import type { PortalPhotoConsentView } from "@/lib/consent/queries";
 
 export type HistoricalConsentProvenance =
   | "superseded_by_portal"
-  // Same template_id and a portal answer exists, but the intake record carries
-  // no responded_at, so which came first is NOT provable. Weaker, honest claim.
   | "also_answered_in_portal"
-  // No live portal form shares this template_id. The intake simply stopped
-  // collecting this type. Nothing superseded it; nothing may say so.
   | "no_longer_collected";
 
 export type HistoricalConsentEntry = {

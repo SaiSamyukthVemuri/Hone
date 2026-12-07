@@ -65,7 +65,6 @@ export type DeclineAnswers =
   | { kind: "not_collected" }
   | { kind: "unreadable" }
   | { kind: "none_on_record" }
-  /** The follow-up list was cut at its cap and this person's row is not in it: their answers may exist, so "none on record" would be a guess. */
   | { kind: "may_be_missing" }
   | { kind: "erased"; at: string | null }
   | { kind: "answers"; why: string; better: string };

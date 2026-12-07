@@ -49,11 +49,11 @@ export function splitOversizedToken(
 }
 
 export const NON_BREAKING_SPACES = [
-  "\u00A0", // NO-BREAK SPACE
-  "\u2007", // FIGURE SPACE -- Unicode line-break class GL (glue), same as NBSP
-  "\u202F", // NARROW NO-BREAK SPACE
-  "\u2060", // WORD JOINER (not whitespace, but never a break opportunity)
-  "\uFEFF", // ZERO WIDTH NO-BREAK SPACE
+  "\u00A0",
+  "\u2007",
+  "\u202F",
+  "\u2060",
+  "\uFEFF",
 ] as const;
 
 const BREAKABLE_WS = new RegExp(

@@ -36,7 +36,7 @@ try {
   if (apply) {
     if (!args.includes(`--expect-plan=${sha256}`)) throw new Error("Catalogue plan changed; review a new dry-run before applying.");
     let holder = "";
-    try { holder = readFileSync(join(homedir(), "hone-handoffs/heavy-slot"), "utf8").trim(); } catch { /* no slot file */ }
+    try { holder = readFileSync(join(homedir(), "hone-handoffs/heavy-slot"), "utf8").trim(); } catch { }
     for (const name of ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST"]) {
       if (process.env[name]) throw new Error("Local publication refuses a deployed environment.");
     }

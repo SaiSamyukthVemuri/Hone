@@ -2,7 +2,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type ConsentStampResult =
   | { result: "stamped"; smsConsentAt: string; smsOptedOutAt: null }
-  /** Another writer got there first, or a STOP landed: what is on record now. */
   | { result: "already_recorded"; smsConsentAt: string | null; smsOptedOutAt: string | null }
   | { result: "error"; code: string | null };
 

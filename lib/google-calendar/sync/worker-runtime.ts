@@ -369,7 +369,6 @@ async function defaultEmitAlert(
   try {
     await recordOpsAlert({ severity, event, message: `Google Calendar worker route: ${event}`, route: ROUTE, safeDetails });
   } catch {
-    // A failed signal write must never change route/claim/record behaviour.
   }
 }
 
@@ -377,7 +376,6 @@ async function guarded(fn: () => Promise<void>): Promise<void> {
   try {
     await fn();
   } catch {
-    // observability failure is swallowed
   }
 }
 

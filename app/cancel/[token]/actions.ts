@@ -45,7 +45,7 @@ type PublicCancelDiagnostic =
 function logInternal(event: PublicCancelDiagnostic) {
   try {
     safeLog.error(JSON.stringify({ event, timestamp: new Date().toISOString() }));
-  } catch { /* Diagnostics are best effort; never retry with the rejected data. */ }
+  } catch { }
 }
 
 async function resolveAppointmentIdFromToken(
@@ -73,12 +73,6 @@ async function resolveAppointmentIdFromToken(
 
 export type PublicCancelResult =
   | { ok: true; notification?: "unconfirmed" }
-  // B7 / 0176. `code` is a STABLE machine value for the one outcome the UI must
-  // treat specially: the studio's policy changed while the client was reading
-  // it. Everything else keeps the public collapse rule, so `code` is absent and
-  // no bearer-token state is distinguishable from the outside.
-  // HON-47: "cancellation_disabled" is returned only for a future confirmed
-  // appointment, so it is not a token-state signal either.
   | { ok: false; code?: "policy_changed" | "cancellation_disabled"; error: string };
 
 export async function publicCancelAppointmentAction(
@@ -286,7 +280,6 @@ export async function publicCancelAppointmentAction(
       try {
         safeLog.error(JSON.stringify({ event: "cancellation_notification_alert_unavailable", timestamp: new Date().toISOString() }));
       } catch {
-        // Cancellation is already committed; diagnostics must remain best effort.
       }
     }
   }

@@ -24,7 +24,7 @@ export function insertBullet(
   if (value.length + BULLET.length > maxLength) return null;
   return {
     value: value.slice(0, ls) + BULLET + value.slice(ls),
-    cursor: selStart + BULLET.length, // cursor moves with the inserted text
+    cursor: selStart + BULLET.length,
   };
 }
 

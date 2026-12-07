@@ -733,7 +733,6 @@ export function BlockSetupForm({
     setLotStatus(result.kind);
     const patch = probeLotDraftPatch(result);
     setDraft((d) => ({ ...d, ...patch }));
-    // React to the PROBE changing, not our own writes (setDraft is stable).
   }, [draft.probeKey, lotOwnerProbeKey, probeLotInventory, probeLotSuggestions]);
 
   const lotSourceMessage =

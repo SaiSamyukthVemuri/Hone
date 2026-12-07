@@ -322,7 +322,6 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
       } else if (res.code === "stale" && submitMode === "available_slot") {
         load(date, target);
       }
-      // custom mode keeps its entered time + acknowledgement; the error marks it invalid.
     })();
   };
 

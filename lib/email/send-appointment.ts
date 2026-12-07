@@ -224,7 +224,7 @@ function emailAttemptForLog(value: unknown): number | null {
 }
 
 function logEmailDiagnostic(payload: string): void {
-  try { safeLog.error(payload); } catch { /* Best-effort logging only. */ }
+  try { safeLog.error(payload); } catch { }
 }
 
 export type EmailType =
@@ -260,7 +260,6 @@ export type ClaimableEmailType =
   | "confirmation"
   | "reminder_24h"
   | "reminder_2h"
-  // PR #306: automated intake-form reminders (claim_email_send / 0098 branches).
   | "intake_reminder_7d"
   | "intake_reminder_3d";
 
@@ -283,8 +282,8 @@ export async function claimEmailSendOutcome(
       p_email_type: emailType,
     });
     if (error === null && typeof data === "boolean") return data ? "claimed" : "not_claimed";
-  } catch { /* A lost/throwing reply is not a proven collision. */ }
-  try { console.error(JSON.stringify({ event: "claim_email_send_failed", timestamp: new Date().toISOString() })); } catch { /* Best effort cannot grant permission. */ }
+  } catch { }
+  try { console.error(JSON.stringify({ event: "claim_email_send_failed", timestamp: new Date().toISOString() })); } catch { }
   return "unavailable";
 }
 
@@ -355,9 +354,6 @@ export function logEmailFailure(opts: {
         },
       });
     } catch {
-      // recordOpsAlert is itself try/catch'd. Swallow anything
-      // exotic here so the email-send call site never sees an
-      // alerting exception.
     }
   })();
 }
@@ -775,7 +771,7 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
   const content = (kind === "24h" ? build24hReminderEmail : build2hReminderEmail)({
     clientName: p.client.name, studioName: p.studio.name,
     studioAddress: appointmentEmailAddress({ address: p.studio.address, address_visibility: addressVisibility }),
-    practitionerName: clientFacingPractitionerName(p.practitioner), // HON-48: never the email
+    practitionerName: clientFacingPractitionerName(p.practitioner),
     serviceName: p.service?.name ?? "Appointment", preCareInstructions: p.service?.pre_care_instructions ?? null,
     durationMinutes: p.appointment.duration_minutes, startsAt: new Date(p.appointment.starts_at), endsAt: new Date(p.appointment.ends_at),
     timezone: p.studio.timezone,

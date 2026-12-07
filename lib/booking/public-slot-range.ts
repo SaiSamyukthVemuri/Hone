@@ -217,8 +217,6 @@ export async function loadSlotsForAuthorizedDates(
         .select("starts_at, ends_at, source_kind, source_id")
         .eq("studio_id", ctx.studioId)
         .lt("starts_at", rangeEndUtc.toISOString())
-        // Same widened boundary as the day loader — one rule, one helper, so
-        // the two engines cannot disagree about which reservations exist.
         .gt(
           "ends_at",
           reservationWindowStartUtc(

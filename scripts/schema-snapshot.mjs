@@ -233,7 +233,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     try {
       committed = readFileSync(target, "utf8");
     } catch {
-      /* missing reads as stale */
     }
     if (committed !== fresh) {
       console.error(`${SNAPSHOT_PATH} is stale against supabase/migrations: run npm run schema:snapshot -- --write, then commit it`);

@@ -139,19 +139,6 @@ async function clearCapability(): Promise<void> {
       maxAge: 0,
     });
   } catch {
-    // COOKIES ARE ONLY MUTABLE IN THE ACTION PHASE. Next permits `cookies().set`
-    // when `requestStore.phase === "action"` and throws
-    // ReadonlyRequestCookiesError otherwise, and `loadInvitationAction` runs in
-    // BOTH phases: `page.tsx` renders through it, and the container calls it as
-    // an action on retry. The proof recovery below has to clear a rejected
-    // capability from either, so a render-phase clear must degrade to a no-op
-    // rather than turning a stale cookie into a 500 on the invitation page.
-    //
-    // SWALLOWING IS SAFE HERE BECAUSE THE COOKIE IS NOT AN AUTHORITY. The
-    // database re-proves the capability inside every locked command, so a cookie
-    // that survives one render grants nothing; the state returned is
-    // proof-required either way, and the next action -- a retry or a code
-    // request, both of which clear it -- drops it for good.
   }
 }
 
@@ -181,9 +168,7 @@ const PROOF_REFUSALS = new Set(["proof_required", "proof_expired", "proof_invali
 
 type IdentityOutcome =
   | { kind: "resolved"; identity: RecipientIdentity }
-  /** The database rejected the capability. The cookie must go and proof restarts. */
   | { kind: "proof_refused"; reason: string }
-  /** Anything else: no proof claim is made, and the caller stays fail-closed. */
   | { kind: "unusable"; reason: string };
 
 async function invitedIdentity(
@@ -219,32 +204,12 @@ async function loadStudioContext(
   const admin = createAdminClient();
   const [{ data: studio }, { data: service }] = await Promise.all([
     admin
-      // The horizon comes along because the offered-day scan is bounded by it.
-      // Reading it here costs nothing — this row is already being fetched — and
-      // avoids the scan having to assume the default for a studio that
-      // configured something else.
       .from("studios")
-      // The two contact columns ride along for the SAME reason the horizon
-      // does: this row is already being fetched, so reading them costs nothing,
-      // and the proof email's reply-to is resolved from them. Omitting them
-      // would not fail — `studioEmailIdentity` tolerates nulls — it would
-      // silently send a client-facing email with no studio reply path, which is
-      // the exact defect the COMMS-01A family guard exists to prevent.
       .select("*")
       .eq("id", studioId)
       .maybeSingle(),
     admin
       .from("services")
-      // P2-A. `modality` and `active` are read for the ELIGIBILITY question
-      // below, not for the screen. Neither reaches the browser: the
-      // presentation this builds carries the service NAME and duration and
-      // nothing else, and it is the only part of this row that travels.
-      //
-      // NOTE the absent `.eq("active", true)`. Filtering here would fold "this
-      // service was deactivated" into "we could not read the studio", and the
-      // loader answers that with a RETRYABLE error — telling the recipient to
-      // try again on an offer that is permanently unusable. The row is read
-      // whatever its state and judged one line down.
       .select("name, default_duration_minutes, modality, active, price_cents")
       .eq("id", serviceId)
       .eq("studio_id", studioId)

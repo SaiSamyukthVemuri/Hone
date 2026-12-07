@@ -136,8 +136,6 @@ export const APILUS_3G_TEXT_PROFILES: readonly MachineProfile[] = APILUS_3G_PROF
         note: "Native starting-current configuration, not numeric dose or an instruction to actuate a device." });
       delete m.captureHold;
     }
-    // Junior OmniBlend's contradictory ordering and Thermolysis precision stay
-    // narrow held questions; no inherited Senior selector is added to either.
   }
   applyFirstSlice(p, FIRST_SLICE_ACTIVE_MODES[p.profileId] ?? []);
   p.availability = "active";

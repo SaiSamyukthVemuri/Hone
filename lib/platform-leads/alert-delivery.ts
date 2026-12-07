@@ -183,8 +183,6 @@ export type LeadAlertAttemptResult =
   | "claim_error"
   | "freeze_error"
   | "settle_error"
-  // The sweep's deadline cancelled the call: whether the database applied it is
-  // UNKNOWN. Never success and never failure; the lease and the key recover it.
   | "claim_timeout"
   | "freeze_timeout"
   | "settle_timeout";
@@ -446,7 +444,6 @@ async function recordBlocked(
 
 export type LeadAlertDeliveryResult =
   | { result: LeadAlertAttemptResult }
-  /** `recorded: false`: the blocker could not be written either. */
   | { result: "blocked"; code: LeadAlertConfigCode; recorded: boolean }
   | { result: "threw" };
 
@@ -485,7 +482,6 @@ export function schedulePlatformLeadAlert(
   try {
     after(task);
   } catch {
-    // Out of request scope: the task is already queued and runs on its own.
   }
   return task;
 }

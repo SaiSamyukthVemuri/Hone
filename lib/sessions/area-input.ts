@@ -23,10 +23,7 @@ export function areaAlreadySelected(
 
 export type AreaCommit =
   | { status: "blank"; value: ReadonlyArray<BlockArea> }
-  // The area is already selected: the set is returned UNCHANGED (one
-  // submission never adds a second row for the same area).
   | { status: "duplicate"; value: ReadonlyArray<BlockArea>; area: string }
-  // Exactly one row appended, at the end, with the default N/A laterality.
   | { status: "added"; value: ReadonlyArray<BlockArea>; area: string };
 
 export function commitAreaToSet(

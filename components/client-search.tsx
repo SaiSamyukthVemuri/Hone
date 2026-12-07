@@ -60,7 +60,6 @@ export function ClientSearch({
     const inExclude = matches.filter((c) => excludeSet.has(c.id)).length;
     const shown = matches.filter((c) => !excludeSet.has(c.id));
     return { visible: shown, suppressedByExclude: inExclude };
-    // trimmedQuery is derived from `query`; including only the inputs the memo really depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clients, excludeSet, trimmedQuery, minimumMet, searchOnly]);
 

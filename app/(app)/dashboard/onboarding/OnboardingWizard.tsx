@@ -148,7 +148,6 @@ export function OnboardingWizard({
         dispatch({ type: "STAMP_REFUSED_OR_FAILED", showing });
       }
     });
-    // Fire once when landing on a celebratory success step.
   }, [open, showConfetti]);
 
   function goTo(step: OnboardingStepKey) {

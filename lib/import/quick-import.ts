@@ -707,29 +707,29 @@ export function toMemoryInsertFields(
 export function templateText(): string {
   const header = TEMPLATE_COLUMNS.join(",");
   const example = [
-    "Maya Rodriguez", // client_name
-    "555-0100", // phone
-    "maya@example.com", // email
-    "1990-04-12", // date_of_birth
-    "1 King St", // address
-    "Sam Rivera", // emergency_contact_name
-    "555-0199", // emergency_contact_phone
-    "paper_card", // source_type
-    "", // source_system
-    "Upper lip", // treatment_area
-    "2024-11-02", // last_visit_date
-    "Electrolysis", // modality
-    "Sterex", // method_or_machine
-    "F3", // probe_type
-    "0.003", // probe_size
-    "L-204", // probe_lot
-    "4/5", // tolerance
-    "Mild redness", // reaction
-    "Lower energy next time", // caution_note
-    "Chin next visit", // next_visit_note
-    "yes", // aftercare_marked
-    "Moved from paper cards", // imported_note
-    "Prefers afternoons", // general_notes
+    "Maya Rodriguez",
+    "555-0100",
+    "maya@example.com",
+    "1990-04-12",
+    "1 King St",
+    "Sam Rivera",
+    "555-0199",
+    "paper_card",
+    "",
+    "Upper lip",
+    "2024-11-02",
+    "Electrolysis",
+    "Sterex",
+    "F3",
+    "0.003",
+    "L-204",
+    "4/5",
+    "Mild redness",
+    "Lower energy next time",
+    "Chin next visit",
+    "yes",
+    "Moved from paper cards",
+    "Prefers afternoons",
   ].join(",");
   return `${header}\n${example}`;
 }

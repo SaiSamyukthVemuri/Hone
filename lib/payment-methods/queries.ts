@@ -26,8 +26,6 @@ export async function readActiveCardForStudioClient(
     )
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
-    // Mode-scoped (post-live-billing cleanup): a client's TEST card must not
-    // display as the active card while the runtime is LIVE (and vice versa).
     .eq("stripe_livemode", inferStripeLivemode())
     .eq("status", "active")
     .order("added_at", { ascending: false })

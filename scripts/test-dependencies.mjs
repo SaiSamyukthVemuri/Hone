@@ -88,7 +88,6 @@ function namedPaths(idx, file, text, isDoc) {
     const rel = normalise(fromDir, candidate);
     if (!rel) return;
     if (idx.dirs.has(rel)) dirs.add(rel);
-    // A file path has an extension; most literals in a test are not paths.
     else if (/\.[A-Za-z0-9]+$/.test(candidate) && attributable(idx, rel, isDoc)) files.add(rel);
   };
   const joinedSpans = [];

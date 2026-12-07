@@ -58,7 +58,6 @@ function log(event: string, fields: Record<string, string | number>): void {
   try {
     console.error(JSON.stringify({ event, ...fields, timestamp: new Date().toISOString() }));
   } catch {
-    // best effort
   }
 }
 

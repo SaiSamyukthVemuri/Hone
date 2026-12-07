@@ -101,15 +101,11 @@ export async function getWholeSessionCopySourceAction(input: {
       .order("display_order", { ascending: true }),
     supabase
       .from("electrolysis_entries")
-      // galvanic_intensity_percent is a RETIRED reading (Phase A): not read for
-      // the copy, so it is not part of the reusable-setup source projection.
       .select(
         "block_id, created_at, deleted_at, mode, apilus_modality, energy_level, minutes_performed, machine_frequency, thermolysis_intensity_percent, thermolysis_duration_seconds, galvanic_ma, galvanic_duration_seconds, units_of_lye, pulse_count, pulse_delay_seconds",
       )
       .in("block_id", blockIds)
       .is("deleted_at", null)
-      // Match the SQL fingerprint's earliest-entry tiebreak (created_at, id) so a
-      // preview never seeds from a different entry than the fingerprint captured.
       .order("created_at", { ascending: true })
       .order("id", { ascending: true }),
   ]);

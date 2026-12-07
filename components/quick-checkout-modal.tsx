@@ -45,7 +45,7 @@ export function QuickCheckoutModal({
   const descId = useId();
   const { panelRef, initialFocusRef: closeRef } = useDialogKeyboard<HTMLDivElement, HTMLButtonElement>({
     open,
-    busy: false, // Preserve existing Escape/Close behavior; payment gates are unchanged.
+    busy: false,
     onClose,
   });
 

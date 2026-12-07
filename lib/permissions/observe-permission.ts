@@ -43,7 +43,6 @@ function record(outcome: ObserveOutcome, key: string, actorRole: string): void {
   try {
     safeLog.warn(JSON.stringify({ event: "permission_observe", outcome, key, actorRole, timestamp: new Date().toISOString() }));
   } catch {
-    // Observing must never change what the caller gets.
   }
 }
 
@@ -63,7 +62,6 @@ export function observePermission(db: ObserveDb | (() => Promise<ObserveDb>), st
   try {
     after(task);
   } catch {
-    // Out of request scope (or after() unavailable): the read is already running, unawaited.
   }
 }
 

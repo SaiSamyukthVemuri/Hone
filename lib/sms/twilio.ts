@@ -132,7 +132,6 @@ export async function sendSmsSafely(
     try {
       parsed = await res.json();
     } catch {
-      // Some 5xx responses are HTML or empty; treat as retryable.
     }
     const rawSid =
       typeof parsed === "object" &&

@@ -30,7 +30,7 @@ export function DoneChartingButton({
 
   const { panelRef } = useDialogKeyboard<HTMLDivElement>({
     open,
-    busy: false, // Preserve the never-blocking Escape exit even while marking.
+    busy: false,
     onClose: () => setOpen(false),
   });
 

@@ -24,7 +24,6 @@ export function sanitizeAdminAuditMetadata(
       if (v == null) continue;
       if (typeof v === "number" || typeof v === "boolean") out[k] = v;
       else if (typeof v === "string") out[k] = v.slice(0, 200);
-      // objects / arrays are intentionally dropped: keep metadata flat + safe.
     }
   }
   return redactOpsAlertDetails(out);

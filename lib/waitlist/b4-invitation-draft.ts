@@ -422,10 +422,6 @@ export const COMPOSER_FIELD_NAMES = {
   allowedDaysPreset: "allowed_days_preset",
   allowedWeekdays: "allowed_weekdays",
   allowBeyondEstimate: "allow_beyond_estimate",
-  // NO EXPIRY FIELD. `expires_in_hours` and `expires_in_hours_custom` were
-  // removed with the question. Their absence is asserted rather than assumed:
-  // the composer test proves no control submits under either name, so a
-  // practitioner's form data has no way to carry a window.
 } as const;
 
 export const CUSTOM_PRESET_VALUE = "custom";

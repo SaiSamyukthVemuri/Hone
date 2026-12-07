@@ -116,10 +116,7 @@ export async function loadLastChartedTreatment<
 
 type SelectOutcome<T extends SessionWithLoadedEntries> =
   | { status: "selected"; treatment: LastChartedTreatment<T> }
-  // The reads succeeded; this client genuinely has no charted prior treatment.
   | { status: "none" }
-  // The batched block read failed. We know nothing about whether a treatment
-  // exists, and must never claim one does not.
   | { status: "unavailable" };
 
 async function selectFromCandidates<T extends SessionWithLoadedEntries>(
@@ -132,8 +129,6 @@ async function selectFromCandidates<T extends SessionWithLoadedEntries>(
   const { data, error } = await supabase
     .from("session_blocks")
     .select(BLOCK_COLUMNS)
-    // RLS already scopes to the caller's studio; the explicit filter is
-    // defence-in-depth so a foreign session id could never surface a block.
     .eq("studio_id", studioId)
     .in(
       "session_id",
@@ -304,7 +299,6 @@ export async function loadLastChartedTreatmentsForClients(input: {
   studioId: string;
   requests: ReadonlyArray<PrepMemoryRequest>;
   limitPerClient?: number;
-  /** Keyed by `requestKey`, NOT by clientId. See PrepMemoryRequest. */
 }): Promise<Map<string, AppointmentPrepLoad>> {
   const out = new Map<string, AppointmentPrepLoad>();
   const requests = input.requests.filter((r) => Boolean(r.clientId) && Boolean(r.requestKey));
@@ -387,7 +381,6 @@ export async function loadLastChartedTreatmentsForClients(input: {
     const { data: blockData, error: blockError } = await supabase
       .from("session_blocks")
       .select(BLOCK_COLUMNS)
-      // RLS already scopes to the caller's studio; explicit for defence in depth.
       .eq("studio_id", input.studioId)
       .in("session_id", allCandidateIds)
       .is("deleted_at", null)

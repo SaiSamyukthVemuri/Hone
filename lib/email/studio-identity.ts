@@ -7,9 +7,7 @@ export const MAX_DISPLAY_NAME_LENGTH = 60;
 export function sanitizeStudioDisplayName(raw: string | null | undefined): string | null {
   if (typeof raw !== "string") return null;
   const cleaned = raw
-    // C0 + DEL + C1 controls, which is where CR and LF live.
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
-    // RFC 5322 specials that would otherwise require quoting.
     .replace(/[<>()[\]:;@\\,"]/g, " ")
     .replace(/\s+/g, " ")
     .trim()

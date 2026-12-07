@@ -70,7 +70,6 @@ function storePi(run: string, pi: FakePi): void {
   try {
     writeFakePiState(run, pi);
   } catch {
-    /* guard off or ledger unavailable → in-memory only */
   }
 }
 function storedPi(run: string, id: string): FakePi | null {
@@ -83,7 +82,6 @@ function storedPi(run: string, id: string): FakePi | null {
       return persisted;
     }
   } catch {
-    /* guard off or ledger unavailable: fall back to this bundle's memory */
   }
   return piByIdByRun.get(run)?.get(id) ?? null;
 }
@@ -97,7 +95,7 @@ function piObject(pi: FakePi) {
     amount: pi.amount,
     currency: pi.currency,
     metadata: { ...pi.metadata },
-    livemode: false, // the fake is test-mode only
+    livemode: false,
     amount_received: captured ? (pi.amount ?? 0) : 0,
     latest_charge: pi.latestCharge,
     ...(pi.customer ? { customer: pi.customer } : {}),
@@ -213,7 +211,6 @@ function record(run: string, call: FakeStripeCall): void {
   try {
     appendFakeCallToLedger(run, call);
   } catch {
-    /* guard off or ledger unavailable → in-memory only */
   }
 }
 
@@ -352,7 +349,7 @@ export function createFakeStripe(): Stripe {
           amountCents: null,
           currency: null,
           resultId: id,
-          replay: false, // a read, not a keyed effect
+          replay: false,
         });
         const run = runId();
         const known = storedPi(run, id);

@@ -23,7 +23,6 @@ export const CLASSES_READ: readonly PriceEvidenceClass[] = ["recorded_at_visit"]
 export type OverviewRead =
   | { access: "refused" }
   | { access: "granted"; ok: false; reason: "bad_request" | "read_failed"; notices: string[] }
-  // The dates were not accepted: the controls are still drawn with what was submitted (parsed to safe values), so the owner can correct the range.
   | { access: "granted"; ok: false; reason: "period_invalid"; notices: string[]; params: OverviewParams; practitionerOptions: PractitionerOption[] }
   | { access: "granted"; ok: true; view: OverviewView; params: OverviewParams; notices: string[]; practitionerOptions: PractitionerOption[] };
 

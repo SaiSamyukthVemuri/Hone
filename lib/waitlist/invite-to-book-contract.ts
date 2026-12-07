@@ -10,19 +10,11 @@ export type InviteToBookInput = {
   entryId: string;
   scope: BookingScope;
   beyondEstimate?: boolean;
-  // NO WINDOW. Level 3 is a FIXED 48-hour opportunity: the adapter supplies
-  // `WAIT_INVITATION_TTL_HOURS` and no caller may name one. This field used to
-  // be `expiresInHours: number` with a 1..168 bound, which is what let the
-  // composer offer 24/48/72/168/custom.
 };
 
 export type ResendInvitationInput = {
   entryId: string;
   scope: BookingScope;
-  // NO WINDOW, for the same reason as above — and it matters MORE here, not
-  // less. `resendInvitation` is unimplemented and issues nothing today, so the
-  // field was harmless; it would have handed the first real implementation a
-  // window to choose, reintroducing the defect on a surface nobody was watching.
 };
 
 export type EntryOnlyInput = { entryId: string };

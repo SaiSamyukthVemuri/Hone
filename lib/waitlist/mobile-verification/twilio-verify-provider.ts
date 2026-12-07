@@ -54,7 +54,6 @@ async function post(
     try {
       json = await res.json();
     } catch {
-      // Non-JSON body. Left null; both callers fail closed on the shape check.
     }
     return { status: res.status, json };
   } catch {

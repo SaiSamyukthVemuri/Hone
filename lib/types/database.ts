@@ -902,7 +902,6 @@ export type TreatmentImage = {
   deleted_at: string | null;
   deleted_by: string | null;
 
-  // Existing finite 0213–0246 schema fields; this DTO grants no write authority.
 };
 
 export type InvitationStatus = "pending" | "accepted" | "revoked";
@@ -994,17 +993,9 @@ export type PractitionerNotificationEventType =
   | "appointment_cancelled"
   | "appointment_rescheduled"
   | "intake_submitted"
-  // Card-on-file changes, written server-side from the setup_intent.succeeded
-  // webhook arm. card_added = first card ever saved for the (studio, client,
-  // Stripe mode); card_replaced = a prior card row existed for that pair+mode.
-  // OWNER-ONLY (WS-D): targeted at the owner's practitioner row and excluded from
-  // every other role's reads (lib/notifications/owner-only-events.ts). Deduped on
-  // the mode-scoped SetupIntent business key.
   | "card_added"
   | "card_replaced"
-  // Written by the waitlist decline command (HON-7), owner-only like the card events.
   | "waitlist_offer_declined"
-  // Written by the waitlist withdrawal command (HON-7, 0325), owner-only like the decline event.
   | "waitlist_withdrawal_requested";
 
 export type PractitionerNotification = {

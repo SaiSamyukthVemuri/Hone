@@ -68,8 +68,6 @@ export type ManageSummary = {
 
 export type FetchManageResult =
   | { ok: true; summary: ManageSummary }
-  // HON-47: "manage_disabled" only for a future confirmed appointment whose
-  // studio offers none of cancel, reschedule or the portal online.
   | { ok: false; code?: "manage_disabled"; error: string };
 
 export async function fetchAppointmentForManageAction(

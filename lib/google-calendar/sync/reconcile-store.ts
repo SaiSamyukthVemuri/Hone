@@ -271,7 +271,6 @@ export function createReconcileObservability(admin: Admin): ReconcileObservabili
           });
         }
       } catch {
-        // Observability is fail-open; never abort the sweep.
       }
     },
   };

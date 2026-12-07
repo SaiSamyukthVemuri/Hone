@@ -526,7 +526,6 @@ async function recordStudio(deps: ReconcileDeps, res: StudioReconcileResult): Pr
   try {
     await deps.observability?.recordStudioResult?.(res);
   } catch {
-    // fail-open
   }
 }
 

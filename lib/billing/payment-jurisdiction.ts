@@ -47,16 +47,9 @@ export function formatMoney(cents: number, currency: PaymentCurrency | null): st
 
 export type AccountCountryVerdict =
   | "match"
-  // Stripe reported a different country. Fails closed everywhere.
   | "mismatch"
-  // Stripe reported the account in two different countries (0214 persists
-  // the later one as stripe_account_country_conflict). Neither report is
-  // trusted, whichever matches the studio. Fails closed everywhere.
   | "conflict"
-  // Never observed, on a Canadian studio: every account created before #824
-  // was created in CA, so this is the legacy case and stays chargeable.
   | "unobserved_legacy_ca"
-  // Never observed, on a non-Canadian studio: refused until observed.
   | "unobserved_refused";
 
 export function accountCountryVerdict(

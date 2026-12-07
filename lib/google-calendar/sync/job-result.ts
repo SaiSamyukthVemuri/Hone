@@ -21,11 +21,9 @@ export type JobResultCode =
   | "ok_noop_superseded"
   | "ok_noop_no_active_link"
   | "ok_noop_tombstone_deleted"
-  // Retryable (records `retry` with bounded backoff)
   | "retry_transient"
   | "retry_rate_limited"
   | "retry_ineligible"
-  // Terminal failures (records `dead`)
   | "terminal_reconnect_required"
   | "terminal_insufficient_scope"
   | "terminal_conflict"
@@ -94,7 +92,7 @@ export function resultToRpcParams(
     return {
       ok: true,
       errorCode: result.errorCode ? clampCode(result.errorCode) : null,
-      errorMessage: null, // never a message on success (no PHI, no noise)
+      errorMessage: null,
       retryAfterSeconds: null,
     };
   }

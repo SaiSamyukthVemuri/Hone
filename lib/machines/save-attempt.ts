@@ -6,12 +6,6 @@ export type SaveOutcome =
       reused: boolean;
     }
   | { kind: "refused"; error?: string }
-  /**
-   * The transport failed, so the server's answer is unknown.
-   *
-   * NOT a failure. The write may well have committed; the answer was lost on
-   * the way back. The only safe response is a retry carrying the same key.
-   */
   | { kind: "unknown" };
 
 export type SaveState = {

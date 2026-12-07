@@ -302,29 +302,10 @@ export type PublicBookResult =
       code?:
         | "slot_taken"
         | typeof NEW_CLIENT_WAITLIST_REFUSAL_CODE
-        // NEW-CLIENT-MODE-01. `closed` or an UNREADABLE admission mode. Distinct
-        // from the waitlist refusal because there is no waitlist to join, and
-        // returned whether or not credentials were presented so it cannot be
-        // used to probe an invitation.
         | typeof NEW_CLIENT_ADMISSION_REFUSAL_CODE
-        // WAIT-03B B2. A scoped invitation was presented and did not authorise
-        // THIS request. Distinct from the plain waitlist refusal so a caller can
-        // tell "you need an invitation" from "your invitation doesn't cover this".
         | "invitation_refused"
-        // P2-1. The invitation was CONSUMED and the booking then did not commit.
-        // Distinct from every retryable code, because the one thing this visitor
-        // must not be told is "try another time".
         | "invitation_consumed"
-        /**
-         * The invitation is spent and THIS SERVER CANNOT SAY whether the atomic
-         * booking committed. Structurally separate from `invitation_consumed`,
-         * which asserts no appointment exists.
-         */
         | "invitation_booking_indeterminate"
-        /**
-         * 0313. The response was lost but the database confirms the booking
-         * committed. Carries the appointment start it holds.
-         */
         | "invitation_already_booked";
       startsAt?: string;
     };
@@ -787,7 +768,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
           p_reason: "booking_outcome_unknown",
         });
       } catch {
-        // Best effort: the derived list still shows this entry.
       }
     }
     return invitationBookingIndeterminate("command_error");
@@ -1046,7 +1026,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         });
       }
     } catch {
-      // Consent capture must never break a confirmed booking.
     }
   })();
 

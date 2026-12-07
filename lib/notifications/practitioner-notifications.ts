@@ -194,7 +194,6 @@ function logSilently(payload: Record<string, unknown>): void {
       }),
     );
   } catch {
-    // best-effort
   }
 }
 
@@ -220,7 +219,6 @@ function fireAndForgetOpsAlert(input: OpsAlertInput): void {
         safeDetails: input.safeDetails,
       });
     } catch {
-      // recordOpsAlert never throws; this catch is unreachable.
     }
   })();
 }

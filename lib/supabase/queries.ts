@@ -100,7 +100,6 @@ async function resolveActivePractitionerMembership(
   if (selectedStudioId) {
     const match = rows.find((r) => r.studio_id === selectedStudioId);
     if (match) return { kind: "selected", value: toValue(match) };
-    // else: stale/forged selection: fall through to the chooser (never trust it).
   }
   return {
     kind: "choose",

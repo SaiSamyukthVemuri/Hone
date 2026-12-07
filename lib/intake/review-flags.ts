@@ -88,7 +88,6 @@ type Rule =
       level: IntakeReviewLevel;
       label?: string;
     }
-  // single_select: triggers when responses[questionKey] === optionValue.
   | {
       kind: "single";
       questionKey: string;
@@ -96,7 +95,6 @@ type Rule =
       level: IntakeReviewLevel;
       label?: string;
     }
-  // yes_no: triggers when responses[questionKey] === "yes".
   | {
       kind: "yes";
       questionKey: string;

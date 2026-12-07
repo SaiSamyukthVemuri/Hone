@@ -84,7 +84,7 @@ function smsFailureForLog(value: unknown): string {
 }
 
 function logSmsDiagnostic(payload: string): void {
-  try { safeLog.error(payload); } catch { /* Best-effort logging only. */ }
+  try { safeLog.error(payload); } catch { }
 }
 
 export async function claimSmsSend(
@@ -171,7 +171,7 @@ async function readUnsentReminderAttemptNumber(
         event: "sms_reminder_attempt_read_failed", smsType,
         timestamp: new Date().toISOString(),
       }));
-    } catch { /* Preserve the send result even when its observer diagnostic fails. */ }
+    } catch { }
     return undefined;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -219,7 +219,6 @@ export function logSmsFailure(opts: {
         },
       });
     } catch {
-      // Swallow alerting exceptions so the SMS path is never broken.
     }
   })();
 }
@@ -313,8 +312,6 @@ export async function send2hReminderSmsToClient(
 type ReminderClaim =
   | { result: "claimed"; startsAt: Date }
   | { result: "not_claimed" | "not_confirmed" | "outside_window" | "not_found" | "invalid_input" }
-  /** The command could not be reached or answered unreadably. It is one
-   *  transaction, so nothing was claimed and no attempt was spent. */
   | { result: "unavailable" };
 
 const REMINDER_CLAIM_REFUSALS = new Set([

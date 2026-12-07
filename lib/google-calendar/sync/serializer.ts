@@ -44,8 +44,6 @@ export function buildAppointmentEventPayload(input: SerializerInput): Serializer
     visibility: "private",
     transparency: "opaque",
     extendedProperties: { private: buildEventMarker(input.linkId) },
-    // Deliberately omitted: reminders (inherit calendar defaults), attendees,
-    // recurrence, description, location, and every excluded/PHI field.
   };
   return { ok: true, payload };
 }

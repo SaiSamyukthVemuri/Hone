@@ -169,10 +169,6 @@ export function PublicBookForm({
     const stillVisible = visibleServices.some((s) => s.id === serviceId);
     if (stillVisible) return;
     setServiceId(visibleServices[0]?.id ?? "");
-    // visibleServices is derived from `services` + `clientType` and is
-    // stable across renders that don't change either input, so this
-    // effect runs only on real clientType transitions or service-list
-    // refreshes.
   }, [clientType, visibleServices, serviceId]);
 
   useEffect(() => {

@@ -250,10 +250,6 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     fetchExportRows("record_keeping_sterile_items", (from, to) =>
       supabase
         .from("record_keeping_sterile_items")
-        // 0182: date_discarded is part of the inspection record. The export is
-        // HISTORICAL and is deliberately NOT filtered on it — a discarded item
-        // stays in the export, now carrying the lifecycle fact that explains
-        // why an expired row needs no action.
         .select(
           "id, date_purchased, item_description, manufacturer_name, amount_purchased, lot_number, expiry_date, date_discarded, notes, created_by_practitioner_id, created_at, updated_at, probe_key",
         )
@@ -368,8 +364,6 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
             "client_id, budget_level, budget_notes, updated_by_practitioner_id, created_at, updated_at",
           )
           .eq("studio_id", studio.id)
-          // client_id is the PRIMARY KEY (one row per client), so ordering on
-          // it alone is already unique and deterministic — no tiebreak needed.
           .order("client_id", { ascending: true })
           .range(from, to),
       { rowKey: (row) => row.client_id },
@@ -399,8 +393,6 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     treatmentSetupReadingsRes,
     servicePractitionersRes,
     treatmentGoalsRes,
-    // budgetContextRes is handled SEPARATELY, immediately below — not
-    // excluded from failing the export.
   ]) {
     if (r.error) {
       return { ok: false, error: exportReadFailure(r.error) };
@@ -574,9 +566,6 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         .eq("studio_id", studio.id)
         .order("display_order", { ascending: true })
         .order("created_at", { ascending: true })
-        // `id` is what makes the page boundary deterministic: display_order +
-        // created_at repeat freely across blocks. It is selected so the
-        // boundary check below can compare it.
         .order("id", { ascending: true })
         .range(from, to),
     { rowKey: (row) => row.id },

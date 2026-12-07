@@ -64,8 +64,6 @@ export function computeOverdueDisinfectantAlerts(
 
 export type OverdueDisinfectantCheck =
   | { status: "ok"; alerts: OverdueDisinfectantAlert[] }
-  // The read FAILED. This is not "nothing overdue": a safety reminder must not go
-  // quiet because a query errored, so callers say the dates could not be checked.
   | { status: "unavailable" };
 
 export async function checkOverdueDisinfectantAlerts(

@@ -17,10 +17,8 @@ export type NoteDraftKey = {
 
 export type NoteDraftSaveResult =
   | { status: "ok"; revision: number; savedAt: string }
-  /** The stored draft is live but differs: another revision, or ANOTHER lifecycle (`generation` is theirs). Always the caller's own draft. */
   | { status: "conflict"; revision: number; fields: NoteDraftFields; savedAt: string; generation: string }
   | { status: "gone" }
-  /** The record was saved (a tombstone). `revision` is the tombstone's revision (0 when the revise target already has its revision). */
   | { status: "cleared"; revision: number }
   | { status: "refused" }
   | { status: "disabled" }

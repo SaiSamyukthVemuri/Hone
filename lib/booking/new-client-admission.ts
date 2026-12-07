@@ -71,10 +71,6 @@ export async function getNewClientAdmissionMode(studio: {
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("studios")
-      // TWO columns, and the second is not decoration: `set_at` is the only
-      // thing that separates an owner's deliberate `open` from 0204's
-      // backfilled default, and the legacy bridge may escalate one but not the
-      // other. Still narrowly scoped - no other studio column is read.
       .select("new_client_admission_mode, new_client_admission_mode_set_at")
       .eq("id", studio.id)
       .maybeSingle();

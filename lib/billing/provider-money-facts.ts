@@ -10,14 +10,9 @@ export type ProviderMoney = {
 
 export type ProviderMoneyMismatch =
   | "amount_mismatch"
-  // The provider stated a different currency.
   | "currency_mismatch"
-  // The provider stated no usable integer amount.
   | "amount_unreadable"
-  // The provider stated no usable currency code.
   | "currency_unreadable"
-  // The ROW itself is not usable. Columns are NOT NULL, so this is defensive:
-  // a row that cannot say what it prepared cannot vouch for anything.
   | "prepared_unreadable";
 
 export type ProviderMoneyVerdict =

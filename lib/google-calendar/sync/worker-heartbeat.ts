@@ -36,7 +36,6 @@ export async function recordWorkerRun(heartbeat: WorkerHeartbeat): Promise<void>
     if (!redis) return;
     await redis.set(HEARTBEAT_KEY, heartbeat, { ex: HEARTBEAT_TTL_SECONDS });
   } catch {
-    // A heartbeat write must never break the worker run.
   }
 }
 

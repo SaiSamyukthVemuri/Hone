@@ -13,9 +13,6 @@ export type CelebrationState = {
 
 export type CelebrationEvent =
   | { type: "SERVER_MODEL_ARRIVED"; model: OnboardingModel }
-  /** The confetti mounted for a distinct showing. This is also the transition an
-   *  owner reopening the wizard produces: reopening needs no event of its own,
-   *  because what matters is that a NEW showing begins, with its own id. */
   | { type: "CELEBRATION_SHOWN"; showing: ShowingId }
   | { type: "STAMP_STARTED"; showing: ShowingId }
   | { type: "STAMP_SUCCEEDED"; showing: ShowingId }

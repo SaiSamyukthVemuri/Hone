@@ -232,8 +232,8 @@ export async function startGoogleCalendarEventScopeUpgradeAction(
     state: state.state,
     codeChallenge: state.codeChallenge,
     loginHint: existing.googleAccountEmail ?? undefined,
-    forceConsent: true, // prompt=consent (reliable refresh-token re-issue + doubles as reconnect)
-    scopes: requiredScopes, // ONLY the destination scope; include_granted_scopes preserves Phase A
+    forceConsent: true,
+    scopes: requiredScopes,
   });
   if (!url) return { ok: false, error: "Google Calendar sync is not configured yet." };
 

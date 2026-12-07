@@ -25,7 +25,7 @@ export function redact(text, key, target = {}) {
   const { url, ref } = target;
   if (url) {
     out = out.split(String(url)).join("[redacted-url]");
-    try { out = out.split(new URL(String(url)).host).join("[redacted-host]"); } catch { /* an unparseable URL has no host to redact */ }
+    try { out = out.split(new URL(String(url)).host).join("[redacted-host]"); } catch { }
   }
   if (ref) out = out.split(String(ref)).join("[redacted-ref]");
   out = out.replace(/https?:\/\/[a-z0-9]{20}\.supabase\.co\b[^\s"']*/g, "[redacted-url]").replace(/\b[a-z0-9]{20}\.supabase\.co\b/g, "[redacted-host]");

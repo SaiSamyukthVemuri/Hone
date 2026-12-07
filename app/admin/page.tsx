@@ -218,7 +218,6 @@ export default async function AdminIndexPage() {
   const { studios, overview, practitioners, waitlist, waitlistTotal, demoRequests } =
     await loadConsole();
   const lastSignIns = loadStudioListSignIns(createAdminClient(), studios.map((studio) => studio.id))
-    // An unexpected throw must show "Unknown", never fail the page.
     .catch(() => new Map<string, StudioListSignIn>());
   const paymentSummary = await loadPlatformPaymentSummary(createAdminClient());
   const reminderScheduler = computeReminderSchedulerStatus(

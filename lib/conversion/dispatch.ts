@@ -131,7 +131,6 @@ export async function dispatchBookingConversion(
       }
     }
   } catch {
-    // A confirmed booking must never fail because tracking failed.
   }
 }
 
@@ -155,6 +154,5 @@ async function finishDelivery(
       .eq("provider", provider)
       .eq("event_id", eventId);
   } catch {
-    // swallow
   }
 }

@@ -456,10 +456,6 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
 
 export type AppointmentStateActionResult =
   | { ok: true }
-  // B8 / 0177. `code` distinguishes one outcome the UI must not render as an
-  // ordinary failure: the provider ACCEPTED the email but Hone could not record
-  // the send. Neither "sent" nor "failed" is true, and inviting an immediate
-  // retry would risk a duplicate email.
   | { ok: false; code?: "provider_sent_status_unrecorded"; error: string };
 
 export async function markAppointmentCompleteAction(

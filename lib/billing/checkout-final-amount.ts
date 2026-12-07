@@ -9,9 +9,7 @@ import {
 
 export type CheckoutFinalAmountDecision =
   | { kind: "prepare"; amountCents: number; internalNote: string | null }
-  // $0.00. A calm, non-error outcome: nothing is prepared and nothing is wrong.
   | { kind: "no_charge_required"; message: string }
-  // Any refusal. `error` is practitioner-facing and leaks nothing.
   | { kind: "reject"; error: string };
 
 export const REFERENCE_CHANGED_ERROR =

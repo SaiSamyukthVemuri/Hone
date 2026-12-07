@@ -8,18 +8,6 @@ import {
 
 export type WritingIdentity =
   | { ok: true; value: PractitionerWithStudio }
-  /**
-   * DEFINITIVE. Nothing was written and a retry cannot change that, so the
-   * caller must release the retry key and unfreeze its controls.
-   *
-   * `unauthenticated` is definitive in the same way and kept SEPARATE because
-   * the callers already distinguish it and their tests drive it. A regression
-   * is what put it here: replacing the local `identity()` wrapper dropped its
-   * `if (!who) return null` branch, and the action crashed on
-   * `who.value.studio` instead of refusing. The wrapper's contract allowed a
-   * falsy identity even though production redirects or throws first, so the
-   * branch is preserved rather than argued away.
-   */
   | { ok: false; code: "rejected" | "unauthenticated"; error: string };
 
 export const IDENTITY_REFUSED_NO_MEMBERSHIP =

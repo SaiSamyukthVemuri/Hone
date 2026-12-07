@@ -281,7 +281,7 @@ export function SessionPaymentPrepareCard({
             setPrepareNoCharge("Fee waiver recorded.");
             router.refresh();
             if (onSettlementRecorded) {
-              try { await onSettlementRecorded(); } catch { /* The waiver was already saved. */ }
+              try { await onSettlementRecorded(); } catch { }
             }
             return;
           }

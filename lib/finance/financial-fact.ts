@@ -1,30 +1,8 @@
 export type FinancialUnknownCause =
   | "not_recorded"
-  /**
-   * READ FAILED. supabase-js RESOLVES with `{ data: null, error }` rather than
-   * rejecting, so a discarded error becomes an empty row set and an empty row
-   * set becomes a confident zero. This cause is what that failure turns into.
-   */
   | "unavailable"
-  /**
-   * HISTORICALLY UNKNOWABLE. No record was ever capable of existing, so no
-   * amount of looking will produce one and there is nothing for the owner to
-   * do. Two live instances: a visit that happened before Hone could record a
-   * settlement at all, and processor cost, which the live ledger has no column
-   * for.
-   */
   | "unknowable"
-  /**
-   * NOT YET SUPPORTED. Hone could answer this and does not answer it yet. It is
-   * a statement about this release, never about the studio's data, and it must
-   * never be shown where one of the four above is the truth.
-   */
   | "not_yet_supported"
-  /**
-   * NOT ENUMERABLE. The population was larger than one read can return, so the
-   * figure would be computed over a set that was never fully in hand. A short
-   * sum presented as a total is the specific lie this prevents.
-   */
   | "not_enumerable";
 
 export type Fact<T> =

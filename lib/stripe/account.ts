@@ -466,8 +466,6 @@ function extractStripeError(err: unknown): Record<string, unknown> {
       code: anyErr.code ?? null,
       statusCode: anyErr.statusCode ?? null,
       requestId: anyErr.requestId ?? null,
-      // Intentionally do NOT include err.raw or err.message that may
-      // contain user-supplied fields.
     };
   }
   return { type: "unknown" };

@@ -99,7 +99,6 @@ export function CalendarSidebar({
     try {
       if (!startInFinder && window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "closed") setOpen(false);
     } catch {
-      /* default open */
     }
   }, [startInFinder]);
   useEffect(() => {
@@ -150,7 +149,6 @@ export function CalendarSidebar({
     try {
       writeStoredSelection(window.localStorage, studioId, viewerId, param);
     } catch {
-      /* the URL carries it */
     }
     replaceWith(param);
   }
@@ -193,7 +191,6 @@ export function CalendarSidebar({
       try {
         window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "open" : "closed");
       } catch {
-        /* not remembered */
       }
     } else {
       setDrawerOpen((v) => !v);

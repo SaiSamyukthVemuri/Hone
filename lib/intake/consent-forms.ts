@@ -167,14 +167,8 @@ export type IntakeConsentFormView = {
 
 export type IntakeConsentView =
   | { state: "recorded"; forms: IntakeConsentFormView[] }
-  // No record on a draft. Says nothing about how far the client got.
   | { state: "no_record" }
-  // No record on a submitted/reviewed intake: it was submitted before live
-  // consent forms were part of intake, or the studio had none live at the
-  // time. Either way the client was never shown a form here.
   | { state: "none_recorded" }
-  // A record exists but does not match the shape we write. Reported as-is
-  // rather than dressed up as a completion.
   | { state: "unreadable" };
 
 export type IntakeLifecycleStatus = "in_progress" | "submitted" | "reviewed";

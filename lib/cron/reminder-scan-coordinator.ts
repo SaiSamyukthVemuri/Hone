@@ -159,7 +159,7 @@ export function createReminderScanCoordinator(redis: ReminderScanRedis | null, n
       } catch { return false; }
     },
     async release(token: string): Promise<void> {
-      try { if (redis) await bounded(redis.eval(RELEASE, [LOCK], [token])); } catch { /* TTL remains the backstop. */ }
+      try { if (redis) await bounded(redis.eval(RELEASE, [LOCK], [token])); } catch { }
     },
   };
 }
@@ -336,7 +336,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
         : stage === "validate" ? "invalid_row"
         : error instanceof InvalidCheckpoint ? "checkpoint_invalid"
         : error instanceof ScanTimeout ? "coordination_timeout" : "coordination_error";
-    } catch { /* Keep the fixed stage-derived fallback; never inspect/log again here. */ }
+    } catch { }
     return unavailable("read_or_handler", category, error);
   } finally {
     await ports.coordinator.release(token);

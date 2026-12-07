@@ -18,11 +18,9 @@ export async function readClientLastMachine(clientId: string): Promise<ClientLas
     .from("session_blocks")
     .select("machine_profile_id, studio_machine_id, machine_mode_key, mode, sessions!inner(client_id)")
     .eq("sessions.client_id", clientId)
-    // A deleted or void visit is not the client's last machine.
     .is("sessions.deleted_at", null)
     .neq("sessions.record_status", "void")
     .is("deleted_at", null)
-    // A saved identity, OR the existing xCell workflow charted without choosing it (a legacy mode, no identity).
     .or(`machine_profile_id.not.is.null,mode.in.(${LEGACY_MODES})`)
     .order("created_at", { ascending: false })
     .limit(1);

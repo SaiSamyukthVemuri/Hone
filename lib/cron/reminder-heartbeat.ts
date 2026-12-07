@@ -87,7 +87,6 @@ export function mergeReminderHeartbeat(
         previousInvokedAt = candidate.invokedAt;
       }
     }
-    // candInv === curInv: idempotent, nothing to change.
   }
 
   return {
@@ -205,7 +204,6 @@ export async function recordReminderRunSuccess(
       ],
     );
   } catch {
-    // A heartbeat write must never break the reminder run.
   }
 }
 

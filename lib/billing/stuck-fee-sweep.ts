@@ -49,7 +49,6 @@ export async function sweepStuckFeeAttempts(args: { admin: Admin; now?: Date }):
       .select("id, studio_id, client_id, appointment_id, charge_reason, stripe_payment_intent_id, updated_at, claimed_at")
       .in("charge_reason", ["no_show_fee", "late_cancellation_fee"])
       .eq("status", "pending_stripe")
-      // age = coalesce(claimed_at, updated_at) < cutoff
       .or(`claimed_at.lt.${cutoff},and(claimed_at.is.null,updated_at.lt.${cutoff})`)
       .order("updated_at", { ascending: true })
       .order("id", { ascending: true })

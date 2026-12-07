@@ -358,9 +358,6 @@ export default async function WaitlistSettingsPage({
           active: boolean | null;
         }>)
   )
-    // Shaped for the predicate, then judged BY the predicate. The mapping exists
-    // only because `Pick<Service, "modality" | "name" | "active">` is what it
-    // reads; the decision itself is never re-expressed here.
     .filter((s) =>
       isBookableByNewClient({
         name: s.name,
@@ -422,40 +419,12 @@ export default async function WaitlistSettingsPage({
     const [live, redeemed] = await Promise.all([
       supabase
         .from("new_client_waitlist_invitations")
-          // 0196 rides this EXISTING studio-scoped, RLS-governed read: the
-          // disposition belongs to this invitation, so it needs no second query,
-          // no new policy and no service-role path.
         .select("entry_id,expires_at,delivery_disposition")
         .eq("studio_id", studio.id)
         .in("entry_id", cycleIds)
         .is("redeemed_at", null)
         .is("expired_at", null)
         .is("released_at", null)
-        // WAIT INTEGRATION-01 — THE PREDICATE MUST BE THE INDEX'S PREDICATE.
-        //
-        // The comment above names `..._one_live_per_entry` as the authority for
-        // "which invitation is current", and that is right — but 0192 REDEFINED
-        // that index. It is now FOUR columns:
-        //
-        //   where redeemed_at is null and expired_at is null
-        //     and released_at is null and declined_at is null
-        //
-        // This read still asked 0188/0189's THREE. That is not a stylistic gap:
-        // 0192 added `declined_at` precisely so a declined invitation stops
-        // blocking its entry, so the database considers such a row CLOSED and
-        // frees the entry for a later offer — while this page went on counting
-        // it as live. The practitioner saw a phantom live invitation on a row
-        // that was in fact available, with Cancel/Record-expired decided from a
-        // dead cycle's clock.
-        //
-        // Neither component is wrong alone, which is why only an assembly finds
-        // it: the page is correct against a pre-0192 schema, and 0192 is correct
-        // on its own. Matching the index is the fix; no privilege changes and no
-        // second opinion about liveness.
-        //
-        // MIGRATION-FIRST: this column exists because 0192 is in this candidate.
-        // Deploying this read before hosted 0192 is applied would query a column
-        // production does not have. See the PR body's deployment boundary.
         .is("declined_at", null),
       supabase
         .from("new_client_waitlist_invitations")
@@ -894,21 +863,8 @@ export default async function WaitlistSettingsPage({
                 ) : (
                   group.rows.length < group.total && (
                     <p className="text-sm text-neutral-500">
-                      {/* WAIT-04A — PROVENANCE-NEUTRAL, AND DELIBERATELY SO.
-                          "The N longest-waiting" is a claim about DURATION
-                          made over the whole displayed set, and an imported
-                          row whose join date is unknown participates in this
-                          ordering while having no waiting time anyone can
-                          state. One such row makes the sentence false for the
-                          set that contains it.
-                          "In queue order" is true of every row regardless of
-                          provenance: the order is (joined_at, id) and every
-                          row has a position in it. It asserts ORDERING, which
-                          is real, rather than DURATION, which for an unknown
-                          row is not. Individual rows still show their own
-                          truthful joined date and wait where they have one —
-                          that claim is per-row and provenance-gated, and this
-                          one could not be. */}
+                      {
+}
                       Showing the first {group.rows.length} of {group.total}, in
                       queue order.{" "}
                       <WaitlistNavLink

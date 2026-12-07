@@ -124,8 +124,8 @@ export async function setStudioEmailSettingsAction(
       send_24h_reminders: readBool(formData, "send_24h_reminders"),
       send_2h_reminders: readBool(formData, "send_2h_reminders"),
       send_intake_reminders: readBool(formData, "send_intake_reminders"),
-      auto_mark_no_shows: false,                  // FORCE-OFF (Blocker 1)
-      send_no_show_followup: false,               // FORCE-OFF (Blocker 1)
+      auto_mark_no_shows: false,
+      send_no_show_followup: false,
       show_treatment_time_to_clients: readBool(
         formData,
         "show_treatment_time_to_clients",

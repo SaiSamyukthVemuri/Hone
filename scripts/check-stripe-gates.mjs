@@ -143,8 +143,6 @@ const RULES = [
     allowlist: [
       "lib/stripe/server.ts",
     ],
-    // Allow ANY number of occurrences in the allowlisted file
-    // (currently one). A new occurrence ANYWHERE else fails.
   },
 ];
 

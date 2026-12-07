@@ -202,8 +202,6 @@ export async function loadMachineSetupContext(input: {
           reason: resolved.reason,
         };
       }
-      // "none" leaves both null: nothing is stored, which is not a problem to
-      // report.
     }
   } catch {
     persistence = NO_PERSISTENCE;
@@ -884,11 +882,6 @@ export type ReadingsRead =
       readings: RecordedReading[];
       unitNames: Record<string, string>;
     }
-  /**
-   * `refused`: the record must not be shown. "access" is a REAL access refusal (not signed in, insufficient privilege). "unavailable"
-   * is a record that cannot be loaded for this route (a transient lineage error, or a block deleted in another tab): neutral wording.
-   * Absent: a failed read that may be transient (the previous readings stay, with a note).
-   */
   | { ok: false; refused?: "access" | "unavailable" };
 
 export async function listSelectableForCaller(): Promise<
@@ -944,9 +937,6 @@ export async function lookupAreaCreateClaimAction(input: {
   const { data, error } = await db
     .from("treatment_area_create_claims")
     .select("block_id")
-    // THE SESSION PREDICATE IS THE ROUTE BINDING, in the query rather than
-    // in a separate check — the same shape every other consumer of a block id
-    // here uses, and what machine-setting-draft.test.ts polices.
     .eq("session_id", sessionId)
     .eq("idempotency_key", idempotencyKey)
     .maybeSingle();

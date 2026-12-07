@@ -56,25 +56,9 @@ export type AcknowledgementView =
       wording: string;
       acceptedAtIso: string | null;
     }
-  // Record present, client has not ticked the box. It used to be true that
-  // this was "only reachable on a draft, because submission is refused
-  // without an acceptance", retirement removed that gate, so a draft left
-  // unticked before retirement can now be submitted and arrive here with
-  // status `submitted`/`reviewed`. The copy below must therefore claim
-  // nothing about submission being blocked.
   | { state: "not_acknowledged"; version: string; wording: string }
-  // No record, and the intake is still being filled in. Deliberately
-  // says nothing about how far the client got.
   | { state: "no_record" }
-  // No record on a submitted/reviewed intake. RENAMED from "predates" at
-  // retirement: that word asserted the intake was submitted BEFORE this
-  // acknowledgement existed, which the database cannot prove any more. Now
-  // that #518 is retired, an intake submitted TODAY also carries no record,
-  // and calling that "predates" would be a plain falsehood on a clinical
-  // surface. The state now reports only what is true: nothing was recorded.
   | { state: "not_recorded" }
-  // A record exists but does not match the shape we write. Shown as-is
-  // rather than dressed up as an acceptance.
   | { state: "unreadable" };
 
 export function readElectrolysisAcknowledgement(

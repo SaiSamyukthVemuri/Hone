@@ -53,9 +53,7 @@ export type LivePollerEvent =
   | { type: "tick"; nowMs: number; env: PollerEnv }
   | { type: "returned"; nowMs: number; env: PollerEnv }
   | { type: "hidden" }
-  /** A new server render carried its own count (navigation, a mark-read): the server's number wins. */
   | { type: "baseline"; persistedUnread: number; revision: number }
-  /** `generation` is the one the probe STARTED under (carried by the `probe` effect that began it). */
   | { type: "probed"; nowMs: number; env: PollerEnv; result: ProbeResult; jitter: number; generation: number };
 
 export type LivePollerEffect = { type: "probe"; generation: number } | { type: "abort" };

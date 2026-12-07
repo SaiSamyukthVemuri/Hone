@@ -134,10 +134,6 @@ function PortalConsentSignForm({
         setError(r.error);
         return;
       }
-      // Server revalidates /portal; the parent page re-renders and
-      // the template falls out of the unsigned list. We do not
-      // clear local state here because the component will be
-      // unmounted by the parent re-render.
     });
   }
 

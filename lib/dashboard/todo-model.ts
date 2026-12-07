@@ -7,16 +7,12 @@ export type TodoKind =
   | "intake_review"
   | "no_services"
   | "payment_setup"
-  // Record gaps (previously "Follow-up assistant").
   | "charting"
   | "aftercare"
   | "probe_lot"
   | "intake_incomplete"
-  // Clinical treatment memory (previously the "Action needed" attention list).
   | "treatment_memory"
-  // Record-keeping completeness roll-up (previously the "Action needed" tiles).
   | "records_details"
-  // Supplies (previously "Supplies expiring").
   | "supply_expiry";
 
 export type TodoSubjectKind = "client" | "supply" | "studio";

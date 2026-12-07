@@ -67,9 +67,6 @@ export function waitlistEventOnlyIdempotencyKey(
 
 export type WaitlistSendOutcome =
   | { status: "accepted"; messageId: string }
-  // CLOSED, and that is what makes the bare literal impossible: a code
-  // outside the union does not typecheck whatever order its properties are
-  // written in, or however many variables it is assigned through first.
   | { status: "rejected"; code: RefusalCode | null }
   | { status: "ambiguous"; reason: "timeout" | "concurrent" | "no_message_id" };
 

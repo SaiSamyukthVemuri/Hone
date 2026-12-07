@@ -41,7 +41,6 @@ function structuredConsoleLog(payload: Record<string, unknown>): void {
     try {
       safeLog.error("ops_alert_serialize_failed");
     } catch {
-      // A failed console must not prevent persistence or critical dispatch.
     }
   }
 }

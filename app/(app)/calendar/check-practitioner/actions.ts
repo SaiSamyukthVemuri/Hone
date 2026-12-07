@@ -67,7 +67,7 @@ export async function reassignOpenAppointmentAction(formData: FormData): Promise
     p_target_practitioner_id: targetId,
     p_expected_starts_at: appt.starts_at,
     p_expected_ends_at: appt.ends_at,
-    p_new_starts_at: appt.starts_at, // unchanged: a reassignment, not a move
+    p_new_starts_at: appt.starts_at,
     p_allow_outside_availability: false,
   });
   if (error) {

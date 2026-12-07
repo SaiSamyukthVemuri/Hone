@@ -12,11 +12,8 @@ import {
 export type ProbeLotAutofillResult =
   | { kind: "last-confirmed"; option: ProbeLotOption }
   | { kind: "only-active"; option: ProbeLotOption }
-  // Ambiguous inventory: the practitioner picks. Nothing is filled.
   | { kind: "choose" }
-  // History-backed: a lot NUMBER only, never a link, never confirmed.
   | { kind: "from-history"; lotNumber: string }
-  // Nothing known.
   | { kind: "none" };
 
 export function resolveProbeLotAutofill(args: {

@@ -141,11 +141,8 @@ export function IntakeReviewForm({
           className="rounded-md border border-neutral-300 bg-neutral-50 p-3 text-xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
           data-testid="intake-reviewed-state"
         >
-          {/* Timestamps go through the house FormattedDateTime: the server
-              cannot know the viewer's timezone, so it renders empty on SSR and
-              fills in on mount (with suppressHydrationWarning). Formatting this
-              inline with toLocaleString() would both hydrate-mismatch and
-              disagree with the page header, which renders this same value. */}
+          {
+}
           Reviewed
           {reviewedAtIso ? (
             <>

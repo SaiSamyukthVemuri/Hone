@@ -21,8 +21,6 @@ import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action
 
 export type BlockActionResult =
   | { ok: true }
-  // `stale` (HON-48): the block was changed or deleted by someone else after
-  // this form loaded it; the caller should refetch and show the latest.
   | { ok: false; error: string; stale?: true };
 
 const FALLBACK_CONFLICT_MESSAGE =
@@ -901,7 +899,6 @@ export async function deleteTimedBlockAction(
       return { ok: false, error: "Could not delete this block. Please try again." };
     }
     if (still) return { ok: false, error: STALE_BLOCK_MESSAGE, stale: true };
-    // Already gone: the outcome the person wanted. Fall through to success.
   }
   revalidatePath("/settings/availability");
   revalidatePath("/calendar");
@@ -1113,9 +1110,6 @@ export async function toggleRecurringBreakRuleActiveAction(
   const supabase = await createClient();
   const { data: rule, error: lookupErr } = await supabase
     .from("studio_recurring_break_rules")
-    // 0137: MUST read practitioner_id and pass it back, or toggling active
-    // would reset a practitioner-scoped rule to studio-wide (the RPC's
-    // p_practitioner_id defaults to NULL).
     .select("label, days_of_week, start_local_time, end_local_time, practitioner_id")
     .eq("id", id)
     .eq("studio_id", studio.id)
@@ -1140,7 +1134,7 @@ export async function toggleRecurringBreakRuleActiveAction(
       p_end_local_time: rule.end_local_time,
       p_active: active,
       p_horizon_end: horizonEnd,
-      p_practitioner_id: scope, // preserve scope
+      p_practitioner_id: scope,
     },
   );
   if (error) {

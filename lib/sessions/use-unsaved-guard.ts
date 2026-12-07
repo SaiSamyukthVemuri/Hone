@@ -130,7 +130,6 @@ function installCoordinator(): () => void {
       window.history.replaceState({ ...(window.history.state ?? {}), [GUARD_INDEX_KEY]: window.history.length }, "");
       here = currentHistoryIndex(window as never);
     } catch {
-      /* a sandboxed frame: the guard degrades to one step Back */
     }
   }
   const nav = (window as unknown as { navigation?: NavigationApiLike }).navigation;

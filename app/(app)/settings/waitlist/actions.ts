@@ -295,11 +295,6 @@ type RequeueEntryResult =
   | "requeued"
   | "already_active"
   | "not_requeueable"
-  // 0200 (WAIT-P1-EXIT). A spent cycle does not go back in the queue: returning
-  // an entry that already holds a REDEEMED invitation to the active set would
-  // let one entry acquire a second redeemed invitation, which the booking
-  // command reads as `scope_ambiguous`. Unreachable before 0200, because
-  // nothing could put a redeemed entry into `released` or `expired`.
   | "already_redeemed"
   | OwnerResolutionResult;
 

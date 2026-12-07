@@ -8,17 +8,9 @@ import type { IntakeLifecycleStatus } from "@/lib/intake/acknowledgements";
 
 export type ReviewAnswerState =
   | "answered"
-  // Historic malformed values are not a clinical negative and are never rewritten.
   | "unrecognized"
-  // The question's parent condition is not satisfied by this record, so the
-  // client was never shown it. Any value still stored under this key is stale
-  // and is NOT the client's answer: callers must not render it.
   | "not_applicable"
-  // Applicable and required, but absent from a terminal record: this intake
-  // predates the question. Never collected: do not imply the client declined.
   | "not_collected"
-  // Applicable and absent, and the record can still change (or the question is
-  // optional and was skipped).
   | "unanswered";
 
 export const REVIEW_ANSWER_COPY: Record<

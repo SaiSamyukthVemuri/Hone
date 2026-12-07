@@ -2,18 +2,13 @@ export type ProfileLevelBlock = "*" | "@frequency";
 
 export type VerificationState =
   | "unverified"
-  /** Source material exists and was located, but the specific claim is not yet readable (e.g. a 403 manual). */
   | "pending-evidence"
-  /** Manufacturer or manufacturer-authored material read and recorded below. */
   | "manufacturer-documented"
-  /** Documented AND confirmed against the studio's physical unit. */
   | "device-confirmed";
 
 export type ProfileAvailability =
   | "active"
-  /** Described here, deliberately NOT offered: evidence incomplete for this exact model. */
   | "blocked"
-  /** Kept so historical rows still render, never offered for new capture. */
   | "legacy-only";
 
 export type EvidenceRef = {
@@ -43,9 +38,7 @@ export type OpenQuestion = {
 
 export type AbsenceReason =
   | "not-recorded"
-  /** The field does not exist for this profile/mode combination. */
   | "not-applicable"
-  /** The machine displayed it but the practitioner could not read it. */
   | "not-legible";
 
 export type ReadingValue =
@@ -55,18 +48,13 @@ export type ReadingValue =
 
 export type ObservationSource =
   | "practitioner-entered"
-  /** Read off the machine's own display. */
   | "machine-displayed"
-  /** The machine calculated it from other settings; not independently set. */
   | "device-computed"
-  /** A practitioner's after-the-fact estimate. Honest, and weaker. */
   | "estimated";
 
 export type ConstraintClass =
   | "recommended-protocol"
-  /** Printed in a specification or manual. Advisory; may raise a discrepancy note. */
   | "published-specification"
-  /** The machine physically cannot be set outside this. May refuse input. */
   | "hardware-enforced";
 
 export type NumericRange = {
@@ -167,18 +155,6 @@ export type ManufacturerFamily =
   | "Dectro/Apilus"
   | "Silhouet-Tone"
   | "Permanence/GEMM-16"
-  /**
-   * SYNTHETIC FIXTURES, which are not a manufacturer and must not borrow one.
-   *
-   * The demo profiles previously declared `Permanence/GEMM-16`, because this
-   * vocabulary was closed to real families and something had to be chosen.
-   * That put a false claim in a shipped fixture: a synthetic single-probe
-   * model is not of the GEMM-16 family in any sense, and `family` is exactly
-   * the field a reader would trust to tell them what a profile IS.
-   *
-   * Safe to add because nothing reads `profile.family` - it is descriptive
-   * only; `mode.family` is a different field and is unaffected.
-   */
   | "Synthetic/Demo";
 
 export type MachineProfile = {

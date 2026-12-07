@@ -240,7 +240,7 @@ export function TreatmentImagesManager({
 
   const { panelRef } = useDialogKeyboard<HTMLDivElement>({
     open: modal !== null,
-    busy: false, // A read-only preview may always close, including during signing.
+    busy: false,
     onClose: closePreview,
   });
 

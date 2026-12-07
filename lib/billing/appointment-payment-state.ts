@@ -16,53 +16,17 @@ export type AppointmentPaymentState =
   | "free"
   | "chargeable"
   | "no_session"
-  // Reviews 3779063521 / 3779063523. A read this state DEPENDS ON failed, so
-  // Hone does not know. This is deliberately its own state rather than being
-  // folded into no_session / chargeable / free: an absence produced by a failed
-  // query is not a fact, and each of those three is an affirmative claim.
-  // Collapsing a failure into any of them previously rendered Checkout over an
-  // unknown price, or hid a pending/paid/refunded charge behind "no session".
   | "unavailable"
-  // A split-payment visit with a refund made in the Stripe dashboard that the owner has not confirmed: shown as exactly that, never as
-  // "Payment status unavailable" (the money is known; it is waiting on the owner). "Manage payments" opens the review.
   | "refund_review"
-  // PAY-SETTLE / 0187. A practitioner-ATTESTED disposition. Deliberately FIVE
-  // separate states rather than one "settled": the whole point of the release
-  // is that cash, an e-transfer, some other arrangement, a waiver and an
-  // outstanding balance are different financial facts, and a UI that renders
-  // them identically has re-collapsed the distinction the schema went to
-  // trouble to keep.
-  //
-  // Ranked BELOW the Hone-verified money states on purpose. If a card charge
-  // succeeded, "Paid" is the truthful badge and an attestation does not outrank
-  // it — the same precedence that already lets a succeeded charge outrank a $0
-  // price, and what makes "still owes" followed by a card payment resolve
-  // itself without anybody retiring the older record.
   | "settled_cash"
   | "settled_e_transfer"
   | "settled_other"
-  // HON-45. A collected outcome whose amount is BELOW the quoted price. The
-  // badge must not say the visit is paid; display only, no Checkout, no total.
   | "settled_cash_part"
   | "settled_e_transfer_part"
   | "settled_other_part"
   | "settled_waived"
   | "settled_owing"
-  // A collected method recorded with 0 against a known quote: unpaid, so it
-  // reads "Still owes", but 0187 blocks Checkout for every collected method
-  // whatever the amount, so unlike `settled_owing` it offers no Checkout.
   | "settled_collected_none"
-  // PAY-SETTLE / 0187. A refund that PROVABLY returned the whole charge.
-  //
-  // Split from `refunded` because the two differ in exactly one consequence:
-  // the studio is holding no card money any more, so a replacement payment can
-  // truthfully be recorded. `refunded` is kept for a refund that succeeded
-  // without proving full repayment (a partial one, or one whose amount we
-  // cannot read) and offers no such route.
-  //
-  // Both still PRESENT as "Refunded": the distinction is about what may be
-  // DONE next, not about what happened, and the card fact and the refund fact
-  // are unchanged either way.
   | "refunded_full";
 
 const PART_STATE_BY_METHOD: Partial<Record<SettlementMethod, AppointmentPaymentState>> = {
@@ -274,7 +238,6 @@ export async function getAppointmentPaymentStates(
       .eq("charge_reason", "session_payment")
       .eq("stripe_livemode", inferStripeLivemode())
       .in("session_id", sessionIds)
-      // HON-65: the reducer returns on the FIRST succeeded row, so the order must be fixed. The dashboard's unpaid check reads in the same order.
       .order("created_at", { ascending: true })
       .order("id", { ascending: true });
     if (attemptError) attemptsUntrusted = true;

@@ -122,22 +122,9 @@ export type TerminalScope = "none" | "challenge" | "invitation";
 
 export type DeliveryRecovery =
   | "none"
-  /**
-   * NO PROVIDER CALL OCCURRED, so nothing is spent and the SAME event may be
-   * attempted again once `now >= issuedAt`. The only current cause is a clock
-   * disagreement between the database and the application.
-   *
-   * This is where the one-shot rule stops applying. That rule exists because a
-   * provider attempt consumes the raw token and may leave provider truth
-   * ambiguous — neither is true here. Forcing a reissue for harmless pre-send
-   * skew would discard a live invitation, and a freshly issued row would meet
-   * the same skew, so it is not even a remedy.
-   */
   | "retry_same_event_after_clock_catchup"
 
-  /** Proof: mint a NEW challenge under the same, still-valid invitation. */
   | "mint_new_challenge"
-  /** Invitation: close/release, re-admit atomically, issue a NEW invitation. */
   | "reissue_invitation";
 
 const RECOVERY_BY_KIND = {

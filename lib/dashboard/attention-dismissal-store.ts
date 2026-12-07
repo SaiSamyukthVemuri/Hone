@@ -42,10 +42,8 @@ export async function restoreResolvedDismissals(
       try {
         await Promise.all(calls.map((args) => supabase.rpc("restore_attention_item_if_latest", args)));
       } catch {
-        // intentionally silent: nothing to report to the owner, and no raw error leaves this function
       }
     });
   } catch {
-    // intentionally silent: the dismissal simply stays until the next load
   }
 }

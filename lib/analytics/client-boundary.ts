@@ -143,7 +143,6 @@ function looksLikeUrl(value: string): boolean {
     const u = new URL(decoded);
     if (u.protocol === "http:" || u.protocol === "https:") return true;
   } catch {
-    // not absolute; may still be app-relative
   }
   const trimmed = whatwgTrim(decoded);
   return trimmed.startsWith("/") || trimmed.startsWith("\\");

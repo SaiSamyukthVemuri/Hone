@@ -42,22 +42,13 @@ export type SelectionStore = {
 
 export type ResolvedSelection =
   | { state: "none" }
-  /** Usable: an available device on an offered profile. */
   | {
       state: "ready";
       device: StudioDevice;
       profile: MachineProfile;
       mode: MachineMode | null;
     }
-  /**
-   * The remembered device is gone or retired. The UI must SAY so and require a
-   * replacement; it must not fall through to another machine.
-   */
   | { state: "unavailable"; deviceId: string; reason: string }
-  /**
-   * The device exists but its profile is not offered — evidence is incomplete
-   * for that exact model, or the catalogue retired it to legacy-only.
-   */
   | {
       state: "not-verified";
       device: StudioDevice;

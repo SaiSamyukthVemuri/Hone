@@ -199,9 +199,6 @@ export async function destroyPortalSession(): Promise<void> {
           timestamp: new Date().toISOString(),
         }),
       );
-      // Fall through and clear the cookie anyway; an orphaned DB row
-      // is harmless and will expire on its own. The user expects
-      // log-out to log them out.
     }
   }
   jar.set({

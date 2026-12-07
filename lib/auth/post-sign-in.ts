@@ -59,7 +59,6 @@ export async function resolvePostSignInDestination(
       dest = "/desk";
     }
   } catch {
-    // Never block sign-in on reconciliation.
   }
   return { dest, clearSelection };
 }
@@ -71,7 +70,6 @@ export function sameOriginDestination(dest: string, origin: string): URL {
       const candidate = new URL(dest, origin);
       if (candidate.origin === origin) destination = candidate;
     } catch {
-      // Malformed destinations keep the ordinary signed-in landing page.
     }
   }
   return destination;

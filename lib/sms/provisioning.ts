@@ -12,7 +12,6 @@ export type ClaimResult =
   | "claimed"
   | "claim_held"
   | "already_active"
-  /** The claim is bound to a DIFFERENT number; this attempt is not that one. */
   | "number_mismatch"
   | "not_claimable"
   | "not_a_member"

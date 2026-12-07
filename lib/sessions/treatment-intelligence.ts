@@ -288,22 +288,6 @@ export function buildTreatmentIntelligence(input: {
         latestWatchNote: a.latestWatchNote,
       };
     })
-    // F3. THIS COMPARATOR WAS NOT A TOTAL ORDER.
-    //
-    // It read `(x.lastTreated < y.lastTreated ? 1 : -1)`, which returns -1 in
-    // BOTH directions for two areas last treated on the same date — the normal
-    // case, since one session treating chin and upper lip gives both areas the
-    // same date. A comparator that is not antisymmetric makes Array#sort's
-    // output depend on input order and array length, so `areas[0]` — which
-    // becomes the "Latest setup" line on the dashboard row — could name a
-    // different area for the same data.
-    //
-    // This is the same defect clients-needing-attention.ts already fixed
-    // (review 3780005405); the sweep stopped at that one file.
-    //
-    // Name ascending is the tie-break: area keys are unique by construction
-    // (areasByKey is keyed on the lower-cased name). Collation can equate
-    // distinct Unicode spellings, so use binary order when collation ties.
     .sort((x, y) =>
       x.lastTreated !== y.lastTreated
         ? x.lastTreated < y.lastTreated

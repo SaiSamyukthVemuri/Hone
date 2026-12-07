@@ -84,17 +84,12 @@ async function loadCurrentPortalCompletions(input: {
   const { data, error } = await admin
     .from("client_consent_signatures")
     .select("template_id, template_hash, template_version, response, signed_at")
-    // Scoped to BOTH ids, so another client's or another studio's signature can
-    // never satisfy this intake's forms.
     .eq("studio_id", input.studioId)
     .eq("client_id", input.clientId)
     .in(
       "template_id",
       input.rows.map((r) => r.id),
     )
-    // Newest first, so the first match per template is the latest signature,
-    // the same first-write-wins pass getLatestSignaturesByTemplateForPortal
-    // uses.
     .order("signed_at", { ascending: false });
   if (error) {
     console.error(

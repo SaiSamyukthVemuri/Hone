@@ -33,62 +33,13 @@ export type SendPaymentChargeReceiptResult =
         | "in_flight"
         | "client_email_missing"
         | "studio_missing"
-        // UNREACHABLE SINCE THE AMBIGUOUS-DELIVERY REPAIR, and retained only so
-        // existing consumers keep compiling. Nothing produces it: a retryable
-        // provider failure means delivery is UNKNOWN, which now holds the claim
-        // and reports `send_ambiguous_state_not_recorded` instead. Its old advice
-        // -- "try again in a moment" -- is exactly what must not be offered when a
-        // duplicate receipt is the risk, so do not wire this back up.
         | "send_failed_retryable"
         | "send_failed_terminal"
-        // The send FAILED (retryably or terminally) and the follow-up
-        // write recording that failure ALSO failed, so the row is
-        // stranded at receipt_status='sending'. The claim admits only
-        // (null, 'failed') and the UI hides Send on 'sending', so the
-        // receipt is unretryable until an operator clears the row.
-        // Distinct from send_failed_retryable precisely because "try
-        // again in a moment" is advice that can never succeed here.
         | "send_failed_state_not_recorded"
-        // Codex P2 on 0b808c10. Same stuck-'sending' shape, but the
-        // provider result was RETRYABLE (timeout / network), so delivery
-        // is UNKNOWN rather than definitively failed. Separate from
-        // send_failed_state_not_recorded because the operator
-        // instruction differs: reconcile with the provider before
-        // clearing, or risk a duplicate receipt.
         | "send_ambiguous_state_not_recorded"
-        // PR #175 patch. The Resend call returned ok:true but the
-        // follow-up UPDATE to stamp receipt_status='sent' failed.
-        // Returning ok:true here would lose the truthful state:
-        // the email is in the wild, the row is stuck in 'sending',
-        // and a refresh would render "in flight" forever. Surfacing
-        // this distinct outcome forces the practitioner UI to show
-        // a warning and the operator to reconcile by hand.
         | "sent_but_record_update_failed"
         | "not_authorized"
-        // PAY-RECEIPT-PDF. The receipt PDF could not be prepared, so NOTHING
-        // was sent. Distinct from every send_failed_* reason precisely because
-        // no provider was reached and no email left Hone: delivery is not
-        // unknown, it definitively did not happen. The claim is released, so a
-        // manual Send can try again.
         | "receipt_pdf_unavailable"
-        // R1. The AUTOMATIC claim lost, and the re-read shows the row is not
-        // held by another sender -- it is refund activity that made the claim
-        // inadmissible. Reporting `in_flight` here was false twice over: no send
-        // is in flight, and none can start, because the automatic claim requires
-        // `refund_status IS NULL` and refund_status is not going back to NULL.
-        //
-        // IT IS NOT A FAILURE. Nothing was attempted and nothing went wrong; an
-        // automatic receipt was deliberately suppressed. It also does not say
-        // the refund succeeded -- `pending_stripe`, `succeeded` and `failed` all
-        // produce it, because the policy is about refund ACTIVITY existing, not
-        // about how the refund turned out.
-        //
-        // NO AUTOMATIC RECOVERY FOLLOWS, including after a FAILED refund. Once a
-        // refund has been started against a charge, whether a receipt is still
-        // the right thing to send is a judgement about a real document, and
-        // manual recovery owns it. Wiring automatic retry to refund failure
-        // would couple two independent operations that have no business
-        // driving each other.
         | "blocked_by_refund"
         | "database_error";
       message: string;

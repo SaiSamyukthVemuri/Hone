@@ -43,8 +43,8 @@ import { failureCode } from "@/lib/logging/error-class";
 export type { NewClientWaitlistResult };
 
 const COMMAND_NOT_DEPLOYED_CODES: ReadonlySet<string> = new Set([
-  "42883", // PostgreSQL: undefined_function
-  "PGRST202", // PostgREST: no function matching the request in the schema cache
+  "42883",
+  "PGRST202",
 ]);
 
 function databaseAnsweredDefinitively(code: string): boolean {

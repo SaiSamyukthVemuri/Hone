@@ -81,9 +81,6 @@ export async function getLatestProbeLotSuggestion(
     .eq("studio_id", studioId)
     .not("lot_number", "is", null)
     .ilike("item_description", "%probe%")
-    // Migration 0182: never suggest stock the practitioner recorded as
-    // discarded. This function suggests the CURRENT lot to chart against, so
-    // discarded rows are excluded here alongside the existing expiry gate.
     .is("date_discarded", null)
     .or(`expiry_date.is.null,expiry_date.gte.${today}`)
     .order("date_purchased", { ascending: false, nullsFirst: false })
@@ -440,9 +437,6 @@ export async function getClientProcedureRecords(
       "id, started_at, modality, practitioner_id, performed_by_practitioner_id, aftercare_and_risks_explained_at, clients(id, name, date_of_birth, phone, email, address)",
     )
     .eq("studio_id", studioId)
-    // PR #318: exclude soft-deleted sessions (migration 0013). A session deleted
-    // as a correction must not appear in Procedure Records / the inspection
-    // print/export. (session_blocks are already filtered below.)
     .is("deleted_at", null);
   if (filter.clientId) query = query.eq("client_id", filter.clientId);
   if (filter.fromUtc) query = query.gte("started_at", filter.fromUtc);
@@ -602,10 +596,6 @@ export async function getAuditEventsByRecord(
         const { data, error } = await supabase
           .from("record_keeping_audit_events")
           .select("*")
-          // Studio scoping is per REQUEST, not per call: every chunk carries
-          // the same studio + record_type filters the single read carried, on
-          // top of the RLS policy. Splitting the id list changes how many
-          // requests are made, never what any one of them may see.
           .eq("studio_id", studioId)
           .eq("record_type", recordType)
           .in("record_id", chunk)

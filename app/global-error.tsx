@@ -18,7 +18,6 @@ export default function GlobalError({
     try {
       Sentry.captureException(error);
     } catch {
-      // Intentionally swallowed. See app/(app)/error.tsx.
     }
   }, [error]);
 

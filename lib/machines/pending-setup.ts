@@ -102,9 +102,7 @@ export type HandoffDecision =
       idempotencyKey: string;
       groups: GroupSubmission[];
     }
-  /** Nothing was entered. Not an error; the block is simply saved alone. */
   | { kind: "nothing" }
-  /** Entered, but must not be recorded. The sentence is for the practitioner. */
   | { kind: "discard"; reason: string };
 
 export function decideHandoff(

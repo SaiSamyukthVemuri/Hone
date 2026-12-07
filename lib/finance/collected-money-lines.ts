@@ -79,7 +79,6 @@ export function collectedMoneyLines(rows: readonly CollectedMoneyRow[], studioCu
   for (const row of rows) {
     if (row.chargeReason === "session_payment") add(sessionPayments, row, studioCurrency);
     else if (row.chargeReason !== null && FEE_REASONS.has(row.chargeReason)) add(fees, row, studioCurrency);
-    // Any other reason is not counted anywhere: an unknown reason must never become revenue.
   }
   return { sessionPayments, cancellationNoShowFees: fees, partialRefundsSupported: false };
 }

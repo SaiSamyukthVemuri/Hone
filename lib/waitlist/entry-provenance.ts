@@ -16,16 +16,7 @@ export function isJoinedAtProvenance(value: unknown): value is JoinedAtProvenanc
 
 export type JoinedAtClaim =
   | { kind: "observed"; joinedAt: string }
-  /**
-   * A human asserted it from their own records. The date is as good as their
-   * records and is shown AS an assertion — a wait may be computed from it,
-   * because the studio is standing behind the date.
-   */
   | { kind: "asserted"; joinedAt: string }
-  /**
-   * Nobody has a date. `joined_at` holds the import instant purely to give the
-   * row a position, and it is NOT a join date. No date, no wait, no ordinal.
-   */
   | { kind: "unknown" };
 
 export function joinedAtClaim(

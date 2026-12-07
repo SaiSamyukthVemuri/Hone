@@ -298,10 +298,6 @@ export type RescheduleSummary = {
 
 export type FetchRescheduleResult =
   | { ok: true; summary: RescheduleSummary }
-  // EMERG-01. The refusal may carry the bounded free-consultation code so the
-  // PAGE can render a deliberate policy surface instead of the generic
-  // "unavailable" collapse. No summary accompanies it: a refused reschedule
-  // exposes no service, studio, time or slot data.
   | RescheduleRefusal;
 
 export async function fetchAppointmentForRescheduleAction(
@@ -516,9 +512,6 @@ export type RescheduleResult =
       manageUrl: string;
       confirmationEmailStatus: ConfirmationEmailStatus;
     }
-  // EMERG-01 adds one more bounded code. A refusal carrying it means the
-  // command was NEVER called: no cancellation of the original, no successor, no
-  // reservation change, no token rotation.
   | {
       ok: false;
       error: string;

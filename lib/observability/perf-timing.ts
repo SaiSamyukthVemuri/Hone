@@ -87,9 +87,6 @@ export type PerfSurface =
   | "statements"
   | "waitlist"
   | "dashboard"
-  // A server ACTION, not a page. surfaceOf() reads the prefix, so the action's
-  // spans aggregate separately from the page they redirect to — which is the
-  // whole point: the recon's hypothesis is that the wait is split across both.
   | "session-start"
   | "session-chart";
 
@@ -124,7 +121,6 @@ function rejectUnknownSpan(): void {
   try {
     console.warn(JSON.stringify({ event: "perf_span_rejected" }));
   } catch {
-    // Never escalate from the rejection path either.
   }
 }
 
@@ -226,7 +222,6 @@ function flush(store: PerfStore): void {
       buildPerfSummary(store.spans, store.dropped, new Date().toISOString()),
     );
   } catch {
-    // Telemetry must never escalate.
   } finally {
     store.spans = [];
     store.dropped = 0;
@@ -266,7 +261,6 @@ function record(
     });
     scheduleFlush(store);
   } catch {
-    // A collector failure must never surface to the instrumented page.
   }
 }
 
@@ -320,7 +314,6 @@ function endInactiveSentrySpan(span: { end?: () => void } | null): void {
   try {
     span?.end?.();
   } catch {
-    // A telemetry span that cannot close is not the page's problem.
   }
 }
 

@@ -45,7 +45,6 @@ function logOwnerReadFailure(code: string): void {
   try {
     console.error(JSON.stringify({ event: "cancel_bell_owner_read_failed", code, timestamp: new Date().toISOString() }));
   } catch {
-    // best effort
   }
 }
 
@@ -127,6 +126,5 @@ export async function recordAppointmentCancelNotifications(
       await recordPractitionerNotificationAndWait({ ...base, practitionerId: null, dedupeKey: `${CANCEL_DEDUPE_PREFIX}${input.appointmentId}:studio:${occurrence}` });
     }
   } catch {
-    // The cancellation is already committed; the bell is best effort and must never surface.
   }
 }

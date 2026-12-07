@@ -58,7 +58,6 @@ export function createRefreshCoordinator(
           try {
             await redis.eval(RELEASE_LUA, [key], [token]);
           } catch {
-            // never let a release failure corrupt the completed callback result
           }
         }
       }

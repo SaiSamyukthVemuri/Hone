@@ -640,7 +640,6 @@ function NoteForm({
               if (!revised && JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;
             }
-            // The reset itself ran when the registry published the confirmed Discard (resetAfterDiscard), for this editor and any replacement.
           }}
         />
       )}

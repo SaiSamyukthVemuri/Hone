@@ -22,7 +22,7 @@ const SENSITIVE_KEY_RE = new RegExp(
     "csrf",
     "\\bjwt\\b",
     "bearer",
-    "^sb[-_]", // Supabase auth cookie prefix: sb-<ref>-auth-token
+    "^sb[-_]",
     "supabase",
     "e[-_]?mail",
     "phone",
@@ -41,7 +41,7 @@ const SENSITIVE_KEY_RE = new RegExp(
     "street",
     "postal",
     "\\bzip\\b",
-    "note", // treatment_note, clinical_note, notes
+    "note",
     "observation",
     "consult",
     "assessment",
@@ -50,7 +50,7 @@ const SENSITIVE_KEY_RE = new RegExp(
     "treatment",
     "probe",
     "intensity",
-    "modalit", // modality
+    "modalit",
     "insertion",
     "galvanic",
     "thermolysis",

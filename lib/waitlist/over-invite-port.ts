@@ -141,7 +141,6 @@ export async function claimItems(db: Rpc, input: { perStudio: number; total: num
     p_lease_seconds: input.leaseSeconds,
     p_batch_id: scoped ? (m!.batchId as string) : null,
     p_actor_user_id: scoped ? (m!.actorUserId as string) : null,
-    // NEVER a time argument: the claim's clock is the database's.
   });
   if (error) return failure(error);
   const list = rows(data);

@@ -23,16 +23,7 @@ type Status =
   | "optional"
   | "not_enabled"
   | "manual"
-  // A fact this page could not establish. Distinct from "needs_setup" on
-  // purpose: telling an owner to create a consent form they already have
-  // is a different lie from telling them they are ready. Excluded from
-  // both counters below, because it is neither done nor to do.
   | "unknown"
-  // A CONDITIONAL fact whose prerequisites are not met yet, so it was never
-  // evaluated. Distinct from "ready" for the same reason "unknown" is: the
-  // absence of a blocker that was deliberately not computed is not evidence
-  // that the good thing is true. Excluded from both counters -- it is neither
-  // done nor to do, it is not yet askable.
   | "not_applicable";
 
 type Row = {

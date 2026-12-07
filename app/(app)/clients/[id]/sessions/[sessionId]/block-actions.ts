@@ -259,20 +259,6 @@ function resolveStructuredProbe(
 
 export type BlockResult =
   | { ok: true; block: SessionBlock }
-  /**
-   * `unresolved` means THE SAVE MAY HAVE COMMITTED, and the caller must treat
-   * it as a held retry rather than a failure: freeze the payload, keep the
-   * key, and offer Save again unchanged.
-   *
-   * It is set when the command returned a block id and a LATER step failed -
-   * a lost answer rather than a failed save. Without it the form reported an
-   * ordinary error, dropped the key and left the fields editable, so the
-   * retry met the digest as a mismatch and the way out looked like
-   * cancel-and-recreate: a duplicate area (Codex, #860 4296709051).
-   *
-   * Optional, because only the withSetup path binds a retry key; a create
-   * without settings has no safe retry to offer.
-   */
   | { ok: false; error: string; unresolved?: boolean };
 
 function hasSetupReceipt(setup: unknown): boolean {
@@ -312,9 +298,6 @@ async function rememberMachineFrequencyDefault(
       p_frequency: frequency,
     });
   } catch {
-    // BEST EFFORT, deliberately unchanged: this is a UI convenience default and
-    // the clinical block row has already saved. A preference failure must never
-    // fail or roll back a successful clinical write.
   }
 }
 
@@ -419,9 +402,6 @@ export type UpdateBlockInput = {
       | "machine_frequency"
       | "started_at"
       | "ended_at"
-      // Body Chart v1 Phase B: structured-area columns are patchable so
-      // a follow-up inline editor can mutate them. block_name remains
-      // independent; this action never derives one from the other.
       | "primary_area"
       | "side"
       | "custom_area_detail"

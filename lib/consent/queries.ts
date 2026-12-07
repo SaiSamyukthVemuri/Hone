@@ -143,11 +143,6 @@ export type PractitionerSignatureSummary = Pick<
   | "signature_name"
   | "signed_at"
   | "response"
-  // P1-A (signed-consent visibility): the columns that hold the ACTUAL agreed
-  // content: the exact form copy the client saw + the human-readable photo
-  // response label + the integrity hash + created_at. Stored immutably at sign
-  // time (0057/0060) but previously never surfaced to the practitioner, so the
-  // practitioner could not open the complete signed record.
   | "template_body_snapshot"
   | "response_label_snapshot"
   | "template_hash"
@@ -238,14 +233,6 @@ export async function getPhotoConsentStateForClient(
     .select("id, form_type, version")
     .eq("studio_id", studioId)
     .eq("form_type", "photo_consent")
-    // is_live, added 2026-08-09 alongside photo consent moving to the portal.
-    // This helper shipped in #405 filtering on status alone, which predates
-    // the contract that the PORTAL is where photo consent is collected. Under
-    // that contract an active-but-hidden template is not an actionable
-    // requirement: the client cannot reach it, so Treatment Images must not
-    // report "photo consent not completed" against it and send the
-    // practitioner chasing an answer nobody can give. Same boundary as
-    // getActiveConsentTemplatesForPortal; no separate definition of "live".
     .eq("is_live", true)
     .eq("status", "active")
     .order("version", { ascending: false })

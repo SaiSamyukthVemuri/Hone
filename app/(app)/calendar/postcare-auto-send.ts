@@ -6,11 +6,7 @@ import { thrownErrorClass } from "@/lib/logging/error-class";
 
 export type PostcareAutoOutcome =
   | "sent"
-  // Provider FAILED and that failure was durably recorded.
   | "failed"
-  // Provider succeeded but the settlement did not persist. The email is out;
-  // Hone has no durable sent_at. Deliberately its own outcome rather than being
-  // folded into `sent` (a lie) or `failed` (also a lie).
   | "settle_failed"
   | "not_claimed"
   | "skipped_mode"
@@ -138,7 +134,7 @@ export async function autoSendPostcareOnComplete(
         clientName: client?.name ?? "",
         clientEmail: client!.email as string,
         studio: studio as unknown as Studio,
-        practitionerName: clientFacingPractitionerName(performer), // HON-48
+        practitionerName: clientFacingPractitionerName(performer),
         serviceName: service?.name ?? null,
         startsAt: appt.starts_at ? new Date(appt.starts_at as string) : null,
         aftercareText: (studio.postcare_aftercare_text as string | null) ?? null,

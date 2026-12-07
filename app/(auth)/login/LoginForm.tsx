@@ -49,7 +49,6 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
     if (error) {
       setStatus({ kind: "error", message: error.message });
     }
-    // On success the browser is redirected by Supabase; no further state to set.
   }
 
   async function handleMagicLink(e: React.FormEvent<HTMLFormElement>) {

@@ -110,10 +110,6 @@ export function summarizeSnapshot(
     ),
     planEvidenceComplete: clients.every((c) => c.planEvidence !== "unknown"),
     rebookingWorklist: clients
-      // EXACTLY the predicate summarizeBookingDepth uses for its zero band: an
-      // open plan, and no future TREATMENT booking. A consultation is not
-      // treatment, so a client holding only one stays on the list — they are
-      // precisely who an owner still needs to book.
       .filter(
         (c) =>
           c.planEvidence === "open" &&

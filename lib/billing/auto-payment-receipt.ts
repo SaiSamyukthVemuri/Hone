@@ -13,7 +13,6 @@ function logInternal(event: string, detail: unknown): void {
       JSON.stringify({ event, detail, timestamp: new Date().toISOString() }),
     );
   } catch {
-    // Logging must never be the thing that breaks a committed charge.
   }
 }
 
@@ -32,22 +31,8 @@ export type AutoReceiptOutcome =
       attempted: false;
       reason: "charge_not_definitive" | "replay_not_a_new_charge";
     }
-  /** The receipt helper ran and settled within the wait. Result carried verbatim. */
   | { attempted: true; result: SendPaymentChargeReceiptResult }
-  /**
-   * The helper threw. Delivery is UNKNOWN, exactly like an ambiguous provider
-   * result, so it is reported and never retried.
-   */
   | { attempted: true; threw: true; message: string }
-  /**
-   * The send outran the response's wait. The send itself was NOT cancelled and
-   * is still running under the managed continuation, which will observe its
-   * settlement. Delivery is UNKNOWN at the moment of reporting, so this reads
-   * exactly like an ambiguous provider result and is never retried.
-   *
-   * `continuationManaged` is false when `after()` was unavailable — the send
-   * still runs, but nothing guarantees the runtime stays alive to see it end.
-   */
   | {
       attempted: true;
       timedOut: true;
@@ -66,7 +51,6 @@ function safeAlert(input: OpsAlertInput): Promise<void> {
     try {
       await recordOpsAlert(input);
     } catch {
-      // recordOpsAlert is documented never to throw; belt and braces.
     }
   })();
 }
@@ -160,8 +144,6 @@ export async function autoSendReceiptAfterCharge(args: {
       await reportLateSettlement(await observed, ctx);
     })
     .catch(() => {
-      // The continuation is the last observer. It swallows rather than
-      // rejecting into the runtime.
     });
 
   const continuationManaged = tryRegister(register, continuation);

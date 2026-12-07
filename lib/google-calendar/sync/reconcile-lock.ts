@@ -48,7 +48,6 @@ export function createReconcileLock(
       try {
         await redis.eval(RELEASE_LUA, [lockKey(studioId)], [token]);
       } catch {
-        // Best-effort: if release fails the TTL still expires the lease.
       }
     },
 
@@ -101,7 +100,6 @@ export function createReconcileCoordinator(
       try {
         await redis.eval(RELEASE_LUA, [K], [token]);
       } catch {
-        // Best-effort; the TTL expires the lease.
       }
     },
     async renew(token: string) {

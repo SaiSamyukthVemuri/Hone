@@ -89,7 +89,6 @@ export function InvitationContainer({
           if (latest.current.pending || latest.current.kind !== "offer") return;
           applyState(next);
         } catch {
-          // keep the current offer
         } finally {
           readInFlight.current = false;
         }

@@ -5,14 +5,8 @@ import type { AppointmentStateActionResult } from "./actions";
 
 export type PostcareSendOutcome =
   | { kind: "idle" }
-  // Provider accepted AND the database recorded it. The only state that may
-  // show the ordinary success confirmation.
   | { kind: "sent" }
-  // PROVIDER TRUTH != PERSISTED TRUTH. The provider accepted the message; the
-  // settlement did not commit, so there is no durable `postcare_email_sent_at`.
-  // Neither "sent" nor "failed" is true. Its own state, deliberately.
   | { kind: "provider_unrecorded"; message: string }
-  // An ordinary refusal or provider failure. Nothing was emailed.
   | { kind: "error"; message: string };
 
 export const POSTCARE_SENT_NOTICE =

@@ -48,7 +48,6 @@ function writeSeen(viewer: string | null, seen: readonly string[]) {
   try {
     window.sessionStorage.setItem(SEEN_KEY, JSON.stringify({ viewer, seen }));
   } catch {
-    // storage unavailable (private window, blocked): the seen set still lives in memory for this page
   }
 }
 
@@ -161,7 +160,6 @@ export function NotificationsProvider({
       window.removeEventListener("focus", onReturn);
       window.removeEventListener("online", onReturn);
     };
-    // One machine for the life of the shell; a new server render reaches it through `feedBaseline`, never by restarting it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

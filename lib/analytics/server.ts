@@ -103,13 +103,10 @@ function schedule(work: () => Promise<void>): void {
   const task = new Promise<void>((resolve) => setTimeout(resolve, 0))
     .then(work)
     .catch(() => {
-      // `work` is written never to reject; this keeps that a guarantee.
     });
   try {
     after(task);
   } catch {
-    // Out of request scope (or after() unavailable): the task is already
-    // queued and simply runs fire-and-forget.
   }
 }
 

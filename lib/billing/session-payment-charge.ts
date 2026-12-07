@@ -76,21 +76,6 @@ export type SessionPaymentChargeResult =
       stripeChargeId: string | null;
       committedNow: boolean;
       concurrentlyReconciled?: boolean;
-      /**
-       * WHY THERE IS NO PROCESS-LEVEL RECEIPT-OWNER FIELD HERE.
-       *
-       * A process-level receipt-owner field lived here for one revision, anchored
-       * to the claim RPC result. It gave exclusivity and lost LIVENESS: when
-       * the claim winner died after Stripe succeeded, the invocation that
-       * recovered the charge was forbidden to receipt it and nobody could.
-       *
-       * EMAIL OWNERSHIP IS NOT A FACT ABOUT A PROCESS. It is the durable
-       * `receipt_status: null -> sending` claim in
-       * `lib/billing/payment-receipt.ts`, which survives a dead process and
-       * admits exactly one winner. The two fields above say who moved the MONEY;
-       * `lib/billing/auto-payment-receipt.ts` uses them only to decide who may
-       * ATTEMPT a send, and the database decides who actually does.
-       */
     }
   | {
       ok: false;
@@ -267,24 +252,7 @@ async function loadCardAndVerifyLineage(args: {
 
 type SuccessPersistenceResult =
   | { persisted: true; by: "this_invocation" }
-  /**
-   * The row is correct and records THIS charge, but a different legitimate
-   * writer stamped it first. Still `persisted: true`, so every existing
-   * `if (!persistence.persisted)` guard keeps its meaning untouched.
-   *
-   * RECEIPT OWNERSHIP IS ABSENT HERE, AND ABSENT FROM THE RESULT TOO. One
-   * revision returned an ownership flag from this union; a later one moved it to
-   * the result and anchored it to the claim RPC. Both were wrong, the second
-   * because it lost LIVENESS -- a recovery of an orphaned claim could then never
-   * receipt the charge.
-   *
-   * Email ownership is the durable `receipt_status: null -> sending` claim in
-   * lib/billing/payment-receipt.ts. Nothing in this file grants it.
-   */
   | { persisted: true; by: "concurrent_writer" }
-  // `provider_money_mismatch` (PAY-CCY-01): Stripe's succeeded PaymentIntent
-  // states a different amount or currency than the prepared attempt. Nothing
-  // was written; the row stays `pending_stripe` for manual review.
   | { persisted: false; reason: "db_error" | "zero_rows" | "provider_money_mismatch" };
 
 // Constraint: report success only if the outcome was durably persisted.
@@ -628,7 +596,6 @@ async function retainNonterminalPaymentIntent(args: {
   }
   const admin = createAdminClient();
   let query = admin.from("payment_charge_attempts")
-    // A status is written only when one is stated: an error that names an id but no status must not blank what is stored.
     .update({
       stripe_payment_intent_id: args.pi.id,
       ...(typeof args.pi.status === "string" && args.pi.status.length > 0 ? { stripe_status: args.pi.status } : {}),
@@ -1301,8 +1268,6 @@ export async function runSessionPaymentCharge(args: {
       Number.isFinite(ageMin) &&
       ageMin <= RECONCILIATION_WINDOW_MINUTES
     ) {
-      // Fall through to the create-and-confirm path with the same
-      // deterministic key.
     } else {
       await recordOpsAlert({
         severity: "critical",

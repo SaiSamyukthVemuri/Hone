@@ -162,7 +162,6 @@ export function AppointmentSettlementControls({
           try {
             await onRecorded();
           } catch {
-            // deliberately ignored: see above
           }
         }
         return;
@@ -327,7 +326,6 @@ function ReceivedPaymentCorrection({
           try {
             await onRecorded();
           } catch {
-            // the correction is already committed; a stale view is the worst case
           }
         }
         return;

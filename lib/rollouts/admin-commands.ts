@@ -34,6 +34,5 @@ export async function logBlockedAttempt(userId: string, action: "platform_rollou
   try {
     await rpc("log_refused_platform_rollout_attempt", { p_actor_user_id: userId, p_action: action });
   } catch {
-    /* a failed audit write of a REFUSED attempt never changes the refusal */
   }
 }

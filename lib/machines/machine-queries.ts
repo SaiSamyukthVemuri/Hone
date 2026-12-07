@@ -104,7 +104,6 @@ function logReadingsReadFailure(
       }),
     );
   } catch {
-    // Logging must never change the outcome of the read.
   }
 }
 

@@ -321,7 +321,6 @@ export async function uploadTreatmentImageAction(
               upsert: false,
             });
         } catch {
-          // Swallowed on purpose. See above: the fallback is the original.
         }
       }
     }

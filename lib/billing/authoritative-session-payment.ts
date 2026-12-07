@@ -18,18 +18,6 @@ export type AuthoritativeAmountLoadFailure =
   | { kind: "session_not_found" }
   | { kind: "no_linked_appointment" }
   | { kind: "appointment_lineage_mismatch" }
-  // Review 3777890267. A database READ FAILURE is not an empty result.
-  //
-  // Every read below used to destructure `data` only, so a failed query was
-  // indistinguishable from "no rows". For client_pricing that was money-moving
-  // and fail-OPEN: a client with two conflicting current custom prices should
-  // resolve to `ambiguous_custom_pricing` and BLOCK, but if that SELECT failed,
-  // `pricingRows ?? []` became an empty pricing set, the resolver fell back to
-  // the positive menu price, and the result was a confident `resolved` that
-  // authorized charging a stale prepared attempt.
-  //
-  // `stage` is for logs and tests only; it never reaches the practitioner and
-  // never carries a Postgres/PostgREST payload.
   | {
       kind: "read_failed";
       stage: "session" | "appointment" | "client_pricing";
@@ -67,12 +55,6 @@ export async function getAuthoritativeSessionPaymentAmount(args: {
 
   const { data: apptRow, error: apptError } = await supabase
     .from("appointments")
-    // BARE-TABLE embed WITHOUT selecting the service's studio_id. Migration
-    // 0151 replaced the single-column appointments.service_id FK with a
-    // composite (service_id, studio_id) FK; asking for studio_id inside the
-    // embed makes PostgREST fail to resolve the relationship and return a NULL
-    // service, which this loader would then read as "no booked service" and
-    // block every payment. Same class of trap 0094/0151 caused before.
     .select("id, duration_minutes, service:services(name, price_cents)")
     .eq("id", appointmentId)
     .eq("studio_id", args.studioId)

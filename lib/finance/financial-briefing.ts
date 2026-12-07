@@ -78,14 +78,8 @@ async function readCalendar(
 ): Promise<CalendarCensus> {
   const { data, error, count } = await supabase
     .from("appointments")
-    // `starts_at` joins `status` because STATUS ALONE CANNOT ANSWER "still to
-    // happen" — see financial-briefing-model.ts. Nothing financial is added:
-    // still one table, no price, no payment, no settlement column.
     .select("status, starts_at", { count: "exact" })
     .eq("studio_id", studioId)
-    // Windowed on starts_at: the calendar's value belongs to when the work was
-    // scheduled. created_at is when the row was written, which straddles local
-    // midnight and would place a late booking in the wrong period.
     .gte("starts_at", startUtc)
     .lt("starts_at", endUtc)
     .order("id")

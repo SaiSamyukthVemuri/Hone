@@ -251,9 +251,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       .select(MEMORY_BLOCK_SELECT)
       .eq("studio_id", studioId)
       .is("deleted_at", null)
-      // The block being live is not enough: a live block can hang off a session
-      // that was soft-deleted or voided, and surfacing it would expose treatment
-      // history the studio logically removed AND hand back a link that 404s.
       .is(SESSION_ACTIVE_FILTERS.deletedAt, null)
       .neq(SESSION_ACTIVE_FILTERS.recordStatus, VOID_RECORD_STATUS)
       .or(
@@ -278,8 +275,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       .select("id, client_id, started_at, next_session_note, client:clients(name)")
       .eq("studio_id", studioId)
       .is("deleted_at", null)
-      // Same liveness rule as the block paths: a voided session's next-visit
-      // note is withdrawn treatment history and must not be searchable.
       .neq("record_status", VOID_RECORD_STATUS)
       .ilike("next_session_note", like)
       .order("started_at", { ascending: false })
@@ -352,8 +347,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
           .select(MEMORY_BLOCK_SELECT)
           .eq("studio_id", studioId)
           .is("deleted_at", null)
-          // Identical liveness rules to the direct path: a child area must not
-          // be a back door to a record the direct path would refuse.
           .is(SESSION_ACTIVE_FILTERS.deletedAt, null)
           .neq(SESSION_ACTIVE_FILTERS.recordStatus, VOID_RECORD_STATUS)
           .in("id", childBlockIds)

@@ -691,7 +691,7 @@ export const MACHINE_CATALOGUE: readonly MachineProfile[] = [
     verification: "manufacturer-documented",
     frequency: { kind: "not-applicable" },
     channels: {
-      count: 16, // Unevidenced legacy placeholder, never an enforced ceiling.
+      count: 16,
       nativeLabel: "Channel",
       associationRequired: false,
       supportsDistinctSettingGroups: true,
