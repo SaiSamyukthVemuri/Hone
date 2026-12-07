@@ -10,7 +10,7 @@ import {
   getSessionBlockCount,
   getSavedBlockSetup,
   sql,
-  setPlatformRolloutMode,
+  enrollStudioInChartingRollout,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
@@ -21,15 +21,13 @@ import { E2E_APP_ORIGIN } from "./helpers/local-env";
 // studio, the owner and the client; nothing hosted is read, copied or touched).
 //
 // THE ROLLOUT IS A DATABASE ROW, not an environment variable. The switch is shown only for a studio the platform rollout enables, and the app reads that
-// per request. This spec sets the row to "all" on the OWNED LOCAL stack before its tests and back to "off" after them (the files run serially, one worker),
-// so no other spec ever sees the switch and no restart is needed. No deployed environment is involved. The first test below proves the row took effect,
+// per request. Each test enrolls only the studio it seeds ('pilot' plus a membership row on the OWNED LOCAL stack), never the platform-wide mode, because
+// Playwright workers share the stack: no other spec's studio ever sees the switch, and no restart is needed. No deployed environment is involved. The first test below proves the row took effect,
 // and fails loudly if it did not, rather than skipping or passing without the switch.
 //
 // What it proves: the switch is a real control outside any form; a switch sends no charting request and moves no DOM node, so unsaved values stay
 // exactly where they are; the same record saves from either view and opens in the other; the choice is remembered; steps 1-5 and the "This visit"
 // summary exist only in New view; and neither view overflows horizontally. DB rows are ground truth.
-test.beforeAll(async () => { await setPlatformRolloutMode("all"); });
-test.afterAll(async () => { await setPlatformRolloutMode("off"); });
 
 const T = 20_000;
 const root = (page: Page) => page.getByTestId("charting-view-root");
@@ -90,6 +88,7 @@ async function storedView(email: string): Promise<string | null> {
 
 test("the switch: Current by default, steps and summary only in New, unsaved values and DOM nodes survive, one record saves from either view, the choice is remembered", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
@@ -97,7 +96,7 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
 
   await test.step("Current is the default: the switch is shown, off, at least 44px tall, and no New view furniture exists", async () => {
     await page.goto(url);
-    await expect(toggle, "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+    await expect(toggle, "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
     await expect(toggle).toHaveAttribute("role", "switch");
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -182,11 +181,12 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
 
 test("multi-block and edit and re-save: two areas saved in New read in Current; an edit in either view reads in the other after a reload", async ({ page }) => {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
 
   await test.step("save two blocks with different areas and notes from New", async () => {
     await setView(page, "new");
@@ -235,6 +235,7 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
 
 test("history: sessions saved before the machine-first model, and an older machine block, open and read the same in both views", async ({ page }) => {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   // An old-style block with only an area (no machine, no profile version), and an older thermolysis machine block.
   await seedE2eLegacyBlock(seed, sessionId, { primaryArea: "Chin", sortOrder: 0 });
@@ -244,7 +245,7 @@ test("history: sessions saved before the machine-first model, and an older machi
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   // CONTENT, not counts: the text of every saved block section (area, machine, settings) is read in each view and must be identical.
   const read = async () => {
     // The nearest enclosing section of each Edit button is that block's own section, so view furniture around the list is not compared.
@@ -272,11 +273,12 @@ test("history: sessions saved before the machine-first model, and an older machi
 
 test("next-visit note: saved in one view, shown and recalled in the other", async ({ page }) => {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   const note = async () => (await sql<{ n: string | null }>(`select next_session_note as n from public.sessions where id = $1`, [sessionId]))[0]?.n;
 
   await setView(page, "new");
@@ -301,13 +303,14 @@ test("roles: a practitioner sees no payment or price in either view; a reception
   // Three magic-link sign-ins in one test: WebKit needs more than the 120 s default (the Chromium projects finish well inside it).
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
 
   const member = await seedE2eMember(seed);
   await loginByMagicLink(page, member.email);
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist for a practitioner: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist for a practitioner: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   for (const view of ["current", "new"] as const) {
     await setView(page, view);
     await expect(sessionPaymentRegion(page), `${view}: no payment region for a practitioner (the owner positive control is in the payment-lane spec)`).toHaveCount(0);

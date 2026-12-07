@@ -1,7 +1,7 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
-import { seedE2eStudio, seedE2eMember, setPlatformRolloutMode, sql } from "./helpers/seed";
+import { chartingRolloutEnabledFor, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
 
@@ -13,10 +13,11 @@ const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 // MultiPlex visit from the first area. Desktop Chromium, an iPhone-size Chromium emulation, and an emulated iPhone 13 in WebKit.
 const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
-test.beforeAll(async () => { await setPlatformRolloutMode("off"); });
 
 async function seedZeroMachineStudio() {
   const seed = await seedE2eStudio();
+  // Every test here is about a studio the rollout does NOT reach. Other workers may enroll their own studios; this one must answer off.
+  if (await chartingRolloutEnabledFor(seed.studioId)) throw new Error("precondition: the charting rollout must be off for this studio");
   const member = await seedE2eMember(seed);
   const clientId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, seed.studioId, `Synthetic Client ${seed.studioId.slice(0, 4)}`, `client-${seed.studioId.slice(0, 8)}@example.test`]);
