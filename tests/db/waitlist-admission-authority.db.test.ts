@@ -1,7 +1,11 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedMember, seedStudio } from "./helpers/harness";
-import { readStoredInstant, waitUntilBlocked } from "./helpers/waitlist-concurrency";
+import {
+  expectPostgresTemporalRelation,
+  readStoredInstant,
+  waitUntilBlocked,
+} from "./helpers/waitlist-concurrency";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -1572,22 +1576,37 @@ describe("the redemption clock is read AFTER the locks", () => {
       const waiting = await waitUntilBlocked(redeemer.pid);
       expect(waiting, "the redemption must be blocked on the entry lock").not.toBeNull();
 
-      // THE DWELL IS LOad-BEARING, AND ITS ABSENCE MADE AN EARLIER VERSION OF
-      // THIS TEST VACUOUS. The expiry must land strictly BETWEEN the pre-lock
-      // clock and the post-lock one. Without the dwell the whole wait was well
-      // under a second, so `now() - 1 second` was already behind the pre-lock
-      // capture too and even the stale check refused -- the test passed against
-      // the defect it exists to catch. Caught by its own negative control.
-      await new Promise((r) => setTimeout(r, 2_500));
-
-      // The grant dies DURING the wait, at an instant AFTER the redemption
-      // started. Both stamps move together, as the ttl CHECK requires.
+      // THE EXPIRY MUST LAND STRICTLY BETWEEN the pre-lock clock and the
+      // post-lock one. An earlier version stamped `now() - 1 second` with no
+      // dwell, so the expiry fell behind the pre-lock capture too, even the
+      // stale check refused, and the test passed against the defect it exists
+      // to catch. Caught by its own negative control.
+      //
+      // So the expiry is this update's OWN instant, with no backdating. The
+      // redemption was proven parked above, so this instant is after any clock
+      // it read before the lock. The holder has not committed yet, so it is
+      // before any clock read after the lock. A fixed 2.5s dwell under a
+      // backdated stamp used to buy that ordering; it is now structural.
+      // Both stamps move together, as the ttl CHECK requires.
       await adminQuery(
         `update public.new_client_waitlist_preference_grants
             set issued_at  = now() - interval '25 hours',
-                expires_at = now() - interval '1 second'
+                expires_at = now()
           where entry_id = $1 and redeemed_at is null and revoked_at is null`,
         [entryId],
+      );
+      // The ordering the dwell protected, checked rather than assumed, while the
+      // redemption is still parked: the grant expires after it started.
+      await expectPostgresTemporalRelation(
+        {
+          sql: `select g.expires_at, a.query_start
+                  from public.new_client_waitlist_preference_grants g, pg_stat_activity a
+                 where g.entry_id = $1 and g.redeemed_at is null and g.revoked_at is null
+                   and a.pid = $2`,
+          params: [entryId, redeemer.pid],
+          relation: "gt",
+        },
+        "the grant must expire after the redemption began, or a pre-lock clock would refuse it too",
       );
       await holder.client.query("commit");
 
@@ -2117,11 +2136,13 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
     try {
       // A DELIBERATELY OLDER TRANSACTION. now() freezes here; clock_timestamp()
       // does not. The dwell is load-bearing: without a measurable gap between
-      // the two clocks the defect and the repair are indistinguishable.
+      // the two clocks the defect and the repair are indistinguishable. It only
+      // has to dwarf the 1ms the JS Date round trip of txStart can lose, so
+      // 100ms is ample; the thresholds below scale with it.
       await client.query("begin");
       const started = await client.query(`select now() as tx_start`);
       const txStart = started.rows[0].tx_start as Date;
-      await new Promise((r) => setTimeout(r, 2_000));
+      await new Promise((r) => setTimeout(r, 100));
 
       const issued = await client.query(
         `select * from public.issue_waitlist_preference_grant($1,$2,$3,24)`,
@@ -2148,12 +2169,13 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
       expect(Number(row.rows[0].ttl_seconds), "expires_at - issued_at must be the requested TTL")
         .toBe(24 * 3_600);
 
-      // And the mint is strictly AFTER transaction start, by more than the
-      // dwell — which is precisely what the column default could not say.
+      // And the mint is strictly AFTER transaction start, by most of the
+      // dwell — which is precisely what the column default could not say. The
+      // default stamps transaction start, which reads here as under 1ms.
       expect(
         Number(row.rows[0].after_tx_start),
         "issued_at must be the post-lock mint, not transaction start",
-      ).toBeGreaterThan(1.5);
+      ).toBeGreaterThan(0.05);
       expect(row.rows[0].issued_at.getTime()).toBeGreaterThan(txStart.getTime());
     } finally {
       await client.end();
