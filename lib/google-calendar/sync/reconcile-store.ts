@@ -10,15 +10,6 @@ import type {
   StudioReconcileResult,
 } from "./reconcile";
 
-// Google Calendar: Phase B2.3-b: the PRODUCTION ReconcileStore over the
-// service-role Supabase (PostgREST) client. The admin client exposes NO raw SQL,
-// so every read is a query-builder chain and every actuation is an .rpc() to the
-// EXISTING repair functions. There is NO new DB function and NO migration.
-//
-// TENANT ISOLATION: every tenant read/write is scoped with .eq("studio_id", …) for
-// a studio derived SERVER-SIDE by listEligibleStudioIds(); a browser-supplied id is
-// never trusted. The dead-row inventory reads only aggregate studio_id + count.
-
 type Admin = ReturnType<typeof createAdminClient>;
 
 const IN_CHUNK = 100;
@@ -49,8 +40,6 @@ function toVersion(raw: unknown): number | null {
 export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
   return {
     async listEligibleStudioIds(): Promise<string[]> {
-      // INTENT eligibility = studio outbound flag ON ∩ an owner connection with a
-      // chosen write calendar. Two scoped reads intersected in app code.
       const [flagRes, connRes] = await Promise.all([
         admin.from("studios").select("id").eq("google_calendar_outbound_sync_enabled", true),
         admin
@@ -71,8 +60,6 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     },
 
     async isStudioIntentEligible(studioId): Promise<boolean> {
-      // Same INTENT gate as the enqueue trigger, for ONE studio: flag ON + an owner
-      // connection with a chosen write calendar. Re-checked immediately before a bump.
       const [flagRes, connRes] = await Promise.all([
         admin.from("studios").select("id").eq("id", studioId).eq("google_calendar_outbound_sync_enabled", true).maybeSingle(),
         admin
@@ -170,9 +157,6 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     },
 
     async getOpenJobsForEntities(studioId, appointmentIds) {
-      // Per-entity outbox job metadata (op class + payload sync_version + status),
-      // including terminal 'dead' rows so the classifier can distinguish an
-      // abandoned create from a terminally-dead one (§3 placeholder review).
       const map = new Map<string, OpenJob[]>();
       for (const ids of chunk(appointmentIds, IN_CHUNK)) {
         const { data, error } = await admin
@@ -214,8 +198,6 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     },
 
     async pageStudiosWithDeadOutbox(afterStudioId, limit) {
-      // Bounded, cursor-paginated read from the pre-aggregated queue-health view
-      // (per-studio `dead` count), NOT a raw 10k-row scan. PHI-free: studio_id + count.
       let q = admin
         .from("calendar_sync_queue_health")
         .select("studio_id, dead")
@@ -230,10 +212,6 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Metric-events retention (delete grant added by 0125) + a PHI-free per-studio
-// observability sink. Both are best-effort / fail-open.
-// ---------------------------------------------------------------------------
 export async function pruneMetricEvents(admin: Admin, cutoffIso: string, limit: number): Promise<number> {
   const { data, error } = await admin
     .from("calendar_sync_metric_events")
@@ -281,7 +259,6 @@ export function createReconcileObservability(admin: Admin): ReconcileObservabili
           });
         }
       } catch {
-        // Observability is fail-open; never abort the sweep.
       }
     },
   };

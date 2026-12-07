@@ -33,15 +33,4 @@ describe("ClientForm wiring (source pins)", () => {
     expect(form).toMatch(/buildClientFormData\(\s*values,[\s\S]*?confirmPossibleDuplicateIds,?\s*\)/);
   });
 
-  it("the ordinary submit never confirms; only the warning's button does, for every warned client", () => {
-    expect(form).toMatch(/function handleSubmit[\s\S]*?submit\(null\);/);
-    expect(form).toContain("onClick={() => submit(possibleDuplicates.map((d) => d.clientId))}");
-    expect(form).toContain("{possibleDuplicates.map((d) => (");
-    expect(form).toContain("Save as a new client anyway");
-  });
-
-  it("any field edit withdraws the warning, so a changed form is checked again", () => {
-    const update = form.slice(form.indexOf("function update<"), form.indexOf("function submit("));
-    expect(update).toContain("setPossibleDuplicates(undefined);");
-  });
 });

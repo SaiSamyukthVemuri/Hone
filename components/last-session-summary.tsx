@@ -1,20 +1,5 @@
 import type { LastSessionSummary } from "@/lib/sessions/clinical-summary";
 
-// PR #191 (Chloe smoke feedback). Shared render for the last-session
-// clinical memory, used by the appointment detail card and the
-// new-session "Previous session context" panel.
-//
-//   * AreaSummaries: one compact mini-summary PER treatment area
-//     (name, settings, probe, tolerance, response). Never collapses
-//     multiple areas into a "first area" line.
-//   * FromLastVisitForToday: ONE combined box carrying the per-area
-//     watch lines (cautions) AND the plan (next-session note). Chloe
-//     found the previous two competing boxes (amber "Watch today" +
-//     blue "From last visit") redundant; this is the single
-//     replacement, rendered only when there is something to say.
-//
-// Practitioner-facing language: "treatment area", never "block".
-
 export function AreaSummaries({
   summary,
 }: {
@@ -53,9 +38,6 @@ export function AreaSummaries({
   );
 }
 
-// PR #200: shared emptiness check so a host card can decide whether
-// to reserve footer space for the box (the component itself still
-// returns null when there is nothing to say).
 export function hasFromLastVisitContent(summary: LastSessionSummary): boolean {
   return summary.watchLines.length > 0 || !!summary.nextSessionNote;
 }
@@ -65,21 +47,11 @@ export function FromLastVisitForToday({
   attached = false,
 }: {
   summary: LastSessionSummary;
-  // PR #200 (Chloe iPad retest): when true, render as a flush footer
-  // band of the host card (top border only, square top corners) so
-  // the Watch/Plan context reads as PART of the Last treatment card
-  // instead of a floating island. Default keeps the standalone
-  // bordered box used by the charting and appointment surfaces.
   attached?: boolean;
 }) {
   if (!hasFromLastVisitContent(summary)) {
     return null;
   }
-  // PR #204 (Chloe feedback): BLUE, not amber. This band is
-  // treatment memory/context for today, not an error or caution
-  // alert, so it uses the same blue visual language as the charting
-  // page's "From last visit, for today" box. Both variants switch so
-  // the memory surface is one color everywhere.
   return (
     <section
       className={

@@ -9,25 +9,6 @@ import {
   type RemintRequest,
 } from "./grid-photo-recovery";
 
-// FETT photos (HON-43): drives ONE photo cell's re-mints in time. The pure
-// transitions live in ./grid-photo-recovery; this adds the clock and the
-// network, with no React, so it is unit-testable with fake timers. The hook
-// (./use-grid-photo-recovery) owns one controller per cell.
-//
-// Each attempt gets its OWN AbortController and timer:
-//   * timeout   -> ABORT the in-flight request, then the failed path (attempt
-//                  1 retries as a NEW request; attempt 2 gives up);
-//   * rejection -> the same failed path (a network error, or the abort above,
-//                  which is ignored because that attempt already failed);
-//   * a URL     -> committed whenever the cell still waits on that variant,
-//                  even from a superseded attempt (a request that ignored its
-//                  abort); the machine ignores it once the cell has moved on.
-// `dispose` (unmount, or new server URLs) aborts everything and clears every
-// timer; nothing commits after it. `activate` (mount, or StrictMode's replay)
-// re-issues a pending attempt that has nothing in flight. `settle` aborts whatever is still in flight
-// ONLY when the live state has nothing pending (a stale caller cannot cancel a
-// live re-mint).
-
 export type RemintFetch = (variant: GridPhotoVariant, signal: AbortSignal) => Promise<string | null>;
 
 type Attempt = { ac: AbortController; timer: ReturnType<typeof setTimeout>; failed: boolean };
@@ -37,7 +18,6 @@ export type RemintController = {
   settle: () => void;
   dispose: () => void;
   activate: () => void;
-  /** In-flight attempts (tests and diagnostics only). */
   inFlight: () => number;
 };
 
@@ -98,11 +78,6 @@ export function createRemintController(deps: {
       if (next.remint) issue(next.remint);
     },
     settle() {
-      // Gated on LIVE state, never on the caller's render (Codex P2
-      // 4307931365): an image that failed before hydration starts a re-mint
-      // from an effect, and a later effect in the SAME commit still holds the
-      // render's `pending === null`. Aborting then would strand the cell on
-      // its dead URL. Only a cell that is really waiting on nothing settles.
       if (read().pending) return;
       for (const a of [...attempts]) {
         a.failed = true;
@@ -120,12 +95,6 @@ export function createRemintController(deps: {
     },
     activate() {
       disposed = false;
-      // React StrictMode replays effects (dispose, then activate) in dev
-      // (Codex 4308035620 / 4308034872): dispose aborted the in-flight attempt
-      // but the LIVE state is still pending, so later errors are ignored and
-      // settle() declines. Re-issue that same attempt (same variant, same
-      // attempt number, so the bound of four is unchanged) whenever nothing
-      // is in flight for it; the state machine never depends on the replay.
       const p = read().pending;
       if (p && attempts.size === 0) issue(p);
     },
@@ -133,15 +102,6 @@ export function createRemintController(deps: {
   };
 }
 
-/**
- * One delivery per image error EVENT (Codex 4308035614). A cell hears an
- * error twice once its native listener is live: React's onError and the
- * native listener receive the SAME DOM Event (React's synthetic event carries
- * it as `nativeEvent`). Without this, one failure was handled twice: the
- * derivative was demoted to the original, and the same event then counted as
- * a failure of the ORIGINAL before it had loaded. A call without an event
- * (the already-failed check) always passes.
- */
 export function oncePerErrorEvent(handle: () => void): (e?: Event | { nativeEvent: Event }) => void {
   const seen = new WeakSet<Event>();
   return (e) => {

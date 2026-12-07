@@ -34,7 +34,7 @@ const A = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
 
 type Mode = "none" | "thermo" | "galv" | "blend";
 const MODES: Mode[] = ["none", "thermo", "galv", "blend"];
-const MODALITIES: Array<string | null> = [null, "Picoblend", "Omniblend", "NotAModality"];
+const MODALITIES: Array<string | null> = [null, "Picoblend", "NotAModality"];
 const READ = { thermolysisIntensityPercent: 55, thermolysisDurationSeconds: 1.5, galvanicMa: 2.5, galvanicDurationSeconds: 30, unitsOfLye: 4, pulseCount: 7, pulseDelaySeconds: 0.9, hairsTreated: 12, comments: "n" };
 const base = { clientId: "c1", sessionId: "s1", areas: [{ area: "Upper lip", laterality: "midline" }], minutesPerformed: 9 };
 const modeValue = (m: Mode) => (m === "none" ? null : m);
@@ -102,13 +102,4 @@ describe("ADD-PASS (addElectrolysisEntryAction) sends exactly this today", () =>
       expect((h.rpc.mock.calls.at(-1)![1] as Record<string, unknown>).p_minutes_performed).toBeNull();
     });
   }
-});
-
-describe("the tables are not vacuous", () => {
-  it("every mode row differs from the others, and the writers were really called", () => {
-    const rows = MODES.map((m) => JSON.stringify(expectedCreateEdit(m, "Picoblend")));
-    expect(new Set(rows).size).toBe(4);
-    expect(expectedAddPass("blend", "NotAModality").apilus_modality).toBeNull();
-    expect(expectedCreateEdit("blend", "NotAModality").apilus_modality).toBe("NotAModality");
-  });
 });

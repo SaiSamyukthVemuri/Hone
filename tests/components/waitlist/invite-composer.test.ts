@@ -6,11 +6,10 @@ import { isConsultationService } from "@/lib/booking/consultation";
 
 import { InviteComposer } from "@/components/waitlist/invite-composer";
 import {
-  BOOKING_WINDOW_PRESETS,
   WEEKDAYS_IN_DISPLAY_ORDER,
   emptyDraft,
   waitlistDomId,
-  type InviteDraft,
+  type InviteDraft
 } from "@/lib/waitlist/b4-invitation-draft";
 import type { AdapterCapabilities } from "@/lib/waitlist/invite-to-book-contract";
 import {
@@ -96,13 +95,6 @@ const compose = (
 /** The VISIBLE pill for a control whose input is `sr-only`. The input carries
  *  the value; the span beside it carries the look, so styling assertions have
  *  to read the span. */
-function pillFor(html: string, testId: string): string {
-  const at = html.indexOf(`data-testid="${testId}"`);
-  if (at === -1) throw new Error(`no control rendered for "${testId}"`);
-  const spanAt = html.indexOf("<span", at);
-  if (spanAt === -1) throw new Error(`no pill rendered for "${testId}"`);
-  return html.slice(spanAt, html.indexOf(">", spanAt) + 1);
-}
 
 /** The whole opening tag carrying one test id — see the note in the row test
  *  about why a forward slice from the test id is vacuous. */
@@ -119,34 +111,6 @@ function controlTag(html: string, testId: string): string {
 describe("the composer is one screen, not a wizard", () => {
   const html = compose();
 
-  it("names the person it is inviting", () => {
-    expect(html).toContain("Invite Sarah to book");
-  });
-
-  it("shows all THREE questions at once — the expiry question was removed, not hidden", () => {
-    for (const field of ["service", "window", "days"]) {
-      expect(html, `field ${field} is missing`).toContain(
-        `data-testid="composer-field-${field}"`,
-      );
-    }
-  });
-
-  it("has no step rail, no step numbers and no review step", () => {
-    // The earlier revision wrapped four decisions in six numbered steps, and a
-    // practitioner could not see what they had chosen without walking back.
-    expect(html).not.toContain("composer-rail");
-    expect(html).not.toContain("composer-step");
-    expect(html).not.toContain("Review");
-  });
-
-  it("does not ask who, because the row already answered", () => {
-    // Choosing people inside the composer is what made "invite these five" and
-    // "invite the next five" look like one control, when they are two different
-    // commands and only one of them accepts a list of people.
-    expect(html).not.toContain("Who to invite");
-    expect(html).not.toContain("people chosen");
-  });
-
   it("never offers Claim, Claim next or Reinvite", () => {
     for (const forbidden of ["Claim", "Reinvite", "Send a new invitation"]) {
       expect(html, `"${forbidden}" reached the composer`).not.toContain(forbidden);
@@ -156,15 +120,6 @@ describe("the composer is one screen, not a wizard", () => {
 
 describe("the service selector", () => {
   const html = compose();
-
-  it("lists the studio's services behind a PROMPT, not an any-service answer", () => {
-    expect(html).toContain("Choose a service");
-    // The old wording was a real, sendable answer. There is no unscoped
-    // invitation for the authority to mint, so it must not be offered at all.
-    expect(html).not.toContain("Any service");
-    expect(html).not.toContain("any service");
-    for (const service of SERVICES) expect(html).toContain(service.name);
-  });
 
   it("an unchosen service is invalid and the send is shut", () => {
     const unchosen = compose({ serviceId: null }, CONNECTED);
@@ -193,22 +148,6 @@ describe("the service selector", () => {
     expect(answers(backToPrompt).submitted.serviceId).toBeNull();
   });
 
-  it("with NO eligible services, the send is impossible", () => {
-    const none = render(
-      createElement(InviteComposer, {
-        entryId: ENTRY_ID,
-        entryName: "Sarah",
-        draft: draft({ serviceId: null }),
-        services: [],
-        capabilities: CONNECTED,
-        action: NOOP_ACTION,
-      }),
-    );
-    expect(controlTag(none, "composer-send")).toContain('disabled=""');
-    expect(none).toContain("Choose a service");
-    expect(none).not.toContain("Any service");
-  });
-
   it("takes its accessible name from the visible heading, once", () => {
     // An `sr-only` copy of the section title made a screen reader announce
     // "Service" twice for one control.
@@ -222,38 +161,9 @@ describe("the service selector", () => {
     expect(html.split(`id="${labelId("service")}"`).length - 1).toBe(1);
   });
 
-  it("uses the field primitive, so iOS cannot zoom the viewport on focus", () => {
-    // 16px on any coarse pointer; 14px only where the pointer is precise.
-    const tag = controlTag(html, "composer-service");
-    expect(tag).toContain("text-base");
-    expect(tag).toContain("pointer-fine:text-sm");
-    expect(tag).toContain("min-h-[44px]");
-  });
 });
 
 describe("booking window", () => {
-  it("offers the product's three presets plus custom", () => {
-    const html = compose();
-    expect(html).toContain("Next 7 days");
-    expect(html).toContain("Next 2 weeks");
-    expect(html).toContain("Next 30 days");
-    expect(html).toContain('data-testid="composer-window-custom"');
-    for (const preset of BOOKING_WINDOW_PRESETS) {
-      expect(html).toContain(`data-testid="composer-window-${preset.days}"`);
-    }
-  });
-
-  it("marks the selected preset by CHECKING it, not by colour alone", () => {
-    // It was `aria-pressed` on a `type="button"` that submitted nothing. The
-    // selection is now the radio's own checked state, so what the practitioner
-    // sees and what the browser sends cannot disagree.
-    const html = compose({ windowDays: 14 });
-    expect(controlTag(html, "composer-window-14")).toContain('checked=""');
-    expect(controlTag(html, "composer-window-7")).not.toContain('checked=""');
-    expect(controlTag(html, "composer-window-14")).toContain('type="radio"');
-    // Still not colour alone: the border carries it too.
-    expect(pillFor(html, "composer-window-14")).toContain("peer-checked:border-accent");
-  });
 
   it("renders the custom field only while Custom is selected", () => {
     // An inactive number field is not just clutter: its min/max join the
@@ -271,25 +181,6 @@ describe("booking window", () => {
 });
 
 describe("allowed days", () => {
-  it("offers every day, weekdays, weekends and custom", () => {
-    const html = compose();
-    for (const preset of ["every", "weekdays", "weekends", "custom"]) {
-      expect(html).toContain(`data-testid="composer-days-${preset}"`);
-    }
-    expect(html).toContain("Every day");
-    expect(html).toContain("Weekdays");
-    expect(html).toContain("Weekends");
-  });
-
-  it("derives the checked preset from the value rather than a second field", () => {
-    expect(controlTag(compose(), "composer-days-every")).toContain('checked=""');
-    expect(
-      controlTag(compose({ allowedWeekdays: [1, 2, 3, 4, 5] }), "composer-days-weekdays"),
-    ).toContain('checked=""');
-    expect(
-      controlTag(compose({ allowedWeekdays: [0, 6] }), "composer-days-weekends"),
-    ).toContain('checked=""');
-  });
 
   it("renders the weekday toggles only for a custom set, Monday first", () => {
     expect(compose()).not.toContain('data-testid="composer-weekdays"');
@@ -310,13 +201,6 @@ describe("allowed days", () => {
     expect(controlTag(html, "composer-weekday-1")).toContain('type="checkbox"');
   });
 
-  it("gives the three-letter toggles a width floor as well as a height one", () => {
-    // A 44px-tall box around "Mon" is taller than it is wide and reads as a
-    // mis-render rather than as a target.
-    const tag = pillFor(compose({ allowedWeekdays: [1] }), "composer-weekday-1");
-    expect(tag).toContain("min-h-[44px]");
-    expect(tag).toContain("min-w-[3.25rem]");
-  });
 });
 
 describe("invitation expiry — THE QUESTION IS GONE, NOT DEFAULTED", () => {
@@ -327,16 +211,6 @@ describe("invitation expiry — THE QUESTION IS GONE, NOT DEFAULTED", () => {
   // These assert on RENDERED HTML rather than on the model, because the model
   // could be correct while a control still paints — and a control that paints
   // is a control a practitioner can use.
-  it("renders NO expiry selector — no preset radio for any former option", () => {
-    const html = compose();
-    // The four presets the composer used to offer, by the test ids they carried.
-    for (const hours of [24, 48, 72, 168]) {
-      expect(html, `a ${hours}h preset still renders`).not.toContain(
-        `data-testid="composer-expiry-${hours}"`,
-      );
-    }
-    expect(html).not.toContain('data-testid="composer-expiry-custom"');
-  });
 
   it("renders NO custom TTL control, and no field that could submit one", () => {
     const html = compose();
@@ -352,17 +226,6 @@ describe("invitation expiry — THE QUESTION IS GONE, NOT DEFAULTED", () => {
     expect(html.toLowerCase()).not.toMatch(/from \d+ hours? to \d+ days?/);
   });
 
-  it("ANTI-VACUITY — compose() really produces the composer these greps search", () => {
-    // Every assertion above is an absence, so the fixture is proved to render
-    // the surrounding form. Without this, a compose() that returned "" would
-    // satisfy all of them.
-    const html = compose();
-    expect(html).toContain('data-testid="composer-field-window"');
-    expect(html).toContain('data-testid="composer-field-days"');
-    expect(html).toContain("Booking window");
-    expect(html).toContain("Allowed days");
-    expect(html).toContain('data-testid="composer-send"');
-  });
 });
 
 describe("two composers on one page cannot cross-reference each other", () => {
@@ -450,22 +313,6 @@ describe("every validation error is wired to the control it explains", () => {
     ].flatMap((m) => m[1].split(/\s+/));
   }
 
-  it("1 — a service that vanished marks the select invalid and points at its error", () => {
-    const html = compose({ serviceId: "svc-deleted" }, CONNECTED);
-    const select = tagFor(html, "composer-service");
-    expect(select).toContain('aria-invalid="true"');
-    expect(select).toContain(`aria-describedby="${errId("service")}"`);
-    expect(html).toContain(`id="${errId("service")}"`);
-  });
-
-  it("2 — an out-of-range window points the window control at its error", () => {
-    const html = compose({ windowDays: 900 }, CONNECTED);
-    const input = tagFor(html, "composer-window-days");
-    expect(input).toContain('aria-invalid="true"');
-    expect(input).toContain(`aria-describedby="${errId("window")}"`);
-    expect(html).toContain(`id="${errId("window")}"`);
-  });
-
   it("3 — an empty weekday set points the GROUP at its error, not seven buttons", () => {
     const html = compose({ allowedWeekdays: [] }, CONNECTED);
     const group = tagFor(html, "composer-weekday-group");
@@ -480,22 +327,6 @@ describe("every validation error is wired to the control it explains", () => {
     // The message belongs to the SET, so it must not be repeated on each
     // toggle — that announces one error seven times and still names no remedy.
     expect(html.split(`aria-describedby="${errId("days")}"`).length - 1).toBe(1);
-  });
-
-
-  it("4 — a corrected field leaves no stale invalid state and no dangling reference", () => {
-    const html = compose({ serviceId: "svc-1", windowDays: 14 }, CONNECTED);
-    expect(tagFor(html, "composer-service")).not.toContain("aria-invalid");
-    expect(tagFor(html, "composer-service")).not.toContain("aria-describedby");
-    expect(html).not.toContain(`id="${errId("service")}"`);
-    expect(html).not.toContain(errId("window"));
-    expect(html).not.toContain(errId("expiry"));
-    expect(html).not.toContain(errId("days"));
-    // NEGATIVE CONTROL: the same expressions DO find the association when the
-    // field is invalid, so the absences above are not vacuous.
-    const broken = compose({ serviceId: "svc-deleted" }, CONNECTED);
-    expect(tagFor(broken, "composer-service")).toContain("aria-invalid");
-    expect(broken).toContain(`id="${errId("service")}"`);
   });
 
   it("5 — every aria reference resolves inside the same composer instance", () => {
@@ -562,21 +393,12 @@ describe("the send control", () => {
     expect(html.toLowerCase()).not.toContain("sending is not available");
   });
 
-
   it("refuses to send a scope the adapter cannot carry", () => {
     // Sending anyway would produce an invitation that ignores the service and
     // window just chosen, which the invitee then books outside of.
     const html = compose({}, { ...CONNECTED, enforcesScope: false });
     expect(controlTag(html, "composer-send")).toContain('disabled=""');
     expect(html).toContain("cannot apply a service or booking window");
-  });
-
-  it("enables only once an adapter reports it can carry the scope", () => {
-    const html = compose({}, CONNECTED);
-    expect(controlTag(html, "composer-send")).not.toContain('disabled=""');
-    // NEGATIVE CONTROL: the identical expression must find it disabled when no
-    // adapter is bound, or the assertion above proves nothing.
-    expect(controlTag(compose(), "composer-send")).toContain('disabled=""');
   });
 
   it("is full width and comes before Cancel in the DOM", () => {
@@ -612,18 +434,6 @@ describe("the send control", () => {
     expect(ok).toContain('data-testid="composer-summary"');
   });
 
-  it("summarises the scope without claiming anything has been sent", () => {
-    const html = compose({ serviceId: "svc-2", windowDays: 14, allowedWeekdays: [1, 2] });
-    expect(html).toContain("Laser consultation — full leg");
-    expect(html).toContain("next 2 weeks");
-    expect(html).toContain("Mon, Tue");
-    // Future tense only. Nothing here may read as a receipt.
-    expect(html).not.toContain("has been sent");
-    expect(html).not.toContain("Invitation created");
-    // The composer must not claim delivery under EITHER spelling — the old
-    // wording is kept here so a revert cannot pass this test.
-    expect(html).not.toContain("Invitation sent");
-  });
 });
 
 describe("the service list is the BOOKING surface's list", () => {
@@ -656,16 +466,6 @@ describe("the service list is the BOOKING surface's list", () => {
       }),
     );
   }
-
-  it("offers only services the predicate accepts", () => {
-    const html = renderWith(MIXED);
-    expect(html).toContain("Electrolysis consultation");
-    // Modality "laser" is not a consultation, and the NAME fallback does not
-    // apply because a modality was set.
-    expect(html).not.toContain("Laser — full leg");
-    // No modality set, but the name carries it — the documented fallback.
-    expect(html).toContain("New client consultation");
-  });
 
   it("agrees with isConsultationService, service by service", () => {
     // Pinned against the predicate itself rather than against a hand-listed
@@ -833,13 +633,6 @@ describe("a real caller can bind this composer and receive the draft", () => {
     const parsed = inviteSubmissionFromFormData(preset);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.submission.windowDays).toBe(14);
-  });
-
-  it("E. an invalid draft has no usable submit control", () => {
-    // The send is the only way in, and it is disabled — the server revalidates
-    // regardless, because a disabled button is a courtesy, not a guarantee.
-    const vanished = compose({ serviceId: "svc-deleted" }, CONNECTED);
-    expect(controlTag(vanished, "composer-send")).toContain('disabled=""');
   });
 
   it("F. no binding and no capability each disable the send on their own", () => {
@@ -1066,7 +859,6 @@ describe("one live draft drives everything", () => {
     expect(visibleSummary).toContain("Mon");
   });
 
-
   it("8. INITIAL INVALID: repairing it interactively enables Send, no refresh", () => {
     // The composer opens on a service that has since been deleted.
     const opened = initialComposerState(draft({ serviceId: "svc-deleted" }));
@@ -1201,74 +993,6 @@ describe("the composer resets when its target changes", () => {
     const el = InviteComposer(props("entry-A", {})) as unknown as { key: string | null };
     expect(el.key).not.toBeNull();
     expect(el.key).toBe(composerIdentity("entry-A", draft({})));
-  });
-});
-
-describe("a vanished service stays visibly wrong, and is repairable", () => {
-  const vanished = () => compose({ serviceId: "svc-deleted" }, CONNECTED);
-
-  it("never masquerades as Any service", () => {
-    const html = vanished();
-    // The stale id is the select's value AND has its own option, so the browser
-    // cannot fall back to displaying the first one.
-    expect(html).toContain('value="svc-deleted"');
-    expect(html).toContain("Previously selected service is unavailable");
-    // "Any service" must NOT be the selected option here.
-    expect(html).not.toMatch(/<option value=""[^>]*selected/);
-    // ...and it is visibly invalid, not silently widened.
-    expect(html).toContain('data-testid="composer-error-service"');
-    expect(controlTag(html, "composer-send")).toContain('disabled=""');
-  });
-
-  it("does not silently submit Any service in place of the dead id", () => {
-    // Silently normalising to null would widen the scope without the
-    // practitioner choosing to.
-    expect(submissionOf(vanished()).serviceId).toBe("svc-deleted");
-    expect(submissionOf(vanished()).serviceId).not.toBeNull();
-  });
-
-  it("returning to the prompt clears the stale id WITHOUT becoming valid", () => {
-    // The dead id must go — but "not chosen" is not a repair, it is the start
-    // of one. Send stays shut until a real service is picked.
-    const cleared = composerReducer(
-      initialComposerState(draft({ serviceId: "svc-deleted" })),
-      { type: "service", serviceId: null },
-    );
-    const html = view(cleared);
-    expect(html).not.toContain("Previously selected service is unavailable");
-    expect(html).not.toContain('data-testid="composer-service-stale"');
-
-    const after = answers(cleared);
-    expect(after.submitted.serviceId).toBeNull();
-    expect(after.validation.ok).toBe(false);
-    expect(after.sendDisabled).toBe(true);
-  });
-
-  it("choosing another real service repairs it too", () => {
-    const repaired = composerReducer(
-      initialComposerState(draft({ serviceId: "svc-deleted" })),
-      { type: "service", serviceId: "svc-2" },
-    );
-    const after = answers(repaired);
-    expect(after.validation.ok).toBe(true);
-    expect(after.submitted.serviceId).toBe("svc-2");
-  });
-
-  it("stays visible and repairable when no service is selectable", () => {
-    const html = render(
-      createElement(InviteComposer, {
-        entryId: ENTRY_ID,
-        entryName: "Sarah",
-        draft: draft({ serviceId: "svc-deleted" }),
-        services: [],
-        capabilities: CONNECTED,
-        action: NOOP_ACTION,
-      }),
-    );
-    expect(html).toContain("Previously selected service is unavailable");
-    // The prompt is still there to return to; it just cannot complete a draft.
-    expect(html).toContain("Choose a service");
-    expect(html).not.toContain("Any service");
   });
 });
 

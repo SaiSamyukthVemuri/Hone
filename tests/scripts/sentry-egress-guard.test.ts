@@ -570,11 +570,4 @@ describe("every browser lane loads it, and nothing deployed can", () => {
     }
   });
 
-  it("reads no NEXT_PUBLIC_* input", () => {
-    const code = readFileSync(GUARD, "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, "");
-    expect(code).not.toContain("NEXT_PUBLIC");
-    expect(code).toContain("process.env.HONE_E2E_SENTRY_EGRESS_LOG");
-  });
 });

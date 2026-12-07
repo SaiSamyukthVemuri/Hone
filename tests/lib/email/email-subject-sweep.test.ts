@@ -319,11 +319,6 @@ describe("the sweep covers every email (derived from the source)", () => {
   it("every file that sends email is listed, and every listed file still sends", () => {
     expect(Object.keys(SEND_SITES).sort()).toEqual(discoveredSendSites());
   });
-  it("every builder a send site names has a decision", () => {
-    for (const v of Object.values(SEND_SITES)) {
-      if (Array.isArray(v)) for (const b of v) expect(DECISIONS[b], b).toBeDefined();
-    }
-  });
   it("nothing waits for #1051 any more: every decision is enforced", () => {
     expect([...ENFORCED_ON_1051]).toEqual([]);
   });

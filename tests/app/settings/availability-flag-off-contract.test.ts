@@ -15,7 +15,7 @@ const PAGE = readFileSync(
 );
 const off = PAGE.slice(
   PAGE.indexOf("if (!capacityOn)"),
-  PAGE.indexOf("// ---- Flag ON"),
+  PAGE.indexOf("\n  }\n", PAGE.indexOf("if (!capacityOn)")),
 );
 // Comment-stripped OFF slice: the code path must not QUERY practitioner_id
 // (it delegates to the safe studio-wide loader); a doc-comment may mention it.

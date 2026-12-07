@@ -244,16 +244,14 @@ describe("payment UI test-mode copy: mode-gated retained, misleading removed", (
   //     carry the misleading "Test mode only. No live card will be charged."
   //     claim that would read false after the #324 env flip.
 
-  const MODE_GATED = [
-    "app/portal/PortalPaymentMethodForm.tsx",
-    "app/portal/PortalCardOnFileCard.tsx",
-    "app/(app)/settings/payments/PaymentsSettings.tsx",
-  ];
-  for (const file of MODE_GATED) {
-    it(`${file} still carries mode-gated test-mode copy`, () => {
-      const src = readRepoFile(file);
-      expect(src.toLowerCase()).toMatch(/test mode/);
-      expect(src).toMatch(/livemode/);
+  it("app/(app)/settings/payments/PaymentsSettings.tsx still carries mode-gated test-mode copy", () => {
+    const src = readRepoFile("app/(app)/settings/payments/PaymentsSettings.tsx");
+    expect(src.toLowerCase()).toMatch(/test mode/);
+    expect(src).toMatch(/livemode/);
+  });
+  for (const file of ["app/portal/PortalPaymentMethodForm.tsx", "app/portal/PortalCardOnFileCard.tsx"]) {
+    it(`${file} branches its card copy on livemode`, () => {
+      expect(readRepoFile(file)).toMatch(/livemode \?|: livemode/);
     });
   }
 

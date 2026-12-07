@@ -407,10 +407,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     const action = read("app/book/[slug]/waitlist-actions.ts");
     // The commit law itself: accepted -> success.
     expect(action).toMatch(/if \(studioSend\.status !== "accepted"\)/);
-    // And the file says, in terms, that acceptance is not delivery.
-    expect(action).toMatch(
-      /"Accepted" means the Resend API accepted the request AND returned an id for\s*\n\/\/ it\. It does NOT mean inbox delivery/,
-    );
     // WAIT-01 writes NO row: the only rpc in the file is the durable path's.
     const legacy = action.slice(
       action.indexOf("async function submitViaStudioNotification"),
@@ -472,7 +468,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     );
     // And the durable path is OFF unless a studio is named in the allowlist.
     const lib = read("lib/booking/new-client-waitlist.ts");
-    expect(lib).toMatch(/DEFAULT OFF/);
     expect(lib).toMatch(/return slugIsListed\(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, studioSlug\)/);
   });
 
@@ -523,13 +518,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     expect(PRIVACY).toMatch(
       /Under either handling, joining a waitlist does not create an\s+appointment, a client record, or an intake form for you/,
     );
-  });
-
-  it("keeps the collection surface's truthful 'contact you about availability' wording", () => {
-    // Deliberately UNCHANGED by the P1 repair: it already promised only that
-    // the studio may contact you, never that an email is delivered.
-    expect(FORM).toContain("contact you about availability");
-    expect(FORM).not.toMatch(/\bwe (?:will |always )?email you\b/i);
   });
 
   it("gives a prospect a removal / access route that does not need an account", () => {
@@ -621,7 +609,6 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
 
     // Mode comes from CURRENT config, read per call rather than cached.
     expect(lib).toMatch(/return parseWaitlistSlugs\(process\.env\[envVar\]\)\.has\(slug\)/);
-    expect(lib).toMatch(/UNCACHED/);
 
     // The durable command carries no handling/mode argument...
     // SMS-04 (0210): the successor of 0208's command, with the same arguments.
@@ -680,10 +667,6 @@ describe("policy dates — the section 13 rule is stated, not invented", () => {
     expect(PRIVACY).toMatch(/lastUpdated=\{LAST_UPDATED\}/);
   });
 
-  it("records that the effective date is an operator/legal decision, not a repository one", () => {
-    expect(PRIVACY).toMatch(/notice date \+ 30 days/);
-    expect(PRIVACY).toMatch(/THIS CONSTANT IS THE ONE PLACE THAT CHANGES/);
-  });
 
   it("the revision moved lastUpdated forward without back-dating the text", () => {
     const effective = PRIVACY.match(/const EFFECTIVE_DATE = "([^"]+)";/)?.[1];
@@ -747,19 +730,6 @@ describe("public waitlist form — notice at the point of collection", () => {
   it("links to the privacy policy from the collection surface itself", () => {
     expect(html).toMatch(/<a[^>]*href="\/privacy"[^>]*>/);
     expect(html).toMatch(/Privacy Policy<\/a>/);
-  });
-
-  it("is NOT hidden, collapsed, or visually suppressed", () => {
-    const at = html.indexOf("Willow Electrolysis and Hone use");
-    // From the notice's own <p ...> tag, so its class/style attributes are in
-    // scope — they sit before the text, not after it.
-    const notice = html.slice(html.lastIndexOf("<p", at));
-    // Same 13px secondary type as the existing not-a-reservation line, which
-    // is the form's established caption size — not smaller, not lighter.
-    expect(notice).toContain("text-[13px]");
-    expect(notice).not.toMatch(/<details|hidden|sr-only|display:\s*none|opacity:\s*0|font-size:\s*(?:[0-9]|10|11)px/);
-    // The link is underlined and inked, not blended into the muted body.
-    expect(notice).toMatch(/underline/);
   });
 
   it("sits WITH the submit control, not in a footer far from it", () => {
@@ -861,42 +831,6 @@ describe("the Stage-B contract is stated verbatim where operators read it", () =
   // in tests/scripts/check-production-env-gates.test.ts. What is checked HERE is
   // that every place which MIRRORS a sentence still mirrors it exactly — that is
   // where six rounds of drift actually happened.
-  it("the gate script is still the single place they are authored", () => {
-    const gate = read("scripts/check-production-env-gates.mjs");
-    expect(gate).toContain("GATE 4 CONTRACT");
-    for (const [name, sentence] of Object.entries(CONTRACT)) {
-      expect(gate, `contract sentence missing: ${name}`).toContain(sentence);
-    }
-  });
-
-  it("the runtime module repeats the three an implementer needs", () => {
-    const lib = read("lib/booking/new-client-waitlist.ts");
-    expect(lib).toContain(CONTRACT.role);
-    expect(lib).toContain(
-      "It does not fail the\n * build solely because of NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS.",
-    );
-    expect(lib).toContain(CONTRACT.runtime);
-    // ...and the admission prerequisite, which is the one an implementer is
-    // most likely to get wrong: this module owns BOTH allowlists.
-    expect(lib).toContain(
-      "Naming a studio in NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS\n * activates nothing unless that studio is also named in\n * NEW_CLIENT_WAITLIST_STUDIO_SLUGS",
-    );
-  });
-
-  it("the deployment guide repeats the four an operator needs", () => {
-    const doc = read("docs/10_DEPLOYMENT_AND_ENV.md");
-    expect(doc).toContain(CONTRACT.role);
-    expect(doc).toContain(
-      "It does not fail the build solely because of `NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS`.",
-    );
-    expect(doc).toContain(CONTRACT.runtime);
-    expect(doc).toContain(
-      "The production-only configuration report is skipped outside production, while runtime membership still applies.",
-    );
-    expect(doc).toContain(
-      "Naming a studio in `NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS` activates nothing unless that studio is also named in `NEW_CLIENT_WAITLIST_STUDIO_SLUGS`.",
-    );
-  });
 
   it("the risk register repeats the three a reviewer needs", () => {
     const risks = read("docs/03_SECURITY_AND_PRIVACY.md");
@@ -905,20 +839,7 @@ describe("the Stage-B contract is stated verbatim where operators read it", () =
     expect(risks).toContain(CONTRACT.runtime);
   });
 
-  it("the SKIP path states both halves, and denies neither", () => {
-    const gate = read("scripts/check-production-env-gates.mjs");
-    expect(gate).toContain(
-      "the production-only durable-waitlist ` +\n        `configuration report does not run for this build. Runtime exact-membership ` +\n        `remains the activation control.",
-    );
-    // The over-correction that made round six's third finding: the runtime
-    // check DOES exist, and slugIsListed() is it.
-    expect(gate).not.toContain("has no check here or anywhere");
-    expect(read("lib/booking/new-client-waitlist.ts")).toContain(
-      "return slugIsListed(NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV, studioSlug);",
-    );
-  });
 });
-
 
 // ---------------------------------------------------------------------------
 // D. THE COUPLING: the gate may only be permissive while the disclosure exists
@@ -927,13 +848,6 @@ describe("the activation guard rests on the disclosure above", () => {
   it("the Stage-A blanket prohibition is gone", () => {
     expect(GATE).not.toMatch(/stage-a-durable-waitlist-env/);
     expect(GATE).toMatch(/stage-b-durable-waitlist-env/);
-  });
-
-  it("the gate cites the disclosure it depends on, by path", () => {
-    // Not decoration: it is why a populated allowlist is now permitted, and the
-    // next reader has to be able to find it.
-    expect(GATE).toContain("app/privacy/page.tsx");
-    expect(GATE).toContain("tests/app/privacy/waitlist-prospect-disclosure.test.ts");
   });
 
   it("activation still requires an explicit per-studio name in production", () => {

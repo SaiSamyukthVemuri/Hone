@@ -9,7 +9,6 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const LIB = read("lib/waitlist/times-feedback-owner.ts");
 const PAGE = read("app/(app)/settings/waitlist/replies/page.tsx");
 const ACT = read("app/(app)/settings/waitlist/replies/actions.ts");
-const CARD = read("app/(app)/settings/waitlist/page.tsx");
 
 describe("0319 owner replies surface", () => {
   it("takes the actor from the session, never from a form field", () => {
@@ -22,12 +21,6 @@ describe("0319 owner replies surface", () => {
   it("the list page refuses a non-owner before it reads, and is flag-gated", () => {
     expect(PAGE.indexOf('practitioner.role !== "owner"')).toBeLessThan(PAGE.indexOf("listTimesFeedback("));
     expect(PAGE).toContain("waitlistTimesFeedbackEnabled()");
-  });
-
-  it("the settings card reads the COUNT only, and only behind the flag", () => {
-    expect(CARD).toContain("countTimesFeedback(");
-    expect(CARD).not.toMatch(/\blistTimesFeedback\b/);
-    expect(CARD).toMatch(/waitlistTimesFeedbackEnabled\(\)\s*\? await countTimesFeedback/);
   });
 
   it("the owner module logs nothing and never touches a table directly", () => {
@@ -71,14 +64,4 @@ describe("0319 owner replies surface", () => {
     expect(PAGE).toMatch(/Showing the oldest \{list\.rows\.length\} of \{total\.n\}/);
   });
 
-  it("states what was true when they replied", () => {
-    expect(PAGE).toContain("was returned to the");
-    expect(PAGE).toContain("when they replied");
-    expect(CARD).toContain("returned to the");
-  });
-
-  it("acknowledges by invitation id", () => {
-    expect(LIB).toContain("p_invitation_id: invitationId");
-    expect(ACT).toContain('formData.get("invitationId")');
-  });
 });

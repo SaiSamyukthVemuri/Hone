@@ -12,7 +12,7 @@ export async function markDemoContactedAction(formData: FormData): Promise<void>
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user || !isAdmin(user.email)) {
+  if (!user || !isAdmin(user)) {
     await logAdminAction({
       actorUserId: user?.id ?? null,
       actorEmail: user?.email ?? null,

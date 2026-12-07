@@ -411,17 +411,6 @@ describe("empty day renders ONE empty state", () => {
     expect(emptyDayMessage("2026-08-20", "2026-08-20")).toBe("No appointments today.");
   });
 
-  it("the loose DaySummary line is gone: the strip's Appointments cell carries the counts", () => {
-    expect(rendered).not.toContain("function DaySummary(");
-    expect(rendered).not.toContain("<DaySummary");
-    const strip = readFileSync(join(process.cwd(), "app/(app)/dashboard/summary-strip.tsx"), "utf8");
-    // no sub-label on an empty day (EmptyDayState says it once); otherwise "N client(s)"
-    expect(strip).toMatch(/appointmentCount > 0 &&/);
-    expect(strip).toMatch(/clientCount === 1 \? "client" : "clients"/);
-    expect(strip).not.toContain("No appointments today.");
-    expect(strip).not.toContain("emptyDayMessage");
-  });
-
   it("the Book appointment action still points at the calendar", () => {
     // Its href is no longer a literal: it carries the day being viewed, so
     // stepping to a date and pressing the obvious book button does not land

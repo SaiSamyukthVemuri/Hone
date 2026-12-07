@@ -1,39 +1,6 @@
 import "server-only";
 import type { LockAcquire } from "./upstash";
 
-// Google Calendar: Phase B2.3-b: the transport-neutral reconciliation SWEEP core.
-//
-// The single orchestration seam the reconcile cron route calls. Depends on NO
-// Next.js/Vercel/Supabase/host type, only on injected seams (a `ReconcileStore`
-// for data, a per-studio `ReconcileLock` for mutation safety, a `ReconcileCoordinator`
-// for global studio ordering, a `ReconcileContinuationStore` for resumable position)
-// and a `now()` clock. The SAME logic runs against the real service-role Supabase
-// client (production route) AND against a raw-pg store in the DB integration tests.
-//
-// WHAT THE SWEEP IS: a bounded DRIFT DETECTOR + ORCHESTRATOR over the EXISTING DB
-// repair primitives. It builds NO enqueue path, NO idempotency key, NO outbox/link
-// bookkeeping of its own, and NEVER calls Google. It recovers the gaps the enqueue
-// trigger could not cover (mutations made while product INTENT was unavailable, or a
-// swallowed never-raise enqueue) + first activation, within intent-eligible studios.
-//
-// CORRECTNESS POSTURE (two independent guarantees):
-//   * MUTATION SAFETY is FAIL-CLOSED, the per-studio lock, the coordinator lock, and
-//     the durable continuation/cursor are correctness state. Ownership is confirmed
-//     immediately before every actuator; if it cannot be confirmed the sweep stops
-//     mutating, preserves its cursor before the unprocessed item, and reports degraded
-//     never swept unlocked, never past a lost lease, never from an unknown position,
-//     never reported complete when work was left unrepresented.
-//   * OBSERVABILITY (heartbeat / metrics / dead-row alert) is FAIL-OPEN, a failed
-//     write never aborts the sweep or a booking.
-//
-// STALE-JOB MODEL: a pending/processing outbox row is "current work" ONLY when its op
-// class AND payload sync_version correspond to the CURRENT desired state. An OLDER job
-// does NOT block generating current intent; the EXECUTION-TIME stale fence (a B2.4
-// worker op returning `ok_noop_superseded`) is deferred to the worker phase.
-
-// ---------------------------------------------------------------------------
-// Data shapes (operational-only, never client content / PHI).
-// ---------------------------------------------------------------------------
 export type ReconcileApptRow = { id: string; syncVersion: number };
 export type ReconcileApptState = { id: string; status: string; syncVersion: number; cancellationKind: string | null };
 export type ReconcileLinkRow = { id: string; honeEntityId: string; googleEventId: string | null; lastHoneVersion: number };
@@ -58,13 +25,8 @@ export type ReconcileDecision =
   | { act: "orphan_delete"; class: ReconcileClass; linkId: string }
   | { act: "skip"; reason: ReconcileSkipReason };
 
-// ---------------------------------------------------------------------------
-// Seams.
-// ---------------------------------------------------------------------------
 export type ReconcileStore = {
   listEligibleStudioIds(): Promise<string[]>;
-  // Per-studio INTENT re-check (flag ON + owner conn + write target) used immediately
-  // before a mutation, so the sweep never bumps while intent has gone unavailable.
   isStudioIntentEligible(studioId: string): Promise<boolean>;
   pageConfirmedFutureAppointments(
     studioId: string,
@@ -80,7 +42,6 @@ export type ReconcileStore = {
   getOpenJobsForEntities(studioId: string, appointmentIds: string[]): Promise<Map<string, OpenJob[]>>;
   bumpAppointmentSyncVersion(appointmentId: string): Promise<number | null>;
   enqueueOrphanLinkDelete(linkId: string): Promise<string>;
-  // Bounded, cursor-paginated dead-row inventory (from the queue-health view).
   pageStudiosWithDeadOutbox(afterStudioId: string | null, limit: number): Promise<{ studioId: string; deadCount: number }[]>;
 };
 
@@ -91,8 +52,6 @@ export type ReconcileLock = {
   renew?(studioId: string, token: string): Promise<boolean>;
 };
 
-// Global route coordinator: serializes invocations + owns the durable studio cursor
-// (the last-attempted immutable studio id). Cursor writes are ownership-token-atomic.
 export type ReconcileCoordinator = {
   acquire(): Promise<LockAcquire>;
   release(token: string): Promise<void>;
@@ -108,8 +67,6 @@ export type ReconcileContinuation = {
   pass: ReconcilePass;
   cursor: string | null;
 };
-// write/clear are OWNERSHIP-ATOMIC: they mutate only while the passed lock token
-// still owns the per-studio lock, and return whether the mutation happened while owned.
 export type ReconcileContinuationStore = {
   read(studioId: string): Promise<{ ok: true; value: ReconcileContinuation | null } | { ok: false }>;
   write(studioId: string, ownerToken: string, value: ReconcileContinuation): Promise<boolean>;
@@ -125,16 +82,13 @@ export type ReconcileDeps = {
   continuation: ReconcileContinuationStore;
   observability?: ReconcileObservability;
   now?: () => number;
-  pageSize?: number; // clamped [1, 500]; default 200
-  maxPagesPerStudioPerPass?: number; // per-invocation page budget; default 50
-  studioBatchLimit?: number; // max studios attempted per invocation; default = all eligible
-  deadlineMs?: number; // absolute epoch ms; stop starting work at/after it
-  lockRenewIntervalMs?: number; // renew when this much elapsed since the last renew; default 40s
+  pageSize?: number;
+  maxPagesPerStudioPerPass?: number;
+  studioBatchLimit?: number;
+  deadlineMs?: number;
+  lockRenewIntervalMs?: number;
 };
 
-// ---------------------------------------------------------------------------
-// Result shapes: aggregate, non-sensitive counts ONLY.
-// ---------------------------------------------------------------------------
 export type StudioOutcome = "ok" | "degraded" | "error" | "skipped_held";
 
 export type StudioReconcileResult = {
@@ -142,20 +96,20 @@ export type StudioReconcileResult = {
   locked: boolean;
   lockSkipReason?: "held" | "unavailable";
   continuationRead: boolean;
-  continuationPersisted: boolean; // a REQUIRED write happened while owned
-  continuationCleared: boolean; // a REQUIRED clear happened while owned (completion)
+  continuationPersisted: boolean;
+  continuationCleared: boolean;
   candidates: number;
   enqueued: number;
   skipped: number;
   superseded: number;
-  intentVerifyFailed: number; // bump returned but no durable current op was proven
+  intentVerifyFailed: number;
   byClass: Record<ReconcileClass, number>;
   errors: number;
   errored: boolean;
   truncated: boolean;
   deadlineHit: boolean;
   ownershipLost: boolean;
-  intentLost: boolean; // intent-eligibility dropped mid-sweep
+  intentLost: boolean;
   appointmentCursor: string | null;
   linkCursor: string | null;
   outcome: StudioOutcome;
@@ -174,7 +128,7 @@ export type ReconcileRunResult = {
   studiosAttempted: number;
   studiosCompleted: number;
   studiosTruncated: number;
-  studiosDeferred: number; // eligible but not attempted this invocation (deadline/batch/coordinator)
+  studiosDeferred: number;
   studiosSkippedHeld: number;
   studiosSkippedUnavailable: number;
   studiosContinuationFailed: number;
@@ -192,9 +146,6 @@ function emptyByClass(): Record<ReconcileClass, number> {
   return { missing_link_job: 0, link_version_behind: 0, orphaned_link_delete: 0, surplus_event_delete: 0 };
 }
 
-// ---------------------------------------------------------------------------
-// Pure classifiers.
-// ---------------------------------------------------------------------------
 const CREATE_UPDATE_OPS = ["event.create", "event.update"];
 const DELETE_OPS = ["event.delete"];
 
@@ -207,17 +158,12 @@ function hasDeadJob(jobs: OpenJob[], ops: string[]): boolean {
   return jobs.some((j) => j.status === "dead" && ops.includes(j.opType));
 }
 
-// Appointment pass. NOTE (§5): a bump for a PLACEHOLDER link re-drives a CURRENT
-// UPSERT intent; the deployed trigger emits `event.update` (an active link exists),
-// NOT `event.create`. No real provider update can happen (no google_event_id), the
-// future B2.3-c worker op must treat `event.update` + a placeholder link as
-// create-and-bind. `missing_link_job` is the internal drift class, not the wire op.
 export function classifyConfirmedAppointment(appt: ReconcileApptRow, link: ReconcileLinkRow | undefined, jobs: OpenJob[]): ReconcileDecision {
   if (hasCurrentOrNewerJob(jobs, CREATE_UPDATE_OPS, appt.syncVersion)) return { act: "skip", reason: "work_in_flight" };
   if (!link) return { act: "bump", class: "missing_link_job", appointmentId: appt.id };
   if (link.googleEventId === null) {
     if (hasDeadJob(jobs, CREATE_UPDATE_OPS)) return { act: "skip", reason: "dead_create_manual_review" };
-    return { act: "bump", class: "missing_link_job", appointmentId: appt.id }; // re-drive upsert intent
+    return { act: "bump", class: "missing_link_job", appointmentId: appt.id };
   }
   if (link.lastHoneVersion < appt.syncVersion) return { act: "bump", class: "link_version_behind", appointmentId: appt.id };
   return { act: "skip", reason: "converged" };
@@ -237,9 +183,6 @@ export function classifyActiveLink(link: ReconcileLinkRow, appt: ReconcileApptSt
   return { act: "skip", reason: appt.status === "confirmed" ? "handled_by_appointment_pass" : "keep_event" };
 }
 
-// ---------------------------------------------------------------------------
-// Lock guard: time-based ownership maintenance.
-// ---------------------------------------------------------------------------
 const DEFAULT_RENEW_INTERVAL_MS = 40_000;
 function renewIntervalMs(deps: ReconcileDeps): number {
   return Math.max(1_000, Math.floor(deps.lockRenewIntervalMs ?? DEFAULT_RENEW_INTERVAL_MS));
@@ -263,8 +206,6 @@ class LockGuard {
     if (t - this.lastRenewMs < this.intervalMs) return true;
     return this.renew(t);
   }
-  // Force an ownership-token renewal/check regardless of the timer: used immediately
-  // before every actuator and at each pass boundary.
   async ensureOwnedNow(): Promise<boolean> {
     if (this.lost) return false;
     return this.renew(this.now());
@@ -289,9 +230,6 @@ class LockGuard {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Orchestration.
-// ---------------------------------------------------------------------------
 function clampPageSize(n: number | undefined): number {
   return Math.min(500, Math.max(1, Math.floor(n ?? 200)));
 }
@@ -342,10 +280,8 @@ function computeStudioOutcome(res: StudioReconcileResult): StudioOutcome {
 
 type ActuationResult = "acted" | "skipped" | "ownership_lost" | "intent_lost";
 type PassStopReason = "deadline" | "ownership" | "intent" | "page_budget";
-// A pass either drains (null) or stops early, leaving the cursor BEFORE the first unprocessed item.
 type PassStop = { reason: PassStopReason; cursor: string | null };
 
-// Reconcile ONE studio under its per-studio lock. FAIL-CLOSED on the lock + continuation.
 export async function reconcileStudio(studioId: string, deps: ReconcileDeps, runStartedAtIso: string): Promise<StudioReconcileResult> {
   const res = initResult(studioId);
   const now = deps.now ?? Date.now;
@@ -363,13 +299,11 @@ export async function reconcileStudio(studioId: string, deps: ReconcileDeps, run
   try {
     const cont = await deps.continuation.read(studioId);
     if (!cont.ok) {
-      res.continuationRead = false; // position unknown -> fail-closed, do not sweep
+      res.continuationRead = false;
     } else {
-      // The continuation store owns record validation (a corrupt record reads as null).
       const ctx: ReconcileContinuation = cont.value ?? { snapshotStartedAtIso: runStartedAtIso, activationStartedAtIso: runStartedAtIso, pass: "appointments", cursor: null };
       const guard = new LockGuard(deps.lock, studioId, lock.token, now, renewIntervalMs(deps));
       const passes = await processStudioPasses(studioId, deps, ctx, guard, deadlineMs, now, res);
-      // Continuation mutations happen HERE, before the lock release (finally).
       if (passes.done) {
         res.continuationCleared = await deps.continuation.clear(studioId, lock.token);
       } else {
@@ -404,7 +338,6 @@ async function processStudioPasses(
     res.truncated = true;
     if (stop.reason === "deadline") res.deadlineHit = true;
     if (stop.reason === "ownership") res.ownershipLost = true;
-    // "intent" already set res.intentLost inside applyDecision.
     return resumeAt(pass, stop.cursor);
   };
   const run = (pass: ReconcilePass, cursor: string | null) => runPass(studioId, deps, pass, ctx, cursor, guard, deadlineMs, now, res);
@@ -412,7 +345,6 @@ async function processStudioPasses(
   if (ctx.pass === "appointments") {
     const stop = await run("appointments", ctx.cursor);
     if (stop) return truncate("appointments", stop);
-    // Pass boundary: force an ownership check before the links pass starts.
     if (!(await guard.ensureOwnedNow())) {
       res.truncated = true;
       res.ownershipLost = true;
@@ -423,8 +355,6 @@ async function processStudioPasses(
   return stop ? truncate("links", stop) : { done: true };
 }
 
-// One page of a pass, joined to its batched link/appointment/job reads: each item's
-// immutable cursor id plus its (pure) drift decision.
 async function loadPassPage(
   studioId: string,
   deps: ReconcileDeps,
@@ -477,8 +407,6 @@ async function runPass(
       res.candidates++;
       res[cursorField] = item.id;
       const ar = await applyDecision(studioId, deps, item.decide(), guard, res);
-      // Advance the cursor ONLY when the item was fully processed (acted or a safe
-      // no-op). On ownership/intent loss the cursor stays BEFORE the unprocessed item.
       if (ar === "ownership_lost") return { reason: "ownership", cursor: after };
       if (ar === "intent_lost") return { reason: "intent", cursor: after };
       after = item.id;
@@ -489,10 +417,6 @@ async function runPass(
   return { reason: "page_budget", cursor: after };
 }
 
-// Execute a decision. Every actuation is preceded by (1) FULL pre-actuation
-// revalidation, (2) an INTENT re-check (do not mutate while intent is unavailable),
-// and (3) a FORCED ownership check immediately before the repair RPC. A bump is then
-// VERIFIED to have produced durable current intent before it counts as enqueued.
 async function applyDecision(studioId: string, deps: ReconcileDeps, decision: ReconcileDecision, guard: LockGuard, res: StudioReconcileResult): Promise<ActuationResult> {
   if (decision.act === "skip") {
     res.skipped++;
@@ -507,30 +431,24 @@ async function applyDecision(studioId: string, deps: ReconcileDeps, decision: Re
       res.superseded++;
       return "skipped";
     }
-    // §6, intent-eligibility re-check immediately before mutation.
     if (!(await deps.store.isStudioIntentEligible(studioId))) {
       res.intentLost = true;
       return "intent_lost";
     }
-    // §4, force an ownership-token check immediately before the repair RPC.
     if (!(await guard.ensureOwnedNow())) return "ownership_lost";
 
     if (fresh.act === "bump") {
       const newVersion = await deps.store.bumpAppointmentSyncVersion(fresh.appointmentId);
       if (newVersion === null) {
-        res.skipped++; // vanished between revalidation and bump
+        res.skipped++;
         return "acted";
       }
-      // §6, a returned version does not prove durable intent. Confirm a current
-      // matching pending/processing op now exists for the resulting version + op class.
       const ops = fresh.class === "surplus_event_delete" ? DELETE_OPS : CREATE_UPDATE_OPS;
       const jobs = (await deps.store.getOpenJobsForEntities(studioId, [fresh.appointmentId])).get(fresh.appointmentId) ?? [];
       if (hasCurrentOrNewerJob(jobs, ops, newVersion)) {
         res.enqueued++;
         res.byClass[fresh.class]++;
       } else {
-        // Trigger enqueue was swallowed or intent was lost between the checks: do NOT
-        // claim converged. Degraded; the drift persists so the next run retries.
         res.intentVerifyFailed++;
       }
       return "acted";
@@ -546,12 +464,11 @@ async function applyDecision(studioId: string, deps: ReconcileDeps, decision: Re
     }
     return "acted";
   } catch {
-    res.errors++; // one bad row never aborts the studio sweep; the cursor advances
+    res.errors++;
     return "acted";
   }
 }
 
-// FULL pre-actuation revalidation: re-read current state + RE-CLASSIFY.
 async function revalidate(studioId: string, deps: ReconcileDeps, decision: ReconcileDecision): Promise<ReconcileDecision> {
   if (decision.act === "orphan_delete") {
     const link = await deps.store.getActiveLinkById(studioId, decision.linkId);
@@ -582,17 +499,13 @@ async function recordStudio(deps: ReconcileDeps, res: StudioReconcileResult): Pr
   try {
     await deps.observability?.recordStudioResult?.(res);
   } catch {
-    // fail-open
   }
 }
 
-// Rotate a SORTED studio list so it starts AFTER the cursor, wrapping around. This is
-// what guarantees every eligible studio eventually gets a turn even when every
-// invocation processes only one studio before its deadline.
 export function rotateAfter(sorted: string[], cursor: string | null): string[] {
   if (cursor === null || sorted.length === 0) return sorted;
   let idx = sorted.findIndex((id) => id > cursor);
-  if (idx === -1) idx = 0; // cursor >= all -> wrap to the start
+  if (idx === -1) idx = 0;
   return [...sorted.slice(idx), ...sorted.slice(0, idx)];
 }
 
@@ -613,9 +526,6 @@ function computeRunOutcome(r: ReconcileRunResult): RunOutcome {
   return "ok";
 }
 
-// Run the full sweep: under the coordinator lock, resume the durable studio cursor,
-// process studios (each under its own per-studio lock) in a deterministic wrap-around
-// order, advance the cursor after each, and truthfully report deferred work.
 export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileRunResult> {
   const now = deps.now ?? Date.now;
   const runStartedAtIso = new Date(now()).toISOString();
@@ -648,7 +558,7 @@ export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileR
 
   const coord = await deps.coordinator.acquire();
   if (!coord.ok) {
-    result.coordinatorSkipped = coord.reason; // 'held' (benign) or 'unavailable' (degraded)
+    result.coordinatorSkipped = coord.reason;
     result.outcome = coord.reason === "unavailable" ? "degraded" : "ok";
     return result;
   }
@@ -675,7 +585,6 @@ export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileR
         result.results.push(r);
         aggregateStudio(result, r);
         attempted++;
-        // Advance the durable studio cursor (ownership-atomic).
         if (!(await deps.coordinator.writeCursor(coord.token, studioId))) {
           result.cursorPersistFailed = true;
           break;
@@ -685,7 +594,6 @@ export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileR
       result.studiosDeferred = Math.max(0, eligible.length - attempted);
     }
   } catch {
-    // Aggregate-level failure; outcome will reflect it.
     result.outcome = "error";
   } finally {
     await deps.coordinator.release(coord.token);

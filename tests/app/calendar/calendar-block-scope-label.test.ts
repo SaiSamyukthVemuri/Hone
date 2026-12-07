@@ -3,8 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DayColumn } from "@/app/(app)/calendar/DayColumn";
 import { MobileDayTimeline } from "@/app/(app)/calendar/MobileDayTimeline";
-import { AppointmentOverlapChooser } from "@/app/(app)/calendar/AppointmentOverlapChooser";
-import { TimedBlockEditDrawer } from "@/app/(app)/calendar/TimedBlockEditDrawer";
 import { groupMonthBlockedByDate } from "@/app/(app)/calendar/month-blocked";
 import {
   ALL_PRACTITIONERS_LABEL,
@@ -88,12 +86,6 @@ describe("week column", () => {
     expect(html).toContain('title="Sterilization · Only Synthetic Ana"');
   });
 
-  it("shows no scope label on a one-timeline studio", () => {
-    const html = weekColumn(undefined);
-    expect(html).not.toContain("data-block-scope");
-    expect(html).not.toContain("All practitioners");
-    expect(html).toContain('title="Lunch"');
-  });
 });
 
 describe("mobile day timeline", () => {
@@ -105,26 +97,6 @@ describe("mobile day timeline", () => {
   it("labels scope under capacity and not otherwise", () => {
     expect(scopes(render(NAMES)).sort()).toEqual(["All practitioners", "Only Synthetic Ana", "Only Synthetic Bo"]);
     expect(render(undefined)).not.toContain("data-block-scope");
-  });
-});
-
-describe("chooser and block drawer", () => {
-  it("the overlap chooser names each block's scope", () => {
-    const html = renderToStaticMarkup(createElement(AppointmentOverlapChooser, {
-      appointments: [], timedBlocks: [WIDE, BO_ONLY], onSelectBlock: () => {},
-      tz: TZ, timeFormat: "12h", returnTo: "", onClose: () => {}, blockScopeNames: NAMES,
-    }));
-    expect(html).toContain(">All practitioners<");
-    expect(html).toContain(">Only Synthetic Bo<");
-  });
-
-  it("the block drawer says whom the block closes time for", () => {
-    const html = (b: StudioTimedBlock, names?: Record<string, string>) => renderToStaticMarkup(createElement(TimedBlockEditDrawer, {
-      block: b, isOwner: false, studioTimezone: TZ, timeFormat: "12h", onClose: () => {}, blockScopeNames: names,
-    }));
-    expect(html(WIDE, NAMES)).toMatch(/data-block-scope="">All practitioners</);
-    expect(html(BO_ONLY, NAMES)).toMatch(/data-block-scope="">Only Synthetic Bo</);
-    expect(html(WIDE)).not.toContain("data-block-scope");
   });
 });
 

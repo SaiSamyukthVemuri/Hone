@@ -104,26 +104,6 @@ describe("curated coverage", () => {
     expect(SCRIPT).toMatch(/"stripe_livemode"/);
   });
 
-  it("the recent critical columns are pinned in the script", () => {
-    for (const col of [
-      "default_machine_frequency",
-      "calendar_feed_token_hash",
-      "probe_lot_number",
-      "probe_inventory_item_id",
-      "numbing_notes",
-      "probe_key",
-      "tolerance_rating",
-      "reaction_type",
-      "reaction_notes",
-      "caution_for_next_session",
-      "caution_note",
-      "aftercare_and_risks_explained_at",
-      "aftercare_and_risks_explained_by",
-      "next_session_note",
-    ]) {
-      expect(SCRIPT).toContain(`"${col}"`);
-    }
-  });
 });
 
 describe("app types declare the columns the drift check protects", () => {

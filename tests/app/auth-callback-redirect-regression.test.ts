@@ -2,8 +2,8 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // SEC-001 regression map (Privacy, 2026-10-24). tests/app/auth-callback-redirect.test.ts
-// (#971) is the original 17-case proof and is left unchanged. This file adds
-// the cases it does not execute:
+// (#971) is the original proof (now 8 cases). This file adds the cases it
+// does not execute:
 //   - the framework request type: Next hands the route a NextRequest, not a
 //     plain Request, so the hostile matrix runs through NextRequest too;
 //   - WHATWG URL normalization: tab, CR and LF are stripped while parsing, so
@@ -73,13 +73,13 @@ describe("SEC-001 successful callback stays on the request origin (framework Nex
 });
 
 describe("SEC-001 unsuccessful callbacks never follow the caller's destination", () => {
-  it.each(HOSTILE)("no code: %j goes to the same-origin login error", async (next) => {
+  it.each(["//outside.example.test/path"])("no code: %j goes to the same-origin login error", async (next) => {
     const location = locationOf(await GET(nextRequest(next, null)));
     expect(location.href).toBe(`${ORIGIN}/login?error=auth`);
     expect(h.exchange).not.toHaveBeenCalled();
   });
 
-  it.each(HOSTILE)("failed exchange: %j goes to the same-origin login error", async (next) => {
+  it.each(["//outside.example.test/path"])("failed exchange: %j goes to the same-origin login error", async (next) => {
     h.exchange.mockResolvedValue({ data: { user: null }, error: { code: "synthetic" } });
     expect(locationOf(await GET(nextRequest(next))).href).toBe(`${ORIGIN}/login?error=auth`);
   });

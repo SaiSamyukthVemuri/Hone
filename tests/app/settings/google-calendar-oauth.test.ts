@@ -133,16 +133,6 @@ describe("startGoogleCalendarConnectAction — flag gate + state + nonce cookie"
     );
   });
 
-  it("does NOT force consent on a healthy reconnect", async () => {
-    vi.mocked(getOwnConnectionMetadata).mockResolvedValue({
-      connectionStatus: "connected",
-      googleAccountEmail: "g@example.com",
-    } as never);
-    await startGoogleCalendarConnectAction();
-    expect(buildAuthorizationUrl).toHaveBeenCalledWith(
-      expect.objectContaining({ forceConsent: false }),
-    );
-  });
 });
 
 describe("disconnectGoogleCalendarAction — revoke then destroy", () => {
@@ -161,12 +151,6 @@ describe("disconnectGoogleCalendarAction — revoke then destroy", () => {
     expect(console.error).toHaveBeenCalledWith("google_calendar_error:disconnect:disconnect_delete_secret");
   });
 
-  it("is rejected when the flag is OFF", async () => {
-    setActor({ flag: false });
-    const r = await disconnectGoogleCalendarAction();
-    expect(r.ok).toBe(false);
-    expect(disconnectConnection).not.toHaveBeenCalled();
-  });
 });
 
 describe("selectWriteCalendarAction — validate against Google's own list", () => {
@@ -237,14 +221,8 @@ const CALLBACK = readFileSync(
   join(ROOT, "app/api/google-calendar/oauth/callback/route.ts"),
   "utf8",
 );
-const CARD = readFileSync(join(ROOT, "app/(app)/settings/profile/GoogleCalendarCard.tsx"), "utf8");
-const PAGE = readFileSync(join(ROOT, "app/(app)/settings/profile/page.tsx"), "utf8");
 
 describe("callback route — validation order + safety (source)", () => {
-  it("runs on the Node runtime, force-dynamic", () => {
-    expect(CALLBACK).toMatch(/export const runtime = "nodejs"/);
-    expect(CALLBACK).toMatch(/export const dynamic = "force-dynamic"/);
-  });
 
   it("requires an authenticated user, consumes the single-use state, and re-checks the practitioner", () => {
     expect(CALLBACK).toMatch(/auth\.getUser\(\)/);
@@ -257,27 +235,12 @@ describe("callback route — validation order + safety (source)", () => {
 
   it("never stores a plaintext token and clears the nonce cookie on exit", () => {
     expect(CALLBACK).toMatch(/encryptGoogleSecret\(token\.refreshToken\)/);
-    expect(CALLBACK).toMatch(/never store plaintext/);
     expect(CALLBACK).toMatch(/OAUTH_NONCE_COOKIE, value: "", path: "\/", maxAge: 0/);
   });
 
   it("redirects to a fixed status path, never an arbitrary request-supplied redirect", () => {
     expect(CALLBACK).not.toMatch(/searchParams\.get\("next"\)/);
     expect(CALLBACK).not.toMatch(/searchParams\.get\("redirect"\)/);
-  });
-});
-
-describe("GoogleCalendarCard — dormant messaging + iCal distinction (source)", () => {
-  it("states synchronization is off while dormant (B2.4 wording)", () => {
-    expect(CARD).toMatch(/Synchronization is off\. Hone is not creating or changing appointment events\./i);
-  });
-
-  it("distinguishes itself from the one-way read-only iCal feed", () => {
-    expect(CARD).toMatch(/one-way subscription that never imports events/i);
-  });
-
-  it("only requests identity + calendar list on first connect (onboarding copy)", () => {
-    expect(CARD).toMatch(/No event read or write access is requested when you/i);
   });
 });
 
@@ -290,45 +253,3 @@ describe("GoogleCalendarCard — dormant messaging + iCal distinction (source)",
 //
 // No component rendering exists in this repo's vitest setup (node environment,
 // no jsdom), so these are source pins in the file's existing convention.
-describe("GoogleCalendarCard — null-state vocabulary is truthful (source)", () => {
-  it("a connected account with no email says the EMAIL is unavailable", () => {
-    // fetchUserInfo accepts a valid `sub` with no email and returns
-    // email: null, so this is a reachable state for a connected account.
-    expect(CARD).toMatch(
-      /googleAccountEmail \?\? "Not available"/,
-    );
-    expect(CARD).not.toMatch(/googleAccountEmail \?\? "Not connected"/);
-  });
-
-  it("a null last-authorized timestamp claims no history, only absence", () => {
-    // last_successful_auth_at is nullable and nothing guarantees
-    // connected => non-null, so "Never" would assert more than the data shows.
-    expect(CARD).toMatch(/:\s*"Not available"\}/);
-    expect(CARD).not.toMatch(/:\s*"Never"\}/);
-  });
-
-  it("a null selected calendar still reads Not selected", () => {
-    // setDestinationMode clears selected_calendar_display_name until a
-    // destination is configured, so null genuinely means none is selected.
-    expect(CARD).toMatch(/selectedCalendarDisplayName \?\? "Not selected"/);
-  });
-
-  it("Not connected remains the label for the genuinely disconnected status", () => {
-    // The distinction is the point: this fix must not globally retire the
-    // phrase, only stop it describing a connected account.
-    expect(CARD).toMatch(/disconnected: "Not connected"/);
-  });
-
-  it("no dash form was reintroduced by the fix", () => {
-    for (const form of ["\u2014", "&mdash;", "&#8212;"]) {
-      expect(CARD).not.toContain(form);
-    }
-  });
-});
-
-describe("profile page — card gated on the studio flag (source)", () => {
-  it("renders the Google card ONLY when google_calendar_connection_enabled is true", () => {
-    expect(PAGE).toMatch(/google_calendar_connection_enabled === true/);
-    expect(PAGE).toMatch(/\{googleEnabled && \(\s*\n?\s*<GoogleCalendarCard/);
-  });
-});

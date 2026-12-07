@@ -1,22 +1,3 @@
-// JURISDICTION-ONBOARDING. The pure decision behind "may this studio's
-// payments be enabled, and if not, what must the owner fix?".
-//
-// Three facts are compared and none is ever derived from another:
-//   * ENTERED  — the country and currency the owner explicitly confirmed
-//                (public.studio_payment_jurisdictions, written only by the
-//                0214 command). Never inferred from timezone, IP or locale.
-//   * OBSERVED — the country Stripe reports for the connected account
-//                (studio_payment_settings.stripe_account_country, written only
-//                by record_stripe_account_jurisdiction).
-//   * PRICES   — the currencies already stated by money rows or configured
-//                prices, when any exist.
-// An account's country alone does not decide the currency: the supported
-// pairs are an explicit list, and the owner states both values.
-//
-// This module decides and explains. It writes nothing and enables nothing: the
-// database guard on payment_charge_attempts stays the authority, and an
-// activation switch stays a separate, default-off decision (G4).
-
 import {
   accountCountryVerdict,
   parseJurisdiction,
@@ -25,7 +6,6 @@ import {
   type StudioPaymentJurisdiction,
 } from "@/lib/billing/payment-jurisdiction";
 
-/** Hone's supported combinations. The same two pairs 0214 admits. */
 export const SUPPORTED_JURISDICTIONS: ReadonlyArray<StudioPaymentJurisdiction> = [
   { country: "CA", currency: "cad" },
   { country: "US", currency: "usd" },
@@ -35,10 +15,6 @@ export type ProposalVerdict =
   | { ok: true; jurisdiction: StudioPaymentJurisdiction }
   | { ok: false; reason: "missing_country" | "missing_currency" | "unsupported_combination" };
 
-/**
- * Validate what the owner typed. Both values must be stated and the pair must
- * be one Hone supports. A country alone never selects a currency.
- */
 export function validateProposal(input: { country?: unknown; currency?: unknown }): ProposalVerdict {
   if (input.country !== "CA" && input.country !== "US") {
     return { ok: false, reason: input.country == null || input.country === "" ? "missing_country" : "unsupported_combination" };
@@ -60,21 +36,16 @@ export type SetupState =
   | "ready";
 
 export type SetupInput = {
-  /** The stored, owner-confirmed row, as read. null: none exists. */
   entered: { payment_country?: unknown; payment_currency?: unknown } | null;
-  /** Whether a connected account is bound to the studio in the current mode. */
   hasConnectedAccount: boolean;
   observedAccountCountry: string | null | undefined;
   conflictingAccountCountry: string | null | undefined;
-  /** Currencies stated by existing money rows or configured prices. */
   statedCurrencies: ReadonlyArray<string | null | undefined>;
 };
 
 export type SetupVerdict = {
   state: SetupState;
-  /** True only in "ready". Every other state keeps payment activation blocked. */
   paymentsMayBeEnabled: boolean;
-  /** Owner-facing correction. No raw codes. */
   explanation: string;
 };
 
@@ -96,13 +67,6 @@ const EXPLAIN: Record<Exclude<SetupState, "ready">, string> = {
 const blocked = (state: Exclude<SetupState, "ready">): SetupVerdict =>
   ({ state, paymentsMayBeEnabled: false, explanation: EXPLAIN[state] });
 
-/**
- * A new studio is "ready" only when the owner has confirmed a supported pair,
- * Stripe has reported the connected account's country, that country equals the
- * confirmed one, and no stated currency disagrees. The legacy allowance for a
- * never-observed Canadian account does NOT apply to a new setup: observation
- * is required.
- */
 export function evaluateSetup(input: SetupInput): SetupVerdict {
   const entered = parseJurisdiction(input.entered);
   if (!entered) return blocked("needs_owner_confirmation");

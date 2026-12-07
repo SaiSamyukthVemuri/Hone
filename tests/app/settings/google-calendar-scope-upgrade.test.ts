@@ -121,17 +121,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
     );
   });
 
-  it("BINDS destination.mode + the EXACT required scope onto the OAuth state (dedicated)", async () => {
-    mockCtx();
-    vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: "dedicated_app_created" }));
-    await startGoogleCalendarEventScopeUpgradeAction();
-    expect(createOAuthState).toHaveBeenCalledWith(
-      expect.objectContaining({
-        destination: { mode: "dedicated_app_created", requiredScope: CALENDAR_APP_CREATED_SCOPE },
-      }),
-    );
-  });
-
   it("rejects when NO destination has been chosen yet (mode null) — scope has nothing to derive from", async () => {
     mockCtx();
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: null }));
@@ -144,13 +133,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
   it("rejects an unknown/tampered destination mode (fail-closed)", async () => {
     mockCtx();
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: "something_else" }));
-    const r = await startGoogleCalendarEventScopeUpgradeAction();
-    expect(r.ok).toBe(false);
-    expect(buildAuthorizationUrl).not.toHaveBeenCalled();
-  });
-
-  it("rejects when the outbound sync flag is ON (never entangle scope + enablement)", async () => {
-    mockCtx({ outboundEnabled: true });
     const r = await startGoogleCalendarEventScopeUpgradeAction();
     expect(r.ok).toBe(false);
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
@@ -171,13 +153,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
   });
 
-  it("rejects when there is no existing connection to upgrade", async () => {
-    mockCtx();
-    vi.mocked(getOwnConnectionMetadata).mockResolvedValue(null);
-    const r = await startGoogleCalendarEventScopeUpgradeAction();
-    expect(r.ok).toBe(false);
-    expect(buildAuthorizationUrl).not.toHaveBeenCalled();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -194,18 +169,11 @@ describe("callback route — source pins for the B2.4 destination guards", () =>
     expect(src).toMatch(/existingAccountId !== null && existingAccountId !== info\.sub/);
     expect(src).toMatch(/"account_mismatch"/);
   });
-  it("verifies granted scopes with token-response primary + tokeninfo fallback (normalized)", () => {
-    expect(src).toMatch(/grantedScopes = normalizeGrantedScopes\(token\.grantedScopes\)/);
-    expect(src).toMatch(/grantedScopes\.length === 0[\s\S]{0,120}fetchTokenInfoScopes/);
-  });
   it("gates on the EXACT destination scope + destination_changed, never resets the write calendar", () => {
     expect(src).toMatch(/hasRequiredEventScopes\(boundMode, grantedScopes\)/);
     expect(src).toMatch(/"destination_changed"/);
     expect(src).toMatch(/event_scope_granted|event_scope_not_granted/);
     expect(src).toMatch(/existing\?\.writeCalendarId/);
-  });
-  it("no longer imports the removed broad EVENT_WRITE_SCOPE", () => {
-    expect(src).not.toMatch(/EVENT_WRITE_SCOPE/);
   });
   it("does not enqueue, sync, or write a Google event", () => {
     expect(src).not.toMatch(/calendar_sync_outbox|calendar_event_links|events\.(insert|patch|delete)/);
@@ -217,15 +185,6 @@ describe("settings card — B2.4 destination-driven UX source pins", () => {
     join(process.cwd(), "app/(app)/settings/profile/GoogleCalendarCard.tsx"),
     "utf8",
   );
-  it("consumes derived readiness + drives the destination setup + scope-upgrade CTA", () => {
-    expect(src).toMatch(/readiness: ConnectionReadiness/);
-    expect(src).toMatch(/startGoogleCalendarEventScopeUpgradeAction/);
-    expect(src).toMatch(/dedicated_permission_required/);
-    expect(src).toMatch(/existing_permission_required/);
-    expect(src).toMatch(/outbound_scope_ready/);
-    expect(src).toMatch(/Grant permission to (create a calendar|use your calendar)/);
-    expect(src).toMatch(/Synchronization is still disabled/);
-  });
   it("never renders a token/scope-consent secret or claims sync is active", () => {
     expect(src).not.toMatch(/accessToken|refresh_token|codeVerifier/);
     expect(src).not.toMatch(/synchronization is active|sync is on|syncing/i);

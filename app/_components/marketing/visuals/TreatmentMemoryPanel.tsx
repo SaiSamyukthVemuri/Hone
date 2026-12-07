@@ -1,9 +1,5 @@
 import { ProductFrame } from "../ProductFrame";
 
-// The signature product visual: a coded "Before today" briefing (the real
-// LIVE_FOR_ALL_ONBOARDED capability), rendered statically with a clean vertical
-// rail connecting each recorded fact. All data is anonymized demo data.
-
 type Row = {
   label: string;
   value: string;
@@ -31,7 +27,6 @@ export function TreatmentMemoryPanel() {
         </div>
 
         <div className="relative mt-4 pl-7">
-          {/* Clean vertical rail connecting the recorded facts. */}
           <span
             aria-hidden="true"
             className="absolute left-[9px] top-2 bottom-2 w-px"

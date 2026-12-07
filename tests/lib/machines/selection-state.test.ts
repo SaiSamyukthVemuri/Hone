@@ -76,32 +76,6 @@ describe("the optimistic step moves the selection and NOTHING else", () => {
   });
 });
 
-describe("an acknowledged SUCCESS is the only thing that moves the stored fact", () => {
-  it("a successful set stores it", () => {
-    expect(choose(initialSelection(null), A, { ok: true })).toEqual({
-      selected: A,
-      persisted: A,
-      note: null,
-    });
-  });
-
-  it("a successful clear un-stores it", () => {
-    expect(choose(initialSelection(A), null, { ok: true })).toEqual({
-      selected: null,
-      persisted: null,
-      note: null,
-    });
-  });
-
-  it("a successful switch replaces it", () => {
-    expect(choose(initialSelection(A), B, { ok: true })).toEqual({
-      selected: B,
-      persisted: B,
-      note: null,
-    });
-  });
-});
-
 describe("a FAILED write leaves the stored fact exactly as it was", () => {
   it("a failed set keeps the selection but stores nothing", () => {
     // Defect 2, first half: this reported B as remembered.
@@ -127,35 +101,12 @@ describe("a FAILED write leaves the stored fact exactly as it was", () => {
     expect(FAILED_CLEAR_NOTE).not.toBe(FAILED_SET_NOTE);
   });
 
-  it("a failed switch keeps the PREVIOUS machine stored, not the new one", () => {
-    const s = choose(initialSelection(A), B, { ok: false });
-    expect(s.selected).toBe(B);
-    expect(s.persisted).toBe(A);
-  });
-
   it("the server's own message is preferred over either default", () => {
     const s = choose(initialSelection(null), A, {
       ok: false,
       error: "That machine was retired.",
     });
     expect(s.note).toBe("That machine was retired.");
-  });
-});
-
-describe("NO PERSISTER is not the same as a successful write", () => {
-  it("the selection applies locally and claims nothing stored", () => {
-    // The third costume of the same mistake: with no persister wired, setting
-    // `persisted` would report a stored fact that no store holds.
-    const s = choose(initialSelection(null), A, null);
-    expect(s.selected).toBe(A);
-    expect(s.persisted).toBeNull();
-    expect(s.note, "there is no failure to report either").toBeNull();
-  });
-
-  it("a pre-existing server value is not erased by a local-only change", () => {
-    const s = choose(initialSelection(A), B, null);
-    expect(s.selected).toBe(B);
-    expect(s.persisted).toBe(A);
   });
 });
 

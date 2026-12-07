@@ -14,12 +14,6 @@ import {
 } from "./config";
 import { googleFetch } from "./google-transport";
 
-// Thin, server-only Google OAuth 2.0 + Calendar REST client (Phase A).
-// Direct `fetch`, no SDK. Never logs tokens, authorization codes, or PKCE
-// values; all functions fail closed (return a typed error) instead of throwing
-// secrets into a stack trace.
-
-// --- PKCE + CSPRNG helpers ---
 function base64url(buf: Buffer): string {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
@@ -34,24 +28,16 @@ export function sha256Hex(value: string): string {
 
 export type Pkce = { verifier: string; challenge: string };
 export function generatePkce(): Pkce {
-  const verifier = base64url(randomBytes(64)); // 43..128 chars per RFC 7636
+  const verifier = base64url(randomBytes(64));
   const challenge = base64url(createHash("sha256").update(verifier).digest());
   return { verifier, challenge };
 }
 
-// --- Authorization URL ---
-// prompt: 'consent' is forced only for a first connection / reconnect_required /
-// when no usable refresh token is stored (Google withholds a refresh token on a
-// silent re-grant). include_granted_scopes=true enables Phase B incremental
-// authorization to add the event scopes without dropping the Phase A grant.
 export function buildAuthorizationUrl(opts: {
   state: string;
   codeChallenge: string;
   loginHint?: string;
   forceConsent: boolean;
-  // The scopes to request. Defaults to the Phase-A connect set. The B2.2 event-
-  // scope upgrade passes ONLY [calendar.events]; include_granted_scopes=true
-  // preserves the already-granted Phase-A scopes (incremental authorization).
   scopes?: readonly string[];
 }): string | null {
   const client = getGoogleOAuthClient();
@@ -72,13 +58,11 @@ export function buildAuthorizationUrl(opts: {
   return `${getAuthorizeEndpoint()}?${params.toString()}`;
 }
 
-// --- Code exchange ---
-// Every Google call here fails closed to a typed, token-free reason.
 type OAuthResult<T> = ({ ok: true } & T) | { ok: false; reason: string };
 
 export type TokenExchangeResult = OAuthResult<{
   accessToken: string;
-  refreshToken: string | null; // Google omits it on a silent re-grant
+  refreshToken: string | null;
   expiresInSeconds: number;
   grantedScopes: string[];
 }>;
@@ -122,9 +106,6 @@ export async function exchangeAuthorizationCode(opts: {
   }
 }
 
-// --- Access-token refresh (Phase A persists only the refresh token; an access
-// token is re-minted on demand, e.g. to list calendars for selection). Google
-// MAY rotate the refresh token; the caller must re-encrypt+store a rotated one. ---
 export type RefreshResult =
   | {
       ok: true;
@@ -149,14 +130,12 @@ export async function refreshAccessToken(refreshToken: string): Promise<RefreshR
       }),
     });
     if (!res.ok) {
-      // 400 invalid_grant = the grant was revoked/expired -> reconnect_required.
       let invalidGrant = false;
       if (res.status === 400) {
         try {
           const err = (await res.json()) as { error?: string };
           invalidGrant = err.error === "invalid_grant";
         } catch {
-          /* ignore parse error */
         }
       }
       return { ok: false, reason: `refresh_http_${res.status}`, invalidGrant };
@@ -178,11 +157,6 @@ export async function refreshAccessToken(refreshToken: string): Promise<RefreshR
   }
 }
 
-// --- Granted-scope fallback (B2.2) ---
-// The token-response `scope` field is the PRIMARY, authoritative source of what a
-// grant contains (parsed by the caller). This tokeninfo call is a FALLBACK used
-// only when that field is missing/empty, so the callback can still verify the
-// event scope was granted. Never a standard round-trip; never logs the token.
 export type TokenInfoResult = OAuthResult<{ scopes: string[] }>;
 
 export async function fetchTokenInfoScopes(accessToken: string): Promise<TokenInfoResult> {
@@ -198,7 +172,6 @@ export async function fetchTokenInfoScopes(accessToken: string): Promise<TokenIn
   }
 }
 
-// --- Account identity (OIDC userinfo) ---
 export type UserInfoResult = OAuthResult<{ sub: string; email: string | null }>;
 
 export async function fetchUserInfo(accessToken: string): Promise<UserInfoResult> {
@@ -215,7 +188,6 @@ export async function fetchUserInfo(accessToken: string): Promise<UserInfoResult
   }
 }
 
-// --- Calendar list (least-privilege discovery + selection validation) ---
 export type GoogleCalendarListEntry = {
   id: string;
   summary: string;
@@ -237,7 +209,6 @@ export async function fetchCalendarList(accessToken: string): Promise<CalendarLi
       .filter((c): c is { id: string; summary?: string; accessRole?: string; primary?: boolean } =>
         typeof c.id === "string" && c.id.length > 0,
       )
-      // Never expose Google-supplied descriptions; only id + summary + role.
       .map((c) => ({
         id: c.id,
         summary: typeof c.summary === "string" ? c.summary : c.id,
@@ -250,12 +221,6 @@ export async function fetchCalendarList(accessToken: string): Promise<CalendarLi
   }
 }
 
-// --- Secondary-calendar provisioning (B2.4 dedicated destination) ---
-// Create a Hone-OWNED secondary calendar (requires the calendar.app.created
-// grant). `description` carries the NON-SENSITIVE provisioning-attempt marker so
-// an ambiguous provider response can be reconciled by EXACT token match. The
-// returned id becomes app_created_calendar_id (idempotency anchor) + write target.
-// Never logs the token; fails closed to a typed error. Creates NO event.
 export type CreateCalendarResult = OAuthResult<{ id: string }>;
 
 export async function createSecondaryCalendar(
@@ -286,22 +251,16 @@ export async function createSecondaryCalendar(
   }
 }
 
-// Reconciliation (B2.4 ambiguous-response handling). List the calendars visible to
-// this connection and return the ids whose DESCRIPTION contains the EXACT
-// provisioning-attempt token. Never matches on display name. Returns a typed error
-// on any transport failure so the caller fails closed (never assumes zero matches).
 export type ReconcileResult = OAuthResult<{ calendarIds: string[] }>;
 
 export async function findCalendarsByDescriptionToken(
   accessToken: string,
   attemptToken: string,
 ): Promise<ReconcileResult> {
-  // A blank/short token must never match everything: fail closed.
   if (!attemptToken || attemptToken.length < 16) {
     return { ok: false, reason: "reconcile_token_invalid" };
   }
   try {
-    // Include showHidden so a freshly-created (not yet surfaced) calendar is found.
     const res = await googleFetch(
       `${GOOGLE_CALENDAR_LIST_ENDPOINT}?minAccessRole=owner&maxResults=250&showHidden=true`,
       { headers: { Authorization: `Bearer ${accessToken}` } },
@@ -325,7 +284,6 @@ export async function findCalendarsByDescriptionToken(
   }
 }
 
-// --- Revocation (disconnect) ---
 export async function revokeToken(token: string): Promise<{ ok: boolean; reason?: string }> {
   try {
     const res = await googleFetch(GOOGLE_REVOKE_ENDPOINT, {
@@ -333,8 +291,6 @@ export async function revokeToken(token: string): Promise<{ ok: boolean; reason?
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token }),
     });
-    // Google returns 200 on success; 400 for an already-invalid token (which is
-    // still an acceptable end state for disconnect).
     if (res.ok || res.status === 400) return { ok: true };
     return { ok: false, reason: `revoke_http_${res.status}` };
   } catch {

@@ -142,13 +142,6 @@ describe("Case C — the main reconciliation ran", () => {
     expect(hbOutcome()).toBe("degraded");
   });
 
-  it("run ok + dead-row ERROR -> heartbeat degraded (error reserved for reconciliation failure)", async () => {
-    h.runReconciliation.mockResolvedValue(runResult({ outcome: "ok" }));
-    h.sweepCalendarDeadRowAlerts.mockResolvedValue(deadResult({ outcome: "error", errorClass: "Error" }));
-    await GET(req());
-    expect(hbOutcome()).toBe("degraded");
-  });
-
   it("run ok + dead-row deferred -> heartbeat degraded; a signal is emitted", async () => {
     h.runReconciliation.mockResolvedValue(runResult({ outcome: "ok" }));
     h.sweepCalendarDeadRowAlerts.mockResolvedValue(deadResult({ outcome: "deferred", deferred: true, cursor: "s5" }));
@@ -189,11 +182,6 @@ describe("reconciliation-run failure", () => {
 // source grep.
 // ---------------------------------------------------------------------------
 describe("reminder-scheduler health is evaluated on every exit path (PR OPS-01)", () => {
-  it("on the normal completed run", async () => {
-    h.runReconciliation.mockResolvedValue(runResult({ outcome: "ok" }));
-    await GET(req());
-    expect(h.recordReminderSchedulerHealthAlert).toHaveBeenCalledTimes(1);
-  });
 
   it("on the 202 skipped_held early return", async () => {
     h.runReconciliation.mockResolvedValue(

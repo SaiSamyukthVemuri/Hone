@@ -4,35 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertE2eFakeGoogleAllowed, isValidE2eRunId } from "./fake-google-guard";
 
-// Guarded, cross-process ledger for the fake Google provider. Mirrors the fake-
-// Stripe ledger (lib/stripe/e2e-fake-ledger.ts): the Next.js server process serves
-// synthetic Google responses; the Playwright runner is a SEPARATE process that
-// configures the per-run scenario and reads recorded events through run-id-keyed
-// temp files: WITHOUT any browser-readable endpoint.
-//
-// Every read/write is gated by the fake-Google activation guard (fail-closed,
-// deployment-impossible). Paths are constructed ONLY from os.tmpdir() + the
-// validated run id + a fixed prefix, never from user/browser input.
-//
-// Stored fields are SYNTHETIC ONLY: requested OAuth scopes, a synthetic account
-// sub/email, synthetic calendar ids/summaries/roles, and a NON-SENSITIVE
-// provisioning-attempt token echoed in a synthetic calendar description. Never a
-// real token, refresh token, key, client value, or PHI.
-
 const PREFIX = "hone-e2e-google-";
 
 export type FakeGoogleProvisioning = "normal" | "insert_error_orphan" | "ambiguous_multi";
 
 export type FakeGoogleScenario = {
-  // Scopes the fake token exchange reports as GRANTED (the actual grant). Default
-  // is the Phase-A discovery scope only.
   grantedScopes: string[];
-  // The synthetic connected-account identity returned by userinfo.
   userSub: string;
   userEmail: string;
-  // Calendars the fake calendarList returns (owned-selection + role filtering).
   calendarList: Array<{ id: string; summary: string; accessRole: string; description?: string }>;
-  // How the fake calendars.insert behaves (idempotency / ambiguity scenarios).
   provisioning: FakeGoogleProvisioning;
 };
 
@@ -62,7 +42,6 @@ function eventsPath(runId: string): string {
   return join(tmpdir(), `${PREFIX}${runId}.events.jsonl`);
 }
 
-// ----- Test-runner API (Playwright process) --------------------------------------
 export function setFakeGoogleScenario(runId: string, scenario: Partial<FakeGoogleScenario>): void {
   assertAllowed(runId);
   const merged: FakeGoogleScenario = { ...DEFAULT_SCENARIO, ...scenario };
@@ -89,7 +68,6 @@ export function resetFakeGoogleRun(runId: string): void {
   }
 }
 
-// ----- Server-side (fake provider) API -------------------------------------------
 export function readFakeGoogleScenario(runId: string): FakeGoogleScenario {
   assertAllowed(runId);
   const p = scenarioPath(runId);
@@ -107,9 +85,6 @@ export function appendFakeGoogleEvent(runId: string, event: FakeGoogleEvent): vo
   appendFileSync(eventsPath(runId), line, { mode: 0o600 });
 }
 
-// Calendars the fake has "created" so far (from recorded events), the fake
-// calendarList returns these (with their descriptions) so provisioning
-// reconciliation by exact attempt-token works across requests.
 export function createdCalendars(runId: string): Array<{ id: string; description: string }> {
   try {
     assertAllowed(runId);
@@ -121,7 +96,6 @@ export function createdCalendars(runId: string): Array<{ id: string; description
     .map((e) => ({ id: e.id, description: e.description }));
 }
 
-// Deterministic tmp-suffix seed from the validated run id, no Math.random.
 function hashRun(runId: string): number {
   let h = 0;
   for (let i = 0; i < runId.length; i++) h = (h * 31 + runId.charCodeAt(i)) | 0;

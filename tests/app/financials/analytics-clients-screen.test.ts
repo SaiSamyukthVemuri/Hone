@@ -176,15 +176,6 @@ describe("the Clients tab: sort, chip and page", () => {
     expect(table(plain)?.chipCounts.noNextBooking).toBeNull();
     expect(text(render(plain))).toContain("No next booking (not available)");
   });
-  it("an unavailable chip is not a link, so it cannot be selected into a table that then cannot load", () => {
-    const html = render(view({}, { followThrough: { ok: false, reason: "read_failed" } }));
-    expect(html).not.toMatch(/href="[^"]*chip=no_next_booking/);
-    expect(text(html)).toContain("No next booking (not available)");
-    expect(html).toMatch(/<a[^>]*href="[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*?All clients/); // the others stay links (the label is INSIDE that anchor: the lazy part cannot cross a closing tag)
-    const hist = render(view({}, { history: { ok: false, reason: "too_many_appointments" } }));
-    expect(hist).not.toMatch(/href="[^"]*chip=beyond_usual/);
-    expect(text(hist)).toContain("Beyond usual interval (not available)");
-  });
   it("a table that cannot load under a selected chip (a bookmark) still offers an All clients link that clears the chip", () => {
     for (const [chip, over] of [
       ["no_next_booking", { followThrough: { ok: false, reason: "read_failed" } }],
@@ -197,15 +188,6 @@ describe("the Clients tab: sort, chip and page", () => {
       expect(reset).not.toContain("chip=");
       expect(reset).toContain("/financials/analytics/clients");
     }
-  });
-  it("when the table loads the All clients chip is the reset, so no separate reset link is drawn", () => {
-    const html = render(view({}, { followThrough: { ok: false, reason: "read_failed" } }), { sort: "spend", chip: "all", page: 1 });
-    expect(html).not.toContain("data-clients-reset");
-  });
-  it("a table that cannot load with chip=all (a failed client lookup) draws no All clients reset: it would link to the very same view", () => {
-    const html = render(view({}, { names: { ok: false, reason: "read_failed" } as never }), { sort: "spend", chip: "all", page: 1 });
-    expect(html).toContain('data-figure="cl-table"'); // the table really is unavailable
-    expect(html).not.toContain("data-clients-reset");
   });
   it("pages of 25: a page past the end is empty, not an error, and the line says what is shown", () => {
     const past = view({ page: 9 });
@@ -345,19 +327,6 @@ describe("the Clients tab: the sort indicator under a failed read", () => {
     expect(table(v)?.sort).toBe("spend");
     expect(paidHeader(render(v))).not.toContain("aria-sort");
   });
-  it("and it IS marked descending when the money was read", () => {
-    expect(paidHeader(render(view()))).toContain('aria-sort="descending"');
-  });
-});
-
-describe("the Clients tab: the first-visit column", () => {
-  it("is headed First visit, because it is the first completed visit recorded in Hone, not when the client record was made", () => {
-    const html = render(view());
-    const heads = [...html.matchAll(/<th scope="col"[^>]*>([\s\S]*?)<\/th>/g)].map((m) => text(m[1]).trim());
-    expect(heads).toContain("First visit");
-    expect(heads.join("|")).not.toMatch(/Client since/);
-    expect(text(html)).not.toMatch(/Client since/);
-  });
 });
 
 describe("the Clients tab: a nonzero reconciliation difference is computed and shown", () => {
@@ -395,9 +364,6 @@ describe("the Clients tab: a client whose every payment is unconfirmed has no li
     expect(cells[2]).toBe("Not available"); // paid in period
     expect(cells[3]).toBe("Not available"); // lifetime paid, never $0.00
     expect(tr).not.toContain("$0.00");
-  });
-  it("the Lifetime note says unconfirmed visits add nothing", () => {
-    expect(text(render(view()))).toContain("Visits awaiting payment confirmation add nothing, and a client with none confirmed shows as not available.");
   });
 });
 

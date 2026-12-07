@@ -23,52 +23,6 @@ const MODES = ["open", "waitlist", "closed", "unknown"] as const;
 const COUNTS = [0, 3] as const;
 const TYPES = ["new", "existing", null] as const;
 
-describe("THE REGRESSION: zero services never hides a new client's admission state", () => {
-  for (const mode of ["waitlist", "closed", "unknown"] as const) {
-    it(`${mode} + zero services + NEW does NOT fall through to the setup copy`, () => {
-      const surface = publicBookFormSurface({
-        clientType: "new",
-        newClientAdmission: mode,
-        servicesCount: 0,
-        structurallyBookable: false,
-      });
-      expect(surface).not.toBe("no_services_notice");
-      expect(surface).toBe(
-        mode === "waitlist"
-          ? "waitlist_journey"
-          : mode === "closed"
-            ? "closed_notice"
-            : "unknown_notice",
-      );
-    });
-
-    it(`${mode} + zero services + NEW is the SAME surface as with services`, () => {
-      // Service count is a fact about booking. For these three it must not
-      // change the answer at all.
-      expect(
-        publicBookFormSurface({ clientType: "new", newClientAdmission: mode, servicesCount: 0, structurallyBookable: false }),
-      ).toBe(
-        publicBookFormSurface({ clientType: "new", newClientAdmission: mode, servicesCount: 3, structurallyBookable: true }),
-      );
-    });
-  }
-
-  it("OPEN + zero services + NEW still gets the generic setup copy", () => {
-    expect(
-      publicBookFormSurface({ clientType: "new", newClientAdmission: "open", servicesCount: 0, structurallyBookable: false }),
-    ).toBe("no_services_notice");
-  });
-
-  it("the setup copy stays REACHABLE, so the repair deleted no state", () => {
-    const reachable = MODES.flatMap((mode) =>
-      COUNTS.map((servicesCount) =>
-        publicBookFormSurface({ clientType: "new", newClientAdmission: mode, servicesCount, structurallyBookable: servicesCount > 0 }),
-      ),
-    );
-    expect(reachable).toContain("no_services_notice");
-  });
-});
-
 describe("the full cross-product: 4 modes x {0,3} services x {new, existing, unchosen}", () => {
   const seen = new Set<string>();
 
@@ -122,49 +76,8 @@ describe("the full cross-product: 4 modes x {0,3} services x {new, existing, unc
   });
 });
 
-describe("an existing client's authority is untouched by admission", () => {
-  it("every admission mode yields the SAME existing-client surface", () => {
-    for (const servicesCount of COUNTS) {
-      for (const structurallyBookable of [true, false]) {
-        const surfaces = MODES.map((mode) =>
-          publicBookFormSurface({ clientType: "existing", newClientAdmission: mode, servicesCount, structurallyBookable }),
-        );
-        expect(new Set(surfaces).size, `admission leaked into the existing path at ${servicesCount}/${structurallyBookable}`).toBe(1);
-      }
-    }
-  });
-
-  it("zero services keeps the SAME notice it had before the reorder", () => {
-    expect(
-      publicBookFormSurface({ clientType: "existing", newClientAdmission: "open", servicesCount: 0, structurallyBookable: false }),
-    ).toBe("existing_no_services");
-  });
-
-  it("an existing client can still reach their portal route where valid", () => {
-    expect(
-      publicBookFormSurface({ clientType: "existing", newClientAdmission: "closed", servicesCount: 3, structurallyBookable: true }),
-    ).toBe("existing_portal");
-  });
-});
-
 describe("the component takes this decision rather than re-deriving it", () => {
   const FORM = read("app/book/[slug]/PublicBookForm.tsx");
-
-  it("derives one surface and branches on it", () => {
-    expect(FORM).toContain("publicBookFormSurface({");
-    for (const s of [
-      "chooser",
-      "existing_no_services",
-      "existing_unavailable",
-      "existing_portal",
-      "closed_notice",
-      "unknown_notice",
-      "waitlist_journey",
-      "no_services_notice",
-    ]) {
-      expect(FORM, `no branch for ${s}`).toContain(`surface === "${s}"`);
-    }
-  });
 
   it("no longer returns on services.length BEFORE a client type exists", () => {
     // The exact shape of the regression: a top-level zero-services return

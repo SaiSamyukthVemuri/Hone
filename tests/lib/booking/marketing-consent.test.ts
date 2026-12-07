@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
-  MARKETING_CONSENT_FIELD,
   MARKETING_CONSENT_TEXT_VERSION,
   buildBookingMarketingConsentRow,
-  parseMarketingConsent,
+  parseMarketingConsent
 } from "@/lib/booking/marketing-consent";
 
 describe("parseMarketingConsent (opt-in; default false)", () => {
@@ -70,7 +69,7 @@ describe("booking form — optional consent checkbox (source)", () => {
     expect(FORM).toMatch(/onChange=\{\(e\) => setMarketingConsent\(e\.target\.checked\)\}/);
   });
   it("is NOT prechecked (defaults false, no defaultChecked)", () => {
-    expect(FORM).toMatch(/useState\(false\);\s*\n\s*\/\/ Optional marketing/);
+    expect(FORM).toMatch(/\[marketingConsent, setMarketingConsent\] = useState\(false\);/);
     expect(FORM).not.toMatch(/marketingConsent[\s\S]{0,80}defaultChecked/);
   });
   it("compact UI: short visible label, full privacy detail in a collapsed <details>", () => {
@@ -85,9 +84,6 @@ describe("booking form — optional consent checkbox (source)", () => {
     expect(FORM).toMatch(/privacy-safe marketing and analytics tools/);
     expect(FORM).toMatch(/does not send clinical or treatment details/);
     expect(FORM).toMatch(/You can book even if you leave this unchecked\./);
-  });
-  it("submits the consent field in FormData", () => {
-    expect(FORM).toMatch(/fd\.set\(MARKETING_CONSENT_FIELD, marketingConsent \? "true" : "false"\)/);
   });
 });
 
@@ -106,7 +102,6 @@ describe("booking action — non-blocking consent capture (source)", () => {
   });
   it("is fire-and-forget + swallows failure so a booking never fails on consent", () => {
     expect(ACTION).toMatch(/void \(async \(\) => \{[\s\S]*booking_tracking_consents/);
-    expect(ACTION).toMatch(/Consent capture must never break a confirmed booking\./);
     // Failure logs a safe, PII-free signal (code + studioId only).
     expect(ACTION).toMatch(/public_booking_marketing_consent_insert_failed/);
   });

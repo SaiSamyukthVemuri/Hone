@@ -3,24 +3,6 @@
 import { useState, useTransition } from "react";
 import { createPortalMessageReplyAction } from "./portal-message-actions";
 
-// PR #129. Portal-side reply composer. Hangs off a specific parent
-// message (messageId) and posts to the createPortalMessageReplyAction
-// server action which:
-//   * verifies the client's portal session is valid
-//   * re-resolves the parent message by (studio_id, client_id,
-//     message_id) so a forged messageId from another studio/client
-//     cannot reach this branch
-//   * re-checks the current client row is still active + non-archived
-//   * inserts the reply with server-resolved studio/client
-//   * sends a generic notification email to the studio side that
-//     contains NO reply body or clinical detail
-//
-// Expectation copy (spec): the client must understand that replies
-// are reviewed but NOT in real time. The shorter version is rendered
-// here to keep the portal card visually calm; appointment-change
-// urgency is routed back through Manage / Cancel / Reschedule which
-// already exist on the upcoming-appointments cards above.
-
 const REPLY_BODY_MAX = 5000;
 const NOT_MONITORED_COPY =
   "Replies are reviewed by the studio, but this is not monitored in real time. For urgent appointment changes, use Manage, Cancel, or Reschedule, or contact the studio directly.";
@@ -60,10 +42,6 @@ export function PortalReplyForm({
         return;
       }
       setBody("");
-      // We deliberately do NOT mention whether the studio-side
-      // notification email succeeded. The reply visibility itself is
-      // the confirmation; the email is a studio-side metric the
-      // client never sees.
       setSuccess("Reply sent.");
     });
   }

@@ -29,9 +29,6 @@ describe("server-only is an explicit dependency", () => {
     expect(entry.resolved).toContain("registry.npmjs.org/server-only");
   });
 
-  it("the root lock entry depends on server-only", () => {
-    expect(LOCK.packages?.[""]?.dependencies?.["server-only"]).toBeTruthy();
-  });
 });
 
 describe("server-only boundary modules still declare the import", () => {

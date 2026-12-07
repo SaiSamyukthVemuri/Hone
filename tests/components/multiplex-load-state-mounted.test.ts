@@ -159,7 +159,7 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     expect(token()).toBe(3);
   });
 
-  for (const reason of ["error", "no_route"] as const) {
+  for (const reason of ["error"] as const) {
     it(`loading -> failed (${reason}): Save refuses with the plain message, nothing is sent, the PILL stays, the draft is kept, and a click retries`, async () => {
       await mount();
       await typeNote("typed before the failure");

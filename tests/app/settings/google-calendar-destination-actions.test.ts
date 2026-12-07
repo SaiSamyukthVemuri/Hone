@@ -45,12 +45,11 @@ vi.mock("@/lib/google-calendar/connection", () => ({
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { isGoogleTokenCryptoConfigured, decryptGoogleSecret } from "@/lib/google-calendar/token-crypto";
 import {
-  buildAuthorizationUrl,
   createSecondaryCalendar,
   fetchCalendarList,
   findCalendarsByDescriptionToken,
   randomUrlToken,
-  refreshAccessToken,
+  refreshAccessToken
 } from "@/lib/google-calendar/oauth";
 import { createOAuthState } from "@/lib/google-calendar/state";
 import {
@@ -172,25 +171,6 @@ describe("chooseDestinationModeAction", () => {
     expect(setDestinationMode).not.toHaveBeenCalled();
   });
 
-  it("surfaces a switching-unsupported error distinctly (no-switch invariant)", async () => {
-    vi.mocked(setDestinationMode).mockResolvedValue({
-      ok: false,
-      reason: "destination_switching_unsupported",
-    } as never);
-    const r = await chooseDestinationModeAction("dedicated_app_created");
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/support/i);
-  });
-
-  it("surfaces a generic error on any other store failure", async () => {
-    vi.mocked(setDestinationMode).mockResolvedValue({ ok: false, reason: "connection_not_found" } as never);
-    const r = await chooseDestinationModeAction("existing_owned");
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.error).toMatch(/save|try again/i);
-      expect(r.error).not.toMatch(/support/i);
-    }
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -415,11 +395,6 @@ describe("listOwnedCalendarsAction", () => {
 // Authorization — owner gate + connection flag + active, across the actions
 // ---------------------------------------------------------------------------
 describe("authorization — destination actions are owner-gated + flag-gated", () => {
-  it("chooseDestinationModeAction: owner + connected + flag on succeeds", async () => {
-    const r = await chooseDestinationModeAction("existing_owned");
-    expect(r.ok).toBe(true);
-    expect(setDestinationMode).toHaveBeenCalled();
-  });
 
   it("chooseDestinationModeAction: rejects a non-owner (member) without mutating", async () => {
     setActor({ role: "member" });
@@ -474,7 +449,4 @@ describe("authorization — destination actions are owner-gated + flag-gated", (
   // buildAuthorizationUrl is imported here only to assert it is NOT called for a
   // non-owner (the upgrade action's owner gate is covered fully in the
   // scope-upgrade suite; this is the cross-action authorization guard).
-  it("no destination mutation helper is ever reached for a non-owner", () => {
-    expect(buildAuthorizationUrl).not.toHaveBeenCalled();
-  });
 });

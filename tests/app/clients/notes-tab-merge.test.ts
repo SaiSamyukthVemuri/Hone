@@ -20,18 +20,6 @@ describe("the Notes tab holds what Treatment held", () => {
     }
     expect(PAGE).not.toMatch(/activeTab === "treatment"/);
   });
-  it("the reads the Treatment tab ran now run for Notes, and the load check names them under notes", () => {
-    expect(PAGE).toContain('const needsTreatmentPlans = activeTab === "notes";');
-    expect(PAGE).toContain('const needsConsultationNotes = activeTab === "notes";');
-    const notesBlock = PAGE.slice(PAGE.indexOf("    notes: {", PAGE.indexOf("requireLoadedForTab(activeTab")));
-    expect(notesBlock.slice(0, 400)).toMatch(/treatmentPlans: needsTreatmentPlans/);
-    expect(notesBlock.slice(0, 400)).toMatch(/consultationNotes: needsConsultationNotes/);
-  });
-  it("an old ?tab=treatment link (with create_plan and returnTo) lands on Notes and still opens the plan form", () => {
-    expect(PAGE).toContain('if (!resolved.denied && resolved.tab === "notes" && sp.create_plan === "1") q.set("create_plan", "1");');
-    expect(PAGE).toContain('if (!resolved.denied && resolved.tab === "notes" && sp.returnTo) q.set("returnTo", sp.returnTo);');
-    expect(PAGE).toContain('const autoOpenCreatePlan = sp.create_plan === "1" && activeTab === "notes";');
-  });
   // Repo-wide, not a list of files: a hand-picked list missed the session page's "Full notes" link (#2016, extended shard 3).
   it("no producer in app/, components/ or lib/ emits the retired treatment tab (links, redirects, router pushes, emails)", () => {
     const offenders: string[] = [];

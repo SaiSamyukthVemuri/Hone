@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ElectrolysisEntryRow } from "@/components/entry-row";
+import type { ElectrolysisEntry } from "@/lib/types/database";
 import {
   MACHINE_READING_ORDER,
   READING_FIELD_LABELS,
@@ -26,14 +30,6 @@ const CARD = read("components/copy-draft-card.tsx");
 const ROW = read("components/entry-row.tsx");
 
 // Index of each field's rendered label within a source file, in source order.
-function positions(src: string, fields: readonly ReadingField[], labels: Record<string, string>) {
-  return fields.map((f) => {
-    const needle = labels[f];
-    const at = src.indexOf(needle);
-    expect(at, `"${needle}" not found`).toBeGreaterThan(-1);
-    return { field: f, at };
-  });
-}
 
 function expectAscending(found: Array<{ field: string; at: number }>) {
   const order = found.map((f) => f.field);
@@ -124,26 +120,6 @@ describe("ACTIVE surface: the one-page charting form (new chart + edit chart)", 
     expect(FORM).not.toMatch(/\{thermoSection\}\s*\n\s*\{galvSection\}/);
   });
 
-  it("galvanic group is units of lye → duration → mA", () => {
-    const start = FORM.indexOf("const galvSection =");
-    const block = FORM.slice(start, FORM.indexOf(") : null;", start));
-    expectAscending(
-      positions(block, ["unitsOfLye", "galvanicDurationSeconds", "galvanicMa"], READING_FIELD_LABELS),
-    );
-  });
-
-  it("thermolysis group is duration → intensity → pulse count → pulse delay", () => {
-    const start = FORM.indexOf("const thermoSection =");
-    const block = FORM.slice(start, FORM.indexOf("const galvSection ="));
-    expectAscending(
-      positions(
-        block,
-        ["thermolysisDurationSeconds", "thermolysisIntensityPercent", "pulseCount", "pulseDelay"],
-        READING_FIELD_LABELS,
-      ),
-    );
-  });
-
   it("keeps the retired galvanic intensity input absent and the precisions unchanged", () => {
     expect(FORM).not.toMatch(/<span[^>]*>Galvanic intensity %<\/span>/);
     expect(FORM).not.toMatch(/galvanicIntensityPercent/);
@@ -160,12 +136,6 @@ describe("ACTIVE surface: Add another pass (SimplifiedEntryForm)", () => {
     const thermo = SIMPLE.indexOf('block.mode === "thermo" || block.mode === "blend"');
     expect(galv).toBeGreaterThan(-1);
     expect(galv).toBeLessThan(thermo);
-  });
-
-  it("matches the canonical order end to end", () => {
-    // This form has no energy level (it inherits the block's), so drop it.
-    const expected = readingFieldOrder("blend").filter((f) => f !== "energyLevel");
-    expectAscending(positions(SIMPLE, expected, READING_FIELD_LABELS));
   });
 
   it("keeps its precisions", () => {
@@ -204,21 +174,42 @@ describe("ACTIVE surface: whole-session copy preview/editor (CopyDraftCard)", ()
 });
 
 describe("ACTIVE surface: saved record display (ElectrolysisEntryRow)", () => {
+  const blendEntry = (overrides: Partial<ElectrolysisEntry> = {}) =>
+    ({
+      id: "entry-1",
+      session_id: "session-1",
+      area: "Chin",
+      areas: ["Chin"],
+      mode: "blend",
+      block_id: null,
+      units_of_lye: 12,
+      galvanic_duration_seconds: 4,
+      galvanic_ma: 0.3,
+      galvanic_intensity_percent: 55,
+      thermolysis_duration_seconds: 0.2,
+      thermolysis_intensity_percent: 40,
+      pulse_count: 3,
+      pulse_delay_seconds: "0.5" as unknown as number,
+      ...overrides,
+    }) as ElectrolysisEntry;
+
+  function renderedOrder(html: string, labels: string[]) {
+    const at = labels.map((label) => ({ field: label, at: html.indexOf(label) }));
+    for (const { field, at: i } of at) expect(i, `"${field}" not rendered`).toBeGreaterThan(-1);
+    expectAscending(at);
+  }
+
   it("reads back in the order it was entered", () => {
-    const galvStart = ROW.indexOf("const galvanicParts");
-    const galvBlock = ROW.slice(galvStart, ROW.indexOf("const isThermoish"));
-    expectAscending([
-      { field: "unitsOfLye", at: galvBlock.indexOf("units_of_lye") },
-      { field: "galvanicDurationSeconds", at: galvBlock.indexOf("galvanic_duration_seconds") },
-      { field: "galvanicMa", at: galvBlock.indexOf("galvanic_ma") },
-    ]);
-    const thermoStart = ROW.indexOf("const thermoParts");
-    const thermoBlock = ROW.slice(thermoStart, ROW.indexOf("const hasStructured"));
-    expectAscending([
-      { field: "duration", at: thermoBlock.indexOf("thermolysis_duration_seconds") },
-      { field: "intensity", at: thermoBlock.indexOf("thermolysis_intensity_percent") },
-      { field: "pulse", at: thermoBlock.indexOf("pulse_count") },
-    ]);
+    const html = renderToStaticMarkup(createElement(ElectrolysisEntryRow, { entry: blendEntry() }));
+    renderedOrder(html, ["12 UL", "4s", "0.3 mA"]);
+    renderedOrder(html, ["0.2 seconds", "40%", "3 pulses", "0.50s delay"]);
+    expect(html).not.toContain("55%");
+  });
+
+  it("shows a pulse delay only after more than one pulse", () => {
+    const html = renderToStaticMarkup(createElement(ElectrolysisEntryRow, { entry: blendEntry({ pulse_count: 1 }) }));
+    expect(html).toContain("1 pulse");
+    expect(html).not.toContain("delay");
   });
 
   it("still routes duration through formatSeconds (exact 3dp display preserved)", () => {

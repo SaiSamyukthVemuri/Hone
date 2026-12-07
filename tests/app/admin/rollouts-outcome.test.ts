@@ -8,7 +8,7 @@ const S = vi.hoisted(() => ({ next: { kind: "ok", value: "changed" } as { kind: 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111", email: "op@example.invalid" } } }) } }) }));
-vi.mock("@/lib/admin", () => ({ isAdmin: (e: string | null | undefined) => e === "op@example.invalid" }));
+vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email?: string | null } | null | undefined) => u?.email === "op@example.invalid" }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("no real client"); } }));
 vi.mock("@/lib/rollouts/admin-commands", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/admin-commands")>();

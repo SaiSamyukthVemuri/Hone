@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 const SOURCE = readFileSync("lib/email/send-appointment.ts", "utf8");
 // The gates' own definitions are the only place raw values may appear.
-const BODY = SOURCE.slice(SOURCE.indexOf("// Typed delivery result"));
+const BODY = SOURCE.slice(SOURCE.indexOf("export const EMAIL_SEND_FAILURES"));
 
 /** Remove every selfServiceLinksFor( ... ) call, balanced: its argument object is the ONLY place raw URLs may be built. */
 function withoutGateCalls(source: string): string {

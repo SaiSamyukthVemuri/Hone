@@ -2,7 +2,6 @@ import { COMPOSED_DASHBOARD } from "../dashboard/helpers/composed-dashboard";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { exportSpec } from "@/lib/export/resource-registry";
 
 // PR #316 (Chloe feedback): manufacturer dropdown (Protec/Ballet/Sterex/Other),
 // copy-last (never copies the lot number), expiry states in Records, and a
@@ -26,7 +25,6 @@ const DASH = COMPOSED_DASHBOARD;
 const MODEL = read("lib/dashboard/todo-model.ts");
 const LIST = read("app/(app)/dashboard/todo-list.tsx");
 const PRINT = read("app/(app)/records/print/page.tsx");
-const EXPORT = read("app/(app)/settings/data/actions.ts");
 
 describe("manufacturer dropdown", () => {
   it("offers Protec, Ballet, Sterex, Velona and Other", () => {
@@ -121,7 +119,7 @@ describe("dashboard 'Supplies expiring' card is studio-scoped", () => {
     ]) {
       const start = QUERIES.indexOf(`export async function ${fn}`);
       expect(start, `${fn} must exist`).toBeGreaterThan(-1);
-      const body = QUERIES.slice(start, start + 1800);
+      const body = QUERIES.slice(start, QUERIES.indexOf("\nexport ", start + 1));
       const code = body
         .split("\n")
         .filter((l) => !l.trim().startsWith("//"))
@@ -168,17 +166,6 @@ describe("PR #317: print expiry marker + export note", () => {
     // the discard explicitly.
     expect(PRINT).toMatch(/label="Date discarded"/);
     expect(PRINT).not.toMatch(/records\s*\.filter\([^)]*date_discarded/);
-  });
-  it("the export README notes expiry is derivable from expiry_date (no CSV schema change)", () => {
-    // TRUTH-01A: the per-file README prose and the emitted header row both
-    // moved to the export resource registry entry that generates them, so the
-    // pins follow the text rather than the file it used to live in.
-    const spec = exportSpec("record_keeping_sterile_items");
-    expect(spec.description).toMatch(
-      /Expiry status is derivable from the expiry_date column/,
-    );
-    // CSV header still carries the same columns (schema unchanged).
-    expect(spec.csvHeaders).toContain("expiry_date");
   });
 });
 

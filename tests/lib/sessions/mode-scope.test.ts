@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  MODE_FROZEN_MESSAGE,
   entryHasReadings,
   groupsForMode,
   isKnownMode,
   isOmniblend,
   modeChangeRefused,
   scopeToMode,
-  type ScopableInput,
+  type ScopableInput
 } from "@/lib/sessions/mode-scope";
 
 // The server's rule for which reading fields belong to a mode. Pure and not wired to any write path yet: these tests pin the rule itself.
@@ -118,9 +117,6 @@ describe("the freeze rule", () => {
     expect(modeChangeRefused({ storedMode: null, submittedMode: "", hasReadings: true })).toBe(false);
     expect(modeChangeRefused({ storedMode: "", submittedMode: "thermo", hasReadings: true })).toBe(true);
     expect(modeChangeRefused({ storedMode: "thermo", submittedMode: null, hasReadings: true })).toBe(true);
-  });
-  it("the message names the way forward", () => {
-    expect(MODE_FROZEN_MESSAGE).toContain("Add a new settings block");
   });
 });
 

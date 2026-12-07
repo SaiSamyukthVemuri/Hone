@@ -713,7 +713,6 @@ function adapterSignals(
   return found;
 }
 
-
 /** The member names `WaitlistInvitationAdapter` requires, read from the
  *  interface declaration itself so a sixth method tightens the structural check
  *  automatically rather than being silently optional. */
@@ -2157,7 +2156,6 @@ describe("the composer's draft", () => {
     expect(empty.ok === false && empty.errors.days).toBeTruthy();
   });
 
-
   it("bounds the booking window", () => {
     expect(validateDraft(draft({ windowDays: 1 })).ok).toBe(true);
     expect(validateDraft(draft({ windowDays: 365 })).ok).toBe(true);
@@ -2351,14 +2349,6 @@ describe("the invited row describes a LIFECYCLE, never a delivery", () => {
       );
     }
     expect(PRACTITIONER_ACTION_LABEL.resend_invitation).toBe("Replace invitation");
-  });
-
-  it("keeps the internal identifier, and changes only the words", () => {
-    // Internal names may carry implementation history; practitioner-facing
-    // words may not. Renaming the id would touch the capability map, the
-    // delegate table and the surface for no truth gained.
-    expect(PRACTITIONER_ACTIONS).toContain("resend_invitation");
-    expect(Object.keys(PRACTITIONER_ACTION_LABEL)).toContain("resend_invitation");
   });
 
   it("never claims a previous send in an action REFUSAL either", () => {

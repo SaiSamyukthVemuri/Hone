@@ -136,9 +136,9 @@ const CARD = read("components/session-payment-prepare-card.tsx");
 const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts");
 
 describe("FREE-01 no money-moving path", () => {
-  it("F6 the dashboard/calendar cell renders No payment required, not Checkout", () => {
+  it("F6 the dashboard/calendar cell renders No payment due, not Checkout", () => {
     expect(CELL).toMatch(/paymentState === "free"/);
-    expect(CELL).toMatch(/No payment required/);
+    expect(CELL).toMatch(/No payment due/);
     const freeIdx = CELL.indexOf('paymentState === "free"');
     expect(freeIdx).toBeGreaterThan(-1);
 

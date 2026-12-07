@@ -5,7 +5,7 @@ const S = vi.hoisted(() => ({ user: null as null | { id: string; email: string |
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: S.user } }) } }) }));
-vi.mock("@/lib/admin", () => ({ isAdmin: (e: string | null | undefined) => !!e && S.admins.includes(e) }));
+vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email?: string | null } | null | undefined) => !!u?.email && S.admins.includes(u.email) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("no real client"); } }));
 vi.mock("@/lib/rollouts/admin-commands", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/admin-commands")>();
@@ -92,7 +92,7 @@ describe("typed confirmation for All is enforced in the ACTION", () => {
 
 describe("gates and render path", () => {
   it("the layout, the page and every action each check admin", () => {
-    expect(readFileSync("app/admin/layout.tsx", "utf8")).toMatch(/isAdmin\(user\.email\)/);
+    expect(readFileSync("app/admin/layout.tsx", "utf8")).toMatch(/isAdmin\(user\)/);
     expect(readFileSync("app/admin/rollouts/page.tsx", "utf8")).toContain("await requirePlatformAdmin()");
     expect(readFileSync("app/admin/rollouts/actions.ts", "utf8").match(/isAdmin\(/g)?.length).toBe(1);
   });

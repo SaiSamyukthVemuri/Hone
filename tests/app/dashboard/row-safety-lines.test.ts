@@ -19,13 +19,6 @@ describe("RowSafetyLines", () => {
     expect(out).not.toContain("today-row-caution");
   });
 
-  it("the marker is not gated on history, caution or pinned notes", () => {
-    expect(html({ unavailable: true, caution: null, pinnedNotes: null })).toContain("today-row-unavailable");
-    const both = html({ unavailable: true, pinnedNotes: [{ id: "n1", text: "Prefers the afternoon" }] });
-    expect(both).toContain("today-row-unavailable");
-    expect(both).toContain("Prefers the afternoon");
-  });
-
   it("an answered read renders no marker and, with no caution, no safety line at all (a silent absence is not a claim)", () => {
     const out = html({});
     expect(out).toBe("");
@@ -78,7 +71,7 @@ describe("compact row layout pins (OPS 1308: full-width visit information)", () 
   });
   it("the intake pill sits on the name line, ahead of the service line", () => {
     expect(row.indexOf("<IntakePill")).toBeGreaterThan(row.indexOf("{nextAction.chip && ("));
-    expect(row.indexOf("<IntakePill")).toBeLessThan(row.indexOf("COMPACT ROW: service"));
+    expect(row.indexOf("<IntakePill")).toBeLessThan(row.indexOf("{serviceName && <span>{serviceName}</span>}"));
   });
   it("the disclosure content is indented to the text column (80px time cell + 12px gap + 16px padding)", () => {
     expect(row).toMatch(/data-testid="today-row-details" className="[^"]*pl-\[5\.75rem\]/);

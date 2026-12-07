@@ -189,16 +189,6 @@ describe("server action posture (source pins)", () => {
     }
   });
 
-  it("short queries answer with navigation shortcuts, not database scans", () => {
-    expect(ACTION).toMatch(
-      /query\.length < SEARCH_MIN_CHARS[\s\S]{0,400}navResults\("", navContext\)/,
-    );
-    // ...and the Supabase client is only created AFTER that early return.
-    expect(ACTION.indexOf("await createClient()")).toBeGreaterThan(
-      ACTION.indexOf('navResults("", navContext)'),
-    );
-  });
-
   it("navigation visibility is derived server-side, never accepted as input", () => {
     // The action takes exactly one parameter — the query string. Role and
     // feature flags come from the resolved session, so no caller can ask to

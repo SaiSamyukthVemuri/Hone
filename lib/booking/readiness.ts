@@ -1,14 +1,3 @@
-// Self-serve booking-publish readiness.
-//
-// Pure compute. Callers load the two counts via the existing queries
-// (getActiveServices / getAvailabilityDefaults) and pass them in. Keeping
-// this pure means the dashboard checklist and the public booking soft-gate
-// share one source of truth without double-querying.
-//
-// No publish/active flag is stored in the database; readiness is derived
-// from data that already exists (slug + active services + open availability
-// days + booking-settings defaults).
-
 import type { Studio } from "@/lib/types/database";
 
 export type ReadinessItemKey =
@@ -23,9 +12,6 @@ export type ReadinessItem = {
   key: ReadinessItemKey;
   label: string;
   ok: boolean;
-  // `required: true` items contribute to the overall status. `required:
-  // false` items are informational warnings (e.g. address) that surface
-  // missing setup without blocking "ready".
   required: boolean;
   href: string;
 };
@@ -36,10 +22,6 @@ export type BookingReadiness = {
   publicBookingUrl: string;
 };
 
-// Shared sanitized message for any incomplete-state surface that's visible
-// to a public visitor: the page itself, plus fetchPublicSlotsAction /
-// publicBookAppointmentAction. Same string everywhere so we never leak
-// "why exactly" (no services vs no availability) to a client.
 export const UNAVAILABLE_PUBLIC_BOOKING_MESSAGE =
   "Online booking is not available for this studio yet. Please contact the studio directly.";
 
@@ -130,18 +112,12 @@ export function computeBookingReadiness(opts: {
   const allRequiredOk = items.every((it) => !it.required || it.ok);
   const status: "ready" | "not_ready" = allRequiredOk ? "ready" : "not_ready";
 
-  // Build the public URL only when there's a slug to address. Anything
-  // else would render a broken /book/ link.
   const origin = appOrigin.replace(/\/$/, "");
   const publicBookingUrl = hasSlug ? `${origin}/book/${studio.slug}` : "";
 
   return { status, items, publicBookingUrl };
 }
 
-// Narrower gate for the public-facing surfaces. Slug presence is already
-// enforced upstream (no slug -> getStudioBySlug returns null -> 404); the
-// only checks the public booking page + actions need to perform are
-// "is there a bookable service" + "is there at least one open day".
 export function isPubliclyBookable(opts: {
   activeServicesCount: number;
   openAvailabilityDaysCount: number;

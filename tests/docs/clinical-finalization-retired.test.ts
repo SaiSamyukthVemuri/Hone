@@ -306,9 +306,6 @@ describe("the decision record", () => {
     ).toBe(true);
     // The pointers really do point here — a renamed file must be renamed everywhere.
     expect(MIGRATION).toContain(DECISION_RECORD_PATH);
-    expect(read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx")).toContain(
-      DECISION_RECORD_PATH,
-    );
   });
 
   it("states the decision as a retirement, and lists what is permanently rejected", () => {

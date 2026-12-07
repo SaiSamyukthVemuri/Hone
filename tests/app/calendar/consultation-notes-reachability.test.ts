@@ -201,7 +201,7 @@ describe("the client wave starts after the join's checks and before the payment 
   };
   it("starts after the join, its notFound() and its studio scope", () => {
     expect(at("const clientWave")).toBeGreaterThan(at('.eq("studio_id", studio.id)'));
-    expect(at("const clientWave")).toBeGreaterThan(at("if (!data) notFound();"));
+    expect(at("const clientWave")).toBeGreaterThan(at("if (!data) return otherStudioRecordOrNotFound("));
   });
   it("starts before the owner-only payment and repair reads are awaited", () => {
     for (const read of ["getManualFeeChargeEligibility(", "getAppointmentPaymentStates(", "loadAppointmentRepairStateAction("]) {
