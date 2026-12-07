@@ -76,6 +76,32 @@ describe("0438 charge attempt status moves forward only", () => {
   });
 });
 
+describe("0438 Stripe success on a row Hone marked failed: no writer moves failed to succeeded", () => {
+  const settle = async (id: string) => {
+    await adminQuery(`update public.payment_charge_attempts set stripe_payment_intent_id = 'pi_test_' || left(md5(id::text), 16) where id = $1`, [id]);
+    const [r] = await q<{ result: string; status_before: string }>(
+      `select result, status_before from public.reconcile_card_payment_succeeded($1, 'pi_test_' || left(md5($1::text), 16), 'ch_test_' || left(md5($1::text), 16))`,
+      [id],
+    );
+    return r;
+  };
+  it("the webhook settlement on a failed row reports terminal_mismatch and leaves it failed, with no error from the guard", async () => {
+    const s = await scenario("failed");
+    expect(await settle(s.attemptId)).toEqual({ result: "terminal_mismatch", status_before: "failed" });
+    expect(await statusOf(s.attemptId)).toBe("failed");
+  });
+  it("control: the same settlement on a pending_stripe row moves it to succeeded", async () => {
+    const s = await scenario("pending_stripe");
+    expect((await settle(s.attemptId)).status_before).toBe("pending_stripe");
+    expect(await statusOf(s.attemptId)).toBe("succeeded");
+  });
+  it("a direct failed -> succeeded update is refused for every role", async () => {
+    const s = await scenario("failed");
+    await refused(setStatus(s.attemptId, "succeeded"), /status cannot move from failed to succeeded/);
+    expect(await statusOf(s.attemptId)).toBe("failed");
+  });
+});
+
 describe("0438 the guard function is not callable", () => {
   it("payment_charge_attempts_status_transition_guard: no EXECUTE for anon, authenticated or service_role", async () => {
     const [r] = await q(
