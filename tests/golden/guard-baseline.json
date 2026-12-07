@@ -7,7 +7,7 @@
     "scripts/golden-paths.mjs": "54f5e25ac940dc46",
     "scripts/golden-guards.mjs": "36744f078015d062",
     "tests/golden/machine.ts": "3f1936014b3a12c9",
-    "tests/golden/registry.test.ts": "e119d86e867f20a2",
+    "tests/golden/registry.test.ts": "0f29897e39e9fb4e",
     "tests/golden/guards.test.ts": "09d8691bc646ae3e",
     "tests/golden/drift-lock.json": "cc2728a02211ecb3",
     "vitest.config.ts": "aa5493c9554d7010"

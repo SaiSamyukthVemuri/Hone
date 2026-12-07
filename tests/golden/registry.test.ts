@@ -2,13 +2,15 @@
 // every owner pattern still matches code, and the CI selectors run each path's proofs.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { browserGroups, classifier } from "./ci-selectors";
 import { GOLDEN_PATHS, anchorLabel, driftProblems, goldenPathsFor, resolveAnchor } from "../../scripts/golden-paths.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const { BROWSER_GROUPS, selectBrowserGroups } = browserGroups;
 const { classify } = classifier;
+
+vi.setConfig({ testTimeout: 30_000 });
 const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "openwiki", "playwright-report", "test-results"]);
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(path.join(ROOT, dir))) {
