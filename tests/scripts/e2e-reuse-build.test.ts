@@ -39,10 +39,10 @@ describe("e2e-reuse-build: which files can change the built app", () => {
 
   it("the outer env that reaches the build is fingerprinted; run-scoped values are not", () => {
     const fp = buildEnvFingerprint({
-      NEXT_PUBLIC_X: "1", E2E_SUPABASE_URL: "http://127.0.0.1:1", HONE_PERF_TIMING: "1", CI: "true",
+      NEXT_PUBLIC_X: "1", E2E_SUPABASE_URL: "http://127.0.0.1:1", HONE_PERF_TIMING: "1", CI: "true", GITHUB_ACTIONS: "true",
       HONE_E2E_PORTAL_RECOVERY_MAILBOX: "random@x", HONE_E2E_REUSE_BUILD: "1", HOME: "/h", PWD: "/p",
     });
-    expect(fp.map(([k]) => k)).toEqual(["CI", "E2E_SUPABASE_URL", "HONE_PERF_TIMING", "NEXT_PUBLIC_X"]);
+    expect(fp.map(([k]) => k)).toEqual(["CI", "E2E_SUPABASE_URL", "GITHUB_ACTIONS", "HONE_PERF_TIMING", "NEXT_PUBLIC_X"]);
   });
 });
 
@@ -102,7 +102,7 @@ describe("e2e-reuse-build: end to end in a scratch worktree", () => {
       "#!/bin/sh",
       `echo "$1 reuse=\${HONE_E2E_REUSE_BUILD:-0}" >> "${trace}"`,
       `if [ "$1" = playwright ] && [ "\${HONE_E2E_REUSE_BUILD:-0}" != 1 ]; then mkdir -p .next; echo "id-$$" > .next/BUILD_ID; fi`,
-      "exit 0",
+      "exit ${STUB_EXIT:-0}",
     ].join("\n") + "\n");
     chmodSync(npx, 0o755);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HONE_TSC_CACHE_DIR: path.join(dir, "cache"), HONE_TSC_LOCK: "" };
@@ -115,7 +115,15 @@ describe("e2e-reuse-build: end to end in a scratch worktree", () => {
       writeFileSync(trace, "");
       return lines;
     };
-    return { dir, repo, run };
+    const status = () =>
+      spawnSync(process.execPath, [SCRIPT, "--status"], { cwd: repo, encoding: "utf8", env }).stdout;
+    const failingRun = () => {
+      const r = spawnSync(process.execPath, [SCRIPT, "--", "npx", "playwright", "test"], { cwd: repo, encoding: "utf8", env: { ...env, STUB_EXIT: "1" } });
+      expect(readFileSync(trace, "utf8")).toMatch(/playwright reuse=0/);
+      writeFileSync(trace, "");
+      return r.status;
+    };
+    return { dir, repo, run, status, failingRun };
   }
 
   it("builds, then reuses after typechecking, then builds again once app code changes", () => {
@@ -156,5 +164,20 @@ describe("e2e-reuse-build: end to end in a scratch worktree", () => {
     symlinkSync(SCRIPT, linked);
     expect(s.run(linked)).toEqual(["playwright reuse=0"]);
     expect(s.run(path.join(spaced, "e2e-reuse-build.mjs"))).toEqual(["tsc reuse=0", "playwright reuse=1"]);
+  });
+
+  it("a run that writes BUILD_ID and then fails is never stamped, so the next run builds", () => {
+    const s = sandbox();
+    expect(s.failingRun()).toBe(1);
+    expect(s.status()).toMatch(/BUILD/);
+    expect(s.status()).not.toMatch(/REUSE/);
+
+    expect(s.run()).toEqual(["playwright reuse=0"]);
+    expect(s.status()).toMatch(/REUSE/);
+    writeFileSync(path.join(s.repo, "app/page.tsx"), "export default 3;\n");
+    expect(s.failingRun()).toBe(1);
+    writeFileSync(path.join(s.repo, "app/page.tsx"), "export default 1;\n");
+    expect(s.status()).toMatch(/BUILD/);
+    expect(s.status()).not.toMatch(/REUSE/);
   });
 });

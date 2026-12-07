@@ -30,7 +30,7 @@ export const SERVER_ENV_SOURCES = ["playwright.config.ts", "scripts/worktree-res
 const BUILD_INPUT_PREFIXES = ["e2e/helpers/", "scripts/eslint/"];
 export const UNTRACKED_BUILD_INPUTS = ["node_modules/.package-lock.json"];
 
-const OUTER_ENV = /^(?:NEXT_|NODE_|SENTRY|VERCEL|CI$|HONE_|E2E_|STRIPE_|TMPDIR$)/;
+const OUTER_ENV = /^(?:NEXT_|NODE_|SENTRY|VERCEL|CI$|GITHUB_ACTIONS$|HONE_|E2E_|STRIPE_|TMPDIR$)/;
 
 const RUN_SCOPED_ENV = new Set(["HONE_E2E_PORTAL_RECOVERY_MAILBOX", "HONE_E2E_REUSE_BUILD", "HONE_TSC_LOCK", "HONE_TSC_CACHE_DIR"]);
 
@@ -175,6 +175,11 @@ function main(argv) {
   const env = { ...process.env };
   delete env.HONE_E2E_REUSE_BUILD;
   const run = spawnSync(command[0], command.slice(1), { cwd: root, stdio: "inherit", env });
+  if (run.status !== 0) {
+    // Constraint: Next writes BUILD_ID before the build finishes, so only a run that exited 0 may be stamped.
+    rmSync(join(root, ".next", STAMP_FILE), { force: true });
+    return run.status ?? 1;
+  }
   const builtId = readBuildId(root);
   if (builtId && builtId !== buildId && currentKey(root) === key) {
     writeFileSync(join(root, ".next", STAMP_FILE), JSON.stringify({ key, buildId: builtId }) + "\n");
