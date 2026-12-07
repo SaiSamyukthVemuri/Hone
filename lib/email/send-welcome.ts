@@ -110,7 +110,7 @@ export async function welcomeNewAdminStudio(
   }
   if (!owed || owed.error) {
     markError("owe", "write_failed");
-    return params.onboarding ? deliverWelcomeEmail(admin, params) : "failed";
+    return "failed";
   }
   const attempt = params.onboarding ? await claimWelcomeEmailAttempt(admin, params.studioId) : null;
   if (attempt?.error) markError("claim", "write_failed");
