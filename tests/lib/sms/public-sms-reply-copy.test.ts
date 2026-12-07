@@ -153,7 +153,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     );
     expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("shared number");
     const start = PUBLIC_SMS_START_LINES.join(" ");
-    expect(start).toContain("to the same studio number");
+    expect(start).toContain("to a studio's number to ask for texts from it to resume.");
     expect(start).toContain("It turns back on only texts from that number that you had already agreed to: appointment texts, and that studio's own waitlist texts unless you chose email only for its waitlist.");
     expect(start).not.toContain("it does not turn waitlist texts back on");
     expect(start).not.toContain("shared number");
@@ -204,7 +204,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       'Text-message opt-outs. When you reply STOP to a text from a studio that uses Hone, or send a clear request such as "stop texting me", we keep a short record so that we keep honouring it',
       "the studio number you replied to (when we can tell which)",
       "because it is what stops texts to you again: appointment texts from that studio's number, and waitlist texts from every studio, including if your number is later added to a new client or waitlist record.",
-      "Replying START to the same studio number lifts the block for texts from that number you have already agreed to receive: appointment texts, and that studio's own waitlist texts unless you chose email only for its waitlist. It does not lift an opt-out whose studio number we cannot tell, it does not delete the record, and it does not give consent you did not give.",
+      "Replying START to a studio's number lifts the block for texts from that number you have already agreed to receive: appointment texts, and that studio's own waitlist texts unless you chose email only for its waitlist. It does not lift an opt-out whose studio number we cannot tell, it does not delete the record, and it does not give consent you did not give.",
       "We keep this record for as long as Hone sends text messages and do not set a fixed deletion date.",
       "Text-message consent. If you agree to appointment texts on a booking form, or on a consent page the studio sent you by email, we keep a record of your agreement for that studio",
       "If you tick the text-message box when you book online, or on a consent page the studio sent you by email,",

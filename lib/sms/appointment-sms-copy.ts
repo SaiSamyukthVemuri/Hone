@@ -157,7 +157,7 @@ export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
 ];
 
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
-  `Reply ${PUBLIC_SMS_START_WORDS} to the same studio number to ask for texts to resume. It turns back on only texts from that number ` +
+  `Reply ${PUBLIC_SMS_START_WORDS} to a studio's number to ask for texts from it to resume. It turns back on only texts from that number ` +
     "that you had already agreed to: appointment texts, and that studio's own waitlist texts unless you chose email only for its " +
     "waitlist. It never signs you up for anything new. " +
     "Replying YES does not turn texts back on.",

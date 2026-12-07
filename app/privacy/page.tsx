@@ -571,8 +571,8 @@ export default function PrivacyPolicyPage() {
         erased, and when a studio closes, because it is what stops texts to
         you again: appointment texts from that studio&rsquo;s number, and
         waitlist texts from every studio, including if your number is later
-        added to a new client or waitlist record. Replying START to the same
-        studio number lifts the block for texts from that number you have
+        added to a new client or waitlist record. Replying START to a studio&rsquo;s
+        number lifts the block for texts from that number you have
         already agreed to receive: appointment texts, and that studio&rsquo;s
         own waitlist texts unless you chose email only for its waitlist. It
         does not lift an opt-out whose studio number we
