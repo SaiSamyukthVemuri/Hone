@@ -25,7 +25,7 @@ export type BackoffInput = {
 export function computeBackoff(input: BackoffInput): number {
   // A server Retry-After is authoritative: respect it, only bounded.
   if (typeof input.retryAfterSeconds === "number" && Number.isFinite(input.retryAfterSeconds)) {
-    return bound(input.retryAfterSeconds);
+    return boundBackoff(input.retryAfterSeconds);
   }
   const attempts = Math.max(1, Math.floor(input.attempts));
   // Exponential window, capped BEFORE jitter so jitter never overshoots MAX.
@@ -35,10 +35,11 @@ export function computeBackoff(input: BackoffInput): number {
   const r = Number.isFinite(rand) ? Math.min(0.999999, Math.max(0, rand)) : 0;
   // Full jitter in [0, window], then floored to the MIN.
   const jittered = window * r;
-  return bound(jittered);
+  return boundBackoff(jittered);
 }
 
-function bound(n: number): number {
+// Round and clamp any backoff to the outbox contract [5, 21600]; non-finite -> MAX.
+export function boundBackoff(n: number): number {
   if (!Number.isFinite(n)) return MAX_BACKOFF_SECONDS;
   const rounded = Math.round(n);
   return Math.min(MAX_BACKOFF_SECONDS, Math.max(MIN_BACKOFF_SECONDS, rounded));
