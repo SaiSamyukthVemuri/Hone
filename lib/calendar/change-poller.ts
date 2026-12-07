@@ -1,7 +1,8 @@
 export const PROBE_INTERVAL_MS = 10_000;
 export const PROBE_BACKOFF_MAX_MS = 60_000;
 export const PROBE_TIMEOUT_MS = 8_000;
-export const LOOP_WINDOW_MS = 60_000;
+// Constraint: must hold 6 refreshes at the slowest cycle (11 s wait + 8 s probe timeout).
+export const LOOP_WINDOW_MS = 120_000;
 export const LOOP_MAX_REFRESHES = 5;
 export const LOOP_SUSPEND_MS = 120_000;
 export const HOLD_OFF_RECHECK_MS = 500;
