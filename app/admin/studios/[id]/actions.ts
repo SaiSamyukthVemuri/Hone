@@ -102,11 +102,13 @@ export async function markBookingPageReviewedAction(formData: FormData): Promise
     return;
   }
   const admin = createAdminClient();
-  const { error } = await admin
+  const { data, error } = await admin
     .from("studio_booking_page_reviews")
     .update({ reviewed_at: new Date().toISOString(), reviewed_by: user.email ?? user.id })
     .eq("studio_id", studioId)
-    .is("reviewed_at", null);
+    .is("reviewed_at", null)
+    .select("studio_id");
+  const changed = (data?.length ?? 0) > 0;
   await logAdminAction({
     actorUserId: user.id,
     actorEmail: user.email ?? null,
@@ -114,7 +116,8 @@ export async function markBookingPageReviewedAction(formData: FormData): Promise
     targetType: "studio",
     targetId: studioId,
     action: "booking_page_reviewed",
-    outcome: error ? "failed" : "succeeded",
+    outcome: error ? "failed" : changed ? "succeeded" : "blocked",
+    ...(error || changed ? {} : { metadata: { reason: "no_unreviewed_row" } }),
   });
   revalidatePath(`/admin/studios/${studioId}`);
 }

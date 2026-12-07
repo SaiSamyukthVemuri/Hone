@@ -18,10 +18,17 @@ function fn(src: string, start: string): string {
   return src.slice(i, src.indexOf("$$;", i) + 3);
 }
 
-const REDEFINED: Array<[string, string, string, string]> = [
-  ["hone_paid_attempt_candidates", "create function public.hone_paid_attempt_candidates(", M0424, " and i.invited_by is null"],
-  ["claim_hone_signup", "create or replace function public.claim_hone_signup(", M0430, "\n               and invited_by is null)"],
-  ["apply_hone_billing_invoice", "create or replace function public.apply_hone_billing_invoice(", M0430, "\n                  and i.invited_by is null)"],
+// [name, start, sealed source, [sealed text, 0437 text] pairs]: the ONLY differences 0437 may make.
+const REDEFINED: Array<[string, string, string, Array<[string, string]>]> = [
+  ["hone_paid_attempt_candidates", "create function public.hone_paid_attempt_candidates(", M0424, [[" and i.role = 'owner'", " and i.role = 'owner' and i.operator_origin"]]],
+  ["claim_hone_signup", "create or replace function public.claim_hone_signup(", M0430, [["and status='pending')", "and status='pending'\n               and operator_origin)"]]],
+  ["apply_hone_billing_invoice", "create or replace function public.apply_hone_billing_invoice(", M0430, [["i.status='pending') then", "i.status='pending'\n                  and i.operator_origin) then"]]],
+  [
+    "hone_admin_invite_studio_owner",
+    "create function public.hone_admin_invite_studio_owner(",
+    M0430,
+    [["(studio_id, email, role, display_name) values (p_studio, p_email, 'owner', p_display_name)", "(studio_id, email, role, display_name, operator_origin) values (p_studio, p_email, 'owner', p_display_name, true)"]],
+  ],
 ];
 
 describe("0437 paid signup: team invitations and booking page review", () => {
@@ -34,12 +41,22 @@ describe("0437 paid signup: team invitations and booking page review", () => {
     }
   });
 
-  it.each(REDEFINED)("re-states %s exactly as sealed, with only the invited_by condition added", (_name, start, sealed, added) => {
-    const original = fn(sealed, start).replace(/^create function/, "create or replace function");
-    const now = fn(UP, start.replace(/^create function/, "create or replace function"));
-    expect(now).toContain(added);
-    const withoutAddition = now.replace(added, added.startsWith("\n") ? ")" : "");
-    expect(withoutAddition).toBe(original);
+  it.each(REDEFINED)("re-states %s exactly as sealed, with only the operator_origin change", (_name, start, sealed, subs) => {
+    let expected = fn(sealed, start).replace(/^create function/, "create or replace function");
+    for (const [from, to] of subs) {
+      expect(expected.split(from).length - 1, from).toBe(1);
+      expected = expected.replace(from, to);
+    }
+    expect(fn(UP, start.replace(/^create function/, "create or replace function"))).toBe(expected);
+  });
+
+  it("only the service role and definer functions may set operator_origin; others get false or the old value", () => {
+    const body = fn(UP, "create function public.hone_pending_invitation_origin_guard(");
+    expect(body).not.toMatch(/security definer/);
+    expect(body).toContain("if current_user not in ('service_role', 'postgres') then");
+    expect(UP).toContain("before insert or update on public.pending_invitations");
+    expect(UP).toContain("update public.pending_invitations set operator_origin = true where invited_by is null;");
+    expect(UP).not.toMatch(/(?<!-- .*)invited_by is (not )?null(?!;)/m);
   });
 
   it("the rollback restores the three sealed definitions verbatim", () => {
@@ -50,6 +67,7 @@ describe("0437 paid signup: team invitations and booking page review", () => {
   });
 
   it.each([
+    ["hone_pending_invitation_origin_guard", ""],
     ["hone_revoke_team_invitations_on_purchase", ""],
     ["hone_owe_booking_page_review", ""],
   ])("revokes the new trigger function %s from all four roles by name and grants it to nobody", (name, args) => {

@@ -7,6 +7,29 @@ drop function if exists public.hone_owe_booking_page_review();
 drop table if exists public.studio_booking_page_reviews;
 drop trigger if exists hone_revoke_team_invitations_on_purchase on public.hone_signup_attempts;
 drop function if exists public.hone_revoke_team_invitations_on_purchase();
+create or replace function public.hone_admin_invite_studio_owner(p_studio uuid, p_email text, p_display_name text, p_second_studio boolean)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+begin
+  if p_studio is null or v_email = '' or p_second_studio is null then return 'refused'; end if;
+  perform public.hone_lock_owner_signup(v_email);
+  if not exists (select 1 from public.studios s where s.id = p_studio) then return 'refused'; end if;
+  if not p_second_studio and (
+       exists (select 1 from public.studios s where s.id <> p_studio and (lower(s.owner_email) = v_email
+         or exists (select 1 from public.practitioners p where p.studio_id = s.id and p.role = 'owner' and p.active
+                    and lower(p.email) = v_email)))
+    or exists (select 1 from public.hone_signup_attempts a where lower(a.owner_email) = v_email
+         and (a.state in ('open','paid') or a.held_at is not null))) then
+    return 'needs_confirmation';
+  end if;
+  insert into public.pending_invitations(studio_id, email, role, display_name) values (p_studio, p_email, 'owner', p_display_name);
+  return 'invited';
+end $$;
+
+drop trigger if exists hone_pending_invitation_origin_guard on public.pending_invitations;
+drop function if exists public.hone_pending_invitation_origin_guard();
+alter table public.pending_invitations drop column if exists operator_origin;
 create or replace function public.hone_paid_attempt_candidates(p_user uuid, p_email text) returns uuid[]
 language sql stable security definer set search_path = '' as $$
   select coalesce(array_agg(distinct c.studio_id order by c.studio_id), '{}') from (

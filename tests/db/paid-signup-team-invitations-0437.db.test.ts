@@ -1,15 +1,15 @@
 // 0437 (Sam, 7 Dec). AUD1878-06: any studio owner can invite any address, so before 0437 a pending invitation for the
 // buyer's address made claim_hone_signup answer 'ineligible' and a first paid invoice hold as 'owner_works_elsewhere':
-// any owner could stop a stranger buying a studio. Now a studio TEAM's invitation (invited_by set) never blocks, is never
+// any owner could stop a stranger buying a studio. Now a studio TEAM's invitation (not operator_origin) never blocks, is never
 // a studio the purchase binds to, and is revoked when the purchase is paid, with one audit row and no email.
-// The operator's own owner invitation (admin path, invited_by null) keeps its 0424 meaning; the existing 0424/0430
-// suites prove that and must stay green.
+// The operator's own owner invitation (admin path, operator_origin, which only the service role or a definer function can
+// set) keeps its 0424 meaning; the existing 0424/0430 suites prove that and must stay green.
 // AUD1878-07: a studio the paid signup provisions gets a studio_booking_page_reviews row, unreviewed, so its booking
 // page is noindex until an operator marks it reviewed; only the service role can read or change it.
 
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, closePool, seedStudio } from "./helpers/harness";
+import { adminQuery, asUser, closePool, seedStudio } from "./helpers/harness";
 
 afterAll(closePool);
 
@@ -80,15 +80,56 @@ describe("a studio team's pending invitation does not stop a purchase", () => {
     expect(await inv.status()).toBe("revoked");
   });
 
-  it("CONTROL: the operator's owner invitation (no inviter) still refuses a new claim and is not revoked", async () => {
+  it("CONTROL: the operator's owner invitation (admin path) still refuses a new claim and is not revoked", async () => {
     const b = await buyer();
     const studio = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Operator studio',$1,$2) returning id", [
       b.email,
       "s-" + randomUUID(),
     ])).rows[0].id;
-    await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,lower($2),'owner')", [studio, b.email]);
+    expect(
+      (await adminQuery("select public.hone_admin_invite_studio_owner($1,$2,'Owner',false) as r", [studio, b.email])).rows[0].r,
+    ).toBe("invited");
+    expect((await adminQuery("select operator_origin from public.pending_invitations where studio_id=$1", [studio])).rows).toEqual([
+      { operator_origin: true },
+    ]);
     expect((await b.claim()).state).toBe("ineligible");
     expect((await adminQuery("select status from public.pending_invitations where studio_id=$1", [studio])).rows[0].status).toBe("pending");
+  });
+
+  it("an owner writing through the Data API cannot mark an invitation as the operator's, on insert or update", async () => {
+    const team = await seedStudio("forger");
+    const email = `forged-${randomUUID().slice(0, 8)}@example.test`;
+    const id = await asUser(team.userId, async (q) => {
+      const r = await q(
+        "insert into public.pending_invitations(studio_id,email,role,invited_by,operator_origin) values($1,$2,'owner',null,true) returning id, operator_origin",
+        [team.studioId, email],
+      );
+      expect(r.rows[0].operator_origin).toBe(false);
+      const u = await q("update public.pending_invitations set operator_origin = true where id=$1 returning operator_origin", [r.rows[0].id]);
+      expect(u.rows).toEqual([{ operator_origin: false }]);
+      return r.rows[0].id as string;
+    });
+    expect((await adminQuery("select operator_origin, invited_by from public.pending_invitations where id=$1", [id])).rows).toEqual([
+      { operator_origin: false, invited_by: null },
+    ]);
+  });
+
+  it("an owner's forged 'operator-looking' owner invitation (no inviter) does not stop a stranger's purchase", async () => {
+    const b = await buyer();
+    const team = await seedStudio("forger-buy");
+    const inv = await asUser(team.userId, async (q) =>
+      (await q("insert into public.pending_invitations(studio_id,email,role) values($1,lower($2),'owner') returning id", [
+        team.studioId,
+        b.email,
+      ])).rows[0].id as string,
+    );
+    const a = await b.claim();
+    expect(a.state).toBe("open");
+    expect(await b.pay(a.id)).toBe("provisioned");
+    const row = await b.attempt(a.id);
+    expect(row.studio_id).not.toBe(team.studioId);
+    expect(row.held_at).toBeNull();
+    expect((await adminQuery("select status from public.pending_invitations where id=$1", [inv])).rows[0].status).toBe("revoked");
   });
 
   it("CONTROL: an unpaid claim revokes nothing", async () => {

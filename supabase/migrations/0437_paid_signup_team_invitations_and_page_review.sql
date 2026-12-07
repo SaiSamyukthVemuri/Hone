@@ -3,18 +3,22 @@
 --
 -- A. Any studio owner can invite any address. Before this, a pending invitation for the buyer's address made
 --    claim_hone_signup answer 'ineligible' and made a first paid invoice hold as 'owner_works_elsewhere', so any owner
---    could stop a stranger from buying a studio. Now only the OPERATOR's own owner invitation (the admin new-studio
---    path, hone_admin_invite_studio_owner, which records no inviter: invited_by is null) keeps its 0424 meaning: it
---    blocks a new claim, it is the studio a first purchase binds to, and it is still a reason to hold. A studio team's
---    invitation (invited_by set) no longer blocks, and it is no longer a studio the purchase may bind to, so a team
---    owner's 'owner' invitation cannot make a buyer pay for that team's studio.
+--    could stop a stranger from buying a studio. Now only the OPERATOR's own owner invitation keeps its 0424 meaning:
+--    it blocks a new claim, it is the studio a first purchase binds to, and it is still a reason to hold. A studio
+--    team's invitation no longer blocks, and it is no longer a studio the purchase may bind to, so a team owner's
+--    'owner' invitation cannot make a buyer pay for that team's studio.
+--    Which is which is pending_invitations.operator_origin (Sam, 7 Dec, option B), not invited_by: an owner inserts
+--    through the Data API (0007 "invitations_owner_insert") and could leave invited_by null. A BEFORE trigger lets
+--    only the service role and definer functions (current_user postgres) set it; any other writer gets false on insert
+--    and keeps the old value on update. Owners' insert and update policies are unchanged. The operator path,
+--    hone_admin_invite_studio_owner (0430), is restated to set it; existing rows are backfilled by the rule this
+--    migration used before the column (invited_by is null).
 --    When a purchase is paid (state becomes 'paid'), each pending TEAM invitation for the buyer's verified address to
 --    another studio is revoked, with one admin_action_events row each. No email is sent: revoking an invitation has
 --    never emailed the inviter, and this follows that.
---    The three functions are 0424/0430's text with only the invited_by condition added (0424 and 0430 are sealed and
---    not edited); tests/migrations/paid-signup-team-invitations-0437.test.ts pins that the rest is unchanged.
---    A team invitation whose inviting practitioner row was later DELETED has invited_by null (0007: on delete set
---    null) and is treated as the operator's; practitioners are deactivated, not deleted, so this is rare.
+--    The four functions are 0424/0430's text with only the operator_origin condition or column added (0424 and 0430
+--    are sealed and not edited); tests/migrations/paid-signup-team-invitations-0437.test.ts pins that the rest is
+--    unchanged.
 -- B. studio_booking_page_reviews: one row per self-serve studio, made when the paid provisioning owes the studio its
 --    welcome email (studio_welcome_emails.source = 'paid', 0430, one row per provisioned studio, ever). While the row's
 --    reviewed_at is null the public booking page carries robots noindex. A separate table, not a studios column,
@@ -27,11 +31,14 @@ begin
   if to_regprocedure('public.claim_hone_signup(uuid,text,text,text)') is null
      or to_regprocedure('public.apply_hone_billing_invoice(text,uuid,uuid,text,text,text,text,text,timestamptz)') is null
      or to_regprocedure('public.hone_paid_attempt_candidates(uuid,text)') is null
+     or to_regprocedure('public.hone_admin_invite_studio_owner(uuid,text,text,boolean)') is null
      or to_regclass('public.studio_welcome_emails') is null or to_regclass('public.hone_signup_attempts') is null
      or to_regclass('public.admin_action_events') is null then
     raise exception '0437: a paid-signup object this migration builds on is missing' using errcode = 'check_violation';
   end if;
   if to_regclass('public.studio_booking_page_reviews') is not null
+     or exists (select 1 from information_schema.columns where table_schema = 'public'
+                  and table_name = 'pending_invitations' and column_name = 'operator_origin')
      or to_regprocedure('public.hone_revoke_team_invitations_on_purchase()') is not null
      or to_regprocedure('public.hone_owe_booking_page_review()') is not null then
     raise exception '0437: an object this migration creates already exists' using errcode = 'check_violation';
@@ -39,14 +46,57 @@ begin
 end;
 $$;
 
--- A. Only the operator's owner invitation (invited_by is null) is a studio to bind to, or a reason to refuse or hold.
+-- A0. Who made an invitation: only the service role and definer functions can say "the operator".
+alter table public.pending_invitations add column operator_origin boolean not null default false;
+
+create function public.hone_pending_invitation_origin_guard() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if current_user not in ('service_role', 'postgres') then
+    if tg_op = 'INSERT' then
+      new.operator_origin := false;
+    else
+      new.operator_origin := old.operator_origin;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger hone_pending_invitation_origin_guard
+  before insert or update on public.pending_invitations
+  for each row execute function public.hone_pending_invitation_origin_guard();
+
+update public.pending_invitations set operator_origin = true where invited_by is null;
+
+create or replace function public.hone_admin_invite_studio_owner(p_studio uuid, p_email text, p_display_name text, p_second_studio boolean)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+begin
+  if p_studio is null or v_email = '' or p_second_studio is null then return 'refused'; end if;
+  perform public.hone_lock_owner_signup(v_email);
+  if not exists (select 1 from public.studios s where s.id = p_studio) then return 'refused'; end if;
+  if not p_second_studio and (
+       exists (select 1 from public.studios s where s.id <> p_studio and (lower(s.owner_email) = v_email
+         or exists (select 1 from public.practitioners p where p.studio_id = s.id and p.role = 'owner' and p.active
+                    and lower(p.email) = v_email)))
+    or exists (select 1 from public.hone_signup_attempts a where lower(a.owner_email) = v_email
+         and (a.state in ('open','paid') or a.held_at is not null))) then
+    return 'needs_confirmation';
+  end if;
+  insert into public.pending_invitations(studio_id, email, role, display_name, operator_origin) values (p_studio, p_email, 'owner', p_display_name, true);
+  return 'invited';
+end $$;
+
+-- A. Only the operator's owner invitation (operator_origin) is a studio to bind to, or a reason to refuse or hold.
 create or replace function public.hone_paid_attempt_candidates(p_user uuid, p_email text) returns uuid[]
 language sql stable security definer set search_path = '' as $$
   select coalesce(array_agg(distinct c.studio_id order by c.studio_id), '{}') from (
     select p.studio_id from public.practitioners p where p.user_id = p_user and p.role = 'owner' and p.active
     union
     select i.studio_id from public.pending_invitations i
-     where lower(i.email) = lower(p_email) and i.status = 'pending' and i.role = 'owner' and i.invited_by is null
+     where lower(i.email) = lower(p_email) and i.status = 'pending' and i.role = 'owner' and i.operator_origin
   ) c
   where not exists (select 1 from public.hone_signup_attempts b where b.studio_id = c.studio_id and b.state = 'paid');
 $$;
@@ -61,7 +111,7 @@ begin
   if verified_email is null or exists (select 1 from public.practitioners where user_id=p_user and active)
     or exists (select 1 from public.studio_receptionists where user_id=p_user and active)
     or exists (select 1 from public.pending_invitations where lower(email)=lower(verified_email) and status='pending'
-               and invited_by is null)
+               and operator_origin)
     then return jsonb_build_object('state','ineligible'); end if;
   select * into a from public.hone_signup_attempts where user_id=p_user and intent='first' and state <> 'expired';
   if found then
@@ -124,7 +174,7 @@ begin
     elsif exists (select 1 from public.practitioners p where p.user_id=a.user_id and p.active)
        or exists (select 1 from public.studio_receptionists r where r.user_id=a.user_id and r.active)
        or exists (select 1 from public.pending_invitations i where lower(i.email)=lower(verified_email) and i.status='pending'
-                  and i.invited_by is null) then
+                  and i.operator_origin) then
       reason := 'owner_works_elsewhere';
     else
       return public.hone_finish_paid_attempt(a.id, null, p_invoice, p_customer, p_subscription);
@@ -161,7 +211,7 @@ begin
   if buyer_email is null then return new; end if;
   for inv in
     update public.pending_invitations i set status = 'revoked'
-     where lower(i.email) = lower(buyer_email) and i.status = 'pending' and i.invited_by is not null
+     where lower(i.email) = lower(buyer_email) and i.status = 'pending' and not i.operator_origin
        and i.studio_id is distinct from new.studio_id
     returning i.id, i.studio_id, i.role
   loop
@@ -208,9 +258,12 @@ create trigger hone_owe_booking_page_review
 
 revoke all on function public.hone_revoke_team_invitations_on_purchase() from public, anon, authenticated, service_role;
 revoke all on function public.hone_owe_booking_page_review() from public, anon, authenticated, service_role;
+revoke all on function public.hone_pending_invitation_origin_guard() from public, anon, authenticated, service_role;
 
 comment on table public.studio_booking_page_reviews is
   'One row per self-serve studio (0437, AUD1878-07). While reviewed_at is null its public booking page is noindex. Service role only.';
+comment on column public.pending_invitations.operator_origin is
+  'True only for an invitation the operator made (admin path); only the service role or a definer function can set it (0437).';
 comment on function public.hone_revoke_team_invitations_on_purchase() is
   'On a paid self-serve purchase, revokes the buyer''s pending team invitations to other studios and audits each (0437, AUD1878-06).';
 

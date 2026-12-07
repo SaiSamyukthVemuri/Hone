@@ -3,7 +3,7 @@
   "migrations": {
     "count": 314,
     "last": "0437_paid_signup_team_invitations_and_page_review.sql",
-    "sha256": "9fdf57a7334a0ed7db63362097f4f17d0771611704eef8545aeab51dccd8439b"
+    "sha256": "c277a969c041f5f0b91c89db733e0f7fcc263487d48f033e0fdfbfd9e0545a78"
   },
   "public": {
     "tables": [
@@ -445,6 +445,7 @@
       "hone_owner_signup_state",
       "hone_paid_attempt_blocker",
       "hone_paid_attempt_candidates",
+      "hone_pending_invitation_origin_guard",
       "hone_revoke_team_invitations_on_purchase",
       "hone_set_cancel_schedule",
       "hone_stamp_signup_consent",

@@ -11,6 +11,7 @@ const S = vi.hoisted(() => ({
   review: { data: null as null | { reviewed_at: string | null }, error: null as null | { code: string } },
   reviewQuery: [] as Array<[string, unknown]>,
   updates: [] as Array<{ values: Record<string, unknown>; filters: Array<[string, unknown]> }>,
+  updatedRows: [{ studio_id: "studio-1" }] as Array<{ studio_id: string }>,
   admin: true,
   audits: [] as Array<Record<string, unknown>>,
 }));
@@ -65,7 +66,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           S.updates.push(u);
           return q;
         },
-        then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+        then: (resolve: (v: unknown) => void) => resolve({ data: S.updatedRows, error: null }),
       };
       return q;
     },
@@ -78,6 +79,7 @@ beforeEach(() => {
   S.review = { data: null, error: null };
   S.reviewQuery = [];
   S.updates = [];
+  S.updatedRows = [{ studio_id: "studio-1" }];
   S.admin = true;
   S.audits = [];
 });
@@ -159,6 +161,14 @@ describe("the operator marks a booking page reviewed", () => {
       ["reviewed_at", null],
     ]);
     expect(S.audits).toEqual([expect.objectContaining({ action: "booking_page_reviewed", outcome: "succeeded", studioId: "studio-1" })]);
+  });
+
+  it("does not record a review as succeeded when no unreviewed row changed", async () => {
+    S.updatedRows = [];
+    await mark();
+    expect(S.audits).toEqual([
+      expect.objectContaining({ action: "booking_page_reviewed", outcome: "blocked", metadata: { reason: "no_unreviewed_row" } }),
+    ]);
   });
 
   it("refuses a non-admin, writes nothing, and audits the refusal", async () => {
