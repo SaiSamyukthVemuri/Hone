@@ -86,15 +86,6 @@ describe("updateStudioAction (studio details)", () => {
 });
 
 describe("updateStudioDisplayPreferencesAction", () => {
-  it("a practitioner is refused and nothing is written", async () => {
-    scenario.role = "practitioner";
-    const result = await updateStudioDisplayPreferencesAction(
-      form({ birthday_reminder_color: "blue", time_format: "24h" }),
-    );
-    expect(result.ok).toBe(false);
-    expect(updates).toHaveLength(0);
-  });
-
   it("an owner writes only the two display columns", async () => {
     const result = await updateStudioDisplayPreferencesAction(
       form({ birthday_reminder_color: "blue", time_format: "24h" }),

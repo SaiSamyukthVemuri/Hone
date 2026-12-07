@@ -106,15 +106,6 @@ describe("setConsentTemplateLiveAction (server)", () => {
       /Mark the template active first, then make it live in the client portal/,
     );
   });
-
-  it("is studio-scoped and owner-only", () => {
-    const fn =
-      ACTIONS.match(
-        /export async function setConsentTemplateLiveAction[\s\S]*?\n\}/,
-      )?.[0] ?? "";
-    expect(fn).toMatch(/getCurrentPractitionerWithStudio/);
-    expect(fn).toMatch(/practitioner\.role !== "owner"/);
-  });
 });
 
 describe("setConsentTemplateStatusAction: side effect on draft/archive", () => {

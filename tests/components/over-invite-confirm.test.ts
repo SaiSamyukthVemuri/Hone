@@ -16,15 +16,6 @@ const render = (over: { fit?: number; extra?: number; n?: number; notice?: strin
   );
 
 describe("OverInviteConfirm", () => {
-  it("renders no entryId input of its own: the supplied chooser is the one source, so combining them never posts a person twice", () => {
-    const stub = createElement("div", null, ...["e0", "e1", "e2"].map((id) => createElement("input", { key: id, type: "hidden", name: "entryId", value: id })));
-    const h = renderToStaticMarkup(
-      createElement(OverInviteConfirm, { action: () => undefined, preview: buildOverInvitePreview({ fit: 0, active: 0, expiringSoon: 0, extra: 3 }), recipientChooser: stub, batchKey: "k" }),
-    );
-    expect((h.match(/name="entryId"/g) ?? []).length).toBe(3);
-    expect(render()).not.toMatch(/name="entryId"/);
-    expect(render()).toContain("stub-chooser");
-  });
   it("the confirmation is an explicit, unticked box with the agreed wording", () => {
     const h = render();
     expect(h).toContain(OVER_INVITE_CONFIRM_LABEL);

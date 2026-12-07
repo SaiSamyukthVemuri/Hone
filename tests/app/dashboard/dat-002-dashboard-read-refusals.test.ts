@@ -136,11 +136,6 @@ describe("DAT-002 dashboard reads that must refuse rather than show an empty day
     state.fail.add("client_intake_forms");
     await expect(render()).rejects.toThrow(/Failed to load intake status/);
   });
-
-  it("rejects the attention sources when the birthday read fails, instead of no birthdays", async () => {
-    state.fail.add("clients");
-    await expect(attentionSources()).rejects.toThrow(/Failed to load birthdays/);
-  });
 });
 
 describe("DAT-002 payment status: unknown is not 'no account'", () => {

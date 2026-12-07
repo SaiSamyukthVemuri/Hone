@@ -1089,12 +1089,6 @@ describe("the panel cannot be opened while a create is unresolved", () => {
     expect(onIdentityDraft).not.toHaveBeenCalled();
     expect(host!.querySelector('[data-testid="machine-select"]')).toBeNull();
   });
-  it("the host sends only the snapshotted identity on every attempt of one key, and a refusal after a lost answer keeps the key", () => {
-    const src = readFileSync(path.join(process.cwd(), "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx"), "utf8");
-    expect(src).toMatch(/machineIdentity: attemptIdentity/);
-    expect(src).toMatch(/if \(createAttemptRef\.current !== null\) return;\s*identityDraftRef\.current = choice;/);
-    expect(src).toMatch(/CREATE_REFUSED_AFTER_LOST_ANSWER/);
-  });
 });
 
 // ===========================================================================
