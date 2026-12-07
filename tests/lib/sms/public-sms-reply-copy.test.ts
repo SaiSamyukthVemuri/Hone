@@ -12,6 +12,7 @@ import {
   PUBLIC_SMS_OPT_OUT_WORDS,
   PUBLIC_SMS_PLAIN_OPT_OUTS,
   PUBLIC_SMS_START_LINES,
+  PUBLIC_SMS_START_NUMBER_SCOPE,
   PUBLIC_SMS_START_WORDS,
   PUBLIC_SMS_STOP_SCOPE,
   PUBLIC_SMS_STOP_SUMMARY,
@@ -25,6 +26,7 @@ import {
   SMS_OPT_OUT_KEYWORDS,
   SMS_START_KEYWORDS,
 } from "@/lib/sms/keywords";
+import { stopBlocks } from "@/lib/sms/consent-ledger";
 import { isFreeTextOptOut, isHelpKeyword, isOptOutKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 
 // HON-93: the public pages say ONLY what the inbound route does. The pages print constants built from the arrays the route matches on and
@@ -163,6 +165,18 @@ describe("the shared-sender pilot wording (Sam, 5 Dec 2026) and Privacy's review
     expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("It turns back on only appointment texts you had already agreed to");
     const t = flat("app/privacy/page.tsx");
     expect(t).toContain("Reply STOP at any time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages. See section 9 for what we keep so that we can honour it.");
+  });
+  it("Sam 7 Dec: the START lines say START restores only the number it is sent to, and the verdict does exactly that", () => {
+    expect(PUBLIC_SMS_START_LINES.join(" ")).toContain(PUBLIC_SMS_START_NUMBER_SCOPE);
+    expect(PUBLIC_SMS_START_NUMBER_SCOPE).toBe("A START turns texts back on only from the number you send it to.");
+    expect(flat("app/sms-consent/page.tsx")).toContain("Reply START to the same number to ask for texts from that number to resume.");
+    // the behaviour behind the sentence: a STOP to X, then START to X, lifts X and not Y; START to Y then lifts Y
+    const X = "+15550000101";
+    const Y = "+15550000102";
+    const startedX = [{ sender: X, lastStopAt: "2026-12-01T00:00:00Z", lastStartAt: "2026-12-02T00:00:00Z" }];
+    expect(stopBlocks(startedX, X)).toBe(false);
+    expect(stopBlocks(startedX, Y)).toBe(true);
+    expect(stopBlocks([...startedX, { sender: Y, lastStopAt: null, lastStartAt: "2026-12-03T00:00:00Z" }], Y)).toBe(false);
   });
   it("the sends still use one Hone-wide sender (rewrite and re-review the wording before changing this)", () => {
     for (const f of [
