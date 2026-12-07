@@ -1,3 +1,5 @@
+import { CANONICAL_HOST } from "@/lib/marketing/content";
+
 export type PlanKey = "solo" | "studio";
 
 export type SubscriptionEnv = Readonly<Record<string, string | undefined>>;
@@ -53,8 +55,28 @@ export const PLAN_KEYS: readonly PlanKey[] = ["solo", "studio"];
 
 const PRICE_ID_SHAPE = /^price_[A-Za-z0-9]+$/;
 
+const CANONICAL_HOSTNAME = new URL(CANONICAL_HOST).hostname;
+
+function hostnameOf(raw: string | undefined): string | null {
+  if (!raw) return null;
+  try {
+    return new URL(raw.includes("://") ? raw : `https://${raw}`).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+function servesCanonicalProductionHost(env: SubscriptionEnv): boolean {
+  return [env.NEXT_PUBLIC_APP_ORIGIN, env.VERCEL_PROJECT_PRODUCTION_URL].some(
+    (raw) => hostnameOf(raw) === CANONICAL_HOSTNAME,
+  );
+}
+
 export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
-  return env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true";
+  if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true") return false;
+  // Security: AUD1878-01, test-mode billing never runs on Hone's production address.
+  if (servesCanonicalProductionHost(env) && !/^(sk|rk)_live_/.test(env.HONE_BILLING_STRIPE_SECRET_KEY ?? "")) return false;
+  return true;
 }
 
 export function parsePlanKey(value: unknown): PlanKey | null {
