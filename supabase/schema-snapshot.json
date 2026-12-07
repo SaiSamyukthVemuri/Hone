@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 313,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "b94b1295b4afe823dcb76468a7bff0b031f037f7b416e68dcef83ea71ebf2388"
+    "count": 314,
+    "last": "0445_owner_subscription_notice_claim.sql",
+    "sha256": "6898e5f8106db4939d89cb868158ad9d8b595220fa9087e77d3110e37c9bca74"
   },
   "public": {
     "tables": [
@@ -256,6 +256,7 @@
       "claim_email_send",
       "claim_hone_another_studio",
       "claim_hone_checkout_generation",
+      "claim_hone_owner_subscription_notice",
       "claim_hone_paid_signup_alert",
       "claim_hone_restart",
       "claim_hone_signup",
