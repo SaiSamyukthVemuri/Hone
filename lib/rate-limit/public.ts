@@ -153,6 +153,39 @@ function logRateLimitExceeded(
   );
 }
 
+export const STUDIO_DAILY_INVITATION_LIMIT = 50;
+
+let cachedStudioInvitations: Ratelimit | null | undefined;
+function studioInvitationsLimiter(): Ratelimit | null {
+  if (cachedStudioInvitations !== undefined) return cachedStudioInvitations;
+  const redis = getRedis();
+  cachedStudioInvitations = redis
+    ? new Ratelimit({
+        redis,
+        limiter: Ratelimit.slidingWindow(STUDIO_DAILY_INVITATION_LIMIT, "24 h"),
+        prefix: "rl:studio_invitations",
+        analytics: false,
+      })
+    : null;
+  return cachedStudioInvitations;
+}
+
+// Security: counts invitation emails sent, so a revoked invitation still uses up the studio's daily allowance.
+export async function limitStudioInvitations(studioId: string): Promise<RateLimitResult> {
+  const limiter = studioInvitationsLimiter();
+  if (!limiter) return { allowed: true };
+  try {
+    const { success, reset } = await limiter.limit(studioId);
+    if (success) return { allowed: true };
+    const retry = retryAfterSeconds(reset);
+    logRateLimitExceeded("studio_invitations", retry);
+    return { allowed: false, retryAfterSeconds: retry };
+  } catch (err) {
+    logBackendUnavailable("studio_invitations", err);
+    return { allowed: true };
+  }
+}
+
 export async function limitPublicSlots(args: {
   headers: Headers;
   slug: string;
