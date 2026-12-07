@@ -23,7 +23,7 @@ async function magicLink(page: Page, email: string): Promise<string> {
 }
 
 function signupMails(mark: ResendLedgerMark) {
-  return readResendLedger(mark).filter((r) => r.to === SIGNUP_LIST);
+  return readResendLedger(mark, { to: SIGNUP_LIST });
 }
 
 async function alertRow(slug: string) {

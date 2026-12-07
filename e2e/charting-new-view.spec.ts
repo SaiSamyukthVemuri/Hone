@@ -10,14 +10,12 @@ import {
   getSessionBlockCount,
   getSavedBlockSetup,
   sql,
-  setPlatformRolloutMode,
+  enrollStudioInChartingRollout,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
-test.beforeAll(async () => { await setPlatformRolloutMode("all"); });
-test.afterAll(async () => { await setPlatformRolloutMode("off"); });
 const T = 20_000;
 const root = (page: Page) => page.getByTestId("charting-view-root");
 async function expectNoHorizontalOverflow(page: Page) {
@@ -66,13 +64,14 @@ async function storedView(email: string): Promise<string | null> {
 }
 test("the switch: Current by default, steps and summary only in New, unsaved values and DOM nodes survive, one record saves from either view, the choice is remembered", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const toggle = page.getByTestId("charting-view-toggle");
   await test.step("Current is the default: the switch is shown, off, at least 44px tall, and no New view furniture exists", async () => {
     await page.goto(url);
-    await expect(toggle, "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+    await expect(toggle, "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
     await expect(toggle).toHaveAttribute("role", "switch");
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -148,11 +147,12 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
 });
 test("multi-block and edit and re-save: two areas saved in New read in Current; an edit in either view reads in the other after a reload", async ({ page }) => {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   await test.step("save two blocks with different areas and notes from New", async () => {
     await setView(page, "new");
     await addBlock(page, "Chin", "chin note A");
@@ -196,6 +196,7 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
 });
 test("history: sessions saved before the machine-first model, and an older machine block, open and read the same in both views", async ({ page }) => {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eLegacyBlock(seed, sessionId, { primaryArea: "Chin", sortOrder: 0 });
   await seedE2eChartedThermolysisBlock(seed, sessionId, {
@@ -204,7 +205,7 @@ test("history: sessions saved before the machine-first model, and an older machi
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   const read = async () => {
     const sections = page.getByTestId(/^edit-area-/).locator("xpath=ancestor::section[1]");
     return {
@@ -229,11 +230,12 @@ test("history: sessions saved before the machine-first model, and an older machi
 });
 test("next-visit note: saved in one view, shown and recalled in the other", async ({ page }) => {
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   const note = async () => (await sql<{ n: string | null }>(`select next_session_note as n from public.sessions where id = $1`, [sessionId]))[0]?.n;
   await setView(page, "new");
   const box = page.getByPlaceholder(/Upper lip: start lower/);
@@ -254,12 +256,13 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
 test("roles: a practitioner sees no payment or price in either view; a receptionist cannot open the chart at all", async ({ page }) => {
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const member = await seedE2eMember(seed);
   await loginByMagicLink(page, member.email);
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist for a practitioner: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist for a practitioner: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   for (const view of ["current", "new"] as const) {
     await setView(page, view);
     await expect(sessionPaymentRegion(page), `${view}: no payment region for a practitioner (the owner positive control is in the payment-lane spec)`).toHaveCount(0);
