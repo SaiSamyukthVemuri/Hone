@@ -18,6 +18,11 @@ import { maxPublicBookingHorizonDays } from "@/lib/booking/horizon";
 import type { Practitioner, Studio } from "@/lib/types/database";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
+import {
+  SELF_ONLY_AVAILABILITY_MESSAGE,
+  scheduleEditorAllowed,
+} from "@/lib/booking/schedule-editor";
+import { findPractitionerAvailabilityConflicts } from "@/lib/booking/availability-conflicts";
 
 export type BlockActionResult =
   | { ok: true }
@@ -326,7 +331,58 @@ export async function deleteOverrideAction(formData: FormData): Promise<ActionRe
   return ACTION_OK;
 }
 
-export type AvailabilityActionResult = { ok: true } | { ok: false; error: string };
+export type AvailabilityConflictView = { date: string; start: string; end: string };
+
+export type AvailabilityActionResult =
+  | { ok: true; conflicts?: AvailabilityConflictView[] }
+  | { ok: false; error: string };
+
+async function scheduleEditorFor(
+  scopePractitionerId: string | null,
+): Promise<
+  | { ok: true; studio: Studio; practitioner: Practitioner }
+  | { ok: false; error: string }
+> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (!scheduleEditorAllowed(practitioner, scopePractitionerId)) {
+    return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
+  }
+  return { ok: true, studio, practitioner };
+}
+
+function revalidateAvailabilityViews(): void {
+  revalidatePath("/settings/availability");
+  revalidatePath("/settings/my-availability");
+  revalidatePath("/calendar");
+}
+
+async function conflictsAfterSave(
+  admin: SupabaseClient,
+  studio: Studio,
+  practitionerId: string | null,
+): Promise<AvailabilityConflictView[]> {
+  if (!practitionerId) return [];
+  try {
+    const rows = await findPractitionerAvailabilityConflicts(admin, studio, practitionerId);
+    const format = resolveTimeFormat(studio);
+    return rows.map((r) => ({
+      date: formatDateInTz(r.startsAt, studio.timezone),
+      start: formatTimeInTz(r.startsAt, studio.timezone, format),
+      end: formatTimeInTz(r.endsAt, studio.timezone, format),
+    }));
+  } catch {
+    logAvailabilityDbError("availability_conflicts", "read", undefined);
+    return [];
+  }
+}
+
+function isScheduleEditorRefusal(error: { code?: string; message?: string }): boolean {
+  return error.code === "42501" && (error.message ?? "").startsWith("schedule_editor_");
+}
+
+function scheduleCommandFailure(data: unknown, fallback: string): string {
+  return data === "not_authorized" ? SELF_ONLY_AVAILABILITY_MESSAGE : fallback;
+}
 
 async function resolveScopeTarget(
   supabase: SupabaseClient,
@@ -367,13 +423,12 @@ function validateHours(
 export async function upsertScopedDayDefaultAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
+  const requested = trimmed(formData.get("practitioner_id"));
+  const gate = await scheduleEditorFor(requested || null);
+  if (!gate.ok) return gate;
+  const { studio, practitioner } = gate;
   const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScopeTarget(supabase, studio, requested);
   if (!scope.ok) return scope;
 
   const dow = Number(trimmed(formData.get("day_of_week")));
@@ -395,21 +450,21 @@ export async function upsertScopedDayDefaultAction(
     p_open_time: isOpen ? open : null,
     p_close_time: isOpen ? close : null,
   });
-  if (error || data !== "ok") return { ok: false, error: "Could not save these hours." };
-  revalidatePath("/settings/availability");
-  return { ok: true };
+  if (error || data !== "ok")
+    return { ok: false, error: scheduleCommandFailure(data, "Could not save these hours.") };
+  revalidateAvailabilityViews();
+  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
 }
 
 export async function resetPractitionerDayAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
+  const requested = trimmed(formData.get("practitioner_id"));
+  const gate = await scheduleEditorFor(requested || null);
+  if (!gate.ok) return gate;
+  const { studio, practitioner } = gate;
   const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScopeTarget(supabase, studio, requested);
   if (!scope.ok) return scope;
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to reset." };
@@ -424,21 +479,21 @@ export async function resetPractitionerDayAction(
     p_scope_practitioner_id: scope.practitionerId,
     p_day_of_week: dow,
   });
-  if (error || data !== "ok") return { ok: false, error: "Could not reset this day." };
-  revalidatePath("/settings/availability");
-  return { ok: true };
+  if (error || data !== "ok")
+    return { ok: false, error: scheduleCommandFailure(data, "Could not reset this day.") };
+  revalidateAvailabilityViews();
+  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
 }
 
 export async function customizePractitionerWeekAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio } = await assertOwnerWithStudio();
+  const requested = trimmed(formData.get("practitioner_id"));
+  const gate = await scheduleEditorFor(requested || null);
+  if (!gate.ok) return gate;
+  const { studio, practitioner } = gate;
   const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScopeTarget(supabase, studio, requested);
   if (!scope.ok) return scope;
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to customize." };
@@ -465,8 +520,9 @@ export async function customizePractitionerWeekAction(
     };
   });
   const admin = createAdminClient();
-  const { data, error } = await admin.rpc("save_weekly_availability", {
+  const { data, error } = await admin.rpc("save_weekly_availability_as", {
     p_studio_id: studio.id,
+    p_actor_practitioner_id: practitioner.id,
     p_scope_practitioner_id: scope.practitionerId,
     p_days: rows.map((r) => ({
       day_of_week: r.day_of_week,
@@ -475,21 +531,21 @@ export async function customizePractitionerWeekAction(
       close_time: r.close_time,
     })),
   });
-  if (error || data !== "ok") return { ok: false, error: "Could not customize the week." };
-  revalidatePath("/settings/availability");
-  return { ok: true };
+  if (error || data !== "ok")
+    return { ok: false, error: scheduleCommandFailure(data, "Could not customize the week.") };
+  revalidateAvailabilityViews();
+  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
 }
 
 export async function resetPractitionerWeekAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
+  const requested = trimmed(formData.get("practitioner_id"));
+  const gate = await scheduleEditorFor(requested || null);
+  if (!gate.ok) return gate;
+  const { studio, practitioner } = gate;
   const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScopeTarget(supabase, studio, requested);
   if (!scope.ok) return scope;
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to reset." };
@@ -501,21 +557,21 @@ export async function resetPractitionerWeekAction(
     p_scope_practitioner_id: scope.practitionerId,
     p_day_of_week: null,
   });
-  if (error || data !== "ok") return { ok: false, error: "Could not reset the week." };
-  revalidatePath("/settings/availability");
-  return { ok: true };
+  if (error || data !== "ok")
+    return { ok: false, error: scheduleCommandFailure(data, "Could not reset the week.") };
+  revalidateAvailabilityViews();
+  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
 }
 
 export async function upsertScopedOverrideAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
+  const requested = trimmed(formData.get("practitioner_id"));
+  const gate = await scheduleEditorFor(requested || null);
+  if (!gate.ok) return gate;
+  const { studio, practitioner } = gate;
   const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScopeTarget(supabase, studio, requested);
   if (!scope.ok) return scope;
 
   const effectiveDate = trimmed(formData.get("effective_date"));
@@ -539,21 +595,21 @@ export async function upsertScopedOverrideAction(
     p_close_time: isOpen ? close : null,
     p_note: note,
   });
-  if (error || data !== "ok") return { ok: false, error: "Could not save this date override." };
-  revalidatePath("/settings/availability");
-  return { ok: true };
+  if (error || data !== "ok")
+    return { ok: false, error: scheduleCommandFailure(data, "Could not save this date override.") };
+  revalidateAvailabilityViews();
+  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
 }
 
 export async function resetPractitionerOverrideAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
+  const requested = trimmed(formData.get("practitioner_id"));
+  const gate = await scheduleEditorFor(requested || null);
+  if (!gate.ok) return gate;
+  const { studio, practitioner } = gate;
   const supabase = await createClient();
-  const scope = await resolveScopeTarget(
-    supabase,
-    studio,
-    trimmed(formData.get("practitioner_id")),
-  );
+  const scope = await resolveScopeTarget(supabase, studio, requested);
   if (!scope.ok) return scope;
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to reset." };
@@ -569,9 +625,10 @@ export async function resetPractitionerOverrideAction(
     p_scope_practitioner_id: scope.practitionerId,
     p_effective_date: effectiveDate,
   });
-  if (error || data !== "ok") return { ok: false, error: "Could not reset this date override." };
-  revalidatePath("/settings/availability");
-  return { ok: true };
+  if (error || data !== "ok")
+    return { ok: false, error: scheduleCommandFailure(data, "Could not reset this date override.") };
+  revalidateAvailabilityViews();
+  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
 }
 
 export async function createBlockoutAction(
@@ -939,7 +996,10 @@ const RECURRING_BREAK_CONFLICT_MESSAGE =
 export async function createRecurringBreakRuleAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  const { studio, practitioner } = await assertOwnerWithStudio();
+  const scope = resolveSubmittedScope(formData, undefined);
+  const gate = await scheduleEditorFor(scope);
+  if (!gate.ok) return gate;
+  const { studio, practitioner } = gate;
   const label = trimmed(formData.get("label"));
   const days = parseDaysOfWeek(formData.get("days_of_week"));
   const startLocal = trimmed(formData.get("start_local"));
@@ -965,19 +1025,18 @@ export async function createRecurringBreakRuleAction(
     return { ok: false, error: "End time must be after start time." };
   }
 
-  const scope = resolveSubmittedScope(formData, undefined);
   const horizonEnd = horizonEndDateInStudioTz(studio.timezone);
   const admin = createAdminClient();
   const { error } = await admin.rpc(
-    "create_recurring_break_rule_and_materialize",
+    "create_recurring_break_rule_as",
     {
       p_studio_id: studio.id,
+      p_actor_practitioner_id: practitioner.id,
       p_label: label,
       p_days_of_week: days,
       p_start_local_time: startLocal,
       p_end_local_time: endLocal,
       p_active: active,
-      p_created_by: practitioner.id,
       p_horizon_end: horizonEnd,
       p_practitioner_id: scope,
     },
@@ -996,20 +1055,20 @@ export async function createRecurringBreakRuleAction(
       });
       return { ok: false, error: message };
     }
+    if (isScheduleEditorRefusal(error)) return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
     const scopeMsg = scopeGuardMessage(error.code);
     if (scopeMsg) return { ok: false, error: scopeMsg };
     logAvailabilityDbError("create_recurring", "rpc", dbErrorCode(error));
     return { ok: false, error: "Could not add this recurring break. Please try again." };
   }
-  revalidatePath("/settings/availability");
-  revalidatePath("/calendar");
+  revalidateAvailabilityViews();
   return { ok: true };
 }
 
 export async function updateRecurringBreakRuleAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  const { studio } = await assertOwnerWithStudio();
+  const { studio, practitioner } = await getCurrentPractitionerWithStudio();
   const id = trimmed(formData.get("id"));
   const label = trimmed(formData.get("label"));
   const days = parseDaysOfWeek(formData.get("days_of_week"));
@@ -1050,14 +1109,21 @@ export async function updateRecurringBreakRuleAction(
   }
   if (!existing) return { ok: false, error: "Rule not found." };
   const scope = resolveSubmittedScope(formData, existing.practitioner_id);
+  if (
+    !scheduleEditorAllowed(practitioner, existing.practitioner_id ?? null) ||
+    !scheduleEditorAllowed(practitioner, scope)
+  ) {
+    return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
+  }
 
   const horizonEnd = horizonEndDateInStudioTz(studio.timezone);
   const admin = createAdminClient();
   const { error } = await admin.rpc(
-    "update_recurring_break_rule_and_rematerialize",
+    "update_recurring_break_rule_as",
     {
       p_rule_id: id,
       p_studio_id: studio.id,
+      p_actor_practitioner_id: practitioner.id,
       p_label: label,
       p_days_of_week: days,
       p_start_local_time: startLocal,
@@ -1089,20 +1155,20 @@ export async function updateRecurringBreakRuleAction(
           "This break is assigned to a practitioner who is no longer active. Reassign it before enabling it.",
       };
     }
+    if (isScheduleEditorRefusal(error)) return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
     const scopeMsg = scopeGuardMessage(error.code);
     if (scopeMsg) return { ok: false, error: scopeMsg };
     logAvailabilityDbError("update_recurring", "rpc", dbErrorCode(error));
     return { ok: false, error: "Could not update this recurring break. Please try again." };
   }
-  revalidatePath("/settings/availability");
-  revalidatePath("/calendar");
+  revalidateAvailabilityViews();
   return { ok: true };
 }
 
 export async function toggleRecurringBreakRuleActiveAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  const { studio } = await assertOwnerWithStudio();
+  const { studio, practitioner } = await getCurrentPractitionerWithStudio();
   const id = trimmed(formData.get("id"));
   const active = trimmed(formData.get("active")) === "true";
   if (!id) return { ok: false, error: "Missing rule id." };
@@ -1119,15 +1185,19 @@ export async function toggleRecurringBreakRuleActiveAction(
     return { ok: false, error: "Could not update this recurring break. Please try again." };
   }
   if (!rule) return { ok: false, error: "Rule not found." };
+  const scope = rule.practitioner_id ?? null;
+  if (!scheduleEditorAllowed(practitioner, scope)) {
+    return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
+  }
 
   const horizonEnd = horizonEndDateInStudioTz(studio.timezone);
   const admin = createAdminClient();
-  const scope = rule.practitioner_id ?? null;
   const { error } = await admin.rpc(
-    "update_recurring_break_rule_and_rematerialize",
+    "update_recurring_break_rule_as",
     {
       p_rule_id: id,
       p_studio_id: studio.id,
+      p_actor_practitioner_id: practitioner.id,
       p_label: rule.label,
       p_days_of_week: rule.days_of_week,
       p_start_local_time: rule.start_local_time,
@@ -1159,31 +1229,48 @@ export async function toggleRecurringBreakRuleActiveAction(
           "This break is assigned to a practitioner who is no longer active. Reassign it before enabling it.",
       };
     }
+    if (isScheduleEditorRefusal(error)) return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
     logAvailabilityDbError("toggle_recurring", "rpc", dbErrorCode(error));
     return { ok: false, error: "Could not update this recurring break. Please try again." };
   }
-  revalidatePath("/settings/availability");
-  revalidatePath("/calendar");
+  revalidateAvailabilityViews();
   return { ok: true };
 }
 
 export async function deleteRecurringBreakRuleAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  const { studio } = await assertOwnerWithStudio();
+  const { studio, practitioner } = await getCurrentPractitionerWithStudio();
   const id = trimmed(formData.get("id"));
   if (!id) return { ok: false, error: "Missing rule id." };
+  if (practitioner.role !== "owner") {
+    const supabase = await createClient();
+    const { data: rule, error: ruleErr } = await supabase
+      .from("studio_recurring_break_rules")
+      .select("practitioner_id")
+      .eq("id", id)
+      .eq("studio_id", studio.id)
+      .maybeSingle();
+    if (ruleErr) {
+      logAvailabilityDbError("delete_recurring", "read", dbErrorCode(ruleErr));
+      return { ok: false, error: "Could not remove this break. Try again, and contact support if it keeps happening." };
+    }
+    if (!scheduleEditorAllowed(practitioner, rule?.practitioner_id ?? null)) {
+      return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
+    }
+  }
 
   const admin = createAdminClient();
-  const { error } = await admin.rpc("delete_recurring_break_rule", {
+  const { error } = await admin.rpc("delete_recurring_break_rule_as", {
     p_rule_id: id,
     p_studio_id: studio.id,
+    p_actor_practitioner_id: practitioner.id,
   });
   if (error) {
+    if (isScheduleEditorRefusal(error)) return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
     logAvailabilityDbError("delete_recurring", "rpc", dbErrorCode(error));
     return { ok: false, error: "Could not delete this recurring break. Please try again." };
   }
-  revalidatePath("/settings/availability");
-  revalidatePath("/calendar");
+  revalidateAvailabilityViews();
   return { ok: true };
 }

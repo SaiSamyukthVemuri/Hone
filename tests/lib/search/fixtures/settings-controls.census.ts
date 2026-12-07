@@ -222,6 +222,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-booking-intro",
   },
   {
+    page: "/settings/my-availability",
+    label: "My availability",
+    role: "practitioner",
+    decision: "searchable",
+    entryId: "settings-my-availability",
+  },
+  {
     page: "/settings/availability",
     label: "Weekly hours",
     role: "owner",

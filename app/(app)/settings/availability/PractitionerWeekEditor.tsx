@@ -15,6 +15,7 @@ import {
   upsertScopedOverrideAction,
   resetPractitionerOverrideAction,
   type AvailabilityActionResult,
+  type AvailabilityConflictView,
 } from "./actions";
 
 const DAY_NAMES = [
@@ -59,6 +60,7 @@ export function PractitionerWeekEditor({
   const color = resolvePractitionerColor(practitionerColor);
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [conflicts, setConflicts] = useState<AvailabilityConflictView[]>([]);
   const [editingDow, setEditingDow] = useState<number | null>(null);
   const [draft, setDraft] = useState<{ is_open: boolean; open: string; close: string }>({
     is_open: true,
@@ -78,10 +80,12 @@ export function PractitionerWeekEditor({
 
   function run(action: () => Promise<AvailabilityActionResult>, okText: string, onOk?: () => void) {
     setMsg(null);
+    setConflicts([]);
     startTransition(async () => {
       const r = await action();
       if (r.ok) {
         setMsg({ ok: true, text: okText });
+        setConflicts(r.conflicts ?? []);
         setEditingDow(null);
         setConfirmResetWeek(false);
         onOk?.();
@@ -184,6 +188,32 @@ export function PractitionerWeekEditor({
         >
           {msg.text}
         </p>
+      )}
+
+      {conflicts.length > 0 && (
+        <div
+          role="alert"
+          data-testid="availability-conflicts"
+          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+        >
+          <p className="font-medium">
+            {conflicts.length === 1
+              ? `1 booked appointment is now outside ${practitionerName}’s hours.`
+              : `${conflicts.length} booked appointments are now outside ${practitionerName}’s hours.`}
+          </p>
+          <p className="mt-1">
+            {conflicts.length === 1
+              ? "It is still booked. Nothing was moved or cancelled. Reschedule it from the calendar if it should change."
+              : "They are still booked. Nothing was moved or cancelled. Reschedule them from the calendar if they should change."}
+          </p>
+          <ul className="mt-2 list-disc pl-5">
+            {conflicts.map((c) => (
+              <li key={`${c.date}-${c.start}`}>
+                {c.date}, {c.start} to {c.end}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">

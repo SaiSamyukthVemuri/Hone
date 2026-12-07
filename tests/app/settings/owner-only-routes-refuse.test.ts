@@ -120,6 +120,7 @@ const OWNER_ONLY_ROUTES: Record<string, string> = {
 const PRACTITIONER_ROUTES = [
   "settings/page.tsx",
   "profile/page.tsx",
+  "my-availability/page.tsx",
   "calendar/page.tsx",
   "calendar/[view]/page.tsx",
 ].map((p) => p.replace(/^settings\//, ""));
