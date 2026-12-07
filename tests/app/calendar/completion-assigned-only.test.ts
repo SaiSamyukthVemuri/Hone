@@ -13,7 +13,8 @@ const state: {
   rpcError: { message: string; code?: string } | null;
   rpcCalls: Array<Record<string, unknown>>;
   reads: string[];
-} = { practitioner: { id: "p1", role: "practitioner", active: true }, assignment: null, rpcError: null, rpcCalls: [], reads: [] };
+  readFails: boolean;
+} = { practitioner: { id: "p1", role: "practitioner", active: true }, assignment: null, rpcError: null, rpcCalls: [], reads: [], readFails: false };
 
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner: state.practitioner, studio: { id: "studio-1", timezone: "UTC" } }),
@@ -25,7 +26,8 @@ vi.mock("@/lib/supabase/server", () => ({
       const q = {
         select: () => q,
         eq: () => q,
-        maybeSingle: async () => ({ data: state.assignment, error: null }),
+        maybeSingle: async () =>
+          state.readFails ? { data: null, error: { code: "08006", message: "connection failure" } } : { data: state.assignment, error: null },
       };
       return q;
     },
@@ -57,6 +59,7 @@ beforeEach(() => {
   state.rpcError = null;
   state.rpcCalls = [];
   state.reads = [];
+  state.readFails = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -75,6 +78,13 @@ describe("markAppointmentCompleteAction: assigned practitioner or owner", () => 
   ])("%s appointment is refused with one sentence and the command is never called", async (_l, assignment) => {
     state.assignment = assignment;
     expect(await markAppointmentCompleteAction(fd())).toEqual({ ok: false, error: NOT_ALLOWED });
+    expect(state.rpcCalls).toEqual([]);
+  });
+
+  it("a failed assignment read says completion could not be checked (not that it isn't theirs) and calls no command", async () => {
+    state.readFails = true;
+    const r = await markAppointmentCompleteAction(fd());
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/^Could not check this appointment/) });
     expect(state.rpcCalls).toEqual([]);
   });
 

@@ -649,12 +649,23 @@ export async function markAppointmentCompleteAction(
   // friendly refusal, not the authority. Nothing financial is read on this path.
   if (practitioner.role !== "owner") {
     const supabase = await createClient();
-    const { data: assignment } = await supabase
+    const { data: assignment, error: assignmentErr } = await supabase
       .from("appointments")
       .select("practitioner_id")
       .eq("id", appointmentId)
       .eq("studio_id", studio.id)
       .maybeSingle();
+    if (assignmentErr) {
+      console.error(
+        JSON.stringify({
+          event: "mark_complete_assignment_read_error",
+          code: dbErrorCode(assignmentErr),
+          appointmentId,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      return { ok: false, error: "Could not check this appointment. Try again, and contact support if it keeps happening." };
+    }
     if (!assignment || !canCompleteAppointment(practitioner, assignment.practitioner_id as string | null)) {
       return { ok: false, error: COMPLETION_NOT_ALLOWED_MESSAGE };
     }
