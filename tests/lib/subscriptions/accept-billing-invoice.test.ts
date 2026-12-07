@@ -171,7 +171,7 @@ describe("acceptBillingInvoice: customer.subscription.updated mirrors the cancel
     Object.assign(s.sub, { cancel_at: 1_801_000_000, cancel_at_period_end: true }, over);
     s.event.type = "customer.subscription.updated";
     s.event.object.id = "sub_a";
-    const record = vi.fn(async () => undefined);
+    const record = vi.fn(async () => true);
     const run = () => acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
       retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, undefined, record);
     return { ...s, record, run };
@@ -215,7 +215,7 @@ describe("acceptBillingInvoice: the first invoice carries a schedule set before 
   function provisioning(after: { cancel_at: number | null; cancel_at_period_end: boolean }) {
     const s = setup("solo");
     const reads: string[] = [];
-    const record = vi.fn(async (_command: Record<string, unknown>) => true);
+    const record = vi.fn(async () => true);
     const run = () => acceptBillingInvoice("raw", "sig", {
       constructEvent: () => s.event,
       readInvoice: async () => s.invoice,
