@@ -236,6 +236,7 @@ export async function POST(req: Request): Promise<Response> {
     if (event.state) optedAt = new Date(event.state.occurredAt).toISOString();
   }
 
+  // Constraint: a partial opt-out failure must not return 200, or Twilio will not retry.
   const successfullyOptedOutClients: Array<{ id: string; studio_id: string }> = [];
   let optOutErrors = 0;
   for (const matched of stopLifted ? [] : matchedClients) {
@@ -352,6 +353,7 @@ export async function POST(req: Request): Promise<Response> {
       .from("audit_logs")
       .insert(prospectAuditRows);
     if (prospectAuditErr) {
+      // Constraint: an audit failure never undoes the opt-out.
       logError("twilio_inbound_prospect_audit_insert_failed", {
         successfulCount: successfullyOptedOutProspects.length,
         code: dbErrorCode(prospectAuditErr),
