@@ -206,3 +206,76 @@ describe("acceptBillingInvoice: customer.subscription.updated mirrors the cancel
     }
   });
 });
+
+// Codex P2 4822425922 (#1878): a cancellation scheduled at Stripe before the first invoice provisions the studio (a late
+// webhook, or a purchase held for the operator) reaches customer.subscription.updated while the purchase is not yet paid,
+// so the mirror cannot match it. Provisioning must therefore copy the schedule itself, read from Stripe AFTER the
+// provisioning command, or Hone shows Active with no notice and no Undo while Stripe ends the subscription.
+describe("acceptBillingInvoice: the first invoice carries a schedule set before provisioning", () => {
+  function provisioning(after: { cancel_at: number | null; cancel_at_period_end: boolean }) {
+    const s = setup("solo");
+    const reads: string[] = [];
+    const record = vi.fn(async (_command: Record<string, unknown>) => true);
+    const run = () => acceptBillingInvoice("raw", "sig", {
+      constructEvent: () => s.event,
+      readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => {
+        reads.push(s.apply.mock.calls.length === 0 ? "before" : "after");
+        return s.apply.mock.calls.length === 0 ? s.sub : { ...s.sub, ...after };
+      },
+    } as never, ENV_ON, s.apply, undefined, record);
+    return { ...s, record, reads, run };
+  }
+
+  it("records Stripe's schedule, read after the provisioning command, with the invoice event's time", async () => {
+    const p = provisioning({ cancel_at: 1_801_000_000, cancel_at_period_end: true });
+    expect(await p.run()).toBe(200);
+    expect(p.apply).toHaveBeenCalledTimes(1);
+    expect(p.reads).toEqual(["before", "after"]);
+    expect(p.record).toHaveBeenCalledTimes(1);
+    expect(p.record).toHaveBeenCalledWith({
+      p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER,
+      p_cancel_at: new Date(1_801_000_000 * 1000).toISOString(),
+      p_event_at: new Date(1_800_000_000 * 1000).toISOString(),
+    });
+    expect(p.apply.mock.invocationCallOrder[0]).toBeLessThan(p.record.mock.invocationCallOrder[0]);
+  });
+
+  it("a period-end flag without a date records the item's period end; no schedule records none", async () => {
+    const flag = provisioning({ cancel_at: null, cancel_at_period_end: true });
+    await flag.run();
+    expect(flag.record).toHaveBeenCalledWith(expect.objectContaining({ p_cancel_at: new Date(2_000_000_000 * 1000).toISOString() }));
+    const none = provisioning({ cancel_at: null, cancel_at_period_end: false });
+    await none.run();
+    expect(none.record).toHaveBeenCalledWith(expect.objectContaining({ p_cancel_at: null }));
+  });
+
+  it("a schedule the store cannot write fails the delivery, so Stripe redelivers the invoice", async () => {
+    const p = provisioning({ cancel_at: 1_801_000_000, cancel_at_period_end: true });
+    p.record.mockRejectedValueOnce(new Error("billing_store_unavailable"));
+    await expect(p.run()).rejects.toThrow("billing_store_unavailable");
+  });
+
+  it("a renewal invoice copies no schedule", async () => {
+    const p = provisioning({ cancel_at: 1_801_000_000, cancel_at_period_end: true });
+    p.invoice.reason = "subscription_cycle";
+    expect(await p.run()).toBe(200);
+    expect(p.apply.mock.calls[0][0].p_kind).toBe("renewal_paid");
+    expect(p.record).not.toHaveBeenCalled();
+  });
+
+  it("an update that matches no paid purchase is acknowledged but leaves a reconciliation marker", async () => {
+    const s = setup("studio");
+    Object.assign(s.sub, { cancel_at: 1_801_000_000, cancel_at_period_end: true });
+    s.event.type = "customer.subscription.updated";
+    s.event.object.id = "sub_a";
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const record = vi.fn(async () => false);
+    const status = await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, undefined, record);
+    expect(status).toBe(200);
+    const logged = errors.mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(logged).toEqual([expect.objectContaining({ event: "billing_cancel_schedule_unmatched", attempt_id: ATTEMPT, subscription_id: "sub_a" })]);
+    errors.mockRestore();
+  });
+});
