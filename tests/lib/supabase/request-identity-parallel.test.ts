@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   membershipUserIds: [] as string[],
   events: [] as string[],
   releaseGetUser: null as null | (() => void),
+  rawToken: null as string | null,
 }));
 
 function tokenFor(sub: string): string {
@@ -36,7 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
         data: {
           session: state.sessionUser
             ? {
-                access_token: tokenFor(state.sessionUser.id),
+                access_token: state.rawToken ?? tokenFor(state.sessionUser.id),
                 get user(): never {
                   throw new Error("session.user read: auth-js warns that it is unverified");
                 },
@@ -93,6 +94,7 @@ beforeEach(() => {
   state.membershipUserIds = [];
   state.events = [];
   state.releaseGetUser = null;
+  state.rawToken = null;
 });
 
 describe("request identity reads membership while getUser verifies the token", () => {
@@ -127,6 +129,19 @@ describe("request identity reads membership while getUser verifies the token", (
     expect(value.studio.id).toBe("studio-alice");
     expect(state.membershipUserIds).toEqual(["alice"]);
   });
+
+  it.each(["garbage", "a.!!!.c", `x.${Buffer.from("null").toString("base64url")}.y`, `x.${Buffer.from('{"sub":7}').toString("base64url")}.y`])(
+    "a malformed token (%s) never throws: getUser decides",
+    async (raw) => {
+      state.rawToken = raw;
+      state.sessionUser = ALICE;
+      state.verifiedUser = ALICE;
+      const value = await resolveWhenGetUserStarts(queries.getCurrentPractitionerWithStudio());
+      expect(value.studio.id).toBe("studio-alice");
+      expect(state.getUserTokens).toEqual([raw]);
+      expect(state.membershipUserIds).toEqual(["alice"]);
+    },
+  );
 
   it("no session is anonymous and calls neither getUser nor the membership read", async () => {
     await expect(queries.getCurrentPractitionerWithStudio()).rejects.toThrow("REDIRECT /login");
