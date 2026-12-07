@@ -29,7 +29,7 @@ afterAll(async () => {
   await closePool();
 });
 
-type Q = (t: string, p?: unknown[]) => Promise<{ rows: any[] }>;
+type Q = (t: string, p?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
 const asOwner = <T,>(s: PaymentScenario, fn: (q: Q) => Promise<T>) => asUser(s.practitionerUserId, fn);
 const current = (s: PaymentScenario) =>
   adminQuery(`select * from public.studio_tax_settings where studio_id = $1 order by version desc limit 1`, [s.studioId]).then((r) => r.rows[0]);
