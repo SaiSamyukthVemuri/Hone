@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 
+// The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+
 // SMS-00 — a fenced deployment skips an appointment SMS BEFORE the claim.
 //
 // Vercel previews run against the production database, so a claim there spends

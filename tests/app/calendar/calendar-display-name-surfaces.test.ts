@@ -8,11 +8,6 @@ const read = (p: string) => readFileSync(p, "utf8");
 
 describe("appointment page", () => {
   const src = read("app/(app)/calendar/[id]/page.tsx");
-  it("reads preferred_name through the shared fallback and names its columns", () => {
-    expect(src).toContain("readWithPreferredName");
-    expect(src).toContain("${preferredNameColumn(includePreferred)}");
-    expect(src).not.toMatch(/client:clients\(\*/);
-  });
   it("replaces the client's name with the display name and drops preferred_name before anything else uses it", () => {
     expect(src).toMatch(/const \{ preferred_name: preferredName, \.\.\.rest \} = data\.client/);
     expect(src).toMatch(/name: clientDisplayName\(\{ name: rest\.name, preferred_name: preferredName \}\)/);

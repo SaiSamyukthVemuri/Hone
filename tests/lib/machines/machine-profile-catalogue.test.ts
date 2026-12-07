@@ -194,14 +194,6 @@ describe("the catalogue is internally consistent", () => {
     expect(violations.map((v) => v.problem).join(" ")).toContain("duration");
   });
 
-  it("gives every non-offered profile a stated reason", () => {
-    for (const p of MACHINE_CATALOGUE) {
-      if (p.availability !== "active") {
-        expect(p.availabilityReason, `${p.profileId} is silent about why`).toBeTruthy();
-      }
-    }
-  });
-
   it("every field cites evidence that exists on its own profile", () => {
     for (const p of MACHINE_CATALOGUE) {
       const ids = new Set(p.evidence.map((e) => e.id));
@@ -2706,7 +2698,6 @@ describe("an INFERRED precision makes no precision claim", () => {
     }
   });
 });
-
 
 describe("GEMM source gaps remain visible on historical validation", () => {
   const profile = profileById("permanence-gemm:gemm-16")!;

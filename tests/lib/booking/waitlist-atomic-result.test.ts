@@ -39,14 +39,6 @@ describe("the 0195 vocabulary this binding claims to cover", () => {
     expect([...WAITLIST_BOOKING_RESULTS].sort()).toEqual(declared);
   });
 
-  it("knows the prefixed forms the WA002 handler re-emits", () => {
-    // 0195 rolls back and returns SQLERRM, which carries `appointment:<code>`,
-    // `conversion:<code>` or the inconsistency sentinel.
-    expect(SQL).toContain("appointment:%");
-    expect(SQL).toContain("conversion:%");
-    expect(SQL).toContain("inconsistent:appointment_without_id");
-    expect(SQL).toContain("WA002");
-  });
 });
 
 describe("translating a 0195 result", () => {

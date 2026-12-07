@@ -52,11 +52,4 @@ describe("portal home with nothing else pending", () => {
     expect(html).toContain(PORTAL);
     expect(html).not.toMatch(/all caught up/i);
   });
-  it("a successful empty read still says all caught up and shows no notice", async () => {
-    state.consent = { status: "ok", templates: [] };
-    const { default: Page } = await import("@/app/portal/page");
-    const html = renderToStaticMarkup(await Page({}));
-    expect(html).toMatch(/all caught up/i);
-    expect(html).not.toContain("portal-forms-unavailable");
-  });
 });

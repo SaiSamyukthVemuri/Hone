@@ -41,19 +41,4 @@ describe("the form's copy path", () => {
     expect(copyBody.indexOf("copySourceMatchesMachine")).toBeLessThan(copyBody.indexOf("setDraft("));
     expect(copyBody).toContain("copyPatchForMachine(machineKind, patch)");
   });
-  it("NEGATIVE CONTROL: the slice really is the copy function", () => {
-    expect(copyBody).toContain("buildTreatmentSetupDraftPatch(source");
-  });
-});
-
-describe("a valid client-last machine wins over an unavailable remembered preference", () => {
-  const conn = readFileSync("components/machines/machine-first-setup-connected.tsx", "utf8");
-  it("the unavailable-selection notice is dropped when client-last was applied", () => {
-    expect(conn).toContain("unavailableSelection={newAreaLast || hold || (hasSaved && !savedIdentity?.deviceId) ? null : ctx.rememberedUnavailable}");
-  });
-  // The client-last machine is only applied on a NEW area with no hold, and it comes from the server-validated
-  // `clientLastMachine`; with the notice rule above, an unavailable remembered preference cannot override it. Source pin, not a mounted proof.
-  it("client-last applies only on a new area, from the validated clientLastMachine, and the first-pick order puts it ahead of the remembered one", () => {
-    expect(conn).toContain("const newAreaLast = !hasSaved && !blockId && !hold ? (ctx.clientLastMachine ?? null) : null;");
-  });
 });

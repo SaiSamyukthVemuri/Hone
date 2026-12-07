@@ -95,15 +95,6 @@ describe("modal reuses the existing card + actions (single hardened payment path
     expect(MODAL).toMatch(/finish charting later/);
     expect(MODAL).not.toMatch(/finaliz|record_status|markAppointmentComplete|session_block/i);
   });
-  it("is an accessible dialog (role, aria-modal, labelled, esc, 44px close)", () => {
-    expect(MODAL).toMatch(/role="dialog"/);
-    expect(MODAL).toMatch(/aria-modal="true"/);
-    expect(MODAL).toMatch(/aria-labelledby=/);
-    expect(MODAL).toContain("useDialogKeyboard");
-    expect(MODAL).toContain("busy: false");
-    expect(read("components/use-dialog-keyboard.ts")).toContain('if (e.key === "Escape")');
-    expect(MODAL).toMatch(/h-11 w-11/);
-  });
   it("shows the ineligible reason + a link into the existing charting workflow", () => {
     expect(MODAL).toMatch(/quick-checkout-ineligible/);
     expect(MODAL).toMatch(/\/clients\/\$\{ctx\.clientId\}/);

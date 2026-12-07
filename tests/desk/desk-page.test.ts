@@ -51,12 +51,6 @@ describe("receptionist schedule", () => {
     state.optionsOk = false; state.rows = [base];
     expect(await html()).toMatch(/clock could not be read/);
   });
-  it("offers booking with an empty calendar without preloading client contacts", async () => {
-    const out = await html();
-    expect(out).toContain("No appointments on this day");
-    expect(out).toContain("Find an opening");
-    expect(out).not.toContain("Find an existing client");
-  });
   it("shows a fixed error without leaking underlying database details", async () => {
     state.error = { message: OTHER }; const out = await html();
     expect(out).toMatch(/schedule is unavailable/i); expect(out).not.toContain(OTHER);

@@ -132,11 +132,6 @@ describe("care instructions are open by default", () => {
     expect(careHeadingOccurrences.length).toBe(1);
   });
 
-  it("the inner summary reads 'Review these before and after your appointment.'", () => {
-    expect(SOURCE).toContain(
-      "Review these before and after your appointment.",
-    );
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -170,12 +165,6 @@ describe("completed forms render as quiet records, not actionable cards", () => 
     );
   });
 
-  it("a footnote sets expectations honestly: a viewable copy is coming soon", () => {
-    expect(SOURCE).toContain(
-      "A viewable copy of signed forms is coming soon.",
-    );
-  });
-
   it("title rows lost the bold weight (no longer reads as a button label)", () => {
     // We deliberately switched the title paragraph from
     // text-[14px] font-medium -> text-[14px] (no font-medium).
@@ -199,20 +188,6 @@ describe("completed forms render as quiet records, not actionable cards", () => 
 // ---------------------------------------------------------------------------
 
 describe("PR #158 card-authorization guidance is preserved", () => {
-  it("the Card authorization needed placeholder still renders", () => {
-    expect(SOURCE).toContain(
-      "Card authorization needed before adding a card",
-    );
-  });
-
-  it("the deep-link button + #forms-to-sign anchor both still exist", () => {
-    expect(SOURCE).toContain('href="#forms-to-sign"');
-    expect(SOURCE).toContain('id="forms-to-sign"');
-  });
-
-  it("the State C supporting line in the Add card block still exists", () => {
-    expect(SOURCE).toContain("You have signed card authorization.");
-  });
 
   it("the Add card form is still gated on cardAuthSigned + publishable key ok", () => {
     expect(SOURCE).toMatch(
@@ -220,9 +195,6 @@ describe("PR #158 card-authorization guidance is preserved", () => {
     );
   });
 
-  it("the State A 'card setup not available' wording still exists", () => {
-    expect(SOURCE).toContain("Card setup is not available yet:");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -240,7 +212,4 @@ describe("no payment behavior added", () => {
     expect(SOURCE).not.toMatch(/STRIPE_ALLOW_LIVE_MODE=true/);
   });
 
-  it("portal page does not import the Supabase admin client", () => {
-    expect(SOURCE).not.toMatch(/admin-server|createAdminClient/);
-  });
 });

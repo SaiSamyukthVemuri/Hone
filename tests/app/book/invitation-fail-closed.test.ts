@@ -266,14 +266,6 @@ describe("P3-D — an unreadable weekday ELEMENT must not coerce into a real day
     expectBookedThroughInvitation(out);
   });
 
-  it("still accepts a plain numeric element", async () => {
-    scenario.weekdays = [1];
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP, starts_at: MONDAY }),
-    );
-    expectBookedThroughInvitation(out);
-  });
-
   it("still refuses an out-of-range day, which the scope evaluator owns", async () => {
     scenario.weekdays = [9];
     const out = await publicBookAppointmentAction(

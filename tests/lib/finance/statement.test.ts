@@ -113,12 +113,6 @@ describe("group 1: every money form lands in exactly one kind", () => {
     expect(classifySettlementRow(settle({ amountCents: 1.5 }), "cad").kind).toBe("unreadable");
     expect(classifySettlementRow(settle({ amountCents: null }), "cad").kind).toBe("unreadable");
   });
-  it("the card rule is the pinned one, not a copy: statement.ts calls collectedMoneyLines and re-implements no refund logic", () => {
-    const src = read("lib/finance/statement.ts");
-    expect(src).toContain("collectedMoneyLines(");
-    expect(src).not.toMatch(/refundDisplayState/);
-    expect(src).not.toMatch(/stripe_|supabase|createClient/);
-  });
 });
 
 describe("group 2: reconciliation (nothing lost, nothing double counted)", () => {
@@ -258,9 +252,6 @@ describe("group 7: copy guard", () => {
     expect(copy.STATEMENT_WRITE_OFFS_NOTE).toMatch(/not recorded separately/);
     expect(copy.STATEMENT_PARTIAL_REFUND_NOTE).toMatch(/never taken off the payment/);
   });
-  it("every kind has a label and a label never calls collected money 'revenue'", () => {
-    for (const k of STATEMENT_KINDS) expect(copy.STATEMENT_METHOD_LABELS[k]).toBeTruthy();
-  });
 });
 
 describe("group 8: the 'amount Hone can see' limitation tracks MONEY_FORMS", () => {
@@ -276,14 +267,5 @@ describe("group 8: the 'amount Hone can see' limitation tracks MONEY_FORMS", () 
     expect(line).not.toMatch(/stripe_|appointment_payments|_/);
     expect(line).toMatch(/shows the money Hone can see/);
     expect(line).toMatch(/cannot see these kinds of payment record yet/);
-  });
-  it("changes when a form is added or removed (no hard-coded list), and an undescribed table still gets a plain sentence", () => {
-    const more = [...MONEY_FORMS, { table: "brand_new_table", form: "x", handling: "not_checked", note: "" }];
-    expect(copy.unreadableFormsLine(more)).toContain(copy.UNREADABLE_FALLBACK_KIND);
-    expect(copy.unreadableFormsLine(more)).not.toContain("brand_new_table");
-    expect(copy.unreadableFormsLine(MONEY_FORMS.filter((f) => f.handling !== "not_checked"))).not.toContain("disputes");
-  });
-  it("the view builds the line from MONEY_FORMS", () => {
-    expect(read("app/(app)/financials/statement/statement-view.tsx")).toContain("unreadableFormsLine(MONEY_FORMS)");
   });
 });

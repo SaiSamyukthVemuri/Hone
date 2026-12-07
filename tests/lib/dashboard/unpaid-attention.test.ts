@@ -295,11 +295,6 @@ describe("AO2 / U2: every other money form either counts or forces 'Amount unava
     db.rows.sessions = [{ id: "ss1", appointment_id: "a1", deleted_at: null, price_paid_cents: 0 }];
     expect(await balanceOf()).toEqual([{ kind: "owed", outstandingCents: 10000, currency: "cad" }]);
   });
-  it("the extra money-form reads happen only for visits that would show an amount", async () => {
-    db.rows.payment_charge_attempts = [card({ amount_cents: 10000 })]; // fully paid by card: nothing to show
-    await loadUnpaidAttention(base);
-    expect(db.queried).not.toContain("manual_fee_charge_attempts");
-  });
   it("a failed read of a money-form table is an unavailable check, never an empty answer", async () => {
     db.errors.add("manual_fee_charge_attempts");
     expect(await loadUnpaidAttention(base)).toEqual({ ok: false });

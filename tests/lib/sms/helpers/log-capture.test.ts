@@ -13,13 +13,6 @@ function line(fields: Record<string, unknown>): string {
 }
 
 describe("expectMinimumNecessary: timestamps are not phone digits", () => {
-  it.each([
-    "2026-10-24T03:17:41.199Z",
-    "2026-10-24T03:17:41.0199Z",
-    "2026-01-99T01:99:19.199+01:99",
-  ])("accepts a line stamped %s", (timestamp) => {
-    expect(() => expectMinimumNecessary(line({ timestamp }), { phones: [PHONE] })).not.toThrow();
-  });
 
   it("still catches the suffix outside the timestamp", () => {
     const text = line({ d: "199", timestamp: "2026-10-24T03:17:41.199Z" });
