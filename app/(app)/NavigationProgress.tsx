@@ -38,9 +38,11 @@ export function NavigationProgress() {
     const onClick = (event: MouseEvent) => {
       if (!isInAppNavigation(event)) return;
       clearTimeout(pending);
+      const startedAt = window.location.href;
       // Constraint: decide after every click listener ran, so a guard's hold wins in either order.
       pending = setTimeout(() => {
-        if (!held.has(event)) setPhase("loading");
+        if (held.has(event) || window.location.href !== startedAt) return;
+        setPhase("loading");
       }, 0);
     };
     const onHeld = (event: Event) => {

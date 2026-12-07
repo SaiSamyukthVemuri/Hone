@@ -115,6 +115,20 @@ describe("the navigation progress bar", () => {
     expect(phase()).toBe("idle");
   });
 
+  it("does not start after a navigation that committed before it could", () => {
+    const a = link("/clients");
+    act(() => {
+      a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+      window.history.pushState(null, "", "/clients");
+    });
+    nav.pathname = "/clients";
+    render();
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+    expect(phase()).toBe("idle");
+  });
+
   it("clears itself if a click never navigates", () => {
     click(link("/clients"));
     act(() => {
