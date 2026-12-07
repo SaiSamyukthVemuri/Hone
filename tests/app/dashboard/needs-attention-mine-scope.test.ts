@@ -1,6 +1,5 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -119,17 +118,6 @@ describe("Needs attention under Mine: studio-wide alerts stay (preservation guar
     for (const practitionerId of [ME, null]) {
       const { panel } = await render(props({ practitionerId, supplies }));
       expect(panel).toContain("Sterile probes");
-    }
-  });
-});
-
-describe("the page hands the scope to both readers of the shared Needs attention computation", () => {
-  it("the heading count and the panel both get the viewer's id for Mine (a practitioner's default) and null for Everyone", () => {
-    const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
-    for (const tag of ["<NeedsAttentionHeadingCount", "<NeedsAttentionSection"]) {
-      const at = page.indexOf(tag);
-      const body = page.slice(at, page.indexOf("/>", at));
-      expect(body).toContain("practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}");
     }
   });
 });

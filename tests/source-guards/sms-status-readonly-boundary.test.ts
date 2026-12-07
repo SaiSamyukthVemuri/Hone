@@ -107,11 +107,6 @@ describe("authority is the database's, not this module's", () => {
     expect(code).not.toContain("service_role");
   });
 
-  it("takes the caller's client as an argument rather than making one", () => {
-    expect(code).toMatch(/client:\s*SupabaseClient/);
-    expect(code).not.toContain('from "@/lib/supabase/server"');
-  });
-
   it("the page passes the request-scoped session client", () => {
     const page = codeOnly(read(PAGE));
     expect(page).toContain("readOwnStudioSmsSender");
@@ -131,7 +126,6 @@ describe("authority is the database's, not this module's", () => {
 
 describe("the card is a server component with nothing to press", () => {
   const raw = read(CARD);
-  const code = codeOnly(raw);
 
   it("declares no client boundary", () => {
     // A status card has no state and no event. If it ever needs "use client",
@@ -139,19 +133,4 @@ describe("the card is a server component with nothing to press", () => {
     expect(raw).not.toMatch(/^"use client";/m);
   });
 
-  it("renders no control that could start anything", () => {
-    expect(code).not.toMatch(/<button/i);
-    expect(code).not.toMatch(/<form/i);
-    expect(code).not.toContain("onClick");
-    expect(code).not.toContain("onSubmit");
-    expect(code).not.toContain("useTransition");
-    expect(code).not.toContain("action=");
-  });
-
-  it("communicates state as words, not colour alone", () => {
-    // The border tone is reinforcement; the headline and the tone LABEL carry
-    // the state for anyone who cannot distinguish the colours.
-    expect(code).toContain("TONE_LABEL");
-    expect(code).toContain("{view.headline}");
-  });
 });

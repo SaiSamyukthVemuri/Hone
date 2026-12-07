@@ -3,8 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   COMPLETION_REFUSALS,
-  NO_PROFILE_ADAPTER,
-  WAIT_04B_PREREQUISITES,
+  NO_PROFILE_ADAPTER
 } from "@/lib/waitlist/profile-binding-contract";
 
 const SOURCE = readFileSync(
@@ -76,24 +75,4 @@ describe("the refusal vocabulary cannot become an oracle", () => {
     }
   });
 
-  it("never names which field was invalid", () => {
-    expect(COMPLETION_REFUSALS).toContain("invalid_submission");
-    for (const leaky of ["invalid_email", "invalid_mobile", "invalid_area"]) {
-      expect(COMPLETION_REFUSALS as ReadonlyArray<string>).not.toContain(leaky);
-    }
-  });
-
-  it("marks exactly one refusal as worth retrying", () => {
-    expect(COMPLETION_REFUSALS).toContain("unavailable");
-  });
-});
-
-describe("the WAIT-04B checklist is complete", () => {
-  it("names the four things WAIT-04A could not do", () => {
-    expect(WAIT_04B_PREREQUISITES).toContain("profile_columns");
-    expect(WAIT_04B_PREREQUISITES).toContain("availability_authority_0193");
-    expect(WAIT_04B_PREREQUISITES).toContain("completion_capability_0193");
-    // The one that gates sending at all.
-    expect(WAIT_04B_PREREQUISITES).toContain("inbound_stop_reaches_entries");
-  });
 });

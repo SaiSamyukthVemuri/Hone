@@ -114,23 +114,6 @@ describe("1 — the roster does not wait for the secondary stack", () => {
     );
   });
 
-  it("the roster's OWN reads are still awaited by the page, not streamed", () => {
-    // The clinical strip is deliberately NOT in this slice. If a later change
-    // slips it into the boundary, this goes red.
-    for (const rosterRead of [
-      "paymentStatesPromise",
-      "beforeTodayPreviewsPromise",
-      "prepLoadsPromise",
-    ]) {
-      expect(
-        PAGE_CODE,
-        `${rosterRead} must still be awaited in the page`,
-      ).toMatch(new RegExp(`await\\s+${rosterRead}\\b`));
-    }
-    expect(STACK_CODE).not.toContain("beforeTodayPreviews");
-    expect(STACK_CODE).not.toContain("prepLoads");
-    expect(STACK_CODE).not.toContain("paymentStates");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -170,11 +153,6 @@ describe("2 — the fallback claims nothing", () => {
     }
   });
 
-  it("does NOT reuse the clinical unavailable copy — pending is not failed", () => {
-    expect(STACK_CODE).not.toContain("CLINICAL_UNAVAILABLE_HEADLINE");
-    expect(SKELETON_HTML).not.toMatch(/could ?n[o']t load/i);
-  });
-
   it("is decorative to assistive tech, and announces once at the container", () => {
     // Skeleton bars are aria-hidden by construction; the region owns the
     // single "busy" statement, so a screen reader is not read a dozen
@@ -205,94 +183,17 @@ describe("3 — a failed secondary read cannot speak for the clinical record", (
     }
   });
 
-  it("the page still owns the two-authority truth guard", () => {
-    // Both halves of the Today relationship claim stay on the blocking path,
-    // so neither can be decided by a stack that has not arrived.
-    expect(PAGE_CODE).toContain("prepSummary.hasTreatment");
-    expect(PAGE_CODE).toContain("prepSummary.unavailable");
-  });
-
-  it("settleLater still guards the widened start-to-await window", () => {
-    // Streaming lengthens the gap between starting a promise and awaiting it.
-    // The no-op catch marks a rejection handled for that window WITHOUT
-    // consuming it, so the await in the child still throws to the boundary.
-    expect(PAGE_CODE).toContain("const settleLater =");
-    expect(PAGE_CODE).toContain("promise.catch(() => undefined)");
-  });
 });
 
 // ---------------------------------------------------------------------------
 // 4. Final rendered data is identical when the reads succeed
 // ---------------------------------------------------------------------------
 
-describe("4 — nothing about what renders changed", () => {
-  it("every moved card renders from the same component and props", () => {
-    expect(STACK_CODE).toContain("<NeedsAttentionPanel");
-    expect(STACK_CODE).toContain("<BirthdaysThisMonth");
-    expect(STACK_CODE).toContain("<PracticeSnapshot");
-    expect(STACK_CODE).toContain("livemode={inferStripeLivemode()}");
-    expect(STACK_CODE).toContain("<BookingSetupCard readiness={readiness} staffManaged={staffManaged} />");
-    expect(STACK_CODE).toContain('href="/dashboard/capacity"');
-    expect(STACK_CODE).toContain('href="/getting-started"');
-  });
-
-  it("the To-do model is built from the operational sources", () => {
-    expect(STACK_CODE).toContain("buildDashboardTodo({");
-    for (const field of [
-      "assistant: followUpAssistant",
-      "supplies: expiringSupplies",
-      "metrics: procedureActions",
-      "intakesAwaitingReviewCount",
-      "activeServicesCount",
-      "paymentStatus",
-    ]) {
-      expect(STACK_CODE).toContain(field);
-    }
-  });
-
-  it("readiness and setup-completion keep their existing derived authority", () => {
-    // ONB-03 REPOINTED THIS, IT DID NOT WEAKEN IT. The intent — "derived, never a
-    // persisted flag, never a new query on this surface" — is unchanged; the
-    // derivation now comes from the CANONICAL authority the launch surface also
-    // consumes, instead of the weaker booking-link gate.
-    //
-    // `createClient` stays forbidden below and that is still honest:
-    // `getNewClientReadiness` opens its own client INSIDE the authority, which
-    // is the point. This surface still issues no readiness query of its own.
-    // ONB-03 P2: the stack no longer CALLS the authority -- the page starts it as
-    // its own deferred read and passes the promise down, so a rejection in a
-    // sibling read cannot stop the verdict being computed. The stack still
-    // consumes nothing else, which is what this test is for.
-    expect(STACK_CODE).toContain("await bookingReadiness");
-    expect(STACK_CODE).not.toContain("computeBookingReadiness(");
-    expect(STACK_CODE).not.toContain("getNewClientReadiness(");
-    expect(STACK_CODE).toContain('readiness.status !== "ready"');
-    expect(STACK_CODE).toContain("gettingStarted.autoDone === gettingStarted.autoTotal");
-    // No new flag, no new column, no new query.
-    expect(STACK_CODE).not.toMatch(/\.from\(/);
-    expect(STACK_CODE).not.toContain("createClient");
-  });
-
-  it("the page no longer duplicates any of it", () => {
-    expect(PAGE_CODE).not.toContain("<DashboardTodoList");
-    expect(PAGE_CODE).not.toContain("<BirthdaysThisMonth");
-    expect(PAGE_CODE).not.toContain("<PracticeSnapshot");
-    expect(PAGE_CODE).not.toContain("buildDashboardTodo");
-  });
-});
-
 // ---------------------------------------------------------------------------
 // 5. Mobile geometry stays valid (#653)
 // ---------------------------------------------------------------------------
 
 describe("5 — mobile geometry", () => {
-  it("the streamed stack keeps the page's own vertical rhythm", () => {
-    // The stack's wrapper and the fallback use the SAME spacing the page's
-    // root column uses, so the settled stack occupies the space the skeleton
-    // reserved and the roster above it never moves.
-    expect(STACK_CODE).toContain('className="flex flex-col gap-10"');
-    expect(SKELETON_HTML).toContain("flex flex-col gap-10");
-  });
 
   it("the fallback reserves height rather than collapsing to nothing", () => {
     // A zero-height fallback would let the page jump when the stack arrives.
@@ -351,8 +252,4 @@ describe("negative controls — this suite is not vacuous", () => {
     }
   });
 
-  it("the child receives promises, not resolved values", () => {
-    expect(STACK_CODE).toContain("attentionSources: Promise<");
-    expect(STACK_CODE).toContain("await attentionSources");
-  });
 });

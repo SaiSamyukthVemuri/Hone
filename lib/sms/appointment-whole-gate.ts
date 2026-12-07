@@ -44,6 +44,8 @@ export function appointmentWholeGate(input: WholeGateInput & { smsType: SmsType 
     purpose: purposeForSmsType(input.smsType),
     sender: input.sender,
     rowStopAt,
+    // Codex P2 4820136861: the legacy grace covers only a row consent recorded before the grace started.
+    rowConsentAt: input.client.sms_consent_at ?? null,
     now: input.now,
   });
 }

@@ -84,7 +84,7 @@ const wholeGate = async (smsType: SmsType) =>
   }).ok && (await sendCheck(smsType));
 
 const sendCheck = async (smsType: SmsType) =>
-  (await checkAppointmentSmsPermission(legacyClientAfterStopStart(), { studioId: STUDIO, phone: PHONE, smsType, sender: SENDER, rowStopAt: STOP_AT })).ok;
+  (await checkAppointmentSmsPermission(legacyClientAfterStopStart(), { studioId: STUDIO, phone: PHONE, smsType, sender: SENDER, rowStopAt: STOP_AT, rowConsentAt: "2026-01-01T00:00:00.000Z" })).ok;
 
 describe("the START read-back uses the send path's grace decision", () => {
   it("grace active: START says texts are back on, and the send check agrees", async () => {

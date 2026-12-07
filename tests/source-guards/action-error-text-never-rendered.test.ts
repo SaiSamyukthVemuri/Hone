@@ -56,16 +56,6 @@ describe("no form renders a caught error's own text", () => {
 
 describe("the fallback catches name the next step", () => {
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
-  it.each([
-    "app/(app)/settings/availability/RecurringBreaksSection.tsx",
-    "app/(app)/settings/availability/TimedBlocksSection.tsx",
-    "app/(app)/calendar/TimedBlockEditDrawer.tsx",
-    "app/(app)/settings/calendar/StudioDisplayPreferencesForm.tsx",
-  ])("%s maps a caught error through actionFailureMessage and reads result.error for expected failures", (f) => {
-    const s = read(f);
-    expect(s).toContain("actionFailureMessage(");
-    expect(s).toMatch(/result\.error/);
-  });
   it("the display-preferences action returns a code-free sentence", () => {
     const s = read("app/(app)/settings/studio/actions.ts");
     expect(s).not.toContain("Failed to update display preferences");

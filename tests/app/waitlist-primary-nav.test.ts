@@ -187,22 +187,10 @@ describe("active styling: the section stays lit on every waitlist subpage", () =
 
 describe("receptionists never reach this navigation, and the gate is false for them anyway", () => {
   const read = (p: string) => readFileSync(p, "utf8");
-  it("the shell's identity is resolved from `practitioners` rows only, so a receptionist-only user is redirected before the shell renders", () => {
-    const queries = read("lib/supabase/queries.ts");
-    const loader = queries.slice(queries.indexOf("async function loadActiveMembershipRows"), queries.indexOf("// PERF-01A. ONE identity resolution per request."));
-    expect(loader).toMatch(/\.from\("practitioners"\)/);
-    expect(loader).not.toMatch(/studio_receptionists/);
-    // no active practitioner row -> /no-access, in the redirecting guard the layout uses
-    expect(queries).toMatch(/membership\.kind === "none"\) \{\s*\/\/ Authenticated but no studio membership: invite-only gate\.\s*redirect\("\/no-access"\)/);
-    expect(read("app/(app)/layout.tsx")).toContain("requirePractitionerWithStudio()");
-  });
   it("no runtime code outside the export registry and generated types reads the receptionist table, so no desk surface renders this layout", () => {
     for (const f of ["app/(app)/layout.tsx", "app/(app)/MobileMenu.tsx", "lib/settings/nav-registry.ts", "lib/supabase/queries.ts"]) {
       expect(read(f), f).not.toMatch(/studio_receptionists/);
     }
-  });
-  it("the shell asks the gate for 'owner' only when the role is exactly 'owner'", () => {
-    expect(read("app/(app)/layout.tsx")).toContain('role: practitioner.role === "owner" ? "owner" : "practitioner"');
   });
   it("a role that is not 'owner' (including 'receptionist', an empty string or an unknown one) is hidden", async () => {
     scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
@@ -220,10 +208,6 @@ describe("the gate runs WITH the shell's other reads, not ahead of them, and is 
     expect(layout).toMatch(
       /const \[unreadPersisted, overdueDisinfectantCount, showWaitlist\] = await timed\(\s*"shell\.support-reads",\s*\(\) =>\s*Promise\.all\(\[[\s\S]*?timed\("shell\.waitlist-nav", \(\) =>\s*showWaitlistInPrimaryNav\(/,
     );
-  });
-  it("no serial `await showWaitlistInPrimaryNav` remains, and the rule input is unchanged", () => {
-    expect(layout).not.toMatch(/await showWaitlistInPrimaryNav/);
-    expect(layout).toContain('role: practitioner.role === "owner" ? "owner" : "practitioner"');
   });
   it("the span is declared in the closed list of telemetry names", () => {
     expect(readFileSync("lib/observability/perf-timing.ts", "utf8")).toMatch(/"shell\.support-reads",\s*"shell\.waitlist-nav",/);

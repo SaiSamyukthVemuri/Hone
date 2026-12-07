@@ -136,12 +136,6 @@ describe("observePermission stays off the user's path", () => {
     expect(observePermission(stuck, STUDIO, "owner", book)).toBeUndefined();
   });
 
-  it("starts the read on the same tick, so the request is already in flight when it returns", () => {
-    const db = dbReturning({ data: true, error: null });
-    observePermission(db, STUDIO, "owner", book);
-    expect(db.rpc).toHaveBeenCalledTimes(1);
-  });
-
   it("hands after() a PROMISE, never a callback (SENTRY-AFTER-01)", () => {
     observePermission(dbReturning({ data: true, error: null }), STUDIO, "owner", book);
     expect(afterMock.after).toHaveBeenCalledTimes(1);

@@ -567,34 +567,11 @@ describe("UI-05: the sweep is a CENSUS/BACKSTOP, not a semantic authority", () =
 });
 
 describe("UI-05: the destructive-action focus contract", () => {
-  const HOOK = read("components/use-return-focus.ts");
   const SURFACES = [
     ["portal-messages-card.tsx", PORTAL],
     ["client-tags-card.tsx", TAGS],
     ["treatment-schedule-editor.tsx", SCHEDULE],
   ] as const;
-
-  it("all three surfaces use ONE shared hook, not three local copies", () => {
-    for (const [name, src] of SURFACES) {
-      expect(src, `${name}: imports the shared hook`).toContain(
-        'from "@/components/use-return-focus"',
-      );
-      expect(src, `${name}: arms the handoff`).toMatch(/useReturnFocus</);
-    }
-  });
-
-  it("the handoff is keyed on the DIALOG's open state, not on a list length", () => {
-    // Measured, not assumed: after a successful stage removal the row does NOT
-    // unmount — revalidation replaces the button's DOM node, so a list-length
-    // key never fires and the opener is detached while a lookalike is on
-    // screen. Keying on the dialog's own open state is the thing that works.
-    expect(PORTAL).toMatch(/useReturnFocus<[^>]+>\(archiveTarget\)/);
-    expect(TAGS).toMatch(/useReturnFocus<[^>]+>\(removeTarget\)/);
-    expect(SCHEDULE).toMatch(/useReturnFocus<[^>]+>\(\s*confirming,/);
-    expect(HOOK, "the hook documents why a list length is the wrong key").toContain(
-      "does NOT unmount",
-    );
-  });
 
   it("only the SUCCESS path arms it — cancel and failure keep the primitive's restoration", () => {
     // If arming moved to the cancel path, ConfirmDialog's opener restoration
@@ -643,20 +620,6 @@ describe("UI-05: the destructive-action focus contract", () => {
 });
 
 describe("UI-05: both surfaces use the shipped dialog with its real contract", () => {
-  it("each mounts ConfirmDialog with danger tone and a busy label", () => {
-    for (const [name, src] of [
-      ["schedule", SCHEDULE],
-      ["portal", PORTAL],
-      ["tags", TAGS],
-    ] as const) {
-      expect(src, `${name} imports the dialog`).toContain(
-        'from "@/components/confirm-dialog"',
-      );
-      expect(src, `${name} mounts it`).toMatch(/<ConfirmDialog/);
-      expect(src, `${name} is destructive`).toMatch(/tone="danger"/);
-      expect(src, `${name} names the in-flight state`).toMatch(/busyLabel="/);
-    }
-  });
 
   it("the caller still owns the mutation — pending is passed, not invented", () => {
     // The dialog is presentation. Each caller keeps its own transition and

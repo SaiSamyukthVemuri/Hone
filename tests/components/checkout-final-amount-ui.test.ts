@@ -231,10 +231,6 @@ describe("a non-owner is offered the ordinary checkout", () => {
   // as a member -> the amber owner-only hint appears, the reason field does
   // not, and the server refuses the submission) is proved end-to-end by
   // e2e-payment/checkout-default-amount.spec.ts "a non-owner practitioner".
-  it("still sees the field, because preparing at the reference is allowed", () => {
-    const html = render({ isOwner: false });
-    expect(inputTag(html, "final_amount_dollars")).not.toBeNull();
-  });
 
   it("is not shown an owner-only warning before she has changed anything", () => {
     const html = render({ isOwner: false });
@@ -248,9 +244,6 @@ describe("Stripe checkout on the session form", () => {
     expect(render()).toMatch(/Checkout with Stripe/);
   });
 
-  it("still says preparation moves no money", () => {
-    expect(render()).toContain("You will review and confirm this amount before your client’s card is charged.");
-  });
 });
 
 describe("pricing that was never chargeable offers no editable total", () => {

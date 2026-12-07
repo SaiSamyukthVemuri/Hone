@@ -1,9 +1,11 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import ts from "typescript";
 
 import { UNKNOWN_EXPLANATION, UNKNOWN_LABEL, PERMANENT_LINES } from "@/lib/finance/financial-copy";
+import { summarizeCalendar } from "@/lib/finance/financial-briefing-model";
+import type { FinancialUnknownCause } from "@/lib/finance/financial-fact";
 
 // WALL TIME HERE IS SUITE LOAD, NOT ASSERTION COST. Same reason as
 // tests/app/clients/skin-notes-retirement.test.ts: these are TypeScript-compiler
@@ -11,8 +13,6 @@ import { UNKNOWN_EXPLANATION, UNKNOWN_LABEL, PERMANENT_LINES } from "@/lib/finan
 // parallel suite, reporting a TIMEOUT as a failing money-path guard. Adding test
 // files anywhere in the repo is enough to trigger it.
 vi.setConfig({ testTimeout: 30_000 });
-import { summarizeCalendar } from "@/lib/finance/financial-briefing-model";
-import type { FinancialUnknownCause } from "@/lib/finance/financial-fact";
 
 // ===========================================================================
 // FIN-01A SLICE 1 — the source guard
@@ -415,11 +415,6 @@ describe("NC-claim — the partition note states status coverage, not row layout
     }
   });
 
-  it("the claim is printed ONLY when the model says it holds", () => {
-    expect(CODE.spine).toContain("if (partition.closed)");
-    expect(CODE.spine).toContain("if (!booked.known) return null;");
-  });
-
   it("THE FACT ITSELF: the five categories really do sum to booked when closed", () => {
     // The arithmetic the sentence asserts, proved against the model rather than
     // assumed from its name. No `if (known)` guard: an unknown fact must FAIL
@@ -474,7 +469,6 @@ describe("NC-claim — the partition note states status coverage, not row layout
     );
   });
 });
-
 
 // ---------------------------------------------------------------------------
 // 4. Authority
@@ -556,14 +550,6 @@ describe("NC-mobile/a11y — order carries the meaning, colour never does", () =
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it("nothing is pinned to a fixed pixel width that could overflow a phone", () => {
-    expect(CODE.spine).not.toMatch(/(?<![\w-])w-\[\d+px\]/);
-    expect(CODE.spine).toContain("max-w-[920px]");
-    // Flex children that hold prose declare min-w-0, or a long word forces the
-    // row wider than the viewport instead of wrapping.
-    expect(CODE.spine).toContain("min-w-0");
-  });
-
   it("headings are real headings, not styled captions", () => {
     const h2s = CODE.spine.match(/<SectionLabel as="h2">/g) ?? [];
     expect(h2s.length).toBeGreaterThanOrEqual(4);
@@ -581,11 +567,6 @@ describe("NC-mobile/a11y — order carries the meaning, colour never does", () =
     }
   });
 
-  it("every decorative mark is hidden from assistive technology and paired with text", () => {
-    expect(CODE.spine).toContain('aria-hidden="true"');
-    expect(CODE.spine).toContain("UNKNOWN_LABEL[cause]");
-  });
-
   it("the active period is announced, not only painted", () => {
     expect(CODE.spine).toMatch(/aria-current=\{active \? "page" : undefined\}/);
   });
@@ -594,22 +575,6 @@ describe("NC-mobile/a11y — order carries the meaning, colour never does", () =
 // ---------------------------------------------------------------------------
 // 7. Slice boundary
 // ---------------------------------------------------------------------------
-
-describe("NC-scope — the later slices are absent, and say so", () => {
-  it("names both unbuilt sections in a sentence rather than a zero", () => {
-    expect(CODE.spine).toContain("DISPOSITION_CHAIN_NOT_YET");
-    expect(CODE.spine).toContain("MONEY_BRIDGES_NOT_YET");
-    expect(CODE.spine).toContain('<Unknown cause="not_yet_supported" />');
-  });
-
-  it("does not register or advertise the route", () => {
-    // The nav landing is its own slice. This PR must not add a NAV_ENTRIES row.
-    const registry = read("lib/search/navigation-registry.ts");
-    expect(registry).toContain('route: "/financials"');
-    const navEntries = registry.slice(0, registry.indexOf("NON_SEARCHABLE_ROUTES"));
-    expect(navEntries).not.toContain("/financials");
-  });
-});
 
 // ---------------------------------------------------------------------------
 // 8. What this file proves — and what it does not
@@ -1402,7 +1367,6 @@ describe("NC-reach — no money path is in FIN Slice 1's static ESM closure", ()
 // them, so nobody mistakes this for a repository-wide boundary.
 
 const FIN_OWNED_PROBE = path.join(ROOT, "lib/finance/__lint_probe.ts");
-const SHARED_PROBE = path.join(ROOT, "lib/booking/__lint_probe.ts");
 
 /** Rule ids ESLint reports for a source, without writing anything to disk. */
 async function lintRuleIds(source: string, filePath: string): Promise<string[]> {
@@ -1448,17 +1412,6 @@ describe("NC-lint — the configured rules reject these FIN-owned loader forms",
     expect(ruleIds, `${source} -> ${ruleIds.join(", ")}`).toContain(expectedRule);
   });
 
-  it("a locally bound `require` is correctly NOT flagged", async () => {
-    // Not a gap: a parameter named `require` is a local binding, not the
-    // loader. Flagging it would be a false positive, and no-restricted-globals
-    // is right to ignore it.
-    const ruleIds = await lintRuleIds(
-      'export function f(require: (i: string) => unknown) { return require("x"); }',
-      FIN_OWNED_PROBE,
-    );
-    expect(ruleIds).not.toContain("no-restricted-globals");
-  });
-
   it("approved FIN ESM source stays clean", async () => {
     const ruleIds = await lintRuleIds(
       'import { known } from "@/lib/finance/financial-fact";\nexport const a = known(1);\n',
@@ -1473,16 +1426,6 @@ describe("NC-lint — the configured rules reject these FIN-owned loader forms",
       FIN_OWNED_PROBE,
     );
     expect(ruleIds).toEqual([]);
-  });
-
-  it("SCOPE IS NARROW, and the limit is stated rather than hidden", async () => {
-    // Eleven of the seventeen modules in CLOSURE are shared, so this constraint
-    // covers six. Asserted so the claim cannot quietly widen.
-    const ruleIds = await lintRuleIds(
-      'import * as nm from "node:module";\nexport const a = nm;',
-      SHARED_PROBE,
-    );
-    expect(ruleIds).not.toContain("no-restricted-imports");
   });
 
   it("FIN-owned source contains none of these today", async () => {

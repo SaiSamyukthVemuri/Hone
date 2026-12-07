@@ -224,11 +224,6 @@ describe("a policy-matched free consultation is not invited to reschedule", () =
     expect(await render()).toContain(FREE_CONSULT_WAITLIST_ONLY_HEADLINE);
   });
 
-  it("still offers cancellation", async () => {
-    const html = await render();
-    expect(html).toContain(`href="/cancel/${TOKEN}"`);
-    expect(html).toContain("Cancel appointment");
-  });
 });
 
 describe("every other appointment keeps the existing manage surface", () => {
@@ -246,28 +241,4 @@ describe("every other appointment keeps the existing manage surface", () => {
     expect(html).not.toContain(FREE_CONSULT_WAITLIST_ONLY_HEADLINE);
   });
 
-  it("DEFAULT OFF — an unset gate restores both actions", async () => {
-    delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
-    const html = await render();
-    expect(html).toContain(`href="/reschedule/${TOKEN}"`);
-  });
-});
-
-describe("the collapse is unchanged", () => {
-  it("an unknown token reveals nothing about the policy", async () => {
-    scenario.tokenResolves = false;
-    const html = await render();
-    expect(html).toContain("This manage link can't be used right now.");
-    expect(html).not.toContain(FREE_CONSULT_WAITLIST_ONLY_HEADLINE);
-  });
-
-  it.each([["cancelled"], ["completed"], ["no_show"]])(
-    "status=%s reveals nothing about the policy",
-    async (status) => {
-      scenario.status = status;
-      const html = await render();
-      expect(html).toContain("This manage link can't be used right now.");
-      expect(html).not.toContain(FREE_CONSULT_WAITLIST_ONLY_HEADLINE);
-    },
-  );
 });

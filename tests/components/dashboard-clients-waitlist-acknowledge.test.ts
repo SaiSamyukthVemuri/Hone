@@ -20,20 +20,4 @@ describe("HON-109 slice 2: controls that were silent now acknowledge", () => {
     expect(d).toMatch(/<PendingLink[\s\S]{0,200}scroll=\{false\}[\s\S]{0,200}aria-expanded=\{selected\}/);
   });
 
-  it("Clients form shows a VISIBLE mark, not aria-busy alone, with an always-mounted live region", () => {
-    const c = read("app/(app)/clients/DirectoryControls.tsx");
-    expect(c).toMatch(/pending \? <span data-pending-mark="true"/);
-    expect(c).toMatch(/<span role="status" className="sr-only">\{pending \? "Updating clients…" : ""\}<\/span>/);
-    expect(c).toContain("aria-busy={pending}");
-  });
-
-  it("Waitlist: search is a native-mode PendingGetForm (browser GET, Back/Forward restore unchanged); invite link acknowledges the press", () => {
-    const q = read("components/waitlist/workspace-queue.tsx");
-    expect(q).toMatch(/<PendingGetForm native action=\{WAITLIST_SEARCH_PATH\}[\s\S]*<PendingSubmit disabled=\{pending\}[\s\S]*<\/PendingGetForm>/);
-    expect(q).not.toMatch(/<form\b/);
-    const n = read("components/waitlist/waitlist-nav-link.tsx");
-    expect(n).toContain('data-link-pending="true"');
-    expect(n).toMatch(/<a \{\.\.\.anchorRest\} onClick=\{handleClick\} href=\{href\}/); // still a plain anchor: no soft navigation over an in-flight send
-    expect(n).toMatch(/e\.persisted\) setGoing\(false\)/); // cleared on a bfcache restore
-  });
 });

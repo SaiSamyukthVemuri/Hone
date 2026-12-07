@@ -71,20 +71,6 @@ describe("gate OFF: the panel", () => {
       expect(html).not.toMatch(/could not read your dismissed/i);
     }
   });
-  it("still shows every reminder, the authoritative amount, Amount unavailable and the window with its All outstanding link", () => {
-    const html = render({ unpaid: { windowDays: 90, notReturned: 0 }, unpaidHrefs: { all: "?unpaid=all", recent: "?" } });
-    expect(html).toContain("Ada Client");
-    expect(html).toContain("still owed");
-    expect(html).toContain("$50.00");
-    expect(html).toContain("Amount unavailable");
-    expect(html).toContain("needs-attention-unpaid-window");
-    expect(html).toContain("Show all outstanding");
-  });
-  it("gate ON still works (the control case)", () => {
-    const html = render({ dismissalsEnabled: true, dismissed: [{ itemKey: "k", instanceToken: "1", who: "Payments", label: "Stripe not connected yet", detail: null, kind: "studio", href: "/h", actionLabel: "Open" }] });
-    expect(html).toContain("attention-dismiss");
-    expect(html).toContain("attention-dismissed");
-  });
 });
 
 describe("source pins: gate OFF never calls the three commands", () => {

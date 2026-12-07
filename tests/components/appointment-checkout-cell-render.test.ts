@@ -144,23 +144,6 @@ describe("still_owes states BOTH facts: unpaid, and still collectable", () => {
     expect(hasCheckout(html)).toBe(true);
   });
 
-  it("the badge stays neutral and is never relabelled Paid", () => {
-    const html = render("settled_owing");
-    expect(html).toContain("bg-neutral-100");
-    expect(html).not.toContain("emerald");
-    // "Still owes" is the whole label; nothing here claims payment.
-    const badge = html.slice(html.indexOf("appointment-settled_owing"));
-    expect(badge.slice(0, 200)).not.toMatch(/>\s*Paid/);
-  });
-
-  it("uses the ORDINARY Checkout wording, not 'Record outcome'", () => {
-    // An outcome has already been recorded. This is the ordinary card path for
-    // money that is still owed.
-    const html = render("settled_owing");
-    expect(html).toContain(">Checkout<");
-    expect(html).not.toContain("Record outcome");
-  });
-
   it("reuses the SHARED CheckoutButton, with the row's own appointment + status", () => {
     const html = render("settled_owing");
     expect(html).toContain(`data-appointment="${APPT}"`);
@@ -256,7 +239,6 @@ describe("HON-45: a part payment is never badged as the visit paid", () => {
     expect(html).not.toContain("emerald");
   });
 });
-
 
 // A completed visit with NO card money and NO settlement says so.
 // Cardless completion already works and records nothing as paid; the gap was

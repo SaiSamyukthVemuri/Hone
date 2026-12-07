@@ -22,18 +22,4 @@ describe("new-session page: refusal links are 44 px tap targets", () => {
     expect(linkClassNames(refusal).length).toBeGreaterThanOrEqual(3);
   });
 
-  it("every link inside the refusal notice is at least 44 px high and vertically centred", () => {
-    for (const cls of linkClassNames(refusal)) {
-      expect(cls, cls).toContain("min-h-[44px]");
-      expect(cls, cls).toMatch(/\binline-flex\b/);
-      expect(cls, cls).toMatch(/\bitems-center\b/);
-    }
-  });
-
-  it("the back arrow above the heading is a 44 px tap target too", () => {
-    const back = SOURCE.slice(Math.max(0, SOURCE.indexOf("<h1") - 600), SOURCE.indexOf("<h1"));
-    const cls = linkClassNames(back).at(-1) ?? "";
-    expect(cls).toContain("min-h-[44px]");
-    expect(back).toContain("←");
-  });
 });

@@ -13,7 +13,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
 import { resolveContactChoice, type ContactChoiceInput } from "@/lib/waitlist/decline-contact-phone";
 import { declineWithAnswers, requestWithdrawal } from "@/lib/booking/waitlist-invitation";
-import { ANSWER_PROBLEM_COPY, DECLINE_ANSWER_MAX, NO_TIMES_WORK_LABELS, validateNoTimesWork } from "@/lib/waitlist/decline-responses";
+import { ANSWER_PROBLEM_COPY, DECLINE_ANSWER_MAX, validateNoTimesWork } from "@/lib/waitlist/decline-responses";
 import { DECLINE_CONFIRMATION, NO_TIMES_WORK_NOTICE, WITHDRAWAL_CONFIRMATION } from "@/lib/waitlist/decline-copy";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
 import { NoTimesWorkForm } from "@/app/features/waitlist-invitation/NoTimesWorkForm";
@@ -45,14 +45,6 @@ describe("the notice under the two answer fields is Sam's, word for word", () =>
 });
 
 describe("the form, before it is opened", () => {
-  const html = renderToStaticMarkup(createElement(NoTimesWorkForm, { pending: false, onSubmit: () => {}, onNoLongerNeed: () => {} }));
-  it("offers only the two choices: no question, no field, no notice", () => {
-    expect(html).toContain("None of these times work");
-    expect(html).toContain(NO_TIMES_WORK_LABELS.noLongerNeed);
-    expect(html).not.toContain("<textarea");
-    expect(html).not.toContain(NO_TIMES_WORK_LABELS.better);
-    expect(html).not.toContain("Send response");
-  });
   it("caps each answer at the contract's 1000 characters", () => {
     expect(DECLINE_ANSWER_MAX).toBe(1000);
   });

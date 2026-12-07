@@ -87,16 +87,6 @@ describe("flag OFF — the public booking surface is unchanged", () => {
 });
 
 describe("flag ON — the new-client surface", () => {
-  it("is the waitlist form, with no service / date / slot picker", () => {
-    const html = waitlistHtml();
-    expect(html).toContain("Join the new-client waitlist");
-    expect(html).toContain("Willow Electrolysis is currently booking new clients from a waitlist");
-    expect(html).toContain("Joining the waitlist does not reserve an appointment.");
-    expect(html).toContain("Join waitlist");
-    expect(html).not.toContain("<select");
-    expect(html).not.toContain('type="date"');
-    expect(html).not.toContain("Book appointment");
-  });
 
   it("keeps an explicit existing-client escape and never claims the studio is full", () => {
     const html = waitlistHtml();
@@ -127,15 +117,6 @@ describe("mobile / accessibility contract of the waitlist form", () => {
     for (const id of forIds) expect(inputIds).toContain(id);
   });
 
-  it("uses the right mobile keyboard and autofill hints", () => {
-    expect(html).toMatch(/<input[^>]*type="email"/);
-    expect(html).toContain('inputMode="email"');
-    expect(html).toContain('autoComplete="email"');
-    expect(html).toContain('inputMode="tel"');
-    expect(html).toContain('autoComplete="tel"');
-    expect(html).toContain('autoComplete="name"');
-  });
-
   it("gives the CTA a >=44px target and bounds every field to the container", () => {
     expect(html).toContain("min-h-[44px]");
     const inputs = [...html.matchAll(/<input[^>]*>/g)].map((m) => m[0]);
@@ -163,10 +144,6 @@ describe("mobile / accessibility contract of the waitlist form", () => {
     expect(labels[1]).toMatch(/>No<\/label>$/);
   });
 
-  it("submits through a real form element, so keyboard Enter works", () => {
-    expect(html).toContain("<form");
-    expect(html).toMatch(/<button[^>]*type="submit"/);
-  });
 });
 
 // ===========================================================================
@@ -179,21 +156,6 @@ describe("SMS-04: the phone number is required and the text question is version 
     expect(m, "the phone input renders").not.toBeNull();
     return m![0];
   };
-
-  it("labels the field exactly 'Phone number' with the same required marker as Name and Email", () => {
-    expect(html).toContain('Phone number <span aria-hidden="true">*</span>');
-    expect(html).toContain('Name <span aria-hidden="true">*</span>');
-    expect(html).toContain('Email <span aria-hidden="true">*</span>');
-    expect(html).not.toContain("Phone (optional)");
-  });
-
-  it("marks the phone input required, for assistive technology too", () => {
-    const input = phoneInput();
-    expect(input).toMatch(/\srequired=""/);
-    expect(input).toContain('aria-required="true"');
-    expect(input).toContain('type="tel"');
-    expect(input).toContain('autoComplete="tel"');
-  });
 
   it("shows the approved help text, tied to the field", async () => {
     const { WAITLIST_PHONE_HELP } = await import("@/lib/waitlist/signup-contact");

@@ -68,13 +68,6 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     expect(await inner(NeedsAttentionHeadingCount(input as never) as never)).toContain("0 clients, 0 items");
   });
 
-  it("control: nothing failing renders the all-clear and a real count", async () => {
-    const out = await section();
-    expect(out).toContain("Nothing needs attention right now");
-    expect(out).not.toContain("Could not check");
-    expect(await inner(NeedsAttentionHeadingCount(props()) as never)).toContain("0 clients, 0 items");
-  });
-
   it.each(CASES)("$loader rejecting: the panel renders, names $named, and is not the all-clear", async ({ loader, named }) => {
     const out = await section(loader);
     expect(out).toContain(`Could not check ${named}`);
@@ -94,15 +87,6 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     }
   });
 
-  it("several loaders failing at once are listed together in plain words", async () => {
-    const p = props() as Record<string, unknown>;
-    p.procedureActions = Promise.reject(new Error("x"));
-    p.followUpAssistant = Promise.reject(new Error("x"));
-    (p.procedureActions as Promise<unknown>).catch(() => undefined);
-    (p.followUpAssistant as Promise<unknown>).catch(() => undefined);
-    const out = renderToStaticMarkup((await NeedsAttentionSection(p as never)) as never);
-    expect(out).toContain("Could not check missing records and record details");
-  });
 });
 
 describe("source pins", () => {

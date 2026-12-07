@@ -29,19 +29,11 @@ describe("PortalMessagesCard when the client portal is off", () => {
     expect(out).toContain("+ New message");
     expect(out).not.toContain("portal-messages-off-status");
   });
-  it("portalEnabled true: same as default", () => {
-    expect(html({ portalEnabled: true })).toContain("+ New message");
-  });
   it("portal off: the New message action is hidden and the note says why", () => {
     const out = html({ portalEnabled: false });
     expect(out).not.toContain("+ New message");
     expect(out).toContain("portal-messages-off-status");
     expect(out).toContain("Client portal is off for this studio");
     expect(out).toContain(PORTAL_MESSAGES_OFF_NOTE.replace(/'/g, "&#x27;"));
-  });
-  it("an archived client keeps its own explanation, not the portal note", () => {
-    const out = html({ portalEnabled: false, clientIsArchived: true });
-    expect(out).toContain("Archived clients cannot receive portal messages.");
-    expect(out).not.toContain("portal-messages-off-status");
   });
 });

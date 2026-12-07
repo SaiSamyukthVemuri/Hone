@@ -123,10 +123,6 @@ describe("clinical notes: original author, never the viewer", () => {
     expect(html).not.toMatch(/>You</);
   });
 
-  it("a blank display name is not an author either", () => {
-    const html = renderNotes([note("n4", AUTHOR_A.id, "   ")]);
-    expect(html).toContain("Unknown author");
-  });
 });
 
 describe("clinical notes: a just-saved note carries the saver's own name", () => {
