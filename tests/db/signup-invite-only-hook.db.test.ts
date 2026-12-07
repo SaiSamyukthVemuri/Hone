@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import pg from "pg";
+import { adminQuery, asRole, closePool, resolveLocalDbUrl, seedStudio, type SeededStudio } from "./helpers/harness";
 
 const HOOK = "public.hone_before_user_created(jsonb)";
 let s: SeededStudio;
@@ -122,6 +123,25 @@ describe("only the auth service can call the hook or see the policy", () => {
       service_role: false,
       supabase_auth_admin: true,
     });
+  });
+
+  it("the auth service role itself gets both answers when it calls the hook", async () => {
+    await setSelfServe(false);
+    const url = new URL(resolveLocalDbUrl());
+    url.username = "supabase_auth_admin";
+    const auth = new pg.Client({ connectionString: url.toString() });
+    await auth.connect();
+    try {
+      const call = async (email: string) =>
+        (await auth.query("select public.hone_before_user_created($1::jsonb) as r", [
+          JSON.stringify({ metadata: { name: "before-user-created" }, user: { email } }),
+        ])).rows[0].r;
+      expect((await auth.query("select current_user as u")).rows[0].u).toBe("supabase_auth_admin");
+      expect(await call(invited)).toEqual({});
+      expect(await call(`stranger-${randomUUID().slice(0, 8)}@harness.local`)).toEqual(refused);
+    } finally {
+      await auth.end();
+    }
   });
 
   it.each(["anon", "authenticated", "service_role"] as const)("%s can neither call the hook nor read the policy", async (role) => {

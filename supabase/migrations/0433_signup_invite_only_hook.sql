@@ -7,8 +7,9 @@
 --
 -- Rule: an account may be created when (a) a pending invitation exists for exactly that address, or (b) paid
 -- self-serve signup is open (auth_signup_policy.self_serve_open). (b) mirrors HONE_SELF_SERVE_CHECKOUT_ENABLED,
--- which the hook cannot read; the two switches are flipped in a fixed order (see docs). Admin-API user creation
--- does not call this hook.
+-- which the hook cannot read. The operator opens (b) before turning that flag on, and turns the flag off before
+-- closing (b), so a buyer is never refused while the app offers signup. Admin-API user creation does not call
+-- this hook.
 --
 -- Audit: flipping self_serve_open is one operator UPDATE of the one row; a trigger stamps updated_at and writes an
 -- admin_action_events row (before, after, database role) in the same transaction.
@@ -70,6 +71,9 @@ $$;
 
 revoke all on function public.hone_before_user_created(jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.hone_before_user_created(jsonb) to supabase_auth_admin;
+-- The auth service resolves the hook by its schema-qualified name, so it needs USAGE on public. Stock Supabase
+-- already grants it; granting it here makes the hook's own file sufficient and is a no-op where it exists.
+grant usage on schema public to supabase_auth_admin;
 
 -- Every change to the one policy row is audited in the same transaction.
 -- The flip is an operator SQL statement, so the database can name only the database role that ran it; the person and
