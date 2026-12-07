@@ -32,7 +32,7 @@ describe("0440 a consent signature never changes once written", () => {
       .toEqual({ signature_name: sig.signature_name, response: sig.response, signed_at: sig.signed_at });
   });
 
-  it("control: a signature can still be deleted (client and studio deletes cascade to it)", async () => {
+  it("control: a signature row can still be deleted directly", async () => {
     const s = await scenario("ready");
     await adminQuery(`delete from public.payment_charge_attempts where studio_id = $1`, [s.studioId]);
     await adminQuery(`delete from public.client_payment_methods where studio_id = $1`, [s.studioId]);
