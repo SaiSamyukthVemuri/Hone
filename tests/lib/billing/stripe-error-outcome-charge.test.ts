@@ -37,6 +37,7 @@ const h = vi.hoisted(() => ({
   updates: [] as Array<Record<string, unknown>>,
   rows: {} as Record<string, unknown>,
   claimResult: "claimed" as string,
+  claimUpdatedAt: null as string | null,
   /** Negative control: restore the pre-HON-11 rule. */
   legacyRule: false,
 }));
@@ -166,7 +167,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             status_before_claim: h.claimResult === "claimed" ? "ready" : "pending_stripe",
             // Recent, so an `already_pending` retry is inside the
             // reconciliation window and reaches paymentIntents.create.
-            updated_at: new Date().toISOString(),
+            updated_at: h.claimUpdatedAt ?? new Date().toISOString(),
           },
         ],
         error: null,
@@ -212,6 +213,7 @@ beforeEach(() => {
   h.alertInputs = [];
   h.updates = [];
   h.claimResult = "claimed";
+  h.claimUpdatedAt = null;
   h.legacyRule = false;
   h.rows = {
     payment_charge_attempts: ATTEMPT_ROW,
@@ -623,5 +625,76 @@ describe("HON-90 (Codex P1) charge: the Stripe client is resolved BEFORE the cla
     h.createError = new Stripe.errors.StripeCardError(raw({ code: "card_declined", type: "card_error", statusCode: 402 }));
     await run();
     expect(h.createKeys, "the retry reached Stripe").toHaveLength(1);
+  });
+});
+
+// B3 (launch readiness): the double-charge investigation. Two presses, a retry
+// after a timeout, or a split-payment run racing the legacy run can each send a
+// second create for the SAME attempt. The only way that becomes a second charge
+// is a NEW attempt (so a new idempotency key), and a new attempt needs this one
+// to be written failed. These pin the two paths that could do that.
+describe("B3: a same-key replay that collides with the first request never frees the attempt", () => {
+  const inFlight = { error: { type: "idempotency_error", message: "There is currently another in-progress request using this Idempotent Key. Please try again later." } };
+  const paramsChanged = { error: { type: "idempotency_error", message: "Keys for idempotent requests can only be used with the same parameters they were first used with." } };
+  const declined = { error: { type: "card_error", code: "card_declined", message: "Your card was declined." } };
+  async function sdkError(status: number, body: unknown): Promise<unknown> {
+    const fetchFn = async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "request-id": "req_test" } });
+    const client = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as typeof fetch), maxNetworkRetries: 0 });
+    try {
+      await client.paymentIntents.create({ amount: AMOUNT, currency: "cad" }, { idempotencyKey: `hone:session_payment:${ATTEMPT}:v1` });
+    } catch (err) {
+      return err;
+    }
+    throw new Error("the synthetic Stripe response did not reject");
+  }
+
+  it("the installed SDK turns Stripe's 409 (first request still in flight) into an error the runner does not treat as a refusal", async () => {
+    const { isDefinitiveChargeRefusal } = await vi.importActual<typeof import("@/lib/billing/stripe-error-outcome")>("@/lib/billing/stripe-error-outcome");
+    const err = await sdkError(409, inFlight);
+    expect(err).toBeInstanceOf(Stripe.errors.StripeError);
+    expect(isDefinitiveChargeRefusal(err)).toBe(false);
+    const mismatch = await sdkError(400, paramsChanged);
+    expect(mismatch).toBeInstanceOf(Stripe.errors.StripeIdempotencyError);
+    expect(isDefinitiveChargeRefusal(mismatch)).toBe(false);
+    expect(isDefinitiveChargeRefusal(await sdkError(402, declined)), "control: a decline is a refusal").toBe(true);
+  });
+
+  it("the replay that gets that 409 keeps the attempt pending for manual review and writes nothing failed", async () => {
+    h.claimResult = "already_pending";
+    h.createError = await sdkError(409, inFlight);
+    const result = await run();
+    expect(h.createKeys).toEqual([`hone:session_payment:${ATTEMPT}:v1`]);
+    expect(result).toMatchObject({ ok: false, outcome: "needs_manual_review" });
+    expect(wroteFailed()).toBe(false);
+    expect(raisedManualReview()).toBe(true);
+  });
+});
+
+describe("B3: a pending attempt with no PaymentIntent id is re-sent only while Stripe still holds its key", () => {
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+  it("claimed 59 minutes ago: the retry sends once more under the SAME key", async () => {
+    h.claimResult = "already_pending";
+    h.claimUpdatedAt = minutesAgo(59);
+    h.createError = new Stripe.errors.StripeConnectionError(raw());
+    await run();
+    expect(h.createKeys).toEqual([`hone:session_payment:${ATTEMPT}:v1`]);
+  });
+
+  it("claimed 61 minutes ago: nothing is sent, nothing is written failed, and it goes to manual review", async () => {
+    h.claimResult = "already_pending";
+    h.claimUpdatedAt = minutesAgo(61);
+    const result = await run();
+    expect(h.createKeys).toEqual([]);
+    expect(result).toMatchObject({ ok: false, outcome: "needs_manual_review" });
+    expect(wroteFailed()).toBe(false);
+    expect(raisedManualReview()).toBe(true);
+  });
+
+  it("the window (60 minutes) is far inside the 24 hours Stripe keeps an idempotency key", () => {
+    const src = readFileSync(join(__dirname, "../../../lib/billing/session-payment-charge.ts"), "utf8");
+    const minutes = Number(/const RECONCILIATION_WINDOW_MINUTES = (\d+);/.exec(src)?.[1]);
+    expect(minutes).toBe(60);
+    expect(minutes).toBeLessThan(24 * 60);
   });
 });
