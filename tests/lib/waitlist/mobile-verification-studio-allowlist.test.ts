@@ -5,6 +5,9 @@ vi.unmock("@/lib/sms/studio-allowlist");
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ rpc: async () => ({ data: "verified", error: null }) }),
 }));
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
+  lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }),
+}));
 vi.mock("@/lib/rate-limit/public", () => ({
   limitMobileVerificationIp: async () => ({ allowed: true }),
   limitMobileVerificationEntry: async () => ({ allowed: true }),
@@ -14,7 +17,7 @@ const CLAIMED_STUDIO = "33333333-3333-4333-8333-333333333333";
 const resolves: VerificationContextResolver = async () => ({
   entryId: "11111111-1111-4111-8111-111111111111",
   studioId: RESOLVED_STUDIO,
-  storedPhone: "+15555550123",
+  storedPhone: "+16045550123",
 });
 const AUTH = { capability: "a".repeat(64), studioId: CLAIMED_STUDIO };
 const fake = new FakeMobileVerificationProvider();

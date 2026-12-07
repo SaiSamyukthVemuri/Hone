@@ -24,18 +24,18 @@ describe("the live Verify adapter honours the deployment fence", () => {
   for (const env of ["preview", "development"]) {
     it(`start on a ${env} deployment makes no request and reports unavailable`, async () => {
       vi.stubEnv("VERCEL_ENV", env);
-      expect(await new TwilioVerifyProvider().start({ e164: "+15555550123" })).toBe("unavailable");
+      expect(await new TwilioVerifyProvider().start({ e164: "+16045550123" })).toBe("unavailable");
       expect(posts).toEqual([]);
     });
   }
   it("start on production reaches the provider", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
-    expect(await new TwilioVerifyProvider().start({ e164: "+15555550123" })).toBe("started");
+    expect(await new TwilioVerifyProvider().start({ e164: "+16045550123" })).toBe("started");
     expect(posts).toHaveLength(1);
   });
   it("start on a preview an operator deliberately opened reaches the provider", async () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("HONE_SMS_NON_PRODUCTION_SENDS", "allow");
-    expect(await new TwilioVerifyProvider().start({ e164: "+15555550123" })).toBe("started");
+    expect(await new TwilioVerifyProvider().start({ e164: "+16045550123" })).toBe("started");
   });
 });

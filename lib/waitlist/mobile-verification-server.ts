@@ -1,6 +1,7 @@
 
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "@/lib/sms/twilio";
 import {
   resolveMobileVerificationProvider,
@@ -15,6 +16,7 @@ export type MobileVerificationTarget = {
 export const VERIFICATION_REFUSALS = [
   "no_destination",
   "not_proved",
+  "opted_out",
   "rate_limited",
   "unavailable",
 ] as const;
@@ -37,6 +39,16 @@ export async function startMobileVerification(
 ): Promise<StartOutcome> {
   const e164 = destinationFor(target.storedPhone);
   if (!e164) return { ok: false, code: "no_destination" };
+
+  // Security: a phone that sent STOP gets no Verify code; Sam, 7 Dec: no exception for codes.
+  let suppression;
+  try {
+    suppression = await lookupPhoneWideSuppression(createAdminClient(), e164);
+  } catch {
+    return { ok: false, code: "unavailable" };
+  }
+  if (!suppression.ok) return { ok: false, code: "unavailable" };
+  if (suppression.suppressed) return { ok: false, code: "opted_out" };
 
   try {
     const outcome = await provider.start({ e164 });

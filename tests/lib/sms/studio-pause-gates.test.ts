@@ -10,6 +10,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
+  lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }),
+}));
 vi.mock("@/lib/rate-limit/public", () => ({
   limitMobileVerificationIp: () => Promise.resolve({ allowed: true }),
   limitMobileVerificationEntry: () => Promise.resolve({ allowed: true }),
