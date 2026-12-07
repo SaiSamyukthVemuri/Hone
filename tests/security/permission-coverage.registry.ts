@@ -315,6 +315,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     saveCancellationFeeRulesAction: "staff",
     setCancellationFeeRulesEnabledAction: "staff",
   },
+  // HON-137 slice B. ownerStudio() returns a refusal unless the signed-in practitioner is the owner AND the studio_taxes rollout is on
+  // for that studio (the rollout read is the allowlisted service-role boolean); both run before any command is called.
+  "app/(app)/settings/payments/tax-actions.ts": {
+    createStudioTaxAction: "owner?(ownerStudio)",
+    endStudioTaxAction: "owner?(ownerStudio)",
+  },
   "app/(app)/settings/payments/fee-amounts-actions.ts": {
     updateStudioFeeAmountsAction: "owner(self)",
   },
@@ -613,6 +619,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "create_studio_tax",
+  "end_studio_tax",
   "edit_studio_portal_presentation",
   "acknowledge_waitlist_times_feedback",
   "add_client_clinical_note",

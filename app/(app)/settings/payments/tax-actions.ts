@@ -1,0 +1,80 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { parseRatePercent } from "@/lib/billing/tax/engine";
+import { isCalendarDate, studioYesterday } from "@/lib/billing/tax/settings-card";
+import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
+
+export type TaxActionResult = { ok: true } | { ok: false; error: string };
+
+const TRY_AGAIN = "We couldn't save the tax. Please try again.";
+
+async function ownerStudio(): Promise<{ id: string; timezone: string } | { error: string }> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return { error: "Only the studio owner can change taxes." };
+  if (!(await studioTaxesEnabled(studio.id))) return { error: "Taxes are not available for this studio yet." };
+  return { id: studio.id, timezone: studio.timezone };
+}
+
+function text(formData: FormData, key: string): string {
+  const v = formData.get(key);
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function firstRow(data: unknown): Record<string, unknown> | null {
+  const row = Array.isArray(data) ? data[0] : data;
+  return row && typeof row === "object" ? (row as Record<string, unknown>) : null;
+}
+
+export async function createStudioTaxAction(formData: FormData): Promise<TaxActionResult> {
+  const studio = await ownerStudio();
+  if ("error" in studio) return { ok: false, error: studio.error };
+
+  const label = text(formData, "label");
+  if (label.length < 1 || label.length > 50) return { ok: false, error: "Enter a tax name of up to 50 characters." };
+  const rate = parseRatePercent(text(formData, "rate"));
+  if (!rate.ok) return { ok: false, error: "Enter a rate between 0.001% and 30%, with up to three decimals." };
+  const effectiveFrom = text(formData, "effective_from");
+  if (!isCalendarDate(effectiveFrom)) return { ok: false, error: "Enter the date the tax starts." };
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("create_studio_tax", {
+      p_studio_id: studio.id,
+      p_label: label,
+      p_rate_milli_pct: rate.value,
+      p_effective_from: effectiveFrom,
+    });
+    if (error || firstRow(data)?.result !== "created") return { ok: false, error: TRY_AGAIN };
+  } catch {
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/settings/payments/setup");
+  return { ok: true };
+}
+
+export async function endStudioTaxAction(formData: FormData): Promise<TaxActionResult> {
+  const studio = await ownerStudio();
+  if ("error" in studio) return { ok: false, error: studio.error };
+
+  const taxId = text(formData, "studio_tax_id");
+  if (!taxId) return { ok: false, error: TRY_AGAIN };
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("end_studio_tax", {
+      p_studio_id: studio.id,
+      p_studio_tax_id: taxId,
+      p_effective_to: studioYesterday(new Date(), studio.timezone),
+    });
+    const result = error ? null : firstRow(data)?.result;
+    if (result === "invalid_input") return { ok: false, error: "A tax can be ended only after its start date." };
+    if (result !== "ended") return { ok: false, error: TRY_AGAIN };
+  } catch {
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/settings/payments/setup");
+  return { ok: true };
+}
