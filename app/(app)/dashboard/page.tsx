@@ -1485,7 +1485,7 @@ function AppointmentRow({
           clientHref={appt.client ? `/clients/${appt.client_id}` : undefined}
           nextAction={nextAction.href !== chartHref || nextAction.label === "Finish visit" ? nextAction : null}
           consultation={{
-            href: `/clients/${appt.client_id}?tab=treatment`,
+            href: `/clients/${appt.client_id}?tab=notes`,
             label: isConsultationVisit ? "Start consultation notes" : "Consultation notes",
           }}
           intake={intakeAction}

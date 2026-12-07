@@ -470,7 +470,10 @@ describe("it does not reopen the unauthenticated existing-client path", () => {
   it("never consults the new-client waitlist ADMISSION gate", () => {
     // WAIT gates whether a visitor presenting nothing may be admitted as a NEW
     // client. A returning client with a live session was admitted long ago and
-    // is not re-admitted here, so this file must not be able to refuse one.
+    // is not re-admitted here, so this file must not refuse one on ADMISSION.
+    // The one narrower rule that does apply is EMERG-01 (a waitlisted studio's
+    // free consultation is cancel-only). It lives in the shared service loader,
+    // not here, and is pinned by "EMERG-01: the loader drops ..." below.
     const forbidden = /isNewClientWaitlistEnabled|new-client-waitlist|NEW_CLIENT_WAITLIST/;
     expect(CODE).not.toMatch(forbidden);
     expect(
@@ -649,6 +652,32 @@ describe("P1-1. services come from the portal-authorized admin read", () => {
       queries.indexOf("export function pickPortalBookableService"),
     );
     expect(loader).toMatch(/if\s*\(error\)\s*\{[\s\S]*?return null;/);
+  });
+
+  it("EMERG-01: the loader drops a waitlist-only free consultation through the canonical predicate", () => {
+    // One definition of the rule, shared with /reschedule, /manage and /cancel.
+    // A private re-derivation here could classify the same service differently.
+    const loader = queries.slice(
+      queries.indexOf("export async function getPortalBookableServices"),
+      queries.indexOf("export function pickPortalBookableService"),
+    );
+    const canonical = /!isFreeConsultWaitlistOnlyReschedule\(/;
+    expect(loader).toMatch(canonical);
+    expect(queries).toMatch(/from\s+["']@\/lib\/booking\/free-consult-reschedule-policy["']/);
+    // NEGATIVE CONTROL.
+    expect(`.filter((s) => s.price_cents !== 0)`).not.toMatch(canonical);
+  });
+
+  it("the loader also asks the canonical new-client admission reader", () => {
+    // The second authority: a portal booking is a NEW booking. One reader, not a
+    // private read of new_client_admission_mode that could skip set_at or the bridge.
+    const loader = queries.slice(
+      queries.indexOf("export async function getPortalBookableServices"),
+      queries.indexOf("export function pickPortalBookableService"),
+    );
+    expect(loader).toMatch(/getNewClientAdmissionMode\(\{\s*id:\s*studioId/);
+    expect(loader).toMatch(/newClientMayBook\(admission\)/);
+    expect(loader).not.toMatch(/new_client_admission_mode/);
   });
 
   it("the menu, the validation and the duration all come from that one read", () => {
