@@ -143,6 +143,29 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(form).toContain('href="/privacy"');
   });
 
+  // HON-89 (Sam, 7 Dec): the studio's country is a required choice with no default and no guess from location.
+  it("the purchase form asks Canada or United States, required, with neither chosen", async () => {
+    const html = await render({ plan: "solo" });
+    const form = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe"));
+    const radios = form.match(/<input[^>]*name="country"[^>]*>/g) ?? [];
+    expect(radios.map((r) => r.match(/value="([^"]*)"/)?.[1])).toEqual(["CA", "US"]);
+    for (const r of radios) {
+      expect(r).toMatch(/type="radio"/);
+      expect(r).toMatch(/required/);
+      expect(r).not.toMatch(/checked/);
+    }
+    const text = form.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("Where is your studio?");
+    expect(text).toContain("Canada Your clients are charged in CAD.");
+    expect(text).toContain("United States Your clients are charged in USD.");
+    expect(text).toContain("Your Hone subscription is billed in US dollars either way.");
+  });
+
+  it("a purchase refused for a missing country says why", async () => {
+    const html = await render({ plan: "solo", reason: "checkout-country" });
+    expect(html).toContain("Choose whether your studio is in Canada or the United States.");
+  });
+
   it("a purchase refused for a missing acceptance says why", async () => {
     const html = await render({ plan: "solo", reason: "checkout-consent" });
     expect(html).toContain("Please confirm you agree to the current Terms of Service and Privacy Policy.");

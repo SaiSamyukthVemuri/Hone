@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 313,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "b94b1295b4afe823dcb76468a7bff0b031f037f7b416e68dcef83ea71ebf2388"
+    "count": 314,
+    "last": "0444_paid_signup_studio_country.sql",
+    "sha256": "5fd644a79d8b70974dd75040dd15a147db4c5e56f77b2bc37af83f6c65380269"
   },
   "public": {
     "tables": [
@@ -444,6 +444,7 @@
       "hone_paid_attempt_blocker",
       "hone_paid_attempt_candidates",
       "hone_set_cancel_schedule",
+      "hone_signup_currency",
       "hone_stamp_signup_consent",
       "hone_sync_included_desk",
       "hone_sync_included_desk_trg",

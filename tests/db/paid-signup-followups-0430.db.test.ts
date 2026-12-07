@@ -20,7 +20,7 @@ afterAll(closePool);
 
 type Plan = "solo" | "studio";
 const applySql = "select public.apply_hone_billing_invoice($1,$2,$3,$4,$5,$6,$7,$8,now()) as result";
-const anotherSql = "select public.claim_hone_another_studio($1,$2,$3,'Second studio','Test owner') as a";
+const anotherSql = "select public.claim_hone_another_studio($1,$2,$3,'Second studio','Test owner','US') as a";
 const ids = () => {
   const n = randomUUID();
   return { event: "evt_" + n, customer: "cus_" + n, subscription: "sub_" + n, invoice: "in_" + n };
@@ -39,7 +39,7 @@ const pay = async (attempt: string, user: string, plan: Plan, b = ids(), event =
 // A paid owner: first signup, paid, one provisioned studio.
 async function paidOwner(plan: Plan = "solo") {
   const { user, email } = await authUser();
-  const first = (await adminQuery("select public.claim_hone_signup($1,$2,'First studio','Test owner') as a", [user, plan])).rows[0].a;
+  const first = (await adminQuery("select public.claim_hone_signup($1,$2,'First studio','Test owner','US') as a", [user, plan])).rows[0].a;
   const b = ids();
   expect(await pay(first.id, user, plan, b)).toBe("provisioned");
   const studio = (await adminQuery("select studio_id from public.hone_signup_attempts where id=$1", [first.id])).rows[0].studio_id as string;
@@ -113,8 +113,8 @@ describe("0430 A: another studio only by an explicit request, never by accident"
     const stranger = await authUser();
     expect((await another(stranger.user, "solo", randomUUID())).state).toBe("ineligible");
     const o = await paidOwner("studio");
-    expect((await adminQuery("select public.claim_hone_another_studio($1,'solo',null,'S','O') as a", [o.user])).rows[0].a.state).toBe("ineligible");
-    expect((await adminQuery("select public.claim_hone_another_studio($1,'team',$2,'S','O') as a", [o.user, randomUUID()])).rows[0].a.state).toBe("ineligible");
+    expect((await adminQuery("select public.claim_hone_another_studio($1,'solo',null,'S','O','US') as a", [o.user])).rows[0].a.state).toBe("ineligible");
+    expect((await adminQuery("select public.claim_hone_another_studio($1,'team',$2,'S','O','US') as a", [o.user, randomUUID()])).rows[0].a.state).toBe("ineligible");
     const token = randomUUID();
     await another(o.user, "solo", token);
     const p = await paidOwner("solo");
@@ -128,23 +128,23 @@ describe("0430 A: another studio only by an explicit request, never by accident"
 
   it("keeps the first-signup guarantees: one live first attempt per account, and never two checkouts in flight", async () => {
     const { user } = await authUser();
-    const a = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O') as a", [user])).rows[0].a;
-    const b = (await adminQuery("select public.claim_hone_signup($1,'studio','S','O') as a", [user])).rows[0].a;
+    const a = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O','US') as a", [user])).rows[0].a;
+    const b = (await adminQuery("select public.claim_hone_signup($1,'studio','S','O','US') as a", [user])).rows[0].a;
     expect(b.id).toBe(a.id);
     await expect(adminQuery(
-      "insert into public.hone_signup_attempts(user_id,plan,studio_name,owner_name,owner_email) values($1,'solo','S','O',$2)", [user, user + "@example.test"],
+      "insert into public.hone_signup_attempts(user_id,plan,studio_name,owner_name,owner_email,payment_country) values($1,'solo','S','O',$2,'US')", [user, user + "@example.test"],
     )).rejects.toMatchObject({ code: "23505" });
     await expect(adminQuery(
-      "insert into public.hone_signup_attempts(user_id,plan,studio_name,owner_name,owner_email,intent,request_id) values($1,'solo','S','O',$2,'another',$3)",
+      "insert into public.hone_signup_attempts(user_id,plan,studio_name,owner_name,owner_email,intent,request_id,payment_country) values($1,'solo','S','O',$2,'another',$3,'US')",
       [user, user + "@example.test", randomUUID()],
     )).rejects.toMatchObject({ code: "23505" });
     // An 'another' attempt always carries its request token.
     const o = await paidOwner("solo");
     await expect(adminQuery(
-      "insert into public.hone_signup_attempts(user_id,plan,studio_name,owner_name,owner_email,intent) values($1,'solo','S','O',$2,'another')", [o.user, o.email],
+      "insert into public.hone_signup_attempts(user_id,plan,studio_name,owner_name,owner_email,intent,payment_country) values($1,'solo','S','O',$2,'another','US')", [o.user, o.email],
     )).rejects.toMatchObject({ code: "23514" });
     // A paid owner is still refused the FIRST-signup path.
-    expect((await adminQuery("select public.claim_hone_signup($1,'solo','S','O') as a", [o.user])).rows[0].a.state).toBe("ineligible");
+    expect((await adminQuery("select public.claim_hone_signup($1,'solo','S','O','US') as a", [o.user])).rows[0].a.state).toBe("ineligible");
   });
 });
 
@@ -172,7 +172,7 @@ describe("0430 B: Front Desk is listed only for a NEWLY provisioned Studio-plan 
     expect(await listed(solo.studio)).toBe(0);
 
     const { user, email } = await authUser();
-    const attempt = (await adminQuery("select public.claim_hone_signup($1,'studio','S','O') as a", [user])).rows[0].a;
+    const attempt = (await adminQuery("select public.claim_hone_signup($1,'studio','S','O','US') as a", [user])).rows[0].a;
     const bound = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Admin studio',$1,$2) returning id", [email, "s-" + randomUUID()])).rows[0].id;
     await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner')", [bound, email]);
     expect(await pay(attempt.id, user, "studio")).toBe("bound_existing");
@@ -251,7 +251,7 @@ describe("0430 C: one Welcome to Hone email per studio", () => {
 
   it("a payment that binds to an operator's studio owes nothing (the admin path already did)", async () => {
     const { user, email } = await authUser();
-    const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O') as a", [user])).rows[0].a;
+    const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O','US') as a", [user])).rows[0].a;
     const studio = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Admin studio',$1,$2) returning id", [email, "s-" + randomUUID()])).rows[0].id;
     await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner')", [studio, email]);
     expect(await pay(attempt.id, user, "solo")).toBe("bound_existing");
@@ -380,7 +380,7 @@ describe("0430 E: one owner lock for paid provisioning and the admin path's invi
       expect(await invitations(fresh)).toEqual([{ studio_id: s1 }]);
 
       const { user, email } = await authUser();
-      await adminQuery("select public.claim_hone_signup($1,'solo','S','O')", [user]);
+      await adminQuery("select public.claim_hone_signup($1,'solo','S','O','US')", [user]);
       const s2 = await adminStudio(email);
       expect(await invite(pool, s2, email, false)).toBe("needs_confirmation");
       expect(await invitations(email)).toEqual([]);
@@ -396,7 +396,7 @@ describe("0430 E: one owner lock for paid provisioning and the admin path's invi
     const payer = await pool.connect();
     try {
       const { user, email } = await authUser();
-      const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O') as a", [user])).rows[0].a;
+      const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O','US') as a", [user])).rows[0].a;
       // The operator's page checked before the purchase existed, then made its studio.
       const studio = await adminStudio(email);
       const b = ids();
@@ -422,7 +422,7 @@ describe("0430 E: one owner lock for paid provisioning and the admin path's invi
     const inviter = await pool.connect();
     try {
       const { user, email } = await authUser();
-      const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O') as a", [user])).rows[0].a;
+      const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O','US') as a", [user])).rows[0].a;
       const studio = await adminStudio(email);
       await inviter.query("begin");
       expect(await invite(inviter, studio, email, true)).toBe("invited");
@@ -608,7 +608,7 @@ describe("0430 D: cancel at the end of the paid period, with undo", () => {
 
 describe("0430 grants", () => {
   const service = [
-    "public.claim_hone_another_studio(uuid,text,uuid,text,text)",
+    "public.claim_hone_another_studio(uuid,text,uuid,text,text,text)",
     "public.owe_studio_welcome_email(uuid,text)",
     "public.claim_studio_welcome_email(uuid)",
     "public.finish_studio_welcome_email(uuid,uuid,boolean)",
@@ -630,7 +630,7 @@ describe("0430 grants", () => {
   });
 
   it("the replaced commands keep their grants", async () => {
-    expect(await privileges("public.claim_hone_signup(uuid,text,text,text)")).toEqual({ anon: false, authenticated: false, service_role: true });
+    expect(await privileges("public.claim_hone_signup(uuid,text,text,text,text)")).toEqual({ anon: false, authenticated: false, service_role: true });
     expect(await privileges("public.apply_hone_billing_invoice(text,uuid,uuid,text,text,text,text,text,timestamptz)")).toEqual({ anon: false, authenticated: false, service_role: true });
     expect(await privileges("public.hone_finish_paid_attempt(uuid,uuid,text,text,text)")).toEqual({ anon: false, authenticated: false, service_role: false });
     expect(await privileges("public.request_hone_subscription_change(uuid,text,uuid,text)")).toMatchObject({ anon: false, authenticated: true });

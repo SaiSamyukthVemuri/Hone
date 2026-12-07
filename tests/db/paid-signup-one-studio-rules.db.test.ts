@@ -22,7 +22,7 @@ async function owner(plan: "solo" | "studio" = "solo") {
   const user = randomUUID();
   const email = user + "@example.test";
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
-  const attempt = (await adminQuery("select public.claim_hone_signup($1,$2,'Test studio','Test owner') as a", [user, plan])).rows[0].a;
+  const attempt = (await adminQuery("select public.claim_hone_signup($1,$2,'Test studio','Test owner','US') as a", [user, plan])).rows[0].a;
   expect(attempt.state).toBe("open");
   const n = randomUUID();
   const ids = { event: "evt_" + n, customer: "cus_" + n, subscription: "sub_" + n, invoice: "in_" + n };

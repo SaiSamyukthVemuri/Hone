@@ -50,6 +50,7 @@ function attempt(plan = "solo") {
   return {
     id: "00000000-0000-4000-8000-000000000002",
     plan,
+    country: "US",
     state: "open",
     created: Math.floor(Date.now() / 1000),
     email: user.email,
@@ -63,6 +64,7 @@ function submit(plan = "solo") {
   form.set("studio", "Sandbox studio");
   form.set("owner", "Test owner");
   form.set("consent", "on");
+  form.set("country", "US");
   return beginStudioCheckout(form);
 }
 beforeEach(() => {
@@ -118,10 +120,11 @@ it("an acceptance sent as \"true\" is accepted like the box's own \"on\", and no
   const form = new FormData();
   form.set("plan", "solo");
   form.set("consent", "true");
+  form.set("country", "US");
   form.set("terms_version", "1999-01-01");
   await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
   expect(hooks.rpc.mock.calls[0]).toEqual(["claim_hone_signup", expect.not.objectContaining({ terms_version: expect.anything() })]);
-  expect(Object.keys(hooks.rpc.mock.calls[0][1]).sort()).toEqual(["p_owner", "p_plan", "p_studio", "p_user"]);
+  expect(Object.keys(hooks.rpc.mock.calls[0][1]).sort()).toEqual(["p_country", "p_owner", "p_plan", "p_studio", "p_user"]);
 });
 
 it.each([
@@ -568,6 +571,7 @@ describe("names come from the account until onboarding", () => {
     const form = new FormData();
     form.set("plan", plan);
     form.set("consent", "on");
+    form.set("country", "US");
     return beginStudioCheckout(form);
   };
   const claimArgs = () => hooks.rpc.mock.calls.find((c) => c[0] === "claim_hone_signup")?.[1];
