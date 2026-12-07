@@ -20,7 +20,6 @@ type MetaCurrent = {
   tokenStatus: string;
 } | null;
 
-// Shared read-only bits (help links, video fallback, data-safety note).
 function HelpLinks({ entry }: { entry: ProviderRegistryEntry }) {
   if (entry.helpLinks.length === 0) return null;
   return (
@@ -109,7 +108,6 @@ function MetaPanel({
       <HelpLinks entry={entry} />
       <VideoNote entry={entry} />
 
-      {/* Editable setup: the only provider with token fields + save. */}
       <TrackingProviderForm
         provider="meta"
         providerLabel={entry.displayName}
@@ -146,7 +144,6 @@ function ComingSoonPanel({ entry }: { entry: ProviderRegistryEntry }) {
       <DataSafety entry={entry} />
       <HelpLinks entry={entry} />
       <VideoNote entry={entry} />
-      {/* Intentionally NO token fields, NO form, NO save action. */}
     </div>
   );
 }

@@ -1,13 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 
-// 0325 — the OWNER's side of the decline and withdrawal follow-up.
-//
-// Every function takes the studio and the actor user id and passes both to a service_role-only command that RE-DERIVES the owner role inside
-// (new_client_waitlist_resolve_owner), exactly like the 0319 module. The caller supplies them from the verified session (getUser) and never
-// from a form field. The recipient's answers are returned ONLY by `readFollowUps`, which is reached only from the owner-gated settings page;
-// nothing here logs a row, an answer or an error body. An unreadable result is `unknown`, never an empty list.
-
 export type FollowUpKind = "decline" | "withdrawal";
 export type FollowUpStatus = "open" | "handled" | "kept" | "booked" | "removed";
 
@@ -16,40 +9,29 @@ export type FollowUpRow = {
   kind: FollowUpKind;
   invitationId: string | null;
   entryId: string;
-  /** The name the studio already holds on the waitlist entry. The email address is deliberately not carried to the page. */
   clientName: string;
   openedAt: string;
   status: FollowUpStatus;
-  /** The person's own words. Null once erased, and for a withdrawal with no earlier decline answers. */
   whyNotWork: string | null;
   betterTimes: string | null;
   answersErasedAt: string | null;
   submittedAt: string | null;
   closedAt: string | null;
-  /** When the answers will be erased by retention (null once erased). The warning shown to the owner. */
   eraseBy: string | null;
 };
 
-/** The columns `read_waitlist_followups` returns (0325 contract). erase_by, submitted_at and closed_at are contract fields, not extras; a test pins that each is read below. */
 export const FOLLOWUP_READ_COLUMNS = [
   "followup_id", "kind", "entry_id", "invitation_id", "client_name", "opened_at", "status",
   "why_not_work", "better_times", "answers_erased_at", "submitted_at", "closed_at", "erase_by",
 ] as const;
 
-/** read_waitlist_followups returns at most this many rows (0325, frozen). A list this long may be missing the rest, and must say so. */
 export const FOLLOWUP_LIST_CAP = 500;
 
-/** `capped` is present (true) only when the list reached the cap, so a partial list can never look complete. */
 export type FollowUpList = { kind: "unknown" } | { kind: "ok"; rows: FollowUpRow[]; capped?: true };
 
 const STATUSES = new Set(["open", "handled", "kept", "booked", "removed"]);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
-/**
- * One keyset page of the studio export of saved decline answers (0325 export_waitlist_decline_answers). Owner re-derived inside the function;
- * a non-owner gets zero rows. The caller is the owner-only export, after its role refusal, passing the session user. The error carries no body:
- * a page of answers must never be echoed into a message or a log.
- */
 export async function exportDeclineAnswersPage(
   studioId: string,
   actorUserId: string,
@@ -64,7 +46,6 @@ export async function exportDeclineAnswersPage(
       p_limit: limit,
     });
     if (error) {
-      // the code is a database error class, never a value; the message is dropped so no echoed input can travel
       const code = typeof error.code === "string" ? error.code : undefined;
       return { data: null, error: { message: "the answers export function did not return a page", ...(code ? { code } : {}) } };
     }
@@ -75,10 +56,6 @@ export async function exportDeclineAnswersPage(
   }
 }
 
-/**
- * With no `invitationId`: the page read (every open follow-up plus closed ones whose answers still exist). With one: THAT invitation's follow-ups in
- * whatever state, including closed ones whose answers were erased or are past retention (the command's own optional third argument).
- */
 export async function readFollowUps(studioId: string, actorUserId: string | null, invitationId?: string): Promise<FollowUpList> {
   if (!actorUserId) return { kind: "unknown" };
   try {
@@ -115,12 +92,6 @@ export async function readFollowUps(studioId: string, actorUserId: string | null
   }
 }
 
-/**
- * The status of many invitations' follow-ups in ONE call, from the STATUS-ONLY read, which returns no name and no answer, so counting never
- * loads personal text. An invitation with no follow-up has no row (`none`, absent from the map).
- * Contract: `read_waitlist_followup_status(p_studio_id, p_actor_user_id, p_invitation_ids uuid[])`, at most 500 ids; more is REFUSED by the database
- * (errcode 22023), never truncated, so this refuses to call with more and reports `too_many`.
- */
 export const FOLLOWUP_STATUS_MAX_IDS = 500;
 export type FollowUpStatusesRead = { kind: "unknown" } | { kind: "too_many" } | { kind: "ok"; byInvitation: Map<string, FollowUpStatus> };
 
@@ -146,8 +117,6 @@ export async function readFollowUpStatuses(studioId: string, actorUserId: string
     return { kind: "unknown" };
   }
 }
-
-// ---- the commands. Every outcome is a member of a closed list; anything else is `unavailable`.
 
 export type CommandOutcome =
   | "done"

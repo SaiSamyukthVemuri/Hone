@@ -3,33 +3,6 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { createClient } from "@/lib/supabase/server";
 
-// Missing Records / Follow-up Assistant V1 (PR #249). The SECOND
-// agentic-style workflow in Hone, and like Daily Prep Brief (PR #241)
-// deliberately RULES-BASED ONLY: no AI, no model call, no provider
-// integration, no chatbot, no autonomous action. It surfaces recorded
-// workflow gaps and follow-ups from RECENT appointments so the
-// practitioner can finish the record:
-//   1 completed appointment with no charted session     -> Charting needed
-//   2 recorded session with aftercare/risks not marked  -> Aftercare not marked
-//   3 recorded treatment area with no probe lot          -> Probe lot missing
-//   4 intake started but not submitted                   -> Intake incomplete
-//   5 for-next-visit note with no upcoming appointment   -> Follow-up
-//
-// It obeys the agentic safety plan (docs/22): assistant not decider,
-// flag not diagnose, summarize recorded history (do not invent),
-// prepare the practitioner (do not prescribe). The gap rules MIRROR the
-// existing ones (lib/sessions/before-today.ts for probe-lot / aftercare;
-// lib/dashboard/next-action.ts for completed-not-charted) so the two can
-// never disagree. The caution/watch-note item type is deliberately NOT
-// included here: "Clients needing attention" (lib/dashboard/clients-
-// needing-attention.ts) already covers it, and this assistant focuses on
-// missing-record / follow-up gaps without duplicating it.
-//
-// Every item links to an EXISTING, safe, studio-scoped route; nothing is
-// sent, charged, or mutated. It reads no sensitive surface (no exposure
-// incidents, no payment internals, no Stripe ids, no raw tokens, no audit
-// JSON) and writes nothing. Recorded-history wording only.
-
 export type MissingRecordType =
   | "unfinished"
   | "charting"
@@ -37,34 +10,23 @@ export type MissingRecordType =
   | "probe_lot"
   | "intake";
 
-// 1 = most worth finishing first. Matches the spec ordering.
 export type MissingRecordPriority = 1 | 2 | 3 | 4 | 5;
 
 export type MissingRecordItem = {
-  // Stable per (type, source row); used as the React key.
   id: string;
   type: MissingRecordType;
   priority: MissingRecordPriority;
   clientId: string;
   clientName: string;
-  // Short, recorded-history reason. Never clinical advice.
   reason: string;
-  // ISO timestamp of the relevant session / appointment, or null.
   date: string | null;
-  // Existing, safe, studio-scoped route.
   href: string;
   actionLabel: "Chart appointment" | "Review session" | "Open client" | "Finish visit";
-  // Short status chip.
   chip: string;
-  // Structured source ids so a consumer can group by client + session without
-  // parsing `id` or `href`. Exactly one of the two is set for a session or
-  // appointment item; both are null for the client-level intake item.
   sessionId?: string | null;
   appointmentId?: string | null;
 };
 
-// A completed appointment with no charted session (next-action's
-// "Charting needed" gap, extended past today's roster).
 export type UnchartedAppointment = {
   appointmentId: string;
   clientId: string;
@@ -72,9 +34,6 @@ export type UnchartedAppointment = {
   startedAt: string;
 };
 
-// HON-45: starting a chart no longer completes the appointment, so a PAST appointment that is still CONFIRMED and has a
-// chart (or a chart in progress) is OPEN until the practitioner presses Finish. Without this row it would drop out of every
-// to-do list and stay confirmed forever. A pointer only: it completes, sends and charges nothing.
 export type UnfinishedAppointment = {
   appointmentId: string;
   sessionId: string;
@@ -83,10 +42,6 @@ export type UnfinishedAppointment = {
   startedAt: string;
 };
 
-// A recorded session and the gaps derived from it. hasTreatmentArea is
-// true when the session has at least one recorded treatment area
-// (session_block); the aftercare / probe-lot gaps only apply then, so a
-// laser-only or empty session never produces a false flag.
 export type RecordedSession = {
   sessionId: string;
   clientId: string;
@@ -104,7 +59,6 @@ export type IncompleteIntake = {
 
 export type MissingRecordsInput = {
   unchartedAppointments: ReadonlyArray<UnchartedAppointment>;
-  // Optional so every existing caller keeps its exact behaviour; omitted means "none".
   unfinishedAppointments?: ReadonlyArray<UnfinishedAppointment>;
   sessions: ReadonlyArray<RecordedSession>;
   incompleteIntakes: ReadonlyArray<IncompleteIntake>;
@@ -113,29 +67,18 @@ export type MissingRecordsInput = {
 
 export type MissingRecordsAssistant = {
   items: MissingRecordItem[];
-  // Every distinct gap in the same priority/recency order, NOT collapsed to one
-  // per (client, type), capped at the same display limit. The To-do `items`
-  // above are unchanged; this is what lets a grouped view keep two sessions of
-  // one client apart. Additive: no consumer of `items` reads it.
   allItems?: MissingRecordItem[];
-  // How many gaps exist before that cap, so a grouped view can say honestly
-  // that some were not returned.
   allTotal?: number;
   hasItems: boolean;
-  // Distinct gaps found before the display cap, so the UI can say
-  // "showing N of M" honestly. Never a compliance score.
   totalFound: number;
 };
 
-// DASH-TRUTH-02: return enough rows for the Dashboard disclosure to be real.
-// Bounded; the SESSION_SCAN_CAP / COMPLETED_APPT_CAP scans are unchanged.
 const DEFAULT_LIMIT = TODO_DISCLOSURE_LIMIT;
 
 function clientHref(clientId: string): string {
   return `/clients/${clientId}`;
 }
 
-// Compare ISO dates desc (newest first); nulls sort last.
 function newerFirst(a: string | null, b: string | null): number {
   if (a === b) return 0;
   if (!a) return 1;
@@ -143,10 +86,6 @@ function newerFirst(a: string | null, b: string | null): number {
   return a < b ? 1 : -1;
 }
 
-// Pure, deterministic. Builds the candidate items from already-derived
-// facts, dedupes to one item per (client, type) keeping the most recent,
-// orders by priority then recency, and caps the result. No I/O, no model,
-// no mutation.
 export function buildMissingRecordsAssistant(
   input: MissingRecordsInput,
 ): MissingRecordsAssistant {
@@ -162,7 +101,6 @@ export function buildMissingRecordsAssistant(
       clientName: a.clientName,
       reason: "Appointment is past but not marked finished.",
       date: a.startedAt,
-      // The session page, where the explicit Finish appointment control lives.
       href: `${clientHref(a.clientId)}/sessions/${a.sessionId}`,
       actionLabel: "Finish visit",
       chip: "Not finished",
@@ -222,13 +160,6 @@ export function buildMissingRecordsAssistant(
         appointmentId: null,
       });
     }
-    // DASH-TRUTH-01: a recorded for-next-visit note with no upcoming
-    // appointment is NOT a missing record. It is clinical memory the
-    // practitioner wrote deliberately, and whether to rebook is their call, not
-    // an outstanding task this assistant should manufacture. The note itself is
-    // untouched (sessions.next_session_note) and still surfaces in Today →
-    // Before today → Remember, Treatment Memory, appointment prep and history.
-    // The `follow_up` candidate that used to be pushed here is gone.
   }
 
   for (const i of input.incompleteIntakes) {
@@ -248,8 +179,6 @@ export function buildMissingRecordsAssistant(
     });
   }
 
-  // One item per (client, type): keep the most recent. Order by priority
-  // then recency so the dedup keeps the highest-signal instance.
   const ordered = candidates
     .map((item, index) => ({ item, index }))
     .sort((a, b) => {
@@ -279,15 +208,6 @@ export function buildMissingRecordsAssistant(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Loader: bounded, read-only, studio-scoped reads over tables Hone
-// already has RLS on. Mirrors the clients-needing-attention loader shape:
-// scan the recent window, group in memory, hand pure facts to the builder.
-// No service-role, no public route, no model/provider call, no write.
-// ---------------------------------------------------------------------------
-
-// Recent-session scan cap (matches the clients-needing-attention posture)
-// and the completed-appointment lookback window.
 const SESSION_SCAN_CAP = 120;
 const COMPLETED_APPT_CAP = 100;
 const COMPLETED_WINDOW_DAYS = 30;
@@ -319,11 +239,7 @@ function joinedClient(
 
 export async function getMissingRecordsAssistant(
   studioId: string,
-  // Passed in (not read from the clock here) so the module stays
-  // deterministic and the window is computed once at the call site.
   nowUtcIso: string,
-  // HON-48 B1: on the Dashboard's "Mine", the viewer's practitioner id. It only NARROWS the same studio-scoped reads (sessions
-  // they charted, appointments assigned to them); null or absent reads the whole studio, as before.
   options: { limit?: number; practitionerId?: string | null } = {},
 ): Promise<MissingRecordsAssistant> {
   const supabase = await createClient();
@@ -331,9 +247,6 @@ export async function getMissingRecordsAssistant(
   const mine = <Q,>(q: Q): Q =>
     practitionerId ? (q as unknown as { eq(column: string, value: string): Q }).eq("practitioner_id", practitionerId) : q;
 
-  // 1) Recent sessions (newest first), capped.
-  // HON-58: the staff-facing name is the display name (preferred, else stored);
-  // readWithPreferredName keeps this read working before 0258 exists.
   const { data: sessRows, error: sessError } = await readWithPreferredName((withPreferred) =>
     mine(
       supabase
@@ -347,9 +260,6 @@ export async function getMissingRecordsAssistant(
       .order("started_at", { ascending: false })
       .limit(SESSION_SCAN_CAP),
   );
-  // DAT-002 (the #981 pattern): every read below refuses through the route
-  // error boundary on failure. Read as empty, a failure would say nothing is
-  // missing, and a failed charted read would flag charted visits as uncharted.
   if (sessError) throw new Error("Failed to load missing records");
 
   const sessions = ((sessRows ?? []) as unknown as SessionScanRow[])
@@ -357,8 +267,6 @@ export async function getMissingRecordsAssistant(
     .filter((s) => s.client && !s.client.archived_at);
   const sessionIds = sessions.map((s) => s.row.id);
 
-  // 2) Treatment areas (session_blocks) for those sessions: probe lot +
-  //    area presence. Mirrors the before-today record-reminder rules.
   const { data: blockRows, error: blocksError } =
     sessionIds.length > 0
       ? await supabase
@@ -378,8 +286,6 @@ export async function getMissingRecordsAssistant(
     blocksBySession.set(b.session_id, list);
   }
 
-  // 3) Recent completed appointments, and which have a charted session
-  //    (inner join to session_blocks => the session has a treatment area).
   const windowStartIso = new Date(
     Date.parse(nowUtcIso) - COMPLETED_WINDOW_DAYS * 86_400_000,
   ).toISOString();
@@ -424,10 +330,6 @@ export async function getMissingRecordsAssistant(
     }
   }
 
-  // 3b) HON-45: PAST appointments that are still CONFIRMED and have a (non-deleted) session. Starting a chart no longer
-  //     completes the appointment, so these are open until Finish. ONE query FROM appointments (sessions embedded inner), so
-  //     the cap applies to appointments and the order is deterministic: most recently ended first, id as the tie-break.
-  //     (Past the cap the rows shown are the newest, never an arbitrary subset.)
   const { data: openRows, error: openError } = await readWithPreferredName((withPreferred) =>
     mine(
       supabase
@@ -469,23 +371,6 @@ export async function getMissingRecordsAssistant(
     });
   }
 
-  // Review 3779063526. The follow-up gap ("a plan exists but nothing is on the
-  // calendar") was retired with the `follow_up` To-do kind: a plan for the next
-  // visit is clinical memory, not unresolved work, so not having rebooked yet
-  // is not a task. Its plumbing outlived it: this loader still selected
-  // next_session_note, derived follow-up client ids and ran an extra
-  // appointments query, then carried nextVisitNote and hasUpcomingAppointment
-  // into RecordedSession that nothing read. That cost a database round trip on
-  // every dashboard whose recent sessions contain plans, and kept transporting
-  // plan TEXT through the To-do loader. All of it is removed here.
-  //
-  // The column and the note itself are untouched: Today → Remember, Treatment
-  // Memory, appointment prep, session/client history and the clinical-summary
-  // loaders all read sessions.next_session_note directly and are unaffected.
-
-  // 5) Intake status for clients in the session scan: flag in_progress
-  //    only ("intake incomplete"). Submitted is "awaiting review", already
-  //    covered by the existing Needs-attention card, so it is excluded.
   const scanClientIds = [...new Set(sessions.map((s) => s.row.client_id))];
   const incompleteIntakeClientIds = new Set<string>();
   if (scanClientIds.length > 0) {
@@ -511,7 +396,6 @@ export async function getMissingRecordsAssistant(
     }
   }
 
-  // Assemble pure facts.
   const unchartedAppointments: UnchartedAppointment[] = completedAppts
     .filter((a) => !chartedApptIds.has(a.row.id))
     .map((a) => ({

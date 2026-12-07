@@ -1,15 +1,7 @@
-// Pure, server-safe month blocked-time grouping. Lives in a plain (.ts)
-// module (not MonthView.tsx) so it is unit-testable without a JSX transform
-// and callable from the server-rendered calendar page. Mirrors the week view's
-// block sources: full-day blockouts, one-off timed blocks, recurring breaks.
-
 import { addDays, localDateString } from "@/lib/booking/tz";
 import { displayRecurringBreakLabel, TIMED_BLOCK_LABEL } from "./calendar-format";
 import { calendarBlockScopeLabel, type BlockScopeNames } from "@/lib/calendar/block-scope";
 
-// Per-day blocked-time summary for the month grid. `fullDay` marks a full-day
-// blockout (its reason shown, fallback "Blocked"); `labels` collects timed-
-// block + recurring-break labels for that day (deduped, timed blocks first).
 export type MonthDayBlocked = {
   fullDay: boolean;
   fullDayReason: string | null;
@@ -18,9 +10,6 @@ export type MonthDayBlocked = {
 
 type ClosedDayLookup = (date: string) => boolean;
 
-// Build the per-day summary from the same sources the week view uses.
-// Recurring breaks are skipped on closed dates, matching the week view (a
-// standing break would otherwise show on a day the studio is closed).
 export function groupMonthBlockedByDate(
   blockouts: ReadonlyArray<{
     starts_on: string;
@@ -35,8 +24,6 @@ export function groupMonthBlockedByDate(
   }>,
   tz: string,
   isClosedDate: ClosedDayLookup,
-  // BLOCK-SCOPE F3: under practitioner capacity each label carries its scope
-  // ("Lunch · All practitioners"); absent (one studio timeline): bare labels.
   scopeNames?: BlockScopeNames,
 ): Map<string, MonthDayBlocked> {
   const byDate = new Map<string, MonthDayBlocked>();

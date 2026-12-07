@@ -7,16 +7,6 @@ import {
 import { QuickImport } from "./QuickImport";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 
-// PR #257: Quick Import V1. Owner-only (defense-in-depth over the settings nav
-// only showing this tab to owners, and the server actions re-checking owner).
-// The (app) shell already blocks anonymous + no-studio users.
-//
-// IMPORT-01 (mitigation): the route stays, as an INFORMATIONAL surface. An
-// ordinary owner sees what to prepare and how to reach Hone; the executable
-// paste-and-confirm island renders only for a platform operator. This page is
-// the courtesy, not the control: both server actions refuse a non-operator
-// before their first write (see ./actions.ts and lib/import/operator-assist).
-
 export const metadata = {
   title: "Import clients and history · Settings",
 };
@@ -47,9 +37,6 @@ export default async function ImportPage() {
   );
 }
 
-// What an ordinary studio owner sees. Every claim here is one the server will
-// actually honour: they cannot run the import, Hone runs it for them, and the
-// template is the shape to send over.
 function OperatorAssistedNotice() {
   return (
     <>
@@ -106,9 +93,6 @@ function OperatorAssistedNotice() {
   );
 }
 
-// Operator-only. The unchanged PR #257 flow, behind a banner that says plainly
-// which surface this is, so an operator running a migration is never in doubt
-// about whose authority they are using.
 function OperatorImport() {
   return (
     <>

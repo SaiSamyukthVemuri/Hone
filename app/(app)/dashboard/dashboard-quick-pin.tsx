@@ -12,7 +12,6 @@ import { isActionFailure } from "@/lib/actions/action-result";
 type DashboardPin = Pick<ClientPinnedNote, "id" | "text" | "created_by_practitioner_id">;
 type Client = { clientId: string; clientName: string };
 
-/** A pin the save action handed back. It is drawn at once, then reconciled with the refreshed page tree by id. */
 function isSavedPin(value: unknown): value is DashboardPin {
   const pin = value as Partial<DashboardPin> | null | undefined;
   return !!pin && typeof pin.id === "string" && typeof pin.text === "string";
@@ -22,11 +21,6 @@ export function DashboardQuickPin({ clientId, clientName, pinnedNotes, viewer }:
   pinnedNotes: readonly DashboardPin[];
   viewer: { isOwner: boolean; practitionerId: string };
 }) {
-  // WHY THE SAVED PIN IS KEPT HERE. The refreshed page tree that revalidatePath sends back after a save is the
-  // slow path: while other work is in flight it can arrive late, or not at all, and a note the practitioner
-  // has just saved must not depend on it. The action returns the saved pin, it is drawn from that value
-  // straight away, and a later tree replaces it BY ID (never a duplicate). An entry is dropped once the page
-  // data carries the same text for that id, so a later change from elsewhere is not masked.
   const [saved, setSaved] = useState<readonly DashboardPin[]>([]);
   const confirmed = saved.filter(pin => pinnedNotes.some(note => note.id === pin.id && note.text === pin.text));
   if (confirmed.length > 0) setSaved(saved.filter(pin => !confirmed.includes(pin)));
@@ -139,10 +133,9 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
       try {
         const result: unknown = note ? await editClientPinnedNoteAction(data) : await addClientPinnedNoteAction(data);
         if (isActionFailure(result)) {
-          setError(result.error); // the dialog stays open and the typed caution is kept
+          setError(result.error);
           return;
         }
-        // New shape {ok:true,data}; the OLD shape (the bare pin) and undefined from a not-yet-deployed server both read as "went through".
         const saved = (result as { data?: unknown } | null | undefined)?.data ?? result;
         if (isSavedPin(saved)) onSaved({ id: saved.id, text: saved.text, created_by_practitioner_id: saved.created_by_practitioner_id ?? null });
         close();
@@ -163,8 +156,6 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="sm" variant="primary" disabled={pending || !text.trim()}>{pending ? "Saving…" : "Save pinned note"}</Button>
           <Button type="button" size="sm" variant="quiet" onClick={close}>Cancel</Button>
-          {/* Chloe (6 Dec 2026): Delete lives inside the editor, apart from Save, and asks first (the ConfirmDialog above).
-              onRemove is passed only when pinnedNotePermissions allows removal (owner only), so who may delete is unchanged. */}
           {note && onRemove && <PinnedNoteDeleteButton onClick={onRemove} className="ml-auto"
             ariaLabel={`Delete note for ${clientName}: ${note.text}`} />}
         </div>

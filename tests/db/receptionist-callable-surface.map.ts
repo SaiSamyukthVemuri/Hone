@@ -63,6 +63,9 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.resolve_payment_refund_review/1": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
   "public.record_visit_external_payment/6": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
   "public.request_payment_refund/8": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
+  "public.set_studio_tax_collection/3": { cls: "gated", reason: "Owner-only (0432, studio taxes): session_actor_practitioner resolves the caller's membership first (it raises for a receptionist, an inactive member and a stranger), then is_studio_owner refuses a non-owner colleague with not_owner before anything is read or written." },
+  "public.set_studio_tax_service/3": { cls: "gated", reason: "Owner-only (0432, studio taxes): session_actor_practitioner resolves the caller's membership first (it raises for a receptionist, an inactive member and a stranger), then is_studio_owner refuses a non-owner colleague with not_owner before anything is read or written." },
+  "public.set_studio_tax_settings/5": { cls: "gated", reason: "Owner-only (0432, studio taxes): session_actor_practitioner resolves the caller's membership first (it raises for a receptionist, an inactive member and a stranger), then is_studio_owner refuses a non-owner colleague with not_owner before anything is read or written." },
   "public.void_visit_external_payment/3": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
   "public.record_appointment_settlement/6": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.record_block_machine_identity/8": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
@@ -158,6 +161,9 @@ export const PINS: Record<string, string> = {
   "public.ensure_visit_bill/5": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.record_visit_external_payment/6": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.request_payment_refund/8": "error:23514|Inactive practitioners cannot edit sessions.",
+  "public.set_studio_tax_collection/3": "error:23514|Inactive practitioners cannot edit sessions.",
+  "public.set_studio_tax_service/3": "error:23514|Inactive practitioners cannot edit sessions.",
+  "public.set_studio_tax_settings/5": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.void_visit_external_payment/3": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.get_visit_payment_position/2": "empty",
   "public.get_visit_payment_positions/2": "empty",
@@ -249,6 +255,8 @@ export const GLOBAL_REFERENCE: Record<string, string> = {
 
 // Tables with no row on a fresh stack: their zero-read, update and delete checks are vacuous. Kept as small as possible; each needs a reason. Separate from INSERT_UNPROVEN.
 export const NO_ROW: Record<string, string> = {
+  studio_tax_settings: "No row on a fresh stack (no studio has tax settings until its owner saves them); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads are proven with real rows in tests/db/studio-taxes.db.test.ts.",
+  studio_tax_services: "No row on a fresh stack (no service is decided until the owner sets it); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Writes by every client role are refused in tests/db/studio-taxes.db.test.ts.",
   payment_refund_reviews: "No row here: a review needs a settled card payment with its consent and card rows. Owner-only RLS is proven with a real review in tests/db/payment-refund-reviews.db.test.ts (receptionist, colleague, stranger and anon read zero rows).",
   admin_action_events: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_note_draft_enabled_studios: "No row on a fresh stack (autosave is OFF by default; the allow-list is empty); closure is shown from the catalog (row-level security on, no policy, no grant to authenticated).",

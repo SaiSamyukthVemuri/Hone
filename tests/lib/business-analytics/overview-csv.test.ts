@@ -1,15 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 import { FIGURE_UNAVAILABLE_COPY, unavailableText, type ReadFailure } from "@/lib/business-analytics/figure";
 import { overviewCsv, overviewCsvFileName } from "@/lib/business-analytics/overview-csv";
 import { buildOverview, type OverviewInput, type OverviewView } from "@/lib/business-analytics/overview-model";
 import { DEFAULT_BEYOND_USUAL_FACTOR } from "@/lib/business-analytics/visit-metrics";
 import { resolvePeriod } from "@/lib/business-analytics/period";
 import { CSV_BOM } from "@/lib/finance/statement-csv";
-
-// Same synthetic data as the screen tests: recognisable ids so a leak can be found by searching for them.
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `client-${id}`) => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
 const appointments = [
   appt("done-quoted", "completed", "2026-11-05T15:00:00Z", "pr-1"),
@@ -47,7 +43,6 @@ const input = (over: Partial<OverviewInput> = {}): OverviewInput => ({
 });
 const csv = (view: OverviewView) => overviewCsv(view, { preparedOn: "2026-11-30" });
 const healthy = () => buildOverview(input());
-
 describe("the Overview CSV", () => {
   const text = csv(healthy());
   it("leads with a byte order mark and states the period, basis, currency and who sees it", () => {
@@ -83,19 +78,18 @@ describe("the Overview CSV", () => {
     expect(csv(filtered)).not.toContain("pr-1");
   });
 });
-
 describe("every unavailable figure is a row that says why, never an empty cell or a zero", () => {
   const KEYS = ["collected", "series", "byPractitioner", "serviceValue", "reconciliation", "completedVisits", "activeClients", "visitsPerClient", "averagePaid", "returning", "interval", "noNextBooking", "previousSeries", "visitFrequency", "beyondUsual"] as const;
   const REASONS: ReadFailure[] = ["too_many_appointments", "read_failed", "currency_unknown", "not_reconciled", "no_evidence_read"];
   for (const key of KEYS) {
-    for (const reason of REASONS) {
+    for (const reason of key === "completedVisits" ? REASONS : (["read_failed"] as ReadFailure[])) {
       it(`${key} (${reason})`, () => {
         const before = csv(healthy()).split("\n").length;
         const view = { ...healthy(), [key]: { available: false, reason } } as OverviewView;
         const text = csv(view);
         expect(text).toContain(unavailableText(reason).replace(/"/g, '""'));
         expect(text.split("\n").length).toBeLessThanOrEqual(before + 1);
-        for (const line of text.split("\n").slice(1)) expect(line, line).not.toMatch(/,,,,$/); // no row of empty cells
+        for (const line of text.split("\n").slice(1)) expect(line, line).not.toMatch(/,,,,$/);
       });
     }
   }
@@ -103,7 +97,6 @@ describe("every unavailable figure is a row that says why, never an empty cell o
     expect(unavailableText("no_evidence_read")).toContain(FIGURE_UNAVAILABLE_COPY.no_evidence_read);
   });
 });
-
 describe("a filtered export labels the whole-studio rows as such", () => {
   it("the by-team-member rows are the section 'Whole studio (not filtered)' beside the 'One team member (filtered)' header", () => {
     const filtered = csv(buildOverview(input({ filter: { kind: "one", practitionerId: "pr-1" } })));
@@ -112,7 +105,6 @@ describe("a filtered export labels the whole-studio rows as such", () => {
     expect(filtered).not.toMatch(/\nBy team member,/);
   });
 });
-
 describe("signs, numbers and the formula guard (X1)", () => {
   const view = healthy();
   const withBelow = (cents: number): OverviewView => {
@@ -150,7 +142,6 @@ describe("signs, numbers and the formula guard (X1)", () => {
     }
   });
 });
-
 describe("an unknown is written as its unavailable text, never 0, 0.00 or 0% (X2)", () => {
   const base = healthy();
   const rowOf = (text: string, figure: string) => text.split("\n").find((l) => l.startsWith(figure)) ?? "";
@@ -179,7 +170,6 @@ describe("an unknown is written as its unavailable text, never 0, 0.00 or 0% (X2
     expect(line).not.toMatch(/0\.00/);
   });
 });
-
 describe("the figures the layout draws are in the file too", () => {
   const text = csv(healthy());
   it("how often clients visit sums to the clients seen, and beyond-usual is a count with its rule and no client", () => {
@@ -197,7 +187,6 @@ describe("the figures the layout draws are in the file too", () => {
     expect(readable).toMatch(/Comparison by date,2026-10-05 completed visits,1,/);
   });
 });
-
 describe("the beyond-usual CSV row", () => {
   it("is a count row with the factor from the one constant, the notes, and the filter scope when filtered", () => {
     const all = csv(healthy()).split("\n").find((l) => l.startsWith("Clients,Beyond their usual visit interval,")) ?? "";

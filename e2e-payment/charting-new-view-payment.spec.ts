@@ -10,7 +10,7 @@ import {
   type PaymentSeed,
 } from "./helpers/payment-fixture";
 import { expectPreparedDurable, sessionPaymentRegion } from "./helpers/checkout-flow";
-import { seedE2eMember, setPlatformRolloutMode } from "../e2e/helpers/seed";
+import { enrollStudioInChartingRollout, seedE2eMember } from "../e2e/helpers/seed";
 import { loginByMagicLink } from "../e2e/helpers/flows";
 import {
   resetFakeStripeLedger,
@@ -23,9 +23,8 @@ import {
 // HON-80, payment states on the FAKE-STRIPE lane, from the session page in New view. Nothing real: the guarded fake processor is the only one that exists in
 // this lane, the browser is watched for any request to Stripe, and the synthetic seed is local.
 //
-// The rollout is a database row, set to "all" on the owned local stack for this file only and back to "off" after it (serial, one worker).
-test.beforeAll(async () => { await setPlatformRolloutMode("all"); });
-test.afterAll(async () => { await setPlatformRolloutMode("off"); });
+// The rollout is a database row: each test enrolls only the studio it seeds ('pilot' plus a membership row on the owned local stack), never the
+// platform-wide mode, because Playwright workers share the stack.
 
 const T = 20_000;
 const stripeRequests: string[] = [];
@@ -37,7 +36,7 @@ async function openInNewView(page: import("@playwright/test").Page, seed: Paymen
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${seed.clientId}/sessions/${seed.sessionId}`);
   const toggle = page.getByTestId("charting-view-toggle");
-  await expect(toggle, "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
+  await expect(toggle, "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click();
   await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "new", { timeout: T });
 }
@@ -50,6 +49,7 @@ test("success: prepare, the confirmation names the amount and the action, run, P
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
   const seed = await seedEligiblePaymentWithLogin({ label: "view-success", bookedService: { name: "View Success", priceCents: 22500 } });
+  await enrollStudioInChartingRollout(seed.studioId);
   try {
     await openInNewView(page, seed);
     const region = sessionPaymentRegion(page);
@@ -85,6 +85,7 @@ test("failure: a declined charge never shows Paid, and switching views changes n
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
   const seed = await seedEligiblePaymentWithLogin({ label: "view-decline", bookedService: { name: "View Decline", priceCents: 22500 } });
+  await enrollStudioInChartingRollout(seed.studioId);
   try {
     await openInNewView(page, seed);
     const region = sessionPaymentRegion(page);
@@ -128,6 +129,7 @@ test("roles: the owner sees the Session payment region in both views (control); 
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
   const seed = await seedEligiblePaymentWithLogin({ label: "view-roles", bookedService: { name: "View Roles", priceCents: 22500 } });
+  await enrollStudioInChartingRollout(seed.studioId);
   try {
     // Owner: the SAME locator the practitioner assertion uses, so a renamed region cannot make the practitioner case pass.
     await openInNewView(page, seed);

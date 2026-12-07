@@ -13,40 +13,8 @@ export const metadata: Metadata = {
     "How Hone collects, uses, stores, shares, and protects personal information.",
 };
 
-// ===========================================================================
-// POLICY DATES
-// ===========================================================================
-//
-// EFFECTIVE_DATE is the date this policy took effect. It is DELIBERATELY
-// UNCHANGED by the WAIT-02B Stage B1 revision below, and no new one is invented
-// here, because section 13 makes the date a decision this repository cannot
-// make on its own: a MATERIAL change is communicated by email to ACCOUNT
-// HOLDERS at least 30 days before it takes effect.
-//
-// Two inputs to that rule are operator/legal calls:
-//
-//   1. whether adding prospective-client coverage is "material" FOR AN ACCOUNT
-//      HOLDER. It changes nothing about how an account holder's own data, or an
-//      existing client's data, is collected, used, shared or retained; it
-//      describes a category of person the notice previously failed to name at
-//      all. Whether that clears section 13's bar is a legal reading.
-//   2. the date the section 13 notice email is actually sent, which fixes
-//      "notice + 30 days" and cannot be known from the repository.
-//
-// If the operator determines the revision IS material, EFFECTIVE_DATE becomes
-// that notice date + 30 days and THIS CONSTANT IS THE ONE PLACE THAT CHANGES.
-//
-// This is not a blocker on publishing the text. A prospective client is
-// governed by the notice as published when they submit, and the durable
-// waitlist is activated per studio by a separate operator action against the
-// server-only allowlist in lib/booking/new-client-waitlist.ts, which ships
-// naming no studio. (The variable is named there and in the deploy-time guard,
-// not here: a closed list of files may name it, so that a config-capable file
-// acquiring it is always a visible diff.)
 const EFFECTIVE_DATE = "May 22, 2026";
 
-// When the text below was last revised. A fact about this file, not a legal
-// determination.
 const LAST_UPDATED = "November 22, 2026";
 
 export default function PrivacyPolicyPage() {

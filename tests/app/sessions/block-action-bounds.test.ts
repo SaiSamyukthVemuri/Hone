@@ -1,7 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// Server-side bounds for the block-write actions: the action is called directly with FORGED input (fields the browser would never send for the mode), and the arguments
-// that reach the database command are read. Driving the form is not enough: a hidden field is a convenience, this is the guard.
 const h = vi.hoisted(() => ({
   rollout: true,
   rpc: vi.fn(),
@@ -31,10 +28,8 @@ vi.mock("@/lib/supabase/server", () => ({
       const self = () => chain;
       let liveOnly = false;
       for (const k of ["select", "order", "limit"]) chain[k] = self;
-      // The mock HONOURS the live-only filter, so a read that forgets it is visible: removed rows come back unless `.is("deleted_at", null)` was asked for.
       chain.is = (c: string, v: unknown) => { if (c === "deleted_at" && v === null) liveOnly = true; return chain; };
       chain.eq = (c: string, v: unknown) => { h.filters.push([table, c, v]); return chain; };
-      // A list read (the entries of a block) is awaited directly: it answers the stored entry rows.
       chain.then = (res: (v: unknown) => unknown) => res({ data: table === "electrolysis_entries" ? ((h.stored.entries ?? (h.stored.entry ? [h.stored.entry] : [])) as Array<Record<string, unknown>>).filter((r) => !liveOnly || r.deleted_at == null) : [], error: null });
       chain.single = async () => ({ data: { id: "b1", updated_at: "2026-11-19T10:00:00.000Z" }, error: null });
       chain.maybeSingle = async () => ({ data: table === "session_blocks" ? h.stored.block : h.stored.entry, error: null });
@@ -42,9 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 const A = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
-
 const base = { clientId: "c1", sessionId: "s1", areas: [{ area: "Upper lip", laterality: "midline" }] };
 const create = (o: Record<string, unknown>, readings: Record<string, unknown> = {}) =>
   A.createTreatmentAreaWithEntryAction({ ...base, mode: "thermo", ...o, readings } as never);
@@ -57,7 +50,6 @@ beforeEach(() => {
   h.stored.entry = null;
   h.stored.entries = undefined;
 });
-
 const BAD: Array<[string, Record<string, unknown>, Record<string, unknown>, string]> = [
   ["negative energy level", { energyLevel: -1 }, {}, "Energy level must be 0 or more"],
   ["minutes over 1440", { minutesPerformed: 1441 }, {}, "Minutes must be between 0 and 1440"],

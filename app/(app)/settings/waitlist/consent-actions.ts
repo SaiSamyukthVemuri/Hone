@@ -14,48 +14,8 @@ import {
   parsePractitionerSmsConsentInput,
 } from "@/lib/waitlist/prospect-sms-consent";
 
-// ===========================================================================
-// 0208 — A STUDIO OWNER RECORDS SMS CONSENT GIVEN OUTSIDE HONE
-// ===========================================================================
-//
-// One owner command, `record_waitlist_sms_consent_by_practitioner`, granted to
-// service_role alone and re-deriving membership and the owner role from the
-// actor it is given. That actor is the SESSION's user, never a form value: the
-// browser supplies one entry id and the owner's answers, nothing else.
-//
-// WHAT THE OWNER ATTESTS, explicitly, in three answers with no defaults: that
-// the person agreed to texts about this waitlist and any appointment offered
-// from it; where the evidence of that agreement is; and either the day they
-// agreed or that the day is not known. "Not known" is an answer, not a blank.
-//
-// STOP WINS, PHONE-WIDE, BEFORE THE COMMAND RUNS. The command refuses an entry
-// whose own row says STOP; it cannot see a STOP the same number sent through
-// another row, because phone matching lives in TypeScript (0202). So this
-// action reads that first, through the same law the STOP route applies, and
-// refuses rather than record a consent that could never take effect. A read
-// that fails refuses too: an unchecked number is not recorded. The sender
-// re-checks the same law at send time, so a STOP that lands after this check
-// still wins.
-//
-// ONLY A NUMBER THE SENDER CAN TEXT (Codex P2 4234615500). Consent binds to
-// the entry's number, so it is recorded only when the invitation sender's own
-// law (`normalizePhoneForSms`) accepts that number. Otherwise every invitation
-// would settle `invalid_phone`, and the record would promise texts that can
-// never go.
-//
-// THE ENTRY'S NUMBER IS READ THROUGH THE OWNER'S OWN SESSION. 0185's owner
-// SELECT policy already shows them this row; the service-role client is used
-// only for what the session cannot do, the command and the phone-wide read.
-//
-// THE OWNER CHECK BELOW IS A CLEARER MESSAGE, NOT THE GUARANTEE. The command
-// refuses a non-owner regardless, including a role changed after this check.
-//
-// PII. Names, emails, phone numbers, evidence and dates never reach a log line.
-// ===========================================================================
-
 export type WaitlistConsentActionResult = { ok: true } | { ok: false; message: string };
 
-/** Every result the command can return. Typed so a new code is a compile error. */
 type RecordConsentResult =
   | "recorded"
   | "already_consented"
@@ -82,10 +42,6 @@ const REFUSALS: Readonly<Record<Exclude<RecordConsentResult, "recorded">, string
   not_found: "That person is no longer on this studio's waitlist.",
   not_owner: OWNER_ONLY,
   not_a_member: OWNER_ONLY,
-  // Reached only when the answers passed the checks below and the database
-  // still refused them, e.g. the studio's calendar day turning over at
-  // midnight between this action's check and the command's own. The command
-  // cannot say which answer it refused.
   invalid_input: "Check the evidence and the consent date, then try again.",
 };
 
@@ -109,15 +65,9 @@ export async function recordProspectSmsConsentAction(
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     if (practitioner.role !== "owner") return { ok: false, message: OWNER_ONLY };
-    // Nullable in the schema for an invited practitioner who has never signed
-    // in. This one came FROM a session, so it is present; narrowed rather than
-    // passed as null, which the command would refuse as `invalid_input`.
     if (!practitioner.user_id) return { ok: false, message: OWNER_ONLY };
     studioId = studio.id;
     actorUserId = practitioner.user_id;
-    // Nullable in the schema (0010 gives it a default, not NOT NULL). The
-    // command falls back to UTC for a null zone, so this does too: both sides
-    // must agree on what "today" is.
     timezone =
       typeof (studio as { timezone?: unknown }).timezone === "string"
         ? (studio as { timezone: string }).timezone
@@ -128,7 +78,6 @@ export async function recordProspectSmsConsentAction(
 
   const entryIdRaw = formData.get("entry_id");
   const entryId = typeof entryIdRaw === "string" ? entryIdRaw.trim() : "";
-  // Only a tampered form sends anything else; refused before any read.
   if (!UUID_SHAPE.test(entryId)) return { ok: false, message: "Missing waitlist entry." };
 
   const parsed = parsePractitionerSmsConsentInput(
@@ -142,11 +91,6 @@ export async function recordProspectSmsConsentAction(
   );
   if (!parsed.ok) return { ok: false, message: parsed.message };
 
-  // STOP, PHONE-WIDE. Scoped by id AND studio. An entry this read cannot see,
-  // or one with no number, is left to the command, which refuses it as
-  // `not_found` or `no_phone`: there is nothing to check a STOP against. The
-  // number cannot change underneath: 0202's guard lets a phone be added once
-  // and never replaced.
   let phone: string | null;
   try {
     const session = await createClient();
@@ -163,8 +107,6 @@ export async function recordProspectSmsConsentAction(
     return { ok: false, message: CHECK_FAILED };
   }
 
-  // A number the sender would refuse is refused here, before the phone-wide
-  // read and the command. No number at all is still the command's `no_phone`.
   if (phone && normalizePhoneForSms(phone) === null) {
     logRefusal(studioId, "phone_not_textable");
     return { ok: false, message: NOT_TEXTABLE };
@@ -210,7 +152,6 @@ export async function recordProspectSmsConsentAction(
   return { ok: true };
 }
 
-/** The `(previousState, formData) => nextState` binding `useActionState` takes. */
 export async function recordProspectSmsConsentFormAction(
   _prev: WaitlistConsentActionResult | null,
   formData: FormData,

@@ -22,8 +22,6 @@ import {
   writeStoredSelection,
 } from "@/lib/calendar/practitioner-selection";
 
-// Browse controls the calendar's display filter. Find time independently searches the
-// services and practitioners the signed-in viewer may book. Picking a result previews it.
 export type SidebarPractitioner = {
   id: string;
   name: string;
@@ -51,21 +49,15 @@ export function CalendarSidebar({
 }: {
   rebook?: DashboardRebook | null;
   studioId: string;
-  /** The viewer's practitioner id: the stored selection is per studio AND per viewer (shared browsers). */
   viewerId: string;
   view: "day" | "week" | "month";
   anchorDate: string;
-  /** The date the view is on (null for Month, which has no single date). */
   selectedDate: string | null;
   today: string;
   practitioners: ReadonlyArray<SidebarPractitioner>;
-  /** What the server drew: every listed id when it is everyone. */
   selectedIds: ReadonlyArray<string>;
-  /** The server's selection as a param (undefined = everyone). */
   selectionParam: string | undefined;
-  /** The viewer's own practitioner id when a first visit should open on their column; null/absent = everyone. */
   ownFirstId?: string | null;
-  /** Booked hours and count for the displayed period and selection (lib/calendar/time-insights.ts). */
   insights: TimeInsightsModel;
   findTime: {
     services: ReadonlyArray<FindTimeService>;
@@ -82,8 +74,8 @@ export function CalendarSidebar({
   const pathname = usePathname();
   const search = useSearchParams();
   const [, startTransition] = useTransition();
-  const [open, setOpen] = useState(true); // desktop: sidebar column shown
-  const [drawerOpen, setDrawerOpen] = useState(false); // mobile: drawer shown
+  const [open, setOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
   const startInFinder = Boolean(findTime.rebookId) || search.get("find") === "1";
   const [mode, setMode] = useState<"browse" | "find">(startInFinder ? "find" : "browse");
@@ -93,23 +85,20 @@ export function CalendarSidebar({
   const asideRef = useRef<HTMLElement | null>(null);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
   const drawerWasOpen = useRef(false);
-  // What the boxes show right now: follows the server, but moves at once on a click.
   const serverKey = selectedIds.join(",");
   const [checked, setChecked] = useState<ReadonlyArray<string>>(selectedIds);
   useEffect(() => setChecked(selectedIds), [serverKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const listedIds = practitioners.map((p) => p.id);
-  const listedIdsRef = useRef(listedIds); // read by the one-time restore below without re-running it every render
+  const listedIdsRef = useRef(listedIds);
   listedIdsRef.current = listedIds;
   const hasParam = search.has(SELECTION_PARAM);
   const restored = useRef(false);
 
-  // The collapsed state is a per-viewer preference.
   useEffect(() => {
     try {
       if (!startInFinder && window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "closed") setOpen(false);
     } catch {
-      /* default open */
     }
   }, [startInFinder]);
   useEffect(() => {
@@ -132,8 +121,6 @@ export function CalendarSidebar({
     [pathname, router, search],
   );
 
-  // A link with no `people` param restores the viewer's own last selection (once); a link with one
-  // is the selection, and is remembered.
   useEffect(() => {
     let storage: Storage | null = null;
     try {
@@ -141,11 +128,8 @@ export function CalendarSidebar({
     } catch {
       storage = null;
     }
-    // Once per mount, drop the pre-fix per-studio key without reading it (it belonged to an unknown person).
     if (!restored.current) clearLegacySelection(storage, studioId);
     if (hasParam) writeStoredSelection(storage, studioId, viewerId, selectionParam);
-    // An explicit `?people=` is a choice: from here the own-first default never re-applies in this mount,
-    // even when storage is blocked and nothing was remembered (decideFirstVisit).
     const { decided, param } = decideFirstVisit({
       decided: restored.current,
       hasParam,
@@ -161,11 +145,10 @@ export function CalendarSidebar({
     const next = checked.includes(id) ? checked.filter((x) => x !== id) : [...checked, id];
     setChecked(next);
     const param = serializeSelection(next, listedIds);
-    restored.current = true; // the viewer chose: the first-visit default is done for this mount
+    restored.current = true;
     try {
       writeStoredSelection(window.localStorage, studioId, viewerId, param);
     } catch {
-      /* the URL carries it */
     }
     replaceWith(param);
   }
@@ -195,8 +178,6 @@ export function CalendarSidebar({
     setBooking(false);
     setDrawerOpen(false);
     const next = new URLSearchParams({ view: findTime.hasDayView ? "day" : "week", day: result.date });
-    // Preserve visible colleagues. If this search found someone outside the display filter,
-    // include their column so the result can be previewed in context.
     const people = serializeSelection([...checked, result.practitionerId], listedIds);
     if (people !== undefined) next.set(SELECTION_PARAM, people);
     if (findTime.rebookId) next.set("rebook", findTime.rebookId);
@@ -210,7 +191,6 @@ export function CalendarSidebar({
       try {
         window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "open" : "closed");
       } catch {
-        /* not remembered */
       }
     } else {
       setDrawerOpen((v) => !v);
@@ -224,8 +204,6 @@ export function CalendarSidebar({
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
 
-  // The drawer is a modal dialog on narrow screens: focus moves into it on open and back to the
-  // toggle on close.
   useEffect(() => {
     if (drawerOpen) asideRef.current?.focus();
     else if (drawerWasOpen.current) toggleRef.current?.focus();

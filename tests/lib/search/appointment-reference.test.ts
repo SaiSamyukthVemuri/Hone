@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emailBookingReference } from "@/lib/email/booking-reference";
 import { appointmentIdsForReference, normalizeAppointmentReference } from "@/lib/search/appointment-reference";
-
 describe("normalizeAppointmentReference", () => {
   it.each([
     ["ABC234", "ABC234"], ["abc234", "ABC234"], ["  abc234\n", "ABC234"], ["#abc234", "ABC234"],
@@ -16,7 +15,6 @@ describe("normalizeAppointmentReference", () => {
     }
   });
 });
-
 describe("appointmentIdsForReference", () => {
   const ids = ["id-1", "id-2", "id-3"];
   it("returns exactly the ids whose email reference matches", () => {
