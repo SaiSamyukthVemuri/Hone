@@ -78,10 +78,11 @@ describe("0438 charge attempt status moves forward only", () => {
 
 describe("0438 Stripe success on a row Hone marked failed: no writer moves failed to succeeded", () => {
   const settle = async (id: string) => {
-    await adminQuery(`update public.payment_charge_attempts set stripe_payment_intent_id = 'pi_test_' || left(md5(id::text), 16) where id = $1`, [id]);
+    const pi = `pi_test_${id.replace(/-/g, "").slice(0, 16)}`;
+    await adminQuery(`update public.payment_charge_attempts set stripe_payment_intent_id = $2 where id = $1`, [id, pi]);
     const [r] = await q<{ result: string; status_before: string }>(
-      `select result, status_before from public.reconcile_card_payment_succeeded($1, 'pi_test_' || left(md5($1::text), 16), 'ch_test_' || left(md5($1::text), 16))`,
-      [id],
+      `select result, status_before from public.reconcile_card_payment_succeeded($1, $2, $3)`,
+      [id, pi, `ch_test_${id.replace(/-/g, "").slice(0, 16)}`],
     );
     return r;
   };
