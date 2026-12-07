@@ -190,7 +190,7 @@ export async function getAppointmentsForRange(
   const runSelect = (serviceEmbed: string, afterId: string | null) => {
     let query = supabase
       .from("appointments")
-      .select(`${baseFor(includePreferred)}${serviceEmbed}`)
+      .select(`${baseFor(includePreferred)}${serviceEmbed}`, afterId === null ? { count: "exact" } : undefined)
       .eq("studio_id", studioId)
       .gte("starts_at", startIso)
       .lt("starts_at", endIso);
@@ -202,17 +202,19 @@ export async function getAppointmentsForRange(
   const seen = new Set<string>();
   let afterId: string | null = null;
   let serviceEmbed = "service:services(id, name, modality, calendar_color)";
+  let expected: number | null = null;
   for (;;) {
-    let { data, error } = await runSelect(serviceEmbed, afterId);
+    let { data, error, count } = await runSelect(serviceEmbed, afterId);
     if (error && includePreferred && isMissingColumnError(error, "preferred_name")) {
       includePreferred = false;
-      ({ data, error } = await runSelect(serviceEmbed, afterId));
+      ({ data, error, count } = await runSelect(serviceEmbed, afterId));
     }
     if (error && isMissingColumnError(error, "calendar_color")) {
       serviceEmbed = "service:services(id, name, modality)";
-      ({ data, error } = await runSelect(serviceEmbed, afterId));
+      ({ data, error, count } = await runSelect(serviceEmbed, afterId));
     }
     if (error) throw new Error("Failed to load appointments");
+    if (afterId === null && typeof count === "number") expected = count;
     const rows = (data ?? []) as unknown as Array<{ id: string }>;
     if (rows.length === 0) break;
     for (const row of rows) {
@@ -221,6 +223,8 @@ export async function getAppointmentsForRange(
       appointments.push(row);
     }
     afterId = rows[rows.length - 1].id;
+    // Constraint: stop early only once the first page's exact count is reached; else page to empty.
+    if (expected !== null && appointments.length >= expected) break;
   }
 
   type Raw = Appointment & {
