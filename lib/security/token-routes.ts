@@ -1,4 +1,5 @@
 
+// Security: these routes carry a replayable bearer credential in the path; possession of the URL is access.
 export const TOKEN_ROUTE_PREFIXES = [
   "/portal/verify",
   "/cancel",
@@ -18,6 +19,7 @@ export const TOKEN_ROUTE_PATTERNS: string[] = TOKEN_ROUTE_PREFIXES.map(
 
 export const TOKEN_PLACEHOLDER = "[Redacted]";
 
+// Security: consume ? and # too, so a token URL's query and fragment are redacted.
 const URL_TERMINATORS = "\\s\"'`<>(),;";
 
 const TOKEN_PATH_RE = new RegExp(
