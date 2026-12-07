@@ -93,8 +93,8 @@ async function readCapability(rawToken: string): Promise<string | null> {
   if (!capability || !expiresAtMs || !signature) return null;
   if (!/^[a-f0-9]{64}$/.test(capability)) return null;
   if (!/^\d+$/.test(expiresAtMs)) return null;
+  if (!/^[a-f0-9]{64}$/.test(signature)) return null;
   const expected = bindingFor(rawToken, capability, expiresAtMs, secret);
-  if (signature.length !== expected.length) return null;
   if (!timingSafeEqual(Buffer.from(signature, "utf8"), Buffer.from(expected, "utf8"))) {
     return null;
   }
