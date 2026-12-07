@@ -100,11 +100,12 @@ begin
     return new;
   end if;
   if tg_op = 'DELETE' then
-    -- Two deletes are allowed: the studio itself is being erased, or withdraw_studio_tax is removing a tax that has not
-    -- started yet in the studio's own timezone. Everything else ends a tax instead.
+    -- Two deletes are allowed: the studio itself is being erased, or withdraw_studio_tax is removing a tax whose start
+    -- date is today or later in the studio's own timezone. A studio without a timezone refuses (coalesce). Everything
+    -- else ends a tax instead.
     if exists (select 1 from public.studios s where s.id = old.studio_id)
-       and not (coalesce(current_setting('hone.withdraw_studio_tax', true), '') = old.id::text
-                and old.effective_from > (select (now() at time zone s.timezone)::date from public.studios s where s.id = old.studio_id)) then
+       and not coalesce(coalesce(current_setting('hone.withdraw_studio_tax', true), '') = old.id::text
+                and old.effective_from >= (select (now() at time zone s.timezone)::date from public.studios s where s.id = old.studio_id), false) then
       raise exception 'studio_taxes: a tax is never deleted; end it instead' using errcode = '23514';
     end if;
     return old;
@@ -302,10 +303,10 @@ begin
 end;
 $$;
 
--- Withdraw a tax that has not started yet (its start date is after today in the studio's timezone), so a mistyped future
--- tax never has to be charged before it can be ended. The row is deleted: no sale can reference it, because nothing
--- writes the sale tax columns yet and a sale is dated on or after a tax's start. A tax a service is pointed at is
--- refused until the service changes, so the collection switch never loses its taxed service underneath it.
+-- Withdraw a tax whose start date is today or later in the studio's timezone, so a mistyped tax never has to be charged
+-- before it can be ended (End sets yesterday, which a tax starting today cannot take). The row is deleted: no sale can
+-- reference it, because nothing writes the sale tax columns yet. A tax a service is pointed at is refused until the
+-- service changes, so the collection switch never loses its taxed service underneath it.
 create function public.withdraw_studio_tax(p_studio_id uuid, p_studio_tax_id uuid)
 returns table (result text)
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
@@ -323,7 +324,7 @@ begin
     return query select 'not_found'::text; return;
   end if;
   select (now() at time zone s.timezone)::date into v_today from public.studios s where s.id = p_studio_id;
-  if v_today is null or v_tax.effective_from <= v_today then
+  if v_today is null or v_tax.effective_from < v_today then
     return query select 'started'::text; return;
   end if;
   if exists (select 1 from public.studio_tax_services ts where ts.studio_tax_id = v_tax.id) then

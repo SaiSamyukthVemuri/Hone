@@ -88,6 +88,8 @@ describe("0442 studio named taxes", () => {
     const c = normalizeSql(stripComments(UP));
     expect(c).toContain("create function public.withdraw_studio_tax(p_studio_id uuid,p_studio_tax_id uuid)");
     expect(c).toMatch(/at time zone [a-z_.]*timezone/);
+    expect(c, "a studio without a timezone must refuse the marked delete, not let NULL through").toMatch(/and not coalesce\(/);
+    expect(c, "a tax starting today can be withdrawn").toContain("v_tax.effective_from < v_today then");
     expect(normalizeSql(stripComments(DOWN))).toContain("drop function public.withdraw_studio_tax(uuid,uuid);");
   });
 });
