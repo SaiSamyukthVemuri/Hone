@@ -77,11 +77,12 @@ beforeEach(() => {
 });
 
 // HON-70 (Sam, 6 Dec 2026): a receptionist is NEVER sent into owner signup or payment, so a direct submit of the form is refused before any
-// signup attempt is claimed or any Stripe call is made, whatever the state of the receptionist row or invitation.
+// signup attempt is claimed or any Stripe call is made, whatever the state of the receptionist row.
+// 0437 (AUD1878-06, Sam, 7 Dec): a studio's pending receptionist INVITATION no longer stops a purchase, because any owner
+// can invite any address; tests/app/selfserve-invitation-and-page-review.test.ts pins that it is claimed.
 it.each([
   ["an active receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r1" }], error: null })],
   ["an ended receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r2" }], error: null })],
-  ["a pending receptionist invitation", () => hooks.invitation.mockResolvedValue({ data: { status: "ok", role: "receptionist", studio_name: "S" }, error: null })],
   ["several pending invitations", () => hooks.invitation.mockResolvedValue({ data: { status: "ambiguous" }, error: null })],
   ["a failed read", () => hooks.receptionistRows.mockResolvedValue({ data: null, error: { message: "x" } })],
 ])("refuses checkout for %s without claiming a signup", async (_label, arrange) => {
