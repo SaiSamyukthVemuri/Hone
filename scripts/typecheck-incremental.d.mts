@@ -6,3 +6,4 @@ export function commandFor(
   env?: Record<string, string | undefined>,
   extra?: string[],
 ): { cmd: string; args: string[] };
+export function isMainModule(moduleUrl: string, argv1: string | undefined): boolean;
