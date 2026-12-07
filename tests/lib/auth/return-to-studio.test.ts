@@ -81,9 +81,21 @@ describe("the studio return", () => {
     expect(returnToDestination(returnToKeyFor("/open-studio", `?studio=${B.toUpperCase()}&next=/settings/subscription`))).toBe(link);
   });
 
+  // On Vercel the middleware sees the query re-serialized (`next=%2Fsettings%2Fsubscription`), found on the Twin: both spellings
+  // are the same value and carry the same key.
+  it("carries the encoded spelling the deployed middleware sees, to the same key", () => {
+    const literal = returnToKeyFor("/open-studio", `?studio=${B}&next=/settings/subscription`);
+    expect(literal).not.toBeNull();
+    expect(returnToKeyFor("/open-studio", `?studio=${B}&next=%2Fsettings%2Fsubscription`)).toBe(literal);
+    expect(returnToKeyFor("/open-studio", `?studio=${B}&next=%2fsettings%2fsubscription`)).toBe(literal);
+    expect(returnToDestination(literal)).toBe(`/open-studio?studio=${B}&next=/settings/subscription`);
+  });
+
   it.each([
-    `?studio=${B}&next=%2Fsettings%2Fsubscription`,
     `?next=/settings/subscription&studio=${B}`,
+    `?studio=${B}&next=%2F%2Fevil.example`,
+    `?studio=${B}&next=%2Fsettings%2Fsubscription%2F`,
+    `?studio=${B}&next=/settings/subscription%00`,
     `?studio=${B}&next=/settings/subscription&x=1`,
     `?studio=${B}&next=/settings/subscription&next=/settings/subscription`,
     `?studio=${B}&next=/settings/subscription/`,

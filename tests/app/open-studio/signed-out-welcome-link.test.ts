@@ -263,6 +263,19 @@ describe("an owner of A and B, with A selected, follows B's cancellation email",
     expect(S.selected.at(-1)).toBe(B);
   });
 
+  // Found on the Twin: the deployed middleware sees the query re-serialized, with `next=%2Fsettings%2Fsubscription`. The same
+  // link must still be remembered and land on B's subscription page.
+  it("signed out, the re-serialized query the deployed middleware sees still lands on B's subscription page", async () => {
+    const url = new URL(billedB());
+    const normalized = "?" + new URLSearchParams(url.search).toString();
+    expect(normalized).toContain("next=%2Fsettings%2Fsubscription");
+    const key = await click(url.pathname + normalized);
+    const to = await viaCallback(key);
+    expect(to).toBe(url.href);
+    expect(await land(to)).toBe("/settings/subscription");
+    expect(S.selected.at(-1)).toBe(B);
+  });
+
   it("a non-owner gets the default, with the selection unchanged", async () => {
     S.owner = [A];
     const url = new URL(billedB());
@@ -274,7 +287,7 @@ describe("an owner of A and B, with A selected, follows B's cancellation email",
     `/open-studio?studio=${B}&next=//evil.example`,
     `/open-studio?studio=${B}&next=https://evil.example/settings/subscription`,
     `/open-studio?studio=${B}&next=/settings/subscription/x`,
-    `/open-studio?studio=${B}&next=%2Fsettings%2Fsubscription`,
+    `/open-studio?studio=${B}&next=%2F%2Fevil.example`,
     `/open-studio?studio=${B}&next=/settings/subscription&x=1`,
   ])("a bad next %j is dropped: nothing is remembered and sign-in lands on the default", async (path) => {
     const res = await updateSession(new NextRequest(ORIGIN + path));

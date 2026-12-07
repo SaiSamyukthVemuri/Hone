@@ -30,8 +30,10 @@ export const RETURN_TARGETS: ReadonlyArray<Target> = [
 // sign-in, and the acceptance page acts only for the session's own invitation.
 //
 // #1878 (Codex P2 4819147929): a subscription email opens the billed studio's subscription page. An entry may name ONE
-// `next` page, which must then follow `studio` exactly as openStudioPath writes it (literal slashes, this order, nothing
-// after). `next` is never read from the visitor: the entry's own constant is the page, so it cannot point anywhere else.
+// `next` page. The query is read by its parameters, not its spelling: exactly `studio`, or `studio` then `next`, nothing
+// else, and `next` must equal the entry's own constant. The deployed middleware sees the query re-serialized
+// (`next=%2Fsettings%2Fsubscription`, found on the Twin), so both spellings are the same value. `next` is never used as a
+// destination: the entry's constant is the page, so it cannot point anywhere else.
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 /** The pages /open-studio may land on after opening a studio, besides the default (the Dashboard). Exactly these. */
 export const OPEN_STUDIO_NEXT = ["/settings/subscription"] as const;
@@ -44,8 +46,16 @@ export const STUDIO_RETURN_TARGETS: ReadonlyArray<StudioTarget> = [
 ];
 const after = (t: StudioTarget) => (t.next ? "&next=" + t.next : "");
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+const ANY_CASE_UUID = new RegExp(`^${UUID.replace(/a-f/g, "a-fA-F")}$`);
 // The parameter names are case sensitive; the UUID's hex digits may arrive in either case and are carried in lower case.
-const queryFor = (t: StudioTarget) => new RegExp(`^\\?studio=(${UUID.replace(/a-f/g, "a-fA-F")})${escape(after(t))}$`);
+function studioQuery(search: string): { studio: string; next: string | undefined } | null {
+  if (!search.startsWith("?")) return null;
+  const params = [...new URLSearchParams(search.slice(1))];
+  const [first, second] = params;
+  if (params.length > 2 || first?.[0] !== "studio" || (second !== undefined && second[0] !== "next")) return null;
+  if (!ANY_CASE_UUID.test(first[1])) return null;
+  return { studio: first[1].toLowerCase(), next: second?.[1] };
+}
 const keyFor = (t: StudioTarget) => new RegExp(`^${escape(t.prefix)}(${UUID})$`);
 const destinationFor = (t: StudioTarget) => new RegExp(`^${escape(t.pathname)}\\?studio=(${UUID})${escape(after(t))}$`);
 
@@ -61,11 +71,9 @@ export function returnToKeyFor(pathname: string, search: string): string | null 
   const p = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
   const hit = RETURN_TARGETS.find((t) => t.pathname === p && t.query === search);
   if (hit) return hit.key;
-  for (const t of STUDIO_RETURN_TARGETS) {
-    const m = t.pathname === p ? queryFor(t).exec(search) : null;
-    if (m) return t.prefix + m[1].toLowerCase();
-  }
-  return null;
+  const q = STUDIO_RETURN_TARGETS.some((t) => t.pathname === p) ? studioQuery(search) : null;
+  const studio = q ? STUDIO_RETURN_TARGETS.find((t) => t.pathname === p && t.next === q.next) : undefined;
+  return studio && q ? studio.prefix + q.studio : null;
 }
 
 /** The internal destination for a stored key, or null for anything that is not exactly one of the table's keys. */
