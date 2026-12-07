@@ -42,6 +42,7 @@ function setup(plan: Plan = "solo") {
     status: "paid",
     currency: "usd",
     total: AMOUNT[plan] as number,
+    tax: 0,
     amountPaid: AMOUNT[plan] as number,
     collected: AMOUNT[plan] as number,
     live: false,
@@ -69,8 +70,8 @@ function setup(plan: Plan = "solo") {
     readInvoice: async () => invoice,
     retrieveSubscription: async () => sub,
   };
-  const run = () =>
-    acceptBillingInvoice("raw", "sig", client as never, ENV_ON, apply);
+  const run = (env: Readonly<Record<string, string | undefined>> = ENV_ON) =>
+    acceptBillingInvoice("raw", "sig", client as never, env, apply);
   return { sub, invoice, event, apply, run };
 }
 
@@ -324,5 +325,43 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     const p = interleaved({ status: "canceled" });
     p.cancel.mockRejectedValueOnce(new Error("billing_store_unavailable"));
     await expect(p.run()).rejects.toThrow("billing_store_unavailable");
+  });
+});
+
+// HON-89 (Sam, 7 Dec): Stripe Tax is a setting, HONE_BILLING_AUTOMATIC_TAX, off by default. With it on, Stripe adds tax on
+// top of the plan price, so the invoice is accepted when its total less its tax is the plan price. With it off, nothing
+// changes: an invoice carrying any tax is not the plan's price and provisions nothing.
+describe("acceptBillingInvoice with Stripe Tax", () => {
+  const taxed = (plan: Plan, tax: number) => {
+    const s = setup(plan);
+    s.invoice.total = AMOUNT[plan] + tax;
+    s.invoice.amountPaid = AMOUNT[plan] + tax;
+    s.invoice.collected = AMOUNT[plan] + tax;
+    s.invoice.tax = tax;
+    return s;
+  };
+  const TAX_ON = { ...ENV_ON, HONE_BILLING_AUTOMATIC_TAX: "true" };
+
+  it.each([undefined, "false", "1", "TRUE", "yes"])("with the setting %j, a taxed invoice provisions nothing", async (value) => {
+    const s = taxed("solo", 637);
+    expect(await s.run(value === undefined ? ENV_ON : { ...ENV_ON, HONE_BILLING_AUTOMATIC_TAX: value })).toBe(200);
+    expect(s.apply).not.toHaveBeenCalled();
+  });
+
+  it.each(["solo", "studio"] as const)("with the setting on, a %s invoice of the plan price plus its tax provisions", async (plan) => {
+    const s = taxed(plan, 1287);
+    expect(await s.run(TAX_ON)).toBe(200);
+    expect(s.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("with the setting on, the plan price with no tax still provisions, and a total the tax does not explain provisions nothing", async () => {
+    expect(await taxed("solo", 0).run(TAX_ON)).toBe(200);
+    const plain = taxed("solo", 0);
+    await plain.run(TAX_ON);
+    expect(plain.apply).toHaveBeenCalledTimes(1);
+    const wrong = taxed("solo", 500);
+    wrong.invoice.tax = 400;
+    await wrong.run(TAX_ON);
+    expect(wrong.apply).not.toHaveBeenCalled();
   });
 });

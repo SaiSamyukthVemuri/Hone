@@ -1,4 +1,5 @@
 import {
+  isBillingAutomaticTaxEnabled,
   planForPriceId,
   PLANS,
   type SubscriptionEnv,
@@ -99,7 +100,7 @@ export async function acceptBillingInvoice(
     !invoice.customer ||
     subscription.customer !== invoice.customer ||
     invoice.currency !== "usd" ||
-    invoice.total !== PLANS[plan].unitAmount
+    invoice.total - (isBillingAutomaticTaxEnabled(env) ? invoice.tax : 0) !== PLANS[plan].unitAmount
   )
     return 200;
   const decision = decideBillingEvent({

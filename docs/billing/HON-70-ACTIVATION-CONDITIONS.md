@@ -110,3 +110,17 @@ The recipients come from `SIGNUP_ALERT_RECIPIENTS`.
 ## Sandbox implementation update
 
 The milestone-one descriptions above record the original review. HON-87 adds a checkout action for verified users, durable purchase attempts, signed invoice processing, and database-side studio creation. See [Test a paid Hone signup](HON-87-SANDBOX.md) for environment setup, exact sandbox prices, and acceptance. The separate production approval conditions still apply.
+
+## Tax on Hone subscriptions (HON-89)
+
+Hone's own subscription Checkout reads one setting, `HONE_BILLING_AUTOMATIC_TAX`. It is **off** unless it is exactly the string `true`, and off is the current behaviour: `automatic_tax: { enabled: false }`, and the webhook accepts only an invoice whose total is exactly the plan price. Turning it on needs no code change. Do not turn it on until every item below is done in the Hone billing Stripe account, in the sandbox first.
+
+1. **Activate Stripe Tax** on the Hone billing account (Settings, Tax). Set the head-office (origin) address, and give the Solo and Studio products a product tax code. Software as a service, business use, is `txcd_10103001`.
+2. **Add a tax registration for every place Hone must collect.** Stripe calculates tax only where a registration exists: Canada (GST/HST, plus QST or PST where registered) and each US state once Hone has nexus. With no registrations, Stripe adds no tax.
+3. **Make both prices tax-exclusive** (`tax_behavior: exclusive`). With the setting on, Hone accepts an invoice when its total less its tax equals the plan price (US$49 or US$99). A tax-inclusive price would make every paid invoice look wrong, and no studio would be created.
+4. **Address collection.** With the setting on, Checkout asks a new customer for the billing address that tax needs. A restart for an existing customer saves the address Checkout collects to that customer (`customer_update: { address: auto, name: auto }`). Hone does not collect tax IDs; turning on `tax_id_collection` would be a separate change.
+5. **Existing subscriptions are not changed.** Tax applies to subscriptions created after the setting is on. Renewals of earlier subscriptions stay untaxed unless they are updated in Stripe.
+6. **Pricing copy.** The pricing and signup pages show US$49 and US$99 per month. With exclusive tax the owner pays more, so the copy should say "plus applicable tax" before the setting goes on. That is a product decision.
+7. **Prove it in the sandbox**: one paid signup with a Canadian address and one with a US address. Check the Checkout total, the provisioned studio, and the receipt email's Tax line.
+
+Proved by `tests/lib/subscriptions/checkout-usd-card-only.test.ts` (off by default, on only for `true`) and `tests/lib/subscriptions/accept-billing-invoice.test.ts` (a taxed invoice provisions only with the setting on).

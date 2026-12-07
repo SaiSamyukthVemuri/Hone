@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import type { CancelChange, TierChange } from "./subscription-change";
-import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
+import { isBillingAutomaticTaxEnabled, parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
 import { readBillingInvoices, readBillingProfile } from "./billing-overview";
 
@@ -138,6 +138,7 @@ export function createBillingStripeClient(
   }
   assertBillingKeyIsTestMode(secret);
   const webhookSecret = env.HONE_BILLING_WEBHOOK_SECRET;
+  const automaticTax = isBillingAutomaticTaxEnabled(env);
   const stripe = new Stripe(secret, {
     apiVersion: BILLING_STRIPE_API_VERSION,
     typescript: true,
@@ -231,6 +232,7 @@ export function createBillingStripeClient(
         status: inv.status,
         currency: inv.currency,
         total: inv.total,
+        tax: (inv.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0),
         amountPaid: inv.amount_paid,
         price:
           inv.lines.data.length === 1 && !inv.lines.has_more
@@ -378,7 +380,8 @@ export function createBillingStripeClient(
           success_url: params.successUrl,
           cancel_url: params.cancelUrl,
           expires_at: params.expiresAt,
-          automatic_tax: { enabled: false },
+          automatic_tax: { enabled: automaticTax },
+          ...(automaticTax && params.customer ? { customer_update: { address: "auto" as const, name: "auto" as const } } : {}),
           payment_method_types: ["card"],
           adaptive_pricing: { enabled: false },
           wallet_options: { link: { display: "never" } },

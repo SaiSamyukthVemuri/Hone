@@ -57,6 +57,10 @@ export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
   return env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true";
 }
 
+export function isBillingAutomaticTaxEnabled(env: SubscriptionEnv): boolean {
+  return env.HONE_BILLING_AUTOMATIC_TAX === "true";
+}
+
 export function parsePlanKey(value: unknown): PlanKey | null {
   return value === "solo" || value === "studio" ? value : null;
 }
