@@ -928,6 +928,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Hone operator rollout switch (one row per platform feature: off, pilot or all). Hone's own release configuration; it holds no studio data.",
   },
+  auth_signup_policy: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "A single global row (migration 0433) saying whether paid self-serve signup may create accounts, read by the auth before-user-created hook. Hone's own signup configuration; no studio_id, no studio data.",
+  },
   platform_rollout_studios: {
     kind: "excluded",
     category: "platform",

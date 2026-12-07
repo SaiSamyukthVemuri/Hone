@@ -136,13 +136,13 @@ describe("0442 named taxes", () => {
 });
 
 describe("0442 per-service choice", () => {
-  it("records exempt, a named tax added or included, and no tax configured as no row", async () => {
+  it("records exempt, a named tax added on top, and no tax configured as no row", async () => {
     const s = await studio();
     const { studio_tax_id: id } = await createTax(s);
     expect(await choose(s, "exempt")).toMatchObject({ result: "saved" });
     expect(await serviceRow(s)).toEqual({ choice: "exempt", studio_tax_id: null, pricing_mode: null });
-    expect(await choose(s, "named_tax", id, "inclusive")).toMatchObject({ result: "saved" });
-    expect(await serviceRow(s)).toEqual({ choice: "named_tax", studio_tax_id: id, pricing_mode: "inclusive" });
+    expect(await choose(s, "named_tax", id, "exclusive")).toMatchObject({ result: "saved" });
+    expect(await serviceRow(s)).toEqual({ choice: "named_tax", studio_tax_id: id, pricing_mode: "exclusive" });
     expect(await choose(s, "no_tax_configured")).toMatchObject({ result: "saved" });
     expect(await serviceRow(s)).toBeUndefined();
   });
@@ -150,6 +150,7 @@ describe("0442 per-service choice", () => {
     ["named_tax", null, "exclusive"],
     ["named_tax", "tax", null],
     ["named_tax", "tax", "added"],
+    ["named_tax", "tax", "inclusive"],
     ["exempt", "tax", null],
     ["exempt", null, "exclusive"],
     ["no_tax_configured", "tax", null],
@@ -169,6 +170,14 @@ describe("0442 per-service choice", () => {
     await expect(adminQuery(
       `insert into public.studio_tax_services (studio_id, service_id, choice, studio_tax_id, pricing_mode, set_by_practitioner_id)
        values ($1, $2, 'named_tax', $3, 'exclusive', $4)`, [s.studioId, s.serviceId, foreign, s.practitionerId])).rejects.toThrow(/studio_tax_services_tax_fk/);
+  });
+  it("tax is always added on top: the table refuses an included (inclusive) mode, whatever writes it (Sam)", async () => {
+    const s = await studio();
+    const { studio_tax_id: id } = await createTax(s);
+    await expect(adminQuery(
+      `insert into public.studio_tax_services (studio_id, service_id, choice, studio_tax_id, pricing_mode, set_by_practitioner_id)
+       values ($1, $2, 'named_tax', $3, 'inclusive', $4)`, [s.studioId, s.serviceId, id, s.practitionerId])).rejects.toThrow(/studio_tax_services_pricing_mode_check/);
+    expect(await serviceRow(s)).toBeUndefined();
   });
   it("the table refuses a named tax without its tax or mode, whatever writes it", async () => {
     const s = await studio();
@@ -269,11 +278,26 @@ describe("0442 ended taxes and studio erasure", () => {
     await adminQuery(`update public.studios set timezone = null where id = $1`, [s.studioId]);
     expect(await choose(s, "named_tax", id, "exclusive")).toMatchObject({ result: "tax_ended" });
   });
+  it("a studio with no timezone treats a tax with an end date as ended when turning collection on (review P3)", async () => {
+    const s = await studio();
+    await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,'2020-01-01'::date)`, [s.studioId, REG]));
+    await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$2,$3)`,
+      [s.studioId, ACTOR, EMAIL]);
+    await adminQuery(`update public.services set active = false where studio_id = $1 and id <> $2`, [s.studioId, s.serviceId]);
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2020-01-01");
+    expect(await choose(s, "named_tax", id, "exclusive")).toMatchObject({ result: "saved" });
+    expect(await endTax(s, id, "2999-12-31")).toMatchObject({ result: "ended" });
+    const on = () => asOwner(s, (q) => q(`select * from public.set_studio_tax_collection($1,2,true)`, [s.studioId])).then((r) => r.rows[0]);
+    await adminQuery(`update public.studios set timezone = null where id = $1`, [s.studioId]);
+    expect(await on()).toEqual({ result: "no_taxed_service", version: 2 });
+    await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [s.studioId]);
+    expect(await on()).toEqual({ result: "on", version: 3 });
+  });
   it("deleting a studio removes its taxes, service choices and settings; a direct delete is still refused", async () => {
     const s = await studio();
     await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,'2027-01-01'::date)`, [s.studioId, REG]));
     const { studio_tax_id: id } = await createTax(s);
-    await choose(s, "named_tax", id, "inclusive");
+    await choose(s, "named_tax", id, "exclusive");
     await expect(adminQuery(`delete from public.studio_taxes where id = $1`, [id])).rejects.toThrow(/never deleted/);
     await cleanupPaymentScenarioKeepingTaxes(s.studioId);
     expect((await adminQuery(`select count(*)::int as n from public.studio_taxes where studio_id = $1`, [s.studioId])).rows[0].n).toBe(0);
@@ -341,6 +365,55 @@ describe("0442 registration by country (Sam, 7 Dec G2)", () => {
        values ($1, 1, 'owner', $2, null, '2027-01-01', 'visit_date', false, false, 'Synthetic accountant', '2026-12-07', 'REF-1', $3, 'on', $2, now())`,
       [ca.studioId, ca.practitionerId, ACTOR])).rejects.toThrow(/registration/);
   });
+  it("a US permit is trimmed of tabs and newlines too, and the table refuses untrimmed whitespace (review P3)", async () => {
+    const s = await studio();
+    await makeUs(s);
+    expect(await settings(s, 0, "\t TX permit 42\r\n")).toMatchObject({ result: "saved", version: 1 });
+    expect((await adminQuery(`select registration_number from public.studio_tax_settings where studio_id = $1 and version = 1`, [s.studioId])).rows[0])
+      .toEqual({ registration_number: "TX permit 42" });
+    await expect(adminQuery(
+      `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id, registration_number, effective_from, collection)
+       values ($1, 2, 'owner', $2, E'TX permit 42\\n', '2027-01-01', 'off')`, [s.studioId, s.practitionerId])).rejects.toThrow(/registration_number_check/);
+  });
+  it("after the payment country changes from US to CA, collection can still be turned off but never on without a business number (review P2)", async () => {
+    const s = await studio();
+    await makeUs(s);
+    expect(await settings(s, 0, "TX permit 42")).toMatchObject({ result: "saved", version: 1 });
+    await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$2,$3)`,
+      [s.studioId, ACTOR, EMAIL]);
+    await adminQuery(`update public.services set active = false where studio_id = $1 and id <> $2`, [s.studioId, (s as Studio).serviceId]);
+    const { studio_tax_id: id } = await createTax(s, "Sales tax", 8875, "2026-01-01");
+    expect(await choose(s as Studio, "named_tax", id, "exclusive")).toMatchObject({ result: "saved" });
+    const collection = (version: number, on: boolean) =>
+      asOwner(s, (q) => q(`select * from public.set_studio_tax_collection($1,$2,$3)`, [s.studioId, version, on])).then((r) => r.rows[0]);
+    expect(await collection(2, true)).toMatchObject({ result: "on", version: 3 });
+    await adminQuery(`set local session_replication_role = replica; update public.studio_payment_jurisdictions set payment_country = 'CA', payment_currency = 'cad' where studio_id = '${s.studioId}'`);
+
+    expect(await collection(3, false)).toEqual({ result: "off", version: 4 });
+    expect(await collection(4, true)).toEqual({ result: "settings_missing", version: 4 });
+    expect(await adminQuery(`select * from public.record_studio_tax_rules($1,4,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-2',$2,$3)`,
+      [s.studioId, ACTOR, EMAIL]).then((r) => r.rows[0])).toEqual({ result: "recorded", version: 5 });
+    expect(await collection(5, true)).toEqual({ result: "settings_missing", version: 5 });
+    await expect(adminQuery(
+      `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id, registration_number, effective_from,
+         tax_point, late_cancellation_fee_taxed, no_show_fee_taxed, rules_confirmed_by, rules_confirmed_on, rules_reference, rules_recorded_by_user_id,
+         collection, collection_confirmed_by_practitioner_id, collection_confirmed_at)
+       values ($1, 6, 'owner', $2, 'TX permit 42', '2027-01-01', 'visit_date', false, false, 'Synthetic accountant', '2026-12-07', 'REF-2', $3, 'on', $2, now())`,
+      [s.studioId, s.practitionerId, ACTOR])).rejects.toThrow(/registration/);
+    await expect(adminQuery(
+      `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id, registration_number, effective_from, collection)
+       values ($1, 6, 'owner', $2, 'TX permit 43', '2027-01-01', 'off')`, [s.studioId, s.practitionerId])).rejects.toThrow(/registration/);
+    expect((await adminQuery(`select version, collection, registration_number from public.studio_tax_settings where studio_id = $1 and version >= 3 order by version`,
+      [s.studioId])).rows).toEqual([
+      { version: 3, collection: "on", registration_number: "TX permit 42" },
+      { version: 4, collection: "off", registration_number: "TX permit 42" },
+      { version: 5, collection: "off", registration_number: "TX permit 42" },
+    ]);
+
+    expect(await settings(s, 5, "TX permit 42")).toMatchObject({ result: "invalid_input" });
+    expect(await settings(s, 5, REG)).toMatchObject({ result: "saved", version: 6 });
+    expect(await collection(6, true)).toEqual({ result: "on", version: 7 });
+  });
 });
 
 describe("0442 a rate is confirmed by the owner before it is stored (Sam, 7 Dec (b))", () => {
@@ -368,6 +441,9 @@ describe("0442 a rate is confirmed by the owner before it is stored (Sam, 7 Dec 
     // Each update also sets a valid end, the one change the guard allows, so only the confirmation edit is refused.
     const end = `effective_to = '2027-02-01', ended_by_practitioner_id = $2, ended_at = now()`;
     await expect(adminQuery(`update public.studio_taxes set ${end}, rate_confirmed_at = now() - interval '1 day' where id = $1`, [id, s.practitionerId]))
+      .rejects.toThrow(/studio_taxes: a tax is never edited/);
+    const member = await seedMember({ studioId: s.studioId } as never, "tax-confirmer");
+    await expect(adminQuery(`update public.studio_taxes set ${end}, rate_confirmed_by_practitioner_id = $3 where id = $1`, [id, s.practitionerId, member.practitionerId]))
       .rejects.toThrow(/studio_taxes: a tax is never edited/);
     await adminQuery(`update public.studio_taxes set ${end} where id = $1`, [id, s.practitionerId]);
   });

@@ -1966,9 +1966,9 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
   });
 });
 
-const APPLY_HISTORY_ENTRIES = 56;
+const APPLY_HISTORY_ENTRIES = 58;
 const APPLY_HISTORY_DIGEST =
-  "5b9a6594789b47d66832fba7fc6e7b07e73baa6d24d0934af409df6d4253a9ea";
+  "024a4996856c6ca02882191910fff37b30f9693e1edee3bbc8e8ecf1a0475ce6";
 
 describe("canonical production docs: the apply history is append-only", () => {
   /**
