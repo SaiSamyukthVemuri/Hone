@@ -10,6 +10,7 @@ import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 export type TaxActionResult = { ok: true } | { ok: false; error: string };
 
 const TRY_AGAIN = "We couldn't save the tax. Please try again.";
+const CONFIRM_RATE = "Confirm this rate with your accountant, then tick the box.";
 
 async function ownerStudio(): Promise<{ id: string; timezone: string } | { error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -38,6 +39,7 @@ export async function createStudioTaxAction(formData: FormData): Promise<TaxActi
   if (!rate.ok) return { ok: false, error: "Enter a rate between 0.001% and 30%, with up to three decimals." };
   const effectiveFrom = text(formData, "effective_from");
   if (!isCalendarDate(effectiveFrom)) return { ok: false, error: "Enter the date the tax starts." };
+  if (formData.get("rate_confirmed") !== "on") return { ok: false, error: CONFIRM_RATE };
 
   try {
     const supabase = await createClient();
@@ -46,8 +48,11 @@ export async function createStudioTaxAction(formData: FormData): Promise<TaxActi
       p_label: label,
       p_rate_milli_pct: rate.value,
       p_effective_from: effectiveFrom,
+      p_rate_confirmed: true,
     });
-    if (error || firstRow(data)?.result !== "created") return { ok: false, error: TRY_AGAIN };
+    const result = firstRow(data)?.result;
+    if (!error && result === "not_confirmed") return { ok: false, error: CONFIRM_RATE };
+    if (error || result !== "created") return { ok: false, error: TRY_AGAIN };
   } catch {
     return { ok: false, error: TRY_AGAIN };
   }

@@ -29,7 +29,7 @@ function form(fields: Record<string, string>): FormData {
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 }
-const VALID = { label: "HST", rate: "13", effective_from: "2027-01-01" };
+const VALID = { label: "HST", rate: "13", effective_from: "2027-01-01", rate_confirmed: "on" };
 
 beforeEach(() => {
   h.role = "owner";
@@ -45,7 +45,21 @@ afterEach(() => vi.useRealTimers());
 describe("createStudioTaxAction", () => {
   it("creates the tax through create_studio_tax with the parsed rate", async () => {
     expect(await createStudioTaxAction(form({ ...VALID, rate: "9.975" }))).toEqual({ ok: true });
-    expect(h.calls).toEqual([{ fn: "create_studio_tax", args: { p_studio_id: "s1", p_label: "HST", p_rate_milli_pct: 9975, p_effective_from: "2027-01-01" } }]);
+    expect(h.calls).toEqual([{ fn: "create_studio_tax", args: { p_studio_id: "s1", p_label: "HST", p_rate_milli_pct: 9975, p_effective_from: "2027-01-01", p_rate_confirmed: true } }]);
+  });
+
+  it("refuses a rate the owner has not confirmed, on the server, without calling the command (Sam, 7 Dec (b))", async () => {
+    const unconfirmed: Record<string, string> = { ...VALID };
+    delete unconfirmed.rate_confirmed;
+    for (const fields of [unconfirmed, { ...VALID, rate_confirmed: "" }, { ...VALID, rate_confirmed: "off" }]) {
+      expect(await createStudioTaxAction(form(fields))).toEqual({ ok: false, error: "Confirm this rate with your accountant, then tick the box." });
+    }
+    expect(h.calls).toEqual([]);
+  });
+
+  it("shows the confirmation message when the command answers not_confirmed", async () => {
+    h.result = [{ result: "not_confirmed", studio_tax_id: null }];
+    expect(await createStudioTaxAction(form(VALID))).toEqual({ ok: false, error: "Confirm this rate with your accountant, then tick the box." });
   });
 
   it("refuses a practitioner who is not the owner, on the server, without calling the command", async () => {

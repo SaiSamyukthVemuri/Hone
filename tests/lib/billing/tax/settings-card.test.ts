@@ -128,6 +128,15 @@ describe("TaxesCard", () => {
     expect(html).toContain('name="rate"');
   });
 
+  it("the add form asks the owner to confirm the rate with their accountant, with a required box (Sam, 7 Dec (b))", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, { rows: [] }));
+    expect(html).toContain("Confirm this rate with your accountant");
+    const box = html.match(/<input[^>]*name="rate_confirmed"[^>]*>/)?.[0] ?? "";
+    expect(box).toContain('type="checkbox"');
+    expect(box).toContain('required=""');
+    expect(html).toContain("I&#x27;ve confirmed this rate");
+  });
+
   it("says when no tax is set up", () => {
     expect(renderToStaticMarkup(createElement(TaxesCard, { rows: [] }))).toContain("No taxes set up");
   });
