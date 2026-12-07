@@ -1,8 +1,5 @@
 import "server-only";
-import { Redis } from "@upstash/redis";
-
-const HEARTBEAT_KEY = "gcal_worker:last_run";
-const HEARTBEAT_TTL_SECONDS = 60 * 60 * 24;
+import { createHeartbeatKey } from "./upstash";
 
 export type WorkerHeartbeat = {
   at: string;
@@ -24,30 +21,8 @@ export type WorkerHeartbeat = {
   by_code?: Record<string, number>;
 };
 
-function getRedis(): Redis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? new Redis({ url, token }) : null;
-}
+const heartbeat = createHeartbeatKey<WorkerHeartbeat>("gcal_worker:last_run", 60 * 60 * 24);
 
-export async function recordWorkerRun(heartbeat: WorkerHeartbeat): Promise<void> {
-  try {
-    const redis = getRedis();
-    if (!redis) return;
-    await redis.set(HEARTBEAT_KEY, heartbeat, { ex: HEARTBEAT_TTL_SECONDS });
-  } catch {
-  }
-}
+export const recordWorkerRun = heartbeat.record;
 
-export async function readWorkerHeartbeat(): Promise<WorkerHeartbeat | null> {
-  try {
-    const redis = getRedis();
-    if (!redis) return null;
-    const raw = await redis.get<WorkerHeartbeat | string>(HEARTBEAT_KEY);
-    if (!raw) return null;
-    const hb = typeof raw === "string" ? (JSON.parse(raw) as WorkerHeartbeat) : raw;
-    return hb && typeof hb.at === "string" ? hb : null;
-  } catch {
-    return null;
-  }
-}
+export const readWorkerHeartbeat = heartbeat.read;
