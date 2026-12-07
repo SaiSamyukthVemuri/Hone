@@ -47,6 +47,16 @@ describe("0441 a team invitation is final once accepted or revoked", () => {
     expect(await inviteStatus(revoked.inviteId)).toBe("revoked");
   });
 
+  it("control: the owner can still change a non-status column on an accepted or revoked invitation", async () => {
+    for (const status of ["accepted", "revoked"] as const) {
+      const s = await invitation(status);
+      const res = await asUser(s.userId, (u) =>
+        u(`update public.pending_invitations set display_name = 'Renamed' where id = $1 returning status, display_name`, [s.inviteId]),
+      );
+      expect(res.rows).toEqual([{ status, display_name: "Renamed" }]);
+    }
+  });
+
   it("control: a pending invitation can still be revoked by the owner or accepted", async () => {
     const a = await invitation("pending");
     await asUser(a.userId, (u) => u(`update public.pending_invitations set status = 'revoked' where id = $1`, [a.inviteId]));
