@@ -410,7 +410,6 @@ async function processStudioPasses(
   let pass: ReconcilePass = ctx.pass;
   let cursor = ctx.cursor;
 
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const pr = await runPass(studioId, deps, pass, ctx, cursor, guard, deadlineMs, now, res);
     if (pr.stopped) {

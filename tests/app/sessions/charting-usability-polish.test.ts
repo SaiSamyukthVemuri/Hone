@@ -32,16 +32,14 @@ describe("A. collapse the Add settings block by default (no auto-open, no writes
     expect(VIEW).toMatch(/onClick=\{\(\) => setAdding\(true\)\}/);
     expect(VIEW).toMatch(/onCancel=\{\(\) => setAdding\(false\)\}/);
     // The view itself never imports/calls a block-writing action to open/cancel.
-    expect(VIEW).not.toMatch(/createSessionBlockAction|createTreatmentAreaWithEntryAction/);
+    expect(VIEW).not.toMatch(/createTreatmentAreaWithEntryAction/);
   });
 
   it("(#4) saving still flows through the existing trusted create action (one block)", () => {
     // The form owns the write; it calls the create action exactly once on submit.
-    expect(FORM).toMatch(/createTreatmentAreaWithEntryAction|createSessionBlockAction/);
     const creates =
       FORM.match(/createTreatmentAreaWithEntryAction\(/g)?.length ?? 0;
-    const createsAlt = FORM.match(/createSessionBlockAction\(/g)?.length ?? 0;
-    expect(creates + createsAlt).toBeGreaterThanOrEqual(1);
+    expect(creates).toBeGreaterThanOrEqual(1);
   });
 
   it("(#5) existing blocks stay summarized + editable (unchanged)", () => {

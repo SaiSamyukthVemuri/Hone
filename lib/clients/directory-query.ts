@@ -28,10 +28,10 @@
 import { directoryMatchRank, directorySortKey, matchesDirectoryQuery, normalizeDirectoryQuery } from "@/lib/clients/directory-search";
 import type { DirectoryIdentityRow } from "@/lib/clients/directory-rules";
 import { lastVisitMatcher, parseLastVisitFilter, type LastVisitFilter } from "@/lib/clients/last-visit-filter";
+import type { IntakeStatus } from "@/lib/types/database";
 
 export const DIRECTORY_PAGE_SIZE = 25;
 
-export type IntakeStatusValue = "in_progress" | "submitted" | "reviewed";
 export type IntakeState = "not_submitted" | "awaiting_review" | "reviewed" | "unavailable";
 export type NextAppointment =
   | { state: "scheduled"; startsAt: string }
@@ -54,7 +54,7 @@ export type DirectoryAggregates = {
   /** client id -> earliest upcoming start; null when the read failed. */
   nextAppointments: ReadonlyMap<string, string> | null;
   /** client id -> canonical current intake status; null when the read failed. */
-  intake: ReadonlyMap<string, IntakeStatusValue> | null;
+  intake: ReadonlyMap<string, IntakeStatus> | null;
   /**
    * client id -> last visit (lib/clients/last-visit.ts); null when the read failed. UNDEFINED means it was
    * not read because nothing in this request needs the whole set; a sort or filter that needs it and finds
@@ -123,7 +123,7 @@ export function parseDirectoryParams(
   return { q, filters, sort, lastVisit, page };
 }
 
-function intakeState(status: IntakeStatusValue | undefined): IntakeState {
+function intakeState(status: IntakeStatus | undefined): IntakeState {
   if (status === "submitted") return "awaiting_review";
   if (status === "reviewed") return "reviewed";
   return "not_submitted";

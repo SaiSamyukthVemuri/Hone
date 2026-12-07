@@ -11,3 +11,12 @@
 
 # Database schema, RLS and grants
 /supabase/migrations/   @SaiSamyukthVemuri
+
+# Golden-path guards (ADR golden-0004): the registry, drift lock, guard baseline and lint rules
+/scripts/golden-paths.mjs        @SaiSamyukthVemuri
+/scripts/golden-guards.mjs       @SaiSamyukthVemuri
+/scripts/eslint/                 @SaiSamyukthVemuri
+/eslint.config.mjs               @SaiSamyukthVemuri
+/vitest.config.ts                @SaiSamyukthVemuri
+/tests/golden/                   @SaiSamyukthVemuri
+/docs/decisions/                 @SaiSamyukthVemuri

@@ -23,6 +23,7 @@ import { readFileSync, readdirSync, appendFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DOCS, isDocsPath } from "./docs-paths.mjs";
+import { GOLDEN_PATHS, goldenPathsFor } from "./golden-paths.mjs";
 import { scanTestDependencies } from "./test-dependencies.mjs";
 import { dbHelperReach, forwardClosure, reverseClosure } from "./import-graph.mjs";
 
@@ -304,6 +305,9 @@ export function classify(files, deps = dependenciesFor()) {
     // docs-consistency job on docs_only.
     docs_consistency: false,
     docs_reader_tests: [],
+    // Golden paths (scripts/golden-paths.mjs) whose code or proofs this diff touches. Informational: the
+    // browser lane selects each path's e2e group itself, and a payment-lane path starts the payment lane below.
+    golden_paths: [],
     changed_file_count: list.length,
     baselineRiskTier: "T3",
     riskReasons: [],
@@ -374,6 +378,12 @@ export function classify(files, deps = dependenciesFor()) {
       out.database = true;
       for (const lane of reach.lanes) out[lane] = true;
     }
+  }
+
+  // A golden path's code always starts the lane that runs its one end-to-end spec (ADR golden-0003).
+  out.golden_paths = goldenPathsFor(list);
+  for (const id of goldenPathsFor(list, { codeOnly: true })) {
+    if (GOLDEN_PATHS.find((p) => p.id === id).lane === "payment") out.payment = true;
   }
 
   // Changing the CI system itself warrants the full matrix for that PR.

@@ -76,7 +76,8 @@ function canonicalFor(token: string): string | undefined {
   const key = token.trim().toLowerCase();
   const direct = CANONICAL.get(key);
   if (direct) return direct;
-  const aliased = OBSERVATION_CHIP_ALIASES[key];
+  // Own keys only: an inherited "constructor" or "__proto__" is not an alias, and is not a string.
+  const aliased = Object.hasOwn(OBSERVATION_CHIP_ALIASES, key) ? OBSERVATION_CHIP_ALIASES[key] : undefined;
   return aliased ? CANONICAL.get(aliased.trim().toLowerCase()) : undefined;
 }
 

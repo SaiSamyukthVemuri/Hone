@@ -12,13 +12,12 @@
 //     null block_name; legacy rows keep their block_name (we never send
 //     it in the edit patch, so it's preserved).
 //   - Minutes performed is optional: session_blocks.minutes_performed is
-//     nullable and createSessionBlockAction defaults blank → null, so a
-//     blank field saves as null (not 0).
+//     nullable and createTreatmentAreaWithEntryAction defaults blank → null,
+//     so a blank field saves as null (not 0).
 //
-// Dual mode: with `block` it edits that row via updateSessionBlockAction;
-// without, it creates a new row via createSessionBlockAction. Both
-// actions already accept every field used here, no action behavior
-// change.
+// Dual mode: with `block` it edits that row via
+// updateTreatmentAreaWithEntryAction; without, it creates a new row via
+// createTreatmentAreaWithEntryAction.
 
 import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { fastChartUrl } from "@/lib/sessions/fast-chart-start";

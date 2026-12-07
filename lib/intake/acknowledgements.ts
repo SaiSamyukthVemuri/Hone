@@ -81,6 +81,8 @@
 // practitioner review surface renders that stored snapshot, not the
 // current constant.
 
+import type { IntakeStatus } from "@/lib/types/database";
+
 export const ELECTROLYSIS_ACKNOWLEDGEMENT = {
   // Stable identifier for the acknowledgement itself. Also the key the
   // provenance record is stored under in client_intake_forms.responses.
@@ -167,17 +169,6 @@ export function normalizeElectrolysisAcknowledgementClaim(
 // Read side (practitioner review)
 // ---------------------------------------------------------------------------
 
-// Intake lifecycle status, as stored on client_intake_forms.status. Passed
-// in for ONE inference, and only that one: an absent record on a
-// submitted/reviewed intake proves the intake predates this feature,
-// because submission now requires the record. An absent record on a draft
-// proves nothing further: the client may not have got to the step, or may
-// have read the wording and chosen not to tick it (the wizard writes no
-// record until the checkbox is touched). The read side must therefore
-// report "no record" for a draft and MUST NOT narrate the client's
-// progress; see ACKNOWLEDGEMENT_REVIEW_COPY.noRecord.
-export type IntakeLifecycleStatus = "in_progress" | "submitted" | "reviewed";
-
 export type AcknowledgementView =
   // Recorded and valid against the version the client actually saw.
   | {
@@ -207,13 +198,23 @@ export type AcknowledgementView =
   // rather than dressed up as an acceptance.
   | { state: "unreadable" };
 
+// `status` is the intake lifecycle status (IntakeStatus, as stored on
+// client_intake_forms.status). Passed in for ONE inference, and only that
+// one: an absent record on a submitted/reviewed intake proves the intake predates this feature,
+// because submission now requires the record. An absent record on a draft
+// proves nothing further: the client may not have got to the step, or may
+// have read the wording and chosen not to tick it (the wizard writes no
+// record until the checkbox is touched). The read side must therefore
+// report "no record" for a draft and MUST NOT narrate the client's
+// progress; see ACKNOWLEDGEMENT_REVIEW_COPY.noRecord.
+//
 // Pure projection over a stored responses map. Tolerates a missing key,
 // a malformed record and a legacy row; never throws, never validates
 // required-ness, and never writes. Mirrors the read-path posture of
 // deriveIntakeReviewFlags / computeFitzpatrickEstimate.
 export function readElectrolysisAcknowledgement(
   responses: Record<string, unknown> | null | undefined,
-  status: IntakeLifecycleStatus,
+  status: IntakeStatus,
 ): AcknowledgementView {
   const map =
     responses && typeof responses === "object" && !Array.isArray(responses)

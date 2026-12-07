@@ -325,7 +325,6 @@ export async function sweepCalendarDeadRowAlerts(
     let cursorPersistFailed = false;
 
     try {
-      // eslint-disable-next-line no-constant-condition
       while (true) {
         if (now() >= deadlineMs || studios >= maxStudios) {
           deferred = true;

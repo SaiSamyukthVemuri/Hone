@@ -35,7 +35,6 @@ function failClosed(error: PgErr, what: string): never {
 
 function warnColumnAbsent(what: string): void {
   // Safe marker only. Reached solely when the 0135 column is absent (pre-apply).
-  // eslint-disable-next-line no-console
   console.warn(`availability_studio_wide_column_absent:${what}`);
 }
 

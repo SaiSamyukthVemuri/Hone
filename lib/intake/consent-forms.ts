@@ -38,6 +38,8 @@
 // server-only. Keep it that way: importing the hash helper here would drag
 // node:crypto into the public client bundle.
 
+import type { IntakeStatus } from "@/lib/types/database";
+
 // TWO SETS, AND THE DIFFERENCE BETWEEN THEM IS THE WHOLE POINT.
 //
 // These started as one constant doing two jobs: deciding what the intake
@@ -331,8 +333,6 @@ export type IntakeConsentView =
   // rather than dressed up as a completion.
   | { state: "unreadable" };
 
-export type IntakeLifecycleStatus = "in_progress" | "submitted" | "reviewed";
-
 function readFormRecord(value: unknown): IntakeConsentFormView | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
@@ -372,7 +372,7 @@ function readFormRecord(value: unknown): IntakeConsentFormView | null {
 // the read-path posture of readElectrolysisAcknowledgement.
 export function readIntakeConsentResponses(
   responses: Record<string, unknown> | null | undefined,
-  status: IntakeLifecycleStatus,
+  status: IntakeStatus,
 ): IntakeConsentView {
   const map =
     responses && typeof responses === "object" && !Array.isArray(responses)

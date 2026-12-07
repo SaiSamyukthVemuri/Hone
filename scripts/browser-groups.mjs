@@ -612,6 +612,7 @@ export const BROWSER_GROUPS = {
  * SHARED paths deliberately map to `EXTENDED` (everything), because a shared
  * helper can affect any workflow and filename proximity alone would miss it.
  */
+import { GOLDEN_PATHS, goldenPathsFor } from "./golden-paths.mjs";
 import { fileURLToPath } from "node:url";
 import { buildImportGraph, reachingEntries } from "./import-graph.mjs";
 
@@ -855,15 +856,35 @@ export function deriveGroupsFromGraph(file, root = REPO_ROOT) {
   return groups;
 }
 
+/** group -> reason, for each browser-lane golden path whose code the diff touches. */
+export function goldenGroups(files, root = REPO_ROOT) {
+  const out = new Map();
+  for (const id of goldenPathsFor(files, { codeOnly: true, root })) {
+    const p = GOLDEN_PATHS.find((x) => x.id === id);
+    if (p.lane !== "browser") continue;
+    const spec = p.e2e.replace(/^e2e\//, "");
+    const group = Object.entries(BROWSER_GROUPS).find(([, def]) => def.specs.includes(spec))?.[0];
+    if (!group) throw new Error(`golden path ${id}: ${p.e2e} is in no browser group. FIX: add it to a group in BROWSER_GROUPS.`);
+    if (!out.has(group)) out.set(group, `${group} <- golden path ${id}`);
+  }
+  return out;
+}
+
 export function selectBrowserGroups(files, opts = {}) {
   const list = (files ?? []).map((f) => f.trim()).filter(Boolean);
   if (list.length === 0) {
     return { groups: [EXTENDED], extended: true, reason: "no detectable diff: failing safe to extended coverage" };
   }
 
-  // Docs / ledger / migration-only never need a browser.
+  // GOLDEN PATHS (ADR golden-0003). A diff that touches a golden path's code, including a migration that
+  // redefines a function its model describes, always runs that path's one end-to-end spec. This only ADDS a
+  // group: it is never attribution, so it can neither narrow a selection nor cancel the extended fail-safe.
+  const golden = goldenGroups(list, opts.root ?? REPO_ROOT);
+
+  // Docs / ledger / migration-only never need a browser, unless they change a golden path.
   const NON_BROWSER = [/^docs\//, /\.md$/, /^supabase\/migrations\//, /^tests\/(db|migrations|security|audits|scripts|ci)\//, VITEST_TEST_FILE];
   if (list.every((f) => NON_BROWSER.some((re) => re.test(f)))) {
+    if (golden.size > 0) return { groups: [...new Set([...golden.keys(), "smoke"])].sort(), extended: false, reason: [...golden.values()].join("; ") };
     return { groups: [], extended: false, reason: "docs / ledger / migration / unit-test-only, no browser coverage needed" };
   }
   // A vitest file is never on a browser suite's import path, so its FILENAME must not pick groups for the rest of the diff either.
@@ -910,6 +931,11 @@ export function selectBrowserGroups(files, opts = {}) {
         groups.add(g);
       }
     }
+  }
+
+  for (const [g, reason] of golden) {
+    if (!groups.has(g)) why.push(reason);
+    groups.add(g);
   }
 
   // Fail SAFE on application code we could not attribute to a group.

@@ -53,7 +53,7 @@ import {
   type Step,
   type Question,
 } from "@/lib/intake/questions";
-import type { IntakeLifecycleStatus } from "@/lib/intake/acknowledgements";
+import type { IntakeStatus } from "@/lib/types/database";
 
 export type ReviewAnswerState =
   // Show the stored answer.
@@ -112,7 +112,7 @@ function hasStoredAnswer(q: Question, value: unknown): boolean {
 export function reviewAnswerState(
   q: Question,
   responses: Record<string, unknown>,
-  status: IntakeLifecycleStatus,
+  status: IntakeStatus,
   steps?: ReadonlyArray<Step>,
 ): ReviewAnswerState {
   // Applicability first, and it is decided by the SAME predicate the wizard
