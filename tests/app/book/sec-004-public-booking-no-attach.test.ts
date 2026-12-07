@@ -79,7 +79,7 @@ function makeChain(table: string) {
           ? {
               data: {
                 id: CLIENT_ID, name: "Returning Client", email: "returning@example.test",
-                phone: "+15550100", sms_consent_at: scenario.clientSmsConsentAt, sms_opted_out_at: scenario.clientSmsOptedOutAt,
+                phone: "+16045550100", sms_consent_at: scenario.clientSmsConsentAt, sms_opted_out_at: scenario.clientSmsOptedOutAt,
                 sms_opt_out_source: scenario.clientSmsOptOutSource,
               },
               error: null,
@@ -93,7 +93,7 @@ function makeChain(table: string) {
         ? {
             data: {
               id: CLIENT_ID, name: "Forged Booker", email: "forged@example.test",
-              phone: "+15550111", sms_consent_at: null, sms_opted_out_at: null,
+              phone: "+16045550111", sms_consent_at: null, sms_opted_out_at: null,
             },
             error: null,
           }
@@ -236,7 +236,7 @@ function form(overrides: Record<string, string> = {}): FormData {
   fd.set("starts_at", START_ISO);
   fd.set("name", "Someone Else");
   fd.set("email", "returning@example.test");
-  fd.set("phone", "+15550100");
+  fd.set("phone", "+16045550100");
   fd.set("client_type", "new");
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
@@ -314,7 +314,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
   });
   it("CONSENT: a matching phone + SMS consent no longer stamps the stored client", async () => {
     scenario.existingClientOnFile = true;
-    const r = await publicBookAppointmentAction(form({ sms_consent: "on", phone: "+15550100" }));
+    const r = await publicBookAppointmentAction(form({ sms_consent: "on", phone: "+16045550100" }));
     expect(r.ok).toBe(false);
     expect(dbWrites.filter((w) => w.table === "clients")).toEqual([]);
     expect(rpcCalls).toEqual([]);
@@ -363,7 +363,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
       {
         p_studio_id: STUDIO_ID,
         p_client_id: CLIENT_ID,
-        p_agreed_phone: "+15550100",
+        p_agreed_phone: "+16045550100",
         p_purposes: ["appointment_confirmations", "appointment_reminders"],
         p_wording_text: appointmentSmsConsentWording("Waitlisted Studio"),
         p_wording_version: APPOINTMENT_SMS_CONSENT_VERSION,

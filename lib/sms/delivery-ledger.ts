@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SendSmsResult } from "./twilio";
 
+
 export type SmsPurpose =
   | "appointment_confirmation"
   | "appointment_reminder_24h"
@@ -22,6 +23,7 @@ export const SMS_SKIP_REASONS = [
   "non_production_deployment",
   "provider_not_configured",
   "suppression_check_failed",
+  "studio_not_allowlisted",
 ] as const;
 export type SmsSkipReason = (typeof SMS_SKIP_REASONS)[number];
 
@@ -114,6 +116,7 @@ export function settleOutcomeForSend(result: SendSmsResult): SmsSettleOutcome {
       return { outcome: "unknown", providerErrorCode: result.providerErrorCode ?? null };
   }
 }
+
 
 function logLedger(event: string, fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ event, ...fields, timestamp: new Date().toISOString() }));

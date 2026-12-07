@@ -1,4 +1,6 @@
 import "server-only";
+import { outboundSmsFence } from "../twilio";
+import { isSupportedSmsDestination } from "../phone";
 import { classifyAssociation } from "./association";
 import {
   asArray,
@@ -20,6 +22,7 @@ import {
   type SearchNumbersInput,
   type SmsProvisioningProvider,
 } from "./types";
+
 
 const API_BASE = "https://api.twilio.com/2010-04-01";
 const MESSAGING_BASE = "https://messaging.twilio.com/v1";
@@ -529,6 +532,8 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     body: string;
       fromPhoneNumber?: string;
   }): Promise<ProviderResult<{ messageSid: string; sentFrom: string | null }>> {
+    if (!outboundSmsFence().allowed) return providerError("provider_not_configured", false);
+    if (!isSupportedSmsDestination(input.to)) return providerError("provider_rejected", false);
     const creds = readCredentials();
     if (!creds) return providerError("provider_not_configured", false);
 
