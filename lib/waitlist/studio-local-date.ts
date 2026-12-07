@@ -1,4 +1,4 @@
-import { localDateString, localTimeString, tzOffsetMinutes } from "@/lib/booking/tz";
+import { localDateString, tzOffsetMinutes } from "@/lib/booking/tz";
 
 const BISECT_WINDOW_MS = 36 * 60 * 60 * 1000;
 

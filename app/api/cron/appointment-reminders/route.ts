@@ -147,7 +147,7 @@ async function sendReminderViaOperation(
   appt: Joined,
   admin: ReturnType<typeof createAdminClient>,
   stats: EmailRunStats,
-): Promise<"claim_unavailable" | void> {
+): Promise<"claim_unavailable" | undefined> {
   const emailType: ClaimableEmailType = opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
   const result = await sendAppointmentReminderOperation(admin, appt.studio_id, appt.id, emailType);
   if (result.kind === "unavailable") return "claim_unavailable";
@@ -179,7 +179,7 @@ async function sendReminderPass(opts: {
   kind: "24h" | "2h";
   windowStartIso: string;
   windowEndIso: string;
-}, appt: Joined, admin: ReturnType<typeof createAdminClient>, stats: EmailRunStats, appOrigin: string): Promise<"claim_unavailable" | void> {
+}, appt: Joined, admin: ReturnType<typeof createAdminClient>, stats: EmailRunStats, appOrigin: string): Promise<"claim_unavailable" | undefined> {
   const attemptsColumn =
     opts.kind === "24h"
       ? "reminder_24h_send_attempts"
@@ -402,7 +402,7 @@ async function sendSmsReminderPass(opts: {
   windowStartIso: string;
   windowEndIso: string;
   ledgerBudget: LedgerBudget;
-}, appt: Joined, admin: ReturnType<typeof createAdminClient>, stats: SmsRunStats, smsAppOrigin: string): Promise<"claim_unavailable" | void> {
+}, appt: Joined, admin: ReturnType<typeof createAdminClient>, stats: SmsRunStats, smsAppOrigin: string): Promise<"claim_unavailable" | undefined> {
   const studioToggle =
     opts.kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
 

@@ -213,11 +213,11 @@ function computeWindow(data: WindowData, w: PeriodWindow, o: Pick<OverviewInput,
   const mine = visitsOf(facts, o.filter);
   const completed = completedVisitCount(mine, w);
   const clients = activeClientIds(mine, w).length;
-  const base = {
-    completedVisits: { available: true, value: completed } as Figure<number>,
-    activeClients: { available: true, value: { count: clients, withoutClient: visitsWithoutClient(mine, w) } } as Figure<{ count: number; withoutClient: number }>,
-    visitsPerClient: { available: true, value: visitsPerActiveClient(mine, w) } as Figure<Fact<number>>,
-    visitFrequency: { available: true, value: visitFrequency(mine, w) } as Figure<VisitFrequency>,
+  const base: Pick<Window, "completedVisits" | "activeClients" | "visitsPerClient" | "visitFrequency"> = {
+    completedVisits: { available: true, value: completed },
+    activeClients: { available: true, value: { count: clients, withoutClient: visitsWithoutClient(mine, w) } },
+    visitsPerClient: { available: true, value: visitsPerActiveClient(mine, w) },
+    visitFrequency: { available: true, value: visitFrequency(mine, w) },
   };
   const money = (reason: ReadFailure) => ({
     collected: unavailable(reason), averagePaid: unavailable(reason), series: unavailable(reason),

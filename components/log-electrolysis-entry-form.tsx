@@ -104,6 +104,7 @@ type Props = {
   clientTagLabels?: ReadonlyArray<string>;
   lastEntry: ElectrolysisEntry | null;
   stickyDefaults: StickyDefaults;
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- callers pass actions typed to resolve void
   action: (formData: FormData) => Promise<{ ok: true } | { ok: false; error: string; code?: string } | void>;
 };
 

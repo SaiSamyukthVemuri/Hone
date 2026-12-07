@@ -93,12 +93,10 @@ import {
 } from "@/lib/dashboard/before-today-previews";
 import {
   loadLastChartedTreatmentsForClients,
-  type AppointmentPrepLoad,
 } from "@/lib/sessions/last-treatment-loader";
 import {
   buildAppointmentPrepMemory,
   prepMemoryInputFromTreatment,
-  type AppointmentPrepMemory,
 } from "@/lib/sessions/appointment-prep-memory";
 import { DashboardTreatmentMemory } from "./dashboard-treatment-memory";
 import {
@@ -163,11 +161,6 @@ import type {
 } from "@/lib/types/database";
 import { DashboardGreeting } from "./DashboardGreeting";
 import { dbErrorCode } from "@/lib/logging/error-class";
-
-function truncate(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
 
 type TodayAppointment = Pick<
   Appointment,

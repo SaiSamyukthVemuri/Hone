@@ -1,6 +1,6 @@
 import { type Figure, type ReadFailure } from "./figure";
 import { usableName, type NameLookup } from "./named-clients";
-import { compareClients, pageClients, type ClientRow, type RankBy, RANK_BYS } from "./visit-metrics";
+import { pageClients, type ClientRow, type RankBy, RANK_BYS } from "./visit-metrics";
 
 export const CLIENTS_PAGE_SIZE = 25;
 export const MAX_CLIENTS_PAGE = 10_000;

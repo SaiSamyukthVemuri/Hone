@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { dispatchDeclineOwnerEmail } from "@/lib/waitlist/decline-owner-email";
-import { DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS } from "@/lib/waitlist/decline-owner-email-gate";
 import { runRetentionForCron } from "@/lib/waitlist/retention-run";
 
 export const maxDuration = 60;

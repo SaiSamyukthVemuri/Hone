@@ -42,9 +42,9 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 import { getAppointmentPaymentStates, isBilledVisit } from "@/lib/billing/appointment-payment-state";
 import { calendarReturnHref } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- tests/source-guards/appointment-prep-guards.test.ts pins this import
 import { PostcareSendButton } from "../PostcareSendButton";
 import { PostcareSection } from "@/components/appointment/postcare-section";
-import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { ManualFeeChargeCard } from "./ManualFeeChargeCard";
 import { projectFeeEligibility } from "@/lib/billing/manual-fee-card-view";
 import { CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";

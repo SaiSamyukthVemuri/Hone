@@ -63,7 +63,7 @@ function isClientDuplicateEmailDbError(
 
 export async function createClientAction(
   formData: FormData,
-): Promise<ClientSaveResult | void> {
+): Promise<ClientSaveResult | undefined> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
 
   const name = nullableString(formData.get("name"));

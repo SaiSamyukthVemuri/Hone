@@ -16,8 +16,6 @@ import {
   ALLOWED_DAYS_PRESET_LABEL,
   BOOKING_WINDOW_PRESETS,
   WEEKDAYS_IN_DISPLAY_ORDER,
-  activeAllowedDaysPreset,
-  activeWindowPreset,
   scopeSummary,
   sendState,
   validateDraft,

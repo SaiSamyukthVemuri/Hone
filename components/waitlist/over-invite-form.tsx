@@ -26,7 +26,7 @@ export function OverInviteForm({
   scope: { serviceId: string; windowDays: number; allowedWeekdays: readonly number[] | null };
   serviceName: string;
 }) {
-  const [result, formAction] = useActionState(action, { state: "idle" } as OverInviteResult);
+  const [result, formAction] = useActionState(action, { state: "idle" });
   const [chosen, setChosen] = useState(0);
   const [reconfirmAt, setReconfirmAt] = useState<{ result: OverInviteResult; chosen: number } | null>(null);
   if (result.state === "reconfirm" && reconfirmAt?.result !== result) setReconfirmAt({ result, chosen });

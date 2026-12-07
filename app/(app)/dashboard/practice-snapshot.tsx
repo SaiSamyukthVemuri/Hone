@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
 import { dashboardDayHref } from "@/lib/dashboard/day-navigation";
 import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";

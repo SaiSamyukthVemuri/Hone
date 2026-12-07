@@ -56,6 +56,7 @@ export function leadAlertReason(code: string | null | undefined): string | null 
 
 export type PlatformLeadKind = "demo_request" | "early_access";
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- callers pass both arguments; the path is fixed today
 export function leadDetailPath(_kind: PlatformLeadKind, _leadId: string): string {
   return "/admin";
 }

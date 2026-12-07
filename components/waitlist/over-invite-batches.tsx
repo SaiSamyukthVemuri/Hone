@@ -29,9 +29,9 @@ export function OverInviteBatches({
   unknownRetryAction: (prev: OverInviteResult, formData: FormData) => Promise<OverInviteResult>;
   renderedAt: number;
 }) {
-  const [result, formAction] = useActionState(retryAction, { state: "idle" } as OverInviteResult);
-  const [unknownResult, unknownFormAction] = useActionState(unknownRetryAction, { state: "idle" } as OverInviteResult);
-  const [stopResult, stopFormAction] = useActionState(stopAction, { state: "idle" } as OverInviteResult);
+  const [result, formAction] = useActionState(retryAction, { state: "idle" });
+  const [unknownResult, unknownFormAction] = useActionState(unknownRetryAction, { state: "idle" });
+  const [stopResult, stopFormAction] = useActionState(stopAction, { state: "idle" });
   if (batches.length === 0) return null;
   const refused = batches.reduce((n, b) => n + b.progress.refused, 0);
   const thisClick = Math.min(refused, RETRY_CLICK_MAX);

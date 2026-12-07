@@ -37,7 +37,6 @@ export function BookAppointment({
   defaultDate,
   timezone,
   isOwner,
-  practitionerCapacityEnabled,
   currentPractitionerId,
   currentPractitionerName,
   initiallyOpen = false,

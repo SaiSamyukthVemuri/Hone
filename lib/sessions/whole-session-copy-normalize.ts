@@ -158,7 +158,7 @@ function normalizeDraft(d: WholeSessionCopyDraftInput): WholeSessionCopySpec {
 
   const areas = normalizeAreas(d.areas);
   const projection = deriveLegacyProjection(
-    areas.map((a) => ({ area: a.area, laterality: a.laterality }) as BlockArea),
+    areas.map((a): BlockArea => ({ area: a.area, laterality: a.laterality as BlockArea["laterality"] })),
   );
 
   const block: Record<string, unknown> = {

@@ -1,4 +1,4 @@
-export type SaveActionResult = { ok: false; error: string } | { ok: true; redirectTo: string } | void;
+export type SaveActionResult = { ok: false; error: string } | { ok: true; redirectTo: string } | undefined;
 
 export type SaveOutcome<R> =
   | { kind: "redirect"; redirect: unknown }

@@ -192,8 +192,10 @@ type AttemptBounds = { db: AbortSignal; send: AbortSignal };
 function cancellableTransport(transport: IdempotentEmailTransport, signal: AbortSignal): IdempotentEmailTransport {
   return {
     emails: {
-      send: (payload, options) =>
-        transport.emails.send(payload, { ...options, signal } as { idempotencyKey?: string }),
+      send: (payload, options) => {
+        const sendOptions = { ...options, signal };
+        return transport.emails.send(payload, sendOptions);
+      },
     },
   };
 }

@@ -262,7 +262,6 @@ export async function supersedeAppointmentSettlementAction(
   if (!isOwner) return failure("not_owner");
 
   const settlementId = String(formData.get("settlement_id") ?? "");
-  const appointmentId = String(formData.get("appointment_id") ?? "");
   const method = String(formData.get("method") ?? "");
   if (!settlementId || !isSettlementMethod(method)) return failure("invalid_input");
 

@@ -41,12 +41,12 @@ export const PROFILE_FIELD_LABELS: Record<ProfileKey, string> = {
 };
 
 export function baselineFromRow(row: Record<string, unknown>): ProfileBaseline {
-  const out = {} as ProfileBaseline;
+  const out: Partial<ProfileBaseline> = {};
   for (const key of PROFILE_KEYS) {
     const v = row[key];
     out[key] = typeof v === "string" || typeof v === "number" ? v : null;
   }
-  return out;
+  return out as ProfileBaseline;
 }
 
 export const MAX_BASELINE_CHARS = 4_000_000;
@@ -61,14 +61,14 @@ export function parseBaseline(raw: unknown): ProfileBaseline | null {
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const rec = value as Record<string, unknown>;
-  const out = {} as ProfileBaseline;
+  const out: Partial<ProfileBaseline> = {};
   for (const key of PROFILE_KEYS) {
     if (!(key in rec)) return null;
     const v = rec[key];
     if (v !== null && typeof v !== "string" && typeof v !== "number") return null;
     out[key] = v;
   }
-  return out;
+  return out as ProfileBaseline;
 }
 
 function trimmedOrNull(value: string | null): string | null {

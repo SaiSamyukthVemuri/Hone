@@ -41,13 +41,6 @@ async function assertClientVisible(
   if (!data) throw new Error("Client not found.");
 }
 
-async function isClientVisible(
-  studioId: string,
-  clientId: string,
-): Promise<boolean> {
-  return (await visibleClientId(studioId, clientId)) !== null;
-}
-
 async function visibleClientId(
   studioId: string,
   clientId: string,
@@ -175,7 +168,7 @@ function isClientDuplicateEmailDbError(
 
 export async function updateClientAction(
   formData: FormData,
-): Promise<ClientSaveResult | ClientSavedResult | void> {
+): Promise<ClientSaveResult | ClientSavedResult | undefined> {
   const savedInline = formData.get("saved_inline") === "1";
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!isStaffRole(practitioner.role)) return { ok: false, error: GENERIC_SAVE_ERROR };
@@ -361,7 +354,7 @@ export async function unarchiveClientAction(formData: FormData): Promise<ActionR
     return actionFailed("That client could not be found. Reload the page and try again.");
   }
 
-  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  const { studio } = await getCurrentPractitionerWithStudio();
   try {
     await assertClientVisible(studio.id, clientId);
   } catch {
