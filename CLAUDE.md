@@ -204,7 +204,7 @@ Each runner is **saturated before another shard is added**: `scripts/browser-gro
 (`BROWSER_RUNNER_VCPUS`, 4 on the public `ubuntu-24.04`) and derives `BROWSER_WORKERS` (one per 2 vCPUs, measured) and
 `EXTENDED_SHARDS` (3) from it. One worker left each runner ~47% CPU-busy while four shards each paid 5-8.5 min of
 setup. Workers share their runner's one Supabase stack safely because the specs scope what they seed and read to their
-own run; a spec that changes stack-global state is tagged `@exclusive` and runs alone, on one worker, once per run
+own run; a spec (or a single test) that changes or asserts stack-global state is tagged `@exclusive` and runs alone, on one worker, once per run
 (shard 1). The shard job fails loudly when `nproc` is below the declared size: on a smaller runner (a private repo's
 2-vCPU one) change `BROWSER_RUNNER_VCPUS`, never the workflow, and re-measure `EXTENDED_SHARDS` and the shard ceilings at the
 new worker count: 3 shards is valid only at 2 workers (#2019 has the 2-vCPU evidence).

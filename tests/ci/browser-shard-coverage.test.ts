@@ -489,7 +489,14 @@ describe("the split covers the same specs, once and only once", () => {
     expect(exclusive.length, "the @exclusive pass found nothing").toBeGreaterThan(0);
     expect(exclusive.filter((t) => !inExclusiveFile(t)), "untagged tests in the @exclusive pass").toEqual([]);
     for (const [i, sh] of parallel.entries()) {
-      expect(sh.filter(inExclusiveFile), `shard ${i + 1} runs an @exclusive test in parallel`).toEqual([]);
+      expect(sh.filter((t) => exclusive.includes(t)), `shard ${i + 1} runs an @exclusive test in parallel`).toEqual([]);
+    }
+    // A tag may sit on ONE test: that test leaves the parallel pass and the rest of its file stays in it.
+    const silence = all.find((t) => t.includes("redirect() and notFound() raise nothing that would be sent"));
+    if (silence) {
+      expect(exclusive, "the test-level @exclusive tag moved its test to the exclusive pass").toContain(silence);
+      const file = silence.split(":")[0];
+      expect(parallel.flat().some((t) => t.startsWith(file)), "the rest of a test-level tagged file stays parallel").toBe(true);
     }
 
     // EXHAUSTIVE: nothing dropped by the split.
