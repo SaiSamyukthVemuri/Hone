@@ -45,9 +45,11 @@ function tokenFor(sub: string, exp = Math.floor(Date.now() / 1000) + 3600) {
 }
 
 let requested: string[] = [];
+let memberships: Array<{ studio_id: string }> = [{ studio_id: "studio-1" }];
 
 beforeEach(() => {
   requested = [];
+  memberships = [{ studio_id: "studio-1" }];
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
@@ -71,7 +73,7 @@ beforeEach(() => {
       );
     }
     if (url.includes("/rest/v1/practitioners")) {
-      return new Response(JSON.stringify([{ studio_id: "studio-1" }]), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify(memberships), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify({ message: "unexpected" }), { status: 401, headers: { "content-type": "application/json" } });
   });
@@ -124,6 +126,19 @@ describe("middleware session check", () => {
     expect(res.status).toBe(307);
     expect(new URL(res.location!).pathname).toBe("/login");
     expect(requested).not.toContain("/rest/v1/practitioners");
+  });
+
+  it("a removed member with a still-valid token is turned away on the next request", async () => {
+    const cookie = sessionCookie(tokenFor("user-1"));
+    const before = await go("/clients", cookie);
+    expect(before.location).toBeNull();
+
+    memberships = [];
+    requested = [];
+    const after = await go("/clients", cookie);
+
+    expect(new URL(after.location!).pathname).toBe("/no-access");
+    expect(requested).toEqual(["/rest/v1/practitioners"]);
   });
 
   it("sends a request with no session to /login", async () => {
