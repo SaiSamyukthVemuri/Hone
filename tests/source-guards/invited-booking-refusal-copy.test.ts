@@ -53,7 +53,7 @@ describe("invited_book refusal is tied to honest copy", () => {
     expect(grab("INVITE_ADMISSION_UNREADABLE_COPY")).not.toContain("Closed");
     expect(grab("INVITE_ADMISSION_CLOSED_BANNER_COPY")).toContain("set to Closed");
     expect(grab("INVITE_ADMISSION_CLOSED_BANNER_COPY")).toContain("Settings → Booking");
-    // R2: the banner owns its text; it is never sliced out of the notice.
+    // The banner owns its text; it is never sliced out of the notice.
     const page = read("app/(app)/settings/waitlist/page.tsx");
     expect(page).not.toMatch(/INVITE_ADMISSION_CLOSED_COPY\.replace/);
     expect(page).toContain("INVITE_ADMISSION_CLOSED_BANNER_COPY");
