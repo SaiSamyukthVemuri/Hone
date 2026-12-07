@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "count": 305,
+    "last": "0434_receptionist_desk_checkout.sql",
+    "sha256": "a24d99b9a4735d5a34e5c6d61277b064dcdb1cc7e6134ceff1bb0dba75e4ad27"
   },
   "public": {
     "tables": [
@@ -512,7 +512,9 @@
       "receptionist_find_openings",
       "receptionist_find_openings_v2",
       "receptionist_move_appointment",
+      "receptionist_record_appointment_settlement",
       "receptionist_studio_timezone",
+      "receptionist_visit_checkout",
       "reconcile_bound_payment_event",
       "reconcile_card_payment_succeeded",
       "reconcile_dispute_closed",

@@ -6,6 +6,7 @@ import type { DeskResult } from "@/lib/desk/booking";
 import type { DeskScheduleRow } from "@/lib/desk/read";
 import { formatStudioDateTime } from "@/lib/desk/time";
 import { getDeskAppointmentContactAction } from "./contact-actions";
+import { DeskCheckout } from "./DeskCheckout";
 
 export function DeskVisitDetails({ visit, studioId, timezone, onClose }: {
   visit: DeskScheduleRow; studioId: string; timezone: string; onClose: () => void;
@@ -41,5 +42,6 @@ export function DeskVisitDetails({ visit, studioId, timezone, onClose }: {
     </dl>
     {!contact && <p role="status" className="mt-4 text-sm">Loading contact details…</p>}
     {contact && !contact.ok && <p role="alert" className="mt-4 text-sm">{contact.error}</p>}
+    <DeskCheckout studioId={studioId} appointmentId={visit.appointmentId} />
   </dialog>;
 }
