@@ -24,6 +24,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (S.jar.has(name) ? { name, value: S.jar.get(name) } : undefined),
     delete: (name: string) => S.jar.delete(name),

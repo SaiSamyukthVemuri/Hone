@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -10,6 +10,8 @@ import {
 } from "@/lib/subscriptions/plans";
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
+import { RATE_LIMIT_MESSAGE, limitPractitionerSignInCode, limitPractitionerSignInLink } from "@/lib/rate-limit/public";
+import { isProviderEmailLimit, reportProviderEmailLimit } from "@/lib/auth/provider-email-limit";
 
 type Result = { ok: true; destination?: string } | { ok: false; error: string };
 const unavailable = {
@@ -43,6 +45,8 @@ export async function startOwnerSignIn(
     const email = emailInput.trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       return { ok: false, error: "Enter a valid email address." };
+    const limit = await limitPractitionerSignInLink({ headers: await headers(), email });
+    if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
     const { error } = await auth.auth.signInWithOtp({
       email,
       options: {
@@ -50,7 +54,14 @@ export async function startOwnerSignIn(
         emailRedirectTo: origin + "/signup",
       },
     });
-    return error ? unavailable : { ok: true };
+    if (!error) return { ok: true };
+    // Security: an unknown address or a send limit must answer like a sent code (AUD1878-02).
+    if (/signups not allowed/i.test(error.message)) return { ok: true };
+    if (isProviderEmailLimit(error)) {
+      reportProviderEmailLimit(error, "/signup");
+      return { ok: true };
+    }
+    return unavailable;
   } catch {
     return unavailable;
   }
@@ -73,6 +84,8 @@ export async function confirmOwnerCode(
   } as const;
   if (!/^\d{6,10}$/.test(code) || !email || email.length > 254) return invalid;
   try {
+    const limit = await limitPractitionerSignInCode({ headers: await headers(), email });
+    if (!limit.allowed) return invalid;
     const db = await createClient();
     const { data, error } = await db.auth.verifyOtp({
       email,
