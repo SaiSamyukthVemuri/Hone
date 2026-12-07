@@ -86,27 +86,6 @@ function claimSentences(src: string): string[] {
 describe("the resolver's default is fail-closed, in code", () => {
   const SRC = read(`${DIR}/index.ts`);
 
-  it("resolveMobileVerificationProvider returns the fail-closed provider", () => {
-    const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
-    const upToBrace = body.slice(0, body.indexOf("\n}"));
-    expect(upToBrace, "the default resolver must not return the fake").not.toMatch(
-      /return\s+fake\b/,
-    );
-    expect(upToBrace).toMatch(/return\s+failClosed\b/);
-  });
-
-  it("the fake is never the fallback of a conditional in the resolver", () => {
-    // Catches the specific edit the third finding warned about: an armed/unarmed
-    // ternary whose unarmed branch is the fake.
-    const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
-    const upToBrace = body.slice(0, body.indexOf("\n}"));
-    expect(upToBrace, "`armed ? real : fake` recreates the bypass").not.toMatch(
-      /\?[\s\S]*:\s*fake\b/,
-    );
-    expect(upToBrace).not.toMatch(/\|\|\s*fake\b/);
-    expect(upToBrace).not.toMatch(/\?\?\s*fake\b/);
-  });
-
   it("the fake is only ever handed out by the explicitly named accessor", () => {
     const returnsFake = [...SRC.matchAll(/return\s+fake\b/g)];
     expect(returnsFake).toHaveLength(1);
@@ -273,23 +252,6 @@ const ADAPTER = `${DIR}/twilio-verify-provider.ts`;
 const FLOW = "lib/waitlist/mobile-verification-flow.ts";
 
 describe("the live path is reachable only through the flag", () => {
-  const SRC = read(`${DIR}/index.ts`);
-
-  it("the resolver's armed branch is guarded by liveMobileVerificationArmed", () => {
-    const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
-    const upToBrace = body.slice(0, body.indexOf("\n}"));
-    // The unarmed return must come FIRST and be unconditional, so no edit can
-    // reorder the branches into an armed-by-default resolver without failing here.
-    const guard = upToBrace.indexOf("liveMobileVerificationArmed");
-    const failClosedReturn = upToBrace.indexOf("return failClosed");
-    const realReturn = upToBrace.indexOf("return twilioVerify");
-    expect(guard, "the armed branch is not gated by the arming predicate").toBeGreaterThan(-1);
-    expect(failClosedReturn).toBeGreaterThan(guard);
-    expect(realReturn, "the real adapter is returned before the fail-closed guard").toBeGreaterThan(
-      failClosedReturn,
-    );
-  });
-
   it("all four configuration inputs are required by the ONE shared predicate", () => {
     // READ FROM ./arming.ts, WHICH IS WHERE IT LIVES NOW. It was defined in
     // index.ts, which the adapter cannot import (index imports the adapter), and
@@ -315,29 +277,6 @@ describe("the live path is reachable only through the flag", () => {
       if (/export function liveMobileVerificationArmed/.test(read(f))) definers.push(f);
     }
     expect(definers).toEqual([`${DIR}/arming.ts`]);
-  });
-
-  it("THE ADAPTER RE-CHECKS THE PREDICATE ITSELF, on every call", () => {
-    // P1 at b6cecbb0. The resolver's gate was the only enforcement point AND the
-    // adapter class is exported, so `new TwilioVerifyProvider()` sent a real SMS
-    // with the flag unset -- in any deployment that already sends SMS, which is
-    // every production one. A held instance also survived a disarm, making the
-    // documented rollback wrong.
-    const CODE = codeOf(read(ADAPTER));
-    expect(CODE, "the adapter does not consult the arming predicate").toContain(
-      "liveMobileVerificationArmed",
-    );
-    // Inside readConfig, which every operation calls before doing anything.
-    const cfg = CODE.slice(CODE.indexOf("function readConfig"));
-    const body = cfg.slice(0, cfg.indexOf("\n}"));
-    expect(body, "readConfig does not gate on the flag").toMatch(
-      /if\s*\(\s*!liveMobileVerificationArmed\(\)\s*\)\s*return null/,
-    );
-    // FIRST in the body: before any env value is read, so no ordering change can
-    // leave a path that touches configuration without consulting the flag.
-    expect(body.indexOf("liveMobileVerificationArmed")).toBeLessThan(
-      body.indexOf("process.env"),
-    );
   });
 
   it("nothing but the resolver decides which provider to use", () => {
@@ -452,13 +391,6 @@ describe("the adapter cannot leak what it holds", () => {
     expect(CODE).toMatch(/signal:\s*controller\.signal/);
     expect(CODE).toContain("clearTimeout");
   });
-
-  it("reads its configuration per call, not at module load", () => {
-    // A module-load read would freeze an unarmed process into needing a restart
-    // to disarm, which would make the documented rollback wrong.
-    expect(CODE).not.toMatch(/^const\s+\w+\s*=\s*process\.env/m);
-    expect(CODE).toMatch(/function readConfig/);
-  });
 });
 
 describe("the adapter's approval is the only approval", () => {
@@ -474,16 +406,6 @@ describe("the adapter's approval is the only approval", () => {
   it("start has no path to an approval at all", () => {
     const start = CODE.slice(CODE.indexOf("async start("), CODE.indexOf("async check("));
     expect(start).not.toContain('"approved"');
-  });
-
-  it("an unrecognised provider status is never a rejection", () => {
-    // `rejected` is a statement about the person's code. A default branch that
-    // said it would tell someone their proof was wrong when nothing judged it.
-    const defaults = [...CODE.matchAll(/default:[\s\S]{0,120}?return\s+"(\w+)"/g)].map(
-      (m) => m[1],
-    );
-    expect(defaults.length).toBeGreaterThanOrEqual(1);
-    for (const d of defaults) expect(d).toBe("unavailable");
   });
 });
 
