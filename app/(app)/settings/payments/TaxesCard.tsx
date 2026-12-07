@@ -18,7 +18,7 @@ export function TaxesCard({ rows }: { rows: readonly TaxCardRow[] }) {
                   {row.rate}
                   {row.starts && <span className="ml-2 text-fg-muted">{row.starts}</span>}
                 </span>
-                <StopTaxButton id={row.id} label={row.label} kind={row.starts ? "withdraw" : "end"} />
+                <StopTaxButton id={row.id} label={row.label} kind={row.withdrawable ? "withdraw" : "end"} />
               </li>
             ))}
           </ul>

@@ -8,7 +8,7 @@ export type StudioTaxRow = {
   effective_to: string | null;
 };
 
-export type TaxCardRow = { id: string; label: string; rate: string; starts: string | null };
+export type TaxCardRow = { id: string; label: string; rate: string; starts: string | null; withdrawable: boolean };
 
 export function studioToday(now: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
@@ -40,5 +40,6 @@ export function taxCardRows(taxes: readonly StudioTaxRow[], now: Date, timeZone:
       label: t.label,
       rate: `${formatRatePercent(t.rate_milli_pct)}%`,
       starts: t.effective_from > today ? `Starts ${formatCalendarDate(t.effective_from)}` : null,
+      withdrawable: t.effective_from >= today,
     }));
 }
