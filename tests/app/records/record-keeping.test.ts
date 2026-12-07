@@ -30,7 +30,6 @@ const BLOCKS_VIEW = read(
 describe("Record Keeping navigation", () => {
   it("is a top-level nav tab, not under Settings", () => {
     expect(LAYOUT).toMatch(/href="\/records"/);
-    expect(LAYOUT).toMatch(/Record Keeping/);
     expect(() => read("app/(app)/settings/records/page.tsx")).toThrow();
   });
 

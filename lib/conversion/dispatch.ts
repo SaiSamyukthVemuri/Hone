@@ -14,24 +14,6 @@ import type {
   TrackingProvider,
 } from "@/lib/conversion/types";
 
-// DB-backed, provider-agnostic conversion dispatcher for a CONFIRMED booking.
-//
-// Gates (ALL must hold before any data leaves; otherwise skip safely):
-//   1. marketing consent granted for this booking
-//   2. a studio_tracking_providers row exists AND enabled = true
-//   3. claim_conversion_delivery wins the atomic (studio, provider, event_id)
-//      dedup claim
-//   4. THIS studio's own token decrypts (AES-256-GCM from encrypted_server_token,
-//      passed to the adapter via ctx), no global shared token, no env ref
-//
-// Reliability: NEVER throws (the booking is already committed). Provider
-// failures record a `failed` delivery row + a WARNING ops alert (not critical),
-// with redacted, PII-free/token-free details. No clinical data, no raw
-// email/phone, no service name, only a hashed identity + generic category.
-//
-// Production stays INERT after merge: no studio_tracking_providers rows exist,
-// so gate 2 short-circuits every time; and no per-studio secret env is set.
-
 export type BookingConversionParams = {
   studioId: string;
   appointmentId: string;
@@ -58,15 +40,12 @@ export async function dispatchBookingConversion(
   deps: Deps = {},
 ): Promise<void> {
   try {
-    // Gate 1: consent.
     if (!params.consentGranted) return;
 
     const admin = deps.admin ?? createAdminClient();
     const adapters = deps.adapters ?? { meta: metaAdapter };
     const decrypt = deps.decrypt ?? decryptTrackingProviderToken;
 
-    // Gate 2: this studio's ENABLED providers only (no cross-studio; inert when
-    // none exist).
     const { data: rows } = await admin
       .from("studio_tracking_providers")
       .select(
@@ -86,8 +65,6 @@ export async function dispatchBookingConversion(
       phone: params.phone ?? null,
       clientIp: params.clientIp ?? null,
       userAgent: params.userAgent ?? null,
-      // Raw modality in; the adapter's safeServiceCategory genericizes it so a
-      // free-text service name can never leak.
       serviceCategory: params.serviceModality ?? null,
       eventSourceUrl: params.eventSourceUrl ?? null,
     };
@@ -104,8 +81,6 @@ export async function dispatchBookingConversion(
       const adapter = adapters[config.provider];
       if (!adapter) continue;
 
-      // Gate 3 (dedup): atomic claim. Only the winner proceeds; a loser means
-      // the event was already claimed/sent for this (studio, provider) → skip.
       const { data: won } = await admin.rpc("claim_conversion_delivery", {
         p_studio_id: params.studioId,
         p_provider: config.provider,
@@ -114,8 +89,6 @@ export async function dispatchBookingConversion(
       });
       if (won !== true) continue;
 
-      // Gate 4: decrypt THIS studio's own token (AES-256-GCM). If it can't be
-      // decrypted (no key, absent, tampered), skip safely, never send.
       const decrypted = decrypt(
         (row.encrypted_server_token as string | null) ?? null,
       );
@@ -147,7 +120,6 @@ export async function dispatchBookingConversion(
           status: "failed",
           last_error_safe: res.errorSafe,
         });
-        // WARNING (not critical), normal provider failures shouldn't page.
         await recordOpsAlert({
           severity: "warning",
           event: "conversion_delivery_failed",
@@ -159,12 +131,9 @@ export async function dispatchBookingConversion(
       }
     }
   } catch {
-    // A confirmed booking must never fail because tracking failed.
   }
 }
 
-// Updates the claimed delivery row to a terminal status. Best-effort; a failure
-// here is swallowed (never affects a booking).
 async function finishDelivery(
   admin: ReturnType<typeof createAdminClient>,
   studioId: string,
@@ -185,6 +154,5 @@ async function finishDelivery(
       .eq("provider", provider)
       .eq("event_id", eventId);
   } catch {
-    // swallow
   }
 }

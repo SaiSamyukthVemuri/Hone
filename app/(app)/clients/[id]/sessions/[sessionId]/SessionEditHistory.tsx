@@ -14,7 +14,6 @@ function fieldLabel(field: string): string {
 
 function isLikelyIso(value: string | null): value is string {
   if (!value) return false;
-  // ISO timestamps look like 2026-05-16T15:30:00.000Z or +00:00.
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value);
 }
 

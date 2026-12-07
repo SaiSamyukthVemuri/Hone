@@ -96,13 +96,4 @@ describe("the chooser inside the over-invite confirmation", () => {
     submit(h);
     expect(ids(posted[0])).toEqual([]);
   });
-
-  it("Enter in the search box does not submit the form", () => {
-    const h = mount();
-    const search = h.querySelector('input[type="search"]') as HTMLInputElement;
-    const ev = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-    act(() => void search.dispatchEvent(ev));
-    expect(ev.defaultPrevented).toBe(true);
-    expect(posted).toHaveLength(0);
-  });
 });

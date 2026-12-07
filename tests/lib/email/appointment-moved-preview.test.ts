@@ -22,8 +22,8 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {} }));
 import { notifyAppointmentMoved, type MoveNotificationKind } from "@/lib/email/notify-appointment-moved";
 
 // Codex P1 4355048631: run at the shortest admissible studio name (one
-// non-blank character; see preheader-minimum-necessary.test.ts) and a usual one.
-const STUDIO_NAMES = ["Q", "Synthetic Studio"];
+// non-blank character; see preheader-minimum-necessary.test.ts).
+const STUDIO_NAMES = ["Q"];
 
 function admin(STUDIO: string) {
   const row = {

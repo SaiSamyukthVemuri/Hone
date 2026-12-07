@@ -1,8 +1,5 @@
 import { isDeskEnabled } from "@/lib/desk/flag";
 
-// Whether to offer a signed-in user with no practitioner membership a way into the desk, from the /no-access page.
-// Flag off: false with no read at all, so the page is exactly what it is today. A failed read is false, never true.
-
 type Rows = PromiseLike<{ data: unknown[] | null; error: unknown }>;
 type Query = { eq: (c: string, v: string | boolean) => Query; limit: (n: number) => Rows };
 export type EntrySupabase = { from: (t: string) => { select: (cols: string) => Query } };

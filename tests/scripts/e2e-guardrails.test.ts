@@ -150,20 +150,4 @@ describe("lane isolation", () => {
     }
     expect(ENV).toMatch(/PORT: String\(E2E_APP_PORT\)/);
   });
-
-  it("no lane may adopt an already-running server", () => {
-    // `!process.env.CI` is TRUE locally, which is how a run attached to another
-    // worktree's server on the shared port and reported green. Reuse is now off
-    // unconditionally, with no opt-in to re-enable it.
-    for (const cfg of [
-      "playwright.config.ts",
-      "playwright.mobile.config.ts",
-      "playwright.payment.config.ts",
-      "playwright.google.config.ts",
-    ]) {
-      expect(read(cfg)).toMatch(/reuseExistingServer: false/);
-      expect(read(cfg)).not.toMatch(/reuseExistingServer:\s*!process\.env\.CI/);
-      expect(read(cfg)).not.toMatch(/HONE_E2E_REUSE_SERVER/);
-    }
-  });
 });

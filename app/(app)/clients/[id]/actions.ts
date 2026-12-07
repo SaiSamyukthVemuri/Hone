@@ -41,10 +41,6 @@ async function assertClientVisible(
   if (!data) throw new Error("Client not found.");
 }
 
-// Non-throwing variant for actions that want to return a clean
-// { ok: false, error } shape instead of bubbling a redacted
-// production-server-action crash. Returns true when the client is
-// visible to this studio, false otherwise.
 async function isClientVisible(
   studioId: string,
   clientId: string,
@@ -52,7 +48,6 @@ async function isClientVisible(
   return (await visibleClientId(studioId, clientId)) !== null;
 }
 
-/** The stored id of the client row this staff member can see in this studio, or null. It is the DATABASE's value, not the one the form sent. */
 async function visibleClientId(
   studioId: string,
   clientId: string,
@@ -82,7 +77,6 @@ function nullableString(value: FormDataEntryValue | null): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
-// Converts a dollar string like "150" or "150.50" to integer cents.
 function dollarsToCents(value: FormDataEntryValue | null): number | null {
   if (typeof value !== "string" || value.trim() === "") return null;
   const n = Number(value);
@@ -90,51 +84,15 @@ function dollarsToCents(value: FormDataEntryValue | null): number | null {
   return Math.round(n * 100);
 }
 
-// Result type for the client save actions. Validation errors,
-// duplicate-email collisions, and unexpected DB failures all return
-// { ok: false, error } so the practitioner form can render a clean
-// banner. Successful saves call redirect() and never return; the
-// `void` half of the union covers that path for TypeScript.
-//
-// Why returned instead of thrown: Next.js redacts thrown server-
-// action errors in production to the opaque "An error occurred in
-// the Server Components render. The specific message is omitted in
-// production builds" surface, so any throw here would crash the
-// form even when the failure is a clean duplicate-email rejection.
-// The ClientForm hostnow reads this return value to render the
-// error inline.
-// HON-58 (I1): `possibleDuplicates` is set when an edit to the name, phone or
-// date of birth makes this client match others (same phone, or same name and
-// date of birth). Nothing was saved; ClientForm lists them and "Save as a new
-// client anyway" resubmits with one confirm_possible_duplicate per client.
-// HON-109: a form that navigates itself (the edit page) sends `saved_inline=1`. A SAVED edit then RETURNS this and the form shows "Saved" at
-// once and soft-navigates to the profile, instead of waiting for the redirected profile render inside the same response. The address is built
-// HERE from the id the database reported (the visible row's stored id, or the id the update changed), not from a value the form echoed. A call without the flag (any other caller) still ends in redirect() AFTER revalidating.
-// The inline path revalidates only the directory (/clients), never the page being left: revalidating the edit/profile page made the response wait for a
-// re-render of it. The directory must be invalidated because Back restores a previously visited list from the router cache.
 export type ClientSavedResult = { ok: true; redirectTo: string };
 
 export type ClientSaveResult = {
   ok: false;
   error: string;
   possibleDuplicates?: PossibleDuplicate[];
-  /** Zero rows because a changed field was changed by someone else: current vs yours, for review. */
   conflicts?: ProfileConflict[];
 };
 
-// Pre-flight duplicate-email check that scopes by studio (matching
-// the studio-scoped clients_studio_normalized_email_uniq partial
-// index, migration 0032) and excludes the supplied client id when
-// updating. Returns:
-//   * { kind: "ok" }                 – the email is free
-//   * { kind: "active_duplicate" }   – another active client owns it
-//   * { kind: "archived_duplicate" } – an archived client owns it
-//
-// The portal login requires exactly one active client per email
-// (PR #122 single-match gate), so we surface the archived case
-// separately even though the unique index does not distinguish:
-// the practitioner needs different copy depending on which client
-// they would have to fix to free up the address.
 async function checkDuplicateEmail(
   supabase: Awaited<ReturnType<typeof createClient>>,
   studioId: string,
@@ -147,8 +105,6 @@ async function checkDuplicateEmail(
   | { kind: "lookup_failed" }
 > {
   if (!emailRaw) return { kind: "ok" };
-  // Match the normalized_email generated column rule from migration
-  // 0032: lower(trim(email)) and treat blank as null.
   const normalized = emailRaw.trim().toLowerCase();
   if (normalized.length === 0) return { kind: "ok" };
   let query = supabase
@@ -194,9 +150,6 @@ function editDuplicatesMessage(duplicates: PossibleDuplicate[]): string {
   return `With this change, this client may be the same person as ${who}. Nothing was saved.`;
 }
 
-// Translate the DuplicateCheck outcome into the action's return
-// shape. Pulled out so both the pre-flight and the DB unique-
-// violation fallback paths use the exact same wording.
 function duplicateErrorFromCheck(
   outcome:
     | { kind: "active_duplicate" }
@@ -208,13 +161,6 @@ function duplicateErrorFromCheck(
   return { ok: false, error: ACTIVE_DUPLICATE_ERROR };
 }
 
-// Best-effort recognition of the studio-scoped duplicate-email
-// unique-index violation so a race between the pre-flight check and
-// the UPDATE/INSERT also surfaces a clean error rather than the
-// production server-action redaction. We match both the sqlstate
-// code (23505 = unique_violation) and the index name from migration
-// 0032 to avoid stealing other 23505 errors that might surface
-// somewhere else.
 function isClientDuplicateEmailDbError(
   error: { code?: string | null; message?: string | null } | null | undefined,
 ): boolean {
@@ -230,12 +176,8 @@ function isClientDuplicateEmailDbError(
 export async function updateClientAction(
   formData: FormData,
 ): Promise<ClientSaveResult | ClientSavedResult | void> {
-  // Who is asking comes first: nothing about the submission (validation messages, baseline checks) is
-  // answered to a caller who is not an active owner or practitioner of a studio.
   const savedInline = formData.get("saved_inline") === "1";
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  // Staff only, stated here and not left to the membership-wide policies: a refused save echoes the CURRENT stored
-  // values, so a member who is neither owner nor practitioner is refused before anything is read (Privacy EO-1).
   if (!isStaffRole(practitioner.role)) return { ok: false, error: GENERIC_SAVE_ERROR };
 
   const clientId = formData.get("client_id");
@@ -243,20 +185,15 @@ export async function updateClientAction(
     return { ok: false, error: "Missing client id." };
   }
 
-  // The values the page loaded. Without them this is an older or foreign form: refuse it before anything is
-  // read or written (it cannot be told apart from a stale tab, and guessing would overwrite newer values).
   const baseline = parseBaseline(formData.get("baseline"));
   if (!baseline) return { ok: false, error: STALE_FORM_ERROR };
 
-  // Only fields the form submitted AND the staff member changed are written; an omitted field is never a
-  // candidate, so it can never be cleared. Invalid input changes nothing.
   const plan = planProfileUpdate(formData, baseline);
   if (!plan.ok) return { ok: false, error: plan.error };
 
   const storedClientId = await visibleClientId(studio.id, clientId);
   if (!storedClientId) return { ok: false, error: "Client not found." };
 
-  // Nothing changed: nothing to write, and nothing to claim was saved beyond what is already stored.
   if (Object.keys(plan.patch).length === 0) {
     if (savedInline) return { ok: true, redirectTo: `/clients/${storedClientId}` };
     revalidatePath(`/clients/${clientId}`);
@@ -277,13 +214,7 @@ export async function updateClientAction(
     }
   }
 
-  // HON-58 (Team review of #1084, I1): an edit can make this record a probable duplicate. Check only when the
-  // edit changes the name, phone or date of birth (compared with what the page loaded), never count this
-  // client, save only when every match was confirmed by id. A failed read refuses rather than implying "none".
   const identityChanged = "name" in plan.patch || "phone" in plan.patch || "date_of_birth" in plan.patch;
-  // The length rule is about a name being WRITTEN: `name` is in the patch only when it differs from what the page loaded,
-  // so a stored name that is already over the limit (older data) never blocks an unrelated edit (the same test the
-  // database trigger uses: `new.name is distinct from old.name`).
   if (typeof plan.patch.name === "string" && plan.patch.name.length > CLIENT_NAME_MAX) {
     return { ok: false, error: CLIENT_NAME_TOO_LONG };
   }
@@ -319,12 +250,6 @@ export async function updateClientAction(
     }
   }
 
-  // ONE atomic compare-and-write in the database (migration 0281): the function updates only while every changed
-  // column still holds the value the page loaded, comparing in the JSON body so long fields need no URL condition.
-  // A NULL result is "not saved"; the reads below say why. Migration-first: this call needs 0281 applied hosted.
-  // Chloe Session 1A: `clients.skin_notes` is retired as an editor and is never written here.
-  // The patch keys are spelled out (undefined = unchanged, dropped from the JSON body) so the write census can
-  // prove which columns this action can ever touch.
   const p = plan.patch;
   const expected: Record<string, unknown> = {};
   for (const { key, value } of plan.conditions) expected[key] = value;
@@ -349,9 +274,6 @@ export async function updateClientAction(
 
   if (error) {
     if (isClientDuplicateEmailDbError(error)) {
-      // Race fallback: the pre-flight observed the email free, but a concurrent edit tripped the unique
-      // index. Re-run the check to pick the correct copy; if it still says "ok" fall back to the
-      // active-duplicate message, the safer assumption.
       const recheck = await checkDuplicateEmail(supabase, studio.id, email, clientId);
       if (recheck.kind === "archived_duplicate") {
         return { ok: false, error: ARCHIVED_DUPLICATE_ERROR };
@@ -370,8 +292,6 @@ export async function updateClientAction(
   }
 
   if (!changedId) {
-    // Not saved. Say why: the client is gone, or one of the changed fields no longer holds what the page
-    // loaded (somebody else changed it). The current values go only to this signed-in staff member.
     const { data: stored, error: readError } = await supabase
       .from("clients")
       .select(plan.conditions.map((c) => c.key).join(","))
@@ -385,8 +305,6 @@ export async function updateClientAction(
     return { ok: false, error: CHANGED_BY_SOMEONE_ELSE_ERROR, conflicts };
   }
 
-  // The id the UPDATE reported it changed, not the form's echo of it.
-  // The directory (not the page being left) is invalidated so Back to a previously visited list never restores the old name.
   if (savedInline) revalidatePath("/clients");
   if (savedInline) return { ok: true, redirectTo: `/clients/${typeof changedId === "string" ? changedId : storedClientId}` };
   revalidatePath(`/clients/${clientId}`);
@@ -394,22 +312,6 @@ export async function updateClientAction(
   redirect(`/clients/${clientId}`);
 }
 
-// Soft-archive a client. Stamps clients.archived_at + archived_by.
-// The row stays in the table so every foreign-key reference
-// (appointments, sessions, intake forms, treatment plans, audit) keeps
-// working; the active client list, calendar quick-book picker, and
-// birthday surface filter on archived_at IS NULL. The detail page
-// still resolves so the practitioner can un-archive later.
-//
-// Hard delete is intentionally NOT supported: destroying a client row
-// while the clinical history graph references it is data loss with no
-// operational upside for the actual use cases (test clients during
-// pilot setup and duplicate-entry rows from a typo).
-//
-// One audit_logs row is inserted so there is a durable trace of who
-// archived which client; audit failure logs but does not block the
-// archive itself (the archive is the safety action, an audit row
-// missing later is recoverable).
 export async function archiveClientAction(formData: FormData): Promise<void> {
   const clientId = formData.get("client_id");
   if (typeof clientId !== "string" || !clientId) {
@@ -453,11 +355,6 @@ export async function archiveClientAction(formData: FormData): Promise<void> {
   redirect("/clients");
 }
 
-// Reverse of archiveClientAction. Clears archived_at + archived_by so
-// the client returns to the active list. Safe to call any number of
-// times; the conditional WHERE in archiveClientAction prevents a
-// no-op archive from advancing the timestamp once it is already set.
-// HON-124 item 20: a refusal is RETURNED (a thrown message is redacted in production); success still redirects to the client, which is the confirmation.
 export async function unarchiveClientAction(formData: FormData): Promise<ActionResult> {
   const clientId = formData.get("client_id");
   if (typeof clientId !== "string" || !clientId) {
@@ -516,9 +413,6 @@ export async function addClientPricingAction(formData: FormData): Promise<Action
   if (priceCents == null) return actionFailed("Enter the price as a number that is zero or more, for example 85 or 85.50.");
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  // HON-44 (Sam decision 12): client prices are owner-only. The role comes from
-  // the authenticated practitioner. APP half; client_pricing RLS admits any
-  // member until 0254.
   if (practitioner.role !== "owner") return actionFailed("Only the studio owner can change prices.");
   await assertClientVisible(studio.id, clientId);
 
@@ -544,9 +438,6 @@ export async function deleteClientPricingAction(formData: FormData): Promise<voi
     throw new Error("Missing client id.");
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  // HON-44 (Sam decision 12): client prices are owner-only. The role comes from
-  // the authenticated practitioner. APP half; client_pricing RLS admits any
-  // member until 0254.
   if (practitioner.role !== "owner") throw new Error("Only the studio owner can change prices.");
   await assertClientVisible(studio.id, clientId);
 

@@ -48,7 +48,7 @@ describe("drag / positioning math is preserved (DayColumn untouched)", () => {
   });
   it("appointment/block cards still position by minute offset (unchanged)", () => {
     expect(DAYCOL).toMatch(/startMinutesFromGridTop/);
-    expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\); \/\/ 24h/);
+    expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\);/);
   });
 });
 

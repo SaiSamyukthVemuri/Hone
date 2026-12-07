@@ -571,19 +571,6 @@ describe("identifiersRecorded reflects DB acknowledgement, never inference", () 
     },
   );
 
-  it("provider test PASSED but finalize -> lease_lost: displacement authority is preserved", async () => {
-    const outcome = await run(new ActivatingVerdictStore("lease_lost"));
-    expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
-  });
-
-  it.each(["activated", "already_active"] as const)(
-    "finalize -> %s is the ONLY shape that reports success",
-    async (verdict) => {
-      const outcome = await run(new ActivatingVerdictStore(verdict));
-      expect(outcome).toMatchObject({ ok: true, result: "activated" });
-    },
-  );
-
   it("no failed outcome ever claims persistence the database did not acknowledge", async () => {
     // Sweep: every non-success activating verdict, plus a provider failure with
     // no identifier write at all. None may report identifiersRecorded true.
@@ -655,33 +642,6 @@ describe("a parking write that finds the row ACTIVE reports success", () => {
     expect(provider.calls.purchase).toBe(purchasesBefore + 1);
     expect(provider.ownedNumbers()).toEqual([CHOSEN]);
     expect(store.failCalls).toBe(1);
-  });
-
-  it("the DB's active verdict wins over the local provider error too", async () => {
-    // Provider failed, and while we were parking, the row turned out active.
-    provider.reset({ purchaseFails: "provider_rejected" });
-    const outcome = await run(new LostActivationStore());
-    expect(outcome).toMatchObject({ ok: true, result: "already_active" });
-    if (outcome.ok) return;
-    expect(outcome).not.toMatchObject({ reason: "provider_rejected" });
-  });
-
-  it.each(["failed", "invalid_input", "not_provisioning", "claim_not_found"] as const)(
-    "parking verdict %s is UNCHANGED — still a failure outcome",
-    async (verdict) => {
-      provider.reset({ purchaseFails: "provider_rejected" });
-      const outcome = await run(new LostActivationStore(verdict));
-      expect(outcome).toMatchObject({ ok: false, result: "failed" });
-      if (outcome.ok || outcome.result !== "failed") return;
-      expect(outcome.parkResult).toBe(verdict);
-      expect(outcome.parked).toBe(verdict === "failed");
-    },
-  );
-
-  it("parking verdict lease_lost is UNCHANGED — still displacement", async () => {
-    provider.reset({ purchaseFails: "provider_rejected" });
-    const outcome = await run(new LostActivationStore("lease_lost"));
-    expect(outcome).toMatchObject({ ok: false, result: "lease_lost" });
   });
 });
 

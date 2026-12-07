@@ -20,20 +20,12 @@ type Slot = { start: string; end: string; startLabel: string };
 type Props = {
   clientId: string;
   services: Service[];
-  defaultDate: string; // YYYY-MM-DD in studio tz
-  // Studio IANA timezone: required to interpret the owner override's local
-  // time as a UTC instant (DST-safe via utcInstantFromLocal).
+  defaultDate: string;
   timezone: string;
-  // Owner-only outside-hours override. Non-owners never see the control; the
-  // server (bookAppointmentForClientAction) enforces owner-only regardless.
   isOwner: boolean;
-  // Part 4 Item 6: practitioner capacity. When ON + owner, a practitioner
-  // selector is shown; the target drives target-specific slots + assignment.
   practitionerCapacityEnabled: boolean;
   currentPractitionerId: string;
   currentPractitionerName: string;
-  // Directory deep link (`?book=1`): start expanded for this client. Slots load as on a click,
-  // focus lands on the first control without scrolling, and the param is dropped from the URL.
   initiallyOpen?: boolean;
 };
 
@@ -66,30 +58,19 @@ export function BookAppointment({
   const [error, setError] = useState<string | null>(null);
   const [loading, startLoading] = useTransition();
   const [booking, startBooking] = useTransition();
-  // Owner-only override: same contract as the calendar Quick Book drawer,
-  // allow_outside_availability=true + a UTC instant from the local time. Off by
-  // default; requires an explicit confirmation.
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideTime, setOverrideTime] = useState("");
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
   const overrideTimeValid = OVERRIDE_TIME_RE.test(overrideTime);
 
-  // Item 6: owner practitioner selector. The selector is shown ONLY when capacity
-  // is ON and the actor is an owner; members and Legacy studios always book the
-  // acting practitioner (target === self, no selector).
   const showSelector = isOwner;
   const [eligible, setEligible] = useState<EligiblePractitioner[]>([]);
   const [eligibleError, setEligibleError] = useState<string | null>(null);
   const [target, setTarget] = useState<string>(currentPractitionerId);
   const [loadingPractitioners, startLoadingPractitioners] = useTransition();
-  // Item 6 (1C): latest-request-wins guards. A stale eligible/slot response from
-  // an earlier service/date/practitioner must never overwrite the current state.
   const eligibleReq = useRef(0);
   const slotReq = useRef(0);
 
-  // Default-target rule (documented): preserve an already-selected valid target;
-  // otherwise prefer the current owner when eligible; otherwise the first
-  // eligible practitioner. Never silently keep an ineligible target.
   function resolveDefaultTarget(
     list: EligiblePractitioner[],
     current: string,
@@ -109,7 +90,7 @@ export function BookAppointment({
         date: nextDate,
         practitionerId: showSelector ? nextTarget : undefined,
       });
-      if (req !== slotReq.current) return; // stale: a newer request superseded this
+      if (req !== slotReq.current) return;
       if (!r.ok) {
         setError(r.error);
         setSlots([]);
@@ -119,10 +100,6 @@ export function BookAppointment({
     });
   }
 
-  // Load the eligible practitioners for a service, resolve the default target,
-  // then load that target's slots. Owner + capacity-ON only. FAILS CLOSED: a
-  // lookup error or an empty list clears the target/slots and never falls back to
-  // self slots.
   function loadForService(nextServiceId: string, nextDate: string) {
     if (!showSelector) {
       loadSlots(nextServiceId, nextDate, currentPractitionerId);
@@ -132,7 +109,7 @@ export function BookAppointment({
     setEligibleError(null);
     startLoadingPractitioners(async () => {
       const r = await fetchEligiblePractitionersAction(nextServiceId);
-      if (req !== eligibleReq.current) return; // stale service response
+      if (req !== eligibleReq.current) return;
       if (!r.ok) {
         setEligibleError(r.error);
         setEligible([]);
@@ -146,7 +123,6 @@ export function BookAppointment({
       const nextTarget = resolveDefaultTarget(list, target);
       setTarget(nextTarget);
       if (!nextTarget) {
-        // Empty eligible list → do NOT request slots; booking is blocked.
         setSlots([]);
         setPickedSlot(null);
         return;
@@ -160,10 +136,8 @@ export function BookAppointment({
     deepLinkHandled.current = true;
     if (serviceId && date) loadForService(serviceId, date);
     firstControlRef.current?.focus({ preventScroll: true });
-    // Drop only `book`; tab / returnTo stay so Back still restores the directory.
     const next = new URLSearchParams(searchParams.toString());
     next.delete("book");
-    // toString, not URLSearchParams.size: `size` is undefined on older browsers and would drop tab/returnTo.
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the deep link
@@ -183,22 +157,15 @@ export function BookAppointment({
   }
   function handleTarget(v: string) {
     setTarget(v);
-    // Changing the practitioner refreshes target-specific slots and clears any
-    // previously selected time (loadSlots resets pickedSlot).
     if (serviceId && date) loadSlots(serviceId, date, v);
   }
 
-  // Owner override is usable only when the toggle is on, the time is valid, and
-  // the owner has confirmed. Otherwise a normal slot must be picked. When the
-  // selector is shown, the current target MUST be present in the eligible list
-  // (fail closed: an empty/failed lookup leaves target "" → booking blocked).
   const targetValid = !showSelector || eligible.some((p) => p.id === target);
   const overrideActive = isOwner && overrideEnabled;
   const canConfirm =
     targetValid &&
     (overrideActive ? overrideTimeValid && overrideConfirmed : !!pickedSlot);
 
-  // The practitioner this booking will be assigned to (for the confirmation line).
   const assignedName = showSelector
     ? (eligible.find((p) => p.id === target)?.displayName ?? "")
     : currentPractitionerName;
@@ -210,14 +177,8 @@ export function BookAppointment({
     fd.set("client_id", clientId);
     fd.set("service_id", serviceId);
     fd.set("notes", notes);
-    // Item 6: an owner (capacity ON) assigns the selected target; the server
-    // re-validates it (active, same-studio, eligible). Members/Legacy send no
-    // practitioner_id → the server books the acting practitioner.
     if (showSelector && target) fd.set("practitioner_id", target);
     if (overrideActive) {
-      // Same contract as the calendar Quick Book override: a UTC instant from
-      // the studio-local date + time, plus allow_outside_availability=true. The
-      // server re-checks owner permission and every DB scheduling constraint.
       const utc = utcInstantFromLocal(date, overrideTime, timezone);
       fd.set("starts_at", utc.toISOString());
       fd.set("allow_outside_availability", "true");
@@ -311,8 +272,6 @@ export function BookAppointment({
         </label>
       </div>
 
-      {/* Item 6: owner practitioner selector: active, service-eligible, same-studio
-          practitioners only (display names only, ids never shown). */}
       {showSelector && (
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -376,8 +335,6 @@ export function BookAppointment({
         )}
       </div>
 
-      {/* Owner-only outside-hours override (parity with the calendar Quick Book
-          drawer). Non-owners never see this; the server enforces owner-only. */}
       {isOwner && (
         <div className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
           <label className="flex items-center gap-2 text-sm font-medium">

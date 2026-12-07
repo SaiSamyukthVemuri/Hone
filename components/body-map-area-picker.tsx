@@ -7,14 +7,6 @@ import {
   type BodyZoneId,
 } from "@/lib/sessions/body-zones";
 
-// PR #270. Built-in body-map treatment-area picker. A simple SCHEMATIC body
-// (inline SVG vector shapes, NO image asset, upload, canvas, drawing, or
-// annotation) with clickable broad zones (Face / Neck / Torso / Arms / Legs /
-// Bikini-intimate / Other). Picking a zone reveals its specific area chips,
-// which set the same structured value the list-below AreaPicker uses
-// (session_blocks.primary_area). Charting-only; the shared AreaPicker is
-// unchanged, so the treatment-plan editor is unaffected.
-
 export function BodyMapAreaPicker({
   value,
   onChange,
@@ -29,13 +21,6 @@ export function BodyMapAreaPicker({
   const open = BODY_ZONES.find((z) => z.id === openZone) ?? null;
 
   function zoneGroup(id: BodyZoneId, label: string) {
-    // PR #279 (Chloe charting feedback): the saved value is always a SPECIFIC
-    // sub-area (e.g. "Underarms"), never a whole zone. zoneForArea maps it to its
-    // owning zone (Underarms -> Arms). Previously the whole broad zone shape (both
-    // arms) flooded emerald, which read as if the ENTIRE region was being treated
-    // confusing when only underarms was selected. Now the broad shape gets only
-    // a SUBTLE "contains the selected area" tint; the exact area is shown by the
-    // highlighted area chip below + the form's "Area being charted: Underarms" line.
     const containsSelection = selectedZone === id;
     const focused = openZone === id;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -75,25 +60,21 @@ export function BodyMapAreaPicker({
         aria-label="Body map"
         className="mx-auto h-56 w-auto select-none"
       >
-        {/* Face / head */}
         <g {...zoneGroup("face", "Face")}>
           <circle cx="70" cy="26" r="20" strokeWidth="1" className={shape} />
           <text x="70" y="28" textAnchor="middle" className={labelText}>
             Face
           </text>
         </g>
-        {/* Neck */}
         <g {...zoneGroup("neck", "Neck")}>
           <rect x="60" y="46" width="20" height="10" rx="2" strokeWidth="1" className={shape} />
         </g>
-        {/* Torso */}
         <g {...zoneGroup("torso", "Torso")}>
           <rect x="42" y="56" width="56" height="72" rx="8" strokeWidth="1" className={shape} />
           <text x="70" y="92" textAnchor="middle" className={labelText}>
             Torso
           </text>
         </g>
-        {/* Arms (both) */}
         <g {...zoneGroup("arms", "Arms")}>
           <rect x="22" y="58" width="16" height="64" rx="7" strokeWidth="1" className={shape} />
           <rect x="102" y="58" width="16" height="64" rx="7" strokeWidth="1" className={shape} />
@@ -101,14 +82,12 @@ export function BodyMapAreaPicker({
             Arms
           </text>
         </g>
-        {/* Bikini / intimate */}
         <g {...zoneGroup("intimate", "Bikini / intimate")}>
           <rect x="46" y="128" width="48" height="20" rx="5" strokeWidth="1" className={shape} />
           <text x="70" y="141" textAnchor="middle" className={labelText}>
             Bikini
           </text>
         </g>
-        {/* Legs (both) */}
         <g {...zoneGroup("legs", "Legs")}>
           <rect x="48" y="148" width="20" height="86" rx="7" strokeWidth="1" className={shape} />
           <rect x="72" y="148" width="20" height="86" rx="7" strokeWidth="1" className={shape} />
@@ -118,8 +97,6 @@ export function BodyMapAreaPicker({
         </g>
       </svg>
 
-      {/* Neck + Other don't get a glyph label inside the figure; expose them as
-          plain zone buttons so every body zone is reachable. */}
       <div className="flex flex-wrap justify-center gap-1.5">
         {BODY_ZONES.map((z) => {
           const active = openZone === z.id || selectedZone === z.id;
