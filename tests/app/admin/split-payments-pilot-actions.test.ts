@@ -124,4 +124,10 @@ describe("source: the control cannot change the split payments MODE", () => {
     expect(page).not.toMatch(/owner_email|>\s*\{(p|s)\.(studio_)?id\}/);
     expect(page).toMatch(/\.select\("id, name"\)/);
   });
+  it("the removal copy admits what the card paths still finish after un-enrol", () => {
+    const page = readFileSync("app/admin/rollouts/split-payments/page.tsx", "utf8");
+    const actions = readFileSync("app/(app)/visit-payment-actions.ts", "utf8");
+    expect(actions).toContain('row.data.status !== "pending_stripe" && !(await splitPaymentsEnabled(who.studioId))');
+    expect(page).toContain("A card payment or card refund already in progress can still complete.");
+  });
 });

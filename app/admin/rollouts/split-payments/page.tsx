@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { PendingButton } from "@/components/pending-button";
 import { SPLIT_PAYMENTS_ROLLOUT_KEY } from "@/lib/rollouts/admin-commands";
 import { enrolSplitPaymentsStudioAction, unenrolSplitPaymentsStudioAction, type SplitPilotActionResult } from "./actions";
 
@@ -33,7 +34,7 @@ export default async function SplitPaymentsPilotPage({ searchParams }: { searchP
       <p className="text-sm"><Link href="/admin/rollouts" className="underline">Rollouts</Link></p>
       <h1 className="mt-2 text-2xl font-semibold">Split payments pilot</h1>
       <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-        A studio in the pilot can take part of a visit&apos;s payment now and the rest later, by card and recorded methods. Enrolling only changes what the app offers that studio. It never charges, refunds or moves money. Removing a studio stops split payments for every visit at once, including visits that already have a bill: their payments panel still shows what was paid, but new payments, card payments and refunds through it are refused until the studio is enrolled again.
+        A studio in the pilot can take part of a visit&apos;s payment now and the rest later, by card and recorded methods. Enrolling only changes what the app offers that studio. It never charges, refunds or moves money. Removing a studio stops split payments for every visit at once, including visits that already have a bill: their payments panel still shows what was paid, but new payments, card payments and refunds through it are refused until the studio is enrolled again. A card payment or card refund already in progress can still complete.
       </p>
       {sp.notice ? <p role="status" className={`mt-4 rounded border px-3 py-2 text-sm ${sp.ok === "1" ? "border-green-600" : "border-red-600"}`}>{sp.notice.slice(0, 200)}</p> : null}
       {rows === null ? (
@@ -57,7 +58,7 @@ export default async function SplitPaymentsPilotPage({ searchParams }: { searchP
                     <span>{p.studio_name} <span className="text-neutral-500">{p.added_at ? `since ${p.added_at.slice(0, 10)}` : ""}</span></span>
                     <form action={unenrol}>
                       <input type="hidden" name="studioId" value={p.studio_id ?? ""} />
-                      <button className="min-h-11 rounded border px-3 py-1" aria-label={`Remove ${p.studio_name ?? "this studio"} from the split payments pilot`}>Remove</button>
+                      <PendingButton aria-label={`Remove ${p.studio_name ?? "this studio"} from the split payments pilot`}>Remove</PendingButton>
                     </form>
                   </li>
                 ))}
@@ -73,7 +74,7 @@ export default async function SplitPaymentsPilotPage({ searchParams }: { searchP
                   {choices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </label>
-              <button className="min-h-11 rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">Enrol</button>
+              <PendingButton variant="primary">Enrol</PendingButton>
             </form>
             )}
           </section>

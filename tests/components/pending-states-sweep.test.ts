@@ -19,6 +19,7 @@ const CASES: Array<[file: string, actions: string[]]> = [
   ["app/(app)/clients/[id]/page.tsx", ["deleteClientPricingAction"]],
   ["app/(app)/settings/waitlist/page.tsx", ["removeWaitlistEntryAction"]],
   ["app/(app)/settings/waitlist/replies/page.tsx", ["acknowledgeReplyAction"]],
+  ["app/admin/rollouts/split-payments/page.tsx", ["enrol", "unenrol"]],
   ["components/waitlist/decline-follow-up-section.tsx", ["eraseAnswersAction", "markHandledAction", "keepWithdrawalAction", "linkAppointmentAction"]],
 ];
 describe("mutation forms submit through PendingButton", () => {
