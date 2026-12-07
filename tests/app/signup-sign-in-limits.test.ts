@@ -9,14 +9,21 @@ const S = vi.hoisted(() => ({
   verifyCalls: 0,
   link: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
   code: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
-  linkArgs: [] as Array<{ email: string }>,
-  codeArgs: [] as Array<{ email: string }>,
+  linkArgs: [] as Array<{ email: string; browserId?: string | null }>,
+  codeArgs: [] as Array<{ email: string; browserId?: string | null }>,
+  jar: new Map<string, string>(),
+  set: [] as Array<{ name: string; value: string }>,
+  floodedAddress: false,
   reported: [] as string[],
 }));
 
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7" }),
-  cookies: async () => ({ get: () => undefined, delete: () => undefined }),
+  cookies: async () => ({
+    get: (name: string) => (S.jar.has(name) ? { name, value: S.jar.get(name) } : undefined),
+    delete: (name: string) => S.jar.delete(name),
+    set: (name: string, value: string) => S.set.push({ name, value }),
+  }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/subscriptions/plans", async (orig) => ({
@@ -29,8 +36,12 @@ vi.mock("@/lib/supabase/invitation-destination", () => ({
 vi.mock("@/lib/supabase/selected-studio", () => ({ clearSelectedStudioId: async () => undefined }));
 vi.mock("@/lib/rate-limit/public", async (orig) => ({
   ...(await orig<typeof import("@/lib/rate-limit/public")>()),
-  limitPractitionerSignInLink: async (a: { email: string }) => (S.linkArgs.push(a), S.link),
-  limitPractitionerSignInCode: async (a: { email: string }) => (S.codeArgs.push(a), S.code),
+  limitPractitionerSignInLink: async (a: { email: string; browserId?: string | null }) => (
+    S.linkArgs.push(a), S.floodedAddress && !a.browserId ? { allowed: false, retryAfterSeconds: 60 } : S.link
+  ),
+  limitPractitionerSignInCode: async (a: { email: string; browserId?: string | null }) => (
+    S.codeArgs.push(a), S.floodedAddress && !a.browserId ? { allowed: false, retryAfterSeconds: 60 } : S.code
+  ),
 }));
 vi.mock("@/lib/auth/provider-email-limit", async (orig) => ({
   ...(await orig<typeof import("@/lib/auth/provider-email-limit")>()),
@@ -45,7 +56,7 @@ vi.mock("@/lib/supabase/server", () => ({
       },
       verifyOtp: async () => {
         S.verifyCalls += 1;
-        return { data: { user: { id: "u1" } }, error: null };
+        return { data: { user: { id: "u1", email: "owner@example.test" } }, error: null };
       },
     },
   }),
@@ -60,7 +71,13 @@ beforeEach(() => {
   S.linkArgs = [];
   S.codeArgs = [];
   S.reported = [];
+  S.jar = new Map();
+  S.set = [];
+  S.floodedAddress = false;
+  vi.unstubAllEnvs();
 });
+
+const SECRET = "s".repeat(40);
 
 const actions = () => import("@/app/signup/actions");
 
@@ -130,5 +147,63 @@ describe("/signup code check: limited like /login", () => {
       error: "That code is invalid or expired. Try again or request a new code.",
     });
     expect(S.verifyCalls).toBe(0);
+  });
+});
+
+describe("/signup trusted browser: the same signed cookie and own bucket as /login", () => {
+  it("a good code issues the signed sign-in browser cookie; a refused code issues none", async () => {
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
+    const { SIGN_IN_BROWSER_COOKIE, signInBrowserId } = await import("@/lib/auth/sign-in-browser");
+    const { confirmOwnerCode } = await actions();
+    S.code = { allowed: false, retryAfterSeconds: 60 };
+    await confirmOwnerCode("signin", "owner@example.test", "123456");
+    expect(S.set).toEqual([]);
+    S.code = { allowed: true };
+    await confirmOwnerCode("signin", "owner@example.test", "123456");
+    expect(S.set.map((c) => c.name)).toEqual([SIGN_IN_BROWSER_COOKIE]);
+    expect(signInBrowserId(S.set[0].value, "owner@example.test")).not.toBeNull();
+  });
+
+  it("while the address is flooded, a signed browser still gets a code and can check it", async () => {
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
+    const { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie } = await import("@/lib/auth/sign-in-browser");
+    S.jar.set(SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie("owner@example.test", { secure: true })!.value);
+    S.floodedAddress = true;
+    const { startOwnerSignIn, confirmOwnerCode } = await actions();
+    expect(await startOwnerSignIn("signin", "owner@example.test")).toEqual({ ok: true });
+    expect(S.otpCalls).toBe(1);
+    expect(await confirmOwnerCode("signin", "owner@example.test", "123456")).toMatchObject({ ok: true });
+    expect(S.linkArgs[0].browserId).toEqual(expect.any(String));
+    expect(S.codeArgs[0].browserId).toBe(S.linkArgs[0].browserId);
+  });
+
+  it("CONTROL: while the address is flooded, a browser without the cookie is refused", async () => {
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
+    S.floodedAddress = true;
+    const { startOwnerSignIn } = await actions();
+    expect((await startOwnerSignIn("signin", "owner@example.test")).ok).toBe(false);
+    expect(S.otpCalls).toBe(0);
+  });
+
+  it("a cookie signed for another address gets no bucket of its own", async () => {
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
+    const { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie } = await import("@/lib/auth/sign-in-browser");
+    S.jar.set(SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie("other@example.test", { secure: true })!.value);
+    const { startOwnerSignIn } = await actions();
+    await startOwnerSignIn("signin", "owner@example.test");
+    expect(S.linkArgs[0].browserId ?? null).toBeNull();
+  });
+
+  it("without a usable secret it fails closed like /login: no cookie honoured or issued, sign-in still works", async () => {
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
+    const { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie } = await import("@/lib/auth/sign-in-browser");
+    S.jar.set(SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie("owner@example.test", { secure: true })!.value);
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", "");
+    const { startOwnerSignIn, confirmOwnerCode } = await actions();
+    expect(await startOwnerSignIn("signin", "owner@example.test")).toEqual({ ok: true });
+    expect(await confirmOwnerCode("signin", "owner@example.test", "123456")).toMatchObject({ ok: true });
+    expect(S.linkArgs[0].browserId ?? null).toBeNull();
+    expect(S.codeArgs[0].browserId ?? null).toBeNull();
+    expect(S.set).toEqual([]);
   });
 });
