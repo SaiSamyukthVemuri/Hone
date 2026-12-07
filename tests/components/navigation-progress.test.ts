@@ -38,6 +38,7 @@ function link(href: string, attrs: Record<string, string> = {}) {
 function click(el: Element, init: MouseEventInit = {}) {
   act(() => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
+    vi.advanceTimersByTime(0);
   });
 }
 
@@ -96,13 +97,19 @@ describe("the navigation progress bar", () => {
     expect(phase()).toBe("idle");
   });
 
-  it("never starts when a leave guard cancels the click", () => {
+  it("never starts when a leave guard cancels the click, whichever listener runs first", () => {
     const guard = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      window.dispatchEvent(new Event(NAVIGATION_HELD_EVENT));
+      window.dispatchEvent(new CustomEvent(NAVIGATION_HELD_EVENT, { detail: e }));
     };
     document.addEventListener("click", guard, true);
+    click(link("/clients"));
+    expect(phase()).toBe("idle");
+
+    act(() => root!.unmount());
+    root = createRoot(host!);
+    render();
     click(link("/clients"));
     document.removeEventListener("click", guard, true);
     expect(phase()).toBe("idle");

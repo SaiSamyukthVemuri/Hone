@@ -33,13 +33,25 @@ export function NavigationProgress() {
   const [phase, setPhase] = useState<Phase>("idle");
 
   useEffect(() => {
+    const held = new WeakSet<Event>();
+    let pending: ReturnType<typeof setTimeout> | undefined;
     const onClick = (event: MouseEvent) => {
-      if (isInAppNavigation(event)) setPhase("loading");
+      if (!isInAppNavigation(event)) return;
+      clearTimeout(pending);
+      // Constraint: decide after every click listener ran, so a guard's hold wins in either order.
+      pending = setTimeout(() => {
+        if (!held.has(event)) setPhase("loading");
+      }, 0);
     };
-    const onHeld = () => setPhase("idle");
+    const onHeld = (event: Event) => {
+      const click = (event as CustomEvent<Event | undefined>).detail;
+      if (click) held.add(click);
+      setPhase("idle");
+    };
     document.addEventListener("click", onClick, true);
     window.addEventListener(NAVIGATION_HELD_EVENT, onHeld);
     return () => {
+      clearTimeout(pending);
       document.removeEventListener("click", onClick, true);
       window.removeEventListener(NAVIGATION_HELD_EVENT, onHeld);
     };

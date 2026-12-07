@@ -76,7 +76,7 @@ export function UnsavedChangesProvider({
       if (!isLeavingNavigation(anchor, window.location)) return;
       e.preventDefault();
       e.stopPropagation();
-      window.dispatchEvent(new Event(NAVIGATION_HELD_EVENT));
+      window.dispatchEvent(new CustomEvent(NAVIGATION_HELD_EVENT, { detail: e }));
       heldAnchor.current = anchor;
       onHoldRef.current?.(anchor);
       setLeaving(anchor.href);
