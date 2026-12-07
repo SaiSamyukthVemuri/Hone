@@ -222,9 +222,10 @@ export async function getAppointmentsForRange(
       seen.add(row.id);
       appointments.push(row);
     }
+    const firstPage = afterId === null;
     afterId = rows[rows.length - 1].id;
-    // Constraint: stop early only once the first page's exact count is reached; else page to empty.
-    if (expected !== null && appointments.length >= expected) break;
+    // Constraint: stop early only when page one holds its own exact count; else page to empty.
+    if (firstPage && expected !== null && rows.length >= expected) break;
   }
 
   type Raw = Appointment & {

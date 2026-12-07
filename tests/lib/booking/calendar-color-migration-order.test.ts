@@ -75,8 +75,17 @@ describe("SCH-005 calendar range completeness", () => {
   it("a short page below the count keeps paging (a lower server row cap never truncates)", async () => {
     seedAppointments(23); calendar.cap = 7;
     expect(await getAppointmentsForRange("A", START, END)).toHaveLength(23);
-    expect(calendar.requests).toHaveLength(4);
-    expect(calendar.counted).toEqual([true, false, false, false]);
+    expect(calendar.requests).toHaveLength(5);
+    expect(calendar.counted).toEqual([true, false, false, false, false]);
+  });
+  it("a row inserted between pages of a multi-page range is still returned", async () => {
+    seedAppointments(1200);
+    calendar.onRead = (page) => {
+      if (page === 1) calendar.rows.push({ ...calendar.rows[0], id: "99999" });
+    };
+    const rows = await getAppointmentsForRange("A", START, END);
+    expect(rows.map((r) => r.id)).toContain("99999");
+    expect(rows).toHaveLength(1201);
   });
   it("retains pre-0153 color fallback across every page", async () => {
     seedAppointments(1305); calendar.missingColor = true;
