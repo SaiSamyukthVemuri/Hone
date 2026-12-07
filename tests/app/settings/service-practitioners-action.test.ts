@@ -1,11 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-48 A1. Owners choose which practitioners offer each service, through the
-// existing service_role-only writer set_service_practitioner_eligibility_locked
-// (0150). The action checks, BEFORE any service-role client exists, that the
-// caller is the studio owner, the service is this studio's, and every chosen id
-// is an active practitioner of this studio. Synthetic data only.
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const OTHER_STUDIO = "99999999-9999-4999-8999-999999999999";
 const OWNER = "22222222-2222-4222-8222-222222222222";
@@ -15,7 +8,6 @@ const INACTIVE = "55555555-5555-4555-8555-555555555555";
 const FOREIGN_PRACTITIONER = "66666666-6666-4666-8666-666666666666";
 const SERVICE = "77777777-7777-4777-8777-777777777777";
 const FOREIGN_SERVICE = "88888888-8888-4888-8888-888888888888";
-
 const s = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
   rpcResult: "ok" as string,
@@ -26,7 +18,6 @@ const s = vi.hoisted(() => ({
   adminFactory: vi.fn(),
   revalidated: [] as string[],
 }));
-
 const SERVICES = [
   { id: SERVICE, studio_id: STUDIO },
   { id: FOREIGN_SERVICE, studio_id: OTHER_STUDIO },
@@ -38,7 +29,6 @@ const PRACTITIONERS = [
   { id: INACTIVE, studio_id: STUDIO, active: false, role: "practitioner" },
   { id: FOREIGN_PRACTITIONER, studio_id: OTHER_STUDIO, active: true, role: "practitioner" },
 ];
-
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => { s.revalidated.push(p); } }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -51,7 +41,6 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       const filters: Array<[string, unknown]> = [];
       let range: [number, number] | null = null;
-      // Filler practitioners sort FIRST, so the real ones fall past PostgREST's 1,000-row cap (max_rows).
       const filler = () => Array.from({ length: s.filler }, (_, i) => ({
         id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, studio_id: STUDIO, active: true, role: "practitioner",
       }));
@@ -80,9 +69,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return { rpc: s.rpc };
   },
 }));
-
 import { setServicePractitionersAction } from "@/app/(app)/settings/services/practitioner-actions";
-
 function form(serviceId: string, ids: string[], extra: Record<string, string> = {}) {
   const fd = new FormData();
   fd.set("service_id", serviceId);
@@ -90,11 +77,9 @@ function form(serviceId: string, ids: string[], extra: Record<string, string> = 
   for (const [k, v] of Object.entries(extra)) fd.set(k, v);
   return fd;
 }
-
 function rpcCalls() {
   return (s.rpc.mock.calls as unknown as Array<[string, Record<string, unknown>]>).map(([fn, args]): Record<string, unknown> => ({ fn, ...args }));
 }
-
 beforeEach(() => {
   s.role = "owner";
   s.rpcResult = "ok";
@@ -112,10 +97,7 @@ beforeEach(() => {
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
-
 describe("owner allowed", () => {
-  // 0418 (Codex P2 on #1961): the whole selection is ONE command under the studio lock, so two concurrent saves
-  // cannot interleave per-practitioner writes into a set nobody submitted.
   it("replaces the whole set in one locked command, with server-derived ids", async () => {
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA], { studio_id: OTHER_STUDIO, actor_practitioner_id: ANA }));
     expect(r).toEqual({ ok: true });
@@ -124,25 +106,20 @@ describe("owner allowed", () => {
     ]);
     expect(s.revalidated).toContain("/settings/services");
   });
-
-  // Codex P2 on #1961: the roster read pages past max_rows, so a practitioner after the first 1,000 is not refused.
   it("accepts practitioners past the 1,000-row page boundary", async () => {
     s.filler = 1000;
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA, BEA]));
     expect(r).toEqual({ ok: true });
     expect(rpcCalls()[0].p_practitioner_ids).toEqual([OWNER, ANA, BEA]);
   });
-
   it("never calls the per-practitioner writer", async () => {
     await setServicePractitionersAction(form(SERVICE, [OWNER, ANA, BEA]));
     expect(rpcCalls().map((c) => c.fn)).toEqual(["set_service_practitioners_locked"]);
   });
-
   it("a duplicated id is sent once", async () => {
     await setServicePractitionersAction(form(SERVICE, [OWNER, ANA, ANA]));
     expect(rpcCalls()[0].p_practitioner_ids).toEqual([OWNER, ANA]);
   });
-
   it("a database error saves nothing, says so, and leaks no database text", async () => {
     s.failOnCall = 0;
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA]));
@@ -153,7 +130,6 @@ describe("owner allowed", () => {
     }
     expect(s.rpc).toHaveBeenCalledTimes(1);
   });
-
   it.each([
     ["not_authorized", /only the studio owner/i],
     ["invalid_service", /no longer available/i],
@@ -169,7 +145,6 @@ describe("owner allowed", () => {
     expect(s.rpc).toHaveBeenCalledTimes(1);
   });
 });
-
 describe("refused before any service-role client exists", () => {
   const refusals: Array<[string, () => FormData, (() => void)?]> = [
     ["a practitioner (not the owner)", () => form(SERVICE, [OWNER, ANA]), () => { s.role = "practitioner"; }],
@@ -188,7 +163,6 @@ describe("refused before any service-role client exists", () => {
     expect(s.adminFactory).not.toHaveBeenCalled();
     expect(s.rpc).not.toHaveBeenCalled();
   });
-
   it("a practitioner is told only the owner can change services", async () => {
     s.role = "practitioner";
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA]));

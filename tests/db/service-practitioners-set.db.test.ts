@@ -3,11 +3,6 @@ import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioA, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
-// 0418 (HON-48 A1, Codex P2 on #1961): set_service_practitioners_locked replaces a service's whole eligibility set
-// in one command under the studio lock. Two concurrent saves end with exactly ONE of the submitted sets, never a
-// mix; every refusal writes nothing. Synthetic studios only.
-
 let B: SynthStudio;
 let A: SynthStudio;
 let serviceId: string;
@@ -15,7 +10,6 @@ const owner = () => B.practitioners[0].practitionerId;
 const ana = () => B.practitioners[1].practitionerId;
 const bea = () => B.practitioners[2].practitionerId;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 const SET_SQL = `select public.set_service_practitioners_locked($1,$2,$3,$4::uuid[]) r`;
 const setSet = (actor: string, service: string, ids: string[], studio = B.studioId) =>
   adminQuery(SET_SQL, [studio, actor, service, ids]).then((r) => r.rows[0].r as string);
@@ -23,7 +17,6 @@ const eligible = async (service = serviceId) =>
   (await adminQuery(`select practitioner_id from public.service_practitioners where service_id = $1 order by practitioner_id`, [service]))
     .rows.map((r) => r.practitioner_id as string);
 const sorted = (ids: string[]) => [...ids].sort();
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   A = await seedSynthStudioA();
@@ -41,7 +34,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 describe("0418 — replaces the whole set", () => {
   it("the default backfill makes everyone eligible; a save leaves exactly the submitted set", async () => {
     expect(sorted(await eligible())).toEqual(sorted([owner(), ana(), bea()]));
@@ -50,14 +42,12 @@ describe("0418 — replaces the whole set", () => {
     expect(await setSet(owner(), serviceId, [owner(), bea(), bea()])).toBe("ok");
     expect(await eligible()).toEqual(sorted([owner(), bea()]));
   });
-
   it("an inactive practitioner's existing row is left as it is", async () => {
     await adminQuery(`update public.practitioners set active = false where id = $1`, [bea()]);
     expect(await setSet(owner(), serviceId, [owner()])).toBe("ok");
     expect(await eligible()).toEqual(sorted([owner(), bea()]));
   });
 });
-
 describe("0418 — refusals write nothing", () => {
   const cases: Array<[string, () => Promise<string>, string]> = [
     ["a non-owner actor", () => setSet(ana(), serviceId, [owner(), ana()]), "not_authorized"],
@@ -74,7 +64,6 @@ describe("0418 — refusals write nothing", () => {
     expect(await run()).toBe(code);
     expect(await eligible()).toEqual(before);
   });
-
   it("no browser role can execute it", async () => {
     const r = await adminQuery(
       `select has_function_privilege('anon', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[])', 'execute') a,
@@ -84,7 +73,6 @@ describe("0418 — refusals write nothing", () => {
     expect(r.rows[0]).toEqual({ a: false, u: false, s: true });
   });
 });
-
 describe("0418 — concurrent saves serialize", () => {
   it("two interleaved saves end with exactly the later submitted set, never a mix", async () => {
     const c1 = new Client({ connectionString: resolveLocalDbUrl() });
@@ -96,7 +84,7 @@ describe("0418 — concurrent saves serialize", () => {
       let done = false;
       const second = setSet(owner(), serviceId, [owner(), bea()]).then((r) => { done = true; return r; });
       await sleep(200);
-      expect(done).toBe(false); // the second save waits for the studio lock
+      expect(done).toBe(false);
       await c1.query("commit");
       expect(await second).toBe("ok");
     } finally {

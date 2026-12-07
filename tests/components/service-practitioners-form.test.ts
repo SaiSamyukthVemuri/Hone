@@ -5,15 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServicePractitionersForm } from "@/app/(app)/settings/services/ServicePractitionersForm";
 import { ServiceOrderList } from "@/app/(app)/settings/services/ServiceOrderList";
 import type { ActionResult } from "@/lib/actions/action-result";
-
-// HON-48 A1. The per-service list of the studio's active practitioners, with a
-// checkbox each, in the Services settings editor. Synthetic data only.
-
 vi.mock("@/app/(app)/settings/services/actions", () => ({ moveServiceAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: vi.fn() }) }));
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 let host: HTMLElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -25,23 +19,19 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
 });
-
 const PRACTITIONERS = [
   { id: "owner-id", name: "Olive Owner", owner: true },
   { id: "ana-id", name: "Ana", owner: false },
   { id: "bea-id", name: "Bea", owner: false },
 ];
-
 function renderForm(action: (fd: FormData) => Promise<ActionResult> = vi.fn(async (fd: FormData) => { void fd; return { ok: true as const }; })) {
   return act(async () => root.render(createElement(ServicePractitionersForm, {
     action, serviceId: "svc-id", serviceName: "Electrolysis 30", practitioners: PRACTITIONERS, eligibleIds: ["owner-id", "ana-id"],
   })));
 }
-
 function box(id: string) {
   return host.querySelector<HTMLInputElement>(`input[type="checkbox"][value="${id}"]`)!;
 }
-
 it("lists every active practitioner with a checkbox, checked when they offer the service", async () => {
   await renderForm();
   expect(host.querySelector("legend")?.textContent).toMatch(/practitioners who offer this service/i);
@@ -49,14 +39,12 @@ it("lists every active practitioner with a checkbox, checked when they offer the
   expect(box("ana-id").checked).toBe(true);
   expect(box("bea-id").checked).toBe(false);
 });
-
 it("the owner stays on every service: checked, not editable, and still submitted", async () => {
   await renderForm();
   expect(box("owner-id").checked).toBe(true);
   expect(box("owner-id").disabled).toBe(true);
   expect(host.querySelector<HTMLInputElement>('input[type="hidden"][name="practitioner_id"][value="owner-id"]')).not.toBeNull();
 });
-
 it("submits the service id and the chosen practitioners, then confirms", async () => {
   const action = vi.fn(async (fd: FormData) => { void fd; return { ok: true as const }; });
   await renderForm(action);
@@ -68,7 +56,6 @@ it("submits the service id and the chosen practitioners, then confirms", async (
   expect(fd.getAll("practitioner_id").sort()).toEqual(["bea-id", "owner-id"]);
   expect(host.querySelector('[role="status"]')?.textContent).toMatch(/Saved who offers Electrolysis 30/);
 });
-
 it("shows a refusal as an alert and keeps the choices", async () => {
   await renderForm(vi.fn(async () => ({ ok: false as const, error: "Choose at least one practitioner for this service." })));
   await act(async () => box("bea-id").click());
@@ -76,7 +63,6 @@ it("shows a refusal as an alert and keeps the choices", async () => {
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Choose at least one practitioner for this service.");
   expect(box("bea-id").checked).toBe(true);
 });
-
 it("the service editor shows the practitioner list beside the service form, not inside it", async () => {
   await act(async () => root.render(createElement(ServiceOrderList, {
     rows: [{
@@ -92,7 +78,6 @@ it("the service editor shows the practitioner list beside the service form, not 
   expect(slot).not.toBeNull();
   expect(slot!.closest("form")).toBeNull();
 });
-
 it("saving the service details keeps unsaved practitioner choices (the practitioner form is outside the editor's reset)", async () => {
   const { ServiceSaveForm } = await import("@/app/(app)/settings/services/ServiceOrderList");
   await act(async () => root.render(createElement(ServiceOrderList, {
@@ -117,9 +102,6 @@ it("saving the service details keeps unsaved practitioner choices (the practitio
   expect(host.querySelector('[data-testid="service-menu-notice"]')?.textContent).toMatch(/Saved changes to Electrolysis 30/);
   expect(box("bea-id").checked).toBe(true);
 });
-
-// Codex P2 on #1961: practitioner choices are registered with the Settings unsaved-changes guard, like the
-// service-details editor, so a reload or navigation with unsaved boxes asks first. A save or a discard clears it.
 describe("unsaved-changes guard", () => {
   async function renderGuarded(action: (fd: FormData) => Promise<ActionResult>) {
     const { UnsavedChangesProvider } = await import("@/components/settings/unsaved-changes");
@@ -138,7 +120,6 @@ describe("unsaved-changes guard", () => {
   function discard() {
     return Array.from(host.querySelectorAll("button")).find((b) => /discard/i.test(b.textContent ?? ""));
   }
-
   it("a changed checkbox makes reload and in-app navigation ask first; changing it back clears that", async () => {
     await renderGuarded(vi.fn(async () => ({ ok: true as const })));
     expect(reloadPrompts()).toBe(false);
@@ -150,7 +131,6 @@ describe("unsaved-changes guard", () => {
     await act(async () => box("bea-id").click());
     expect(reloadPrompts()).toBe(false);
   });
-
   it("a successful save clears it; a refused save keeps it", async () => {
     const results: ActionResult[] = [{ ok: false, error: "Choose at least one practitioner for this service." }, { ok: true }];
     await renderGuarded(vi.fn(async () => results.shift()!));
@@ -161,7 +141,6 @@ describe("unsaved-changes guard", () => {
     expect(reloadPrompts()).toBe(false);
     expect(box("bea-id").checked).toBe(true);
   });
-
   it("discard puts the saved choices back and clears it", async () => {
     await renderGuarded(vi.fn(async () => ({ ok: true as const })));
     expect(discard()?.disabled).toBe(true);

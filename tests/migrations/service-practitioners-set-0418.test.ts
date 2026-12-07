@@ -3,11 +3,6 @@ import { describe, expect, it } from "vitest";
 import { buildCensus, stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
 import { countVersion, fileForVersion } from "./helpers/migration-state";
-
-// 0418 (HON-48 A1, Codex P2 on #1961): the owner's "who offers this service" save replaces the WHOLE set in one
-// command under the studio lock, so two concurrent saves cannot interleave into a set nobody submitted.
-// Source contract; behaviour and the interleaving proof are in tests/db/service-practitioners-set.db.test.ts.
-// NO isRepoMax pin: 0409-0417 are reserved by open PRs, so a pin here goes red in composition.
 const DOWN_PATH = "supabase/rollbacks/0418_set_service_practitioners_locked.down.sql";
 function readUp(): string {
   try { return readFileSync(`supabase/migrations/${fileForVersion("0418")}`, "utf8"); } catch { return ""; }
@@ -16,7 +11,6 @@ const UP = readUp();
 const DOWN = existsSync(DOWN_PATH) ? readFileSync(DOWN_PATH, "utf8") : "";
 const FN = "set_service_practitioners_locked";
 const ARGS = "uuid,uuid,uuid,uuid[]";
-
 describe("0418 set_service_practitioners_locked", () => {
   it("is one file that opens its own transaction and arms lock_timeout inside it, up and down", () => {
     expect(countVersion("0418")).toBe(1);
@@ -26,14 +20,12 @@ describe("0418 set_service_practitioners_locked", () => {
       expect(f.indexOf("begin;")).toBeLessThan(f.indexOf("set local lock_timeout"));
     }
   });
-
   it("revokes the command from all four roles by name and grants it to service_role only", () => {
     const c = stripComments(UP);
     expect(revokedRoles(c, FN, ARGS)).toEqual(REQUIRED_REVOKES);
     expect(grantedRoles(c, FN, ARGS)).toEqual(["service_role"]);
     expect(c).not.toMatch(BLANKET_FUNCTION_GRANT);
   });
-
   it("the live command takes the studio lock and asserts the owner FIRST, then checks before it writes", () => {
     const dir = "supabase/migrations";
     const census = buildCensus(readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()
@@ -54,7 +46,6 @@ describe("0418 set_service_practitioners_locked", () => {
     expect(header).toContain("security definer");
     expect(header).toContain("set search_path = pg_catalog,pg_temp");
   });
-
   it("the down file drops only this command", () => {
     const c = normalizeSql(stripComments(DOWN));
     expect(c).toContain(`drop function if exists public.${FN}(uuid,uuid,uuid,uuid[]);`);

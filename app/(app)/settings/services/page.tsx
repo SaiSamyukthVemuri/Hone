@@ -48,7 +48,6 @@ export default async function ServicesSettingsPage() {
           visibility: (
             <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} />
           ),
-          // HON-48 A1: only a studio with more than one active practitioner has a choice to make.
           practitioners: choices && choices.practitioners.length > 1 ? (
             <ServicePractitionersForm
               action={setServicePractitionersAction}

@@ -2,24 +2,11 @@ import { createClient } from "@/lib/supabase/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import type { ServicePractitionerOption } from "./ServicePractitionersForm";
 
-// HON-48 A1. The Services settings data for "who offers this service": the
-// studio's ACTIVE practitioners and, per service, who is eligible today. Read
-// through the signed-in client (service_practitioners is member-readable, 0134).
-// A failed read returns null and the section is left out rather than shown
-// with every box unticked, which would read as "nobody offers this".
-
 export type ServicePractitionerChoices = {
   practitioners: ServicePractitionerOption[];
   eligibleByService: Record<string, string[]>;
 };
 
-// PostgREST caps every response at max_rows (supabase/config.toml: 1000), so an
-// unbounded read silently truncates: 101 services x 10 practitioners lost the
-// last rows, those boxes rendered unticked, and saving that service REMOVED
-// those practitioners (Codex P2 on #1961). Every read here pages in a stable
-// order until a short page. Past the ceiling it errors rather than return a
-// partial set, which callers treat as a failed read. A failure carries only a
-// safe code (dbErrorCode), never the database's own text.
 export const SERVICE_PRACTITIONER_PAGE_SIZE = 1000;
 const MAX_PAGES = 50;
 

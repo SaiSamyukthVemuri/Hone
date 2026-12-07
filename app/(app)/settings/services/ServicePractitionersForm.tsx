@@ -6,15 +6,6 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
-// HON-48 A1. Which of the studio's active practitioners offer this service. The
-// owner stays on every service (online bookings are assigned to the owner), so
-// their box is fixed on and submitted through a hidden field.
-//
-// Unsaved choices register with the Settings unsaved-changes guard (Codex P2 on
-// #1961), so a reload or navigation asks first, as the service-details editor
-// does. The baseline is what was last saved: a successful save moves it, a
-// refused one does not, and "Discard changes" puts the boxes back to it.
-
 export type ServicePractitionerOption = { id: string; name: string; owner: boolean };
 
 export function ServicePractitionersForm({ action, serviceId, serviceName, practitioners, eligibleIds }: {
@@ -35,7 +26,6 @@ export function ServicePractitionersForm({ action, serviceId, serviceName, pract
   return (
     <form
       aria-label={`Practitioners for ${serviceName}`}
-      // The server action stays attached directly, so without JS the browser's own post still reaches it.
       action={action as unknown as (formData: FormData) => Promise<void>}
       className="border-t border-line p-4"
       onSubmit={async (event) => {
