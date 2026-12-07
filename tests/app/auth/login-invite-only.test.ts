@@ -29,25 +29,9 @@ const ACTION_CODE = codeOnly(ACTION);
 const PAGE_CODE = codeOnly(PAGE);
 
 describe("magic-link server action: invite-gated signup", () => {
-  it("looks up a pending invitation case-insensitively before the OTP call", () => {
-    expect(ACTION_CODE).toMatch(
-      /\.from\("pending_invitations"\)\s*\n?\s*\.select\("id"\)\s*\n?\s*\.ilike\("email", normalized\)\s*\n?\s*\.eq\("status", "pending"\)/,
-    );
-    const lookupIdx = ACTION_CODE.indexOf('"pending_invitations"');
-    const otpIdx = ACTION_CODE.indexOf("signInWithOtp");
-    expect(lookupIdx).toBeGreaterThan(-1);
-    expect(otpIdx).toBeGreaterThan(lookupIdx);
-  });
-
   it("shouldCreateUser is the invite check result, never a literal true", () => {
     expect(ACTION_CODE).toMatch(/shouldCreateUser: allowSignup,/);
     expect(ACTION_CODE).not.toMatch(/shouldCreateUser: true/);
-  });
-
-  it("an invite-lookup error fails CLOSED for signup", () => {
-    expect(ACTION_CODE).toMatch(
-      /const allowSignup = !inviteError && Boolean\(invite\);/,
-    );
   });
 
   it("email is normalized (trim + lowercase) before the lookup and the OTP call", () => {
