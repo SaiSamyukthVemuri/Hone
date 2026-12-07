@@ -30,7 +30,7 @@ afterAll(async () => {
 
 const asOwner = <T,>(s: PaymentScenario, fn: (q: Q) => Promise<T>) => asUser(s.practitionerUserId, fn);
 const createTax = (s: PaymentScenario, label: unknown = "Studio tax", rate: unknown = 10000, from: unknown = "2027-01-01") =>
-  asOwner(s, (q) => q(`select * from public.create_studio_tax($1,$2,$3,$4::date)`, [s.studioId, label, rate, from])).then((r) => r.rows[0]);
+  asOwner(s, (q) => q(`select * from public.create_studio_tax($1,$2,$3,$4::date,true)`, [s.studioId, label, rate, from])).then((r) => r.rows[0]);
 const endTax = (s: PaymentScenario, id: unknown, to: unknown) =>
   asOwner(s, (q) => q(`select * from public.end_studio_tax($1,$2,$3::date)`, [s.studioId, id, to])).then((r) => r.rows[0]);
 const withdrawTax = (s: PaymentScenario, id: unknown, userId = s.practitionerUserId) =>
@@ -129,8 +129,9 @@ describe("0442 named taxes", () => {
   it("a tax cannot be inserted already ended", async () => {
     const s = await studio();
     await expect(adminQuery(
-      `insert into public.studio_taxes (studio_id, label, rate_milli_pct, effective_from, effective_to, created_by_practitioner_id, ended_by_practitioner_id, ended_at)
-       values ($1, 'Studio tax', 10000, '2027-01-01', '2027-06-30', $2, $2, now())`, [s.studioId, s.practitionerId])).rejects.toThrow(/created open/);
+      `insert into public.studio_taxes (studio_id, label, rate_milli_pct, effective_from, effective_to, created_by_practitioner_id, ended_by_practitioner_id, ended_at,
+         rate_confirmed_by_practitioner_id, rate_confirmed_at)
+       values ($1, 'Studio tax', 10000, '2027-01-01', '2027-06-30', $2, $2, now(), $2, now())`, [s.studioId, s.practitionerId])).rejects.toThrow(/created open/);
   });
 });
 
@@ -281,6 +282,97 @@ describe("0442 ended taxes and studio erasure", () => {
   });
 });
 
+describe("0442 registration by country (Sam, 7 Dec G2)", () => {
+  const settings = (s: PaymentScenario, version: number, reg: unknown) =>
+    asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,$2,$3,'2027-01-01'::date)`, [s.studioId, version, reg])).then((r) => r.rows[0]);
+  const makeUs = async (s: PaymentScenario) => {
+    // The scenario already holds a Stripe account, so the protected command refuses a country change; set the fixture row directly.
+    await adminQuery(`set local session_replication_role = replica; update public.studio_payment_jurisdictions set payment_country = 'US', payment_currency = 'usd' where studio_id = '${s.studioId}'`);
+    expect((await adminQuery(`select payment_country from public.studio_payment_jurisdictions where studio_id = $1`, [s.studioId])).rows[0])
+      .toEqual({ payment_country: "US" });
+  };
+  it("a Canadian studio must give a GST/HST business number; a bad one is refused", async () => {
+    const s = await studio();
+    for (const bad of ["", null, "12345", "123456789RT00011", "x".repeat(20)]) {
+      expect(await settings(s, 0, bad)).toMatchObject({ result: "invalid_input" });
+    }
+    expect(await settings(s, 0, "123 456 789 rt 0001")).toMatchObject({ result: "saved", version: 1 });
+    expect((await adminQuery(`select registration_number from public.studio_tax_settings where studio_id = $1 and version = 1`, [s.studioId])).rows[0])
+      .toEqual({ registration_number: REG });
+  });
+  it("a US studio may give no permit, or a free-text state permit of up to 50 characters", async () => {
+    const s = await studio();
+    await makeUs(s);
+    expect(await settings(s, 0, null)).toMatchObject({ result: "saved", version: 1 });
+    expect(await settings(s, 1, "  ")).toMatchObject({ result: "saved", version: 2 });
+    expect(await settings(s, 2, "x".repeat(51))).toMatchObject({ result: "invalid_input" });
+    expect(await settings(s, 2, " NY sales tax permit 12-3456789 ")).toMatchObject({ result: "saved", version: 3 });
+    const rows = (await adminQuery(`select version, registration_number from public.studio_tax_settings where studio_id = $1 order by version`, [s.studioId])).rows;
+    expect(rows).toEqual([
+      { version: 1, registration_number: null },
+      { version: 2, registration_number: null },
+      { version: 3, registration_number: "NY sales tax permit 12-3456789" },
+    ]);
+  });
+  it("a studio with no payment country cannot save tax settings", async () => {
+    const s = await studio();
+    await adminQuery(`set local session_replication_role = replica; delete from public.studio_payment_jurisdictions where studio_id = '${s.studioId}'`);
+    expect(await settings(s, 0, REG)).toMatchObject({ result: "jurisdiction_missing" });
+  });
+  it("a US studio can turn collection on without a permit; the table refuses a Canadian row without a valid number", async () => {
+    const s = await studio();
+    await makeUs(s);
+    expect(await settings(s, 0, null)).toMatchObject({ result: "saved", version: 1 });
+    await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$2,$3)`,
+      [s.studioId, ACTOR, EMAIL]);
+    await adminQuery(`update public.services set active = false where studio_id = $1 and id <> $2`, [s.studioId, (s as Studio).serviceId]);
+    const { studio_tax_id: id } = await createTax(s, "Sales tax", 8875, "2026-01-01");
+    expect(await choose(s as Studio, "named_tax", id, "exclusive")).toMatchObject({ result: "saved" });
+    expect(await asOwner(s, (q) => q(`select * from public.set_studio_tax_collection($1,2,true)`, [s.studioId])).then((r) => r.rows[0]))
+      .toMatchObject({ result: "on" });
+    const ca = await studio();
+    await expect(adminQuery(
+      `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id, registration_number, effective_from, collection)
+       values ($1, 1, 'owner', $2, 'not a number', '2027-01-01', 'off')`, [ca.studioId, ca.practitionerId])).rejects.toThrow(/registration/);
+    await expect(adminQuery(
+      `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id, registration_number, effective_from,
+         tax_point, late_cancellation_fee_taxed, no_show_fee_taxed, rules_confirmed_by, rules_confirmed_on, rules_reference, rules_recorded_by_user_id,
+         collection, collection_confirmed_by_practitioner_id, collection_confirmed_at)
+       values ($1, 1, 'owner', $2, null, '2027-01-01', 'visit_date', false, false, 'Synthetic accountant', '2026-12-07', 'REF-1', $3, 'on', $2, now())`,
+      [ca.studioId, ca.practitionerId, ACTOR])).rejects.toThrow(/registration/);
+  });
+});
+
+describe("0442 a rate is confirmed by the owner before it is stored (Sam, 7 Dec (b))", () => {
+  it("refuses to store a rate the owner has not confirmed", async () => {
+    const s = await studio();
+    for (const confirmed of [false, null]) {
+      expect(await asOwner(s, (q) => q(`select * from public.create_studio_tax($1,'HST',13000,'2027-01-01'::date,$2)`, [s.studioId, confirmed])).then((r) => r.rows[0]))
+        .toEqual({ result: "not_confirmed", studio_tax_id: null });
+    }
+    expect((await adminQuery(`select count(*)::int as n from public.studio_taxes where studio_id = $1`, [s.studioId])).rows[0].n).toBe(0);
+  });
+  it("records who confirmed the rate and when, on every stored tax", async () => {
+    const s = await studio();
+    const { studio_tax_id: id } = await createTax(s, "HST", 13000, "2027-01-01");
+    const row = await taxRow(id);
+    expect(row.rate_confirmed_by_practitioner_id).toBe(s.practitionerId);
+    expect(row.rate_confirmed_at).toBeInstanceOf(Date);
+  });
+  it("a row cannot exist without a confirmation, and the confirmation is never edited", async () => {
+    const s = await studio();
+    await expect(adminQuery(
+      `insert into public.studio_taxes (studio_id, label, rate_milli_pct, effective_from, created_by_practitioner_id) values ($1, 'x', 1, '2027-01-01', $2)`,
+      [s.studioId, s.practitionerId])).rejects.toThrow(/rate_confirmed|null value/);
+    const { studio_tax_id: id } = await createTax(s, "HST", 13000, "2027-01-01");
+    // Each update also sets a valid end, the one change the guard allows, so only the confirmation edit is refused.
+    const end = `effective_to = '2027-02-01', ended_by_practitioner_id = $2, ended_at = now()`;
+    await expect(adminQuery(`update public.studio_taxes set ${end}, rate_confirmed_at = now() - interval '1 day' where id = $1`, [id, s.practitionerId]))
+      .rejects.toThrow(/studio_taxes: a tax is never edited/);
+    await adminQuery(`update public.studio_taxes set ${end} where id = $1`, [id, s.practitionerId]);
+  });
+});
+
 describe("0442 withdrawing a tax that has not started (HON-137 slice B)", () => {
   it("the owner withdraws a tax whose start date is after today in the studio's timezone; the row is gone", async () => {
     const s = await studio();
@@ -375,7 +467,7 @@ describe("0442 privileges and RLS", () => {
     const other = await studio();
     const { studio_tax_id: id } = await createTax(s);
     for (const [sql, params] of [
-      [`select * from public.create_studio_tax($1,'Studio tax',10000,'2027-01-01'::date)`, [s.studioId]],
+      [`select * from public.create_studio_tax($1,'Studio tax',10000,'2027-01-01'::date,true)`, [s.studioId]],
       [`select * from public.end_studio_tax($1,$2,'2027-06-30'::date)`, [s.studioId, id]],
       [`select * from public.set_studio_tax_service_choice($1,$2,'exempt',null,null)`, [s.studioId, s.serviceId]],
     ] as const) {
@@ -388,14 +480,14 @@ describe("0442 privileges and RLS", () => {
     const s = await studio();
     for (const role of ["anon", "authenticated", "service_role"] as const) {
       await expect(asRole(role, (q) => q(
-        `insert into public.studio_taxes (studio_id, label, rate_milli_pct, effective_from, created_by_practitioner_id) values ($1, 'x', 1, '2027-01-01', $2)`,
+        `insert into public.studio_taxes (studio_id, label, rate_milli_pct, effective_from, created_by_practitioner_id, rate_confirmed_by_practitioner_id, rate_confirmed_at) values ($1, 'x', 1, '2027-01-01', $2, $2, now())`,
         [s.studioId, s.practitionerId]))).rejects.toThrow(/permission denied/);
     }
   });
   it("the owner commands are not executable by anon or the service role", async () => {
     for (const role of ["anon", "service_role"] as const) {
       for (const sql of [
-        `select * from public.create_studio_tax(gen_random_uuid(),'x',1,current_date)`,
+        `select * from public.create_studio_tax(gen_random_uuid(),'x',1,current_date,true)`,
         `select * from public.end_studio_tax(gen_random_uuid(),gen_random_uuid(),current_date)`,
         `select * from public.withdraw_studio_tax(gen_random_uuid(),gen_random_uuid())`,
         `select * from public.set_studio_tax_service_choice(gen_random_uuid(),gen_random_uuid(),'exempt',null,null)`,
