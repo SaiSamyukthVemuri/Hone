@@ -3,39 +3,21 @@ import type { Studio } from "@/lib/types/database";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import type { PublicRangeContext } from "@/lib/booking/public-slot-range";
 
-// HON-48. The ONE place the public booking surfaces describe a studio and a
-// practitioner choice to the slot engines.
-//
-// Three surfaces must offer exactly what the booking command accepts: the day's
-// times, "Next available", and the advisory recheck before submit. They used to
-// each build the engine's studio object inline, so a new scheduling input (for
-// example the owner's practitioner-hours switch) had to be remembered three
-// times. Each of them now goes through here.
-//
-// A named practitioner is validated by `validate_public_booking_slot_v2`.
-// No preference (`practitionerId` null) goes to the legacy studio-wide
-// commands. tests/db/public-choice-display-parity.db.test.ts proves, at every
-// time of a day, that a time is shown exactly when the command would accept it.
-
 export type PublicSlotStudio = Pick<
   Studio,
   "id" | "timezone" | "default_appointment_duration_minutes" | "buffer_minutes" | "practitioner_capacity_enabled"
 >;
 
-/** The studio as the slot engine reads it for a public surface. */
 export function publicSlotEngineStudio(studio: PublicSlotStudio) {
   return {
     id: studio.id,
     timezone: studio.timezone,
     default_appointment_duration_minutes: studio.default_appointment_duration_minutes,
     buffer_minutes: studio.buffer_minutes,
-    // Per-practitioner generation applies only while capacity is on; with it
-    // off a named practitioner gets the studio's times.
     practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
   };
 }
 
-/** The day's offerable times for a public visitor: a named practitioner's, or the studio's for No preference. */
 export function getPublicSlots(
   admin: SupabaseClient,
   studio: PublicSlotStudio,
@@ -53,7 +35,6 @@ export function getPublicSlots(
   );
 }
 
-/** The range loader's context for "Next available", built from the same studio fields. */
 export function publicRangeContext(
   studio: PublicSlotStudio & Pick<Studio, "public_booking_horizon_months">,
   serviceDurationMinutes: number,

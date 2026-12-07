@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseChosenPractitionerId, toPractitionerChoices } from "@/lib/booking/practitioner-choice";
-
 const ID = "44444444-4444-4444-8444-444444444444";
-
 describe("parseChosenPractitionerId", () => {
   it("reads empty and absent as No preference", () => {
     for (const v of [null, undefined, "", "   "]) expect(parseChosenPractitionerId(v)).toEqual({ ok: true, id: null });
@@ -14,7 +12,6 @@ describe("parseChosenPractitionerId", () => {
     for (const v of ["x", "1", `${ID}x`, new File([], "a")]) expect(parseChosenPractitionerId(v)).toEqual({ ok: false });
   });
 });
-
 describe("toPractitionerChoices", () => {
   it("keeps only id and a non-blank public name, and never carries other columns", () => {
     const rows = [
