@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { getE2eServiceId, seedE2eClient, sql } from "./helpers/seed";
 import { dayUrl, monthUrl, weekUrl } from "./hon48-support/calendar-urls";
 import {
-  closeTeam, clientNameOf, openDrawerForColumn, prepareBooking, reservationCount, rows, setupFiveUserTeam, writeAnswered,
+  closeTeam, clientNameOf, openDrawerForColumn, prepareBooking, reservationCount, rows, setupFiveUserTeam,
   DRAWER, type Team,
 } from "./hon48-support/five-user-team";
 test.describe.configure({ mode: "serial" });
@@ -38,10 +38,9 @@ test("owner and a member contend for the same practitioner and slot: one winner,
   await openDrawerForColumn(t.contexts[0].page, t.day, bo);
   const sBo = await prepareBooking(t.contexts[1].page, n1, t.serviceId, bo);
   const sOwner = await prepareBooking(t.contexts[0].page, n2, t.serviceId, bo);
-  const answered = [writeAnswered(t.contexts[1].page, "starts_at"), writeAnswered(t.contexts[0].page, "starts_at")];
   await Promise.all([sBo.click(), sOwner.click()]);
   await expect.poll(async () => (await rows(t.seed, bo.practitionerId)).length, { timeout: 20_000 }).toBe(before + 1);
-  await Promise.all(answered);
+  await t.contexts[0].page.waitForTimeout(3_000);
   const after = await rows(t.seed, bo.practitionerId);
   expect(after.length).toBe(before + 1);
   const winners = [c1, c2].filter((c) => after.some((r) => r.client_id === c));

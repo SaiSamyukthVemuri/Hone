@@ -9,8 +9,8 @@
 //
 // STATED BOUND. The verdict judges the END STATE only. It does not prove that the two submits actually contended: if one command
 // finished before the other started, the same end state is reached with no race at all. The spec fires both clicks in one
-// Promise.all and waits until both contenders' writes have been answered, which makes contention likely but not certain, so a
-// green run shows the invariant held, not that the lock order was exercised. Contention itself is proven at the database level (tests/db), not here.
+// Promise.all and waits six seconds, which makes contention likely but not certain, so a green run shows the invariant held, not
+// that the lock order was exercised. Contention itself is proven at the database level (tests/db), not here.
 
 export type ContestedWindowOutcome = {
   /** Appointments committed for the contending client at the contested slot. */

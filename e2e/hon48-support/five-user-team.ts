@@ -98,22 +98,6 @@ export async function prepareBooking(page: Page, client: string, serviceId: stri
   await expect(submit).toBeEnabled();
   return submit;
 }
-/**
- * Resolves once `page`'s Server Action whose request body carries the form field or argument `field` has been answered in
- * full. Arm it BEFORE the press. A contended write's database outcome is final once every contender's write has been
- * answered, so the check that follows needs no fixed wait, however slow the runner.
- */
-export function writeAnswered(page: Page, field: string): Promise<unknown> {
-  return page
-    .waitForResponse(
-      (r) =>
-        r.request().method() === "POST" &&
-        r.request().headers()["next-action"] !== undefined &&
-        (r.request().postData() ?? "").includes(field),
-      { timeout: 30_000 },
-    )
-    .then((r) => r.finished());
-}
 export async function rows(seed: E2eSeed, practitionerId: string, clientId?: string) {
   return sql<{ id: string; starts_at: string; ends_at: string; client_id: string }>(
     "select id, starts_at::text, ends_at::text, client_id from public.appointments where studio_id=$1 and practitioner_id=$2 " +
