@@ -71,7 +71,7 @@ create table public.studio_tax_settings (
     or (tax_point is not null and late_cancellation_fee_taxed is not null and no_show_fee_taxed is not null and rules_confirmed_by is not null
        and rules_confirmed_on is not null and rules_reference is not null and rules_recorded_by_user_id is not null)
   ),
-  constraint studio_tax_settings_collection_check check (
+  constraint studio_tax_settings_collection_state_check check (
     (collection = 'off' and collection_confirmed_by_practitioner_id is null and collection_confirmed_at is null)
     or (collection = 'on' and collection_confirmed_by_practitioner_id is not null and collection_confirmed_at is not null
         and tax_name is not null and registration_number is not null and effective_from is not null and pricing_mode is not null
@@ -101,17 +101,17 @@ alter table public.visit_bills
   add constraint visit_bills_tax_settings_fk foreign key (tax_settings_id, studio_id) references public.studio_tax_settings (id, studio_id) on delete restrict,
   add constraint visit_bills_tax_check check (
     (tax_settings_id is null and tax_date is null and subtotal_cents is null and tax_cents is null)
-    or (tax_settings_id is not null and tax_date is not null and subtotal_cents >= 0 and tax_cents >= 0 and subtotal_cents + tax_cents = total_cents));
+    or (tax_settings_id is not null and tax_date is not null and subtotal_cents is not null and tax_cents is not null and subtotal_cents >= 0 and tax_cents >= 0 and subtotal_cents + tax_cents = total_cents));
 alter table public.payment_charge_attempts
   add constraint payment_charge_attempts_tax_settings_fk foreign key (tax_settings_id, studio_id) references public.studio_tax_settings (id, studio_id) on delete restrict,
   add constraint payment_charge_attempts_tax_check check (
     (tax_settings_id is null and tax_date is null and subtotal_cents is null and tax_cents is null)
-    or (tax_settings_id is not null and tax_date is not null and subtotal_cents >= 0 and tax_cents >= 0 and subtotal_cents + tax_cents = amount_cents));
+    or (tax_settings_id is not null and tax_date is not null and subtotal_cents is not null and tax_cents is not null and subtotal_cents >= 0 and tax_cents >= 0 and subtotal_cents + tax_cents = amount_cents));
 alter table public.appointment_settlements
   add constraint appointment_settlements_tax_settings_fk foreign key (tax_settings_id, studio_id) references public.studio_tax_settings (id, studio_id) on delete restrict,
   add constraint appointment_settlements_tax_check check (
     (tax_settings_id is null and tax_date is null and subtotal_cents is null and tax_cents is null)
-    or (tax_settings_id is not null and tax_date is not null and subtotal_cents >= 0 and tax_cents >= 0 and subtotal_cents + tax_cents = amount_cents));
+    or (tax_settings_id is not null and tax_date is not null and subtotal_cents is not null and tax_cents is not null and subtotal_cents >= 0 and tax_cents >= 0 and subtotal_cents + tax_cents = amount_cents));
 alter table public.payment_refunds add column reversed_tax_cents integer check (reversed_tax_cents is null or reversed_tax_cents >= 0);
 
 create function public.studio_tax_settings_guard() returns trigger

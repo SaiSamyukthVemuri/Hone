@@ -52,6 +52,20 @@ async function readyStudio() {
   return s;
 }
 
+describe("0432 applies on a fresh chain", () => {
+  it("every 0432 check constraint exists once under its own name", async () => {
+    const r = await adminQuery(
+      `select conrelid::regclass::text as rel, conname from pg_constraint
+        where contype = 'c' and conrelid in ('public.studio_tax_settings'::regclass, 'public.visit_bills'::regclass,
+          'public.payment_charge_attempts'::regclass, 'public.appointment_settlements'::regclass)
+          and (conname like 'studio_tax_settings_%' or conname like '%_tax_check')`);
+    const names = r.rows.map((x) => x.conname as string);
+    expect(new Set(names).size).toBe(names.length);
+    for (const n of ["studio_tax_settings_collection_check", "studio_tax_settings_collection_state_check", "visit_bills_tax_check",
+      "payment_charge_attempts_tax_check", "appointment_settlements_tax_check"]) expect(names).toContain(n);
+  });
+});
+
 describe("0432 settings history and collection", () => {
   it("a studio with nothing configured is inactive, and so is one outside the pilot", async () => {
     const s = await studio({ pilot: false });
@@ -133,7 +147,7 @@ describe("0432 settings history and collection", () => {
       `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id, tax_name, rate_milli_pct,
          registration_number, effective_from, pricing_mode, collection, collection_confirmed_by_practitioner_id, collection_confirmed_at)
        values ($1, 1, 'owner', $2, 'HST', 13000, $3, '2027-01-01', 'exclusive', 'on', $2, now())`,
-      [s.studioId, s.practitionerId, REG])).rejects.toThrow(/studio_tax_settings_collection_check/);
+      [s.studioId, s.practitionerId, REG])).rejects.toThrow(/studio_tax_settings_collection_state_check/);
   });
 });
 
@@ -191,6 +205,30 @@ describe("0432 sale tax columns", () => {
     const id = await attempt(s, 11300, { settings, subtotal: 10000, tax: 1300 });
     expect(id).toBeTruthy();
     await expect(attempt(s, 11300, { settings, subtotal: 10000, tax: 1200 })).rejects.toThrow(/payment_charge_attempts_tax_check/);
+  });
+
+  it("a partial snapshot with a settings id and date but no amounts is refused", async () => {
+    const s = await readyStudio();
+    const settings = (await current(s)).id;
+    await expect(adminQuery(
+      `insert into public.payment_charge_attempts
+         (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode,
+          stripe_account_id, client_payment_method_id, card_authorization_signature_id, tax_settings_id, tax_date)
+       select $1,'session_payment',$2,$3,$4,$5,11300,'cad','ready',true,'acct_synthetic_live',
+          (select id from public.client_payment_methods where client_id=$2 and studio_id=$1 limit 1),
+          (select id from public.client_consent_signatures where client_id=$2 and studio_id=$1 order by template_version desc limit 1),
+          $6, date '2027-01-15'`,
+      [s.studioId, s.clientId, s.sessionId, s.appointmentId, s.practitionerId, settings])).rejects.toThrow(/payment_charge_attempts_tax_check/);
+    const ids = [s.studioId, s.appointmentId, s.practitionerId, settings];
+    if (!ids.every((v) => /^[0-9a-f-]{36}$/.test(v))) throw new Error("ids must be uuids");
+    await expect(adminQuery(
+      `set local session_replication_role = replica;
+       insert into public.visit_bills (studio_id, appointment_id, currency, total_cents, created_by_practitioner_id, tax_settings_id, tax_date)
+       values ('${ids[0]}', '${ids[1]}', 'cad', 11300, '${ids[2]}', '${ids[3]}', date '2027-01-15')`)).rejects.toThrow(/visit_bills_tax_check/);
+    await expect(adminQuery(
+      `set local session_replication_role = replica;
+       insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, recorded_by_practitioner_id, tax_settings_id, tax_date)
+       values ('${ids[0]}', '${ids[1]}', 'paid_cash', 11300, '${ids[2]}', '${ids[3]}', date '2027-01-15')`)).rejects.toThrow(/appointment_settlements_tax_check/);
   });
 
   it("the tax of a sale never changes after it is recorded", async () => {

@@ -52,6 +52,23 @@ describe("0432 studio taxes", () => {
     expect(c).toMatch(/rules_confirmed_by is not null\s*and rules_confirmed_on is not null and rules_reference is not null/);
   });
 
+  it("names no constraint after a column's own inline check, so a fresh chain applies", () => {
+    const c = normalizeSql(stripComments(UP));
+    const named = [...c.matchAll(/constraint ([a-z_]+) check/g)].map((m) => m[1]);
+    expect(new Set(named).size).toBe(named.length);
+    expect(named).not.toContain("studio_tax_settings_collection_check");
+    expect(named).toContain("studio_tax_settings_collection_state_check");
+  });
+
+  it.each([["visit_bills", "total_cents"], ["payment_charge_attempts", "amount_cents"], ["appointment_settlements", "amount_cents"]])(
+    "a taxed %s row must carry both amounts, never NULL", (table, total) => {
+      const c = normalizeSql(stripComments(UP));
+      const i = c.indexOf(`add constraint ${table}_tax_check check(`);
+      expect(i).toBeGreaterThan(-1);
+      const body = c.slice(i, c.indexOf(";", i));
+      expect(body).toContain(`subtotal_cents is not null and tax_cents is not null and subtotal_cents >= 0 and tax_cents >= 0 and subtotal_cents + tax_cents = ${total}`);
+    });
+
   it("keeps the rollout key list and adds studio_taxes in off and pilot modes only", () => {
     const c = normalizeSql(stripComments(UP));
     expect(c).toContain("check(key in('charting_new_view_xcell','front_desk','split_payments','studio_taxes'))");
