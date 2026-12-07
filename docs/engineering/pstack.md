@@ -70,8 +70,10 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   easy to review. One exception, authorized by the operator on 2026-12-06:
   `tests/` and `e2e/` had their prose comments and blank lines removed in a
   single mechanical pass, with each file proved code-identical by the
-  TypeScript printer. New test code follows the same style: no prose comments
-  unless they carry one of the constraints below. Always keep comments in applied migrations (they are frozen),
+  TypeScript printer. The shared harness in `e2e/helpers/` and five security
+  evidence modules in `tests/security/` kept their comments. New test code
+  follows the same style: no prose comments unless they carry one of the
+  constraints below. Always keep comments in applied migrations (they are frozen),
   license notices, tooling directives (`eslint-disable`, `@ts-expect-error`,
   `@vitest-environment` and similar), and comments that explain clinical,
   security, payment, or compatibility constraints. If a source guard reads a
