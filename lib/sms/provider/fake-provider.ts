@@ -410,5 +410,4 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     return { ok: true, messageSid: `SM${hex32(`test:${input.messagingServiceSid}`)}`, sentFrom };
   }
 
-
 }

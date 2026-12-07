@@ -1,5 +1,3 @@
-// Approved issue-time catalogue. Never replace this document when questions change:
-// append a reviewed supported version and its DB literal instead.
 import issued from "./questionnaire-v1.json";
 import { INTAKE_STEPS, CLIENT_OWNED_RESPONSE_KEYS, NONE_VALUE, type Step } from "./questions";
 
@@ -15,8 +13,6 @@ function freeze<T>(value: T): T {
 }
 export const ISSUED_QUESTIONNAIRE = freeze(issued);
 
-// Match only a shipped, approved complete document. Bounded iterative traversal:
-// no arbitrary schema interpretation, recursive caller rules, or hash-only trust.
 function approved(value: unknown): boolean {
   const pending: Array<[unknown, unknown, number]> = [[value, ISSUED_QUESTIONNAIRE, 0]];
   let visited = 0;
@@ -47,7 +43,6 @@ export type Questionnaire = {
 export function questionnaireForRow(value: unknown): Questionnaire {
   if (value === null) return { kind: "legacy", steps: INTAKE_STEPS, clientOwnedKeys: CLIENT_OWNED_RESPONSE_KEYS, noneValue: NONE_VALUE };
   if (!approved(value)) return { kind: "invalid", steps: [], clientOwnedKeys: new Set(), noneValue: NONE_VALUE };
-  // Use the validated shipped document, never an untrusted object reference.
   return { kind: "known", steps: ISSUED_QUESTIONNAIRE.catalogue.steps as ReadonlyArray<Step>,
     clientOwnedKeys: new Set([...ISSUED_QUESTIONNAIRE.catalogue.client_owned_keys, ...CLIENT_OWNED_RESPONSE_KEYS]), noneValue: ISSUED_QUESTIONNAIRE.catalogue.none_value };
 }

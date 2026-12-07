@@ -5,18 +5,14 @@ import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
 import path from "node:path";
 import { activeProfiles } from "@/lib/machines/profile-contract";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
-
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { registrationProblem } = await import(
   "@/components/machines/machine-register-form"
 );
-
 const MODELS = [{ profileId: "model-a", label: "Maker Alpha" }];
 const read = (rel: string) =>
   readFileSync(path.join(process.cwd(), rel), "utf8");
-
 describe("the registration form", () => {
-
   it("refuses a model that is not in the list, and a bad name", () => {
     expect(registrationProblem("other", "Room 1", MODELS)).toMatch(/listed models/);
     expect(registrationProblem("model-a", "   ", MODELS)).toMatch(/name/);
@@ -24,56 +20,44 @@ describe("the registration form", () => {
     expect(registrationProblem("model-a", " Room 1 ", MODELS)).toBeNull();
   });
 });
-
 describe("the owner route stays reviewed-only and owner-only", () => {
   const page = read("app/(app)/settings/machines/page.tsx");
-
   it("lists only ACTIVE profiles from the server's catalogue", () => {
     expect(page).toMatch(/activeProfiles\(catalogue\)/);
     expect(page).toMatch(/catalogueForRuntime\(\)/);
   });
-
   it("refuses a non-owner before reading or rendering anything", () => {
     const gate = page.indexOf('practitioner.role !== "owner"');
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(page.indexOf("listStudioMachines("));
     expect(gate).toBeLessThan(page.indexOf("<MachineRegisterForm"));
   });
-
   it("registers through the existing action, which re-checks the model and the contract", () => {
     expect(page).toMatch(/registerMachineAction\(\{\s*profileId: input\.profileId,\s*displayName: input\.displayName,?\s*\}\)/);
     expect(page).not.toMatch(/register_studio_machine|\.rpc\(/);
   });
-
   it("the tab is an owner-only entry in the settings nav registry", () => {
     const registry = read("lib/settings/nav-registry.ts");
     expect(registry).toMatch(/href: "\/settings\/machines", roles: OWNER/);
   });
-
   it("CONTROL: with the shipped catalogue the list is whatever is active, never inactive", () => {
-    // Keyed by id AND version: a retired v1/v2 shares its id with the active v3.
     const active = new Set(activeProfiles(MACHINE_CATALOGUE).map((p) => `${p.profileId}@${p.version}`));
     for (const p of MACHINE_CATALOGUE) {
       if (p.availability !== "active") expect(active.has(`${p.profileId}@${p.version}`)).toBe(false);
     }
   });
 });
-
 describe("R5: one shared owner-input wording", () => {
-
   it("carries the screen-photo and review caveats", () => {
     expect(OWNER_INPUT_REQUEST).toContain("a photo of the screen with no client on screen");
     expect(OWNER_INPUT_REQUEST).toContain("Never include client details");
     expect(OWNER_INPUT_REQUEST).toContain("Sending this starts a review; it does not add the model.");
     expect(OWNER_INPUT_REQUEST).toContain("Today only models that have passed their evidence review can be registered.");
   });
-
   it("the Machines page renders the constant, not its own copy", () => {
     expect(read("app/(app)/settings/machines/page.tsx")).toMatch(/\{OWNER_INPUT_REQUEST\}/);
   });
-
 });
-
 describe("R3: a non-owner gets the refusal and nothing else", () => {
   it("renders only the refusal, reads no machines and registers nothing", async () => {
     vi.resetModules();
@@ -103,7 +87,6 @@ describe("R3: a non-owner gets the refusal and nothing else", () => {
     vi.doUnmock("@/lib/supabase/queries");
   });
 });
-
 describe("owner page state: reviewed-active models without a published contract are not offered", () => {
   const load = async (published: string[] | null) => {
     vi.resetModules();
@@ -124,7 +107,6 @@ describe("owner page state: reviewed-active models without a published contract 
     return renderToStaticMarkup(await Page());
   };
   const SENIOR_MODES = ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"];
-
   it("a failed contract read says 'could not check, try again', not 'not available'", async () => {
     const html = await load(null);
     expect(html).toContain("machine-register-check-failed");

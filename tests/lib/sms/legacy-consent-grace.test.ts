@@ -181,7 +181,6 @@ describe("waitlist texts are never covered", () => {
     expect(readers).toEqual([
       "lib/sms/client-consent-state.ts",
       "lib/sms/consent-ledger-store.ts",
-      "lib/sms/consent-ledger.ts",
       "lib/sms/legacy-consent-grace.ts",
       "lib/sms/legacy-grace-roster.ts",
     ]);

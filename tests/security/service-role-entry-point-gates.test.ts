@@ -130,7 +130,7 @@ describe("entry points that hold the service role, or import a file that does, c
     });
     it("positive controls: a real call is recognised (so the negatives are not vacuous)", () => {
       expect(gatesIn(plant("await requirePractitionerWithStudio();"))).toEqual(["practitioner_or_owner"]);
-      expect(gatesIn(plant("if (!isAdmin(user?.email)) return;"))).toEqual(["platform_admin"]);
+      expect(gatesIn(plant("if (!isAdmin(user)) return;"))).toEqual(["platform_admin"]);
       expect(gatesIn(plant("const v = verifyCancellationToken(token);"))).toEqual(["token_proof"]);
       expect(gatesIn(plant("const r = await resolveInvitation(raw);"))).toEqual(["token_proof"]);
       expect(gatesIn(plant("if (!isAuthorizedCronRequest(req)) return;"))).toEqual(["cron_secret"]);

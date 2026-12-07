@@ -3,19 +3,6 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import type { ClientPortalMessage } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// Practitioner-side read of the secure portal messages for one
-// client. Always scoped by (studioId, clientId); callers must
-// resolve studioId from the practitioner session
-// (requirePractitionerWithStudio() in a page,
-// getCurrentPractitionerWithStudio() in an action) rather than
-// accepting it from form data.
-//
-// We select every column the practitioner card renders, including
-// the notification_email_* audit fields so the card can show "Email
-// sent" / "Email failed" badges. The body is selected here because
-// the practitioner needs to see what they sent; the client portal
-// side has its own narrower select shape (lib/portal/queries.ts).
-
 export type PortalMessageForPractitioner = Pick<
   ClientPortalMessage,
   | "id"

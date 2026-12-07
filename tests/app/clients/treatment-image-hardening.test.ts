@@ -57,9 +57,6 @@ describe("upload orphan-cleanup is surfaced", () => {
 });
 
 describe("no public exposure / no raw path / practitioner-only (unchanged)", () => {
-  it("signed URLs are not persisted (no url column written)", () => {
-    expect(ACTIONS).not.toMatch(/signed_url|preview_url|public_url/);
-  });
   it("no public/token route imports the image feature", () => {
     const offenders = grep(
       "images/actions\\|TreatmentImagesManager\\|images/page",

@@ -1,9 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
+import { readProfileIntelligenceBlocks } from "@/lib/clients/profile-intelligence-blocks";
 import Link from "next/link";
 import { orderByRecency } from "@/lib/sessions/charted-session";
 import { PendingLink } from "@/components/pending-link";
 import { studioPublishableKeyOk } from "@/lib/stripe/studio-publishable-key";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import {
   buildLastSessionSummary,
   pickLastTreatment,
@@ -37,6 +38,7 @@ import {
   requirePractitionerWithStudio,
   sessionPerformerName,
 } from "@/lib/supabase/queries";
+import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-notice";
 import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { SessionTimeline } from "@/components/session-timeline";
@@ -226,9 +228,7 @@ export default async function ClientCheatSheetPage({
   const priceReads = { includePrices: isOwner };
   const data = await getClientById(studio.id, id, priceReads);
 
-  if (!data) {
-    notFound();
-  }
+  if (!data) return otherStudioRecordOrNotFound("client", id, studio.id);
 
   const { client, pricing, sessions, practitioners, attributionRoster } = data;
   const { display: clientDisplay, labelAsNameOnFile } = profileNameLines(client);
@@ -474,27 +474,21 @@ export default async function ClientCheatSheetPage({
     (async () => {
       if (isOverview && sessions.length > 0) {
         const supabaseForIntel = await createClient();
-        const { data: intelBlocks, error: intelBlocksError } = await supabaseForIntel
-          .from("session_blocks")
-          .select(
-            "id, session_id, primary_area, side, block_name, mode, apilus_modality, energy_level, machine_frequency, probe_label, minutes_performed, tolerance_rating, reaction_type, caution_for_next_session, caution_note, electrolysis_entries(hairs_treated, observation_chips, deleted_at)",
-          )
-          .eq("studio_id", studio.id)
-          .in(
-            "session_id",
-            sessionsByRecency.slice(0, 200).map((sess) => sess.id),
-          )
-          .is("deleted_at", null);
-        if (intelBlocksError) {
+        const intelRead = await readProfileIntelligenceBlocks<IntelBlockRow>(
+          supabaseForIntel,
+          studio.id,
+          sessionsByRecency.slice(0, 200).map((sess) => sess.id),
+        );
+        if (!intelRead.ok) {
           logClinicalReadFailure(
             "client_profile_intelligence_blocks_read_failed",
             studio.id,
-            dbErrorCode(intelBlocksError),
+            intelRead.code,
             Math.min(sessions.length, 200),
           );
           intelligenceUnavailable = true;
         } else {
-          intelBlockRows = (intelBlocks ?? []) as IntelBlockRow[];
+          intelBlockRows = intelRead.rows;
         }
       }
     })().catch((err: unknown) => {

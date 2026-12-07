@@ -1,7 +1,6 @@
 import { type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   who: vi.fn(),
   archived: vi.fn(),
@@ -13,16 +12,13 @@ vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: h.who 
 vi.mock("@/lib/waitlist/entry-search", async (orig) => ({ ...(await orig<Record<string, unknown>>()), listArchivedEntries: h.archived }));
 vi.mock("@/lib/waitlist/invitation-history-server", () => ({ loadInvitationHistory: h.history }));
 vi.mock("@/lib/waitlist/reply-contact", () => ({ loadReplyContacts: h.contacts }));
-
 import Page from "@/app/(app)/settings/waitlist/archived/page";
 import { archivedFromRows } from "@/lib/waitlist/entry-search";
 import { ADMISSION_ACTIONS, actionAvailability } from "@/lib/waitlist/admission-model";
-
 const E1 = "00000000-0000-4000-8000-0000000000e1";
 const E2 = "00000000-0000-4000-8000-0000000000e2";
 const E3 = "00000000-0000-4000-8000-0000000000e3";
 const html = async () => renderToStaticMarkup((await Page()) as ReactElement);
-
 beforeEach(() => {
   vi.clearAllMocks();
   h.who.mockResolvedValue({ practitioner: { role: "owner", user_id: "u" }, studio: { id: "s1", timezone: "America/Toronto" } });
@@ -45,7 +41,6 @@ beforeEach(() => {
     ]),
   });
 });
-
 describe("the Archived view", () => {
   it("shows each removed person with their OWN contact, join and removal dates and 'reason not recorded'", async () => {
     const out = await html();
@@ -88,13 +83,11 @@ describe("the Archived view", () => {
     expect(await html()).toContain("couldn’t load the archive");
   });
 });
-
 describe("Archived entries are not in the queue and cannot be invited", () => {
   it("no admission action is available on a removed entry", () => {
     for (const a of ADMISSION_ACTIONS) expect(actionAvailability(a, "removed").available).toBe(false);
   });
 });
-
 describe("archivedFromRows", () => {
   it("keeps same-name entries apart and drops malformed rows", () => {
     const out = archivedFromRows([

@@ -1,13 +1,3 @@
-// HON-43 upload/progress/retry. Runs one batch of treatment-photo uploads,
-// one server call per file, and reports which files can be retried.
-//
-// A file whose upload fails (the action refused it or the request threw, for
-// example on a dropped phone connection) is returned in `retry` so the screen
-// can keep it selected. On a phone it may have come straight from the camera
-// and exist nowhere else; clearing it would force a retake. A file the
-// validator rejects is not retryable: it would fail the same way again.
-// Uploaded files are never returned, so a retry cannot store a photo twice.
-
 import type { UploadValidationResult } from "@/lib/images/treatment-images";
 
 export type UploadFileStatus = "pending" | "uploading" | "uploaded" | "failed";
@@ -16,16 +6,11 @@ export type UploadFileResult = {
   name: string;
   status: UploadFileStatus;
   error?: string;
-  // 0232: stored, but the chosen capture-stage label was not saved.
   note?: string;
 };
 
 export type UploadBatchFile = { name: string; type: string; size: number };
 
-// A picked file plus the id it keeps for every attempt (Codex P2 on #1951). If
-// the response to an upload is lost after the server stored the photo, Retry
-// resends the SAME id and the server recognises the photo instead of storing a
-// duplicate. The id is made ONCE, at selection, never per attempt.
 export type SelectedUpload = UploadBatchFile & { file: File; uploadId: string };
 
 export function selectUploads<T extends UploadBatchFile>(
@@ -72,8 +57,6 @@ export async function runUploadBatch<F extends UploadBatchFile>({
   report();
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
-    // Same rules the server enforces (it re-validates every file). An invalid
-    // file fails on its own and never blocks the valid ones.
     const v = validate({ contentType: file.type, sizeBytes: file.size });
     if (!v.ok) {
       set(i, "failed", v.error);

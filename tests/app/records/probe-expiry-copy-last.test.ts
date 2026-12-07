@@ -119,7 +119,7 @@ describe("dashboard 'Supplies expiring' card is studio-scoped", () => {
     ]) {
       const start = QUERIES.indexOf(`export async function ${fn}`);
       expect(start, `${fn} must exist`).toBeGreaterThan(-1);
-      const body = QUERIES.slice(start, start + 1800);
+      const body = QUERIES.slice(start, QUERIES.indexOf("\nexport ", start + 1));
       const code = body
         .split("\n")
         .filter((l) => !l.trim().startsWith("//"))

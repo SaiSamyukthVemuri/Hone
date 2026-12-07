@@ -19,7 +19,6 @@ export const OpeningContext = createContext<{
 
 export function CalendarOpeningMarker({ date, practitionerId, timeFormat }: {
   date: string;
-  /** Undefined for the combined week grid; null for the unassigned team column. */
   practitionerId?: string | null;
   timeFormat: TimeFormat;
 }) {
@@ -33,7 +32,6 @@ export function CalendarOpeningMarker({ date, practitionerId, timeFormat }: {
     if (!matches || !marker || !viewport || !marker.getClientRects().length) return;
     const slot = marker.getBoundingClientRect();
     const grid = viewport.getBoundingClientRect();
-    // Keep the page header and the sidebar visible. Only the schedule scrolls.
     viewport.scrollTop += slot.top - grid.top - (viewport.clientHeight - slot.height) / 2;
     if (slot.left < grid.left + 60 || slot.right > grid.right) {
       viewport.scrollLeft += slot.left - grid.left - (viewport.clientWidth - slot.width) / 2;

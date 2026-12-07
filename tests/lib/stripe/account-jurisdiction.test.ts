@@ -1,22 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// #1035 Codex P1s 4352197742 (P1-A) and 4352197747 (P1-B), the account half.
-//
-// P1-A. 0214 stamps stripe_account_provisioning_attempts.payment_country on
-// every new claim, from the studio's payment jurisdiction, and its column
-// comment says accounts.create uses that country and no earlier read. The
-// creator passed the deployment-wide STRIPE_CONNECT_COUNTRY instead, so a US
-// studio got an immutable CA Express account (or, with STRIPE_CONNECT_COUNTRY=US,
-// a CA studio a US one). The creator must read the stamp for ITS claim and
-// fail closed BEFORE any Stripe call when it cannot.
-//
-// P1-B. record_stripe_account_jurisdiction had no application caller, so
-// studio_payment_settings.stripe_account_country stayed NULL forever and the
-// "refresh the Stripe status" advice for an unconfirmed US account could never
-// work. Every place holding an authoritative Account object must record it.
-//
-// Behavioural: the real module runs against recording stubs.
-
 const h = vi.hoisted(() => ({
   livemode: false,
   claim: null as Record<string, unknown> | null,
@@ -48,9 +30,6 @@ const h = vi.hoisted(() => ({
   rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   rpc: {} as Record<string, { data: unknown; error: unknown } | Error>,
 }));
-
-// HON-90: the studio's platform is resolved from its verified jurisdiction row. These tests are about a Canadian studio, whose
-// resolution is the existing CA client (mocked below), so every assertion here is the Willow behaviour, unchanged.
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
   getStudioPaymentJurisdiction: async () => {
     h.jurisdictionReads += 1;
@@ -59,7 +38,6 @@ vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
   },
 }));
 vi.mock("@/lib/stripe/server", () => {
-  // One client per PLATFORM, each recording which platform an account was created on.
   const mk = (platform: string) => {
     h.clientsBuilt.push(platform);
     return {
@@ -69,7 +47,6 @@ vi.mock("@/lib/stripe/server", () => {
           h.createPlatforms.push(platform);
           return h.createdAccount;
         },
-        // The v1 view of a just-created account is the created Account; any other id is the status-refresh account.
         retrieve: async (id: string) => {
           h.order.push("retrieve");
           if (h.retrieveThrows && id === h.createdAccount.id) throw new Error("read timed out");
@@ -80,14 +57,12 @@ vi.mock("@/lib/stripe/server", () => {
     };
   };
   return {
-    // Deliberately CA: a creator that still reads the deployment constant creates a CA account for the US-stamped claim below.
     STRIPE_CONNECT_COUNTRY: "CA",
     inferStripeLivemode: () => h.livemode,
     getStripe: () => mk("CA"),
     getStripeFor: (platform: string) => mk(platform),
   };
 });
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -106,7 +81,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       let updateValues: Record<string, unknown> | null = null;
       q.update = (values: Record<string, unknown>) => { updateValues = values; return q; };
       q.is = (col: string, val: unknown) => { filters.push([`is:${col}`, val]); return q; };
-      // An awaited update chain: records the write and answers like PostgREST.
       q.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
         if (updateValues) {
           h.updates.push({ table, values: updateValues, filters: [...filters] });
@@ -134,10 +108,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 const { createOrLoadConnectedAccountForStudio, refreshAccountStatusFromStripe } =
   await import("@/lib/stripe/account");
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const OWN_CLAIM = {
   attempt_id: "attempt-1",
@@ -153,12 +125,9 @@ const RECORDED = {
   data: [{ out_result: "recorded", out_account_country: "US", out_payment_country: "US", out_matches: true }],
   error: null,
 };
-
 const rpcNames = () => h.rpcCalls.map((c) => c.name);
 const rpcCall = (name: string) => h.rpcCalls.find((c) => c.name === name);
-
 afterEach(() => { vi.unstubAllEnvs(); });
-
 beforeEach(() => {
   h.livemode = false;
   h.claim = { ...OWN_CLAIM };
@@ -192,7 +161,6 @@ beforeEach(() => {
   h.rpcCalls = [];
   h.rpc = { record_stripe_account_jurisdiction: RECORDED };
 });
-
 describe("P1-A: accounts.create uses the claim's stamped payment_country", () => {
   it("a US-stamped claim creates a US account through Accounts v2 (Option A), never the v1 create and never the deployment's CA", async () => {
     await createOrLoadConnectedAccountForStudio(STUDIO);
@@ -205,22 +173,19 @@ describe("P1-A: accounts.create uses the claim's stamped payment_country", () =>
     });
     expect(h.v2Options[0]).toHaveProperty("idempotencyKey");
   });
-
   it("a CA-stamped claim creates a CA account", async () => {
     h.stamp = { data: { payment_country: "CA" }, error: null };
     h.createdAccount = { id: "acct_new", country: "CA", default_currency: "cad" };
     await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(h.createCalls[0].country).toBe("CA");
-    expect(h.v2Calls).toEqual([]); // Canada never uses Accounts v2
+    expect(h.v2Calls).toEqual([]);
   });
-
   it("the stamp is read for THIS attempt AND THIS claim token", async () => {
     await createOrLoadConnectedAccountForStudio(STUDIO);
     const read = h.reads.find((r) => r.table === "stripe_account_provisioning_attempts");
     expect(read?.filters).toContainEqual(["id", "attempt-1"]);
     expect(read?.filters).toContainEqual(["processing_claim_token", "claim-token-1"]);
   });
-
   it.each([
     ["a read error", { data: null, error: { code: "57014", message: "timeout" } }],
     ["no row (another worker re-claimed)", { data: null, error: null }],
@@ -238,7 +203,6 @@ describe("P1-A: accounts.create uses the claim's stamped payment_country", () =>
     });
     expect(rpcNames()).not.toContain("complete_stripe_account_provisioning");
   });
-
   it("CONTROL: a claim this worker does not own makes no read and no Stripe call", async () => {
     h.claim = { ...OWN_CLAIM, should_execute_stripe_call: false, out_stripe_account_id: "acct_x" };
     await createOrLoadConnectedAccountForStudio(STUDIO);
@@ -246,14 +210,12 @@ describe("P1-A: accounts.create uses the claim's stamped payment_country", () =>
     expect(h.reads.map((r) => r.table)).not.toContain("stripe_account_provisioning_attempts");
   });
 });
-
 describe("HON-90 (Codex P2): the platform comes from the claim's stamped country, not from an earlier lookup", () => {
   it("INTERLEAVING: the jurisdiction reads CA before the claim but the claim stamps US: the account is created on the US platform, once", async () => {
-    // The mocked jurisdiction lookup answers CA (what a pre-claim read would have seen); the claim stamps US.
     h.stamp = { data: { payment_country: "US" }, error: null };
     await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(h.v2Platforms).toEqual(["US"]);
-    expect(h.createPlatforms).toEqual([]); // the CA client never created anything
+    expect(h.createPlatforms).toEqual([]);
     expect(h.v2Calls).toHaveLength(1);
     expect(h.createCalls).toEqual([]);
   });
@@ -300,7 +262,6 @@ describe("HON-90 (Codex P2): the platform comes from the claim's stamped country
     expect(rpcNames()).not.toContain("complete_stripe_account_provisioning");
   });
 });
-
 describe("HON-90 (Insurance P2): an unavailable platform is refused BEFORE the claim, so no attempt row freezes the country", () => {
   it.each([
     ["a US studio on a deployment with no US platform", { ok: true, jurisdiction: { country: "US", currency: "usd" } }, "platform_not_configured", () => vi.stubEnv("STRIPE_SECRET_KEY_US", "")],
@@ -309,7 +270,6 @@ describe("HON-90 (Insurance P2): an unavailable platform is refused BEFORE the c
     setup();
     h.jurisdiction = jurisdiction as Record<string, unknown>;
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toMatchObject({ name: "StripePlatformUnavailableError", reason });
-    // The claim RPC is what writes a provisioning attempt row, and 0214 treats any attempt as a payment trace: it must never run.
     expect(rpcNames()).toEqual([]);
     expect(h.reads.map((r) => r.table)).not.toContain("stripe_account_provisioning_attempts");
     expect(h.clientsBuilt).toEqual([]);
@@ -330,7 +290,6 @@ describe("HON-90 (Insurance P2): an unavailable platform is refused BEFORE the c
     expect(rpcNames()).toContain("create_or_claim_stripe_account_provisioning");
   });
 });
-
 describe("0404 (Codex P2 u7OT): the owning platform travels IN the bind, with no second write", () => {
   const completeArgs = () => h.rpcCalls.find((c) => c.name === "complete_stripe_account_provisioning")?.args as Record<string, unknown> | undefined;
   it("a US-stamped claim passes p_stripe_platform US to complete_stripe_account_provisioning", async () => {
@@ -359,7 +318,6 @@ describe("0404 (Codex P2 u7OT): the owning platform travels IN the bind, with no
     expect(h.updates).toEqual([]);
   });
 });
-
 describe("P1-B: the created account's country is recorded after binding", () => {
   it("records the Account returned by accounts.create, after complete_", async () => {
     const result = await createOrLoadConnectedAccountForStudio(STUDIO);
@@ -376,14 +334,12 @@ describe("P1-B: the created account's country is recorded after binding", () => 
     });
     expect(result.accountCountryConfirmed).toBe(true);
   });
-
   it("an rpc error is never reported as confirmed, and the binding still stands", async () => {
     h.rpc.record_stripe_account_jurisdiction = { data: null, error: { code: "XX000", message: "boom" } };
     const result = await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(result.stripeAccountId).toBe("acct_new");
     expect(result.accountCountryConfirmed).toBe(false);
   });
-
   it.each(["not_bound", "invalid_input"])("%s is not confirmed, and the binding still stands", async (outcome) => {
     h.rpc.record_stripe_account_jurisdiction = {
       data: [{ out_result: outcome, out_account_country: null, out_payment_country: "US", out_matches: null }],
@@ -393,7 +349,6 @@ describe("P1-B: the created account's country is recorded after binding", () => 
     expect(result.stripeAccountId).toBe("acct_new");
     expect(result.accountCountryConfirmed).toBe(false);
   });
-
   it.each([
     ["an empty result set", { data: [], error: null }],
     ["a malformed row", { data: [{ out_result: 7 }], error: null }],
@@ -404,11 +359,9 @@ describe("P1-B: the created account's country is recorded after binding", () => 
     expect(result.accountCountryConfirmed).toBe(false);
   });
 });
-
 describe("P1-B: a refresh records the retrieved account's country", () => {
   const refresh = () =>
     refreshAccountStatusFromStripe({ studioId: STUDIO, stripeAccountId: "acct_bound" });
-
   it("records after the status sync, for the bound account and mode", async () => {
     await refresh();
     const names = rpcNames();
@@ -423,20 +376,14 @@ describe("P1-B: a refresh records the retrieved account's country", () => {
       p_default_currency: "usd",
     });
   });
-
   it("an rpc error fails the refresh closed, with no database text", async () => {
     h.rpc.record_stripe_account_jurisdiction = { data: null, error: { code: "XX000", message: "boom" } };
     await expect(refresh()).rejects.toThrow(/^Stripe status refresh succeeded but local sync failed\.$/);
   });
-
   it("an rpc that throws fails the refresh closed too", async () => {
     h.rpc.record_stripe_account_jurisdiction = new Error("network");
     await expect(refresh()).rejects.toThrow(/^Stripe status refresh succeeded but local sync failed\.$/);
   });
-
-  // #1035 Codex P2 4352568927. These outcomes stored NO observation, so a
-  // refresh that resolved after one told the practitioner the country was
-  // recorded when it was not. Each must fail the refresh like a failed write.
   it.each([
     ["not_bound", { data: [{ out_result: "not_bound", out_account_country: null, out_payment_country: "US", out_matches: null }], error: null }],
     ["invalid_input", { data: [{ out_result: "invalid_input", out_account_country: null, out_payment_country: null, out_matches: null }], error: null }],
@@ -449,7 +396,6 @@ describe("P1-B: a refresh records the retrieved account's country", () => {
     await expect(refresh()).rejects.toThrow(/^Stripe status refresh succeeded but local sync failed\.$/);
     expect(rpcNames()).toContain("record_stripe_account_jurisdiction");
   });
-
   it("CONTROL: a refreshed observation that matches still resolves", async () => {
     h.rpc.record_stripe_account_jurisdiction = {
       data: [{ out_result: "refreshed", out_account_country: "US", out_payment_country: "US", out_matches: true }],
@@ -457,7 +403,6 @@ describe("P1-B: a refresh records the retrieved account's country", () => {
     };
     await expect(refresh()).resolves.toMatchObject({ chargesEnabled: true });
   });
-
   it("a persisted country_conflict is a non-chargeable answer, not an error", async () => {
     h.rpc.record_stripe_account_jurisdiction = {
       data: [{ out_result: "country_conflict", out_account_country: "CA", out_payment_country: "US", out_matches: false }],
@@ -468,30 +413,25 @@ describe("P1-B: a refresh records the retrieved account's country", () => {
     expect(rpcNames()).toContain("record_stripe_account_jurisdiction");
   });
 });
-
 describe("HON-90 (Codex P2): a created US account is bound BEFORE the follow-up read", () => {
   it("create succeeds, the v1 retrieve throws: the account id is already persisted, nothing is marked failed, and the retry creates NO second account", async () => {
     h.retrieveThrows = true;
     const first = await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(first).toMatchObject({ stripeAccountId: "acct_new", alreadyProvisioned: false, accountCountryConfirmed: false });
     expect(h.v2Calls).toHaveLength(1);
-    // persisted (claim completed with the created id), and BEFORE the read was attempted
     expect(rpcCall("complete_stripe_account_provisioning")?.args).toMatchObject({ p_stripe_account_id: "acct_new" });
     expect(h.order.indexOf("complete_stripe_account_provisioning")).toBeGreaterThan(-1);
     expect(h.order.indexOf("complete_stripe_account_provisioning")).toBeLessThan(h.order.indexOf("retrieve"));
     expect(rpcNames()).not.toContain("mark_stripe_account_provisioning_failed");
-    // the retry: the binding exists, so the claim says already provisioned with that SAME account, and Stripe is not asked to create again
     h.claim = { ...OWN_CLAIM, already_provisioned: true, out_stripe_account_id: "acct_new", should_execute_stripe_call: false };
     const retry = await createOrLoadConnectedAccountForStudio(STUDIO);
     expect(retry).toMatchObject({ stripeAccountId: "acct_new", alreadyProvisioned: true });
     expect(h.v2Calls, "no second create call").toHaveLength(1);
   });
-
   it("CONTROL: a create that itself fails IS marked failed and binds nothing", async () => {
     h.createdAccount = { id: "acct_new", country: "US", default_currency: "usd" };
     const original = h.v2Calls;
     h.rpc = { ...h.rpc };
-    // a v2 create refusal is simulated by a claim whose stamp is unreadable (no Stripe call is made at all)
     h.stamp = { data: null, error: null };
     await expect(createOrLoadConnectedAccountForStudio(STUDIO)).rejects.toThrow();
     expect(rpcNames()).toContain("mark_stripe_account_provisioning_failed");

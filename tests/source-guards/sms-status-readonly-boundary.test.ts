@@ -22,8 +22,6 @@ describe("the comment stripper itself", () => {
     const raw = read(STATUS_LIB);
     const code = codeOnly(raw);
     expect(code).toContain("export function presentSenderStatus");
-    expect(raw).toContain("It reads. That");
-    expect(code).not.toContain("It reads. That");
   });
 });
 describe("no provider, no orchestration, no claim", () => {

@@ -1,6 +1,5 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const { requestClient, current } = vi.hoisted(() => ({
   requestClient: vi.fn(),
   current: vi.fn(),
@@ -10,9 +9,7 @@ vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: cur
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => { throw new Error("Staff search must use the request's RLS client"); },
 }));
-
 import { findCalendarOpeningsAction } from "@/app/(app)/calendar/find-time-actions";
-
 const studio = {
   id: "home", timezone: "America/Toronto", buffer_minutes: 0,
   practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true,
@@ -22,10 +19,7 @@ const input = { serviceId: "svc", fromDate: "2026-11-25", toDate: "2026-11-26" }
 const tables: Record<string, Record<string, unknown>[]> = {};
 const reads: string[] = [];
 let unavailable: string | undefined;
-
 function fixtureClient() {
-  // Exercise the actual query builder, range loader and slot generator against a
-  // small PostgREST fixture. No mock provides a precomputed available time.
   return createSupabaseClient("https://studio.example", "test", {
     global: { fetch: async (request, init) => {
       const url = new URL(String(request));
@@ -53,10 +47,9 @@ function fixtureClient() {
     } },
   });
 }
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-11-25T17:30:00Z")); // 12:30 PM in Toronto
+  vi.setSystemTime(new Date("2026-11-25T17:30:00Z"));
   reads.length = 0;
   unavailable = undefined;
   current.mockResolvedValue({ practitioner, studio });
@@ -78,7 +71,6 @@ beforeEach(() => {
   tables.studio_blockouts = [];
 });
 afterEach(() => vi.useRealTimers());
-
 describe("calendar opening search", () => {
   it("offers only future, eligible team slots across the requested days using studio-local times", async () => {
     const result = await findCalendarOpeningsAction(input);
@@ -94,7 +86,6 @@ describe("calendar opening search", () => {
     }]);
     expect(result.openings.map(s => s.start)).toEqual(result.openings.map(s => s.start).sort());
   });
-
   it("uses one reservation range read per practitioner independently of the number of days", async () => {
     const one = await findCalendarOpeningsAction({ ...input, toDate: input.fromDate });
     expect(one.ok).toBe(true);
@@ -105,7 +96,6 @@ describe("calendar opening search", () => {
     expect(reads).toHaveLength(oneDay);
     expect(reads.filter(table => table === "studio_calendar_reservations")).toHaveLength(2);
   });
-
   it("bounds results per day, includes later dates and discloses the omitted offers", async () => {
     for (let i = 0; i < 50; i++) tables.practitioners.push({
       id: String(i), display_name: String(i), active: true, studio_id: "home", "service_practitioners.service_id": "svc",
@@ -117,9 +107,8 @@ describe("calendar opening search", () => {
       expect(result.openings.filter(slot => slot.date === date)).toHaveLength(48);
     }
   });
-
   it("keeps offered wall times inside the real Toronto spring-forward day", async () => {
-    vi.setSystemTime(new Date("2027-03-14T05:00:00Z")); // midnight before the clock change
+    vi.setSystemTime(new Date("2027-03-14T05:00:00Z"));
     tables.studio_availability_default = [{
       studio_id: "home", practitioner_id: null, day_of_week: 0, is_open: true, open_time: "01:00", close_time: "05:00",
     }];
@@ -130,7 +119,6 @@ describe("calendar opening search", () => {
     expect(result.openings.some(slot => slot.localTime.startsWith("02:"))).toBe(false);
     expect(result.openings.every(slot => Date.parse(slot.end) - Date.parse(slot.start) === 45 * 60000)).toBe(true);
   });
-
   it("respects studio closure and a practitioner's own changed hours", async () => {
     tables.studio_blockouts = [{ studio_id: "home", starts_on: input.toDate, ends_on: input.toDate }];
     tables.studio_availability_overrides = [{
@@ -138,7 +126,6 @@ describe("calendar opening search", () => {
     }];
     expect(await findCalendarOpeningsAction({ ...input, practitionerId: "maya" })).toEqual({ ok: true, openings: [] });
   });
-
   it("uses a single shared timeline across assignable practitioners in capacity-off studios", async () => {
     current.mockResolvedValue({ practitioner, studio: { ...studio, practitioner_capacity_enabled: false } });
     const result = await findCalendarOpeningsAction(input);
@@ -148,7 +135,6 @@ describe("calendar opening search", () => {
     expect(result.openings.some(s => s.start === "2026-11-25T18:00:00.000Z")).toBe(false);
     expect(reads.filter(t => t === "studio_calendar_reservations")).toHaveLength(1);
   });
-
   it("limits a member to their own eligible schedule and refuses a forged team selection", async () => {
     current.mockResolvedValue({ studio, practitioner: { ...practitioner, role: "practitioner" } });
     expect((await findCalendarOpeningsAction({ ...input, practitionerId: "maya" })).ok).toBe(false);
@@ -156,7 +142,6 @@ describe("calendar opening search", () => {
     const own = await findCalendarOpeningsAction(input);
     expect(own.ok && new Set(own.openings.map(s => s.practitionerId))).toEqual(new Set(["owner"]));
   });
-
   it("refuses paused booking, inactive services and failed reservation reads", async () => {
     current.mockResolvedValueOnce({ practitioner, studio: { ...studio, practitioner_capacity_booking_enabled: false } });
     expect((await findCalendarOpeningsAction(input)).ok).toBe(false);
@@ -166,7 +151,6 @@ describe("calendar opening search", () => {
     unavailable = "studio_calendar_reservations";
     expect(await findCalendarOpeningsAction(input)).toEqual({ ok: false, error: "Could not load available times. Please try again." });
   });
-
   it.each([
     ["2026-02-30", "2026-03-01"], ["2026-11-26", "2026-11-25"], ["2026-11-25", "2026-12-02"],
   ])("refuses an invalid or oversized date range before reading schedules", async (fromDate, toDate) => {

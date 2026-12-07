@@ -114,4 +114,18 @@ describe("DAT-002 dashboard panels refuse a failed read instead of showing nothi
     expect(JSON.stringify(assistant)).toContain("client-1");
     expect(await getExpiringSterileItems("studio-1", "2026-10-24")).toHaveLength(1);
   });
+
+  it("clients needing attention: a session_blocks chunk at the row cap refuses, never a cut reminder list", async () => {
+    // The blocks read is chunked (lib/dashboard/in-chunks.ts) and had no
+    // row-cap check before; a chunk at PostgREST's max_rows (1000) may be cut.
+    const original = ROWS.session_blocks;
+    ROWS.session_blocks = Array.from({ length: 1000 }, () => original[0]);
+    try {
+      await expect(getClientsNeedingAttention("studio-1")).rejects.toThrow(
+        /^Failed to load clients needing attention$/,
+      );
+    } finally {
+      ROWS.session_blocks = original;
+    }
+  });
 });

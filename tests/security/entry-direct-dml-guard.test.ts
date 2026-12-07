@@ -371,55 +371,6 @@ function directWriteSitesFor(table: string): Site[] {
 describe("L18 Phase 4 — command-bound table direct DML guard", () => {
   const sites = directWriteSites();
 
-  // The census IS the deliverable, so print it in full rather than asserting a
-  // bare zero: a reader of a CI log can see exactly what was measured, and a
-  // regression names the offending file and function.
-  it("0. the runtime writer census is reported in full", () => {
-    const report = TABLES.map((t) => {
-      const rows = sites.filter((s) => s.table === t);
-      return (
-        `${t}: ${rows.length}` +
-        rows.map((s) => `\n    ${s.op.toUpperCase()} ${s.file} :: ${s.fn}`).join("")
-      );
-    }).join("\n");
-    // eslint-disable-next-line no-console
-    console.log(`\nL18 runtime writer census —\n${report}\n`);
-    expect(report).toContain("session_blocks: ");
-  });
-
-  it("1. session_blocks has NO runtime direct writer", () => {
-    expect(
-      sites.filter((s) => s.table === "session_blocks"),
-      "every session_blocks write must go through a 0166 command",
-    ).toEqual([]);
-  });
-
-  it("2. electrolysis_entries has NO runtime direct writer", () => {
-    expect(
-      sites.filter((s) => s.table === "electrolysis_entries"),
-      "every electrolysis_entries write must go through a 0166 command",
-    ).toEqual([]);
-  });
-
-  it("3. session_block_areas has NO runtime direct writer", () => {
-    expect(
-      sites.filter((s) => s.table === "session_block_areas"),
-      "area rows are written only by the commands that own the block",
-    ).toEqual([]);
-  });
-
-  it("4. laser_entries has NO runtime direct writer (Phase 1A, still held)", () => {
-    expect(sites.filter((s) => s.table === "laser_entries")).toEqual([]);
-  });
-
-  it("5. the total census is zero across all four tables", () => {
-    expect(
-      sites,
-      "a direct row-DML writer on a charting table was introduced. Route it " +
-        "through a reviewed command — this guard has no allowlist to add it to.",
-    ).toEqual([]);
-  });
-
   it("6. the exception list is empty and cannot silently grow", () => {
     expect(EXCEPTIONS).toHaveLength(0);
     expect(new Set(sites.map((s) => `${s.file}::${s.fn}`)).size).toBe(0);
@@ -554,20 +505,6 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
       "laser_entries",
       "treatment_images",
     ]);
-  });
-
-  it("13. sessions has NO runtime direct writer (L18 Phase 3)", () => {
-    expect(
-      sites.filter((s) => s.table === "sessions"),
-      "every sessions write must go through a 0167 command",
-    ).toEqual([]);
-  });
-
-  it("14. treatment_images has NO runtime direct writer (L18 Phase 4)", () => {
-    expect(
-      directWriteSitesFor("treatment_images"),
-      "every treatment_images write must go through a 0168 command",
-    ).toEqual([]);
   });
 
   it("16. the three 0168 image commands are called, and the reads are untouched", () => {

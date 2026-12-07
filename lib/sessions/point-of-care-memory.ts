@@ -1,49 +1,3 @@
-// POINT-OF-CARE TREATMENT MEMORY: the "Last treatment" view model rendered on
-// the live charting screen.
-//
-// WHY THIS EXISTS
-// ---------------
-// buildLastSessionSummary (lib/sessions/clinical-summary.ts) is the compact
-// PRE-treatment recap: area, settings, probe label, tolerance, response. It is
-// deliberately small, and four surfaces depend on its exact shape.
-//
-// While Chloe is actually treating, she needs the setup she is about to
-// reproduce, which that summary does not carry: the machine frequency, the
-// probe LOT she must match, whether numbing was used, how many hairs came out,
-// and the mode-valid machine readings. This module builds that fuller memory
-// WITHOUT forking the display vocabulary: every label comes from the existing
-// shared helpers:
-//
-//   area + laterality      lib/sessions/block-areas.ts   (resolveBlockAreas / formatAreaLabel)
-//   mode-valid readings    lib/sessions/reading-field-order.ts (readingFieldOrder)
-//   thermolysis seconds    lib/sessions/format-seconds.ts (3dp, 0.733 stays 0.733)
-//   tolerance              lib/sessions/clinical-response.ts (toleranceLabel)
-//   numbing                lib/sessions/clinical-response.ts (numbingDisplay)
-//   unified response       lib/sessions/reaction-unified.ts (unifiedReactionLabels)
-//   canonical pass         lib/sessions/treatment-setup-snapshot.ts (firstLiveEntry)
-//
-// RULES THIS MODULE ENFORCES
-//   * MODE GATING. This is the first READ surface in the repository to apply
-//     it. A block charted as thermolysis never shows stale galvanic readings
-//     left over from an earlier mode, because the field list comes from
-//     readingFieldOrder(mode) rather than from "which columns happen to be
-//     non-null" (which is what components/entry-row.tsx does).
-//   * RETIRED INPUT. galvanic_intensity_percent is never read, never displayed.
-//   * NO SILENT PASS PICKING. Block-level setup comes from the block row.
-//     Entry-level setup comes from the CANONICAL pass (firstLiveEntry, the
-//     earliest live entry, the same rule the in-form Copy settings control
-//     uses). Hairs are SUMMED across every live pass, which is how the product
-//     already totals them (lib/sessions/treatment-intelligence.ts). Pass count
-//     is surfaced whenever there is more than one, so an aggregate is never
-//     mistaken for a single reading.
-//   * SOFT-DELETED PASSES ARE EXCLUDED everywhere: from the canonical pass,
-//     from the hair total, from the pass count and from the response chips.
-//   * NO TRUNCATION OF CLINICAL TEXT. buildLastSessionSummary drops a
-//     reaction note longer than 140 characters; here the note is a separate
-//     field so the card can wrap it instead of losing it.
-//
-// Pure. No I/O. Client-safe.
-
 import {
   formatAreaLabel,
   resolveBlockAreas,
@@ -66,17 +20,12 @@ import type { ClinicalSummaryBlock } from "@/lib/sessions/clinical-summary";
 import { compareChartedRecency } from "@/lib/sessions/charted-session";
 import type { SessionBlockSide } from "@/lib/types/database";
 
-// Practitioner-facing mode names. Mirrors clinical-summary.ts's MODE_LABELS so
-// the two memory surfaces read identically.
 const MODE_LABELS: Record<string, string> = {
   thermo: "Thermolysis",
   blend: "Blend",
   galv: "Galvanic",
 };
 
-// PostgREST delivers `numeric` columns as strings often enough that every
-// numeric read here is coerced before formatting (components/entry-row.tsx:132
-// does the same for pulse delay). A non-finite value reads as absent, never as 0.
 function num(value: number | string | null | undefined): number | null {
   if (value == null) return null;
   const n = typeof value === "number" ? value : Number(value);
@@ -88,10 +37,6 @@ function trimmedOrNull(value: string | null | undefined): string | null {
   return t && t.length > 0 ? t : null;
 }
 
-// The machine readings, as they are stored on an electrolysis entry. Every
-// numeric accepts a string so a raw PostgREST row satisfies the type.
-// galvanic_intensity_percent is DELIBERATELY absent: a retired input is never
-// read (see lib/sessions/treatment-setup-snapshot.ts ENTRY_SETUP_FIELDS).
 export type PointOfCareEntry = {
   id?: string;
   created_at: string;
@@ -99,12 +44,6 @@ export type PointOfCareEntry = {
   mode: string | null;
   hairs_treated?: number | string | null;
   observation_chips?: unknown;
-  // The entry's practitioner-authored free text: the charting form's
-  // "Additional notes" (lib/sessions/charting-labels.ts). DELIBERATELY not read
-  // by this module: the point-of-care card is an at-a-glance surface and shows
-  // an excerpt model, not narrative. It is declared here so the ONE entry shape
-  // stays shared, and it is read by the appointment-prep narrative builder
-  // (lib/sessions/appointment-prep-memory.ts), which owns full-text display.
   comments?: string | null;
   thermolysis_intensity_percent?: number | string | null;
   thermolysis_duration_seconds?: number | string | null;
@@ -140,15 +79,10 @@ export type PointOfCareBlock = {
   reaction_notes?: string | null;
   caution_for_next_session?: boolean | null;
   caution_note?: string | null;
-  // Migration 0128 structured areas. When present they are authoritative.
   structured_areas?: ReadonlyArray<BlockArea> | null;
-  // Every entry belonging to this block, live or soft-deleted. Filtering
-  // happens HERE so a caller cannot forget it.
   entries?: ReadonlyArray<PointOfCareEntry> | null;
 };
 
-// A dated clinical note reduced to what a point-of-care card may show: never
-// the whole body by default.
 export type PointOfCareNote = {
   occurredAt: string;
   excerpt: string;
@@ -159,62 +93,28 @@ export type PointOfCareNote = {
 
 export type PointOfCareReading = {
   field: ReadingField;
-  // "Thermolysis duration (s)", the capture-form label, so the card can be
-  // read against the machine.
   label: string;
-  // Self-describing display value: "0.733 seconds", "3 UL", "40%", "2 pulses".
   value: string;
 };
 
 export type PointOfCareArea = {
-  // The block id: a stable React key and a stable test handle.
   key: string;
-  // "Left Cheeks · Right Sideburns", the legacy block name, or a positional
-  // fallback. Never a bare first area.
   areaLabel: string;
   minutes: number | null;
   frequency: string | null;
-  // "Ballet F3 · Lot #A12 (confirmed)"
   probeLine: string | null;
   modeLabel: string | null;
   modalityLabel: string | null;
   energyLevel: number | null;
-  // Mode-valid only, in machine order.
   readings: PointOfCareReading[];
   hairs: number | null;
-  // Live passes charted on this area. 1 for an ordinary block.
   passCount: number;
   numbing: { label: string; note: string | null } | null;
   toleranceLine: string | null;
-  // Unified across the legacy reaction_type AND every live pass's chips.
   responseLine: string | null;
-  // Kept whole, never truncated at 140 characters.
   responseNote: string | null;
   cautionNote: string | null;
-  // caution_for_next_session on its own. A block can be flagged to watch with
-  // NO note; without this the area object looks unflagged and only the
-  // memory-level watchLines prose ("<area>: flagged to watch.") carries it.
   cautionFlag: boolean;
-  // The practitioner's own free text per LIVE pass, oldest first: the charting
-  // form's "Additional notes" (electrolysis_entries.comments).
-  //
-  // THE WHOLE STORED COLUMN, deliberately.
-  //
-  // The obvious-looking alternative: resolveDisplayChips(...).note, the
-  // remainder after legacy chip hydration: LOSES TEXT on this surface, and the
-  // loss is silent. resolveDisplayChips promotes canonical tokens out of
-  // `comments` into a chip list, but it only does so when observation_chips is
-  // EMPTY, and the response line here is built from that same empty raw column
-  // (unifiedReactionLabels, below). So the promoted tokens are rendered by
-  // nothing: a pass whose comments read "Client tolerated well" produced an
-  // empty note, an empty response line, and a card that then printed "No notes
-  // recorded at the last session." over text the practitioner had typed.
-  //
-  // entry-row.tsx can safely use the remainder because it renders the promoted
-  // chips as pills alongside it. This surface does not, so it takes the column
-  // whole. Nothing double-renders: when observation_chips IS populated, those
-  // chips become the response line and resolveDisplayChips would have returned
-  // the full comments as the note anyway.
   notes: string[];
 };
 
@@ -222,51 +122,25 @@ export type PointOfCareMemory = {
   sessionId: string;
   startedAt: string;
   modality: string;
-  // Every structured area treated in the session, deduped, with laterality.
   areaHeadline: string | null;
   totalMinutes: number | null;
   totalHairs: number | null;
   areas: PointOfCareArea[];
-  // "<area>: <caution>" per flagged area, the same shape the existing
-  // FromLastVisitForToday band renders.
   watchLines: string[];
-  // The prior session's own next-visit note. null when the caller says the
-  // charting page is already showing that exact text above the card.
   plan: string | null;
   consultationNote: PointOfCareNote | null;
   skinHairNote: PointOfCareNote | null;
-  // Non-null ONLY when the selected visit is charted but carries no settings
-  // blocks (laser, or pre-block legacy electrolysis). The card renders this
-  // instead of an empty area/response pair.
   blocklessNote: string | null;
-  // True when a NEWER session row exists that carries no charting, so the card
-  // can say so quietly instead of implying this was the very last visit.
   supersededByEmptySession: boolean;
 };
 
 const DEFAULT_EXCERPT_CHARS = 180;
 
-// A genuinely charted visit can carry NO settings blocks:
-//   * a LASER visit charts into laser_entries and never creates a block;
-//   * pre-0019 electrolysis charted straight into electrolysis_entries.
-// Both correctly qualify as "the last treatment", a laser visit IS the last
-// treatment for a client mid-transition, but every block-shaped summary is
-// empty for them, and an empty summary reads as "nothing was recorded" about a
-// visit that plainly happened.
-//
-// ONE copy vocabulary, used by BOTH the point-of-care card and the
-// /sessions/new context panel, so the two surfaces cannot drift into saying
-// different things about the same session.
 export const BLOCKLESS_LASER_COPY =
   "This previous visit was charted as laser passes. Open the full chart to review what was recorded.";
 export const BLOCKLESS_LEGACY_ENTRIES_COPY =
   "This previous visit contains legacy treatment entries without settings blocks. Open the full chart to review what was recorded.";
 
-// The truthful line for a charted visit that has no settings blocks, or null
-// when the visit does have blocks (so the caller renders the normal summary).
-// Deliberately says what the record IS, never that an area was unrecorded: a
-// laser zone or a legacy entry area exists, it simply is not in the
-// block-shaped model these compact surfaces render.
 export function blocklessTreatmentCopy(input: {
   modality: string | null | undefined;
   hasLiveElectrolysisEntries: boolean;
@@ -278,10 +152,6 @@ export function blocklessTreatmentCopy(input: {
   return null;
 }
 
-// A safe, short preview of a clinical note. Cuts on a word boundary when one is
-// close enough, collapses interior blank lines, and reports whether anything was
-// left behind so the card can link to the full authenticated record instead of
-// silently implying the note is complete.
 export function noteExcerpt(
   body: string | null | undefined,
   maxChars: number = DEFAULT_EXCERPT_CHARS,
@@ -297,12 +167,6 @@ export function noteExcerpt(
   return { excerpt: `${cut.trimEnd()}…`, truncated: true };
 }
 
-// The probe + lot line. This duplicates the read-only formatter inside
-// session-blocks-view.tsx rather than extracting it: that literal is
-// source-pinned by tests/app/records/record-keeping.test.ts as the health-
-// inspection record's probe-lot evidence, and extracting it would move the
-// pinned string out of the file the guard reads. The duplication is covered by
-// this module's own unit test so the two cannot silently diverge.
 function probeLine(block: PointOfCareBlock): string | null {
   const lotNumber = trimmedOrNull(block.probe_lot_number);
   const lot = lotNumber
@@ -330,10 +194,6 @@ function areaLabelFor(block: PointOfCareBlock, index: number): string {
   return `Treatment area ${index + 1}`;
 }
 
-// Mode resolution mirrors the data layer exactly
-// (lib/sessions/treatment-setup-snapshot.ts:164): the block's mode wins, the
-// canonical pass's mode is the fallback. Readings are gated on THAT mode, never
-// on which columns happen to be populated.
 function resolveMode(
   block: PointOfCareBlock,
   canonical: PointOfCareEntry | null,
@@ -346,13 +206,6 @@ function buildReadings(
   canonical: PointOfCareEntry | null,
   mode: string,
 ): PointOfCareReading[] {
-  // No early return for an unknown mode. readingFieldOrder("") already yields
-  // exactly ["energyLevel"], the one BLOCK-level reading that is valid in
-  // every non-galvanic mode, and excludes every entry-level reading. Short-
-  // circuiting here instead dropped a recorded energy level from a block saved
-  // without a mode (reachable: the form's mode chip toggles back off and the
-  // action coerces the empty value to null), which then rendered "Setup not
-  // recorded" over a block that plainly had one.
   const pulseCount = num(canonical?.pulse_count);
   const out: PointOfCareReading[] = [];
 
@@ -384,7 +237,6 @@ function buildReadings(
         break;
       }
       case "thermolysisDurationSeconds": {
-        // 3dp exact: a stored 0.733 must never render as 0.73 or 0.
         push(field, formatSeconds(num(canonical?.thermolysis_duration_seconds)));
         break;
       }
@@ -403,7 +255,6 @@ function buildReadings(
         break;
       }
       case "pulseDelay": {
-        // Only meaningful between pulses: a single-pulse entry has no delay.
         const delay = num(canonical?.pulse_delay_seconds);
         push(
           field,
@@ -424,8 +275,6 @@ export type RecordedPassSettings = {
   readings: PointOfCareReading[];
 };
 
-/** Return the live passes in recorded order when their visible settings differ.
- * Frequency, probe and energy belong to the block and are shown once. */
 export function changedPassSettings(block: PointOfCareBlock): RecordedPassSettings[] {
   const live = (block.entries ?? []).filter(entry => entry.deleted_at == null);
   if (live.length < 2) return [];
@@ -449,12 +298,6 @@ export function changedPassSettings(block: PointOfCareBlock): RecordedPassSettin
 function buildArea(block: PointOfCareBlock, index: number): PointOfCareArea {
   const allEntries = block.entries ?? [];
   const live = allEntries.filter((e) => e.deleted_at == null);
-  // THE canonical pass: the earliest live entry, the same rule the in-form
-  // "Copy settings" control uses, so the memory card and a copied draft can
-  // never disagree about which pass carried the settings. firstLiveEntry reads
-  // only created_at + deleted_at; the cast is because its parameter is typed
-  // against the copy contract's stricter numeric shape (PostgREST may hand us
-  // `numeric` columns as strings, which this module coerces itself).
   const canonical = (firstLiveEntry(
     live as unknown as ReadonlyArray<SetupSourceEntry>,
   ) ?? null) as PointOfCareEntry | null;
@@ -471,9 +314,6 @@ function buildArea(block: PointOfCareBlock, index: number): PointOfCareArea {
     live.map((e) => e.observation_chips),
   );
 
-  // Oldest pass first, so the notes read in the order they were written. The
-  // WHOLE stored column. See PointOfCareArea.notes for why the chip-hydration
-  // remainder is the wrong choice on a surface that renders no pills.
   const notes: string[] = [];
   for (const e of [...live].sort((a, b) =>
     a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0,
@@ -491,8 +331,6 @@ function buildArea(block: PointOfCareBlock, index: number): PointOfCareArea {
     frequency: trimmedOrNull(block.machine_frequency),
     probeLine: probeLine(block),
     modeLabel: mode && MODE_LABELS[mode] ? MODE_LABELS[mode] : null,
-    // Galvanic carries no Apilus modality; the gate lives in readingFieldOrder
-    // for readings, and here for the modality chip.
     modalityLabel:
       mode !== "galv" && block.apilus_modality
         ? apilusModalityLabel(block.apilus_modality)
@@ -514,11 +352,6 @@ function buildArea(block: PointOfCareBlock, index: number): PointOfCareArea {
   };
 }
 
-// Every structured area treated in the session, deduped on (area, laterality)
-// and rendered with laterality: "Left Cheeks · Right Sideburns". This is the
-// clinical headline, where the side is part of the clinical fact. (The
-// treatment-TIME breakdown deliberately buckets on the bare area instead; see
-// lib/treatment-time/area-bucket.ts.)
 function areaHeadline(blocks: ReadonlyArray<PointOfCareBlock>): string | null {
   const seen = new Set<string>();
   const labels: string[] = [];
@@ -557,15 +390,8 @@ export type PointOfCareMemoryInput = {
     authorName?: string | null;
     total?: number;
   } | null;
-  // The plan text the host page is ALREADY rendering above the card. When it
-  // matches this session's next-visit note the card omits its own plan line, so
-  // the same guidance is never shown twice.
   planAlreadyShown?: string | null;
-  // True when a newer session row exists with no charting on it.
   supersededByEmptySession?: boolean;
-  // Whether the selected session has LIVE electrolysis entries. Only consulted
-  // when there are no settings blocks, to tell a legacy entry-only
-  // electrolysis visit apart from a laser one.
   hasLiveElectrolysisEntries?: boolean;
   excerptChars?: number;
 };
@@ -592,13 +418,6 @@ function toNote(
   };
 }
 
-// Adapter to the COMPACT pre-treatment summary (buildLastSessionSummary).
-//
-// The new-session page renders that summary and four other surfaces depend on
-// its exact shape, so it is not being reshaped. This turns the loader's rows
-// into its input instead, which is what lets both the point-of-care card and
-// the "Previous session context" panel be fed from ONE query and ONE
-// newest-charted-session decision rather than two divergent ones.
 export function toClinicalSummaryBlocks(
   blocks: ReadonlyArray<PointOfCareBlock>,
 ): ClinicalSummaryBlock[] {
@@ -621,7 +440,6 @@ export function toClinicalSummaryBlocks(
     caution_note: b.caution_note ?? null,
     structured_areas: (b.structured_areas ??
       null) as ClinicalSummaryBlock["structured_areas"],
-    // Live passes only: a removed pass must not resurrect its reaction chips.
     observation_chips_list: (b.entries ?? [])
       .filter((e) => e.deleted_at == null)
       .map((e) => e.observation_chips),

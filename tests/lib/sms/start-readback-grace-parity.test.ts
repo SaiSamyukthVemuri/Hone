@@ -99,7 +99,7 @@ describe("one grace decision (source pin)", () => {
   it("smsSendVerdict and legacyConsentGrace are called in the store only inside appointmentSendVerdict", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("lib/sms/consent-ledger-store.ts", "utf8");
-    const helper = src.slice(src.indexOf("export function appointmentSendVerdict"), src.indexOf("/** The send-time check for one appointment SMS"));
+    const helper = src.slice(src.indexOf("export function appointmentSendVerdict"), src.indexOf("export async function checkAppointmentSmsPermission"));
     const rest = src.replace(helper, "");
     expect(helper).toMatch(/smsSendVerdict\(/);
     expect(helper).toMatch(/legacyConsentGrace\(/);
