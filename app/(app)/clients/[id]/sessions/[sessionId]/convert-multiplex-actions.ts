@@ -75,7 +75,8 @@ type OldBlock = {
 const READ_REFUSED = "This switch could not be read. Reload the chart. Nothing was changed.";
 const OUT_OF_DATE = "This page is out of date. Reload, then try again.";
 const validPassIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
-const STALE_REFUSED = "This settings block was changed elsewhere. Reload the session and re-apply your edit.";
+const ALREADY_SWITCHED = "This area changed in another tab. Reload the chart to see it. Nothing was changed.";
+const STALE_REFUSED ="This settings block was changed elsewhere. Reload the session and re-apply your edit.";
 const LOT_TOO_LONG = "The lot number is too long (120 characters at most). Nothing was changed.";
 const MULTIPLEX_CONVERT_MANY_GROUPS = "This MultiPlex area holds more than one set of readings, so the readings cannot be changed from this switch. Open the MultiPlex area and record them there. Nothing was changed.";
 const NO_AREA = "Choose a treatment area before saving treatment details.";
@@ -277,6 +278,9 @@ export async function convertAreaToMultiplexAction(input: {
       return adoptExistingReplacement({ supabase, studioId: studio.id, input, oldId: old.id, targetId: liveTwins[0].id as string, payload, withSetup });
     }
   }
+  // The earlier area is already retired and no live replacement pairs with it: the switch finished in
+  // another tab and its MultiPlex area was then removed. A Save from a stale tab must not recreate it.
+  if (old.deleted_at !== null) return { ok: false, error: ALREADY_SWITCHED };
 
   const generation = claims.length > 0 ? Math.max(...claims.map((c) => c.generation ?? 0)) + 1 : 0;
   const key = multiplexConvertKey(old.id, generation);

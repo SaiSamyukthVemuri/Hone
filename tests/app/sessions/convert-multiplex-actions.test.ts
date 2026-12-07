@@ -87,6 +87,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import { normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips } from "@/lib/sessions/area-normalize";
 const { convertAreaToMultiplexAction, areaPhotoCountAction, finishMultiplexSwitchAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
 const { MULTIPLEX_CONVERT_RETIRE_REASON, multiplexConvertKey, multiplexConvertPhotosLine, MULTIPLEX_CONVERT_FAILED, MULTIPLEX_CONVERT_PARTIAL, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_CHANGED, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_FINISH_REFUSED } = await import("@/lib/machines/multiplex-convert");
+const ALREADY_SWITCHED = "This area changed in another tab. Reload the chart to see it. Nothing was changed.";
 const OLD: Record<string, unknown> & { id: string } = {
   id: "old-1111-aaaa", session_id: "s1", updated_at: "2026-06-01T10:00:00.000Z", sort_order: 1, primary_area: "Chin", side: "left", deleted_at: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, minutes_performed: 15,
   probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-SYN-77", probe_inventory_item_id: null, probe_lot_confirmed: true,
@@ -250,16 +251,37 @@ describe("convertAreaToMultiplexAction", () => {
     await expect(convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [{ area: "Chin", laterality: "left" }], probeOptionKey: "sterex-gold-two-piece-f3-short", probeLotNumber: " LOT-SYN-77 ", minutesPerformed: 9 } })).resolves.toMatchObject({ ok: true });
     expect(h.create.mock.calls[0]![0].minutesPerformed).toBe(9);
   });
-  it("a stale form is refused like a stale edit, before anything is made; the matching version proceeds; a retry after the switch retired the area is not 'stale'", async () => {
+  it("a stale form is refused like a stale edit, before anything is made; the matching version proceeds; a Save against a retired area with no live replacement is refused and writes nothing", async () => {
     world({ updated_at: "2026-06-01T10:00:00.000Z" });
     const stale = await convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-05-31T09:00:00.000Z" });
     expect(stale).toEqual({ ok: false, error: "This settings block was changed elsewhere. Reload the session and re-apply your edit." });
     expect(h.create).not.toHaveBeenCalled();
     await expect(convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-06-01T10:00:00.000Z" })).resolves.toMatchObject({ ok: true });
     h.create.mockClear();
+    h.voidEntry.mockClear(); h.retireBlock.mockClear();
     h.claims = [];
     world({ updated_at: "2026-06-01T10:05:00.000Z", deleted_at: "2026-06-01T10:05:00.000Z", delete_reason: MULTIPLEX_CONVERT_RETIRE_REASON });
-    await expect(convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-06-01T10:00:00.000Z" })).resolves.toMatchObject({ ok: true });
+    await expect(convertAreaToMultiplexAction({ ...INPUT, expectedUpdatedAt: "2026-06-01T10:00:00.000Z" })).resolves.toEqual({ ok: false, error: ALREADY_SWITCHED });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+  it("a stale tab cannot recreate a removed MultiPlex area: after the switch completes and the new area is removed, Save from the old tab is refused and writes nothing; a replay while the replacement is live stays ok", async () => {
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.blocks[OLD.id]!.deleted_at, "the switch retired the earlier area").not.toBeNull();
+    await expect(convertAreaToMultiplexAction(INPUT), "an idempotent replay of the completed switch is still ok").resolves.toEqual({ ok: true, newBlockId: "new-1" });
+    h.blocks["new-1"] = { ...h.blocks["new-1"]!, deleted_at: "2026-06-03T10:00:00.000Z", delete_reason: "removed by practitioner" };
+    const claimsBefore = h.claims.map((c) => ({ ...c }));
+    h.create.mockClear(); h.update.mockClear(); h.voidEntry.mockClear(); h.retireBlock.mockClear(); h.record.mockClear();
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: false, error: ALREADY_SWITCHED });
+    expect(h.create, "no new area is made under a fresh generation").not.toHaveBeenCalled();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+    expect(h.voidEntry).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    expect(h.claims).toEqual(claimsBefore);
+    expect(h.blocks["new-1"]!.deleted_at, "the removed area stays removed").not.toBeNull();
   });
   it("every key the form sends wins, an empty one included: removing every body area is passed to the create (whose validation decides), never replaced by the saved areas", async () => {
     await convertAreaToMultiplexAction({ ...INPUT, shared: { areas: [] } });
@@ -498,10 +520,10 @@ describe("convertAreaToMultiplexAction", () => {
     await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
     expect(h.create.mock.calls[1]![0].createKey).toBe(h.create.mock.calls[0]![0].createKey);
   });
-  it("an old area already retired answers from the key and retires nothing again", async () => {
+  it("an old area already retired with no claimed live replacement is refused: nothing is made and nothing is retired again", async () => {
     world({ deleted_at: "2026-12-01T20:00:00Z", delete_reason: MULTIPLEX_CONVERT_RETIRE_REASON });
-    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: true, newBlockId: "new-1" });
-    expect(h.create).toHaveBeenCalledTimes(1);
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toEqual({ ok: false, error: ALREADY_SWITCHED });
+    expect(h.create).not.toHaveBeenCalled();
     expect(h.retireBlock).not.toHaveBeenCalled();
   });
   it("another old area has another key, so a later deliberate conversion cannot replay this one", async () => {
