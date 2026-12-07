@@ -249,11 +249,18 @@ describe("0442 withdrawing a tax that has not started (HON-137 slice B)", () => 
     expect(await withdrawTax(s, id)).toEqual({ result: "withdrawn" });
     expect(await taxRow(id)).toBeUndefined();
   });
-  it("a tax that has started, today or earlier, is refused and kept", async () => {
+  it("a tax starting today can still be withdrawn on its start day (review P3)", async () => {
+    const s = await studio();
+    await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [s.studioId]);
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, await studioToday("America/Toronto"));
+    expect(await withdrawTax(s, id)).toEqual({ result: "withdrawn" });
+    expect(await taxRow(id)).toBeUndefined();
+  });
+  it("a tax that started yesterday or earlier is refused and kept", async () => {
     const s = await studio();
     await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [s.studioId]);
     const today = await studioToday("America/Toronto");
-    for (const from of [today, plusDays(today, -30)]) {
+    for (const from of [plusDays(today, -1), plusDays(today, -30)]) {
       const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, from);
       expect(await withdrawTax(s, id)).toEqual({ result: "started" });
       expect(await taxRow(id)).toMatchObject({ effective_from: expect.anything() });
@@ -264,11 +271,22 @@ describe("0442 withdrawing a tax that has not started (HON-137 slice B)", () => 
     const west = await studio();
     await adminQuery(`update public.studios set timezone = 'Pacific/Kiritimati' where id = $1`, [east.studioId]);
     await adminQuery(`update public.studios set timezone = 'Pacific/Pago_Pago' where id = $1`, [west.studioId]);
-    const eastToday = await studioToday("Pacific/Kiritimati");
-    const { studio_tax_id: eastTax } = await createTax(east, "Studio tax", 10000, eastToday);
-    const { studio_tax_id: westTax } = await createTax(west, "Studio tax", 10000, eastToday);
+    const eastYesterday = plusDays(await studioToday("Pacific/Kiritimati"), -1);
+    const { studio_tax_id: eastTax } = await createTax(east, "Studio tax", 10000, eastYesterday);
+    const { studio_tax_id: westTax } = await createTax(west, "Studio tax", 10000, eastYesterday);
     expect(await withdrawTax(east, eastTax)).toEqual({ result: "started" });
     expect(await withdrawTax(west, westTax)).toEqual({ result: "withdrawn" });
+  });
+  it("a studio with no timezone refuses the withdraw, and the guard refuses a marked delete (review P3)", async () => {
+    const s = await studio();
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2099-01-01");
+    await adminQuery(`update public.studios set timezone = null where id = $1`, [s.studioId]);
+    expect(await withdrawTax(s, id)).toEqual({ result: "started" });
+    if (!/^[0-9a-f-]{36}$/.test(String(id))) throw new Error("tax id is not a uuid");
+    await expect(adminQuery(
+      `select set_config('hone.withdraw_studio_tax', '${id}', true); delete from public.studio_taxes where id = '${id}'`,
+    )).rejects.toThrow(/studio_taxes: a tax is never/);
+    expect(await taxRow(id)).toMatchObject({ label: "Studio tax" });
   });
   it("a practitioner who is not the owner, or another studio's owner, cannot withdraw it", async () => {
     const s = await studio();
