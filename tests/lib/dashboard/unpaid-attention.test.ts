@@ -360,7 +360,7 @@ const pageWord = () => {
   const attempts = (db.rows.payment_charge_attempts as Array<Record<string, unknown>>)
     .filter((a) => a.session_id === "ss1")
     .sort((x, y) => String(x.created_at ?? "").localeCompare(String(y.created_at ?? "")) || String(x.id ?? "").localeCompare(String(y.id ?? "")));
-  return deriveAppointmentPaymentState(true, attempts.map((a) => ({ status: a.status as string, refund_status: a.refund_status as string | null, amount_cents: a.amount_cents as number, refund_amount_cents: a.refund_amount_cents as number | null })));
+  return deriveAppointmentPaymentState(true, attempts.map((a) => ({ status: a.status as string, refund_status: a.refund_status as string | null, amount_cents: a.amount_cents as number, refund_amount_cents: a.refund_amount_cents as number | null, stripe_refund_status: (a.stripe_refund_status as string | null) ?? null, stripe_refund_id: (a.stripe_refund_id as string | null) ?? null, cumulative_full_refund_verified: typeof a.stripe_charge_refund_event_id === "string" && a.stripe_charge_refund_event_id.length > 0 })));
 };
 const listed = async () => {
   const r = await loadUnpaidAttention(base);
@@ -392,9 +392,9 @@ describe("HON-65: the page's 'Paid' and Needs attention never contradict each ot
     expect(pageWord()).toBe("paid");
     expect(await listed()).toBe(0);
   });
-  it("4. card = quote plus a refund still pending: page Paid, not listed", async () => {
+  it("4. card = quote plus a refund still pending: page Refund pending (HON-159), not listed", async () => {
     db.rows.payment_charge_attempts = [card({ amount_cents: 10000, refund_status: "pending_stripe" })];
-    expect(pageWord()).toBe("paid");
+    expect(pageWord()).toBe("refund_pending");
     expect(await listed()).toBe(0);
   });
   it("5. card below the settled quote: page Paid, so not listed", async () => {

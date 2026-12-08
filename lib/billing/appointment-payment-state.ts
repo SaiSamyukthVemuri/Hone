@@ -8,11 +8,16 @@ import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement"
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 import { readBilledVisits, billedPaymentState } from "@/lib/billing/billed-visits";
+import { billedRefundAnswer, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
+import { refundDisplayState } from "@/lib/billing/refund-display-state";
 
 export type AppointmentPaymentState =
   | "paid"
   | "processing"
   | "refunded"
+  | "refund_pending"
+  | "refund_action"
+  | "refund_needs_review"
   | "free"
   | "chargeable"
   | "no_session"
@@ -63,14 +68,52 @@ type AttemptRow = {
   refund_status: string | null;
   amount_cents?: number | null;
   refund_amount_cents?: number | null;
+  stripe_refund_status?: string | null;
+  stripe_refund_id?: string | null;
+  cumulative_full_refund_verified?: boolean;
 };
 
-function isFullyRefunded(a: AttemptRow): boolean {
-  if (a.refund_status !== "succeeded") return false;
-  const amount = a.amount_cents;
-  const refunded = a.refund_amount_cents;
-  if (typeof amount !== "number" || typeof refunded !== "number") return false;
-  return refunded >= amount;
+export type AppointmentRefundState =
+  | "paid"
+  | "refund_pending"
+  | "refund_action"
+  | "refund_needs_review"
+  | "refunded"
+  | "refunded_full";
+
+export function appointmentRefundState(a: AttemptRow): AppointmentRefundState {
+  const refund = refundDisplayState({
+    chargeStatus: a.status,
+    amountCents: a.amount_cents ?? null,
+    refundStatus: a.refund_status,
+    refundAmountCents: a.refund_amount_cents ?? null,
+    providerRefundStatus: a.stripe_refund_status ?? null,
+    stripeRefundId: a.stripe_refund_id ?? null,
+    cumulativeFullRefundVerified: a.cumulative_full_refund_verified === true,
+  });
+  switch (refund.kind) {
+    case "not_refunded":
+    case "failed":
+      return "paid";
+    case "refunded":
+      return refund.remainingRefundableCents === 0 ? "refunded_full" : "refunded";
+    case "pending":
+      return "refund_pending";
+    case "needs_action":
+      return "refund_action";
+    // Constraint: Sam 7 Dec; a refund Stripe reports failed or canceled needs review, never pending.
+    case "needs_review":
+    case "unclear":
+      return "refund_needs_review";
+  }
+}
+
+export function billedVisitPaymentState(
+  bill: BilledVisitRows,
+  cards: ReadonlyArray<{ status: string | null; amount_cents?: number | null; currency?: string | null }>,
+): AppointmentPaymentState {
+  if (bill.reviewOpen) return "refund_review";
+  return billedRefundAnswer(bill.refunds) ?? billedPaymentState(bill, cards);
 }
 
 export function deriveAppointmentPaymentState(
@@ -81,10 +124,7 @@ export function deriveAppointmentPaymentState(
   if (!hasSession) return isFree ? "free" : "no_session";
   let processing = false;
   for (const a of attempts) {
-    if (a.status === "succeeded") {
-      if (a.refund_status !== "succeeded") return "paid";
-      return isFullyRefunded(a) ? "refunded_full" : "refunded";
-    }
+    if (a.status === "succeeded") return appointmentRefundState(a);
     if (a.status === "pending_stripe") processing = true;
   }
   if (processing) return "processing";
@@ -240,7 +280,7 @@ export async function getAppointmentPaymentStates(
     const { data: attemptRows, error: attemptError } = await supabase
       .from("payment_charge_attempts")
       .select(
-        "session_id, status, refund_status, amount_cents, refund_amount_cents",
+        "session_id, status, refund_status, amount_cents, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id",
       )
       .eq("studio_id", studioId)
       .eq("charge_reason", "session_payment")
@@ -255,6 +295,9 @@ export async function getAppointmentPaymentStates(
       refund_status: string | null;
       amount_cents: number | null;
       refund_amount_cents: number | null;
+      stripe_refund_status: string | null;
+      stripe_refund_id: string | null;
+      stripe_charge_refund_event_id: string | null;
     }>) {
       const apptId = sessionToAppt.get(a.session_id);
       if (!apptId) continue;
@@ -264,6 +307,10 @@ export async function getAppointmentPaymentStates(
         refund_status: a.refund_status,
         amount_cents: a.amount_cents,
         refund_amount_cents: a.refund_amount_cents,
+        stripe_refund_status: a.stripe_refund_status,
+        stripe_refund_id: a.stripe_refund_id,
+        cumulative_full_refund_verified:
+          typeof a.stripe_charge_refund_event_id === "string" && a.stripe_charge_refund_event_id.length > 0,
       });
       attemptsByAppt.set(apptId, bucket);
     }
@@ -290,8 +337,7 @@ export async function getAppointmentPaymentStates(
     }
     if (bill) {
       billedIds.add(apptId);
-      if (bill.reviewOpen) { out.set(apptId, "refund_review"); continue; }
-      out.set(apptId, billedPaymentState(bill, bill.cards ? bill.cards.map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })) : (attemptsByAppt.get(apptId) ?? [])));
+      out.set(apptId, billedVisitPaymentState(bill, bill.cards ? bill.cards.map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })) : (attemptsByAppt.get(apptId) ?? [])));
       continue;
     }
     const hasSession = apptHasSession.has(apptId);
@@ -304,6 +350,9 @@ export async function getAppointmentPaymentStates(
     if (
       transactionOnly === "paid" ||
       transactionOnly === "refunded" ||
+      transactionOnly === "refund_pending" ||
+      transactionOnly === "refund_action" ||
+      transactionOnly === "refund_needs_review" ||
       transactionOnly === "processing"
     ) {
       out.set(apptId, transactionOnly);
