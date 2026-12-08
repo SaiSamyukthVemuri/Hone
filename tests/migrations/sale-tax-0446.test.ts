@@ -9,6 +9,7 @@ const DOWN = readFileSync("supabase/rollbacks/0446_sale_tax.down.sql", "utf8");
 
 const FUNCTIONS: Array<[string, string, string[]]> = [
   ["studio_sale_tax", "uuid,uuid,integer", []],
+  ["studio_sale_tax_from_collected", "uuid,uuid,integer", []],
   ["sale_tax_lines_guard", "", []],
   ["ensure_visit_bill", "uuid,uuid,integer,text,boolean", ["authenticated"]],
   ["record_appointment_settlement", "uuid,uuid,text,integer,text,boolean", ["authenticated"]],
@@ -63,5 +64,6 @@ describe("0446 sale tax", () => {
     expect(down).toContain("exists(select 1 from public.sale_tax_lines)");
     expect(down).toContain("drop table public.sale_tax_lines;");
     expect(down).toContain("drop function public.studio_sale_tax(uuid,uuid,integer);");
+    expect(down).toContain("drop function public.studio_sale_tax_from_collected(uuid,uuid,integer);");
   });
 });

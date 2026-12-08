@@ -3,7 +3,7 @@
   "migrations": {
     "count": 310,
     "last": "0446_sale_tax.sql",
-    "sha256": "9703302deee1f71c01c372b94321e4f22787c9eeee5c9794e7a2c64347e448e5"
+    "sha256": "49f901d3f88c7173b2ce45494992a7baa5ea7ca803b53d387f2e821a2ca27f1c"
   },
   "public": {
     "tables": [
@@ -695,6 +695,7 @@
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
       "studio_sale_tax",
+      "studio_sale_tax_from_collected",
       "studio_sms_lease_window",
       "studio_sms_resource_recorded",
       "studio_sms_senders_server_timestamps",

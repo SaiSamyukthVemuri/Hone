@@ -26,7 +26,8 @@ begin
      or (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.initialize_studio_payment_jurisdiction_from_history_v2(uuid,text,text,text,text,text,boolean,text[],uuid[],uuid[],text)')) is distinct from 'dcc073cba651a3a6513c33dc8950d57d' then
     raise exception '0446: a jurisdiction-from-history command is not the 0393 body this migration was written against; re-derive it' using errcode = 'check_violation';
   end if;
-  if to_regclass('public.sale_tax_lines') is not null or to_regprocedure('public.studio_sale_tax(uuid,uuid,integer)') is not null then
+  if to_regclass('public.sale_tax_lines') is not null or to_regprocedure('public.studio_sale_tax(uuid,uuid,integer)') is not null
+     or to_regprocedure('public.studio_sale_tax_from_collected(uuid,uuid,integer)') is not null then
     raise exception '0446: the sale tax objects already exist' using errcode = 'check_violation';
   end if;
 end;
@@ -101,8 +102,10 @@ grant select on public.sale_tax_lines to authenticated, service_role;
 --   'off'        the rollout or the studio's collection is off: the sale records no tax at all;
 --   'assessed'   the sale records tax_settings_id, tax_date, subtotal and tax (0 when no named tax applies), and a line
 --                when studio_tax_id is set;
---   'not_found', 'timezone_missing', 'pricing_mode_unsupported': the caller refuses the sale; the commands answer
---   'tax_timezone_missing' for a studio with no time zone (staff can fix it in Settings) and 'tax_unavailable' otherwise.
+--   'not_found', 'timezone_missing', 'service_tax_undecided', 'pricing_mode_unsupported': the caller refuses the sale;
+--   the commands answer 'tax_timezone_missing' for a studio with no time zone (staff can fix it in Settings) and
+--   'tax_unavailable' otherwise. 'service_tax_undecided' is a service with no tax choice while collection is on (one
+--   created or re-activated after collection was switched on): it is refused, never sold with zero tax.
 create function public.studio_sale_tax(p_studio_id uuid, p_appointment_id uuid, p_subtotal_cents integer)
 returns table (result text, tax_settings_id uuid, tax_date date, service_id uuid, subtotal_cents integer, tax_cents integer,
                studio_tax_id uuid, label text, rate_milli_pct integer, pricing_mode text)
@@ -135,6 +138,10 @@ begin
     return query select 'timezone_missing'::text, null::uuid, null::date, null::uuid, null::integer, null::integer, null::uuid, null::text, null::integer, null::text;
     return;
   end if;
+  if v_service is null or not exists (select 1 from public.studio_tax_services t where t.studio_id = p_studio_id and t.service_id = v_service) then
+    return query select 'service_tax_undecided'::text, null::uuid, null::date, null::uuid, null::integer, null::integer, null::uuid, null::text, null::integer, null::text;
+    return;
+  end if;
   select s.id into v_settings from public.studio_tax_settings s where s.studio_id = p_studio_id order by s.version desc limit 1;
   select x.id, x.label, x.rate_milli_pct, t.pricing_mode into v_tax_id, v_label, v_rate, v_mode
     from public.studio_tax_services t
@@ -153,6 +160,45 @@ begin
   -- Half-up on non-negative integers, as lib/billing/tax/engine.ts does.
   return query select 'assessed'::text, v_settings, v_date, v_service, p_subtotal_cents,
     ((p_subtotal_cents::bigint * v_rate + 50000) / 100000)::integer, v_tax_id, v_label, v_rate, v_mode;
+end;
+$$;
+
+-- A settlement records what was actually collected, tax included: amount_cents is exactly the amount staff entered.
+-- This splits it into the pre-tax price it covers and the tax in it. The price is the largest one whose taxed total
+-- (price + studio_sale_tax's half-up tax) fits in the amount, and the tax is the rest, so subtotal + tax = amount
+-- always. For an exact taxed total (price + its tax) this gives back that price and tax exactly. A pre-tax price
+-- covers the quote exactly when the amount covers the quote's taxed total, so coverage compares subtotal_cents with
+-- the pre-tax quoted_amount_cents. Same results as studio_sale_tax otherwise.
+create function public.studio_sale_tax_from_collected(p_studio_id uuid, p_appointment_id uuid, p_collected_cents integer)
+returns table (result text, tax_settings_id uuid, tax_date date, service_id uuid, subtotal_cents integer, tax_cents integer,
+               studio_tax_id uuid, label text, rate_milli_pct integer, pricing_mode text)
+language plpgsql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v record;
+  v_sub bigint;
+begin
+  if p_collected_cents is null or p_collected_cents < 0 then
+    raise exception 'studio_sale_tax_from_collected: the amount is a whole number of cents, zero or more' using errcode = '22023';
+  end if;
+  select * into v from public.studio_sale_tax(p_studio_id, p_appointment_id, 0);
+  if v.result <> 'assessed' then
+    return query select v.result, v.tax_settings_id, v.tax_date, v.service_id, v.subtotal_cents, v.tax_cents, v.studio_tax_id, v.label, v.rate_milli_pct, v.pricing_mode;
+    return;
+  end if;
+  if v.studio_tax_id is null then
+    return query select v.result, v.tax_settings_id, v.tax_date, v.service_id, p_collected_cents, 0, v.studio_tax_id, v.label, v.rate_milli_pct, v.pricing_mode;
+    return;
+  end if;
+  v_sub := (p_collected_cents::bigint * 100000) / (100000 + v.rate_milli_pct);
+  while (v_sub + 1) + ((v_sub + 1) * v.rate_milli_pct + 50000) / 100000 <= p_collected_cents loop
+    v_sub := v_sub + 1;
+  end loop;
+  while v_sub > 0 and v_sub + (v_sub * v.rate_milli_pct + 50000) / 100000 > p_collected_cents loop
+    v_sub := v_sub - 1;
+  end loop;
+  return query select v.result, v.tax_settings_id, v.tax_date, v.service_id, v_sub::integer, (p_collected_cents - v_sub)::integer,
+    v.studio_tax_id, v.label, v.rate_milli_pct, v.pricing_mode;
 end;
 $$;
 
@@ -252,8 +298,9 @@ begin
 end;
 $$;
 
--- Settlements: the amount the caller records is the pre-tax amount; the stored amount_cents is that plus the tax, as
--- 0432's appointment_settlements_tax_check requires. A waived fee is not a sale and carries no tax.
+-- Settlements: the amount the caller records is what was collected (or is owed), tax included, and amount_cents stores
+-- exactly that; subtotal_cents and tax_cents split it (studio_sale_tax_from_collected), as 0432's
+-- appointment_settlements_tax_check requires. A waived fee is not a sale and carries no tax.
 create or replace function public.record_appointment_settlement(
   p_studio_id uuid, p_appointment_id uuid, p_method text, p_amount_cents integer, p_note text, p_livemode boolean
 )
@@ -306,15 +353,12 @@ begin
   if v_quoted is not null and (v_quoted < 0 or v_quoted > 200000) then
     return query select 'invalid_input'::text, null::uuid, null::timestamptz; return;
   end if;
-  select * into v_tax from public.studio_sale_tax(p_studio_id, p_appointment_id, p_amount_cents);
+  select * into v_tax from public.studio_sale_tax_from_collected(p_studio_id, p_appointment_id, p_amount_cents);
   if v_tax.result = 'timezone_missing' then
     return query select 'tax_timezone_missing'::text, null::uuid, null::timestamptz; return;
   end if;
   if v_tax.result not in ('off', 'assessed') then
     return query select 'tax_unavailable'::text, null::uuid, null::timestamptz; return;
-  end if;
-  if p_amount_cents + coalesce(v_tax.tax_cents, 0) > 200000 then
-    return query select 'invalid_input'::text, null::uuid, null::timestamptz; return;
   end if;
   perform public.retire_ready_card_attempts(p_studio_id, p_appointment_id, v_practitioner);
   insert into public.appointment_settlements (
@@ -322,7 +366,7 @@ begin
     tax_settings_id, tax_date, subtotal_cents, tax_cents
   )
   values (
-    p_studio_id, p_appointment_id, p_method, p_amount_cents + coalesce(v_tax.tax_cents, 0), v_quoted, v_practitioner, v_note,
+    p_studio_id, p_appointment_id, p_method, p_amount_cents, v_quoted, v_practitioner, v_note,
     v_tax.tax_settings_id, v_tax.tax_date, v_tax.subtotal_cents, v_tax.tax_cents
   )
   on conflict (studio_id, appointment_id) where superseded_at is null
@@ -332,7 +376,7 @@ begin
     if v_tax.studio_tax_id is not null then
       insert into public.sale_tax_lines (studio_id, sale_kind, sale_id, service_id, studio_tax_id, label, rate_milli_pct, pricing_mode, tax_date, taxable_cents, tax_cents)
       values (p_studio_id, 'settlement', v_id, v_tax.service_id, v_tax.studio_tax_id, v_tax.label, v_tax.rate_milli_pct, v_tax.pricing_mode, v_tax.tax_date,
-              p_amount_cents, v_tax.tax_cents);
+              v_tax.subtotal_cents, v_tax.tax_cents);
     end if;
     return query select 'recorded'::text, v_id, v_at; return;
   end if;
@@ -356,7 +400,6 @@ declare
   internal_note text := nullif(btrim(p_note), '');
   existing public.appointment_settlements%rowtype;
   v_tax record;
-  v_tax_cents integer := 0;
   v_id uuid;
   v_at timestamptz;
 begin
@@ -372,8 +415,6 @@ begin
      or p_reference_fee_cents = p_final_fee_cents
      or reason is null or length(reason) > 200 or length(internal_note) > 500
      or p_amount_cents is null or p_amount_cents not between 1 and 200000
-     or (p_method <> 'waived' and p_amount_cents > p_final_fee_cents)
-     or (p_method = 'still_owes' and p_amount_cents <> p_final_fee_cents)
      or (p_method = 'waived' and p_amount_cents <> coalesce(nullif(p_final_fee_cents, 0), p_reference_fee_cents)) then
     return query select 'invalid_input'::text, null::uuid, null::timestamptz;
     return;
@@ -407,7 +448,7 @@ begin
     return;
   end if;
   if p_method <> 'waived' then
-    select * into v_tax from public.studio_sale_tax(p_studio_id, p_appointment_id, p_amount_cents);
+    select * into v_tax from public.studio_sale_tax_from_collected(p_studio_id, p_appointment_id, p_amount_cents);
     if v_tax.result = 'timezone_missing' then
       return query select 'tax_timezone_missing'::text, null::uuid, null::timestamptz;
       return;
@@ -416,8 +457,9 @@ begin
       return query select 'tax_unavailable'::text, null::uuid, null::timestamptz;
       return;
     end if;
-    v_tax_cents := coalesce(v_tax.tax_cents, 0);
-    if p_amount_cents + v_tax_cents > 200000 then
+    -- 0381's checks against the agreed fee, on the pre-tax part of the amount: it is the agreed fee that is taxed.
+    if coalesce(v_tax.subtotal_cents, p_amount_cents) > p_final_fee_cents
+       or (p_method = 'still_owes' and coalesce(v_tax.subtotal_cents, p_amount_cents) <> p_final_fee_cents) then
       return query select 'invalid_input'::text, null::uuid, null::timestamptz;
       return;
     end if;
@@ -431,14 +473,14 @@ begin
     recorded_by_practitioner_id, note, reference_fee_cents, fee_adjustment_reason,
     tax_settings_id, tax_date, subtotal_cents, tax_cents
   ) values (
-    p_studio_id, p_appointment_id, p_method, p_amount_cents + v_tax_cents, p_final_fee_cents,
+    p_studio_id, p_appointment_id, p_method, p_amount_cents, p_final_fee_cents,
     actor, internal_note, baseline, reason,
     v_tax.tax_settings_id, v_tax.tax_date, v_tax.subtotal_cents, v_tax.tax_cents
   ) returning s.id, s.recorded_at into v_id, v_at;
   if p_method <> 'waived' and v_tax.studio_tax_id is not null then
     insert into public.sale_tax_lines (studio_id, sale_kind, sale_id, service_id, studio_tax_id, label, rate_milli_pct, pricing_mode, tax_date, taxable_cents, tax_cents)
     values (p_studio_id, 'settlement', v_id, v_tax.service_id, v_tax.studio_tax_id, v_tax.label, v_tax.rate_milli_pct, v_tax.pricing_mode, v_tax.tax_date,
-            p_amount_cents, v_tax.tax_cents);
+            v_tax.subtotal_cents, v_tax.tax_cents);
   end if;
   return query select 'recorded'::text, v_id, v_at;
 end;
@@ -460,7 +502,6 @@ declare
   v_id             uuid;
   v_at             timestamptz;
   v_tax            record;
-  v_tax_cents      integer := 0;
 begin
   if p_studio_id is null or p_expected_settlement_id is null then
     return query select 'invalid_input'::text, null::uuid, null::uuid, null::timestamptz; return;
@@ -500,16 +541,12 @@ begin
   end if;
   -- A correction is a new sale record: it takes its own tax, from the same visit date.
   if p_method <> 'waived' then
-    select * into v_tax from public.studio_sale_tax(p_studio_id, v_old.appointment_id, p_amount_cents);
+    select * into v_tax from public.studio_sale_tax_from_collected(p_studio_id, v_old.appointment_id, p_amount_cents);
     if v_tax.result = 'timezone_missing' then
       return query select 'tax_timezone_missing'::text, null::uuid, v_old.id, null::timestamptz; return;
     end if;
     if v_tax.result not in ('off', 'assessed') then
       return query select 'tax_unavailable'::text, null::uuid, v_old.id, null::timestamptz; return;
-    end if;
-    v_tax_cents := coalesce(v_tax.tax_cents, 0);
-    if p_amount_cents + v_tax_cents > 200000 then
-      return query select 'invalid_input'::text, null::uuid, v_old.id, null::timestamptz; return;
     end if;
   else
     select * into v_tax from (values ('off'::text, null::uuid, null::date, null::uuid, null::integer, null::integer, null::uuid, null::text, null::integer, null::text))
@@ -524,14 +561,14 @@ begin
     supersedes_id, supersede_reason, tax_settings_id, tax_date, subtotal_cents, tax_cents
   )
   values (
-    v_id, p_studio_id, v_old.appointment_id, p_method, p_amount_cents + v_tax_cents, v_quoted, v_practitioner, v_note,
+    v_id, p_studio_id, v_old.appointment_id, p_method, p_amount_cents, v_quoted, v_practitioner, v_note,
     v_old.id, v_reason, v_tax.tax_settings_id, v_tax.tax_date, v_tax.subtotal_cents, v_tax.tax_cents
   )
   returning appointment_settlements.recorded_at into v_at;
   if p_method <> 'waived' and v_tax.studio_tax_id is not null then
     insert into public.sale_tax_lines (studio_id, sale_kind, sale_id, service_id, studio_tax_id, label, rate_milli_pct, pricing_mode, tax_date, taxable_cents, tax_cents)
     values (p_studio_id, 'settlement', v_id, v_tax.service_id, v_tax.studio_tax_id, v_tax.label, v_tax.rate_milli_pct, v_tax.pricing_mode, v_tax.tax_date,
-            p_amount_cents, v_tax.tax_cents);
+            v_tax.subtotal_cents, v_tax.tax_cents);
   end if;
   return query select 'corrected'::text, v_id, v_old.id, v_at;
 end;
@@ -1137,6 +1174,7 @@ end;
 $$;
 
 revoke all privileges on function public.studio_sale_tax(uuid, uuid, integer) from public, anon, authenticated, service_role;
+revoke all privileges on function public.studio_sale_tax_from_collected(uuid, uuid, integer) from public, anon, authenticated, service_role;
 revoke all privileges on function public.sale_tax_lines_guard() from public, anon, authenticated, service_role;
 revoke all privileges on function public.preserve_settlement_fee_adjustment() from public, anon, authenticated, service_role;
 revoke all privileges on function public.ensure_visit_bill(uuid, uuid, integer, text, boolean) from public, anon, authenticated, service_role;
@@ -1165,7 +1203,7 @@ declare
   r text;
 begin
   foreach r in array array['public', 'anon', 'authenticated', 'service_role'] loop
-    foreach f in array array['public.studio_sale_tax(uuid,uuid,integer)', 'public.sale_tax_lines_guard()', 'public.preserve_settlement_fee_adjustment()'] loop
+    foreach f in array array['public.studio_sale_tax(uuid,uuid,integer)', 'public.studio_sale_tax_from_collected(uuid,uuid,integer)', 'public.sale_tax_lines_guard()', 'public.preserve_settlement_fee_adjustment()'] loop
       if has_function_privilege(r, f, 'execute') then
         raise exception '0446: % can execute %', r, f using errcode = '55000';
       end if;

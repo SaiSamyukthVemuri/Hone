@@ -83,6 +83,15 @@ async function billed(s: Visit, final: number | null = null, reason: string | nu
   return { ...b, lines: await lines("visit_bill", b.id) };
 }
 
+const engineTax = (cents: number, rate: number) => {
+  const r = computeServiceLineTax({
+    priceCents: cents,
+    choice: { kind: "named_tax", tax: { studioTaxId: "t", name: "Tax", rateMilliPct: rate, registrationNumber: null }, pricingMode: "exclusive" },
+  });
+  if (!r.ok) throw new Error(r.error);
+  return r.value.taxCents;
+};
+
 describe("0446 the visit date decides the tax, inclusive of both ends", () => {
   it("a visit the day before the tax starts is assessed with no tax and no line", async () => {
     const s = await visit({ at: "2026-12-31T17:00:00Z" });
@@ -200,14 +209,16 @@ describe("0446 no tax unless collection is on, the rollout is on and the service
     expect(taxCols(b)).toMatchObject({ subtotal_cents: 8000, tax_cents: 0, assessed: true });
     expect(b.lines).toEqual([]);
   });
-  it("a service with no tax configured is assessed with no tax and no line", async () => {
-    const s = await visit();
+  it("a service with no tax choice while collection is on is refused, never billed or settled with zero tax", async () => {
+    const s = await visit({ split: false });
     await collecting(s, { from: "2020-01-01" });
     expect(await choose(s, "no_tax_configured")).toBe("saved");
-    const b = await billed(s);
-    expect(b.total_cents).toBe(8000);
-    expect(taxCols(b)).toMatchObject({ subtotal_cents: 8000, tax_cents: 0, assessed: true });
-    expect(b.lines).toEqual([]);
+    expect((await ensure(s)).result).toBe("tax_unavailable");
+    const settle = await asOwner(s, (q) => q(`select * from public.record_appointment_settlement($1,$2,'paid_cash',8800,null,false)`,
+      [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
+    expect(settle.result).toBe("tax_unavailable");
+    expect((await adminQuery(`select 1 from public.visit_bills where studio_id = $1`, [s.studioId])).rowCount).toBe(0);
+    expect((await adminQuery(`select 1 from public.appointment_settlements where studio_id = $1`, [s.studioId])).rowCount).toBe(0);
   });
   it("a service cannot carry tax included in the price, so a bill is only ever taxed on top", async () => {
     const s = await visit();
@@ -255,14 +266,6 @@ describe("0446 the owner's adjusted price is the pre-tax subtotal", () => {
 });
 
 describe("0446 rounding is half-up and matches the engine", () => {
-  const engineTax = (cents: number, rate: number) => {
-    const r = computeServiceLineTax({
-      priceCents: cents,
-      choice: { kind: "named_tax", tax: { studioTaxId: "t", name: "Tax", rateMilliPct: rate, registrationNumber: null }, pricingMode: "exclusive" },
-    });
-    if (!r.ok) throw new Error(r.error);
-    return r.value.taxCents;
-  };
   const sqlTax = (s: Visit, cents: number[]) =>
     adminQuery(`select g as cents, t.tax_cents from unnest($3::int[]) g, lateral public.studio_sale_tax($1, $2, g) t order by g`,
       [s.studioId, s.appointmentId, cents]).then((r) => r.rows.map((x) => [x.cents, x.tax_cents]));
@@ -286,22 +289,62 @@ describe("0446 rounding is half-up and matches the engine", () => {
   });
 });
 
+describe("0446 a collected amount splits into the pre-tax price it covers and the tax in it", () => {
+  const split = (s: Visit, cents: number[]) =>
+    adminQuery(`select g as cents, t.subtotal_cents, t.tax_cents from unnest($3::int[]) g, lateral public.studio_sale_tax_from_collected($1, $2, g) t order by g`,
+      [s.studioId, s.appointmentId, cents]).then((r) => r.rows.map((x) => [x.cents, x.subtotal_cents, x.tax_cents]));
+  it.each([10000, 9975, 13000, 5000, 1, 30000])("an exact taxed total gives back the engine's price and tax at rate %i", async (rate) => {
+    const s = await visit();
+    await collecting(s, { from: "2020-01-01", rate });
+    const prices = Array.from({ length: 715 }, (_, i) => i * 7).concat([150000]);
+    const totals = prices.map((p) => p + engineTax(p, rate));
+    expect(await split(s, totals)).toEqual(prices.map((p, i) => [totals[i], p, engineTax(p, rate)]));
+  });
+  it.each([10000, 9975])("any amount covers the largest pre-tax price whose taxed total fits in it, at rate %i", async (rate) => {
+    const s = await visit();
+    await collecting(s, { from: "2020-01-01", rate });
+    const amounts = Array.from({ length: 2001 }, (_, i) => i);
+    const rows = await split(s, amounts);
+    for (const [cents, sub, tax] of rows) {
+      expect(sub + tax, `${cents}`).toBe(cents);
+      expect(sub + engineTax(sub, rate), `${cents}`).toBeLessThanOrEqual(cents);
+      expect(sub + 1 + engineTax(sub + 1, rate), `${cents}`).toBeGreaterThan(cents);
+    }
+    if (rate === 10000) expect(rows[5]).toEqual([5, 4, 1]);
+  });
+  it("with no tax in effect the whole amount is the price", async () => {
+    const s = await visit({ at: "2026-12-31T17:00:00Z" });
+    await collecting(s, { from: "2027-01-01" });
+    expect(await split(s, [7500])).toEqual([[7500, 7500, 0]]);
+  });
+});
+
 describe("0446 settlements take the same tax from the same function", () => {
   const settle = (s: Visit, method: string, cents: number) =>
     asOwner(s, (q) => q(`select * from public.record_appointment_settlement($1,$2,$3,$4,null,false)`, [s.studioId, s.appointmentId, method, cents]))
       .then((r) => r.rows[0]);
   const settlement = (id: string) => adminQuery(`select * from public.appointment_settlements where id = $1`, [id]).then((r) => r.rows[0] as Row);
 
-  it.each(["paid_cash", "paid_e_transfer", "paid_other_external", "still_owes"])("%s on $80.00 records $88.00 with one line", async (method) => {
+  it.each(["paid_cash", "paid_e_transfer", "paid_other_external", "still_owes"])("%s of exactly $88.00 on an $80.00 visit stores $88.00: $80.00 + $8.00, one line", async (method) => {
     const s = await visit({ split: false });
     const tax = await collecting(s, { from: "2020-01-01" });
-    const r = await settle(s, method, 8000);
+    const r = await settle(s, method, 8800);
     expect(r.result).toBe("recorded");
     const row = await settlement(r.settlement_id);
     expect(row.amount_cents).toBe(8800);
     expect(row.quoted_amount_cents).toBe(8000);
     expect(taxCols(row)).toMatchObject({ subtotal_cents: 8000, tax_cents: 800, tax_date: "2027-01-15", assessed: true });
     expect((await lines("settlement", row.id)).map((l) => [l.studio_tax_id, l.taxable_cents, l.tax_cents])).toEqual([[tax, 8000, 800]]);
+  });
+  it("$75.00 cash on an $80.00 visit at 10% stores exactly $75.00, never more: $68.18 before tax + $6.82 tax", async () => {
+    const s = await visit({ split: false });
+    await collecting(s, { from: "2020-01-01" });
+    const r = await settle(s, "paid_cash", 7500);
+    expect(r.result).toBe("recorded");
+    const row = await settlement(r.settlement_id);
+    expect(row).toMatchObject({ amount_cents: 7500, quoted_amount_cents: 8000 });
+    expect(taxCols(row)).toMatchObject({ subtotal_cents: 6818, tax_cents: 682 });
+    expect((await lines("settlement", row.id)).map((l) => [l.taxable_cents, l.tax_cents])).toEqual([[6818, 682]]);
   });
   it("collection off: the settlement is today's amount with no tax columns and no lines", async () => {
     const s = await visit({ split: false });
@@ -321,11 +364,17 @@ describe("0446 settlements take the same tax from the same function", () => {
     expect(taxCols(row)).toEqual(UNTAXED);
     expect(await lines("settlement", row.id)).toEqual([]);
   });
-  it("an adjusted checkout is taxed on the agreed price", async () => {
+  it("an adjusted checkout is taxed on the agreed price; more than the agreed price plus its tax is refused", async () => {
     const s = await visit({ split: false });
     await collecting(s, { from: "2020-01-01" });
+    for (const [method, cents] of [["paid_cash", 7701], ["still_owes", 7600]] as const) {
+      const over = await asOwner(s, (q) =>
+        q(`select * from public.record_adjusted_appointment_settlement($1,$2,$3,$4,null,false,8000,7000,'Synthetic loyalty price')`,
+          [s.studioId, s.appointmentId, method, cents])).then((x) => x.rows[0]);
+      expect(over.result, `${method} ${cents}`).toBe("invalid_input");
+    }
     const r = await asOwner(s, (q) =>
-      q(`select * from public.record_adjusted_appointment_settlement($1,$2,'paid_cash',7000,null,false,8000,7000,'Synthetic loyalty price')`,
+      q(`select * from public.record_adjusted_appointment_settlement($1,$2,'paid_cash',7700,null,false,8000,7000,'Synthetic loyalty price')`,
         [s.studioId, s.appointmentId])).then((x) => x.rows[0]);
     expect(r.result).toBe("recorded");
     const row = await settlement(r.settlement_id);
@@ -337,10 +386,10 @@ describe("0446 settlements take the same tax from the same function", () => {
     const s = await visit({ split: false });
     await collecting(s, { from: "2020-01-01" });
     const first = await asOwner(s, (q) =>
-      q(`select * from public.record_adjusted_appointment_settlement($1,$2,'paid_cash',7000,null,false,8000,7000,'Synthetic loyalty price')`,
+      q(`select * from public.record_adjusted_appointment_settlement($1,$2,'paid_cash',7700,null,false,8000,7000,'Synthetic loyalty price')`,
         [s.studioId, s.appointmentId])).then((x) => x.rows[0]);
     const fix = await asOwner(s, (q) =>
-      q(`select * from public.supersede_appointment_settlement($1,$2,'paid_e_transfer',7000,'Synthetic correction',null,false)`,
+      q(`select * from public.supersede_appointment_settlement($1,$2,'paid_e_transfer',7700,'Synthetic correction',null,false)`,
         [s.studioId, first.settlement_id])).then((x) => x.rows[0]);
     expect(fix.result).toBe("corrected");
     const row = await settlement(fix.settlement_id);
@@ -355,11 +404,15 @@ describe("0446 settlements take the same tax from the same function", () => {
     expect(taxCols(await settlement(waived.settlement_id))).toEqual(UNTAXED);
     expect(await lines("settlement", waived.settlement_id)).toEqual([]);
   });
-  it("a taxed settlement over the amount cap is refused with a closed result", async () => {
+  it("the stored amount is what was collected even near the cap: $1,950.00 collected is $1,772.73 + $177.27", async () => {
     const s = await visit({ split: false, price: 195000 });
     await collecting(s, { from: "2020-01-01" });
-    expect((await settle(s, "paid_cash", 195000)).result).toBe("invalid_input");
-    expect((await adminQuery(`select 1 from public.appointment_settlements where studio_id = $1`, [s.studioId])).rowCount).toBe(0);
+    expect((await settle(s, "paid_cash", 200001)).result).toBe("invalid_input");
+    const r = await settle(s, "paid_cash", 195000);
+    expect(r.result).toBe("recorded");
+    const row = await settlement(r.settlement_id);
+    expect(row.amount_cents).toBe(195000);
+    expect(taxCols(row)).toMatchObject({ subtotal_cents: 177273, tax_cents: 17727 });
   });
 });
 
@@ -468,9 +521,11 @@ describe("0446 a tax line is permanent, and a tax a sale used cannot be withdraw
 
 describe("0446 grants", () => {
   it("no client role can execute the computation; it runs only inside the definer commands", async () => {
-    for (const role of ["public", "anon", "authenticated", "service_role"]) {
-      const r = await adminQuery(`select has_function_privilege($1, 'public.studio_sale_tax(uuid,uuid,integer)', 'execute') as x`, [role]);
-      expect(r.rows[0].x, role).toBe(false);
+    for (const fn of ["public.studio_sale_tax(uuid,uuid,integer)", "public.studio_sale_tax_from_collected(uuid,uuid,integer)"]) {
+      for (const role of ["public", "anon", "authenticated", "service_role"]) {
+        const r = await adminQuery(`select has_function_privilege($1, $2, 'execute') as x`, [role, fn]);
+        expect(r.rows[0].x, `${fn} ${role}`).toBe(false);
+      }
     }
   });
 });

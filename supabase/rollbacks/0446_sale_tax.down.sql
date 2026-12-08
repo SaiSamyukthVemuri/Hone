@@ -968,6 +968,7 @@ $$;
 
 drop table public.sale_tax_lines;
 drop function public.sale_tax_lines_guard();
+drop function public.studio_sale_tax_from_collected(uuid, uuid, integer);
 drop function public.studio_sale_tax(uuid, uuid, integer);
 alter table public.payment_charge_attempts drop constraint payment_charge_attempts_fee_untaxed_check;
 

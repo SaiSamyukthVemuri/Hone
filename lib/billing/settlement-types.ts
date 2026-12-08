@@ -65,6 +65,7 @@ export type AppointmentSettlement = {
   method: SettlementMethod;
   amountCents: number;
   quotedAmountCents: number | null;
+  subtotalCents: number | null;
   recordedAt: string;
   supersedesId: string | null;
 };

@@ -39,8 +39,9 @@ export function settlementDisplayState(s: {
   method: SettlementMethod;
   amountCents: number;
   quotedAmountCents: number | null;
+  subtotalCents?: number | null;
 }): AppointmentPaymentState {
-  const cover = settlementCoverage(s.method, s.amountCents, s.quotedAmountCents);
+  const cover = settlementCoverage(s.method, s.amountCents, s.quotedAmountCents, s.subtotalCents);
   if (cover.kind === "part" && s.amountCents <= 0) return "settled_collected_none";
   if (cover.kind === "part") return PART_STATE_BY_METHOD[s.method] ?? SETTLEMENT_STATE_BY_METHOD[s.method];
   return SETTLEMENT_STATE_BY_METHOD[s.method];
