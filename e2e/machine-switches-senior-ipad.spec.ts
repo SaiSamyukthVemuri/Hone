@@ -104,7 +104,7 @@ test("owner enables Senior 3G, makes it the default, charts and reopens it, then
   expect(await stored(), "nothing about the saved readings changed").toHaveLength(observations.length);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
-  await expect(page.getByTestId("machine-single"), "one machine on: shown as plain text, and it is not the switched-off Senior").toHaveText("Apilus XCell Pur", { timeout: T });
+  await expect(page.getByTestId("machine-single"), "one machine on: shown as plain text, and it is not the switched-off Senior").toHaveText("Dectro xCell", { timeout: T });
   await expect(page.getByTestId("machine-select")).toHaveCount(0);
 });
 const CITATION = /Pending studio confirmation|Profile version|Confirmed against this studio|Manufacturer manual|Operating instructions|specification p\d|Screen p\d|\bp\d{2}\b/;
