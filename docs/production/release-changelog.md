@@ -1334,3 +1334,14 @@ deployment, route smoke and human acceptance.
 | **#2143** | `01-ops/2143-release-receipt.json` | Squash-merged | Incremental typecheck | `6ac62da27`, READY on Vercel Production (`dpl_FYbpbCSyX4ZvaRFxQyWQQoFADs3F`). |
 | **#2156** | `01-ops/2156-release-receipt.json` | Squash-merged | Production apply record for 0388 | `2cf4006f7`, READY on Vercel Production (`dpl_3v2zcDgHCFwkdQepJfXuiMAYVBPM`). |
 | **#2116** | `01-ops/2116-release-receipt.json` | Squash-merged | Membership read during token verification | `8c2b5ab54`, READY on Vercel Production (`dpl_6xnyLwsSMzbbpBedeU6BhMvL2R8A`). |
+| **#2074** | `01-ops/2074-release-receipt.json` | Squash-merged | Invite-only account creation at the auth service (migration not applied to production) | `8b6d9b7b0`, READY on Vercel Production (`dpl_H2DFTtDh38CTq4fbXeGZqfJaAqqE`). |
+| **#2157** | none | Squash-merged | Production record refresh 126 | `0ad6cbecb`, READY on Vercel Production (`dpl_2YWSQJDhXQQjYVde7ScUHxguSzMv`). |
+| **#2144** | `01-ops/2144-release-receipt.json` | Squash-merged | Reuse the e2e build | `9f6bcb051`, READY on Vercel Production (`dpl_GTRcGe8nc8spN7TgM2tyBqp7Xu1q`). |
+| **#2131** | `01-ops/2131-release-receipt.json` | Squash-merged | Concurrent dashboard follow-up reads | `e9e5e28ad`, READY on Vercel Production (`dpl_J8RGAcFBEXHrLM4XyN1uBaia9ecE`). |
+| **#2124** | `01-ops/2124-release-receipt.json` | Squash-merged | Refused SDK resend never frees the attempt | `19a6e4ced`, READY on Vercel Production (`dpl_3edeLvF6VTbVf3orWai92X7fyucf`). |
+| **#2115** | `01-ops/2115-release-receipt.json` | Squash-merged | One refund rule for the appointment row and payment card | `7e2ca24b6`, READY on Vercel Production (`dpl_8UM2xPmbThyLNBT5xsFfNfFz32Q5`). |
+| **#2132** | `01-ops/2132-release-receipt.json` | Squash-merged | Studio-entered named taxes (migration not applied to production) | `f0a9d7677`, READY on Vercel Production (`dpl_8S88fr2XxGykAL86JAThiqZcpQSb`). |
+| **#1780** | `01-ops/1780-release-receipt.json` | Squash-merged | Per-studio machine settings (migration not applied to production) | `0c74c3756`, READY on Vercel Production (`dpl_95oF7EnGpycHiKRNoQPUDgjMhzuT`). |
+| **#2159** | `01-ops/2159-release-receipt.json` | Squash-merged | Migration runner tooling | `8d189a6cd`, READY on Vercel Production (`dpl_FX8TkeAPFJY1abrreSByDsmJaynb`). |
+| **#2146** | `01-ops/2146-release-receipt.json` | Squash-merged | Read-only Taxes card | `ca5b3f30b`, READY on Vercel Production (`dpl_AUrguiZQ94w8UecfgZKkMpk72ZaW`). |
+| **#2160** | `01-ops/2160-release-receipt.json` | Squash-merged | Rollout allow-list on the operator rollouts page | `440e22657`, READY on Vercel Production (`dpl_6BFAmnZ966YUpJRbLcxpBgjFLtB9`). |
