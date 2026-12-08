@@ -1,0 +1,117 @@
+{
+  "about": "hone-migrate perms fingerprint (perms.sql) measured on an owned local stack built production-identical at 305|0408, after each of stages 3-10 pushed in order with the pinned CLI 2.102.0. Keyed by the migration history (rows|max|version-list md5). The apply parity gate needs the value for the first stage's history before; the batch 24-hour read needs the value for the last applied stage's history after. States 314-317 (0433, 0436, 0440, 0441) were measured by the tail package lane with this same perms.sql on its own production-identical stack from 313|0432 (whose value equals the one here). The lookup is by the exact final history, so later batches only add states. State 318|0441 (0435 applied last, --include-all, on 317|0441) was measured by the tail package lane the same way.",
+  "states": [
+    {
+      "history": "305|0408|717ac599fa7071b426ca7f9705f953fa",
+      "catalog": "ALL|5103|634eaf9696bcbf26e7541ced0a0c2f8f",
+      "perms": {
+        "md5": "aed1a842365d643fea35bf52263af6a4",
+        "entries": 1497
+      }
+    },
+    {
+      "history": "306|0408|b533ec0468ae6b03b99fa6609e1472be",
+      "catalog": "ALL|5127|6ff4439808e4b2cde8c78c7e70ef5ffa",
+      "perms": {
+        "md5": "a46b498cf25cd77d54806ef55999c3da",
+        "entries": 1510
+      }
+    },
+    {
+      "history": "307|0408|a94d6860c8dd32c1ced04b5756941059",
+      "catalog": "ALL|5127|9ce3f986266a4d633a587ba00ca39324",
+      "perms": {
+        "md5": "a46b498cf25cd77d54806ef55999c3da",
+        "entries": 1510
+      }
+    },
+    {
+      "history": "308|0408|c705f41e50c2c670d5758b2890257e1f",
+      "catalog": "ALL|5128|d69fd31d733c4b1f52872b8cf3029e0c",
+      "perms": {
+        "md5": "06e2ec0e3f02c54847bb54cd59fb236d",
+        "entries": 1511
+      }
+    },
+    {
+      "history": "309|0413|b78ca30283e78e2639527cfc7468530f",
+      "catalog": "ALL|5149|8516d3fc079cb07eaec6696a110ba82f",
+      "perms": {
+        "md5": "45348aa9db39030ef271080cb3b23f31",
+        "entries": 1518
+      }
+    },
+    {
+      "history": "310|0416|5c17ca6d25b8cb7661059915aa3378d9",
+      "catalog": "ALL|5151|642d9042a936a141efaf99d0edcea263",
+      "perms": {
+        "md5": "6716c9cef533539cc09150a1a60cffbe",
+        "entries": 1519
+      }
+    },
+    {
+      "history": "311|0424|69aacf3de84f06d70787e54346826ab0",
+      "catalog": "ALL|5166|c25095e1611d487f305588232e5cf513",
+      "perms": {
+        "md5": "c4827b3056861f68b9c73a84a1ffaf2a",
+        "entries": 1524
+      }
+    },
+    {
+      "history": "312|0430|686eca6aa3a35378acb0e98f8fa9dcb7",
+      "catalog": "ALL|5213|662ae2be3a27b344297fdcf8f98eaf4c",
+      "perms": {
+        "md5": "24e150f14cb32a92e5baca7ea27b614a",
+        "entries": 1539
+      }
+    },
+    {
+      "history": "313|0432|49f64920267e37de7ea05e91823a5f07",
+      "catalog": "ALL|5308|933c6fd86a7a77851aa7ce9af9f0639a",
+      "perms": {
+        "md5": "2ca12f48cc5eb94a0220f26f2fc0228b",
+        "entries": 1557
+      }
+    },
+    {
+      "history": "314|0433|6fe24f4849f9b710bfccbffb4f404d89",
+      "catalog": "ALL|5318|d32ec59665dc854d22fb044c732485b3",
+      "perms": {
+        "md5": "eaaff7c6360cbbecdfae6cdde4559bcc",
+        "entries": 1561
+      }
+    },
+    {
+      "history": "315|0436|3650f71cc23e92ca46978123557d96e4",
+      "catalog": "ALL|5323|f9db64790d697198909a02b3d3c3c4e2",
+      "perms": {
+        "md5": "2ba80e5dcf947c20d8a3e2bdc5fc1432",
+        "entries": 1564
+      }
+    },
+    {
+      "history": "316|0440|5d566ff83c51482626dbd8bdd190c636",
+      "catalog": "ALL|5325|c36ac3482dfd583f0a67943f813f5861",
+      "perms": {
+        "md5": "97a6d978458a67adf0e01990547b8ac0",
+        "entries": 1565
+      }
+    },
+    {
+      "history": "317|0441|389e2ea10a979d08c4a857fdae49538b",
+      "catalog": "ALL|5327|60b581e761c4ff02ff9b4eb098a2e904",
+      "perms": {
+        "md5": "85ec4baef04d6cbc3d7e4a90fb00d644",
+        "entries": 1566
+      }
+    },
+    {
+      "history": "318|0441|979f21590c9cdcbbe304060e03cace4f",
+      "catalog": "ALL|5384|672556058f57f923b2614c7bfa07fd22",
+      "perms": {
+        "md5": "5b1ef432734b2c3b413a4d0a85ada316",
+        "entries": 1585
+      }
+    }
+  ]
+}

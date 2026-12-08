@@ -173,6 +173,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     areaPhotoCountAction: "staff",
     finishMultiplexSwitchAction: "staff",
   },
+  "app/(app)/settings/machines/switch-actions.ts": {
+    saveStudioMachinesAction: "owner(self)",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
     rememberMachineSelectionAction: "staff",
@@ -1061,6 +1064,8 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
   "lib/email/send-appointment.ts",
+  // Read: runs as the SIGNED-IN user; the machine switches settings code (lib/machines/studio-machine-settings.ts) names get_studio_machine_choices / set_studio_machine_model / set_studio_machine_default through it, and the database re-checks an active owner (or practitioner for the read).
+  "lib/machines/studio-machine-rpc.ts",
   "lib/platform-leads/alert-delivery.ts",
   "lib/rollouts/admin-commands.ts",
   "lib/rollouts/charting-rollout.ts",
