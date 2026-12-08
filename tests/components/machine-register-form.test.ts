@@ -115,9 +115,20 @@ describe("owner page state: reviewed-active models without a published contract 
     return renderToStaticMarkup(await Page());
   };
   const SENIOR_MODES = ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"];
+  it("with the switches on, the machines that cannot be switched on yet are locked with the existing gate's reason", async () => {
+    const none = await load([], true);
+    expect(none).toMatch(/studio-machine-lock-dectro-apilus:xcell-pro"[^>]*>Not published yet\./);
+    expect(none).toMatch(/studio-machine-lock-dectro-apilus:senior-3g"[^>]*>Not published yet\./);
+    expect(none).not.toContain("studio-machine-lock-dectro-apilus:xcell-pur");
+    const failed = await load(null, true);
+    expect(failed).toMatch(/studio-machine-lock-dectro-apilus:senior-3g"[^>]*>Availability could not be checked\. Reload the page\./);
+    const senior = await load(SENIOR_MODES, true);
+    expect(senior).not.toContain("studio-machine-lock-dectro-apilus:senior-3g");
+  });
   it("uses switches and the default picker without registration when the rollout is on", async () => {
     const html = await load(null, true);
-    expect(html).toContain("Machines used in treatments");
+    expect(html).toContain("Dectro");
+    expect(html).toContain("1 of 4 enabled");
     expect(html).toContain("Default machine");
     expect(html).not.toContain("Register a machine");
     expect(html).not.toContain("Registered machines");

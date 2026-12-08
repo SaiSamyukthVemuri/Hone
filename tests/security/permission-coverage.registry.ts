@@ -174,8 +174,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     finishMultiplexSwitchAction: "staff",
   },
   "app/(app)/settings/machines/switch-actions.ts": {
-    setStudioMachineModelAction: "owner(self)",
-    setStudioMachineDefaultAction: "owner(self)",
+    saveStudioMachinesAction: "owner(self)",
   },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
