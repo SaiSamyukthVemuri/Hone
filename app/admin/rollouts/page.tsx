@@ -123,11 +123,13 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
   const reads: Read[] = [];
   for (const rollout of ADMIN_ROLLOUTS) reads.push(await readRollout(admin, rollout.key));
   let studios: Studio[] = [];
+  let studiosFailed = false;
   try {
-    const { data } = await admin.from("studios").select("id, name").order("name", { ascending: true }).limit(500);
-    studios = (data ?? []) as Studio[];
+    const { data, error } = await admin.from("studios").select("id, name").order("name", { ascending: true }).limit(500);
+    if (error || !Array.isArray(data)) studiosFailed = true;
+    else studios = data as Studio[];
   } catch {
-    studios = [];
+    studiosFailed = true;
   }
 
   async function finish(result: RolloutActionResult): Promise<never> {
@@ -142,6 +144,7 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
     <main className="mx-auto max-w-3xl px-5 py-8 md:px-8">
       <h1 className="text-2xl font-semibold">Rollouts</h1>
       {sp.notice ? <p role="status" className={`mt-4 rounded border px-3 py-2 text-sm ${sp.ok === "1" ? "border-green-600" : "border-red-600"}`}>{sp.notice.slice(0, 200)}</p> : null}
+      {studiosFailed ? <p role="alert" data-testid="rollout-studios-error" className="mt-4 rounded border border-red-600 px-3 py-2 text-sm">The studio list could not be read, so no studio can be added right now. Reload to try again.</p> : null}
       {ADMIN_ROLLOUTS.map((rollout, i) => (
         <RolloutSection key={rollout.key} rollout={rollout} read={reads[i]!} studios={studios} actions={{ setMode, add, remove }} />
       ))}

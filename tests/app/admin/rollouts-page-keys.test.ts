@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 type Row = { mode: string; updated_by: string | null; updated_at: string | null; studio_id: string | null; studio_name: string | null; added_by: string | null; added_at: string | null };
-const DB = vi.hoisted(() => ({ rows: {} as Record<string, unknown>, reads: [] as string[], admin: 0 }));
+const DB = vi.hoisted(() => ({ rows: {} as Record<string, unknown>, reads: [] as string[], admin: 0, studiosFail: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       return { data: r ?? [], error: null };
     },
     auth: { admin: { getUserById: async () => ({ data: { user: { email: "op@example.invalid", user_metadata: { full_name: "Op" } } } }) } },
-    from: () => ({ select: () => ({ order: () => ({ limit: async () => ({ data: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Studio A" }, { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name: "Studio B" }] }) }) }) }),
+    from: () => ({ select: () => ({ order: () => ({ limit: async () => DB.studiosFail ? { data: null, error: { message: "boom" } } : ({ data: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Studio A" }, { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name: "Studio B" }], error: null }) }) }) }),
   }),
 }));
 const { default: RolloutsPage } = await import("@/app/admin/rollouts/page");
@@ -34,6 +34,7 @@ beforeEach(() => {
   DB.rows = { charting_new_view_xcell: [row("pilot", ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Studio A"])], machine_switches: [row("off")] };
   DB.reads = [];
   DB.admin = 0;
+  DB.studiosFail = false;
 });
 describe("/admin/rollouts shows every allow-listed rollout", () => {
   it("checks the operator first, then reads exactly the allow-listed keys", async () => {
@@ -78,5 +79,11 @@ describe("/admin/rollouts shows every allow-listed rollout", () => {
       expect(el?.querySelector('[role="alert"]')?.textContent, key).toContain("could not be read");
       expect(el?.querySelectorAll("form").length, key).toBe(0);
     }
+  });
+  it("a failed studio list says so instead of showing an empty list, and the rest of the page still renders", async () => {
+    DB.studiosFail = true;
+    const doc = await render();
+    expect(doc.querySelector('[data-testid="rollout-studios-error"]')?.textContent).toContain("The studio list could not be read");
+    expect(modeOptions(section(doc, "charting_new_view_xcell"))).toEqual(["off", "pilot", "all"]);
   });
 });
