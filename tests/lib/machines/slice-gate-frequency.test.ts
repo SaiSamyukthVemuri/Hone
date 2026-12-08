@@ -37,7 +37,7 @@ describe("the slice gate refuses an unverified frequency directly", () => {
     expect(sliceViolations(without, { acceptDeviceConfirmed: true }).map((v) => v.reason)).toContain("frequency is unverified");
   });
 });
-describe("tightening the gate changes nothing that is offered or published today", () => {
+describe("catalogue availability and publication", () => {
   it("every ACTIVE mode of every catalogue profile still passes the gate cleanly", () => {
     for (const p of MACHINE_CATALOGUE) {
       const active = new Set(p.modes.filter((m) => m.availability === "active").map((m) => m.key));
@@ -48,11 +48,11 @@ describe("tightening the gate changes nothing that is offered or published today
   it("the Senior and Junior 3G v3 first-slice modes are still active", () => {
     const active = (id: string) => MACHINE_CATALOGUE.find((p) => p.profileId === id && p.version === 3)!.modes.filter((m) => m.availability === "active").map((m) => m.key);
     expect(active("dectro-apilus:senior-3g")).toEqual(["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"]);
-    expect(active("dectro-apilus:junior-3g")).toEqual(["flash", "blend", "electrolysis"]);
+    expect(active("dectro-apilus:junior-3g")).toEqual(["thermolysis", "flash", "blend", "omniblend", "electrolysis"]);
   });
-  it("the plan publishes exactly the rows it did before (pinned in xcell-unchanged-guard)", () => {
+  it("the plan publishes twelve 3G modes and one xCell Pur mode", () => {
     const rows = planContractPublication().publish.filter((r) => r.p_machine_profile_id !== "dectro-apilus:xcell-pur");
-    expect(rows.length).toBe(10);
-    expect(planContractPublication().publish.length).toBe(11);
+    expect(rows.length).toBe(12);
+    expect(planContractPublication().publish.length).toBe(13);
   });
 });

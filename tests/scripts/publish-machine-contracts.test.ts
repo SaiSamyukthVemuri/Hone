@@ -20,12 +20,13 @@ describe("machine publication operator entry", () => {
   it("runs on the declared TypeScript compiler, without credentials or a server", () => {
     const { sha256, ...plan } = dryRun();
     expect(sha256).toBe(createHash("sha256").update(JSON.stringify(plan)).digest("hex"));
-    // First slice: the ten v3 modes publish; Junior Thermolysis and OmniBlend (and every v1/v2 contract) are skipped with reasons.
-    // Deliberately 10 + 1: the ten Senior/Junior 3G v3 rows (pinned below) plus the one xCell Pur MultiPlex row.
-    const rows: { p_machine_profile_id: string }[] = plan.publish;
-    expect(rows.filter((r) => r.p_machine_profile_id.endsWith("-3g"))).toHaveLength(10);
+    // First slice: the twelve v3 modes publish (Sam, 5 Dec: Junior Thermolysis and OmniBlend joined the ten); every v1/v2 contract is
+    // skipped with reasons. Deliberately 12 + 1: the Senior/Junior 3G v3 rows plus the one xCell Pur MultiPlex row.
+    const rows: { p_machine_profile_id: string; p_mode_key: string }[] = plan.publish;
+    expect(rows.filter((r) => r.p_machine_profile_id.endsWith("-3g"))).toHaveLength(12);
+    expect(rows.filter((r) => r.p_machine_profile_id === "dectro-apilus:junior-3g").map((r) => r.p_mode_key)).toEqual(["thermolysis", "flash", "blend", "omniblend", "electrolysis"]);
     expect(rows.filter((r) => r.p_machine_profile_id === "dectro-apilus:xcell-pur")).toHaveLength(1);
-    expect(rows).toHaveLength(11);
+    expect(rows).toHaveLength(13);
     expect(plan.skipped.length).toBeGreaterThan(0);
     expect(JSON.stringify(plan)).not.toContain("test-secret-must-not-appear");
   }, 20000);
