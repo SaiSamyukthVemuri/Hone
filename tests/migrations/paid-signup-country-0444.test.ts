@@ -94,6 +94,11 @@ describe("0444 paid signup studio country", () => {
       expected = expected.replace(from, to);
     }
     expect(body(UP, in0444)).toBe(expected);
+    // Every definition of the function in 0444 counts, not just the first: a later create or replace would win at apply.
+    const plain = (sql: string) => sql.replace(/^create or replace function/, "create function");
+    const defs = [...UP.matchAll(new RegExp(`^create (or replace )?function public\\.${_name}\\(`, "gm"))];
+    expect(defs.length).toBeGreaterThanOrEqual(1);
+    for (const d of defs) expect(plain(UP.slice(d.index, UP.indexOf("$$;", d.index) + 3))).toBe(plain(expected));
   });
 
   it("the rollback restores 0437's claim_hone_signup and apply_hone_billing_invoice verbatim", () => {
