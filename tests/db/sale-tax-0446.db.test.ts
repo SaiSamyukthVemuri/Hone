@@ -210,15 +210,18 @@ describe("0446 no tax unless collection is on, the rollout is on and the service
     expect(b.lines).toEqual([]);
   });
   it("a service with no tax choice while collection is on is refused, never billed or settled with zero tax", async () => {
-    const s = await visit({ split: false });
+    const s = await visit();
     await collecting(s, { from: "2020-01-01" });
     expect(await choose(s, "no_tax_configured")).toBe("saved");
     expect((await ensure(s)).result).toBe("tax_unavailable");
-    const settle = await asOwner(s, (q) => q(`select * from public.record_appointment_settlement($1,$2,'paid_cash',8800,null,false)`,
-      [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
-    expect(settle.result).toBe("tax_unavailable");
     expect((await adminQuery(`select 1 from public.visit_bills where studio_id = $1`, [s.studioId])).rowCount).toBe(0);
-    expect((await adminQuery(`select 1 from public.appointment_settlements where studio_id = $1`, [s.studioId])).rowCount).toBe(0);
+    const o = await visit({ split: false });
+    await collecting(o, { from: "2020-01-01" });
+    expect(await choose(o, "no_tax_configured")).toBe("saved");
+    const settle = await asOwner(o, (q) => q(`select * from public.record_appointment_settlement($1,$2,'paid_cash',8800,null,false)`,
+      [o.studioId, o.appointmentId])).then((r) => r.rows[0]);
+    expect(settle.result).toBe("tax_unavailable");
+    expect((await adminQuery(`select 1 from public.appointment_settlements where studio_id = $1`, [o.studioId])).rowCount).toBe(0);
   });
   it("a service cannot carry tax included in the price, so a bill is only ever taxed on top", async () => {
     const s = await visit();
