@@ -3,7 +3,7 @@
   "migrations": {
     "count": 315,
     "last": "0444_paid_signup_studio_country.sql",
-    "sha256": "717d67ebad6322f2a380da05fc98fd64504324d647a0f7c2c423c39bd597cd7d"
+    "sha256": "3e6313fc51e31961284b70f43a6502bdaeb1ddc4c911e81d2467e2ace0349adc"
   },
   "public": {
     "tables": [

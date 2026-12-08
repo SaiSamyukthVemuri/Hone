@@ -9,7 +9,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, asUser, closePool, seedStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asUser, closePool, seedStudio } from "./helpers/harness";
 
 afterAll(closePool);
 
@@ -162,6 +162,69 @@ describe("a studio team's pending invitation does not stop a purchase", () => {
     const inv = await teamInvite(b.email, "practitioner");
     expect((await b.claim()).state).toBe("open");
     expect(await inv.status()).toBe("pending");
+  });
+});
+
+// main's admin path (app/admin/studios/new/actions.ts, before #1878's code) inserts the operator's owner invitation directly
+// as service_role, with no inviter and no operator_origin. Without the guard's rule such a row, made after 0437 is applied
+// and before #1878's code is live, read as a team invitation: the buyer claimed ('open'), paid ('provisioned') a second
+// studio and revoked the operator's invitation. The guard now marks it the operator's.
+async function serviceRoleInvite(studio: string, email: string, role: string, invitedBy: string | null = null) {
+  return adminTx(async (q) => {
+    await q("set local role service_role");
+    return (await q(
+      "insert into public.pending_invitations(studio_id,email,role,display_name,invited_by) values($1,$2,$3,'Invitee',$4) returning id, operator_origin",
+      [studio, email, role, invitedBy],
+    )).rows[0] as { id: string; operator_origin: boolean };
+  });
+}
+async function operatorStudio(email: string) {
+  return (await adminQuery("insert into public.studios(name,owner_email,slug) values('Operator studio',$1,$2) returning id", [
+    email,
+    "s-" + randomUUID(),
+  ])).rows[0].id as string;
+}
+
+describe("main's admin path: a service_role owner invitation with no inviter is the operator's", () => {
+  it("the reviewer's window: the invitation is marked the operator's and the buyer's claim is ineligible", async () => {
+    const b = await buyer();
+    const studio = await operatorStudio(b.email);
+    const inv = await serviceRoleInvite(studio, b.email, "owner");
+    expect(inv.operator_origin).toBe(true);
+    expect((await b.claim()).state).toBe("ineligible");
+    expect((await adminQuery("select status from public.pending_invitations where id=$1", [inv.id])).rows[0].status).toBe("pending");
+    expect((await adminQuery("select count(*)::int as n from public.hone_signup_attempts where user_id=$1", [b.user])).rows[0].n).toBe(0);
+  });
+
+  it("made while Checkout is open: the first payment binds to the operator's studio, provisions none and revokes nothing", async () => {
+    const b = await buyer();
+    const a = await b.claim();
+    expect(a.state).toBe("open");
+    const studio = await operatorStudio(b.email);
+    const inv = await serviceRoleInvite(studio, b.email, "owner");
+    expect(inv.operator_origin).toBe(true);
+    expect(await b.pay(a.id)).toBe("bound_existing");
+    expect((await b.attempt(a.id)).studio_id).toBe(studio);
+    expect((await adminQuery("select status from public.pending_invitations where id=$1", [inv.id])).rows[0].status).not.toBe("revoked");
+  });
+
+  it("CONTROL: team, receptionist, inviter-named, postgres and authenticated inserts are unchanged", async () => {
+    const team = await seedStudio("origin-controls");
+    const mail = () => `ctl-${randomUUID().slice(0, 8)}@example.test`;
+    expect((await serviceRoleInvite(team.studioId, mail(), "practitioner")).operator_origin).toBe(false);
+    expect((await serviceRoleInvite(team.studioId, mail(), "receptionist")).operator_origin).toBe(false);
+    expect((await serviceRoleInvite(team.studioId, mail(), "owner", team.practitionerId)).operator_origin).toBe(false);
+    expect((await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner') returning operator_origin", [
+      team.studioId,
+      mail(),
+    ])).rows[0].operator_origin).toBe(false);
+    const viaOwner = await asUser(team.userId, async (q) =>
+      (await q("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner') returning operator_origin", [
+        team.studioId,
+        mail(),
+      ])).rows[0].operator_origin,
+    );
+    expect(viaOwner).toBe(false);
   });
 });
 
