@@ -17,7 +17,6 @@ import type {
   MachineFrequency,
   Modality,
   Practitioner,
-  ProbeLot,
   ProbeType,
   Session,
   SessionBlock,
@@ -81,13 +80,30 @@ type RequestIdentity =
       rows: Array<Practitioner & { studio: Studio }>;
     };
 
+function unverifiedSubject(accessToken: string): string | null {
+  try {
+    const payload = JSON.parse(Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString("utf8"));
+    return typeof payload?.sub === "string" && payload.sub.length > 0 ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
   const supabase = await createClient();
   const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) return { kind: "anonymous" };
+  // Security: getUser still verifies every request; rows are kept only for the user it returns.
+  const claimedUserId = unverifiedSubject(session.access_token);
+  const speculative = claimedUserId ? loadActiveMembershipRows(supabase, claimedUserId) : null;
+  speculative?.catch(() => undefined);
+  const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser(session.access_token);
   if (!user) return { kind: "anonymous" };
-  const rows = await loadActiveMembershipRows(supabase, user.id);
+  const rows = speculative && user.id === claimedUserId ? await speculative : await loadActiveMembershipRows(supabase, user.id);
   return {
     kind: "authenticated",
     userId: user.id,
@@ -654,53 +670,6 @@ export async function getSessionAudit(
   return (data ?? []) as import("@/lib/types/database").SessionAudit[];
 }
 
-export async function getActiveProbeLots(studioId: string): Promise<ProbeLot[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("probe_lots")
-    .select("*")
-    .eq("studio_id", studioId)
-    .eq("active", true)
-    .order("probe_size", { ascending: true });
-
-  if (error) throw new Error(`Failed to load probe lots: ${dbErrorCode(error)}`);
-  return (data ?? []) as ProbeLot[];
-}
-
-export async function getTodayRosterForStudio(studioId: string): Promise<
-  Array<{ client: Client; sessions: Session[] }>
-> {
-  const supabase = await createClient();
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
-
-  const { data, error } = await supabase
-    .from("sessions")
-    .select("*, client:clients(*)")
-    .eq("studio_id", studioId)
-    .is("deleted_at", null)
-    .gte("started_at", start.toISOString())
-    .lte("started_at", end.toISOString())
-    .order("started_at", { ascending: true });
-
-  if (error) throw new Error(`Failed to load today's roster: ${dbErrorCode(error)}`);
-
-  const grouped = new Map<string, { client: Client; sessions: Session[] }>();
-  for (const row of data ?? []) {
-    const { client, ...session } = row as Session & { client: Client };
-    if (!client) continue;
-    const existing = grouped.get(client.id);
-    if (existing) {
-      existing.sessions.push(session as Session);
-    } else {
-      grouped.set(client.id, { client, sessions: [session as Session] });
-    }
-  }
-  return Array.from(grouped.values());
-}
-
 export type SessionBlockWithEntries = SessionBlock & {
   electrolysis_entries: ElectrolysisEntry[];
   structured_areas: SessionBlockArea[];
@@ -711,34 +680,6 @@ export type SessionWithBlocks = {
   blocks: SessionBlockWithEntries[];
   orphan_entries: ElectrolysisEntry[];
 };
-
-export async function getSessionBlocks(
-  sessionId: string,
-): Promise<SessionBlock[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("session_blocks")
-    .select("*")
-    .eq("session_id", sessionId)
-    .is("deleted_at", null)
-    .order("sort_order", { ascending: true });
-  if (error) throw new Error(`Failed to load session blocks: ${dbErrorCode(error)}`);
-  return (data ?? []) as SessionBlock[];
-}
-
-export async function getSessionBlockById(
-  blockId: string,
-): Promise<SessionBlock | null> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("session_blocks")
-    .select("*")
-    .eq("id", blockId)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (error) throw new Error(`Failed to load block: ${dbErrorCode(error)}`);
-  return (data ?? null) as SessionBlock | null;
-}
 
 export const SESSION_BLOCK_AREA_ID_CHUNK = 50;
 
@@ -891,21 +832,6 @@ export type TreatmentParams = {
   probe_size: string | null;
   machine_frequency: MachineFrequency | null;
 };
-
-export function resolveTreatmentParams(
-  entry: ElectrolysisEntry,
-  block: SessionBlock | null,
-): TreatmentParams {
-  return {
-    mode: block?.mode ?? entry.mode,
-    apilus_modality: block?.apilus_modality ?? entry.apilus_modality,
-    energy_level: block?.energy_level ?? entry.energy_level,
-    minutes_performed: block?.minutes_performed ?? entry.minutes_performed,
-    probe_type: block?.probe_type ?? entry.probe_type,
-    probe_size: block?.probe_size ?? entry.probe_size,
-    machine_frequency: block?.machine_frequency ?? entry.machine_frequency,
-  };
-}
 
 export async function studioHasLegacyMachineHistory(
   studioId: string,

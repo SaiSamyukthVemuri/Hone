@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 305,
-    "last": "0435_machine_switches.sql",
-    "sha256": "3112c5215e7f4a358c191605412ae0b592f41fe851731a9bb8e2b9827cfc2cfc"
+    "count": 309,
+    "last": "0441_team_invitations_final.sql",
+    "sha256": "3ca8bcae0d46363392fbbba7cb07940b5f566b6f665c88853d0b9c444245b22e"
   },
   "public": {
     "tables": [
@@ -14,6 +14,7 @@
       "appointment_settlements",
       "appointments",
       "audit_logs",
+      "auth_signup_policy",
       "block_write_receipts",
       "booking_tracking_consents",
       "calendar_connection_secrets",
@@ -220,6 +221,7 @@
       "audit_actor_is_caller",
       "audit_client_pricing_change",
       "audit_pinned_note_delete",
+      "auth_signup_policy_audit",
       "begin_appointment_email_message",
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
@@ -264,6 +266,7 @@
       "client_budget_context_set_studio_id",
       "client_clinical_notes_before_insert",
       "client_clinical_notes_no_update",
+      "client_consent_signatures_immutable",
       "client_id_photo_actor",
       "client_id_photo_can_read",
       "client_id_photo_consent_granted",
@@ -404,6 +407,9 @@
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hone_before_user_created",
+      "hone_studio_name_is_reserved",
+      "hone_studio_slug_is_reserved",
       "import_legacy_waitlist_entry",
       "imported_treatment_memory_audit_row",
       "initialize_studio_payment_jurisdiction_from_history",
@@ -478,6 +484,7 @@
       "payment_refunds_mirror_attempt",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
+      "pending_invitations_final_status_guard",
       "platform_lead_alerts_guard",
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",
@@ -703,6 +710,7 @@
       "studio_tax_current",
       "studio_tax_settings_guard",
       "studios_admission_mode_guard",
+      "studios_identity_guard",
       "studios_manual_fee_setting_audit",
       "studios_seed_machine_settings_trigger",
       "supersede_appointment_settlement",

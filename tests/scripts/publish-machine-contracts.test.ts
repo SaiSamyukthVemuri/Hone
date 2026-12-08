@@ -7,10 +7,14 @@ import { describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "../..");
 const script = path.join(root, "scripts/publish-machine-contracts.mjs");
-const dryRun = () => JSON.parse(execFileSync(process.execPath, [script, "--dry-run"], {
+// One dry run serves every test: each run compiles the catalogue with the TypeScript
+// compiler (about a second), and the argv, env and tree are identical every time.
+// Lazy, so the compile happens inside the first test that needs it, not at collection.
+let dryRunOutput: ReturnType<typeof JSON.parse> | undefined;
+const dryRun = () => (dryRunOutput ??= JSON.parse(execFileSync(process.execPath, [script, "--dry-run"], {
   cwd: root, encoding: "utf8", timeout: 15000,
   env: { ...process.env, HONE_MACHINE_PUBLICATION_SERVICE_ROLE_KEY: "test-secret-must-not-appear", NEXT_PUBLIC_SUPABASE_URL: "https://hosted.invalid" },
-}));
+})));
 
 describe("machine publication operator entry", () => {
   it("runs on the declared TypeScript compiler, without credentials or a server", () => {
@@ -42,7 +46,6 @@ describe("machine publication operator entry", () => {
 });
 
 describe("--owned-target refusals (no real slot file, no real docker: a temp HOME and a fake docker on PATH)", () => {
-  const { sha256 } = dryRun();
   // A fake `docker` driven by files in its own temp dir: names.txt, port-<container>, label-<container>.
   const fixture = (opts: { holder?: string | null; names?: string[]; ports?: Record<string, string>; labels?: Record<string, string> }) => {
     const dir = mkdtempSync(path.join(tmpdir(), "pub-owned-"));
@@ -62,7 +65,7 @@ esac
     return { dir, home, bin };
   };
   const run = (f: ReturnType<typeof fixture>, env: Record<string, string>) =>
-    spawnSync(process.execPath, [script, "--apply-local", "--owned-target", `--expect-plan=${sha256}`], {
+    spawnSync(process.execPath, [script, "--apply-local", "--owned-target", `--expect-plan=${dryRun().sha256}`], {
       cwd: root, encoding: "utf8", timeout: 30000,
       env: { ...process.env, HOME: f.home, PATH: `${f.bin}:${process.env.PATH}`, HONE_MACHINE_PUBLICATION_SERVICE_ROLE_KEY: "x", ...env },
     });

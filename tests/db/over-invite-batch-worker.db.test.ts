@@ -397,10 +397,15 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
   });
   it("an invitation whose time has run out is refused as invitation_expired: nothing is replaced and the item is untouched", async () => {
     const { f, item } = await refusedItem("rplb");
-    const inv = await swapInInvitation(f, item.entryId, item.itemId, { expiresInSeconds: 2 });
+    const inv = await swapInInvitation(f, item.entryId, item.itemId, { expiresInSeconds: 1 });
     const before = await row(item.itemId);
     const count = await invitations(item.entryId);
-    await new Promise((r) => setTimeout(r, 3_000));
+    // Wait on the DATABASE clock until this invitation's own expiry has passed,
+    // instead of a fixed 3s past a 2s window. The append-only guard forbids
+    // backdating expires_at, so real time has to pass; this waits only as long
+    // as it must.
+    await q(`select pg_sleep(greatest(0, extract(epoch from (expires_at - clock_timestamp())) + 0.05)) from public.new_client_waitlist_invitations where id=$1`, [inv]);
+    expect((await q(`select clock_timestamp() > expires_at as past from public.new_client_waitlist_invitations where id=$1`, [inv]))[0].past, "the invitation's time has not run out yet").toBe(true);
     const rep = await replaceInvitation(db, { studioId: f.studioId, actorUserId: f.userId, entryId: item.entryId, expectedInvitationId: inv });
     expect(rep.ok && rep.result).toBe("invitation_expired");
     expect(await row(item.itemId)).toMatchObject({ state: "failed", reason_class: "delivery_refused", invitation_id: inv, attempts: before.attempts });
@@ -544,7 +549,17 @@ describe("a studio with no open admission round", () => {
     expect(mid.every((i) => i.state === "claimed" && i.reason_class === null && i.invitation_id === null)).toBe(true);
     expect(await rounds(f.studioId)).toEqual({ total: 0, open: 0 });
     expect((await runBatchChunk(deps(() => "accepted", log), FIVE, { mode: "background" })).ok && log.length).toBe(0);
-    await new Promise((res) => setTimeout(res, 5_500));
+    // THE LEASE RUNS OUT. The claim command treats a claimed item as abandoned
+    // once claimed_at < clock_timestamp() - lease, and refuses a lease under 5s,
+    // so this used to sleep 5.5s. Moving claimed_at back 6s is the same fact for
+    // that predicate, reached at once. The line above already proved the lease
+    // holds while it is live.
+    const aged = await q(
+      `update public.waitlist_invitation_batch_items set claimed_at = claimed_at - interval '6 seconds'
+        where studio_id=$1 and state='claimed' and invitation_id is null returning id`,
+      [f.studioId],
+    );
+    expect(aged, "every recipient's claim is aged past its lease").toHaveLength(3);
     const out = await drainWith(deps(() => "accepted", log), FIVE);
     expect(out.filter((o) => o.status === "sent")).toHaveLength(3);
     expect(out.filter((o) => o.status === "skipped")).toHaveLength(0);

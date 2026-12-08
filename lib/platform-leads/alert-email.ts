@@ -1,4 +1,4 @@
-import { escapeHtml } from "@/lib/email/markdown-lite";
+import { escapeHtml } from "@/lib/email/escape-html";
 import { leadDetailPath, type PlatformLeadKind } from "./alert-status";
 
 export type PlatformLeadAlertContent = {

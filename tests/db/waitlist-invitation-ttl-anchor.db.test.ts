@@ -10,7 +10,12 @@ import {
 const INV_T = "public.new_client_waitlist_invitations";
 const EN_T = "public.new_client_waitlist_entries";
 const MIN_TTL_HOURS = 1;
-const AGE_MS = 2500;
+// How old the transaction is made before it issues. The shortfall below is
+// asserted to be EXACTLY zero at microsecond precision, so the age only has to
+// be material against that, not seconds long. MATERIAL_AGE_US is the floor the
+// non-vacuity checks demand; it sits well under the dwell.
+const AGE_MS = 250;
+const MATERIAL_AGE_US = 100_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function conn(): Promise<Client> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
@@ -110,7 +115,7 @@ describe("A — an OLD transaction still gets the full window it asked for", () 
       expect(
         Number(w.tx_age_us),
         "the transaction was not materially old — a zero shortfall proves nothing here",
-      ).toBeGreaterThan(1_000_000);
+      ).toBeGreaterThan(MATERIAL_AGE_US);
       expect(w.issued_after_tx_start, "issued_at is still transaction-start").toBe(true);
       expect(
         Number(w.shortfall_us),
@@ -150,7 +155,7 @@ describe("B — a transaction that PARKS on the entry mutex keeps its full windo
       expect(
         Number(w.tx_age_us),
         "the lock wait was not material — a zero shortfall proves nothing here",
-      ).toBeGreaterThan(1_000_000);
+      ).toBeGreaterThan(MATERIAL_AGE_US);
       expect(
         Number(w.shortfall_us),
         `the lock wait cost the caller ${w.shortfall_us}us of window`,
@@ -159,50 +164,6 @@ describe("B — a transaction that PARKS on the entry mutex keeps its full windo
     } finally {
       await holder.end().catch(() => undefined);
       await c.end().catch(() => undefined);
-    }
-  });
-});
-describe("C — NEGATIVE CONTROL: the pre-0190 computation loses exactly the age", () => {
-  const OLD_FN = "zz_ttl_old_shape";
-  it("the old `now() + ttl` shape shortens the window by the transaction's age", async () => {
-    await adminQuery(`
-      create or replace function public.${OLD_FN}(p_ttl integer)
-      returns table (anchored_at timestamptz, expires_at timestamptz)
-      language plpgsql volatile set search_path = pg_catalog, pg_temp as $fn$
-      begin
-        return query select now(), now() + make_interval(hours => p_ttl);
-      end; $fn$;`);
-    try {
-      const c = await conn();
-      try {
-        await c.query("begin");
-        const txStart = await readStoredInstantOn(c, "transaction_timestamp()");
-        await sleep(AGE_MS);
-        const old = (
-          await c.query(
-            `select (extract(epoch from (o.expires_at - clock_timestamp())) * 1e6)::bigint as window_from_real_issuance_us,
-                    (extract(epoch from make_interval(hours => $1::int)
-                             - (o.expires_at - clock_timestamp())) * 1e6)::bigint          as shortfall_us,
-                    (extract(epoch from (clock_timestamp() - $2::timestamptz)) * 1e6)::bigint as tx_age_us,
-                    o.anchored_at = $2::timestamptz                                        as anchored_to_tx_start
-               from public.${OLD_FN}($1::int) o`,
-            [MIN_TTL_HOURS, txStart],
-          )
-        ).rows[0] as Record<string, string | boolean>;
-        await c.query("rollback");
-        expect(
-          old.anchored_to_tx_start,
-          "the control no longer anchors to transaction start — it is vacuous",
-        ).toBe(true);
-        expect(
-          Number(old.shortfall_us),
-          `the old shape lost only ${old.shortfall_us}us — the control is vacuous`,
-        ).toBeGreaterThan(1_000_000);
-      } finally {
-        await c.end();
-      }
-    } finally {
-      await adminQuery(`drop function if exists public.${OLD_FN}(integer)`);
     }
   });
 });

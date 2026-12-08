@@ -2,33 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { captureConsole } from "../lib/sms/helpers/log-capture";
 
-// ===========================================================================
-// MSG-LOG-RAW-ERROR-3. Investigation of #1106's raw-error log paths at
-// production 9488913d, as SYNTHETIC reproductions.
-//
-// Each case plants a synthetic recipient address and phone in the error a
-// provider or Postgres would hand back, drives the REAL function, and asserts
-// what reached the console. Nothing here reads production logs or customer
-// data, sends a message, or touches a hosted service.
-//
-// Three paths wrote raw error text and #1138's source contract could not see
-// them, because the value reaches the log call under a name that is not
-// error-like (a local `raw`, a result's `detail`, a stringified `message`):
-//   * lib/sessions/block-command-errors.ts and session-command-errors.ts, the
-//     default "unmapped RPC failure" logger (the Postgres message);
-//   * lib/stripe/setup-intent.ts, whose `detail` (a Postgres message or the
-//     Stripe SDK's message) app/portal/payment-method-actions.ts logs;
-//   * lib/billing/auto-payment-receipt.ts, which logged String(err) when the
-//     receipt sender threw synchronously.
-// The cases for those three fail on 9488913d and pass with this change. The
-// remaining cases pin paths that were examined and are NOT reachable, so a
-// regression there fails here rather than in a log drain.
-// ===========================================================================
+// Synthetic reproductions: each case plants a synthetic recipient address and phone in the error a provider or Postgres
+// returns, drives the REAL function, and asserts what reached the console. No production logs, customer data, sends or
+// hosted services.
+// Security: three paths logged raw error text under names that are not error-like (a local `raw`, a result's `detail`, a
+// stringified `message`), so a source contract could not see them. The NOT REACHABLE cases pin paths that were examined.
 
 vi.mock("server-only", () => ({}));
 
 const createCustomer = vi.hoisted(() => vi.fn());
-// HON-90: the studio's platform is resolved from its verified jurisdiction row; this test is about a Canadian studio (the existing CA client).
+// The studio's platform is resolved from its verified jurisdiction row; this test is about a Canadian studio (the existing CA client).
 vi.mock("@/lib/stripe/studio-platform", async () => {
   // A Canadian studio: its platform resolves to the existing CA client (0402 records CA for every pre-existing account).
   const server = await import("@/lib/stripe/server");
@@ -61,9 +44,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---------------------------------------------------------------------------
-// DEFECT 1: the command-error mappers' default logger wrote the Postgres message
-// ---------------------------------------------------------------------------
+// DEFECT 1: the command-error mappers' default logger wrote the Postgres message.
 describe("block and session command mappers log a code, never the Postgres message", () => {
   const pgError = { code: "22P02", message: `invalid input syntax for type uuid: "${EMAIL}"` };
 
@@ -111,10 +92,7 @@ describe("block and session command mappers log a code, never the Postgres messa
   });
 });
 
-// ---------------------------------------------------------------------------
-// DEFECT 2: setup-intent's `detail` (logged by the portal action) carried the
-// Postgres message and the Stripe SDK's message
-// ---------------------------------------------------------------------------
+// DEFECT 2: setup-intent's `detail` (logged by the portal action) carried the Postgres and Stripe SDK messages.
 describe("Stripe customer provisioning returns a closed detail", () => {
   type Rpc = { data: unknown; error: { code?: string; message: string } | null };
   function admin(handlers: { claim?: Rpc; complete?: Rpc }) {
@@ -222,9 +200,7 @@ describe("Stripe customer provisioning returns a closed detail", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// DEFECT 3: a synchronous throw from the receipt sender was logged as String(err)
-// ---------------------------------------------------------------------------
+// DEFECT 3: a synchronous throw from the receipt sender was logged as String(err).
 describe("the automatic receipt logs a class when the sender throws", () => {
   const ARGS = { attemptId: "att-1", studioId: "st-1", practitionerId: "pr-1" };
   const CHARGE = {
@@ -266,9 +242,7 @@ describe("the automatic receipt logs a class when the sender throws", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// NOT REACHABLE: examined, and pinned so a regression fails here
-// ---------------------------------------------------------------------------
+// NOT REACHABLE: examined, and pinned so a regression fails here.
 describe("examined and not reachable", () => {
   it("SMS: an exception whose message is the recipient logs one fixed tag", async () => {
     const { logSmsFailure } = await import("@/lib/sms/send-appointment");

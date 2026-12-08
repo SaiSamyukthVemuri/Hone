@@ -18,10 +18,6 @@ export const NO_PULSE_TOUCHED: PulseTouched = { count: false, delay: false };
 export function pulseTouchedFromRecord(entry: { pulse_count?: number | null; pulse_delay_seconds?: number | null } | null | undefined): PulseTouched {
   return { count: entry?.pulse_count != null, delay: entry?.pulse_delay_seconds != null };
 }
-export function mergeTouched(a: PulseTouched, b: PulseTouched): PulseTouched {
-  return { count: a.count || b.count, delay: a.delay || b.delay };
-}
-
 export type ModeBag = { readings: ModeReadings; pulseTouched: PulseTouched };
 export type ModeBags = Record<string, ModeBag>;
 
@@ -88,9 +84,4 @@ export function hiddenBagsNotice(modes: string[]): string | null {
   if (names.length > 0) parts.push(`${names.join(" and ")} readings ${names.length > 1 ? "are" : "is"} kept in this draft and will not be saved.`);
   if (modes.includes("")) parts.push("Readings entered before a mode was chosen are kept in this draft and will not be saved.");
   return parts.length > 0 ? parts.join(" ") : null;
-}
-
-export function pulseTouchedDiffersFromRecord(t: PulseTouched, entry: Parameters<typeof pulseTouchedFromRecord>[0]): boolean {
-  const base = pulseTouchedFromRecord(entry);
-  return t.count !== base.count || t.delay !== base.delay;
 }

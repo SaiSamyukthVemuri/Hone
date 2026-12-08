@@ -1296,3 +1296,41 @@ deployment, route smoke and human acceptance.
 | **#2070** | `01-ops/2070-release-receipt.json` | Squash-merged | Two browser workers per runner | `cb3c658e0`, READY on Vercel Production (`dpl_7nPDyaAVx1FC3FMVdzDFds46fDs5`). |
 | **#2064** | `01-ops/2064-release-receipt.json` | Squash-merged | Payment-state read ordering | `2e5c4793e`, READY on Vercel Production (`dpl_EPmcaL2bT2SCrXQDtUtG8wvv2N5s`). |
 | **#2058** | `01-ops/2058-release-receipt.json` | Squash-merged | Dashboard read ordering | `f8f8d0fb0`, READY on Vercel Production (`dpl_Eyd7a8XchKMjzEd2ozji7c6aJvDw`). |
+| **#2072** | none | Squash-merged | Production record refresh 121 | `bc9b480f1`, READY on Vercel Production (`dpl_DmHFyodDrUkJndPsPyjtHcGRVLTG`). |
+| **#2033** | `01-ops/2033-release-receipt.json` | Squash-merged | Google Calendar lock and dead-code cleanup | `ee4415d98`, READY on Vercel Production (`dpl_GcqBob8NnH3mQG2mggirsBFsutn7`). |
+| **#2066** | `01-ops/2066-release-receipt.json` | Squash-merged | Local session verification in middleware | `ae9733e6c`, READY on Vercel Production (`dpl_CEdmMGKb3fVH85zVMTb3hzimPkGK`). |
+| **#2079** | `01-ops/2079-release-receipt.json` | Squash-merged | Payment state and refund panel test | `288a0801e`, READY on Vercel Production (`dpl_5gqJutcsWqxK51B7BYNSKdcVZ1r6`). |
+| **#2073** | `01-ops/2073-release-receipt.json` | Squash-merged | Guard test comment cleanup | `bb0d57e72`, READY on Vercel Production (`dpl_7ynB5KM8H2AnCNUAZUKEiTXyEbtu`). |
+| **#2084** | `01-ops/2084-release-receipt.json` | Squash-merged | DB test cleanup | `5843ad749`, READY on Vercel Production (`dpl_499LmjHpoh32w2SuiupYmnwLeqtR`). |
+| **#2083** | `01-ops/2083-release-receipt.json` | Squash-merged | Simplification audit archive | `a704d0a9f`, READY on Vercel Production (`dpl_Eb1221oVWysoghkXaaBioZv7tCnk`). |
+| **#2080** | `01-ops/2080-release-receipt.json` | Squash-merged | Unreferenced export deletion | `2015d0997`, READY on Vercel Production (`dpl_EjJV84CYGN8BMToqSgxDMyhM1y2r`). |
+| **#2081** | `01-ops/2081-release-receipt.json` | Squash-merged | Shared email escapeHtml | `0c08fd697`, READY on Vercel Production (`dpl_3UgasAnEi5wUT3qHPeQXwNrW9pc7`). |
+| **#2095** | `01-ops/2095-release-receipt.json` | Squash-merged | Test fixed-wait reduction | `1fd57fc07`, READY on Vercel Production (`dpl_7JCnkMLf2vwEmdhaVaWeSQKVKJVu`). |
+| **#2104** | none | Squash-merged | Production record refresh 122 | `9c2f9413f`, READY on Vercel Production (`dpl_S8GZCVQZRE2o4se6odEBYrVJFUCP`). |
+| **#2093** | `01-ops/2093-release-receipt.json` | Squash-merged | Capacity-off selector browser test | `2cef4f2dd`, READY on Vercel Production (`dpl_AXdGCEEZ5g1xiXgSo2gGYHCuyS5f`). |
+| **#2075** | `01-ops/2075-release-receipt.json` | Squash-merged | User text kept inside its field | `17ccff529`, Vercel Production build `dpl_BSoRk5Fhi6RMHtkv74fFJzAwNjsi` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2096** | `01-ops/2096-release-receipt.json` | Squash-merged | Daily invitation email cap | `8c41088b2`, READY on Vercel Production (`dpl_EdozhbYE8YxnZ7dU28e58YShwkuw`). |
+| **#2109** | `01-ops/2109-release-receipt.json` | Squash-merged | DB test session release | `17f64a8d8`, READY on Vercel Production (`dpl_3ZtyMW8ZbZGbUuxu96c9fm7zFprm`). |
+| **#2100** | `01-ops/2100-release-receipt.json` | Squash-merged | Removed-member token test | `27157c989`, READY on Vercel Production (`dpl_BwqMqHc75Q7G1UZZkPgPs1mtSK9v`). |
+| **#2111** | `01-ops/2111-release-receipt.json` | Squash-merged | DB lane fixed-wait removal | `e79b2f1c8`, READY on Vercel Production (`dpl_4Ujd3YhpyuZbBQ9aRzsHn92YpNZL`). |
+| **#2113** | `01-ops/2113-release-receipt.json` | Squash-merged | Shared work in slow unit files | `06c55232d`, READY on Vercel Production (`dpl_HPsTtpamxwWunCbubX3NKFmKiqZe`). |
+| **#2099** | `01-ops/2099-release-receipt.json` | Squash-merged | Feedback spec transition waits | `f73a07f69`, READY on Vercel Production (`dpl_6zAhrphwxRb4mY56YspRDHU2kdvz`). |
+| **#2103** | `01-ops/2103-release-receipt.json` | Squash-merged | Contention spec write waits | `7d377e528`, READY on Vercel Production (`dpl_9r2xUBdqb1zq6S9owXxG7hAMwnZr`). |
+| **#2101** | `01-ops/2101-release-receipt.json` | Squash-merged | Reserved booking links and studio names (migration not applied to production) | `8e788f73c`, READY on Vercel Production (`dpl_EQQw467kkgmTcZT4QcRNEESSPjkD`). |
+| **#2133** | none | Squash-merged | Production record refresh 123 | `ee2224d8c`, READY on Vercel Production (`dpl_Foo7xPYgAk6CJkmy3mJnpjix2SHD`). |
+| **#2123** | `01-ops/2123-release-receipt.json` | Squash-merged | Single-rate tax pilot entry point | `dfe71596d`, READY on Vercel Production (`dpl_D9yaevNPvsPkq9WGDXUE45FmT41D`). |
+| **#2125** | `01-ops/2125-release-receipt.json` | Squash-merged | Findings go to Linear | `ae548644f`, READY on Vercel Production (`dpl_2mXVQCpiq8VvW6PuBSSg33eoWWyo`). |
+| **#2071** | `01-ops/2071-release-receipt.json` | Squash-merged | Immediate navigation feedback | `4b26918e8`, READY on Vercel Production (`dpl_6wYN7YwNKdS3KaUDxvnqXFNap4nU`). |
+| **#2076** | `01-ops/2076-release-receipt.json` | Squash-merged | Practitioner sign-in rate limit | `c781371a3`, READY on Vercel Production (`dpl_3zmUv9W6Rkho7znzDSBoK28eDuX5`). |
+| **#2129** | `01-ops/2129-release-receipt.json` | Squash-merged | Immutable consent signature (migration not applied to production) | `14e027d1d`, READY on Vercel Production (`dpl_4rjjwdSccR2DLuqTdj9U8h9uWBnV`). |
+| **#2119** | `01-ops/2119-release-receipt.json` | Squash-merged | Lead-alert worker released on a failed assertion | `209b519c7`, READY on Vercel Production (`dpl_DzthtTjEznxUQdpJa7n5TqEWKpdv`). |
+| **#2135** | `01-ops/2135-release-receipt.json` | Squash-merged | Eight unreferenced modules deleted | `00bd1d620`, READY on Vercel Production (`dpl_3JPNcFEQvVSwHtyDyrUxtrw1bwyg`). |
+| **#2130** | `01-ops/2130-release-receipt.json` | Squash-merged | Final team-invitation status (migration not applied to production) | `e9deb88d8`, READY on Vercel Production (`dpl_4mJUjPkxLJ8kwbFmim4N5q4JznSq`). |
+| **#2126** | `01-ops/2126-release-receipt.json` | Squash-merged | Unit-lane compile cache | `015ff4409`, READY on Vercel Production (`dpl_6StY14obhWDeuaFBPw3z8ohS3E8U`). |
+| **#2141** | none | Squash-merged | Production record refresh 124 | `2fd3467bc`, READY on Vercel Production (`dpl_ETA3WnaEeBVHHLGSsLYb8RmNu2Lm`). |
+| **#2150** | none | Squash-merged | Production record refresh 125 | `3ce4d4992`, READY on Vercel Production (`dpl_6hJzdFr8fgmuWdpKNn4xPmS1kHGw`). |
+| **#2154** | `01-ops/2154-release-receipt.json` | Squash-merged | Production apply record for 0387 | `00d735050`, READY on Vercel Production (`dpl_4o8wGHrXjSjPdKUSJwTGMeXaFBGM`). |
+| **#2134** | `01-ops/2134-release-receipt.json` | Squash-merged | Re-invite after revoke test | `d179dabd2`, READY on Vercel Production (`dpl_HhdASUY3mWD4cDXxro8t8dHPeZxs`). |
+| **#2143** | `01-ops/2143-release-receipt.json` | Squash-merged | Incremental typecheck | `6ac62da27`, READY on Vercel Production (`dpl_FYbpbCSyX4ZvaRFxQyWQQoFADs3F`). |
+| **#2156** | `01-ops/2156-release-receipt.json` | Squash-merged | Production apply record for 0388 | `2cf4006f7`, READY on Vercel Production (`dpl_3v2zcDgHCFwkdQepJfXuiMAYVBPM`). |
+| **#2116** | `01-ops/2116-release-receipt.json` | Squash-merged | Membership read during token verification | `8c2b5ab54`, READY on Vercel Production (`dpl_6xnyLwsSMzbbpBedeU6BhMvL2R8A`). |

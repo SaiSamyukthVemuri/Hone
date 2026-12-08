@@ -27,12 +27,16 @@ const h = vi.hoisted(() => ({
   clientError: null as unknown,
   order: [] as string[],
   heldSignal: (() => {}) as () => void,
+  sdk: null as Stripe | null,
 }));
 const fakeStripe = {
+  on: (event: "request", handler: (e: Stripe.RequestEvent) => void) => h.sdk?.on(event, handler),
+  off: (event: "request", handler: (e: Stripe.RequestEvent) => void) => h.sdk?.off(event, handler),
   paymentIntents: {
-    create: async (_params: unknown, opts: { idempotencyKey: string }) => {
+    create: async (params: unknown, opts: { idempotencyKey: string }) => {
       h.createKeys.push(opts.idempotencyKey);
       h.createOpts.push(opts as unknown as Record<string, unknown>);
+      if (h.sdk) return h.sdk.paymentIntents.create(params as Stripe.PaymentIntentCreateParams, opts);
       if (h.createReply) return h.createReply;
       throw h.createError;
     },
@@ -223,6 +227,7 @@ beforeEach(() => {
   h.order = [];
   h.holdNext = null;
   h.heldSignal = () => {};
+  h.sdk = null;
   h.rows = {
     payment_charge_attempts: ATTEMPT_ROW,
     client_payment_methods: {
@@ -404,7 +409,7 @@ describe("a refused REPLAY of an ambiguous first request never frees the appoint
     expect(feePrepareBlock([att], "late_cancel", NOW)).toBeNull();
   });
 });
-describe("a fee is sent once per call: no SDK-level resend with the same key", () => {
+describe("one idempotency key per fee attempt: an SDK resend reuses that key", () => {
   it("the fee create carries maxNetworkRetries: 0 as a per-request option", async () => {
     h.createReply = OK_PI;
     await run();
@@ -435,6 +440,21 @@ describe("a fee is sent once per call: no SDK-level resend with the same key", (
     expect(feePrepareBlock([att], "late_cancel", now)).not.toBeNull();
     expect(feePrepareBlock([att], "no_show", now)).not.toBeNull();
     expect(feeExecuteBlock({ id: "other", created_at: "2026-11-12T11:00:00.000Z" }, [att], now)).not.toBeNull();
+  });
+  it("an ECONNRESET first send is resent by the SDK even at maxNetworkRetries: 0, under the SAME key", async () => {
+    const sentKeys: Array<string | undefined> = [];
+    let sends = 0;
+    const fetchFn = async () => {
+      sends += 1;
+      if (sends === 1) throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+      return new Response(JSON.stringify({ ...OK_PI, object: "payment_intent" }), { status: 200, headers: { "content-type": "application/json", "request-id": "req_test" } });
+    };
+    h.sdk = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+    h.sdk.on("request", (e: Stripe.RequestEvent) => sentKeys.push(e.idempotency_key));
+    await run();
+    expect(h.createKeys, "the runner asked for one create").toHaveLength(1);
+    expect(sentKeys.length, "the SDK sent it twice").toBe(2);
+    expect(new Set(sentKeys), "every send carried the attempt's one key").toEqual(new Set([h.createKeys[0]]));
   });
   it("negative control: remove the option and the first test fails", async () => {
     const src = readFileSync(join(__dirname, "../../../lib/billing/session-payment-charge.ts"), "utf8");
@@ -614,5 +634,57 @@ describe("0351 post-claim read: the owner's settings are read once more before t
     h.onClaim = () => { h.rows = { ...h.rows, studios: { ...(h.rows.studios as object), no_show_fee_enabled: false } }; };
     const r = await run();
     expect(JSON.stringify(r)).not.toMatch(/turned off for this studio|settings changed after this fee was prepared/);
+  });
+});
+describe("B3 (HON-165) fee path: a refused SDK resend after a lost first send never frees the appointment", () => {
+  function sdkWithLostFirstSend(refusal: { status: number; body: unknown }) {
+    let sends = 0;
+    const fetchFn = async () => {
+      sends += 1;
+      if (sends === 1) throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+      return new Response(JSON.stringify(refusal.body), { status: refusal.status, headers: { "content-type": "application/json", "request-id": "req_test" } });
+    };
+    return new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+  }
+  const REFUSALS: Array<[string, { status: number; body: unknown }]> = [
+    ["401", { status: 401, body: { error: { type: "invalid_request_error", message: "Invalid API Key provided" } } }],
+    ["403", { status: 403, body: { error: { type: "invalid_request_error", message: "The provided key does not have access to account" } } }],
+  ];
+  const NOW = new Date();
+  const rowAfter = () => {
+    const merged: Record<string, unknown> = { status: "pending_stripe", stripe_payment_intent_id: null, stripe_status: null, charged_at: null };
+    for (const u of h.updates) Object.assign(merged, u);
+    return {
+      id: ATTEMPT, charge_type: "no_show" as const, status: merged.status as string, created_at: "2026-11-12T10:00:00.000Z",
+      updated_at: NOW.toISOString(), failure_code: (merged.failure_code as string) ?? null,
+      stripe_payment_intent_id: (merged.stripe_payment_intent_id as string) ?? null, stripe_status: (merged.stripe_status as string) ?? null,
+      charged_at: (merged.charged_at as string) ?? null, stripe_charge_id: null,
+    };
+  };
+  for (const reason of ["no_show_fee", "late_cancellation_fee"]) {
+    for (const [name, refusal] of REFUSALS) {
+      it(`${reason}: ECONNRESET first send at maxNetworkRetries 0, resend refused ${name}: pending, no 'no intent' fact, appointment still blocked`, async () => {
+        h.rows = { ...h.rows, payment_charge_attempts: { ...(h.rows.payment_charge_attempts as object), charge_reason: reason } };
+        h.sdk = sdkWithLostFirstSend(refusal);
+        const r = await run();
+        expect(h.createOpts[0]).toMatchObject({ maxNetworkRetries: 0 });
+        expect({
+          outcome: r.outcome,
+          wroteFailed: h.updates.some((u) => u.status === "failed"),
+          recordedNoIntent: h.updates.some((u) => u.stripe_status === "no_intent_created"),
+        }).toEqual({ outcome: "needs_manual_review", wroteFailed: false, recordedNoIntent: false });
+        const att = rowAfter();
+        expect(feePrepareBlock([att], "late_cancel", NOW), "prepare of the other type").not.toBeNull();
+        expect(feePrepareBlock([att], "no_show", NOW), "prepare of the same type").not.toBeNull();
+        expect(feeExecuteBlock({ id: "other-attempt", created_at: "2026-11-12T11:00:00.000Z" }, [att], NOW), "execute of another attempt").not.toBeNull();
+      });
+    }
+  }
+  it("control: a 401 on the ONLY send (no lost send before it) still records failed and frees the appointment", async () => {
+    const fetchFn = async () => new Response(JSON.stringify(REFUSALS[0][1].body), { status: 401, headers: { "content-type": "application/json" } });
+    h.sdk = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+    await run();
+    expect(h.updates.some((u) => u.stripe_status === "no_intent_created")).toBe(true);
+    expect(feePrepareBlock([rowAfter()], "late_cancel", NOW)).toBeNull();
   });
 });
