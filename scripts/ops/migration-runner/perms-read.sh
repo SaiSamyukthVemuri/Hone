@@ -15,7 +15,7 @@ trap 'echo "STOP: interrupted; credentials cleared. Do not retry." >&2; exit 130
 die() { echo "STOP: $*" >&2; exit 1; }
 sha() { shasum -a 256 -- "$1" | cut -d' ' -f1; }
 strip() { LC_ALL=C sed $'s/\033\\[[0-9;]*[A-Za-z]//g' "$1"; }
-mask() { LC_ALL=C sed -E -e 's#postgres(ql)?://[^ ]*#<url>#g' -e 's#([Uu]ser|[Hh]ost|[Hh]ostaddr|[Dd]bname)=[^ ,)]*#\1=<masked>#g' -e 's#[A-Za-z0-9.-]*\.(supabase\.(co|com)|amazonaws\.com|invalid)#<host>#g'; }
+mask() { LC_ALL=C sed -E -e 's#postgres(ql)?://[^ ]*#<url>#g' -e 's#([Uu]ser|[Hh]ost|[Hh]ostaddr|[Dd]bname)=[^ ,)]*#\1=<masked>#g' -e 's#([Uu]ser|[Rr]ole) "[^"]*"#\1 <masked>#g' -e 's#[A-Za-z0-9.-]*\.(supabase\.(co|com)|amazonaws\.com|invalid)#<host>#g'; }
 is_auth_failure() { strip "$1" | grep -qiE 'authenticat|28P01|28000|password|banned|circuit|SASL|tenant or user not found'; }
 
 [ $# -eq 2 ] || die "usage: perms-read.sh META_DIR PERMS_SQL"

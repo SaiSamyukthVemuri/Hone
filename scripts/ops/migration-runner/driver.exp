@@ -287,7 +287,24 @@ proc push_gate {idx} {
 proc arm {v s} {
   global R
   set f [open "$R/runner-v2/IN-FLIGHT-STAGE" w 0600]; puts $f "$v $s [clock format [clock seconds] -format %Y-%m-%dT%H:%M:%SZ -gmt 1]"; close $f
+  provisional $v "recorded when APPLY was typed"
   return "APPLY"
+}
+proc provisional {v when} {
+  global RUNDIR TS pending_v pending_lines
+  set pending_lines [list \
+    "APPLY: ONE-COMMAND RESULT: UNKNOWN -> reconcile (PROVISIONAL: $when; the run stopped before this stage's own result was complete)" \
+    "READ-BACK: not judged by the runner" \
+    "RECONCILE: UNKNOWN (the run may have stopped during it; the APPLY-STATE marker or its archived copy shows which). Next, with OPS: hone-migrate.zsh readback --stages <file> --stage $v. Never rerun apply." \
+    "Full log (masked; holds no credential): $RUNDIR/transcript.txt"]
+  set f [open "$RUNDIR/$v-FINAL-RESULT.txt" w 0600]; puts -nonewline $f "$v FINAL RESULT ($TS UTC)\n[join $pending_lines "\n"]\n"; close $f
+  set_result $v "UNKNOWN -> reconcile (provisional: the push was started; the run stopped before this stage's result was complete)"
+  set pending_v $v
+}
+proc ledger {v s recf} {
+  if {[lindex [steps ledger $v $s $recf] 0] == 0} { return 1 }
+  say "STOP: $v is reconciled (record $recf) but the runner ledger could not be written. Tell OPS; a 24-hour read needs it."
+  return 0
 }
 proc disarm {} { global R; file delete -force "$R/runner-v2/IN-FLIGHT-STAGE" }
 proc may_reconcile {s} {
@@ -342,15 +359,8 @@ proc apply_stage {st} {
   set buf $cbuf
   set word [marker_word]
   if {$word ne ""} {
-    set pending_lines [list \
-      "APPLY: ONE-COMMAND RESULT: UNKNOWN -> reconcile (PROVISIONAL: recorded when the sealed apply script returned with marker word $word, exit $rc; the run stopped before this stage's own result was complete)" \
-      "READ-BACK: not judged by the runner" \
-      "RECONCILE: not run by the runner. Next, with OPS: hone-migrate.zsh readback --stages <file> --stage $v. Never rerun apply." \
-      "Full log (masked; holds no credential): $RUNDIR/transcript.txt"]
-    set f [open "$RUNDIR/$v-FINAL-RESULT.txt" w 0600]; puts -nonewline $f "$v FINAL RESULT ($TS UTC)\n[join $pending_lines "\n"]\n"; close $f
-    set_result $v "UNKNOWN -> reconcile (provisional: the push was started; the run stopped before this stage's result was complete)"
-    set pending_v $v
-  } else { disarm }
+    provisional $v "recorded when the sealed apply script returned with marker word $word, exit $rc"
+  } else { disarm; if {$pending_v eq $v} { set pending_v "" } }
   set reason ""
   foreach {- x} [regexp -all -inline -line {STOP: ([^\n]*)} $buf] { set reason $x }
   if {$word eq ""} {
@@ -372,7 +382,7 @@ proc apply_stage {st} {
     set r [steps reconcile $s]
     if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} {
       set recn "done by the runner (marker archived, record $recf)"
-      steps ledger $v $s $recf
+      if {![ledger $v $s $recf]} { set recn "done (marker archived, record $recf) but the runner ledger was NOT written"; set outcome "APPLIED+VERIFIED (runner ledger NOT written)" }
       disarm
     } else { set recn "refused or failed: run the reconcile with OPS"; set outcome "APPLIED+VERIFIED (reconcile did NOT clear the marker)" }
   } elseif {$outcome eq "UNKNOWN -> reconcile" && !$interrupted} {
@@ -383,7 +393,7 @@ proc apply_stage {st} {
       set recn "refused: the marker does not belong to $v; run the reconcile with OPS"
       if {[may_reconcile $s]} {
         set r [steps reconcile $s]
-        if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} { set recn "done after the separate read-back passed (record $recf)"; steps ledger $v $s $recf; disarm } else { set recn "refused or failed: run the reconcile with OPS" }
+        if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} { set recn "done after the separate read-back passed (record $recf)"; if {![ledger $v $s $recf]} { append recn "; the runner ledger was NOT written" }; disarm } else { set recn "refused or failed: run the reconcile with OPS" }
       }
     } else { set rbv "NOT PASS"; set recn "not run: the read-back did not pass; the APPLY-STATE marker stays" }
   } elseif {$outcome eq "UNKNOWN -> reconcile"} {
@@ -457,13 +467,13 @@ if {$mode eq "readback"} {
   check_ref $v
   lassign [run_readback $v $s "requested by hand"] rc buf
   set ok [regexp "WINDOW S1 READ-BACK \\($v\\): OVERALL PASS" $buf]
-  set recn "not run"
+  set recn "not run"; set lfail 0
   if {$ok && [marker_word] ne "" && [may_reconcile $s]} {
     set r [steps reconcile $s]
-    if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} { set recn "done (record $recf)"; steps ledger $v $s $recf; disarm }
+    if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} { set recn "done (record $recf)"; if {![ledger $v $s $recf]} { append recn "; the runner ledger was NOT written"; set lfail 1 }; disarm }
   }
   final_result $v [list "READ-BACK: [expr {$ok ? "OVERALL PASS" : "NOT PASS"}]" "RECONCILE: $recn" "Full log (masked): $RUNDIR/transcript.txt"]
-  bye [expr {$ok ? 0 : 1}]
+  bye [expr {$ok && !$lfail ? 0 : 1}]
 }
 
 if {$mode eq "read24h"} {

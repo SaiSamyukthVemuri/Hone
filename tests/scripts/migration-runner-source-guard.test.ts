@@ -40,6 +40,11 @@ describe("the credentials never leave the driver's memory", () => {
     expect(src("driver.exp")).toMatch(/proc ask_hidden \{label\} \{ stty -echo; send_user -- \$label; set v \[read_line \$label\]; stty echo;/);
     expect(code("driver.exp").match(/set (tok|pw|ref) \[ask_hidden /g)).toHaveLength(3);
     expect(code("driver.exp")).not.toMatch(/\bgets stdin\b/);
+    expect(code("driver.exp").match(/steps ledger/g)).toHaveLength(1);
+    expect(code("driver.exp")).toMatch(/if \{\[lindex \[steps ledger \$v \$s \$recf\] 0\] == 0\} \{ return 1 \}/);
+    expect(code("driver.exp").match(/\[ledger \$v \$s \$recf\]/g)).toHaveLength(3);
+    expect(code("driver.exp")).toMatch(/proc arm \{v s\} \{\n  global R\n  set f \[open "\$R\/runner-v2\/IN-FLIGHT-STAGE" w 0600\][^\n]*\n  provisional \$v "recorded when APPLY was typed"\n  return "APPLY"/);
+    expect(code("driver.exp")).not.toMatch(/RECONCILE: not run by the runner/);
     expect(src("driver.exp")).toMatch(/proc read_line \{label\} \{\n  global interrupted\n  set v ""\n  set timeout 1\n  expect_user \{/);
     expect(src("driver.exp")).toMatch(/timeout \{ if \{!\$interrupted\} \{ exp_continue \} \}/);
     expect(src("driver.exp")).toMatch(/proc clear_secrets \{\} \{ global tok pw ref; set tok ""; set pw ""; set ref "" \}/);
@@ -80,6 +85,7 @@ describe("the one runner script that receives a credential", () => {
     expect(c).toMatch(/^\( export SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD;/m);
     expect(c).toMatch(/cleanup\(\) \{ unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD; stty echo/);
     expect(c).toMatch(/trap cleanup EXIT/);
+    expect(src("perms-read.sh")).toContain(`-e 's#([Uu]ser|[Rr]ole) "[^"]*"#\\1 <masked>#g'`);
     expect(c).toMatch(/trap '[^']*' INT TERM HUP QUIT/);
   });
 
