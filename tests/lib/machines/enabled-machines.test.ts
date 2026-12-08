@@ -69,3 +69,25 @@ describe("where the switches do not apply, nothing changes", () => {
     expect(r.defaultMachine).toBeNull();
   });
 });
+describe("Sam's two picker and history rules (7 Dec)", async () => {
+  const { singleMachineText, disabledInSettings } = await import("../../../lib/machines/enabled-machines");
+  const one = [{ value: "pur-legacy", label: "Apilus XCell Pur" }];
+  const two = [...one, { value: "sen-1", label: "Apilus Senior 3G" }];
+  it("a NEW area with exactly one machine on shows that machine as plain text, not a dropdown", () => {
+    expect(singleMachineText({ switchesOn: true, creating: true, options: one, value: "pur-legacy" })).toBe("Apilus XCell Pur");
+  });
+  it("two or more machines, a saved area, switches off, or nothing chosen yet keep the dropdown", () => {
+    expect(singleMachineText({ switchesOn: true, creating: true, options: two, value: "sen-1" })).toBeNull();
+    expect(singleMachineText({ switchesOn: true, creating: false, options: one, value: "pur-legacy" })).toBeNull();
+    expect(singleMachineText({ switchesOn: false, creating: true, options: one, value: "pur-legacy" })).toBeNull();
+    expect(singleMachineText({ switchesOn: true, creating: true, options: one, value: "" })).toBeNull();
+  });
+  it("a past treatment on a model that is now switched off is marked 'Disabled in Settings'; one on a model that is on, or outside the switches, is not", () => {
+    const settings: StudioMachineSettings = { enabled: [PUR], defaultModel: PUR };
+    expect(disabledInSettings({ machine_profile_id: SEN }, settings)).toBe(true);
+    expect(disabledInSettings({ machine_profile_id: PUR }, settings)).toBe(false);
+    expect(disabledInSettings({ machine_profile_id: "lumenis:lightsheer" }, settings)).toBe(false);
+    expect(disabledInSettings({ machine_profile_id: null }, settings)).toBe(false);
+    expect(disabledInSettings({ machine_profile_id: SEN }, null), "no switches for this studio: nothing is marked").toBe(false);
+  });
+});

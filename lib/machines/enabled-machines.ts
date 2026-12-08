@@ -36,3 +36,19 @@ export function applyEnabledMachines<R extends Pointer, S extends Pointer, C ext
   }
   return { devices, legacyOffered, remembered: clear(input.remembered), suggestedMachine: clear(input.suggestedMachine), clientLastMachine: clear(input.clientLastMachine), defaultMachine };
 }
+
+export function singleMachineText(input: {
+  switchesOn: boolean;
+  creating: boolean;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  value: string;
+}): string | null {
+  if (!input.switchesOn || !input.creating || input.options.length !== 1) return null;
+  const only = input.options[0]!;
+  return input.value !== "" && only.value === input.value ? only.label : null;
+}
+
+export function disabledInSettings(block: { machine_profile_id: string | null }, settings: StudioMachineSettings | null): boolean {
+  if (!settings || block.machine_profile_id === null || !SWITCHED.has(block.machine_profile_id)) return false;
+  return !settings.enabled.includes(block.machine_profile_id as StudioMachineSettings["enabled"][number]);
+}

@@ -186,13 +186,13 @@ export default async function SessionDetailPage({
     Promise.all([
       readBlockChain(),
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
-      readStudioMachineSettings(studio.id, studioMachineRpc).then((s) => s !== null, () => false),
+      readStudioMachineSettings(studio.id, studioMachineRpc).catch(() => null),
       getProbeLotSuggestions(studio.id),
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, machineSwitchesOn, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
-      blockChain, multiplexOffer, machineSwitchesOn, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    ]).then(([blockChain, multiplexOffer, machineSwitches, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, machineSwitches, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
   const [
@@ -361,7 +361,7 @@ export default async function SessionDetailPage({
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
   const multiplexOffer = electrolysisContext?.multiplexOffer ?? null;
-  const machineSwitchesOn = electrolysisContext?.machineSwitchesOn ?? false;
+  const machineSwitches = electrolysisContext?.machineSwitches ?? null;
   const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
   const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
   const runningTotal = electrolysisContext?.runningTotal ?? null;
@@ -647,7 +647,8 @@ export default async function SessionDetailPage({
           defaultMachineFrequency={practitioner.default_machine_frequency ?? null}
           autoEditBlockId={autoEditBlockId}
           multiplexOffer={multiplexOffer}
-          openMachineForNewArea={machineSwitchesOn}
+          openMachineForNewArea={machineSwitches !== null}
+          machineSwitches={machineSwitches}
         />
       ) : (
         <>

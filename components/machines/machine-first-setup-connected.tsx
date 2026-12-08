@@ -464,6 +464,7 @@ export function MachineFirstSetupConnected({
             : ctx.restoredSelection
       }
       legacyMachine={ctx.legacyMachine}
+      singleMachineAsText={openOnMount && !blockId}
       multiplexRoute={ctx.multiplexRoute}
       multiplexRequest={ctx.multiplexRoute ? multiplexRequest : null}
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}

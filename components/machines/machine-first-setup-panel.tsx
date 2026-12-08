@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import type { Preselect } from "@/lib/machines/preselect";
 import { pickerUnits } from "@/lib/machines/picker-entries";
 import { LEGACY_MACHINE_OPTION_VALUE } from "@/lib/machines/legacy-machine";
+import { singleMachineText } from "@/lib/machines/enabled-machines";
 
 import { unsupportedModes } from "@/lib/machines/unsupported-modes";
 import { Button } from "@/components/ui/button";
@@ -92,6 +93,7 @@ export type MachineFirstSetupPanelProps = {
     fallback?: { deviceId: string | null; modeKey: string | null; legacy: boolean };
   }>;
   legacyMachine?: { profileId: string; label: string } | null;
+  singleMachineAsText?: boolean;
   multiplexRoute?: { deviceId: string; modeKey: string; unspecified?: boolean } | null;
   applyRequestOnMount?: boolean;
   multiplexReadingsHost?: HTMLDivElement | null;
@@ -167,6 +169,7 @@ function MachineFirstSetupPanelImpl({
   unitNames = {},
   onSelectMachine,
   legacyMachine = null,
+  singleMachineAsText = false,
   multiplexRoute = null,
   applyRequestOnMount = false,
   multiplexReadingsHost,
@@ -396,6 +399,19 @@ function MachineFirstSetupPanelImpl({
       }
     : undefined;
 
+  const selectValue = legacyChosen || (xcellRouted && !routedUnspecified && deviceId === multiplexRoute?.deviceId)
+                ? LEGACY_MACHINE_OPTION_VALUE
+                : (deviceId ?? (savedUnavailable ? savedDeviceId : "") ?? "");
+  const pickerOptions = scope
+    ? [
+        ...pickerUnits(selectable, { legacyOffered: legacyMachine !== null, xcellRouted, currentDeviceId: deviceId }).map(({ device, profile }) => {
+          const model = machineModelLabel(profile);
+          return { value: device.deviceId, label: device.displayName === model ? model : `${device.displayName} — ${model}` };
+        }),
+        ...(legacyMachine ? [{ value: LEGACY_MACHINE_OPTION_VALUE, label: legacyMachine.label }] : []),
+      ]
+    : [];
+  const singleText = singleMachineText({ switchesOn: singleMachineAsText, creating: !blockId, options: pickerOptions, value: selectValue });
   const placeReadings = (editor: ReactNode) =>
     multiplexReadingsHost && chosen && chosen.device.deviceId === multiplexRoute?.deviceId && mode?.key === multiplexRoute.modeKey
       ? createPortal(editor, multiplexReadingsHost)
@@ -423,14 +439,13 @@ function MachineFirstSetupPanelImpl({
               : undefined
           }
         >
+          {singleText !== null ? (
+            <p className="py-2 text-sm font-medium" data-testid="machine-single">{singleText}</p>
+          ) : (
           <select
             className={fieldControlClass()}
             ref={selectRef}
-            value={
-              legacyChosen || (xcellRouted && !routedUnspecified && deviceId === multiplexRoute?.deviceId)
-                ? LEGACY_MACHINE_OPTION_VALUE
-                : (deviceId ?? (savedUnavailable ? savedDeviceId : "") ?? "")
-            }
+            value={selectValue}
             onChange={(e) =>
               e.target.value === LEGACY_MACHINE_OPTION_VALUE
                 ? void chooseDevice(null, true)
@@ -465,6 +480,7 @@ function MachineFirstSetupPanelImpl({
               </option>
             )}
           </select>
+          )}
         </FieldLabel>
       )}
       {scope && rolloutNotice && selectable.length > 0 && (
