@@ -1,0 +1,8 @@
+{
+  "pr": 2112,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0437_paid_signup_team_invitations_and_page_review.sql"
+  ],
+  "release_receipt": "01-ops/2112-release-receipt.json"
+}

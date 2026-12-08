@@ -476,6 +476,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
+    markBookingPageReviewedAction: "not_staff(platform_admin)+admin",
   },
   "app/admin/studios/new/actions.ts": {
     createStudioWithOwnerInvite: "not_staff(platform_admin)+admin",

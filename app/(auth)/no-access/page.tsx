@@ -76,7 +76,8 @@ export default async function NoAccessPage({
 
   const selfServe = !multiple && !inviteIssue && isSelfServeCheckoutEnabled(process.env);
   const gate = selfServe ? await readGateAccount(supabase as unknown as GateSupabase, user.id) : null;
-  const receptionistPage = !!gate?.receptionist;
+  // Security: a studio's pending invitation never blocks a purchase (AUD1878-06); buying revokes it.
+  const receptionistPage = !!gate?.receptionist && gate.receptionistKind !== "invitation";
   const readyStudio =
     selfServe && !receptionistPage && gate?.ownerInvitationStudio && user.email && user.email_confirmed_at &&
     (await paidAwaitingAcceptance(user.email))
@@ -143,7 +144,10 @@ export default async function NoAccessPage({
             : pending
               ? "Once Stripe confirms your payment, Hone will open your studio setup automatically."
               : purchase
-                ? "Choose your plan and pay with Stripe. You add your studio details after payment."
+                ? "Choose your plan and pay with Stripe. You add your studio details after payment." +
+                  (gate?.receptionistKind === "invitation"
+                    ? " You also have a front desk invitation from a studio; buying your own studio cancels it."
+                    : "")
                 : (receptionistBody ?? body)}
         </p>
 
