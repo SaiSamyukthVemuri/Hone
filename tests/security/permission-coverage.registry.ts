@@ -324,6 +324,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     createStudioTaxAction: "owner?(ownerStudio)",
     endStudioTaxAction: "owner?(ownerStudio)",
     withdrawStudioTaxAction: "owner?(ownerStudio)",
+    setServiceTaxAction: "owner?(ownerStudio)",
   },
   "app/(app)/settings/payments/fee-amounts-actions.ts": {
     updateStudioFeeAmountsAction: "owner(self)",
@@ -626,6 +627,7 @@ export const RPC_NAMES: readonly string[] = [
   "create_studio_tax",
   "end_studio_tax",
   "withdraw_studio_tax",
+  "set_studio_tax_service_choice",
   "edit_studio_portal_presentation",
   "acknowledge_waitlist_times_feedback",
   "add_client_clinical_note",
@@ -851,6 +853,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   discard_client_note_draft: "-u-D",
   end_studio_tax: "-u-D",
   save_client_note_draft: "-u-D",
+  set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",

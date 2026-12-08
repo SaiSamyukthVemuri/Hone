@@ -4,14 +4,22 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const rpc = vi.fn();
 const select = vi.fn();
+const filters = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn(), withdrawStudioTaxAction: vi.fn() }));
+vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn(), withdrawStudioTaxAction: vi.fn(), setServiceTaxAction: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: (table: string) => ({
-      select: () => ({ eq: (_c: string, studioId: string) => ({ order: () => select(table, studioId) }) }),
-    }),
+    from: (table: string) => {
+      let studioId: unknown;
+      const q: Record<string, unknown> = {
+        select: () => q,
+        eq: (c: string, v: unknown) => { filters(table, c, v); if (c === "studio_id") studioId = v; return q; },
+        order: () => q,
+        then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(select(table, studioId)).then(resolve, reject),
+      };
+      return q;
+    },
   }),
 }));
 
@@ -61,7 +69,8 @@ describe("loadTaxCardRows", () => {
   beforeEach(() => {
     rpc.mockReset();
     select.mockReset();
-    select.mockResolvedValue({ data: [startsJan1], error: null });
+    filters.mockReset();
+    select.mockImplementation(async (table: string) => ({ data: table === "studio_taxes" ? [startsJan1] : [], error: null }));
   });
 
   it("returns nothing and reads no tax when the studio_taxes rollout is off", async () => {
@@ -87,7 +96,38 @@ describe("loadTaxCardRows", () => {
     rpc.mockResolvedValue({ data: true, error: null });
     const rows = await loadTaxCardRows({ practitioner: owner, studio, now: new Date("2026-12-07T15:00:00Z") });
     expect(select).toHaveBeenCalledWith("studio_taxes", "studio-1");
-    expect(rows).toEqual([{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }]);
+    expect(rows).toEqual({ rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }], services: [] });
+  });
+});
+
+describe("loadTaxCardRows services", () => {
+  it("joins the studio's services, their choices and taxes into the per-service preview", async () => {
+    rpc.mockResolvedValue({ data: true, error: null });
+    const hst: StudioTaxRow = { id: "t-hst", label: "HST", rate_milli_pct: 10000, effective_from: "2026-01-01", effective_to: null };
+    select.mockImplementation(async (table: string) => ({
+      data: table === "studio_taxes" ? [hst]
+        : table === "services" ? [{ id: "svc-1", name: "Facial", price_cents: 8000 }]
+        : [{ service_id: "svc-1", choice: "named_tax", studio_tax_id: "t-hst" }],
+      error: null,
+    }));
+    const view = await loadTaxCardRows({ practitioner: { role: "owner" }, studio: { id: "studio-1", timezone: TORONTO }, now: new Date("2026-12-07T15:00:00Z") });
+    expect(view?.services).toEqual([{ serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null }]);
+    expect(select).toHaveBeenCalledWith("services", "studio-1");
+    expect(select).toHaveBeenCalledWith("studio_tax_services", "studio-1");
+  });
+
+  it("lists only active services, the set set_studio_tax_collection's services_undecided rule checks (review P2)", async () => {
+    filters.mockReset();
+    rpc.mockResolvedValue({ data: true, error: null });
+    select.mockImplementation(async () => ({ data: [], error: null }));
+    await loadTaxCardRows({ practitioner: { role: "owner" }, studio: { id: "studio-1", timezone: TORONTO } });
+    expect(filters.mock.calls.filter(([table]) => table === "services")).toEqual([["services", "studio_id", "studio-1"], ["services", "active", true]]);
+  });
+
+  it("returns nothing when any of the three reads fails", async () => {
+    rpc.mockResolvedValue({ data: true, error: null });
+    select.mockImplementation(async (table: string) => (table === "services" ? { data: null, error: { code: "x" } } : { data: [], error: null }));
+    expect(await loadTaxCardRows({ practitioner: { role: "owner" }, studio: { id: "studio-1", timezone: TORONTO } })).toBeNull();
   });
 });
 
@@ -95,6 +135,7 @@ describe("TaxesCard", () => {
   it("renders the start date next to a future tax and nothing extra next to a current one", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
       rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
+      services: [],
     }));
     expect(html).toContain("HST");
     expect(html).toContain("Starts Jan 1, 2027");
@@ -105,6 +146,7 @@ describe("TaxesCard", () => {
   it("offers Withdraw on a tax that has not started and End on one in effect", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
       rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
+      services: [],
     }));
     expect(html.match(/>Withdraw</g)).toHaveLength(1);
     expect(html.indexOf(">Withdraw<")).toBeLessThan(html.indexOf("Studio tax"));
@@ -114,6 +156,7 @@ describe("TaxesCard", () => {
   it("offers Withdraw, not End, on a tax that starts today (review P3)", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
       rows: [{ id: "t-today", label: "Starts today tax", rate: "5%", starts: null, withdrawable: true }],
+      services: [],
     }));
     expect(html).toContain(">Withdraw<");
     expect(html).not.toContain(">End<");
@@ -122,14 +165,42 @@ describe("TaxesCard", () => {
   it("offers End only on a tax already in effect, and always offers Add a tax", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
       rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
+      services: [],
     }));
     expect(html.match(/>End</g)).toHaveLength(1);
     expect(html).toContain('data-testid="new-tax-form"');
     expect(html).toContain('name="rate"');
   });
 
+  it("lists each service with Not taxed or a tax, and shows the added-on-top preview (no 'included' option anywhere)", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ id: "t-hst", label: "HST", rate: "10%", starts: null, withdrawable: false }],
+      services: [
+        { serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null },
+        { serviceId: "svc-2", name: "Peel", decided: true, taxId: null, preview: null, starts: null },
+      ],
+    }));
+    expect(html).toContain("Facial");
+    expect(html).toContain("$80.00 + $8.00 HST = $88.00");
+    expect(html.match(/<option value="exempt"( selected="")?>Not taxed<\/option>/g)).toHaveLength(2);
+    expect(html).toMatch(/<option value="exempt" selected="">Not taxed<\/option>/);
+    expect(html).toMatch(/<option value="t-hst" selected="">HST<\/option>/);
+    expect(html).not.toContain("Choose");
+    expect(html).not.toMatch(/includ/i);
+  });
+
+  it("a service with no stored choice shows a disabled 'Choose…' placeholder, not a decided 'Not taxed' (review P2)", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ id: "t-hst", label: "HST", rate: "10%", starts: null, withdrawable: false }],
+      services: [{ serviceId: "svc-1", name: "Facial", decided: false, taxId: null, preview: null, starts: null }],
+    }));
+    expect(html).toMatch(/<option value="" disabled="" selected="">Choose…<\/option>/);
+    expect(html).toMatch(/<option value="exempt">Not taxed<\/option>/);
+    expect(html).not.toMatch(/selected="">Not taxed/);
+  });
+
   it("the add form asks the owner to confirm the rate with their accountant, with a required box (Sam, 7 Dec (b))", () => {
-    const html = renderToStaticMarkup(createElement(TaxesCard, { rows: [] }));
+    const html = renderToStaticMarkup(createElement(TaxesCard, { rows: [], services: [] }));
     expect(html).toContain("Confirm this rate with your accountant");
     const box = html.match(/<input[^>]*name="rate_confirmed"[^>]*>/)?.[0] ?? "";
     expect(box).toContain('type="checkbox"');
@@ -138,7 +209,7 @@ describe("TaxesCard", () => {
   });
 
   it("says when no tax is set up", () => {
-    expect(renderToStaticMarkup(createElement(TaxesCard, { rows: [] }))).toContain("No taxes set up");
+    expect(renderToStaticMarkup(createElement(TaxesCard, { rows: [], services: [] }))).toContain("No taxes set up");
   });
 });
 
@@ -150,6 +221,6 @@ describe("Settings → Payment setup wiring", () => {
     const load = src.indexOf('view === "setup" ? await loadTaxCardRows({ practitioner, studio })');
     expect(ownerGate).toBeGreaterThan(-1);
     expect(load).toBeGreaterThan(ownerGate);
-    expect(src).toContain("{taxRows && <TaxesCard rows={taxRows} />}");
+    expect(src).toContain("{taxRows && <TaxesCard rows={taxRows.rows} services={taxRows.services} />}");
   });
 });

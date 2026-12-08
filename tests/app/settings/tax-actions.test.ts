@@ -6,6 +6,8 @@ const h = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   result: [{ result: "created", studio_tax_id: "t1" }] as unknown,
   rpcError: null as unknown,
+  tables: {} as Record<string, { data: unknown; error: unknown }>,
+  reads: [] as Array<{ table: string; columns: string; filters: Array<[string, string, unknown]> }>,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -18,10 +20,23 @@ vi.mock("@/lib/supabase/server", () => ({
       h.calls.push({ fn, args });
       return { data: h.result, error: h.rpcError };
     },
+    from: (table: string) => {
+      const read = { table, columns: "", filters: [] as Array<[string, string, unknown]> };
+      h.reads.push(read);
+      const q: Record<string, unknown> = {
+        select: (columns: string) => { read.columns = columns; return q; },
+        eq: (c: string, v: unknown) => { read.filters.push(["eq", c, v]); return q; },
+        in: (c: string, v: unknown) => { read.filters.push(["in", c, v]); return q; },
+        order: () => q,
+        then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+          Promise.resolve(h.tables[table] ?? { data: null, error: { code: "x" } }).then(resolve, reject),
+      };
+      return q;
+    },
   }),
 }));
 
-const { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
+const { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction, setServiceTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
 const { taxCardRows } = await import("@/lib/billing/tax/settings-card");
 
 function form(fields: Record<string, string>): FormData {
@@ -37,6 +52,8 @@ beforeEach(() => {
   h.calls = [];
   h.result = [{ result: "created", studio_tax_id: "t1" }];
   h.rpcError = null;
+  h.tables = {};
+  h.reads = [];
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-07T15:00:00Z"));
 });
@@ -173,5 +190,87 @@ describe("withdrawStudioTaxAction", () => {
     expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: false, error: "This tax has already started. End it instead." });
     h.result = [{ result: "in_use" }];
     expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: false, error: "A service still uses this tax. Change that service first." });
+  });
+
+  it("names the service that still uses the tax, and says when it is hidden from booking and so not on this card (review P2)", async () => {
+    h.result = [{ result: "in_use" }];
+    h.tables = {
+      studio_tax_services: { data: [{ service_id: "svc-2" }], error: null },
+      services: { data: [{ name: "Peel", active: false }], error: null },
+    };
+    expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({
+      ok: false,
+      error: "Still used by Peel (hidden from booking). Change that service's tax first. To change a hidden service, choose Show in booking in Settings → Services first.",
+    });
+    expect(h.reads).toEqual([
+      { table: "studio_tax_services", columns: "service_id", filters: [["eq", "studio_id", "s1"], ["eq", "studio_tax_id", "t1"]] },
+      { table: "services", columns: "name, active", filters: [["eq", "studio_id", "s1"], ["in", "id", ["svc-2"]]] },
+    ]);
+  });
+
+  it("names every active service that still uses the tax, without the hidden-service hint", async () => {
+    h.result = [{ result: "in_use" }];
+    h.tables = {
+      studio_tax_services: { data: [{ service_id: "svc-1" }, { service_id: "svc-3" }], error: null },
+      services: { data: [{ name: "Facial", active: true }, { name: "Massage", active: true }], error: null },
+    };
+    expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({
+      ok: false,
+      error: "Still used by Facial, Massage. Change those services' tax first.",
+    });
+  });
+
+  it("reads no service before the command answers in_use", async () => {
+    h.result = [{ result: "withdrawn" }];
+    await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }));
+    h.role = "practitioner";
+    await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }));
+    expect(h.reads).toEqual([]);
+  });
+});
+
+describe("setServiceTaxAction (Sam, 7 Dec: taxed on top, or not taxed)", () => {
+  it("taxes a service with the chosen tax, always added on top of the price", async () => {
+    h.result = [{ result: "saved" }];
+    expect(await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).toEqual({ ok: true });
+    expect(h.calls).toEqual([{ fn: "set_studio_tax_service_choice",
+      args: { p_studio_id: "s1", p_service_id: "svc-1", p_choice: "named_tax", p_studio_tax_id: "t1", p_pricing_mode: "exclusive" } }]);
+  });
+
+  it("marks a service not taxed", async () => {
+    h.result = [{ result: "saved" }];
+    expect(await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "exempt" }))).toEqual({ ok: true });
+    expect(h.calls[0].args).toEqual({ p_studio_id: "s1", p_service_id: "svc-1", p_choice: "exempt", p_studio_tax_id: null, p_pricing_mode: null });
+  });
+
+  it("refuses an empty choice (the 'Choose…' placeholder) without calling the command (review P2)", async () => {
+    for (const studio_tax_id of ["", "  "]) {
+      expect(await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id }))).toEqual({ ok: false, error: "We couldn't save the tax. Please try again." });
+    }
+    expect(await setServiceTaxAction(form({ service_id: "svc-1" }))).toEqual({ ok: false, error: "We couldn't save the tax. Please try again." });
+    expect(h.calls).toEqual([]);
+  });
+
+  it("never writes 'included in price', whatever the form posts", async () => {
+    h.result = [{ result: "saved" }];
+    await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1", pricing_mode: "inclusive" }));
+    expect(h.calls[0].args.p_pricing_mode).toBe("exclusive");
+  });
+
+  it("refuses a practitioner who is not the owner, on the server, without calling the command", async () => {
+    h.role = "practitioner";
+    expect((await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses when the rollout is off", async () => {
+    h.rollout = { data: false, error: null };
+    expect((await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("explains a tax that has ended", async () => {
+    h.result = [{ result: "tax_ended" }];
+    expect(await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).toEqual({ ok: false, error: "That tax has ended. Choose another." });
   });
 });
