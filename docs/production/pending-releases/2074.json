@@ -1,6 +1,0 @@
-{
-  "pr": 2074,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0433_signup_invite_only_hook.sql"],
-  "release_receipt": "01-ops/2074-release-receipt.json"
-}
