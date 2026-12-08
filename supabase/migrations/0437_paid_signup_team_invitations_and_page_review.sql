@@ -11,7 +11,8 @@
 --    through the Data API (0007 "invitations_owner_insert") and could leave invited_by null. A BEFORE trigger lets
 --    only the service role and definer functions (current_user postgres) set it; any other writer's insert OR update
 --    leaves it false, so an owner cannot re-point an accepted operator invitation at a stranger by updating it back to
---    pending with a new email. Owners' insert and update policies are unchanged. The operator path,
+--    pending with a new email. A service_role insert of an owner invitation with no inviter is marked the operator's
+--    (main's admin path, which predates the column). Owners' insert and update policies are unchanged. The operator path,
 --    hone_admin_invite_studio_owner (0430), is restated to set it; existing PENDING rows with no inviter are
 --    backfilled as the operator's (the rule this migration used before the column); no other row is marked.
 --    When a purchase is paid (state becomes 'paid'), each pending TEAM invitation for the buyer's verified address to
@@ -47,7 +48,11 @@ begin
 end;
 $$;
 
--- A0. Who made an invitation: only the service role and definer functions can say "the operator".
+-- A0. Who made an invitation: only the service role and definer functions can say "the operator". A service_role insert
+--     of an OWNER invitation with no inviter is the operator's: that is main's admin path (app/admin/studios/new/actions.ts
+--     before #1878's code), which inserts directly and sets neither column, so an operator invitation made between this
+--     apply and #1878's deploy is still the operator's. No other path inserts that shape: an owner's team invitation goes
+--     through the Data API as authenticated (and names invited_by), and definer functions run as postgres.
 alter table public.pending_invitations add column operator_origin boolean not null default false;
 
 create function public.hone_pending_invitation_origin_guard() returns trigger
@@ -55,6 +60,8 @@ language plpgsql set search_path = '' as $$
 begin
   if current_user not in ('service_role', 'postgres') then
     new.operator_origin := false;
+  elsif tg_op = 'INSERT' and current_user = 'service_role' and new.role = 'owner' and new.invited_by is null then
+    new.operator_origin := true;
   end if;
   return new;
 end;

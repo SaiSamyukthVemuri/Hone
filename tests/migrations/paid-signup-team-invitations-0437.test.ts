@@ -50,10 +50,14 @@ describe("0437 paid signup: team invitations and booking page review", () => {
     expect(fn(UP, start.replace(/^create function/, "create or replace function"))).toBe(expected);
   });
 
-  it("only the service role and definer functions may set operator_origin; any other insert or update leaves it false", () => {
+  it("only the service role and definer functions may set operator_origin; any other insert or update leaves it false, and a service_role owner insert with no inviter is the operator's", () => {
     const body = fn(UP, "create function public.hone_pending_invitation_origin_guard(");
     expect(body).not.toMatch(/security definer/);
-    expect(body).toContain("if current_user not in ('service_role', 'postgres') then\n    new.operator_origin := false;\n  end if;");
+    expect(body).toContain(
+      "if current_user not in ('service_role', 'postgres') then\n    new.operator_origin := false;\n" +
+        "  elsif tg_op = 'INSERT' and current_user = 'service_role' and new.role = 'owner' and new.invited_by is null then\n" +
+        "    new.operator_origin := true;\n  end if;",
+    );
     expect(body).not.toContain("old.operator_origin");
     expect(UP).toContain("before insert or update on public.pending_invitations");
     expect(UP).toContain(
@@ -63,7 +67,10 @@ describe("0437 paid signup: team invitations and booking page review", () => {
       "update public.pending_invitations set operator_origin = true where invited_by is null and status = 'pending';",
       "",
     );
-    expect(withoutBackfill).not.toMatch(/invited_by is (not )?null/);
+    // Besides the backfill, invited_by is read in one place only: the guard's rule for main's admin insert (service_role,
+    // owner, no inviter). No restated function decides anything by it.
+    expect(withoutBackfill.split(/invited_by is (?:not )?null/).length - 1).toBe(1);
+    expect(withoutBackfill).toContain("current_user = 'service_role' and new.role = 'owner' and new.invited_by is null");
   });
 
   it("the rollback restores all four sealed definitions verbatim", () => {

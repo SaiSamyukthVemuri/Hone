@@ -3,7 +3,7 @@
   "migrations": {
     "count": 314,
     "last": "0437_paid_signup_team_invitations_and_page_review.sql",
-    "sha256": "2a20f963a3ed66ff24f7d02d6dee661f436b2a3695729e412b7c224d5dd0cc71"
+    "sha256": "168f7d839c33c6c877efc4447f7e3172ba993aaaffd530ef7bb59527d3c2dc0a"
   },
   "public": {
     "tables": [
