@@ -2,15 +2,20 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import { isStudioMachineModel, readStudioMachineSettings, setStudioMachineDefault, setStudioMachineModel } from "@/lib/machines/studio-machine-settings";
-import { planMachinesSave } from "@/lib/machines/studio-machines-draft";
+import { STUDIO_MACHINE_MODELS, isStudioMachineModel, readStudioMachineSettings, setStudioMachineDefault, setStudioMachineModel } from "@/lib/machines/studio-machine-settings";
+import { planMachinesSave, type MachinesSaveStep } from "@/lib/machines/studio-machines-draft";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import type { StudioMachinesResult, StudioMachinesState } from "@/components/machines/studio-machines-form";
 
 const NOT_OWNER = "Only studio owners can change machines.";
 const NOT_SAVED = "Your machine settings could not be saved. Nothing was changed.";
 const NOT_RELOADED = "Your machine settings were saved but could not be reloaded. Please refresh the page.";
-const PARTLY_SAVED = "Only part of your changes could be saved. The switches now show what is saved.";
+
+function stepNotSaved(step: MachinesSaveStep): string {
+  const name = STUDIO_MACHINE_MODELS.find((m) => m.modelId === step.modelId)?.name ?? "this machine";
+  if (step.kind === "default") return `Making ${name} the default did not save.`;
+  return `Switching ${name} ${step.enabled ? "on" : "off"} did not save.`;
+}
 
 function parseDraft(input: unknown): StudioMachinesState | null {
   if (!input || typeof input !== "object") return null;
@@ -37,11 +42,14 @@ export async function saveStudioMachinesAction(input: unknown): Promise<StudioMa
     if (i === 0) return { ok: false, error: write.error };
     revalidatePath("/settings/machines");
     const fresh = await readStudioMachineSettings(studioId, studioMachineRpc);
-    return fresh ? { ok: false, error: PARTLY_SAVED, state: { enabled: [...fresh.enabled], defaultModel: fresh.defaultModel } } : { ok: false, error: NOT_RELOADED };
+    const partly = `Only part of your changes could be saved. ${stepNotSaved(step)}`;
+    return fresh
+      ? { ok: false, error: `${partly} The switches now show what is saved.`, state: { enabled: [...fresh.enabled], defaultModel: fresh.defaultModel } }
+      : { ok: false, error: `${partly} Please refresh the page.` };
   }
   if (steps.length === 0) return { ok: true, state: { enabled: [...current.enabled], defaultModel: current.defaultModel } };
+  revalidatePath("/settings/machines");
   const fresh = await readStudioMachineSettings(studioId, studioMachineRpc);
   if (!fresh) return { ok: false, error: NOT_RELOADED };
-  revalidatePath("/settings/machines");
   return { ok: true, state: { enabled: [...fresh.enabled], defaultModel: fresh.defaultModel } };
 }

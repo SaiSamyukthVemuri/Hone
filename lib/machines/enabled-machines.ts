@@ -1,6 +1,7 @@
 import type { Preselect } from "@/lib/machines/preselect";
 import type { StudioDevice } from "@/lib/machines/selection";
 import { STUDIO_MACHINE_MODELS, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 
 const SWITCHED: ReadonlySet<string> = new Set(STUDIO_MACHINE_MODELS.map((m) => m.modelId));
@@ -48,9 +49,19 @@ export function singleMachineText(input: {
   return input.value !== "" && only.value === input.value ? only.label : null;
 }
 
-export function disabledInSettings(block: { machine_profile_id: string | null }, settings: StudioMachineSettings | null): boolean {
-  if (!settings || block.machine_profile_id === null || !SWITCHED.has(block.machine_profile_id)) return false;
-  return !settings.enabled.includes(block.machine_profile_id as StudioMachineSettings["enabled"][number]);
+type RecordedMachine = { machine_profile_id: string | null; apilus_modality?: string | null; studio_machine_id?: string | null };
+
+function switchFor(block: RecordedMachine): string | null {
+  const id = block.machine_profile_id;
+  if (id === LEGACY_MACHINE_PROFILE_ID) return XCELL_PUR_PROFILE_ID;
+  if (id === null) return block.apilus_modality && !block.studio_machine_id ? XCELL_PUR_PROFILE_ID : null;
+  return SWITCHED.has(id) ? id : null;
+}
+
+export function disabledInSettings(block: RecordedMachine, settings: StudioMachineSettings | null): boolean {
+  const model = switchFor(block);
+  if (!settings || model === null) return false;
+  return !settings.enabled.includes(model as StudioMachineSettings["enabled"][number]);
 }
 
 export function machinePickerHint(input: { selectableCount: number; chosen: boolean; singleText: string | null; inventoryReason: string | null }): string | undefined {

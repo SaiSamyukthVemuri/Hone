@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 const WHO = vi.hoisted(() => ({ role: "owner" as string }));
-const RPC = vi.hoisted(() => ({ calls: [] as Array<{ fn: string; args?: Record<string, unknown> }>, answer: "changed" as unknown, choices: [] as unknown[] }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+const RPC = vi.hoisted(() => ({ calls: [] as Array<{ fn: string; args?: Record<string, unknown> }>, answer: "changed" as unknown, answers: [] as unknown[], choices: [] as unknown[], choicesFailAfter: null as number | null, reads: 0 }));
+const REVALIDATE = vi.hoisted(() => ({ paths: [] as string[] }));
+vi.mock("next/cache", () => ({ revalidatePath: (p: string) => { REVALIDATE.paths.push(p); } }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { role: WHO.role }, studio: { id: "studio-1" } }) }));
 vi.mock("@/lib/machines/studio-machine-rpc", () => ({
   studioMachineRpc: async (fn: string, args?: Record<string, unknown>) => {
     RPC.calls.push({ fn, args });
-    return fn === "get_studio_machine_choices" ? { data: RPC.choices, error: null } : { data: RPC.answer, error: null };
+    if (fn === "get_studio_machine_choices") {
+      RPC.reads += 1;
+      return RPC.choicesFailAfter !== null && RPC.reads > RPC.choicesFailAfter ? { data: null, error: { message: "boom" } } : { data: RPC.choices, error: null };
+    }
+    return { data: RPC.answers.length > 0 ? RPC.answers.shift() : RPC.answer, error: null };
   },
 }));
 const actions = await import("@/app/(app)/settings/machines/switch-actions");
@@ -18,6 +23,10 @@ beforeEach(() => {
   WHO.role = "owner";
   RPC.calls = [];
   RPC.answer = "changed";
+  RPC.answers = [];
+  RPC.choicesFailAfter = null;
+  RPC.reads = 0;
+  REVALIDATE.paths = [];
   RPC.choices = [row(PUR, true, true), row(SEN, true)];
 });
 describe("the studio machine save action (module scope: nothing captured from a render)", () => {
@@ -40,6 +49,34 @@ describe("the studio machine save action (module scope: nothing captured from a 
     RPC.answer = "unpublished";
     expect(await actions.saveStudioMachinesAction({ enabled: [PUR, SEN], defaultModel: SEN })).toEqual({ ok: false, error: "This machine is not available yet. Nothing was changed." });
     expect(RPC.calls.filter((c) => c.fn !== "get_studio_machine_choices").length).toBe(1);
+  });
+  it("a later step that fails names the step that did not save and returns the state the database now holds", async () => {
+    RPC.choices = [row(PUR, true, true), row(SEN, false)];
+    RPC.answers = ["changed", "unpublished"];
+    const res = await actions.saveStudioMachinesAction({ enabled: [PUR, SEN], defaultModel: SEN });
+    expect(res).toMatchObject({ ok: false, state: { enabled: [PUR], defaultModel: PUR } });
+    expect(!res.ok && res.error).toContain("Only part of your changes could be saved.");
+    expect(!res.ok && res.error).toContain("Making Apilus Senior 3G the default did not save.");
+    expect(REVALIDATE.paths).toEqual(["/settings/machines"]);
+  });
+  it("a later step that fails AND a reload that fails still says only part was saved, never that the settings were saved", async () => {
+    RPC.choices = [row(PUR, true, true), row(SEN, false)];
+    RPC.answers = ["changed", "unpublished"];
+    RPC.choicesFailAfter = 1;
+    const res = await actions.saveStudioMachinesAction({ enabled: [PUR, SEN], defaultModel: SEN });
+    expect(res.ok).toBe(false);
+    expect(!res.ok && res.error).toContain("Only part of your changes could be saved.");
+    expect(!res.ok && res.error).toContain("Making Apilus Senior 3G the default did not save.");
+    expect(!res.ok && res.error).toContain("Please refresh the page.");
+    expect(!res.ok && res.error).not.toMatch(/were saved but/);
+    expect(res).not.toHaveProperty("state");
+  });
+  it("a fully successful save whose reload fails still refreshes the page", async () => {
+    RPC.choices = [row(PUR, true, true), row(SEN, false)];
+    RPC.choicesFailAfter = 1;
+    const res = await actions.saveStudioMachinesAction({ enabled: [PUR, SEN], defaultModel: PUR });
+    expect(res).toEqual({ ok: false, error: "Your machine settings were saved but could not be reloaded. Please refresh the page." });
+    expect(REVALIDATE.paths).toEqual(["/settings/machines"]);
   });
   it("a draft whose default is off, or that names an unknown model, is refused before any command", async () => {
     expect(await actions.saveStudioMachinesAction({ enabled: [PUR], defaultModel: SEN })).toMatchObject({ ok: false });

@@ -90,6 +90,15 @@ describe("Sam's two picker and history rules (7 Dec)", async () => {
     expect(disabledInSettings({ machine_profile_id: null }, settings)).toBe(false);
     expect(disabledInSettings({ machine_profile_id: SEN }, null), "no switches for this studio: nothing is marked").toBe(false);
   });
+  it("a legacy xCell treatment counts as the Pur switch, as new treatments already do", () => {
+    const purOff: StudioMachineSettings = { enabled: [SEN], defaultModel: SEN };
+    const purOn: StudioMachineSettings = { enabled: [PUR], defaultModel: PUR };
+    expect(disabledInSettings({ machine_profile_id: "dectro-apilus:xcell" }, purOff)).toBe(true);
+    expect(disabledInSettings({ machine_profile_id: "dectro-apilus:xcell" }, purOn)).toBe(false);
+    expect(disabledInSettings({ machine_profile_id: null, apilus_modality: "Microflash", studio_machine_id: null }, purOff), "an older xCell area with no profile").toBe(true);
+    expect(disabledInSettings({ machine_profile_id: null, apilus_modality: "Microflash", studio_machine_id: null }, purOn)).toBe(false);
+    expect(disabledInSettings({ machine_profile_id: null, apilus_modality: null, studio_machine_id: null }, purOff), "no machine recorded at all: not an xCell area").toBe(false);
+  });
 });
 describe("the picker's no-machine hint (Sam, 8 Dec)", async () => {
   const { machinePickerHint } = await import("../../../lib/machines/enabled-machines");
