@@ -97,7 +97,9 @@ describe("Sam's two picker and history rules (7 Dec)", async () => {
     expect(disabledInSettings({ machine_profile_id: "dectro-apilus:xcell" }, purOn)).toBe(false);
     expect(disabledInSettings({ machine_profile_id: null, apilus_modality: "Microflash", studio_machine_id: null }, purOff), "an older xCell area with no profile").toBe(true);
     expect(disabledInSettings({ machine_profile_id: null, apilus_modality: "Microflash", studio_machine_id: null }, purOn)).toBe(false);
-    expect(disabledInSettings({ machine_profile_id: null, apilus_modality: null, studio_machine_id: null }, purOff), "no machine recorded at all: not an xCell area").toBe(false);
+    expect(disabledInSettings({ machine_profile_id: null, mode: "galv", apilus_modality: null, studio_machine_id: null }, purOff), "an older galvanic xCell area stores no modality").toBe(true);
+    expect(disabledInSettings({ machine_profile_id: null, mode: "galv", apilus_modality: null, studio_machine_id: null }, purOn)).toBe(false);
+    expect(disabledInSettings({ machine_profile_id: null, mode: null, apilus_modality: null, studio_machine_id: null }, purOff), "no profile, no mode, no modality: not an xCell area").toBe(false);
   });
 });
 describe("the picker's no-machine hint (Sam, 8 Dec)", async () => {

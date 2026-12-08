@@ -49,12 +49,12 @@ export function singleMachineText(input: {
   return input.value !== "" && only.value === input.value ? only.label : null;
 }
 
-type RecordedMachine = { machine_profile_id: string | null; apilus_modality?: string | null; studio_machine_id?: string | null };
+type RecordedMachine = { machine_profile_id: string | null; mode?: string | null; apilus_modality?: string | null; studio_machine_id?: string | null };
 
 function switchFor(block: RecordedMachine): string | null {
   const id = block.machine_profile_id;
   if (id === LEGACY_MACHINE_PROFILE_ID) return XCELL_PUR_PROFILE_ID;
-  if (id === null) return block.apilus_modality && !block.studio_machine_id ? XCELL_PUR_PROFILE_ID : null;
+  if (id === null) return (block.mode || block.apilus_modality) && !block.studio_machine_id ? XCELL_PUR_PROFILE_ID : null;
   return SWITCHED.has(id) ? id : null;
 }
 
