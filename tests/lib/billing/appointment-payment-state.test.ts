@@ -20,7 +20,7 @@ describe("deriveAppointmentPaymentState — strongest terminal state wins", () =
     ).toBe("paid");
     expect(
       deriveAppointmentPaymentState(true, [
-        { status: "succeeded", refund_status: "succeeded" },
+        { status: "succeeded", refund_status: "succeeded", amount_cents: 5000, refund_amount_cents: 2000 },
       ]),
     ).toBe("refunded");
   });
@@ -86,7 +86,7 @@ describe("loader is bounded + tenant-scoped (no N+1, no full history)", () => {
   });
   it("reads only the coarse columns it needs (never the full payment history)", () => {
     expect(SRC).toMatch(
-      /\.select\(\s*"session_id, status, refund_status, amount_cents, refund_amount_cents",?\s*\)/,
+      /\.select\(\s*"session_id, status, refund_status, amount_cents, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id",?\s*\)/,
     );
     expect(SRC).not.toMatch(/stripe_payment_intent_id|receipt_email_to|failure_message/);
   });
@@ -177,6 +177,8 @@ const TZ = "America/Toronto";
 type Attempt = {
   status: string;
   refund_status?: string | null;
+  amount_cents?: number;
+  refund_amount_cents?: number;
   livemode: boolean;
 };
 function scenario(attempts: ReadonlyArray<Attempt>, deploymentLivemode = true) {
@@ -194,6 +196,8 @@ function scenario(attempts: ReadonlyArray<Attempt>, deploymentLivemode = true) {
       stripe_livemode: a.livemode,
       status: a.status,
       refund_status: a.refund_status ?? null,
+      amount_cents: a.amount_cents ?? null,
+      refund_amount_cents: a.refund_amount_cents ?? null,
     })),
     appointments: [
       {
@@ -218,6 +222,8 @@ const TEST_SUCCEEDED: Attempt = { status: "succeeded", livemode: false };
 const TEST_REFUNDED: Attempt = {
   status: "succeeded",
   refund_status: "succeeded",
+  amount_cents: 5000,
+  refund_amount_cents: 2000,
   livemode: false,
 };
 const TEST_PENDING: Attempt = { status: "pending_stripe", livemode: false };
@@ -225,6 +231,8 @@ const LIVE_SUCCEEDED: Attempt = { status: "succeeded", livemode: true };
 const LIVE_REFUNDED: Attempt = {
   status: "succeeded",
   refund_status: "succeeded",
+  amount_cents: 5000,
+  refund_amount_cents: 2000,
   livemode: true,
 };
 const LIVE_PENDING: Attempt = { status: "pending_stripe", livemode: true };
