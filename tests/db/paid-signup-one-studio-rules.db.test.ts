@@ -22,7 +22,7 @@ async function owner(plan: "solo" | "studio" = "solo") {
   const user = randomUUID();
   const email = user + "@example.test";
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
-  const attempt = (await adminQuery("select public.claim_hone_signup($1,$2,'Test studio','Test owner') as a", [user, plan])).rows[0].a;
+  const attempt = (await adminQuery("select public.claim_hone_signup($1,$2,'Test studio','Test owner','US') as a", [user, plan])).rows[0].a;
   expect(attempt.state).toBe("open");
   const n = randomUUID();
   const ids = { event: "evt_" + n, customer: "cus_" + n, subscription: "sub_" + n, invoice: "in_" + n };
@@ -37,7 +37,7 @@ async function owner(plan: "solo" | "studio" = "solo") {
     if (opts.accepted) {
       await adminQuery("insert into public.practitioners(studio_id,user_id,display_name,email,role,active) values($1,$2,'Test owner',$3,'owner',true)", [id, user, email]);
     } else {
-      await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner')", [id, email]);
+      await adminQuery("insert into public.pending_invitations(studio_id,email,role,operator_origin) values($1,$2,'owner',true)", [id, email]);
     }
     return id;
   };
@@ -139,7 +139,7 @@ describe("0424: one paid purchase, one studio, no orphaned subscription", () => 
   it("R3: a HELD purchase stays held for every later first-invoice event, even after the hold reason is gone", async () => {
     const o = await owner("solo");
     const elsewhere = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Other studio',$1,$2) returning id", ["other-" + randomUUID() + "@example.test", "s-" + randomUUID()])).rows[0].id;
-    await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'practitioner')", [elsewhere, o.email]);
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role,operator_origin) values($1,$2,'practitioner',true)", [elsewhere, o.email]);
     expect(await o.pay()).toBe("held");
     expect((await o.row()).held_reason).toBe("owner_works_elsewhere");
     await adminQuery("update public.pending_invitations set status='revoked' where studio_id=$1 and lower(email)=lower($2)", [elsewhere, o.email]);

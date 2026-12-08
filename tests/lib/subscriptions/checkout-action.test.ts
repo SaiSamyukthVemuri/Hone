@@ -50,6 +50,7 @@ function attempt(plan = "solo") {
   return {
     id: "00000000-0000-4000-8000-000000000002",
     plan,
+    country: "US",
     state: "open",
     created: Math.floor(Date.now() / 1000),
     email: user.email,
@@ -63,6 +64,7 @@ function submit(plan = "solo") {
   form.set("studio", "Sandbox studio");
   form.set("owner", "Test owner");
   form.set("consent", "on");
+  form.set("country", "US");
   return beginStudioCheckout(form);
 }
 beforeEach(() => {
@@ -75,11 +77,12 @@ beforeEach(() => {
 });
 
 // HON-70 (Sam, 6 Dec 2026): a receptionist is NEVER sent into owner signup or payment, so a direct submit of the form is refused before any
-// signup attempt is claimed or any Stripe call is made, whatever the state of the receptionist row or invitation.
+// signup attempt is claimed or any Stripe call is made, whatever the state of the receptionist row.
+// 0437 (AUD1878-06, Sam, 7 Dec): a studio's pending receptionist INVITATION no longer stops a purchase, because any owner
+// can invite any address; tests/app/selfserve-invitation-and-page-review.test.ts pins that it is claimed.
 it.each([
   ["an active receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r1" }], error: null })],
   ["an ended receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r2" }], error: null })],
-  ["a pending receptionist invitation", () => hooks.invitation.mockResolvedValue({ data: { status: "ok", role: "receptionist", studio_name: "S" }, error: null })],
   ["several pending invitations", () => hooks.invitation.mockResolvedValue({ data: { status: "ambiguous" }, error: null })],
   ["a failed read", () => hooks.receptionistRows.mockResolvedValue({ data: null, error: { message: "x" } })],
 ])("refuses checkout for %s without claiming a signup", async (_label, arrange) => {
@@ -118,10 +121,11 @@ it("an acceptance sent as \"true\" is accepted like the box's own \"on\", and no
   const form = new FormData();
   form.set("plan", "solo");
   form.set("consent", "true");
+  form.set("country", "US");
   form.set("terms_version", "1999-01-01");
   await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
   expect(hooks.rpc.mock.calls[0]).toEqual(["claim_hone_signup", expect.not.objectContaining({ terms_version: expect.anything() })]);
-  expect(Object.keys(hooks.rpc.mock.calls[0][1]).sort()).toEqual(["p_owner", "p_plan", "p_studio", "p_user"]);
+  expect(Object.keys(hooks.rpc.mock.calls[0][1]).sort()).toEqual(["p_country", "p_owner", "p_plan", "p_studio", "p_user"]);
 });
 
 it.each([
@@ -568,6 +572,7 @@ describe("names come from the account until onboarding", () => {
     const form = new FormData();
     form.set("plan", plan);
     form.set("consent", "on");
+    form.set("country", "US");
     return beginStudioCheckout(form);
   };
   const claimArgs = () => hooks.rpc.mock.calls.find((c) => c[0] === "claim_hone_signup")?.[1];
