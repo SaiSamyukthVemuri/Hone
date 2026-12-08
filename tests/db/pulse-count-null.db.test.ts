@@ -18,12 +18,40 @@ const write = async (sess: { sessionId: string; blockId: string }, entry: string
        p_thermolysis_intensity_percent => 30, p_thermolysis_duration_seconds => null, p_units_of_lye => null)`,
     [entry, sess.sessionId, sess.blockId, pulse, delay])).rows[0].write_electrolysis_entry as string;
 const pulseOf = async (entry: string) => (await adminQuery(`select pulse_count from public.electrolysis_entries where id=$1`, [entry])).rows[0]?.pulse_count as number | null;
+const SHIPPED_FUNCTIONS = `select p.oid::regprocedure::text as sig, pg_get_functiondef(p.oid) as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname in ('write_electrolysis_entry', 'copy_session_setup') order by 1`;
+const SHIPPED_COLUMN = `select is_nullable, column_default from information_schema.columns where table_schema='public' and table_name='electrolysis_entries' and column_name='pulse_count'`;
+type Shipped = { functions: Array<{ sig: string; def: string }>; column: { is_nullable: string; column_default: string | null } };
+const readShipped = async (): Promise<Shipped> => ({
+  functions: (await adminQuery(SHIPPED_FUNCTIONS)).rows as Shipped["functions"],
+  column: (await adminQuery(SHIPPED_COLUMN)).rows[0] as Shipped["column"],
+});
+let shipped: Shipped | null = null;
 beforeAll(async () => {
-  const nn = (await adminQuery(`select is_nullable from information_schema.columns where table_name='electrolysis_entries' and column_name='pulse_count'`)).rows[0].is_nullable;
-  if (nn === "NO") await adminQuery(readFileSync(UP, "utf8"));
+  const before = await readShipped();
+  if (before.column.is_nullable === "NO") {
+    shipped = before;
+    await adminQuery(readFileSync(UP, "utf8"));
+  }
   S = await seedStudio("pulse-null");
 });
-afterAll(closePool);
+afterAll(async () => {
+  try {
+    if (!shipped) return;
+    const restore = shipped;
+    await adminTx(async (q) => {
+      await q(`set local session_replication_role = replica`);
+      await q(`update public.electrolysis_entries set pulse_count = 1 where pulse_count is null and session_id in (select id from public.sessions where studio_id = $1)`, [S.studioId]);
+      await q(`set local session_replication_role = origin`);
+      await q(`alter table public.electrolysis_entries alter column pulse_count set default ${restore.column.column_default ?? "null"}`);
+      await q(`alter table public.electrolysis_entries alter column pulse_count set not null`);
+      for (const f of restore.functions) await q(f.def);
+    });
+    expect(await readShipped(), "the suite leaves the migrated schema exactly as it found it, so later suites test the shipped functions").toEqual(restore);
+  } finally {
+    await closePool();
+  }
+});
 describe("pulse count may be blank", () => {
   it("an untouched count stores NULL; a touched count stores as entered; the range check still refuses 0 and 11", async () => {
     const sess = await seedSession(S);
