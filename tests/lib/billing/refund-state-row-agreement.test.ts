@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { refundDisplayState } from "@/lib/billing/refund-display-state";
-import { deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
+import { describe, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+vi.mock("@/components/checkout-button", async () => {
+  const { createElement: ce } = await import("react");
+  return { CheckoutButton: ({ label }: { label?: string }) => ce("button", null, label ?? "Checkout") };
+});
+import { billedVisitPaymentState, deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
+import { derivePaymentSummary, type PaymentSummary } from "@/lib/payments/payment-summary-presenter";
+import type { SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
 const CHARGE = 5000;
 const ours = [null, "pending_stripe", "succeeded", "failed"] as const;
 const provider = [null, "pending", "requires_action", "succeeded", "failed", "canceled"] as const;
@@ -12,20 +18,58 @@ type Case = {
   refundAmountCents: (typeof amounts)[number];
   cumulativeFullRefundVerified: boolean;
 };
+function cardAttempt(c: Case): SessionPaymentExistingAttemptSummary {
+  return {
+    id: "att_test", status: "succeeded", amountCents: CHARGE, currency: "cad", createdAt: "2026-07-12T19:03:00Z",
+    stripePaymentIntentId: "pi_test", stripeChargeId: "ch_test", chargedAt: "2026-07-12T19:03:00Z",
+    failedAt: null, failureCode: null, failureMessageSafe: null,
+    receiptStatus: null, receiptSentAt: null, receiptEmailTo: null, receiptFailureCode: null, receiptFailureMessageSafe: null,
+    refundStatus: c.refundStatus, stripeRefundStatus: c.providerRefundStatus, refundAmountCents: c.refundAmountCents,
+    refundedAt: null, stripeRefundId: c.providerRefundStatus === null ? null : "re_1",
+    cumulativeFullRefundVerified: c.cumulativeFullRefundVerified, refundFailureCode: null, refundFailureMessageSafe: null,
+  };
+}
 function bothViews(c: Case) {
   const row = deriveAppointmentPaymentState(true, [
-    { status: "succeeded", refund_status: c.refundStatus, amount_cents: CHARGE, refund_amount_cents: c.refundAmountCents },
+    {
+      status: "succeeded",
+      refund_status: c.refundStatus,
+      amount_cents: CHARGE,
+      refund_amount_cents: c.refundAmountCents,
+      stripe_refund_status: c.providerRefundStatus,
+      stripe_refund_id: c.providerRefundStatus === null ? null : "re_1",
+      cumulative_full_refund_verified: c.cumulativeFullRefundVerified,
+    },
   ]);
-  const panel = refundDisplayState({
-    chargeStatus: "succeeded",
-    amountCents: CHARGE,
-    refundStatus: c.refundStatus,
-    refundAmountCents: c.refundAmountCents,
-    providerRefundStatus: c.providerRefundStatus,
-    stripeRefundId: c.providerRefundStatus === null ? null : "re_1",
-    cumulativeFullRefundVerified: c.cumulativeFullRefundVerified,
-  });
-  return { row, panel };
+  const card = derivePaymentSummary(cardAttempt(c));
+  return { row, card };
+}
+// One row state per card answer: a different refund answer is a disagreement.
+function rowFor(card: PaymentSummary): string {
+  switch (card.kind) {
+    case "paid":
+    case "paid_receipt_failed":
+      return "paid";
+    case "refunded":
+      return card.headline === "Refunded" ? "refunded_full" : "refunded";
+    case "refund_pending":
+      return "refund_pending";
+    case "refund_action":
+      return "refund_action";
+    case "refund_review":
+      return "refund_needs_review";
+    default:
+      return `no row state for card ${card.kind}`;
+  }
+}
+const { renderToStaticMarkup } = await import("react-dom/server");
+const { createElement } = await import("react");
+const { AppointmentCheckoutCell } = await import("@/components/appointment-checkout-cell");
+function rowText(paymentState: string): string {
+  const html = renderToStaticMarkup(
+    createElement(AppointmentCheckoutCell, { appointmentId: "appt_test", status: "completed", paymentState } as never) as ReactNode,
+  );
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 const cases: Case[] = [];
 for (const refundStatus of ours)
@@ -35,62 +79,125 @@ for (const refundStatus of ours)
         cases.push({ refundStatus, providerRefundStatus, refundAmountCents, cumulativeFullRefundVerified });
 const label = (c: Case) =>
   `ours=${c.refundStatus} provider=${c.providerRefundStatus} refunded=${c.refundAmountCents} verified=${c.cumulativeFullRefundVerified}`;
-const settled = (c: Case) => c.providerRefundStatus === null || c.providerRefundStatus === "succeeded";
-describe("the appointment's payment state and the refund panel agree on whether the money went back", () => {
+const inFlight = (c: Case) =>
+  !c.cumulativeFullRefundVerified &&
+  (c.refundStatus === "pending_stripe" || (c.refundStatus === "succeeded" && c.providerRefundStatus === "pending"));
+describe("the appointment row and the payment card follow one refund rule", () => {
   it("the sweep covers every combination", () => {
-    expect(cases).toHaveLength(ours.length * provider.length * amounts.length * verified.length);
+    expect(cases).toHaveLength(240);
   });
-  it("when the panel says nothing is left to refund, the appointment reads refunded_full", () => {
+  it("the row reads the same refund state as the payment card in every one of the 240 cases", () => {
     const wrong = cases
       .map((c) => ({ c, ...bothViews(c) }))
-      .filter(({ panel }) => panel.kind === "refunded" && panel.remainingRefundableCents === 0)
-      .filter(({ row }) => row !== "refunded_full")
-      .map(({ c, row }) => `${label(c)}: row=${row}`);
+      .filter(({ row, card }) => row !== rowFor(card))
+      .map(({ c, row, card }) => `${label(c)}: row=${row} card=${card.kind}/${card.headline}`);
     expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
   });
-  it("when the panel shows money still refundable after a refund, the appointment reads a partial refund", () => {
-    const wrong = cases
+  it("while a refund is in flight both surfaces say Refund pending, never refunded", () => {
+    const flying = cases.filter((c) => inFlight(c) && (c.providerRefundStatus === null || c.providerRefundStatus === "pending"));
+    expect(flying.length).toBeGreaterThan(0);
+    const wrong = flying
       .map((c) => ({ c, ...bothViews(c) }))
-      .filter(({ panel }) => panel.kind === "refunded" && (panel.remainingRefundableCents ?? 0) > 0)
-      .filter(({ row }) => row !== "refunded")
-      .map(({ c, row }) => `${label(c)}: row=${row}`);
+      .filter(({ row, card }) => row !== "refund_pending" || card.kind !== "refund_pending" || card.headline !== "Refund pending")
+      .map(({ c, row, card }) => `${label(c)}: row=${row} card=${card.kind}/${card.headline}`);
     expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
   });
-  it("once the provider has settled, a valid full refund reads refunded_full on the row and nothing refundable on the panel", () => {
+  it("no case reads refunded on either surface unless Stripe has reported the refund succeeded", () => {
+    const stripeConfirmed = (c: Case) =>
+      c.cumulativeFullRefundVerified || (c.refundStatus === "succeeded" && (c.providerRefundStatus === null || c.providerRefundStatus === "succeeded"));
     const wrong = cases
-      .filter((c) => settled(c) && c.refundStatus === "succeeded" && c.refundAmountCents === CHARGE)
+      .filter((c) => !stripeConfirmed(c))
       .map((c) => ({ c, ...bothViews(c) }))
-      .filter(({ row, panel }) => row !== "refunded_full" || panel.kind !== "refunded" || panel.remainingRefundableCents !== 0)
-      .map(({ c, row, panel }) => `${label(c)}: row=${row} panel=${panel.kind}/${panel.remainingRefundableCents}`);
+      .filter(({ row, card }) => row === "refunded" || row === "refunded_full" || card.kind === "refunded")
+      .map(({ c, row, card }) => `${label(c)}: row=${row} card=${card.kind}`);
     expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
   });
-  it("an unsuccessful or missing refund never reads as refunded on the row", () => {
-    const wrong = cases
-      .filter((c) => c.refundStatus !== "succeeded")
-      .map((c) => ({ c, ...bothViews(c) }))
-      .filter(({ row }) => row !== "paid")
-      .map(({ c, row }) => `${label(c)}: row=${row}`);
-    expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
-  });
-  it("a verified cumulative full refund reads fully refunded on both, even while the provider still reports a pending refund", () => {
-    const { row, panel } = bothViews({
-      refundStatus: "succeeded",
-      providerRefundStatus: "pending",
-      refundAmountCents: CHARGE,
-      cumulativeFullRefundVerified: true,
-    });
-    expect(row).toBe("refunded_full");
-    expect(panel).toEqual({ kind: "refunded", remainingRefundableCents: 0, mayStartRefund: false });
-  });
-  it("the row follows the 0187 SQL law (refunded >= charged); the panel waits while the provider's refund is still in flight", () => {
-    const { row, panel } = bothViews({
+  it("a full refund still in flight at Stripe reads Refund pending on both", () => {
+    const { row, card } = bothViews({
       refundStatus: "succeeded",
       providerRefundStatus: "pending",
       refundAmountCents: CHARGE,
       cumulativeFullRefundVerified: false,
     });
-    expect(row).toBe("refunded_full");
-    expect(panel.kind).toBe("pending");
-    expect(panel.mayStartRefund).toBe(false);
+    expect(row).toBe("refund_pending");
+    expect(card).toMatchObject({ kind: "refund_pending", headline: "Refund pending" });
+  });
+  it("once Stripe confirms the full refund, both read Refunded", () => {
+    for (const c of [
+      { refundStatus: "succeeded", providerRefundStatus: "succeeded", refundAmountCents: CHARGE, cumulativeFullRefundVerified: false },
+      { refundStatus: "succeeded", providerRefundStatus: "pending", refundAmountCents: CHARGE, cumulativeFullRefundVerified: true },
+    ] as const) {
+      const { row, card } = bothViews(c);
+      expect(row, label(c)).toBe("refunded_full");
+      expect(card, label(c)).toMatchObject({ kind: "refunded", headline: "Refunded" });
+    }
+  });
+  it("a refund Stripe reports as failed or canceled reads Refund needs review on both, never Refund pending", () => {
+    // A charge Stripe has already confirmed fully refunded stays Refunded on both.
+    const chargeConfirmedFull = (c: Case) =>
+      c.cumulativeFullRefundVerified && c.refundStatus === "succeeded" && c.refundAmountCents === CHARGE;
+    const finished = cases.filter(
+      (c) => (c.providerRefundStatus === "failed" || c.providerRefundStatus === "canceled") && !chargeConfirmedFull(c),
+    );
+    expect(finished).toHaveLength(78);
+    const wrong = finished
+      .map((c) => ({ c, ...bothViews(c) }))
+      .filter(({ row, card }) => row !== "refund_needs_review" || card.headline !== "Refund needs review")
+      .map(({ c, row, card }) => `${label(c)}: row=${row} card=${card.kind}/${card.headline}`);
+    expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
+  });
+  it("the row shows the card's own words for every refund that is not settled", () => {
+    for (const c of [
+      { refundStatus: "failed", providerRefundStatus: "failed", refundAmountCents: null, cumulativeFullRefundVerified: false },
+      { refundStatus: null, providerRefundStatus: "canceled", refundAmountCents: null, cumulativeFullRefundVerified: false },
+      { refundStatus: "pending_stripe", providerRefundStatus: "succeeded", refundAmountCents: CHARGE, cumulativeFullRefundVerified: false },
+      { refundStatus: "pending_stripe", providerRefundStatus: "requires_action", refundAmountCents: CHARGE, cumulativeFullRefundVerified: false },
+      { refundStatus: "pending_stripe", providerRefundStatus: "pending", refundAmountCents: CHARGE, cumulativeFullRefundVerified: false },
+    ] as const) {
+      const { row, card } = bothViews(c);
+      expect(rowText(row), label(c)).toBe(card.headline);
+    }
+  });
+});
+
+describe("a billed visit's row reads the visit's refund ledger, the payments view's source", () => {
+  const CARD = "att_card";
+  const bill = (refunds: Array<{ status: string; at: string }>) => ({
+    totalCents: CHARGE, currency: "cad", externals: [],
+    refunds: refunds.map((r) => ({ amountCents: CHARGE, status: r.status, attemptId: CARD, at: r.at })),
+  });
+  // The attempt's single-refund fields are written by the webhook for the FIRST refund and stay there.
+  const lockedToFirstFailed = [{
+    status: "succeeded", currency: "cad", amount_cents: CHARGE, refund_status: "failed", refund_amount_cents: null,
+    stripe_refund_status: "failed", stripe_refund_id: "re_1", cumulative_full_refund_verified: false,
+  }];
+  it("a failed first refund followed by a successful second refund is not stuck on Refund needs review", () => {
+    const row = billedVisitPaymentState(
+      bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }, { status: "succeeded", at: "2026-12-02T10:00:00Z" }]),
+      lockedToFirstFailed,
+    );
+    expect(row).not.toBe("refund_needs_review");
+    expect(["refund_pending", "refund_action"]).not.toContain(row);
+  });
+  it("a failed refund with nothing after it reads Refund needs review, in the card's words", () => {
+    const row = billedVisitPaymentState(bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }]), lockedToFirstFailed);
+    expect(row).toBe("refund_needs_review");
+    expect(rowText(row)).toBe("Refund needs review");
+  });
+  it("an open owner-confirm review keeps its own meaning", () => {
+    expect(billedVisitPaymentState({ ...bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }]), reviewOpen: true }, lockedToFirstFailed)).toBe("refund_review");
+    expect(billedVisitPaymentState({ ...bill([]), reviewOpen: true }, lockedToFirstFailed)).toBe("refund_review");
+  });
+  it("a test-mode refund does not change the row", () => {
+    const b = bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }]);
+    expect(billedVisitPaymentState({ ...b, refunds: b.refunds.map((r) => ({ ...r, uncounted: true })) }, lockedToFirstFailed)).not.toBe("refund_needs_review");
+  });
+  it("a failed refund followed by one still in flight reads Refund pending", () => {
+    expect(
+      billedVisitPaymentState(
+        bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }, { status: "pending_stripe", at: "2026-12-02T10:00:00Z" }]),
+        lockedToFirstFailed,
+      ),
+    ).toBe("refund_pending");
   });
 });
