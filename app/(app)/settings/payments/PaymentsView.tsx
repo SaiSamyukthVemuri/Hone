@@ -16,6 +16,8 @@ import { CancellationFeeRulesCard } from "./CancellationFeeRulesCard";
 import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
 import { cancellationFeeState, isCancellationFeeRules } from "@/lib/billing/cancellation-fee-rules";
 import { FeeAmountsCard } from "./FeeAmountsCard";
+import { TaxesCard } from "./TaxesCard";
+import { loadTaxCardRows } from "@/lib/billing/tax/settings-card-server";
 import {
   OwnerOnlyNotice,
   SettingsViewHeading,
@@ -178,6 +180,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         publishableKeyOk: await studioPublishableKeyOk(studio.id),
       });
   const banner = connectBannerCopy(runtimeMode, connect);
+  const taxRows = view === "setup" ? await loadTaxCardRows({ practitioner, studio }) : null;
 
   return (
     <section className="flex flex-col gap-8">
@@ -203,6 +206,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         hasCancellationPolicy={hasCancellationPolicy}
         hasNoShowPolicy={hasNoShowPolicy}
       />
+      {taxRows && <TaxesCard rows={taxRows} />}
     </section>
   );
 }
