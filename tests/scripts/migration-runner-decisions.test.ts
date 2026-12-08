@@ -175,6 +175,7 @@ describe("the perms fingerprint pins", () => {
 
   it("pins the end of the tail batch too, one value per exact final history", () => {
     expect(permsPin(pins, "317|0441|389e2ea10a979d08c4a857fdae49538b")).toEqual({ md5: "85ec4baef04d6cbc3d7e4a90fb00d644", entries: 1566 });
+    expect(permsPin(pins, "318|0441|979f21590c9cdcbbe304060e03cace4f")).toEqual({ md5: "5b1ef432734b2c3b413a4d0a85ada316", entries: 1585 });
     const keys = pins.states.map((s: { history: string }) => s.history);
     expect(new Set(keys).size).toBe(keys.length);
     expect(new Set(keys.map((k: string) => k.split("|").slice(0, 2).join("|"))).size).toBe(keys.length);

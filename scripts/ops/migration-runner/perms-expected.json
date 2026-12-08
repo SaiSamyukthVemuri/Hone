@@ -1,5 +1,5 @@
 {
-  "about": "hone-migrate perms fingerprint (perms.sql) measured on an owned local stack built production-identical at 305|0408, after each of stages 3-10 pushed in order with the pinned CLI 2.102.0. Keyed by the migration history (rows|max|version-list md5). The apply parity gate needs the value for the first stage's history before; the batch 24-hour read needs the value for the last applied stage's history after. States 314-317 (0433, 0436, 0440, 0441) were measured by the tail package lane with this same perms.sql on its own production-identical stack from 313|0432 (whose value equals the one here). The lookup is by the exact final history, so later batches only add states.",
+  "about": "hone-migrate perms fingerprint (perms.sql) measured on an owned local stack built production-identical at 305|0408, after each of stages 3-10 pushed in order with the pinned CLI 2.102.0. Keyed by the migration history (rows|max|version-list md5). The apply parity gate needs the value for the first stage's history before; the batch 24-hour read needs the value for the last applied stage's history after. States 314-317 (0433, 0436, 0440, 0441) were measured by the tail package lane with this same perms.sql on its own production-identical stack from 313|0432 (whose value equals the one here). The lookup is by the exact final history, so later batches only add states. State 318|0441 (0435 applied last, --include-all, on 317|0441) was measured by the tail package lane the same way.",
   "states": [
     {
       "history": "305|0408|717ac599fa7071b426ca7f9705f953fa",
@@ -103,6 +103,14 @@
       "perms": {
         "md5": "85ec4baef04d6cbc3d7e4a90fb00d644",
         "entries": 1566
+      }
+    },
+    {
+      "history": "318|0441|979f21590c9cdcbbe304060e03cace4f",
+      "catalog": "ALL|5384|672556058f57f923b2614c7bfa07fd22",
+      "perms": {
+        "md5": "5b1ef432734b2c3b413a4d0a85ada316",
+        "entries": 1585
       }
     }
   ]

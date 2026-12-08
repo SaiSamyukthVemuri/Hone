@@ -32,6 +32,17 @@ describe("the stages manifest", () => {
 describe("the one confirmation phrase", () => {
   const stages = parseStagesManifest(MANIFEST);
 
+  it("orders a batch by stage number, so a last stage with a lower version than an earlier one is accepted", () => {
+    const tail = ["0433", "0436", "0440", "0441", "0435"].map((v, i) => `STAGE ${11 + i} ${v} ${v}-b0f ${SEAL_A}`).join("\n");
+    const s = parseStagesManifest(tail);
+    expect(s.map((x: { v: string }) => x.v)).toEqual(["0433", "0436", "0440", "0441", "0435"]);
+    expect(expectedPhrase(s)).toMatch(/^APPLY BATCH 0433-0435 SEAL [0-9a-f]{64}$/);
+    const h = (rows: number, max: string, md5: string) => ({ rows, max, list_md5: md5 });
+    const cat = { entries: 1, md5: "c".repeat(32) };
+    const meta = (v: string, before: object, after: object) => ({ v, expect: { history_before: before, history_after: after }, g12Baseline: cat, catalogAfter: cat });
+    expect(chainCheck([meta("0441", h(316, "0440", "d".repeat(32)), h(317, "0441", "e".repeat(32))), meta("0435", h(317, "0441", "e".repeat(32)), h(318, "0441", "f".repeat(32)))])).toEqual([]);
+  });
+
   it("is the stage phrase with the full seal for one stage", () => {
     expect(expectedPhrase(stages.slice(0, 1))).toBe(`APPLY 0389 SEAL ${SEAL_A}`);
   });
