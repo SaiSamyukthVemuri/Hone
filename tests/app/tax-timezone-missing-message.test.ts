@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// The split-bill refusal re-reads the ledger through the service-role client; without this mock that is a real network call.
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: vi.fn(async () => 8000) }));
 import {
@@ -11,6 +13,7 @@ import {
 import { startSplitBillAction } from "@/app/(app)/visit-payment-actions";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin-server";
 
 // Sam, 7 Dec: when collection is on and the studio has no time zone, staff are told exactly what to fix.
 const TIMEZONE = /Set your studio's time zone in Settings → Booking window before charging; tax can't be worked out without it\./;
@@ -40,6 +43,7 @@ beforeEach(() => {
     return q;
   };
   (createClient as unknown as Mock).mockResolvedValue({ rpc, from });
+  (createAdminClient as unknown as Mock).mockReturnValue({ rpc, from });
 });
 
 function form(fields: Record<string, string>): FormData {
