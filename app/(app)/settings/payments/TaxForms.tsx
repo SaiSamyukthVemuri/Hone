@@ -1,0 +1,105 @@
+"use client";
+
+import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { FieldLabel, fieldControlClass } from "@/components/ui/field";
+import { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction } from "./tax-actions";
+
+export function NewTaxForm() {
+  const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  return (
+    <form
+      ref={formRef}
+      data-testid="new-tax-form"
+      className="mt-4 flex flex-col gap-3 border-t border-line pt-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        setError(null);
+        startTransition(async () => {
+          const result = await createStudioTaxAction(data);
+          if (!result.ok) {
+            setError(result.error);
+            return;
+          }
+          formRef.current?.reset();
+          router.refresh();
+        });
+      }}
+    >
+      <h4 className="text-sm font-medium text-fg">Add a tax</h4>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <FieldLabel label="Name" required>
+          <input name="label" required maxLength={50} autoComplete="off" className={fieldControlClass()} />
+        </FieldLabel>
+        <FieldLabel label="Rate (%)" required>
+          <input name="rate" required inputMode="decimal" autoComplete="off" className={fieldControlClass()} />
+        </FieldLabel>
+        <FieldLabel label="Starts on" required>
+          <input name="effective_from" type="date" required className={fieldControlClass()} />
+        </FieldLabel>
+      </div>
+      <p className="text-sm text-fg-muted">Confirm this rate with your accountant before you add it.</p>
+      <label className="flex items-center gap-2 text-sm text-fg">
+        <input name="rate_confirmed" type="checkbox" required />
+        I&apos;ve confirmed this rate
+      </label>
+      {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
+      <div>
+        <Button type="submit" variant="primary" pending={pending} busyLabel="Adding…">Add tax</Button>
+      </div>
+    </form>
+  );
+}
+
+const STOP_COPY = {
+  end: { open: "End", confirm: (label: string) => `Stop charging ${label} from today? This can't be undone.`, action: "End tax", busy: "Ending…", run: endStudioTaxAction },
+  withdraw: { open: "Withdraw", confirm: (label: string) => `Withdraw ${label}? It will be removed from your taxes.`, action: "Withdraw tax", busy: "Withdrawing…", run: withdrawStudioTaxAction },
+} as const;
+
+export function StopTaxButton({ id, label, kind }: { id: string; label: string; kind: keyof typeof STOP_COPY }) {
+  const copy = STOP_COPY[kind];
+  const router = useRouter();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  if (!confirming) {
+    return <Button type="button" size="sm" variant="quiet" onClick={() => setConfirming(true)}>{copy.open}</Button>;
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="text-sm text-fg">{copy.confirm(label)}</span>
+      <Button
+        type="button"
+        size="sm"
+        variant="danger"
+        pending={pending}
+        busyLabel={copy.busy}
+        onClick={() => {
+          const data = new FormData();
+          data.set("studio_tax_id", id);
+          setError(null);
+          startTransition(async () => {
+            const result = await copy.run(data);
+            if (!result.ok) {
+              setError(result.error);
+              return;
+            }
+            setConfirming(false);
+            router.refresh();
+          });
+        }}
+      >
+        {copy.action}
+      </Button>
+      <Button type="button" size="sm" variant="quiet" disabled={pending} onClick={() => setConfirming(false)}>Cancel</Button>
+      {error && <span role="alert" className="w-full text-sm text-danger-fg">{error}</span>}
+    </span>
+  );
+}

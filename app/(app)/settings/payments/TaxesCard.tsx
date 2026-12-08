@@ -1,4 +1,5 @@
 import type { TaxCardRow } from "@/lib/billing/tax/settings-card";
+import { NewTaxForm, StopTaxButton } from "./TaxForms";
 
 export function TaxesCard({ rows }: { rows: readonly TaxCardRow[] }) {
   return (
@@ -10,17 +11,19 @@ export function TaxesCard({ rows }: { rows: readonly TaxCardRow[] }) {
           <p className="mt-4 text-sm text-fg-muted">No taxes set up.</p>
         ) : (
           <ul className="mt-4 divide-y divide-line">
-            {rows.map((row, i) => (
-              <li key={`${row.label}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
+            {rows.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
                 <span className="text-sm font-medium text-fg">{row.label}</span>
                 <span className="text-sm text-fg">
                   {row.rate}
                   {row.starts && <span className="ml-2 text-fg-muted">{row.starts}</span>}
                 </span>
+                <StopTaxButton id={row.id} label={row.label} kind={row.withdrawable ? "withdraw" : "end"} />
               </li>
             ))}
           </ul>
         )}
+        <NewTaxForm />
       </div>
     </section>
   );

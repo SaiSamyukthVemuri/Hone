@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const rpc = vi.fn();
 const select = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn(), withdrawStudioTaxAction: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -18,18 +20,18 @@ import { loadTaxCardRows } from "@/lib/billing/tax/settings-card-server";
 import { TaxesCard } from "@/app/(app)/settings/payments/TaxesCard";
 
 const TORONTO = "America/Toronto";
-const startsJan1: StudioTaxRow = { label: "HST", rate_milli_pct: 13000, effective_from: "2027-01-01", effective_to: null };
-const current: StudioTaxRow = { label: "Studio tax", rate_milli_pct: 9975, effective_from: "2026-01-01", effective_to: null };
+const startsJan1: StudioTaxRow = { id: "t-hst", label: "HST", rate_milli_pct: 13000, effective_from: "2027-01-01", effective_to: null };
+const current: StudioTaxRow = { id: "t-cur", label: "Studio tax", rate_milli_pct: 9975, effective_from: "2026-01-01", effective_to: null };
 
 describe("taxCardRows", () => {
   it("a tax that starts in the future shows its start date in the settings date format", () => {
     expect(taxCardRows([startsJan1], new Date("2026-12-07T15:00:00Z"), TORONTO)).toEqual([
-      { label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" },
+      { id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true },
     ]);
   });
 
   it("a tax already in effect shows nothing extra", () => {
-    expect(taxCardRows([current], new Date("2026-12-07T15:00:00Z"), TORONTO)).toEqual([{ label: "Studio tax", rate: "9.975%", starts: null }]);
+    expect(taxCardRows([current], new Date("2026-12-07T15:00:00Z"), TORONTO)).toEqual([{ id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }]);
   });
 
   it("the start day is judged in the studio's timezone, not UTC", () => {
@@ -38,6 +40,12 @@ describe("taxCardRows", () => {
     expect(taxCardRows([startsJan1], lateDec31Toronto, TORONTO)[0].starts).toBe("Starts Jan 1, 2027");
     expect(taxCardRows([startsJan1], earlyJan1Toronto, TORONTO)[0].starts).toBeNull();
     expect(taxCardRows([startsJan1], lateDec31Toronto, "Pacific/Auckland")[0].starts).toBeNull();
+  });
+
+  it("a tax starting today has no 'Starts' note but can still be withdrawn; one that started yesterday cannot (review P3)", () => {
+    const now = new Date("2026-12-07T15:00:00Z");
+    expect(taxCardRows([{ ...current, effective_from: "2026-12-07" }], now, TORONTO)[0]).toMatchObject({ starts: null, withdrawable: true });
+    expect(taxCardRows([{ ...current, effective_from: "2026-12-06" }], now, TORONTO)[0]).toMatchObject({ starts: null, withdrawable: false });
   });
 
   it("an ended tax is left out; one ending today is still listed", () => {
@@ -79,19 +87,54 @@ describe("loadTaxCardRows", () => {
     rpc.mockResolvedValue({ data: true, error: null });
     const rows = await loadTaxCardRows({ practitioner: owner, studio, now: new Date("2026-12-07T15:00:00Z") });
     expect(select).toHaveBeenCalledWith("studio_taxes", "studio-1");
-    expect(rows).toEqual([{ label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }]);
+    expect(rows).toEqual([{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }]);
   });
 });
 
 describe("TaxesCard", () => {
   it("renders the start date next to a future tax and nothing extra next to a current one", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
-      rows: [{ label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }, { label: "Studio tax", rate: "9.975%", starts: null }],
+      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
     }));
     expect(html).toContain("HST");
     expect(html).toContain("Starts Jan 1, 2027");
-    expect(html.match(/Starts /g)).toHaveLength(1);
+    expect(html.match(/Starts [A-Z][a-z]{2} \d/g)).toHaveLength(1);
     expect(html).toContain("9.975%");
+  });
+
+  it("offers Withdraw on a tax that has not started and End on one in effect", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
+    }));
+    expect(html.match(/>Withdraw</g)).toHaveLength(1);
+    expect(html.indexOf(">Withdraw<")).toBeLessThan(html.indexOf("Studio tax"));
+    expect(html.indexOf(">End<")).toBeGreaterThan(html.indexOf("Studio tax"));
+  });
+
+  it("offers Withdraw, not End, on a tax that starts today (review P3)", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ id: "t-today", label: "Starts today tax", rate: "5%", starts: null, withdrawable: true }],
+    }));
+    expect(html).toContain(">Withdraw<");
+    expect(html).not.toContain(">End<");
+  });
+
+  it("offers End only on a tax already in effect, and always offers Add a tax", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }, { id: "t-cur", label: "Studio tax", rate: "9.975%", starts: null, withdrawable: false }],
+    }));
+    expect(html.match(/>End</g)).toHaveLength(1);
+    expect(html).toContain('data-testid="new-tax-form"');
+    expect(html).toContain('name="rate"');
+  });
+
+  it("the add form asks the owner to confirm the rate with their accountant, with a required box (Sam, 7 Dec (b))", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, { rows: [] }));
+    expect(html).toContain("Confirm this rate with your accountant");
+    const box = html.match(/<input[^>]*name="rate_confirmed"[^>]*>/)?.[0] ?? "";
+    expect(box).toContain('type="checkbox"');
+    expect(box).toContain('required=""');
+    expect(html).toContain("I&#x27;ve confirmed this rate");
   });
 
   it("says when no tax is set up", () => {

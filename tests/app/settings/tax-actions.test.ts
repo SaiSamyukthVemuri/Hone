@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  role: "owner" as string,
+  rollout: { data: true as unknown, error: null as unknown },
+  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  result: [{ result: "created", studio_tax_id: "t1" }] as unknown,
+  rpcError: null as unknown,
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/supabase/queries", () => ({
+  getCurrentPractitionerWithStudio: async () => ({ practitioner: { id: "p1", role: h.role }, studio: { id: "s1", timezone: "America/Toronto" } }),
+}));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: async () => h.rollout }) }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      h.calls.push({ fn, args });
+      return { data: h.result, error: h.rpcError };
+    },
+  }),
+}));
+
+const { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
+const { taxCardRows } = await import("@/lib/billing/tax/settings-card");
+
+function form(fields: Record<string, string>): FormData {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(fields)) f.set(k, v);
+  return f;
+}
+const VALID = { label: "HST", rate: "13", effective_from: "2027-01-01", rate_confirmed: "on" };
+
+beforeEach(() => {
+  h.role = "owner";
+  h.rollout = { data: true, error: null };
+  h.calls = [];
+  h.result = [{ result: "created", studio_tax_id: "t1" }];
+  h.rpcError = null;
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-07T15:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
+
+describe("createStudioTaxAction", () => {
+  it("creates the tax through create_studio_tax with the parsed rate", async () => {
+    expect(await createStudioTaxAction(form({ ...VALID, rate: "9.975" }))).toEqual({ ok: true });
+    expect(h.calls).toEqual([{ fn: "create_studio_tax", args: { p_studio_id: "s1", p_label: "HST", p_rate_milli_pct: 9975, p_effective_from: "2027-01-01", p_rate_confirmed: true } }]);
+  });
+
+  it("refuses a rate the owner has not confirmed, on the server, without calling the command (Sam, 7 Dec (b))", async () => {
+    const unconfirmed: Record<string, string> = { ...VALID };
+    delete unconfirmed.rate_confirmed;
+    for (const fields of [unconfirmed, { ...VALID, rate_confirmed: "" }, { ...VALID, rate_confirmed: "off" }]) {
+      expect(await createStudioTaxAction(form(fields))).toEqual({ ok: false, error: "Confirm this rate with your accountant, then tick the box." });
+    }
+    expect(h.calls).toEqual([]);
+  });
+
+  it("shows the confirmation message when the command answers not_confirmed", async () => {
+    h.result = [{ result: "not_confirmed", studio_tax_id: null }];
+    expect(await createStudioTaxAction(form(VALID))).toEqual({ ok: false, error: "Confirm this rate with your accountant, then tick the box." });
+  });
+
+  it("refuses a practitioner who is not the owner, on the server, without calling the command", async () => {
+    h.role = "practitioner";
+    const r = await createStudioTaxAction(form(VALID));
+    expect(r.ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses when the studio_taxes rollout is off or cannot be read", async () => {
+    h.rollout = { data: false, error: null };
+    expect((await createStudioTaxAction(form(VALID))).ok).toBe(false);
+    h.rollout = { data: null, error: { message: "boom" } };
+    expect((await createStudioTaxAction(form(VALID))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it.each(["0", "30.001", "abc", "13.0001", "-5", ""])("refuses the rate %j", async (rate) => {
+    const r = await createStudioTaxAction(form({ ...VALID, rate }));
+    expect(r).toEqual({ ok: false, error: "Enter a rate between 0.001% and 30%, with up to three decimals." });
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses a missing label or one over 50 characters", async () => {
+    expect((await createStudioTaxAction(form({ ...VALID, label: "  " }))).ok).toBe(false);
+    expect((await createStudioTaxAction(form({ ...VALID, label: "x".repeat(51) }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses a start date that is not a real date", async () => {
+    expect((await createStudioTaxAction(form({ ...VALID, effective_from: "2027-02-30" }))).ok).toBe(false);
+    expect((await createStudioTaxAction(form({ ...VALID, effective_from: "" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("allows a start date in the past", async () => {
+    expect(await createStudioTaxAction(form({ ...VALID, effective_from: "2026-01-01" }))).toEqual({ ok: true });
+    expect(h.calls[0].args.p_effective_from).toBe("2026-01-01");
+  });
+
+  it("reports the command's own refusal", async () => {
+    h.result = [{ result: "not_owner", studio_tax_id: null }];
+    expect((await createStudioTaxAction(form(VALID))).ok).toBe(false);
+    h.result = null;
+    h.rpcError = { code: "x" };
+    expect((await createStudioTaxAction(form(VALID))).ok).toBe(false);
+  });
+});
+
+describe("endStudioTaxAction", () => {
+  const current = { id: "t1", label: "Studio tax", rate_milli_pct: 9975, effective_from: "2026-01-01", effective_to: null };
+
+  it("ends the tax yesterday in the studio's timezone, so it is no longer on the card today", async () => {
+    h.result = [{ result: "ended" }];
+    expect(await endStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: true });
+    expect(h.calls).toEqual([{ fn: "end_studio_tax", args: { p_studio_id: "s1", p_studio_tax_id: "t1", p_effective_to: "2026-12-06" } }]);
+    const endedTo = h.calls[0].args.p_effective_to as string;
+    expect(taxCardRows([current], new Date(), "America/Toronto")).toHaveLength(1);
+    expect(taxCardRows([{ ...current, effective_to: endedTo }], new Date(), "America/Toronto")).toEqual([]);
+  });
+
+  it("takes yesterday in the studio's timezone, not UTC's", async () => {
+    vi.setSystemTime(new Date("2026-12-08T03:00:00Z"));
+    h.result = [{ result: "ended" }];
+    await endStudioTaxAction(form({ studio_tax_id: "t1" }));
+    expect(h.calls[0].args.p_effective_to).toBe("2026-12-06");
+  });
+
+  it("refuses a practitioner who is not the owner, on the server, without calling the command", async () => {
+    h.role = "practitioner";
+    expect((await endStudioTaxAction(form({ studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses when the rollout is off", async () => {
+    h.rollout = { data: false, error: null };
+    expect((await endStudioTaxAction(form({ studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("explains that a tax which has not started yet cannot be ended", async () => {
+    h.result = [{ result: "invalid_input" }];
+    expect(await endStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({
+      ok: false,
+      error: "A tax can be ended only after its start date.",
+    });
+  });
+});
+
+describe("withdrawStudioTaxAction", () => {
+  it("withdraws a tax that has not started through withdraw_studio_tax", async () => {
+    h.result = [{ result: "withdrawn" }];
+    expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: true });
+    expect(h.calls).toEqual([{ fn: "withdraw_studio_tax", args: { p_studio_id: "s1", p_studio_tax_id: "t1" } }]);
+  });
+
+  it("refuses a practitioner who is not the owner, on the server, without calling the command", async () => {
+    h.role = "practitioner";
+    expect((await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses when the rollout is off", async () => {
+    h.rollout = { data: false, error: null };
+    expect((await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("explains a tax that has started, and one a service still uses", async () => {
+    h.result = [{ result: "started" }];
+    expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: false, error: "This tax has already started. End it instead." });
+    h.result = [{ result: "in_use" }];
+    expect(await withdrawStudioTaxAction(form({ studio_tax_id: "t1" }))).toEqual({ ok: false, error: "A service still uses this tax. Change that service first." });
+  });
+});
