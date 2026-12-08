@@ -7,7 +7,6 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { outstandingForAppointment } from "@/lib/billing/outstanding-balance";
-import { deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { UnpaidAttention } from "./needs-attention-model";
 import { readInChunks } from "./in-chunks";
 import { readOtherMoneyForms } from "./other-money-forms";
@@ -219,7 +218,8 @@ export async function loadUnpaidAttention(opts: {
     const result = evaluate(a);
     if (result.kind === "paid" || result.kind === "not_applicable") continue;
     const cards = cardsByAppt.get(a.id) ?? [];
-    if (!billed.has(a.id) && cards.length > 0 && deriveAppointmentPaymentState(true, cards.map((c) => ({ status: c.status, refund_status: c.refundStatus, amount_cents: c.amountCents, refund_amount_cents: c.refundAmountCents }))) === "paid") continue;
+    const firstCharged = cards.find((c) => c.status === "succeeded");
+    if (!billed.has(a.id) && firstCharged && firstCharged.refundStatus !== "succeeded") continue;
     if (result.kind === "amount_unavailable") {
       unlisted += 1;
       continue;
