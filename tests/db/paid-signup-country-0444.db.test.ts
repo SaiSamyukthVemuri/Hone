@@ -95,7 +95,7 @@ async function operatorStudio(email: string, jurisdictionOf: Country | null) {
       [studio, jurisdictionOf, jurisdictionOf === "CA" ? "cad" : "usd"]);
     expect(r.rows[0].out_result).toBe("initialized");
   }
-  await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner')", [studio, email]);
+  await adminQuery("insert into public.pending_invitations(studio_id,email,role,operator_origin) values($1,$2,'owner',true)", [studio, email]);
   return studio;
 }
 
@@ -208,4 +208,33 @@ describe("0444: Checkout open while the operator made the studio", () => {
       expect(await jurisdiction(made)).toEqual({ payment_country: buyer, payment_currency: buyer === "CA" ? "cad" : "usd" });
     },
   );
+});
+
+// 0444 is written on top of 0437 (AUD1878-06): only the operator's invitation (operator_origin) blocks a claim or holds a
+// first payment, so a studio team's invitation stops neither, in either country. The 0437 suite proves the rest on this chain.
+describe("0444 on 0437: a studio team's pending invitation stops no purchase, in either country", () => {
+  async function teamInvitation(email: string) {
+    const team = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Team studio',$1,$2) returning id",
+      [randomUUID() + "@example.test", "s-" + randomUUID()])).rows[0].id as string;
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'practitioner')", [team, email]);
+    return team;
+  }
+
+  it.each(["CA", "US"] as const)("a %s buyer invited by a team claims, pays, and gets a NEW studio in that country", async (country) => {
+    const o = await authUser();
+    const team = await teamInvitation(o.email);
+    const a = await claim(o.user, "solo", country);
+    expect(a).toMatchObject({ state: "open", country });
+    expect(await pay(a.id, o.user, "solo")).toBe("provisioned");
+    const r = await row(a.id);
+    expect(r).toMatchObject({ state: "paid", held_at: null });
+    expect(r.studio_id).not.toBe(team);
+    expect(await jurisdiction(r.studio_id)).toEqual({ payment_country: country, payment_currency: country === "CA" ? "cad" : "usd" });
+  });
+
+  it("CONTROL: the operator's owner invitation still makes a claim ineligible", async () => {
+    const o = await authUser();
+    await operatorStudio(o.email, null);
+    expect((await claim(o.user, "solo", "CA")).state).toBe("ineligible");
+  });
 });
