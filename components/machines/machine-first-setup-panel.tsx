@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import type { Preselect } from "@/lib/machines/preselect";
 import { pickerUnits } from "@/lib/machines/picker-entries";
 import { LEGACY_MACHINE_OPTION_VALUE } from "@/lib/machines/legacy-machine";
-import { singleMachineText } from "@/lib/machines/enabled-machines";
+import { machinePickerHint, singleMachineText } from "@/lib/machines/enabled-machines";
 
 import { unsupportedModes } from "@/lib/machines/unsupported-modes";
 import { Button } from "@/components/ui/button";
@@ -432,12 +432,7 @@ function MachineFirstSetupPanelImpl({
       {scope && (
         <FieldLabel
           label="Machine"
-          hint={
-            selectable.length === 0 && !chosen
-              ? (inventoryReason ??
-                "No verified machine is available for this studio yet.")
-              : undefined
-          }
+          hint={machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason })}
         >
           {singleText !== null ? (
             <p className="py-2 text-sm font-medium" data-testid="machine-single">{singleText}</p>

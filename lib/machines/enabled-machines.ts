@@ -52,3 +52,8 @@ export function disabledInSettings(block: { machine_profile_id: string | null },
   if (!settings || block.machine_profile_id === null || !SWITCHED.has(block.machine_profile_id)) return false;
   return !settings.enabled.includes(block.machine_profile_id as StudioMachineSettings["enabled"][number]);
 }
+
+export function machinePickerHint(input: { selectableCount: number; chosen: boolean; singleText: string | null; inventoryReason: string | null }): string | undefined {
+  if (input.singleText !== null || input.selectableCount > 0 || input.chosen) return undefined;
+  return input.inventoryReason ?? "No verified machine is available for this studio yet.";
+}
