@@ -330,7 +330,26 @@ describe("waitlist texts are blocked on a toll-free sender until the operator li
     expect(await send()).toEqual({ state: "skipped", reason: "tollfree_waitlist_blocked" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("control: a studio's own geographic number keeps sending", async () => {
+  it("opt-out and consent take precedence: an opted-out recipient on the toll-free sender is logged opted_out, and nothing is sent", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+18446320010";
+    h.claim = { data: [target({ sms_opted_out_at: "2026-09-03T00:00:00Z" })], error: null };
+    expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "opted_out" })]);
+    h.claim = { data: [target({ sms_consent_at: null })], error: null };
+    h.rpcs = [];
+    expect(await send()).toEqual({ state: "skipped", reason: "no_consent" });
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "no_consent" })]);
+    h.claim = { data: [target()], error: null };
+    h.rpcs = [];
+    h.optedOutClients = [
+      { id: "client-x", studio_id: "studio-other", phone: "+16045550199", sms_opted_out_at: "2026-09-20T10:00:00Z" },
+    ];
+    expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "opted_out" })]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("control: the current long-code sender keeps sending waitlist texts", async () => {
     process.env.TWILIO_FROM_NUMBER = "+16045550100";
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(1);

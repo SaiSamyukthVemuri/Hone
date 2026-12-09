@@ -66,7 +66,6 @@ export async function sendWaitlistInvitationSms(args: {
   }
 
   const skip =
-    (waitlistSmsBlockedForSender() ? TOLLFREE_WAITLIST_SKIP_REASON : null) ??
     eligibilitySkip(claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
   if (skip) {
@@ -90,6 +89,15 @@ export async function sendWaitlistInvitationSms(args: {
     });
     log({ outcome: "skipped", reason: suppressionSkip });
     return { state: "skipped", reason: suppressionSkip };
+  }
+
+  if (waitlistSmsBlockedForSender()) {
+    await settleSmsMessage(args.admin, claim.messageId, {
+      outcome: "skipped",
+      skipReason: TOLLFREE_WAITLIST_SKIP_REASON,
+    });
+    log({ outcome: "skipped", reason: TOLLFREE_WAITLIST_SKIP_REASON });
+    return { state: "skipped", reason: TOLLFREE_WAITLIST_SKIP_REASON };
   }
 
   const to = normalizePhoneForSms(phone) as string;
