@@ -522,6 +522,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/google-calendar/oauth/callback/route.ts": {
     GET: "not_staff(oauth)+admin",
   },
+  // HON-108: read-only GET. Returns only whether the signed-in owner's own studio has finished the Getting started
+  // checklist; a non-owner gets 403 before any read. Writes nothing; no-store.
+  "app/api/getting-started/status/route.ts": {
+    GET: "owner(self)",
+  },
   "app/api/notifications/summary/route.ts": {
     GET: "staff",
   },
@@ -865,7 +870,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   sweep_client_note_drafts: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",
-  admin_accept_pending_invitation: "--sD",
+  admin_accept_pending_invitation: "--sD,--sD",
   admin_complete_onboarding: "--sD",
   admin_mark_onboarding_celebrated: "--sD",
   admit_new_client_waitlist_entry: "--sD",
@@ -957,7 +962,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   read_waitlist_followup_status: "--sD",
   read_waitlist_followups: "--sD",
   reconcile_bound_payment_event: "--sD",
-  reconcile_my_pending_invitation: "-usD",
+  reconcile_my_pending_invitation: "-usD,-u-D",
   record_adjusted_appointment_settlement: "-u-D",
   record_appointment_settlement: "-u-D",
   record_block_machine_identity: "-u-D",

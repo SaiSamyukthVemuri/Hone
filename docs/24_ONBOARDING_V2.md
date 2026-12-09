@@ -190,6 +190,12 @@ email/studio/role/timestamps/versions):**
   practitioner row with **both** current-version terms **and** privacy (the four
   exact values — **never `now()`**). No reusable evidence, or a same-user
   **inactive** target row → `acceptance_required`. Never stamps fresh acceptance.
+  **From `0447` (HON-212, operator decision 9 Dec 2026) consent never crosses
+  studios:** reconcile no longer copies evidence from a membership at another
+  studio, so an invitation from a studio the person is not already an active
+  member of always returns `acceptance_required`. Each studio needs its own
+  explicit acceptance; a sign-in never silently joins another studio. Only an
+  active same-studio membership reconciles silently (`already_linked`).
 - **`admin_accept`** (the ONE authoritative acceptance): service-role only, so
   the browser cannot self-accept. The `/accept-invitation` server action
   validates the unchecked-by-default current-policy checkbox, resolves the user
@@ -268,6 +274,30 @@ Safe, self-scoped copy (no DB/Auth text, no cross-tenant info):
   contact support.
 - no reason (0 memberships) → the invite-only gate.
 
+### Invitation expiry and several studios (0447, HON-186)
+
+From migration `0447` an address can hold one pending invitation **per studio**,
+so two studios can invite the same person. Each invitation carries `expires_at`,
+14 days after it is created (operator decision, 9 Dec 2026); after that it
+counts as gone everywhere (acceptance, the signup hook, the chooser list) and
+`expire_pending_invitations()` (service role) marks it `expired`, which is final
+like `accepted` and `revoked`. At apply, `0447` first revokes every invitation
+still pending that was created more than 14 days earlier (operator decision,
+9 Dec 2026), so no stale invitation becomes acceptable again; the invitations
+still pending take `expires_at` = apply time + 14 days. The revocation is final
+and the rollback does not reopen it; the rollback also revokes every pending
+invitation whose `expires_at` has passed before it drops the column, so an
+overdue invitation the sweeper never reached cannot become acceptable again.
+The admin new-studio wizard blocks an owner address only while one of its
+pending invitations is unexpired, at any studio. `my_pending_invitations()` lists the
+caller's unexpired invitations, and `reconcile_my_pending_invitation(id)` /
+`admin_accept_pending_invitation(user, id)` accept the chosen one. The original
+zero-argument calls still work; with more than one unexpired invitation they
+pick none and answer `ambiguous`, until the accept page offers the chooser.
+Reconcile also stops reusing consent from another studio's membership, so a
+second studio's invitation always waits for its own explicit acceptance
+(HON-212, operator decision 9 Dec 2026).
+
 ## 8. Analytics event catalogue
 
 Server-side only, opaque-id, allowlisted properties (`lib/analytics/server.ts`):
@@ -333,9 +363,10 @@ Go to dashboard closes it and hides the card. Close (X) preserves progress; the
 pinned card re-opens it. Flag OFF: no wizard, legacy link only.
 
 Reconciliation (existing account): (1) no evidence → `/accept-invitation`,
-blocked from the app until consent, then in; (2) valid current-version evidence →
-straight to the dashboard, no consent screen; (3) one-studio user + a second
-invite → chooser, nothing auto-selected; (4) stale/one-policy evidence → the
+blocked from the app until consent, then in; (2) valid current-version evidence
+at another studio → still `/accept-invitation` (from `0447`, HON-212); (3)
+one-studio user + a second invite → explicit acceptance, then the chooser,
+nothing auto-selected; (4) stale/one-policy evidence → the
 current-policy gate appears; (5) refresh/repeat → no duplicate membership /
 invitation / onboarding row; (6) conflicting membership → safe support message;
 (7) a same-user **inactive** target membership → explicit accept **reactivates

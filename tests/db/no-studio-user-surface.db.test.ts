@@ -841,10 +841,12 @@ const PINNED: string[] = [
   "fn public.list_dismissed_attention(p_studio uuid)",
   "fn public.member_owns_scoped_timed_block(p_studio_id uuid, p_practitioner_id uuid)",
   "fn public.my_pending_invitation()",
+  "fn public.my_pending_invitations()",
   "fn public.receptionist_cancel_appointment(p_studio_id uuid, p_appointment_id uuid, p_reason text)",
   "fn public.receptionist_create_appointment(p_studio_id uuid, p_target_practitioner_id uuid, p_client_id uuid, p_service_id uuid, p_starts_at tim",
   "fn public.receptionist_move_appointment(p_studio_id uuid, p_appointment_id uuid, p_target_practitioner_id uuid, p_expected_starts_at timestamp ",
   "fn public.reconcile_my_pending_invitation()",
+  "fn public.reconcile_my_pending_invitation(p_invitation_id uuid)",
   // record_adjusted_appointment_settlement is deliberately NOT listed. It resolves the caller's studio membership FIRST
   // (session_actor_practitioner raises for a stranger) and validates input afterwards, so the probe's placeholder arguments
   // never complete for a no-studio user. record_appointment_settlement (below) validates first and returns an
