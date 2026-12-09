@@ -83,4 +83,17 @@ describe("accept-invitation page", () => {
     expect(html).not.toContain("no pending invitation");
     expect(html).not.toContain('name="invitation_id"');
   });
+  it.each([
+    { label: "a timeout", error: { code: "57014", message: "canceling statement due to statement timeout" } },
+    { label: "a generic error", error: { code: "XX000", message: "internal error" } },
+  ])("a transient list error ($label) on the single-invitation page shows couldn't load, never the zero-argument form", async ({ error }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    ctx.single = { status: "ok", studio_name: "Studio A", role: "practitioner" };
+    ctx.listError = error;
+    const html = await render();
+    expect(html).toMatch(/couldn.t load your invitation/);
+    expect(html).not.toContain("Join Studio A");
+    expect(html).not.toContain("<form");
+    vi.restoreAllMocks();
+  });
 });
