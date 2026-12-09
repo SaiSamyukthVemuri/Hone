@@ -252,8 +252,12 @@ export type CancelReadySessionPaymentResult =
 
 const CHANGE_AMOUNT_CANCEL_REASON =
   "Cancelled before charging so the owner could change the amount.";
-const CHANGE_AMOUNT_REFUSED_ERROR =
-  "This payment can no longer be changed: its charge has started or it was already closed. Refresh to see its current state.";
+const CHANGE_AMOUNT_ALREADY_CANCELLED_ERROR =
+  "This prepared payment was already cancelled, so nothing was charged. Refresh to prepare it again.";
+const CHANGE_AMOUNT_CHARGE_STARTED_ERROR =
+  "This payment's charge has already started, so its amount can no longer be changed. Refresh to see its current state.";
+const CHANGE_AMOUNT_UNAVAILABLE_ERROR =
+  "This prepared payment can no longer be changed here. Refresh to see its current state.";
 
 // Constraint: only ready -> cancelled (a forward move under 0438), never a money column; a new amount is a new row.
 export async function cancelReadySessionPaymentAction(
@@ -310,7 +314,19 @@ export async function cancelReadySessionPaymentAction(
     return { ok: false, error: GENERIC_PRACTITIONER_ERROR };
   }
   if (!data) {
-    return { ok: false, error: CHANGE_AMOUNT_REFUSED_ERROR };
+    const { data: current, error: currentErr } = await admin
+      .from("payment_charge_attempts")
+      .select("status, stripe_payment_intent_id, charged_at")
+      .eq("id", attemptId)
+      .eq("studio_id", studioId)
+      .maybeSingle();
+    if (currentErr) return { ok: false, error: CHANGE_AMOUNT_UNAVAILABLE_ERROR };
+    const row = current as { status?: string; stripe_payment_intent_id?: string | null; charged_at?: string | null } | null;
+    if (row?.status === "cancelled") return { ok: false, error: CHANGE_AMOUNT_ALREADY_CANCELLED_ERROR };
+    if (row && (row.status === "pending_stripe" || row.status === "succeeded" || row.stripe_payment_intent_id || row.charged_at)) {
+      return { ok: false, error: CHANGE_AMOUNT_CHARGE_STARTED_ERROR };
+    }
+    return { ok: false, error: CHANGE_AMOUNT_UNAVAILABLE_ERROR };
   }
 
   if (clientId && sessionId) {

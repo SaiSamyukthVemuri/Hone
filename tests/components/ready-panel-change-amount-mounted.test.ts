@@ -129,11 +129,24 @@ describe("the charge step cannot be confirmed by a double click", () => {
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
     const confirm = byText(/^Confirm Stripe charge · /)!;
-    expect(confirm.disabled).toBe(true);
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    expect(confirm.disabled).toBe(false);
     await act(async () => { confirm.click(); });
     expect(executeAction).not.toHaveBeenCalled();
     await waitForArming();
-    expect(byText(/^Confirm Stripe charge · /)!.disabled).toBe(false);
+    expect(byText(/^Confirm Stripe charge · /)!.getAttribute("aria-disabled")).toBe("false");
+  });
+
+  it("arming moves focus to Cancel inside a labelled confirmation group", async () => {
+    await render([attempt()], false);
+    const run = byText(/^Run charge$/)!;
+    run.focus();
+    await act(async () => { run.click(); });
+    const box = host.querySelector('[data-testid="ready-confirm-step"]')!;
+    expect(box.getAttribute("role")).toBe("group");
+    const label = document.getElementById(box.getAttribute("aria-labelledby") ?? "");
+    expect(label?.textContent).toContain("Charge $90.00 CAD");
+    expect(document.activeElement).toBe(byText(/^Cancel$/));
   });
 
   it("arming keeps an earlier error and its blocking reasons in place, so Run charge does not move", async () => {
@@ -189,6 +202,30 @@ describe("Change amount on a prepared payment", () => {
     expect(reason).not.toBeNull();
     expect(reason!.value).toBe("");
     expect(reason!.required).toBe(true);
+  });
+
+  it("between a successful Change amount and the refresh, the old panel accepts nothing", async () => {
+    await render([attempt()], false);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    expect(cancelReadyAction).toHaveBeenCalledTimes(1);
+    const change = host.querySelector<HTMLButtonElement>('[data-testid="ready-change-amount"]')!;
+    expect(change.disabled).toBe(true);
+    expect(byText(/^Run charge$/)!.disabled).toBe(true);
+    await act(async () => { change.click(); });
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    expect(cancelReadyAction).toHaveBeenCalledTimes(1);
+    expect(byText(/^Confirm Stripe charge/)).toBeUndefined();
+  });
+
+  it("never offers an abandoned amount again once a new attempt was prepared", async () => {
+    await render([attempt()], false);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    await render([attempt({ status: "cancelled" })], true);
+    expect(host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')!.value).toBe("90.00");
+    const retried = attempt({ id: "att-new", amountCents: 7_500, createdAt: "2026-12-07T01:00:00.000Z" });
+    await render([retried, attempt({ status: "cancelled" })], false);
+    await render([{ ...retried, status: "failed", failedAt: "2026-12-07T01:05:00.000Z" }, attempt({ status: "cancelled" })], true);
+    expect(host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')!.value).toBe("60.00");
   });
 
   it("shows the refusal and keeps the prepared attempt when the server refuses", async () => {

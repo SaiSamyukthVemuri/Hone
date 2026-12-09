@@ -149,6 +149,20 @@ describe("cancelReadySessionPaymentAction", () => {
     });
   }
 
+  it("an attempt already cancelled by an earlier Change amount says so, and does not suggest money moved", async () => {
+    db.row = seed({ status: "cancelled" });
+    const r = await cancelReadySessionPaymentAction(form());
+    expect(r.ok === false && r.error).toMatch(/already cancelled/i);
+    expect(r.ok === false && r.error).not.toMatch(/charge has (already )?started/i);
+    expect(r.ok === false && r.error).toMatch(/nothing was charged/i);
+  });
+
+  it("an attempt whose charge started says the charge started", async () => {
+    db.row = seed({ status: "pending_stripe" });
+    const r = await cancelReadySessionPaymentAction(form());
+    expect(r.ok === false && r.error).toMatch(/charge has (already )?started/i);
+  });
+
   it("refuses a split-payments attempt that belongs to a visit bill", async () => {
     db.row = seed({ visit_bill_id: "bill-1" });
     const r = await cancelReadySessionPaymentAction(form());
