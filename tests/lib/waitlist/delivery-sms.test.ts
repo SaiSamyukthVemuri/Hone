@@ -426,6 +426,22 @@ describe("waitlist texts are blocked on the Hone toll-free sender until the oper
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(form().get("From")).toBe("+18005550100");
   });
+  it("an invalid phone on the blocked sender is settled invalid_phone, not tollfree_waitlist_blocked, and nothing is sent", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+18446320010";
+    h.claim = { data: [target({ phone: "12345" })], error: null };
+    expect(await send()).toEqual({ state: "skipped", reason: "invalid_phone" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "invalid_phone" })]);
+  });
+  it("a failed phone-wide STOP read on the blocked sender is settled suppression_check_failed, not tollfree_waitlist_blocked, and nothing is sent", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+18446320010";
+    h.lookupFails = true;
+    expect(await send()).toEqual({ state: "skipped", reason: "suppression_check_failed" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(settled()).toEqual([
+      expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "suppression_check_failed" }),
+    ]);
+  });
   it("opt-out and consent take precedence: an opted-out recipient on the toll-free sender is logged opted_out, and nothing is sent", async () => {
     process.env.TWILIO_FROM_NUMBER = "+18446320010";
     h.claim = { data: [target({ sms_opted_out_at: "2026-09-03T00:00:00Z" })], error: null };
