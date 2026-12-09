@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { loadInvitationChoices, type InvitationChoices } from "@/lib/auth/invitation-choices";
 import { AcceptForm } from "./AcceptForm";
+import { ChooseInvitationForm } from "./ChooseInvitationForm";
 
 export const metadata: Metadata = {
   title: "Accept invitation: Hone",
@@ -21,6 +23,8 @@ export default async function AcceptInvitationPage() {
     studio_name?: string;
     role?: string;
   };
+  const chooser: InvitationChoices | null =
+    info.status === "ambiguous" ? await loadInvitationChoices(supabase) : null;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
@@ -44,10 +48,19 @@ export default async function AcceptInvitationPage() {
               role={info.role ?? "practitioner"}
             />
           </>
-        ) : info.status === "ambiguous" ? (
+        ) : chooser?.status === "ok" && chooser.choices.length > 0 ? (
+          <>
+            <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+              More than one studio has invited you. Choose the one to join now.
+              Your other invitations stay open. Review the current Terms and
+              Privacy Policy, then confirm to join.
+            </p>
+            <ChooseInvitationForm choices={chooser.choices} />
+          </>
+        ) : chooser?.status === "unavailable" ? (
           <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-            There is more than one pending invitation for your account. Please
-            contact the studio or support so it can be resolved.
+            There is more than one pending invitation for your account, and we
+            couldn&rsquo;t load them. Please contact the studio or Hone support.
           </p>
         ) : (
           <>

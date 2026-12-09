@@ -6,6 +6,7 @@ import {
   insertPendingInvite,
   insertEvidenceMembership,
   insertMembershipInStudio,
+  sql,
 } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
@@ -113,5 +114,32 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await expect(
       page.getByText(/contact the studio or Hone support/i),
     ).toBeVisible();
+  });
+  test("HON-212: invited by two studios, the person chooses one; the other stays pending", async ({
+    page,
+  }) => {
+    const invitedEmail = email("recon8");
+    await createLocalAuthUser(invitedEmail);
+    const first = await insertBareStudio("recon8-a");
+    const second = await insertBareStudio("recon8-b");
+    await insertPendingInvite(first.studioId, invitedEmail);
+    await insertPendingInvite(second.studioId, invitedEmail);
+    await signIn(page, invitedEmail);
+    await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    await expect(page.getByText(first.name)).toBeVisible();
+    await expect(page.getByText(second.name)).toBeVisible();
+    await expect(page.getByText(/contact the studio/i)).toHaveCount(0);
+    await page.getByRole("radio", { name: new RegExp(second.name) }).check();
+    await page.getByLabel(/I agree to the current/).check();
+    await page.getByRole("button", { name: `Join ${second.name} as practitioner` }).click();
+    await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
+    const rows = await sql<{ studio_id: string; status: string }>(
+      `select studio_id, status from public.pending_invitations where lower(email) = lower($1)`,
+      [invitedEmail],
+    );
+    expect(Object.fromEntries(rows.map((r) => [r.studio_id, r.status]))).toEqual({
+      [first.studioId]: "pending",
+      [second.studioId]: "accepted",
+    });
   });
 });
