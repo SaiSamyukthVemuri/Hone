@@ -102,7 +102,7 @@ export default function SmsConsentPage() {
           behalf of the studio the person booked with or joined the waitlist of. Each text names that studio.
         </li>
         <li>
-          <strong>Purpose:</strong> appointment confirmations and reminders, and waitlist updates from a studio. No marketing or promotional texts.
+          <strong>Purpose:</strong> appointment confirmations and reminders. No marketing or promotional texts.
         </li>
         <li>{APPOINTMENT_SMS_AUDIENCE}</li>
         <li>

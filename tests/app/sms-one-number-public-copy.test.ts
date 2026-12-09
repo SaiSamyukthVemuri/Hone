@@ -38,6 +38,12 @@ describe("the public SMS pages describe one Hone number for every studio", () =>
     }
   });
 
+  it("the consent page lists appointment texts as the purpose, matching the toll-free verification scope", () => {
+    const t = read("app/sms-consent/page.tsx");
+    expect(t).toContain("Purpose: appointment confirmations and reminders. No marketing or promotional texts.");
+    expect(t).not.toMatch(/Purpose:[^.]*waitlist/i);
+  });
+
   it("privacy and SMS terms carry the no-sharing statement for mobile information and opt-in data", () => {
     for (const f of ["app/sms-terms/page.tsx", "app/privacy/page.tsx"]) {
       const t = read(f);
