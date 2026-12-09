@@ -189,9 +189,14 @@ export function SessionPaymentPrepareCard({
     [],
   );
   const [preparePending, startPrepareTransition] = useTransition();
-  const [prepareJustSucceeded, setPrepareJustSucceeded] = useState<
+  const [preparedAttempt, setPrepareJustSucceeded] = useState<
     { attemptId: string } | null
   >(null);
+
+  const prepareJustSucceeded =
+    preparedAttempt !== null && !eligibility.existingAttempts.some((a) => a.id === preparedAttempt.attemptId)
+      ? preparedAttempt : null;
+  const [localPrepareEdit, setLocalPrepareEdit] = useState<LocalPrepareEdit | null>(null);
 
   const activeAttempt =
     eligibility.existingAttempts.find((a) =>
@@ -255,6 +260,8 @@ export function SessionPaymentPrepareCard({
       onFeeChange={setFeeDraft}
       confirmWaiver={confirmWaiver}
       outstandingCents={outstanding}
+      localEdit={localPrepareEdit}
+      keepLocalEdit={setLocalPrepareEdit}
       sessionId={sessionId}
       eligibility={eligibleDetails}
       amount={presentation.prepareFormAmount}
@@ -1213,11 +1220,20 @@ function UnknownStatusPanel({
   );
 }
 
+type LocalPrepareEdit = {
+  amountCents: number;
+  outstandingCents: number | null;
+  amount: string;
+  reason: string;
+};
+
 function PrepareForm({
   feeDraft,
   onFeeChange,
   confirmWaiver,
   outstandingCents,
+  localEdit,
+  keepLocalEdit,
   sessionId,
   eligibility,
   amount,
@@ -1232,6 +1248,8 @@ function PrepareForm({
   onFeeChange: (draft: CheckoutFeeDraft) => void;
   confirmWaiver: boolean;
   outstandingCents: number | null;
+  localEdit: LocalPrepareEdit | null;
+  keepLocalEdit: (edit: LocalPrepareEdit) => void;
   sessionId: string;
   eligibility: Extract<SessionPaymentEligibility, { eligible: true }>;
   amount: ResolvedSessionPaymentAmount;
@@ -1242,17 +1260,19 @@ function PrepareForm({
   blockingReasons: string[];
   onSubmit: (formData: FormData) => void;
 }) {
-  const [localAmount, setLocalAmount] = useState(
-    centsToAmountInputValue(outstandingCents ?? amount.amountCents),
-  );
-  const [localReason, setLocalReason] = useState(
-    outstandingCents !== null && outstandingCents !== amount.amountCents ? "Collect recorded outstanding balance" : "",
-  );
+  const kept =
+    localEdit?.amountCents === amount.amountCents && localEdit.outstandingCents === outstandingCents ? localEdit : null;
+  const localAmount = kept?.amount ?? centsToAmountInputValue(outstandingCents ?? amount.amountCents);
+  const localReason = kept?.reason ??
+    (outstandingCents !== null && outstandingCents !== amount.amountCents ? "Collect recorded outstanding balance" : "");
+  function keepLocal(change: Partial<Pick<LocalPrepareEdit, "amount" | "reason">>) {
+    keepLocalEdit({ amountCents: amount.amountCents, outstandingCents, amount: localAmount, reason: localReason, ...change });
+  }
 
   const finalAmount = feeDraft?.finalFee ?? localAmount;
   function setFinalAmount(value: string) {
     if (feeDraft) onFeeChange({...feeDraft, finalFee: value});
-    else setLocalAmount(value);
+    else keepLocal({ amount: value });
   }
 
   const parsed = parseCadAmountToCents(
@@ -1397,7 +1417,7 @@ function PrepareForm({
               value={feeDraft?.reason ?? localReason}
               onChange={e => {
                 if (feeDraft) onFeeChange({...feeDraft, reason: e.target.value});
-                else setLocalReason(e.target.value);
+                else keepLocal({ reason: e.target.value });
               }}
               maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH}
               placeholder="Client discount, aftercare product, package adjustment…"
