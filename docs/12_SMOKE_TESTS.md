@@ -1416,8 +1416,9 @@ that practitioner's own Settings tabs. Live payments unchanged.
   gone, and typing "getting" still finds the page.
 - With an incomplete studio, or when the check fails, the entry and the
   shortcut still show.
-- Settings shows a permanent "Getting started" link (owner and staff) whatever
-  the completion state, so the checklist can always be reopened.
+- Settings shows owners a permanent "Getting started" link whatever the
+  completion state, so the checklist can always be reopened. Staff do not see
+  it in Settings, because they cannot do setup; their search is unchanged.
 - Finish a step, then reopen a menu: each open re-reads, so no reload is needed.
 
 ## Quick gates a reviewer can run

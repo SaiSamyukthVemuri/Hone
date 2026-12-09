@@ -12,6 +12,7 @@ vi.mock("@/lib/waitlist/operator-queue-presence", () => ({
 }));
 import { resolveSettingsNav, type SettingsNavEntry } from "@/lib/settings/nav";
 import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
+import { NAV_ENTRIES, isNavEntryVisible, matchNavEntries } from "@/lib/search/navigation-registry";
 import type { Studio } from "@/lib/types/database";
 const studio = { id: "s", slug: "x" } as unknown as Studio;
 const hrefs = async (role: "owner" | "practitioner") =>
@@ -19,12 +20,21 @@ const hrefs = async (role: "owner" | "practitioner") =>
     i.children.length ? i.children.map((c) => c.href) : [i.href],
   );
 describe("settings nav registry", () => {
-  it("HON-108: Getting started stays in Settings for every role, whatever the setup state", async () => {
+  it("HON-108: Getting started is in Settings for owners only, whatever the setup state", async () => {
     const entry = SETTINGS_NAV.find((e) => e.id === "getting-started");
     expect(entry?.href).toBe("/getting-started");
+    expect(entry?.roles).toEqual(["owner"]);
     expect(entry?.visibleWhen).toBeUndefined();
     expect(await hrefs("owner")).toContain("/getting-started");
-    expect(await hrefs("practitioner")).toContain("/getting-started");
+    expect(await hrefs("practitioner")).not.toContain("/getting-started");
+  });
+  it("HON-108: staff search still finds Getting started, unchanged by the owner-only Settings link", () => {
+    const search = NAV_ENTRIES.find((e) => e.id === "getting-started");
+    expect(search?.visibility).toBe("practitioner");
+    const staff = { isOwner: false, googleCalendarEnabled: false };
+    expect(search && isNavEntryVisible(search, staff)).toBe(true);
+    expect(matchNavEntries("getting started", staff).map((m) => m.entry.href)).toContain("/getting-started");
+    expect(matchNavEntries("", staff).map((m) => m.entry.href)).toContain("/getting-started");
   });
   it("an owner sees every studio view, including Marketing & analytics", async () => {
     const owner = await hrefs("owner");

@@ -39,7 +39,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     group: "setup",
     label: "Getting started",
     href: "/getting-started",
-    roles: BOTH,
+    roles: OWNER,
     order: 20,
   },
   {
