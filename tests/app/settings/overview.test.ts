@@ -37,7 +37,7 @@ describe("Settings overview", () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });
     const sections = buildSettingsOverview(items, { isOwner: false, googleCalendarEnabled: false });
     const urls = links(sections).map((l) => l.href);
-    expect(urls.sort()).toEqual(["/settings/profile", "/settings/profile#calendar-feed"]);
+    expect(urls.sort()).toEqual(["/getting-started", "/settings/profile", "/settings/profile#calendar-feed"]);
     expect(sections.map(({ name }) => name)).not.toContain("Client forms & care");
     expect(JSON.stringify(sections)).not.toMatch(/Stripe setup|Payments & fees|settings\/team|colour picker|google-calendar/);
     expect(links(buildSettingsOverview(items, { isOwner: false, googleCalendarEnabled: true })).map((l) => l.href))

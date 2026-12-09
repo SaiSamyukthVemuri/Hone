@@ -35,6 +35,14 @@ export async function showWaitlistInPrimaryNav(ctx: SettingsNavContext): Promise
 export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   ...launchNav,
   {
+    id: "getting-started",
+    group: "setup",
+    label: "Getting started",
+    href: "/getting-started",
+    roles: BOTH,
+    order: 20,
+  },
+  {
     id: "profile",
     group: "personal",
     label: "Profile",

@@ -9,6 +9,7 @@ import { endIdentity } from "@/lib/note-drafts/draft-registry";
 import { SignOutMenuItem } from "./SignOutMenuItem";
 import { useSetSignOutInFlight, useSignOutInFlight } from "./signout-flight";
 import { SignOutFlightReporter } from "./SignOutFlightReporter";
+import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 import { cx, NAV_ROW_FEEDBACK, PRESS_TRANSITION } from "@/components/ui/control-base";
 import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL } from "@/lib/nav/business-menu";
 import { spinnerClasses } from "@/components/ui/spinner";
@@ -30,6 +31,7 @@ export function MobileMenu({
   showWaitlist?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const signingOut = useSignOutInFlight();
   const setSignOutInFlight = useSetSignOutInFlight();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -246,7 +248,9 @@ export function MobileMenu({
           <div className="mt-0.5 flex flex-col gap-0.5 border-t border-neutral-200 pt-1 dark:border-neutral-800">
             {[
               { href: "/settings", label: "Settings" },
-              ...(role === "owner" ? [{ href: "/getting-started", label: "Getting Started" }] : []),
+              ...(role === "owner" && !setupComplete
+                  ? [{ href: "/getting-started", label: "Getting Started" }]
+                  : []),
               ...(canSwitchStudio
                 ? [
                     {
