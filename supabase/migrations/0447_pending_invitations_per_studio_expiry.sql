@@ -10,6 +10,8 @@
 --   uuid). The 0141 signatures stay for version skew; they now ignore expired rows and hand the single invitation to the
 --   by-id form. The new parameter has no default, so a zero-argument call still resolves to exactly one function.
 -- * my_pending_invitations(): the caller's unexpired pending invitations, for a chooser.
+-- * Reconcile never links a new studio from consent given at another studio (operator decision, 9 Dec, HON-212):
+--   each studio needs its own explicit acceptance. Only an active membership in the same studio reconciles silently.
 -- * expire_pending_invitations(): service-role sweeper, pending -> expired once expires_at has passed.
 -- * The 0433 signup hook admits only an unexpired pending invitation.
 begin;
@@ -152,7 +154,6 @@ declare
   v_studio public.studios%rowtype;
   v_same public.practitioners%rowtype;
   v_conflict public.practitioners%rowtype;
-  v_ev public.practitioners%rowtype;
   v_membership_count int;
 begin
   if v_uid is null then
@@ -204,23 +205,8 @@ begin
   if found then
     return jsonb_build_object('status', 'conflict', 'choose_studio', false);
   end if;
-  select * into v_ev
-  from public.practitioners
-  where user_id = v_uid
-    and terms_accepted_at is not null
-    and terms_version = public.current_terms_version()
-    and privacy_accepted_at is not null
-    and privacy_version = public.current_privacy_version()
-  order by terms_accepted_at desc, id
-  limit 1;
-  if not found then
-    return jsonb_build_object('status', 'acceptance_required', 'choose_studio', false,
-      'studio_name', v_studio.name, 'role', v_invite.role);
-  end if;
-  return public.link_invited_membership(
-    v_uid, v_email, v_invite, v_studio.name,
-    v_ev.terms_accepted_at, v_ev.terms_version,
-    v_ev.privacy_accepted_at, v_ev.privacy_version);
+  return jsonb_build_object('status', 'acceptance_required', 'choose_studio', false,
+    'studio_name', v_studio.name, 'role', v_invite.role);
 end;
 $$;
 

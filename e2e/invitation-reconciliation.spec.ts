@@ -47,7 +47,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await page.getByRole("button", { name: /Join .* as/ }).click();
     await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
   });
-  test("valid current-version evidence: reconciles automatically, no consent screen", async ({
+  test("consent given at another studio is not reused: the new studio still asks (HON-212)", async ({
     page,
   }) => {
     const owner = email("recon2");
@@ -56,10 +56,10 @@ test.describe("invitation reconciliation — existing accounts", () => {
     const studio = await insertBareStudio("recon2-target");
     await insertPendingInvite(studio.studioId, owner);
     await signIn(page, owner);
-    await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
-    await expect(page).not.toHaveURL(/\/accept-invitation/);
+    await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    await expect(page.getByText(studio.name).first()).toBeVisible();
   });
-  test("one-studio user added to a second: chooser appears, nothing auto-selected", async ({
+  test("one-studio user added to a second: accepts explicitly, then the chooser appears, nothing auto-selected", async ({
     page,
   }) => {
     const owner = email("recon3");
@@ -68,6 +68,9 @@ test.describe("invitation reconciliation — existing accounts", () => {
     const studio = await insertBareStudio("recon3-target");
     await insertPendingInvite(studio.studioId, owner);
     await signIn(page, owner);
+    await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    await page.getByLabel(/I agree to the current/).check();
+    await page.getByRole("button", { name: /Join .* as/ }).click();
     await page.waitForURL(/\/no-access\?reason=multiple-studios/, {
       timeout: 30_000,
     });
