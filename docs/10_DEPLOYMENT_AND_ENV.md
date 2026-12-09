@@ -81,7 +81,7 @@ The redesigned client portal is the default for every studio and needs no enviro
 ## Twilio
 
 - Off by default per `studios.send_*_sms`. Per-client gated by `sms_consent_at` / `sms_opted_out_at`. STOP webhook at `/api/twilio/inbound-sms` signature-verifies via Twilio's standard validator.
-- Either `TWILIO_MESSAGING_SERVICE_SID` (preferred) or `TWILIO_FROM_NUMBER` (E.164) must be set. `TWILIO_WEBHOOK_BASE_URL` should be the public origin Twilio POSTs to (`https://hone.care` in production).
+- Either `TWILIO_FROM_NUMBER` (E.164) or `TWILIO_MESSAGING_SERVICE_SID` must be set. Production uses `TWILIO_FROM_NUMBER`; the toll-free cutover requires `TWILIO_MESSAGING_SERVICE_SID` to stay unset, because the waitlist toll-free block keys on the explicit From. `TWILIO_WEBHOOK_BASE_URL` should be the public origin Twilio POSTs to (`https://hone.care` in production).
 
 ## Upstash Redis
 

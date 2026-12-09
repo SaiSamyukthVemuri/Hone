@@ -360,7 +360,7 @@ describe("waitlist texts are blocked on the Hone toll-free sender until the oper
     expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "opted_out" })]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("a Canadian local sender (the studio's current number) keeps sending waitlist texts", async () => {
+  it("a Canadian local TWILIO_FROM_NUMBER (the current Hone-wide sender) keeps sending waitlist texts", async () => {
     process.env.TWILIO_FROM_NUMBER = "+16045550142";
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(1);

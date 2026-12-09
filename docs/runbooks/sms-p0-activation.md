@@ -152,7 +152,7 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 
 - **Production must have:**
   - `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
-  - `TWILIO_FROM_NUMBER` or `TWILIO_MESSAGING_SERVICE_SID`;
+  - `TWILIO_FROM_NUMBER` (keep `TWILIO_MESSAGING_SERVICE_SID` unset: the waitlist toll-free block keys on the explicit From);
   - **`TWILIO_WEBHOOK_BASE_URL`** = `https://hone.care`. Without it no delivery reports are requested: sends still work, but outcomes stop at `accepted` / `unknown`.
 - **`HONE_SMS_NON_PRODUCTION_SENDS` must be unset everywhere**, previews especially: they run against the production database.
 - **No Twilio Console change is needed.** The StatusCallback is set per message. `/api/twilio/message-status` verifies the signature with the existing Auth Token.
