@@ -190,6 +190,12 @@ email/studio/role/timestamps/versions):**
   practitioner row with **both** current-version terms **and** privacy (the four
   exact values — **never `now()`**). No reusable evidence, or a same-user
   **inactive** target row → `acceptance_required`. Never stamps fresh acceptance.
+  **From `0447` (HON-212, operator decision 9 Dec 2026) consent never crosses
+  studios:** reconcile no longer copies evidence from a membership at another
+  studio, so an invitation from a studio the person is not already an active
+  member of always returns `acceptance_required`. Each studio needs its own
+  explicit acceptance; a sign-in never silently joins another studio. Only an
+  active same-studio membership reconciles silently (`already_linked`).
 - **`admin_accept`** (the ONE authoritative acceptance): service-role only, so
   the browser cannot self-accept. The `/accept-invitation` server action
   validates the unchecked-by-default current-policy checkbox, resolves the user
@@ -302,7 +308,9 @@ caller's unexpired invitations, and `reconcile_my_pending_invitation(id)` /
 `admin_accept_pending_invitation(user, id)` accept the chosen one. The original
 zero-argument calls still work; with more than one unexpired invitation they
 pick none and answer `ambiguous`, and the app sends the person to the chooser
-(HON-212, §5 `/accept-invitation`).
+(HON-212, §5 `/accept-invitation`). Reconcile also stops reusing consent from
+another studio's membership, so a second studio's invitation always waits for
+its own explicit acceptance (HON-212, operator decision 9 Dec 2026).
 
 ## 8. Analytics event catalogue
 
@@ -369,9 +377,10 @@ Go to dashboard closes it and hides the card. Close (X) preserves progress; the
 pinned card re-opens it. Flag OFF: no wizard, legacy link only.
 
 Reconciliation (existing account): (1) no evidence → `/accept-invitation`,
-blocked from the app until consent, then in; (2) valid current-version evidence →
-straight to the dashboard, no consent screen; (3) one-studio user + a second
-invite → chooser, nothing auto-selected; (4) stale/one-policy evidence → the
+blocked from the app until consent, then in; (2) valid current-version evidence
+at another studio → still `/accept-invitation` (from `0447`, HON-212); (3)
+one-studio user + a second invite → explicit acceptance, then the chooser,
+nothing auto-selected; (4) stale/one-policy evidence → the
 current-policy gate appears; (5) refresh/repeat → no duplicate membership /
 invitation / onboarding row; (6) conflicting membership → safe support message;
 (7) a same-user **inactive** target membership → explicit accept **reactivates

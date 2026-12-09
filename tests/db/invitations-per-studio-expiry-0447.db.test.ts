@@ -286,3 +286,56 @@ describe("0447 execute privileges", () => {
     await expect(asRole("authenticated", (x) => x(`select public.admin_accept_pending_invitation($1, $2)`, [randomUUID(), randomUUID()]))).rejects.toMatchObject({ code: "42501" });
   });
 });
+
+describe("0447 consent is never reused across studios (HON-212, operator decision 9 Dec)", () => {
+  const reconcile = async (user: string, id?: string) =>
+    (id === undefined
+      ? await userQuery(user, `select public.reconcile_my_pending_invitation() as r`)
+      : await userQuery(user, `select public.reconcile_my_pending_invitation($1) as r`, [id])
+    ).rows[0].r as Record<string, unknown>;
+  const activeStudios = async (user: string) =>
+    (await q<{ studio_id: string }>(`select studio_id from public.practitioners where user_id = $1 and active order by studio_id`, [user])).map((m) => m.studio_id);
+
+  it("a member of studio A with a pending invitation from B: reconcile answers acceptance_required and B stays pending", async () => {
+    const a = await seedStudio("inv0447xa");
+    const b = await seedStudio("inv0447xb");
+    const email = freshEmail();
+    const user = await newUser(email);
+    const atA = await invite(a.studioId, email);
+    const atB = await invite(b.studioId, email);
+    expect(await acceptById(user, atA)).toMatchObject({ status: "linked" });
+    expect(await reconcile(user)).toMatchObject({ status: "acceptance_required", choose_studio: false });
+    expect(await reconcile(user, atB)).toMatchObject({ status: "acceptance_required", choose_studio: false });
+    expect([await status(atA), await status(atB)]).toEqual(["accepted", "pending"]);
+    expect(await activeStudios(user)).toEqual([a.studioId]);
+  });
+
+  it("current consent on an INACTIVE membership elsewhere does not link a new studio either", async () => {
+    const a = await seedStudio("inv0447ya");
+    const b = await seedStudio("inv0447yb");
+    const email = freshEmail();
+    const user = await newUser(email);
+    await adminQuery(
+      `insert into public.practitioners (studio_id, user_id, display_name, email, role, active,
+         terms_accepted_at, terms_version, privacy_accepted_at, privacy_version)
+       values ($1, $2, 'Existing', $3, 'practitioner', false,
+         now(), public.current_terms_version(), now(), public.current_privacy_version())`,
+      [a.studioId, user, email],
+    );
+    const atB = await invite(b.studioId, email);
+    expect(await reconcile(user)).toMatchObject({ status: "acceptance_required", choose_studio: false });
+    expect(await status(atB)).toBe("pending");
+    expect(await activeStudios(user)).toEqual([]);
+  });
+
+  it("the same studio re-inviting an active member still reconciles as already_linked", async () => {
+    const a = await seedStudio("inv0447za");
+    const email = freshEmail();
+    const user = await newUser(email);
+    expect(await acceptById(user, await invite(a.studioId, email))).toMatchObject({ status: "linked" });
+    const again = await invite(a.studioId, email);
+    expect(await reconcile(user)).toMatchObject({ status: "already_linked", choose_studio: false });
+    expect(await status(again)).toBe("accepted");
+    expect(await activeStudios(user)).toEqual([a.studioId]);
+  });
+});
