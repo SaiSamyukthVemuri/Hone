@@ -251,6 +251,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/open-record-in-studio-action.ts": {
     openRecordInStudioAction: "staff",
   },
+  // HON-185: reads only whether the session still selects the studio the tab was rendered for; writes nothing.
+  "app/(app)/page-studio-actions.ts": {
+    pageStudioStatusAction: "staff",
+  },
   "app/(app)/global-search-actions.ts": {
     globalSearchAction: "staff",
   },
@@ -528,6 +532,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(desk)/desk/contact-actions.ts": {
     getDeskAppointmentContactAction: "receptionist(selected_studio)",
+  },
+  "app/(desk)/desk/page-studio-actions.ts": {
+    deskPageStudioStatusAction: "receptionist(selected_studio)",
   },
   "lib/desk/choose-actions.ts": {
     chooseDeskStudioAction: "not_staff(desk)",
