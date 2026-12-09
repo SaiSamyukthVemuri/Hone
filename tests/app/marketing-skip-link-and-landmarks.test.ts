@@ -63,6 +63,27 @@ function shellPages(): string[] {
   return out.sort();
 }
 
+/**
+ * Shared shell components that render the sticky header AND the skip target
+ * themselves (PolicyLayout), so pages using them never contain `<SiteHeader`.
+ * Derived like shellPages(), so a new shared shell is covered on arrival.
+ */
+function shellComponents(): string[] {
+  const out: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(rel);
+      else if (entry.name.endsWith(".tsx")) {
+        const src = read(rel);
+        if (src.includes("<SiteHeader") && src.includes('id="main-content"')) out.push(rel);
+      }
+    }
+  };
+  walk("app/_components");
+  return out.sort();
+}
+
 /** The one id the link points at, read from the link itself. */
 function skipLinkTargetId(): string {
   const code = codeOnly(read(SKIP_LINK));
@@ -374,9 +395,11 @@ describe("7: the skip target clears the sticky header", () => {
     ).toContain(STICKY_HEADER_CLASS);
   });
 
-  it("every SiteHeader shell page offsets its main target by at least the header", () => {
-    const pages = shellPages();
-    expect(pages.length, "no shell pages found — vacuous").toBeGreaterThanOrEqual(10);
+  it("every SiteHeader shell page and shared shell offsets its main target by at least the header", () => {
+    const components = shellComponents();
+    expect(components, "the policy shell is not covered — vacuous").toContain(POLICY_LAYOUT);
+    const pages = [...shellPages(), ...components];
+    expect(pages.length, "no shell pages found — vacuous").toBeGreaterThanOrEqual(11);
     const bad: string[] = [];
     for (const rel of pages) {
       const src = codeOnly(read(rel));

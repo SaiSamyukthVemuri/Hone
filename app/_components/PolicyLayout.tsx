@@ -20,7 +20,7 @@ export function PolicyLayout({
     <MarketingSurface>
       <SkipLink />
       <SiteHeader />
-      <main id="main-content">
+      <main id="main-content" className="scroll-mt-16">
         <article className="pb-[var(--mk-section-pad)] pt-[clamp(1.25rem,0.75rem+1.25vw,2rem)]">
           <Container size="prose">
             <header>
