@@ -19,6 +19,14 @@ async function signIn(page: Page, email: string): Promise<void> {
   const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
   await page.goto(link);
 }
+async function invitationAndMembership(studioId: string, address: string, userId: string) {
+  const [invite] = await sql<{ status: string }>(
+    `select status from public.pending_invitations where studio_id = $1 and lower(email) = lower($2)`,
+    [studioId, address],
+  );
+  const members = await sql(`select 1 from public.practitioners where studio_id = $1 and user_id = $2`, [studioId, userId]);
+  return { invite: invite?.status, members: members.length };
+}
 function email(prefix: string): string {
   return `${prefix}-${randomUUID().slice(0, 8)}@harness.local`;
 }
@@ -59,6 +67,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await signIn(page, owner);
     await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
     await expect(page.getByText(studio.name).first()).toBeVisible();
+    expect(await invitationAndMembership(studio.studioId, owner, userId)).toEqual({ invite: "pending", members: 0 });
   });
   test("one-studio user added to a second: accepts explicitly, then the chooser appears, nothing auto-selected", async ({
     page,
@@ -70,6 +79,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await insertPendingInvite(studio.studioId, owner);
     await signIn(page, owner);
     await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    expect(await invitationAndMembership(studio.studioId, owner, userId)).toEqual({ invite: "pending", members: 0 });
     await page.getByLabel(/I agree to the current/).check();
     await page.getByRole("button", { name: /Join .* as/ }).click();
     await page.waitForURL(/\/no-access\?reason=multiple-studios/, {
