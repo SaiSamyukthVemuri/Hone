@@ -79,11 +79,10 @@ describe("the rendered /sms-consent page keeps waitlist texts off the toll-free 
     const t = textOf(renderedHtml());
     expect(t).toContain(`Hone's toll-free number, ${TOLL_FREE}, sends appointment confirmations and reminders only.`);
     expect(t).toContain(`They are never sent from the toll-free number ${TOLL_FREE}, which sends appointment confirmations and reminders only.`);
-    for (const sentence of t.split(/(?<=\.)\s+/)) {
-      if (!sentence.includes(TOLL_FREE) && !/toll-free number/i.test(sentence)) continue;
-      if (!/waitlist/i.test(sentence)) continue;
-      expect(sentence, sentence).toMatch(/never (sent )?from the toll-free number|is not the toll-free number/i);
-    }
+    const blocks = [...renderedHtml().matchAll(/<(li|p|h2|h3)[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => textOf(m[2]));
+    const tollFreeWaitlist = blocks.filter((b) => (b.includes(TOLL_FREE) || /toll-free/i.test(b)) && /waitlist/i.test(b));
+    expect(tollFreeWaitlist.length).toBeGreaterThan(0);
+    for (const b of tollFreeWaitlist) expect(b, b).toMatch(/never (sent )?from the toll-free number/i);
   });
 
   it("every waitlist heading and the waitlist program bullets are labelled as the local-number program", () => {
@@ -94,7 +93,7 @@ describe("the rendered /sms-consent page keeps waitlist texts off the toll-free 
     const samples = html.match(/<h3[^>]*id="waitlist-samples"[^>]*>([\s\S]*?)<\/h3>/)?.[1] ?? "";
     expect(textOf(samples)).toBe(`Waitlist texts, sent only from ${LOCAL}, never from the toll-free number`);
     const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textOf(m[1]));
-    const waitlistItems = items.filter((i) => /waitlist/i.test(i) && !i.startsWith("Name:") && !i.startsWith("Help and opt-out:"));
+    const waitlistItems = items.filter((i) => /waitlist/i.test(i) && !i.startsWith("Help and opt-out:"));
     expect(waitlistItems.length).toBe(3);
     for (const i of waitlistItems) expect(i, i).toContain(LOCAL);
     expect(textOf(html)).toContain(
@@ -107,6 +106,7 @@ describe("the rendered /sms-consent page keeps waitlist texts off the toll-free 
     const name = items.find((i) => i.startsWith("Name:"));
     expect(name).toBeDefined();
     expect(name).not.toMatch(/joined the waitlist of/i);
+    expect(name).not.toMatch(/waitlist/i);
     expect(name).toContain("on behalf of the studio the person booked with.");
   });
 

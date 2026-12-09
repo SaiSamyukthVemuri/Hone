@@ -12,7 +12,6 @@ import {
   APPOINTMENT_SMS_CONSENT_VERSION,
   APPOINTMENT_SMS_CONSENT_VERSION_V1,
   APPOINTMENT_SMS_HELP_REPLY,
-  APPOINTMENT_SMS_PROGRAM_NAME,
   APPOINTMENT_SMS_SUPPORT_EMAIL,
 } from "@/lib/sms/appointment-sms-copy";
 import {
@@ -100,7 +99,7 @@ export default function SmsConsentPage() {
       <H2 id="program">The program</H2>
       <UL>
         <li>
-          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Hone&rsquo;s toll-free number, {TOLL_FREE_NUMBER}, sends appointment confirmations
+          <strong>Name:</strong> Hone appointment text messages. Hone&rsquo;s toll-free number, {TOLL_FREE_NUMBER}, sends appointment confirmations
           and reminders only. Hone uses it for every studio, on behalf of the studio the person booked with. Each text names that studio.
         </li>
         <li>
