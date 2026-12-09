@@ -260,7 +260,12 @@ from the form: it must be one of the session user's own invitations, and
 `admin_accept_pending_invitation(user, id)` re-derives the address from the
 session user and refuses an id for another address (`no_invitation`) or an
 expired one (`expired`). Email, studio and role are never read from the form.
-Only the chosen invitation is accepted; the others stay pending. Before `0447`
+Only the chosen invitation is accepted. The others stay pending until the person
+accepts each one on this page: from `0447` reconcile never joins a studio from
+consent given at another, so a later sign-in routes the next invitation here
+(`acceptance_required`) instead of linking it. If the database reports several
+invitations but none is still unexpired by the app's clock, the page asks the
+person to refresh rather than saying there is none. Before `0447`
 the cross-studio unique index allows one pending invitation per address, so the
 chooser cannot be reached; if it is, the missing function fails closed with
 "contact the studio or Hone support" and nothing is accepted.

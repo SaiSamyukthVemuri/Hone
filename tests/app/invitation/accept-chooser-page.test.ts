@@ -60,4 +60,17 @@ describe("accept-invitation page", () => {
     expect(html).not.toContain('name="invitation_id"');
     expect(ctx.calls).toEqual(["my_pending_invitation"]);
   });
+  it("says each other invitation stays open until it is accepted, never that it was joined", async () => {
+    const html = await render();
+    expect(html).toContain("stay open until you accept each one");
+  });
+  it("when the database says ambiguous but every row is already past expiry here, asks to refresh instead of saying there is none", async () => {
+    ctx.list = [
+      { id: A, studio_name: "Studio A", role: "practitioner", expires_at: new Date(Date.now() - 1000).toISOString() },
+    ];
+    const html = await render();
+    expect(html).toContain("Refresh this page");
+    expect(html).not.toContain("no pending invitation");
+    expect(html).not.toContain('name="invitation_id"');
+  });
 });

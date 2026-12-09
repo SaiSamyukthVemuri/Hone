@@ -52,8 +52,9 @@ export default async function AcceptInvitationPage() {
           <>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
               More than one studio has invited you. Choose the one to join now.
-              Your other invitations stay open. Review the current Terms and
-              Privacy Policy, then confirm to join.
+              Your other invitations stay open until you accept each one; you
+              never join a studio without confirming it here. Review the current
+              Terms and Privacy Policy, then confirm to join.
             </p>
             <ChooseInvitationForm choices={chooser.choices} />
           </>
@@ -61,6 +62,11 @@ export default async function AcceptInvitationPage() {
           <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
             There is more than one pending invitation for your account, and we
             couldn&rsquo;t load them. Please contact the studio or Hone support.
+          </p>
+        ) : chooser?.status === "ok" ? (
+          <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+            Your invitations changed while this page was loading. Refresh this
+            page to see them again.
           </p>
         ) : (
           <>
