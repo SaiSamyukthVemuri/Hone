@@ -336,14 +336,23 @@ describe("0141 — authorization + no forged input", () => {
     expect(await inviteStatus(t.studioId, invited.email)).toBe("pending");
   });
 
-  it("M: forged caller arguments are impossible (RPC takes none)", async () => {
+  it("M: forged caller arguments are impossible (the only argument is an invitation id, matched to the caller's own email)", async () => {
     const u = await newAuthUser(`m-${randomUUID().slice(0, 8)}@harness.local`);
     await expect(
       userQuery(
         u.id,
-        `select public.reconcile_my_pending_invitation('forged-studio-id')`,
+        `select public.reconcile_my_pending_invitation('forged-studio-id', 'x')`,
       ),
     ).rejects.toThrow(/does not exist|function/i);
+    const s = await seedStudio("m-forged");
+    const other = `m-other-${randomUUID().slice(0, 8)}@harness.local`;
+    await inviteTo(s.studioId, other);
+    const [{ id }] = (await adminQuery(`select id from public.pending_invitations where studio_id = $1`, [s.studioId])).rows;
+    for (const forged of [id, s.studioId]) {
+      const r = await userQuery(u.id, `select public.reconcile_my_pending_invitation($1) as r`, [forged]);
+      expect(r.rows[0].r).toEqual({ status: "no_invitation", choose_studio: false });
+    }
+    expect(await inviteStatus(s.studioId, other)).toBe("pending");
   });
 });
 
