@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 const EFFECTIVE_DATE = "May 22, 2026";
 
-const LAST_UPDATED = "November 22, 2026";
+const LAST_UPDATED = "December 9, 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -265,7 +265,12 @@ export default function PrivacyPolicyPage() {
           <strong>Help and opting out:</strong> reply <strong>HELP</strong> for
           help, or email support@hone.care. Reply <strong>STOP</strong> at any
           time to opt out; this opts that number out of every matching client and waitlist record at that time, across studios, and email may still be used for
-          appointment messages.
+          appointment messages. Because every studio uses the same Hone number,
+          Hone checks those opt-outs before every appointment and waitlist text,
+          for every studio. Replying <strong>START</strong> does not turn
+          Hone&rsquo;s texts back on: your carrier or Twilio may confirm that
+          your number can receive messages again, but Hone keeps the opt-out
+          and sends that number no further appointment or waitlist texts.
         </li>
         <li>
           <strong>Not a condition of booking:</strong> the box is optional and
@@ -274,7 +279,8 @@ export default function PrivacyPolicyPage() {
         <li>
           <strong>Who decides and who sends:</strong> the studio decides
           whether to use text messages and which reminders to turn on; Hone
-          sends them, from a Hone phone number, and handles your reply.
+          sends them from one Hone phone number that it uses for every studio,
+          and handles your reply. Each text names the studio it is about.
         </li>
         <li>
           <strong>Your choice:</strong> opting in is optional. Consent you gave
@@ -286,8 +292,11 @@ export default function PrivacyPolicyPage() {
         <li>
           <strong>Who handles them:</strong> we use Twilio, our service
           provider, to deliver the texts. We do not sell your mobile number or
-          your text-message consent, and we do not share them with third
-          parties for marketing or promotional purposes.
+          your text-message consent. No mobile information is shared with third
+          parties or affiliates for marketing or promotional purposes. Your
+          text-message opt-in data and consent are not shared with any third
+          party, except the service providers listed in section 6 that store
+          and deliver texts for us, or where the law requires it.
         </li>
       </UL>
 

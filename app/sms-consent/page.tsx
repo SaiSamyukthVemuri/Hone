@@ -98,8 +98,8 @@ export default function SmsConsentPage() {
       <H2 id="program">The program</H2>
       <UL>
         <li>
-          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Sent by Hone, a single Hone platform number, on behalf of the studio the
-          client booked with.
+          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Hone sends every studio&rsquo;s texts from one Hone phone number, on
+          behalf of the studio the person booked with or joined the waitlist of. Each text names that studio.
         </li>
         <li>
           <strong>Purpose:</strong> appointment confirmations and reminders, and waitlist updates from a studio. No marketing or promotional texts.
@@ -116,6 +116,8 @@ export default function SmsConsentPage() {
         </li>
         <li>
           <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. STOP opts that number out of every matching client and waitlist record at that time, across studios.
+          Because every studio uses the same Hone number, Hone checks those opt-outs before every appointment and waitlist text, for every
+          studio.
         </li>
         <li>
           <strong>Studio-specific consent:</strong> saying Yes on one studio&rsquo;s waitlist covers that studio&rsquo;s waitlist only; it does
@@ -239,7 +241,9 @@ export default function SmsConsentPage() {
         the opt-out against every matching client and waitlist record at that time, across studios.
       </P>
       <P>
-        After STOP, no further texts are sent to that number. Questions can also be sent to{" "}
+        After STOP, no further texts are sent to that number. Replying START or UNSTOP does not turn Hone&rsquo;s texts back on: the
+        carrier or Twilio may confirm that the number can receive messages again, but Hone keeps the opt-out and sends that number no further
+        appointment or waitlist texts. Questions can also be sent to{" "}
         <a className="underline" href={`mailto:${APPOINTMENT_SMS_SUPPORT_EMAIL}`}>
           {APPOINTMENT_SMS_SUPPORT_EMAIL}
         </a>

@@ -18,12 +18,13 @@ export default function SmsTermsPage() {
     <PolicyLayout
       title="Hone SMS Terms"
       effectiveDate={`From the release of ${APPOINTMENT_SMS_CONSENT_VERSION}`}
-      lastUpdated="November 22, 2026"
+      lastUpdated="December 9, 2026"
     >
       <H2 id="program">The program</H2>
       <P>
         Hone Care, Inc., a Delaware corporation (&ldquo;Hone&rdquo;), operates the Hone software. The studio decides whether to use text
-        messages and which reminders to turn on; Hone sends them from a Hone phone number.
+        messages and which reminders to turn on; Hone sends them from one Hone phone number that it uses for every studio. Each text names
+        the studio it is about.
       </P>
       <P>
         {APPOINTMENT_SMS_PROGRAM_NAME} are text messages that Hone sends on behalf of a studio that uses Hone, to a person who opted in on
@@ -61,6 +62,12 @@ export default function SmsTermsPage() {
         </li>
         <li>
           Reply <strong>STOP</strong> (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT) to opt out. STOP opts that number out of every matching client and waitlist record at that time, across studios. Email may still be used.
+          Because every studio uses the same Hone number, Hone checks those opt-outs before every appointment and waitlist text, for every
+          studio.
+        </li>
+        <li>
+          Replying <strong>START</strong> or UNSTOP does not turn Hone&rsquo;s texts back on: your carrier or Twilio may confirm that the
+          number can receive messages again, but Hone keeps the opt-out and sends that number no further appointment or waitlist texts.
         </li>
       </UL>
       <H2 id="carriers">Carriers and delivery</H2>
@@ -69,7 +76,9 @@ export default function SmsTermsPage() {
       </P>
       <H2 id="privacy">Privacy</H2>
       <P>
-        Mobile numbers and text-message consent are not sold, and are not shared with third parties for marketing or promotional purposes. See the{" "}
+        Mobile numbers and text-message consent are not sold. No mobile information is shared with third parties or affiliates for
+        marketing or promotional purposes. Text-message opt-in data and consent are not shared with any third party, except the service
+        providers that store and deliver texts for us, or where the law requires it. See the{" "}
         <a className="underline" href="/privacy#appointment-text-messages">
           Privacy Policy
         </a>{" "}
