@@ -119,7 +119,7 @@ describe("0447 pending invitations per studio, with expiry", () => {
     }
   });
 
-  it("the rollback refuses while an email is pending at two studios, and restores the 0141, 0433 and 0441 bodies byte for byte", () => {
+  it("the rollback revokes overdue pending rows first, refuses while an email is still pending at two studios, and restores the 0141, 0433 and 0441 bodies byte for byte", () => {
     expect(DOWN).toContain("group by lower(email) having count(*) > 1");
     for (const head of [
       "create or replace function public.my_pending_invitation()",
@@ -142,5 +142,10 @@ describe("0447 pending invitations per studio, with expiry", () => {
     expect(d).toContain(normalizeSql("create unique index pending_invitations_email_pending_unique on public.pending_invitations (lower(email)) where status = 'pending';"));
     expect(d).toContain(normalizeSql("drop column expires_at;"));
     expect(d).not.toMatch(/set status = 'pending'/);
+    const overdue = normalizeSql("update public.pending_invitations set status = 'revoked' where status = 'pending' and expires_at <= now();");
+    expect(d.split(overdue).length - 1).toBe(1);
+    expect(d.indexOf(overdue)).toBeGreaterThan(d.indexOf(normalizeSql("set local lock_timeout")));
+    expect(d.indexOf(overdue)).toBeLessThan(d.indexOf(normalizeSql("group by lower(email) having count(*) > 1")));
+    expect(d.indexOf(overdue)).toBeLessThan(d.indexOf(normalizeSql("drop column expires_at;")));
   });
 });

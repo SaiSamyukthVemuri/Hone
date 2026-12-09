@@ -2,8 +2,15 @@
 -- pending index. Refuses while any email is pending at more than one studio: the operator revokes the extras first, the
 -- rollback never picks one. Expired invitations become revoked, which is the closest earlier state.
 -- The stale invitations 0447 revoked stay revoked: revoked is final under 0441, and this file cannot tell them apart.
+-- Dropping expires_at would make an overdue invitation the sweeper never reached acceptable again under the restored
+-- 0141 and 0433 bodies, so the first statement revokes every pending row whose expires_at has passed. Only invitations
+-- still inside their 14 days stay pending, and only those count toward the two-studio refusal below.
 begin;
 set local lock_timeout = '5s';
+
+update public.pending_invitations
+  set status = 'revoked'
+  where status = 'pending' and expires_at <= now();
 
 do $$
 begin

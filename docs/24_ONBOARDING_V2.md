@@ -279,7 +279,11 @@ like `accepted` and `revoked`. At apply, `0447` first revokes every invitation
 still pending that was created more than 14 days earlier (operator decision,
 9 Dec 2026), so no stale invitation becomes acceptable again; the invitations
 still pending take `expires_at` = apply time + 14 days. The revocation is final
-and the rollback does not reopen it. `my_pending_invitations()` lists the
+and the rollback does not reopen it; the rollback also revokes every pending
+invitation whose `expires_at` has passed before it drops the column, so an
+overdue invitation the sweeper never reached cannot become acceptable again.
+The admin new-studio wizard blocks an owner address only while one of its
+pending invitations is unexpired, at any studio. `my_pending_invitations()` lists the
 caller's unexpired invitations, and `reconcile_my_pending_invitation(id)` /
 `admin_accept_pending_invitation(user, id)` accept the chosen one. The original
 zero-argument calls still work; with more than one unexpired invitation they
