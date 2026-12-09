@@ -419,3 +419,50 @@ describe("the prepare amount is derived from one rule, never written back into t
     expect(document.activeElement).toBe(target);
   });
 });
+
+describe("any owner edit of a reopened amount is the typed entry, whatever it equals", () => {
+  const OWNER = { appointmentId: "appt-1", canRecordSettlement: true, initialMethod: "stripe", settlementQuotedAmountCents: 6_000 };
+  const finalCharge = () => host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')?.value;
+  async function setField(testId: string, value: string) {
+    const input = host.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  const cancelled = attempt({ status: "cancelled" });
+  async function submitPrepare() {
+    await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+    expect(prepareAction).toHaveBeenCalledTimes(1);
+    const fd = prepareAction.mock.calls[0][0] as FormData;
+    return fd.get("final_amount_dollars");
+  }
+
+  for (const [path, extra] of [["fee draft", OWNER], ["local", {}]] as const) {
+    it(`${path} path: setting a reopened $90 to exactly the booked 60.00 in one change keeps 60.00 and submits it`, async () => {
+      await render([attempt()], false, extra);
+      await act(async () => { byText(/^Change amount$/)!.click(); });
+      await render([cancelled], true, extra);
+      expect(finalCharge()).toBe("90.00");
+      await setField("final-charge-input", "60.00");
+      expect(finalCharge()).toBe("60.00");
+      expect(await submitPrepare()).toBe("60.00");
+    });
+
+    it(`${path} path: after re-preparing the reopened amount and a decline, setting 60.00 in one change keeps it`, async () => {
+      await render([attempt()], false, extra);
+      await act(async () => { byText(/^Change amount$/)!.click(); });
+      await render([cancelled], true, extra);
+      await setField("adjustment-reason-input", "Package price");
+      await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+      const fresh = attempt({ id: "att-new", amountCents: 9_000, createdAt: "2026-12-07T01:00:00.000Z" });
+      await render([fresh, cancelled], false, extra);
+      await render([{ ...fresh, status: "failed", failedAt: "2026-12-07T01:05:00.000Z", failureCode: "card_declined" }, cancelled], true, extra);
+      expect(finalCharge()).toBe("90.00");
+      prepareAction.mockClear();
+      await setField("final-charge-input", "60.00");
+      expect(finalCharge()).toBe("60.00");
+      expect(await submitPrepare()).toBe("60.00");
+    });
+  }
+});

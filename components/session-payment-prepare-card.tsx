@@ -285,12 +285,12 @@ export function SessionPaymentPrepareCard({
     setFeeDraft(next);
   }
   function changeAmount(value: string) {
-    if (feeDraft) changeFee({ ...feeDraft, finalFee: value });
-    else recordEntry({ amount: value });
+    recordEntry({ amount: value });
+    if (feeDraft) setFeeDraft({ ...feeDraft, finalFee: value });
   }
   function changeReason(value: string) {
-    if (feeDraft) changeFee({ ...feeDraft, reason: value });
-    else recordEntry({ reason: value });
+    recordEntry({ reason: value });
+    if (feeDraft) setFeeDraft({ ...feeDraft, reason: value });
   }
   function reopenAmount(attemptId: string, previousCents: number) {
     setPrepareJustSucceeded(null);
