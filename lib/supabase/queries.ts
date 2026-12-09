@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "./server";
 import { readSelectedStudioId } from "./selected-studio";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
+import { comparePageStudio } from "@/lib/studio/page-studio";
+import { readPageStudioStamp } from "@/lib/studio/page-studio-stamp";
 import { authorLabel } from "@/lib/attribution";
 import type { BlockArea } from "@/lib/sessions/block-areas";
 import type {
@@ -154,7 +156,17 @@ export async function listActiveStudioMemberships(): Promise<
   }));
 }
 
-export async function getCurrentPractitionerWithStudio(): Promise<PractitionerWithStudio> {
+export type PageStudioOptions = { pageStudioId?: string | null };
+
+// Security: HON-185 refuses a tab rendered for another studio; the page id is only compared, never written.
+async function refuseSwitchedStudio(value: PractitionerWithStudio, options?: PageStudioOptions): Promise<void> {
+  const stamp = options && "pageStudioId" in options ? options.pageStudioId ?? null : await readPageStudioStamp();
+  if (!comparePageStudio(stamp, value.studio.id).ok) {
+    throw new IdentityRefusalError("studio-switched", "The page was opened for a different studio than the one now selected.", value.studio.name);
+  }
+}
+
+export async function getCurrentPractitionerWithStudio(options?: PageStudioOptions): Promise<PractitionerWithStudio> {
   const identity = await loadRequestIdentity();
 
   if (identity.kind === "anonymous") {
@@ -178,10 +190,11 @@ export async function getCurrentPractitionerWithStudio(): Promise<PractitionerWi
       `Multiple active studio memberships (${membership.options.length}) with no valid studio selection; choose a studio first.`,
     );
   }
+  await refuseSwitchedStudio(membership.value, options);
   return membership.value;
 }
 
-export async function requirePractitionerWithStudio(): Promise<PractitionerWithStudio> {
+export async function requirePractitionerWithStudio(options?: PageStudioOptions): Promise<PractitionerWithStudio> {
   const identity = await loadRequestIdentity();
 
   if (identity.kind === "anonymous") {
@@ -200,6 +213,7 @@ export async function requirePractitionerWithStudio(): Promise<PractitionerWithS
     redirect("/no-access?reason=multiple-studios");
   }
 
+  await refuseSwitchedStudio(membership.value, options);
   return membership.value;
 }
 

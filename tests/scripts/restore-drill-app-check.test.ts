@@ -456,7 +456,7 @@ describe("token isolation: the API must be exactly the drill's loopback stack", 
         trap,
         [
           'const fs = require("node:fs");',
-          `const note = (w) => fs.appendFileSync(${JSON.stringify(log)}, w + "\\n");`,
+          'const note = (w) => fs.appendFileSync(require("node:path").join(__dirname, "attempts.log"), w + "\\n");',
           'for (const m of ["net", "tls", "http", "https", "dns", "dgram", "http2"]) {',
           '  const mod = require("node:" + m);',
           '  for (const k of ["connect", "createConnection", "request", "get", "lookup", "resolve", "createSocket"]) {',
