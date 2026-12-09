@@ -1,31 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { SMS_SKIP_REASONS } from "@/lib/sms/delivery-ledger";
 import {
+  HONE_TOLLFREE_WAITLIST_BLOCKED_SENDER,
   TOLLFREE_WAITLIST_SKIP_REASON,
   TOLLFREE_WAITLIST_SMS_SWITCH,
-  isTollFreeSender,
   waitlistSmsBlockedForSender,
 } from "@/lib/sms/tollfree-waitlist-block";
 
-describe("which senders count as toll-free", () => {
-  it("every North American toll-free prefix, in any common spelling", () => {
-    for (const n of ["+18446320010", "+1 844 632 0010", "+1 (844) 632-0010", "+18005550100", "+18335550100", "+18555550100", "+18665550100", "+18775550100", "+18885550100"]) {
-      expect(isTollFreeSender(n), n).toBe(true);
-    }
-  });
-  it("geographic Canadian and US numbers, and malformed values, are not", () => {
-    for (const n of ["+16045550100", "+14165550100", "+12125550100", "+15550001111", "18446320010", "+1844632001", ""]) {
-      expect(isTollFreeSender(n), n).toBe(false);
-    }
-  });
-});
+const MG = `MG${"1".repeat(32)}`;
 
 describe("the block", () => {
-  it("applies to a toll-free From number and to any Messaging Service, and to nothing else", () => {
-    expect(waitlistSmsBlockedForSender({ TWILIO_FROM_NUMBER: "+18446320010" })).toBe(true);
-    expect(waitlistSmsBlockedForSender({ TWILIO_MESSAGING_SERVICE_SID: `MG${"1".repeat(32)}`, TWILIO_FROM_NUMBER: "+16045550100" })).toBe(true);
-    expect(waitlistSmsBlockedForSender({ TWILIO_FROM_NUMBER: "+16045550100" })).toBe(false);
-    expect(waitlistSmsBlockedForSender({})).toBe(false);
+  it("names exactly one sender", () => {
+    expect(HONE_TOLLFREE_WAITLIST_BLOCKED_SENDER).toBe("+18446320010");
+  });
+  it("fires only when the From number the app sends with is that sender, in any spelling", () => {
+    for (const from of ["+18446320010", " +18446320010 ", "+1 844 632 0010", "+1 (844) 632-0010"]) {
+      expect(waitlistSmsBlockedForSender({ TWILIO_FROM_NUMBER: from }), from).toBe(true);
+    }
+  });
+  it("does not fire for a Canadian local number, another toll-free number, or no sender", () => {
+    for (const from of ["+16045550142", "+14165550100", "+18005550100", "+18445550100", "+18446320011", "", undefined]) {
+      expect(waitlistSmsBlockedForSender({ TWILIO_FROM_NUMBER: from }), String(from)).toBe(false);
+    }
+  });
+  it("does not fire on a Messaging Service SID: the app does not choose the number then", () => {
+    expect(waitlistSmsBlockedForSender({ TWILIO_MESSAGING_SERVICE_SID: MG, TWILIO_FROM_NUMBER: "+16045550142" })).toBe(false);
+    expect(waitlistSmsBlockedForSender({ TWILIO_MESSAGING_SERVICE_SID: MG, TWILIO_FROM_NUMBER: "+18446320010" })).toBe(false);
+    expect(waitlistSmsBlockedForSender({ TWILIO_MESSAGING_SERVICE_SID: MG })).toBe(false);
+  });
+  it("an empty Messaging Service SID counts as unset, as it does on the send path", () => {
+    expect(waitlistSmsBlockedForSender({ TWILIO_MESSAGING_SERVICE_SID: "", TWILIO_FROM_NUMBER: "+18446320010" })).toBe(true);
   });
   it(`is lifted only by ${TOLLFREE_WAITLIST_SMS_SWITCH}=lifted`, () => {
     expect(waitlistSmsBlockedForSender({ TWILIO_FROM_NUMBER: "+18446320010", [TOLLFREE_WAITLIST_SMS_SWITCH]: "lifted" })).toBe(false);

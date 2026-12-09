@@ -387,7 +387,7 @@ describe("MSG-007 success-path log privacy", () => {
     );
   });
 });
-describe("waitlist texts are blocked on a toll-free sender until the operator lifts the block", () => {
+describe("waitlist texts are blocked on the Hone toll-free sender until the operator lifts the block", () => {
   const extra = ["HONE_TOLLFREE_WAITLIST_SMS", "TWILIO_MESSAGING_SERVICE_SID"] as const;
   const kept: Partial<Record<(typeof extra)[number], string | undefined>> = {};
   beforeEach(() => {
@@ -410,10 +410,21 @@ describe("waitlist texts are blocked on a toll-free sender until the operator li
       expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "tollfree_waitlist_blocked" }),
     ]);
   });
-  it("a Messaging Service sender cannot be shown to be non-toll-free, so it is blocked too", async () => {
+  it("a Messaging Service SID alone never blocks: the app does not choose the number, so the text sends", async () => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"2".repeat(32)}`;
-    expect(await send()).toEqual({ state: "skipped", reason: "tollfree_waitlist_blocked" });
-    expect(fetchMock).not.toHaveBeenCalled();
+    for (const from of ["+16045550142", "+18446320010"]) {
+      process.env.TWILIO_FROM_NUMBER = from;
+      fetchMock.mockClear();
+      expect(await send(), from).toEqual({ state: "accepted" });
+      expect(fetchMock, from).toHaveBeenCalledTimes(1);
+      expect(form().get("MessagingServiceSid"), from).toBe(`MG${"2".repeat(32)}`);
+    }
+  });
+  it("another toll-free number is not the blocked sender: the text sends from it", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+18005550100";
+    expect(await send()).toEqual({ state: "accepted" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(form().get("From")).toBe("+18005550100");
   });
   it("opt-out and consent take precedence: an opted-out recipient on the toll-free sender is logged opted_out, and nothing is sent", async () => {
     process.env.TWILIO_FROM_NUMBER = "+18446320010";
@@ -434,10 +445,18 @@ describe("waitlist texts are blocked on a toll-free sender until the operator li
     expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "opted_out" })]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("control: the current long-code sender keeps sending waitlist texts", async () => {
-    process.env.TWILIO_FROM_NUMBER = "+16045550100";
+  it("a Canadian local sender (the studio's current number) keeps sending waitlist texts", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+16045550142";
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(form().get("From")).toBe("+16045550142");
+  });
+  it("the blocked number is matched however it is spelled in the env", async () => {
+    for (const from of [" +18446320010 ", "+1 (844) 632-0010"]) {
+      process.env.TWILIO_FROM_NUMBER = from;
+      expect(await send(), from).toEqual({ state: "skipped", reason: "tollfree_waitlist_blocked" });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
   it("the operator switch, set to exactly `lifted`, opens the toll-free sender", async () => {
     process.env.TWILIO_FROM_NUMBER = "+18446320010";
