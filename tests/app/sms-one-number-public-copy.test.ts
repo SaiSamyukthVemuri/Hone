@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import SmsConsentPage from "@/app/sms-consent/page";
 import { sendSmsSafely } from "@/lib/sms/twilio";
+
+vi.mock("next/font/local", () => ({ default: () => ({ className: "", variable: "", style: {} }) }));
 
 const read = (p: string) =>
   readFileSync(join(process.cwd(), p), "utf8")
@@ -11,18 +16,31 @@ const read = (p: string) =>
     .replace(/\s+/g, " ");
 
 const PAGES = ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx", "app/privacy/page.tsx"] as const;
+const POLICY_PAGES = ["app/sms-terms/page.tsx", "app/privacy/page.tsx"] as const;
+
+const decode = (html: string) =>
+  html
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/\u2019/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
+const renderedHtml = () => decode(renderToStaticMarkup(createElement(SmsConsentPage)));
+const textOf = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const TOLL_FREE = "+1 844 632 0010";
 
 describe("the public SMS pages describe one Hone number for every studio", () => {
   it("each page says every studio's texts come from one Hone phone number and name the studio", () => {
-    expect(read("app/sms-consent/page.tsx")).toContain("Hone sends every studio's texts from one Hone phone number");
-    for (const f of ["app/sms-terms/page.tsx", "app/privacy/page.tsx"]) {
+    for (const f of POLICY_PAGES) {
       expect(read(f), f).toContain("from one Hone phone number that it uses for every studio");
     }
     for (const f of PAGES) expect(read(f), f).toMatch(/Each text names (that studio|the studio it is about)/);
   });
 
   it("each page says the opt-out is checked before every appointment and waitlist text, for every studio", () => {
-    for (const f of PAGES) {
+    expect(read("app/sms-consent/page.tsx")).toContain(
+      "Because every studio shares the same Hone numbers, Hone checks those opt-outs before every appointment text and every waitlist text, for every studio.",
+    );
+    for (const f of POLICY_PAGES) {
       expect(read(f), f).toContain(
         "Because every studio uses the same Hone number, Hone checks those opt-outs before every appointment and waitlist text, for every studio.",
       );
@@ -38,11 +56,6 @@ describe("the public SMS pages describe one Hone number for every studio", () =>
     }
   });
 
-  it("the consent page lists appointment texts as the purpose, matching the toll-free verification scope", () => {
-    const t = read("app/sms-consent/page.tsx");
-    expect(t).toContain("Purpose: appointment confirmations and reminders. No marketing or promotional texts.");
-    expect(t).not.toMatch(/Purpose:[^.]*waitlist/i);
-  });
 
   it("privacy and SMS terms carry the no-sharing statement for mobile information and opt-in data", () => {
     for (const f of ["app/sms-terms/page.tsx", "app/privacy/page.tsx"]) {
@@ -50,6 +63,55 @@ describe("the public SMS pages describe one Hone number for every studio", () =>
       expect(t, f).toContain("No mobile information is shared with third parties or affiliates for marketing or promotional purposes.");
       expect(t, f).toMatch(/opt-in data and consent are not shared with any third party, except the service providers/);
     }
+  });
+});
+
+describe("the rendered /sms-consent page keeps waitlist texts off the toll-free number", () => {
+  it("the Purpose bullet is appointment texts only, with no marketing", () => {
+    expect(textOf(renderedHtml())).toContain("Purpose: appointment confirmations and reminders. No marketing or promotional texts.");
+  });
+
+  it("'waitlist updates' appears nowhere on the page", () => {
+    expect(textOf(renderedHtml())).not.toMatch(/waitlist updates/i);
+  });
+
+  it("the toll-free number is described as sending appointment confirmations and reminders only, and never as sending waitlist texts", () => {
+    const t = textOf(renderedHtml());
+    expect(t).toContain(`Hone's toll-free number, ${TOLL_FREE}, sends appointment confirmations and reminders only.`);
+    expect(t).toContain(`They are never sent from the toll-free number ${TOLL_FREE}, which sends appointment confirmations and reminders only.`);
+    for (const sentence of t.split(/(?<=\.)\s+/)) {
+      if (!sentence.includes(TOLL_FREE) && !/toll-free number/i.test(sentence)) continue;
+      if (!/waitlist/i.test(sentence)) continue;
+      expect(sentence, sentence).toMatch(/never (sent )?from the toll-free number|is not the toll-free number/i);
+    }
+  });
+
+  it("every waitlist heading and the waitlist program bullets are labelled as the local-number program", () => {
+    const html = renderedHtml();
+    const LOCAL = "Hone's local waitlist number";
+    const h2 = html.match(/<h2[^>]*id="waitlist-opt-in"[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? "";
+    expect(textOf(h2)).toBe(`Where and how a person opts in: waitlist texts, on ${LOCAL}`);
+    const samples = html.match(/<h3[^>]*id="waitlist-samples"[^>]*>([\s\S]*?)<\/h3>/)?.[1] ?? "";
+    expect(textOf(samples)).toBe(`Waitlist texts, sent only from ${LOCAL}, never from the toll-free number`);
+    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textOf(m[1]));
+    const waitlistItems = items.filter((i) => /waitlist/i.test(i) && !i.startsWith("Name:") && !i.startsWith("Help and opt-out:"));
+    expect(waitlistItems.length).toBe(3);
+    for (const i of waitlistItems) expect(i, i).toContain(LOCAL);
+    expect(textOf(html)).toContain(
+      "Waitlist texts are a separate program. Hone sends them only from its local waitlist number, a Hone local number that every studio shares and that is not the toll-free number.",
+    );
+  });
+
+  it("the Name line no longer says the texts are for a studio the person joined the waitlist of", () => {
+    const items = [...renderedHtml().matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => textOf(m[1]));
+    const name = items.find((i) => i.startsWith("Name:"));
+    expect(name).toBeDefined();
+    expect(name).not.toMatch(/joined the waitlist of/i);
+    expect(name).toContain("on behalf of the studio the person booked with.");
+  });
+
+  it("is last updated December 9, 2026", () => {
+    expect(textOf(renderedHtml())).toContain("Last updated: December 9, 2026");
   });
 });
 

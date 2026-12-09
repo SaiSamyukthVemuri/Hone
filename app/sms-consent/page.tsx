@@ -30,6 +30,8 @@ const SYNTHETIC_STUDIO = "Example Studio";
 const SYNTHETIC_START = new Date("2030-06-04T18:30:00Z");
 const TZ = "America/Toronto";
 const EXAMPLE_LINK = "https://hone.care/example";
+const TOLL_FREE_NUMBER = "+1 844 632 0010";
+const LOCAL_NUMBER_LABEL = "Hone’s local waitlist number";
 
 const samples: ReadonlyArray<{ title: string; body: string }> = [
   {
@@ -87,7 +89,7 @@ export default function SmsConsentPage() {
     <PolicyLayout
       title="Hone appointment text messages: how people opt in"
       effectiveDate={`From the release of ${APPOINTMENT_SMS_CONSENT_VERSION}`}
-      lastUpdated="November 22, 2026"
+      lastUpdated="December 9, 2026"
     >
       <P>
         Hone is software, operated by Hone Care, Inc., a Delaware corporation, that studios use to manage appointments. When a client books online with a studio, they can choose to receive
@@ -98,30 +100,32 @@ export default function SmsConsentPage() {
       <H2 id="program">The program</H2>
       <UL>
         <li>
-          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Hone sends every studio&rsquo;s texts from one Hone phone number, on
-          behalf of the studio the person booked with or joined the waitlist of. Each text names that studio.
+          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Hone&rsquo;s toll-free number, {TOLL_FREE_NUMBER}, sends appointment confirmations
+          and reminders only. Hone uses it for every studio, on behalf of the studio the person booked with. Each text names that studio.
         </li>
         <li>
           <strong>Purpose:</strong> appointment confirmations and reminders. No marketing or promotional texts.
         </li>
         <li>{APPOINTMENT_SMS_AUDIENCE}</li>
         <li>
-          {WAITLIST_SMS_AUDIENCE} The join acknowledgement text goes only to people who answered Yes on the form.
+          <strong>Waitlist texts, a separate program on {LOCAL_NUMBER_LABEL}:</strong> {WAITLIST_SMS_AUDIENCE} The join acknowledgement
+          text goes only to people who answered Yes on the form. Waitlist texts are never sent from the toll-free number.
         </li>
         <li>
-          <strong>Frequency:</strong> appointment texts, {APPOINTMENT_SMS_FREQUENCY}. Waitlist texts, {WAITLIST_SMS_FREQUENCY}.
+          <strong>Frequency:</strong> appointment texts, {APPOINTMENT_SMS_FREQUENCY}. Waitlist texts, on {LOCAL_NUMBER_LABEL},{" "}
+          {WAITLIST_SMS_FREQUENCY}.
         </li>
         <li>
           <strong>Rates:</strong> message and data rates may apply.
         </li>
         <li>
           <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. STOP opts that number out of every matching client and waitlist record at that time, across studios.
-          Because every studio uses the same Hone number, Hone checks those opt-outs before every appointment and waitlist text, for every
-          studio.
+          Because every studio shares the same Hone numbers, Hone checks those opt-outs before every appointment text and every waitlist
+          text, for every studio.
         </li>
         <li>
-          <strong>Studio-specific consent:</strong> saying Yes on one studio&rsquo;s waitlist covers that studio&rsquo;s waitlist only; it does
-          not subscribe anyone to other studios.
+          <strong>Studio-specific waitlist consent ({LOCAL_NUMBER_LABEL}):</strong> saying Yes on one studio&rsquo;s waitlist covers that
+          studio&rsquo;s waitlist texts only; it does not subscribe anyone to other studios.
         </li>
         <li>
           <strong>Terms:</strong>{" "}
@@ -157,7 +161,12 @@ export default function SmsConsentPage() {
         not widened by the newer wording.
       </P>
 
-      <H2 id="waitlist-opt-in">Where and how a person opts in: waitlist texts</H2>
+      <H2 id="waitlist-opt-in">Where and how a person opts in: waitlist texts, on {LOCAL_NUMBER_LABEL}</H2>
+      <P>
+        Waitlist texts are a separate program. Hone sends them only from its local waitlist number, a Hone local number that every studio
+        shares and that is not the toll-free number. They are never sent from the toll-free number {TOLL_FREE_NUMBER}, which sends
+        appointment confirmations and reminders only.
+      </P>
       <P>
         When a studio runs a waitlist for new clients, the join form asks the question below. Neither answer is preselected, and answering No
         still joins the waitlist with the same place in the queue. This is the real form component, shown read-only (nothing can be submitted
@@ -212,7 +221,7 @@ export default function SmsConsentPage() {
           </P>
         </div>
       ))}
-      <H3 id="waitlist-samples">Waitlist texts</H3>
+      <H3 id="waitlist-samples">Waitlist texts, sent only from {LOCAL_NUMBER_LABEL}, never from the toll-free number</H3>
       {waitlistSamples.map((m) => (
         <div key={m.title}>
           <H3 id={m.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}>{m.title}</H3>
