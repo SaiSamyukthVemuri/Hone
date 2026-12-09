@@ -753,6 +753,16 @@ session-detail card and the modal. The browser re-uses the *same* parser the
 server uses, so the field cannot decide "this is a $100 adjustment" while the
 action decides "this is malformed".
 
+**A decline offers the same total again (HON-206).** The card's "Session
+payment prepared" notice lasts only until the prepared attempt appears in the
+refreshed attempt list. From then on that attempt decides what shows: `ready`
+shows its one Run charge, `pending_stripe` shows no charge or settlement
+control, and a declined (`failed`) attempt brings back the prepare form. The
+total and reason the person typed survive the prepare and the decline on both
+paths, the owner fee draft and the card's own form, so the retry starts from
+that total rather than the booked price. A changed booked price or outstanding
+balance resets them to the new default.
+
 **The prepared amount stays immutable.** Nothing changed here, and that is the
 point: `runSessionPaymentCharge` still charges `attemptRow.amount_cents`, and
 `decideExecutionPricingPermission` remains a **permission** check that never
