@@ -82,12 +82,10 @@ test.describe("invitation reconciliation — existing accounts", () => {
     expect(await invitationAndMembership(studio.studioId, owner, userId)).toEqual({ invite: "pending", members: 0 });
     await page.getByLabel(/I agree to the current/).check();
     await page.getByRole("button", { name: /Join .* as/ }).click();
-    await page.waitForURL(/\/no-access\?reason=multiple-studios/, {
-      timeout: 30_000,
-    });
     await expect(
       page.getByRole("heading", { name: "Choose a studio" }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 30_000 });
+    expect(await invitationAndMembership(studio.studioId, owner, userId)).toEqual({ invite: "accepted", members: 1 });
   });
   test("conflicting membership: safe support message, no raw error text", async ({
     page,
