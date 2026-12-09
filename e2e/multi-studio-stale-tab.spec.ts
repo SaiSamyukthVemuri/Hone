@@ -22,7 +22,7 @@ async function clientsNamed(name: string): Promise<Array<{ studio_id: string }>>
 
 async function fillNewClient(page: Page, name: string): Promise<void> {
   await page.goto("/clients/new");
-  await page.getByRole("textbox", { name: /^Name\b/ }).fill(name);
+  await page.getByRole("textbox", { name: /^Name\s*\*$/ }).fill(name);
 }
 
 test("a tab opened for studio A cannot save into studio B after another tab switches", async ({ page, context }) => {
