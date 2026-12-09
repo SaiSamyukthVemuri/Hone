@@ -71,6 +71,13 @@ function rowText(paymentState: string): string {
   );
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
+function badgeText(paymentState: string): string | null {
+  const html = renderToStaticMarkup(
+    createElement(AppointmentCheckoutCell, { appointmentId: "appt_test", status: "completed", paymentState } as never) as ReactNode,
+  );
+  const m = html.match(/data-testid="appointment-payment-[a-z_]+"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?([^<]*)<\/span>/);
+  return m ? m[1].trim() : null;
+}
 const cases: Case[] = [];
 for (const refundStatus of ours)
   for (const providerRefundStatus of provider)
@@ -144,6 +151,15 @@ describe("the appointment row and the payment card follow one refund rule", () =
       .map((c) => ({ c, ...bothViews(c) }))
       .filter(({ row, card }) => row !== "refund_needs_review" || card.headline !== "Refund needs review")
       .map(({ c, row, card }) => `${label(c)}: row=${row} card=${card.kind}/${card.headline}`);
+    expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
+  });
+  it("every refunded case badges the row with the card's own headline (HON-188)", () => {
+    const refunded = cases.map((c) => ({ c, ...bothViews(c) })).filter(({ card }) => card.kind === "refunded");
+    expect(refunded.some(({ card }) => card.headline === "Partly refunded")).toBe(true);
+    expect(refunded.some(({ card }) => card.headline === "Refunded")).toBe(true);
+    const wrong = refunded
+      .filter(({ row, card }) => badgeText(row) !== card.headline)
+      .map(({ c, row, card }) => `${label(c)}: row=${row}/${badgeText(row)} card=${card.headline}`);
     expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
   });
   it("the row shows the card's own words for every refund that is not settled", () => {

@@ -59,6 +59,7 @@ export const BROWSER_GROUPS = {
       "point-of-care-memory.spec.ts",
       "repeat-client-fast-charting.spec.ts",
       "multi-studio-session-start.spec.ts",
+      "multi-studio-stale-tab.spec.ts",
     ],
   },
   intake: {

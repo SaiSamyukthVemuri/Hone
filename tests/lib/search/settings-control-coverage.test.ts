@@ -246,11 +246,13 @@ function extractLabels(src: string): string[] {
   ];
   for (const re of patterns) {
     for (const m of src.matchAll(re)) {
-      const text = collapse(
-        m[1]
-          .replace(/<[^>]*>[\s\S]*?<\/[^>]*>|<[^>]*>/g, "")
-          .replace(/\*\s*$/, ""),
-      );
+      let markup = "";
+      let rest = m[1];
+      while (rest !== markup) {
+        markup = rest;
+        rest = markup.replace(/<[^>]*>[\s\S]*?<\/[^>]*>|<[^>]*>/g, "");
+      }
+      const text = collapse(rest.replace(/\*\s*$/, ""));
       if (text && !text.includes("{") && text.length <= 80) out.add(text);
     }
   }
