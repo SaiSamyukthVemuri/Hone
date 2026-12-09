@@ -7,7 +7,7 @@ import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 import { createContext, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { checkoutDraftAmount, createCheckoutFeeDraft, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
+import { checkoutDraftAmount, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import { waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import type {
@@ -19,6 +19,7 @@ import type {
   SessionPaymentAmountResult,
 } from "@/lib/billing/session-payment-amount";
 import { decideSessionPaymentPresentation } from "@/lib/billing/ready-control-permission";
+import { resolvePrepareFormAmount, type PrepareFormEntry, type PrepareFormReopen } from "@/lib/billing/prepare-form-amount";
 import {
   NO_CARD_ON_FILE_REASON,
   SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH,
@@ -200,8 +201,9 @@ export function SessionPaymentPrepareCard({
   const [preparedAttempt, setPrepareJustSucceeded] = useState<
     { attemptId: string } | null
   >(null);
-  const [declinedAttemptId, setDeclinedAttemptId] = useState<string | null>(null);
-  const [reopened, setReopened] = useState<{ attemptId: string; cents: number } | null>(null);
+  const [chargeFocusAttemptId, setChargeFocusAttemptId] = useState<string | null>(null);
+  const [reopen, setReopen] = useState<PrepareFormReopen | null>(null);
+  const [entry, setEntry] = useState<PrepareFormEntry | null>(null);
 
   const prepareJustSucceeded =
     preparedAttempt !== null && !eligibility.existingAttempts.some((a) => a.id === preparedAttempt.attemptId)
@@ -261,32 +263,51 @@ export function SessionPaymentPrepareCard({
   const outstanding = settledMethod === "still_owes" && settledAmountCents !== null && settledAmountCents > 0
     ? settledAmountCents : null;
   useEffect(() => { onDraftObserved?.(feeDraft); });
-  const reopenedPrefillCents =
-    reopened !== null && eligibility.existingAttempts[0]?.id === reopened.attemptId ? reopened.cents : null;
-  const reopenedSuperseded = reopened !== null && reopenedPrefillCents === null;
-  useEffect(() => {
-    if (!reopenedSuperseded || reopened === null) return;
-    const untouched = feeDraft?.finalFee === centsToAmountInputValue(reopened.cents);
-    setReopened(null);
-    if (untouched) setFeeDraft(undefined);
-  }, [reopenedSuperseded, reopened, feeDraft, setFeeDraft]);
+  const formAmount = presentation.prepareFormAmount;
+  const entryBasis = `${formAmount?.amountCents ?? ""}:${outstanding ?? ""}:${feeDraft ? "draft" : "local"}`;
+  const prepareValues = resolvePrepareFormAmount({
+    entry,
+    basis: entryBasis,
+    reopen,
+    latestAttemptId: latestHistoricalAttempt?.id ?? null,
+    defaultAmount: feeDraft?.finalFee ?? centsToAmountInputValue(outstanding ?? formAmount?.amountCents ?? 0),
+    defaultReason: feeDraft?.reason
+      ?? (outstanding !== null && formAmount !== null && outstanding !== formAmount.amountCents ? "Collect recorded outstanding balance" : ""),
+  });
+  function recordEntry(next: { amount?: string; reason?: string }) {
+    setEntry((prev) => ({ ...(prev !== null && prev.basis === entryBasis ? prev : { basis: entryBasis }), ...next }));
+  }
+  function changeFee(next: CheckoutFeeDraft) {
+    recordEntry({
+      ...(next.finalFee !== feeDraft?.finalFee ? { amount: next.finalFee } : {}),
+      ...(next.reason !== feeDraft?.reason ? { reason: next.reason } : {}),
+    });
+    setFeeDraft(next);
+  }
+  function changeAmount(value: string) {
+    if (feeDraft) changeFee({ ...feeDraft, finalFee: value });
+    else recordEntry({ amount: value });
+  }
+  function changeReason(value: string) {
+    if (feeDraft) changeFee({ ...feeDraft, reason: value });
+    else recordEntry({ reason: value });
+  }
   function reopenAmount(attemptId: string, previousCents: number) {
     setPrepareJustSucceeded(null);
-    setReopened({ attemptId, cents: previousCents });
-    if (bookedCents !== null) {
-      setFeeDraft({ ...createCheckoutFeeDraft(bookedCents), finalFee: centsToAmountInputValue(previousCents) });
-    }
+    setReopen({ cancelledAttemptId: attemptId, amount: centsToAmountInputValue(previousCents), reason: "" });
+    setEntry(null);
+    setFeeDraft(undefined);
     router.refresh();
   }
-  const confirmWaiver = Boolean(feeDraft && checkoutDraftAmount(feeDraft.finalFee) === 0);
+  const confirmWaiver = Boolean(feeDraft && checkoutDraftAmount(prepareValues.amount) === 0);
   const needsSavedCard = !eligibility.eligible && eligibility.blockingReasons.includes(NO_CARD_ON_FILE_REASON);
   const stripeForm = presentation.prepareFormAmount !== null && eligibleDetails ? (
     <PrepareForm
-      feeDraft={feeDraft}
-      onFeeChange={setFeeDraft}
+      finalAmount={prepareValues.amount}
+      reason={prepareValues.reason}
+      onAmountChange={changeAmount}
+      onReasonChange={changeReason}
       confirmWaiver={confirmWaiver}
-      outstandingCents={outstanding}
-      prefillCents={reopenedPrefillCents}
       sessionId={sessionId}
       eligibility={eligibleDetails}
       amount={presentation.prepareFormAmount}
@@ -319,6 +340,7 @@ export function SessionPaymentPrepareCard({
           }
           const r = await prepareAction(fd);
           if (r.ok) {
+            recordEntry({ amount: prepareValues.amount, reason: prepareValues.reason });
             setPrepareJustSucceeded({ attemptId: r.attemptId });
             router.refresh();
             return;
@@ -364,8 +386,9 @@ export function SessionPaymentPrepareCard({
           bookedCents={bookedCents}
           cancelReadyAction={cancelReadyAction}
           onAmountReopened={reopenAmount}
-          onChargeFailed={setDeclinedAttemptId}
-          reopenPending={reopened !== null && reopened.attemptId === activeAttempt.id}
+          onChargeFailed={setChargeFocusAttemptId}
+          focusOnMount={chargeFocusAttemptId === activeAttempt.id}
+          reopenPending={reopen !== null && reopen.cancelledAttemptId === activeAttempt.id}
           sessionId={sessionId}
           clientId={clientId}
           isOwner={isOwner}
@@ -380,7 +403,7 @@ export function SessionPaymentPrepareCard({
         <PreviousTerminalCallout
           attempt={previousTerminalAttempt}
           isOwner={isOwner}
-          focusOnMount={declinedAttemptId === previousTerminalAttempt.id}
+          focusOnMount={chargeFocusAttemptId === previousTerminalAttempt.id}
         />
       )}
 
@@ -396,7 +419,7 @@ export function SessionPaymentPrepareCard({
       {appointmentId && canOfferSettlement && (
         <AppointmentSettlementControls
           feeDraft={feeDraft}
-          onFeeChange={setFeeDraft}
+          onFeeChange={changeFee}
           initialMethod={initialMethod ?? (isOwner && needsSavedCard ? "paid_e_transfer" : undefined)}
           currency={eligibility.jurisdiction?.currency ?? null}
           stripeForm={stripeForm}
@@ -560,6 +583,7 @@ function AttemptStatusPanel({
   cancelReadyAction,
   onAmountReopened,
   onChargeFailed,
+  focusOnMount,
   reopenPending,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
@@ -574,6 +598,7 @@ function AttemptStatusPanel({
   cancelReadyAction?: CancelReadyAction;
   onAmountReopened: (attemptId: string, previousCents: number) => void;
   onChargeFailed: (attemptId: string) => void;
+  focusOnMount: boolean;
   reopenPending: boolean;
 }) {
   switch (attempt.status) {
@@ -594,7 +619,7 @@ function AttemptStatusPanel({
         />
       );
     case "pending_stripe":
-      return <PendingPanel attempt={attempt} isOwner={isOwner} />;
+      return <PendingPanel attempt={attempt} isOwner={isOwner} focusOnMount={focusOnMount} />;
     case "succeeded":
       return (
         <SucceededPanel
@@ -877,15 +902,31 @@ function ReadyPanel({
   );
 }
 
+function useFocusOnMount(focusOnMount: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusOnMount) ref.current?.focus();
+  }, [focusOnMount]);
+  return ref;
+}
+
 function PendingPanel({
   attempt,
   isOwner,
+  focusOnMount = false,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   isOwner: boolean;
+  focusOnMount?: boolean;
 }) {
+  const panelRef = useFocusOnMount(focusOnMount);
   return (
-    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      data-testid="session-payment-pending"
+      className="rounded-md border border-amber-300 bg-amber-50 p-3 outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400 dark:border-amber-800 dark:bg-amber-950/30"
+    >
       <PaymentSummaryCard
         summary={derivePaymentSummary(attempt)}
         subLine="Reload in a minute to recheck. It may need manual review if it stays pending."
@@ -1298,10 +1339,7 @@ function FailedPanel({
   isOwner: boolean;
   focusOnMount?: boolean;
 }) {
-  const panelRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focusOnMount) panelRef.current?.focus();
-  }, [focusOnMount]);
+  const panelRef = useFocusOnMount(focusOnMount);
   return (
     <div
       ref={panelRef}
@@ -1394,11 +1432,11 @@ function UnknownStatusPanel({
 }
 
 function PrepareForm({
-  feeDraft,
-  onFeeChange,
+  finalAmount,
+  reason,
+  onAmountChange,
+  onReasonChange,
   confirmWaiver,
-  outstandingCents,
-  prefillCents,
   sessionId,
   eligibility,
   amount,
@@ -1409,11 +1447,11 @@ function PrepareForm({
   blockingReasons,
   onSubmit,
 }: {
-  feeDraft?: CheckoutFeeDraft;
-  onFeeChange: (draft: CheckoutFeeDraft) => void;
+  finalAmount: string;
+  reason: string;
+  onAmountChange: (value: string) => void;
+  onReasonChange: (value: string) => void;
   confirmWaiver: boolean;
-  outstandingCents: number | null;
-  prefillCents: number | null;
   sessionId: string;
   eligibility: Extract<SessionPaymentEligibility, { eligible: true }>;
   amount: ResolvedSessionPaymentAmount;
@@ -1424,19 +1462,6 @@ function PrepareForm({
   blockingReasons: string[];
   onSubmit: (formData: FormData) => void;
 }) {
-  const [localAmount, setLocalAmount] = useState(
-    centsToAmountInputValue(outstandingCents ?? prefillCents ?? amount.amountCents),
-  );
-  const [localReason, setLocalReason] = useState(
-    outstandingCents !== null && outstandingCents !== amount.amountCents ? "Collect recorded outstanding balance" : "",
-  );
-
-  const finalAmount = feeDraft?.finalFee ?? localAmount;
-  function setFinalAmount(value: string) {
-    if (feeDraft) onFeeChange({...feeDraft, finalFee: value});
-    else setLocalAmount(value);
-  }
-
   const parsed = parseCadAmountToCents(
     finalAmount,
     SESSION_PAYMENT_AMOUNT_CEILING_CENTS,
@@ -1532,7 +1557,7 @@ function PrepareForm({
           data-testid="final-charge-input"
           aria-label={`Final charge in ${currencyName(eligibility.jurisdiction.currency)}`}
           value={finalAmount}
-          onChange={(e) => setFinalAmount(e.target.value)}
+          onChange={(e) => onAmountChange(e.target.value)}
           inputMode="decimal"
           autoComplete="off"
           maxLength={16}
@@ -1576,11 +1601,8 @@ function PrepareForm({
               data-testid="adjustment-reason-input"
               aria-label="Reason for adjustment"
               required
-              value={feeDraft?.reason ?? localReason}
-              onChange={e => {
-                if (feeDraft) onFeeChange({...feeDraft, reason: e.target.value});
-                else setLocalReason(e.target.value);
-              }}
+              value={reason}
+              onChange={(e) => onReasonChange(e.target.value)}
               maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH}
               placeholder="Client discount, aftercare product, package adjustment…"
               className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"

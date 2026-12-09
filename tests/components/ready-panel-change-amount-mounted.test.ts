@@ -318,3 +318,104 @@ describe("Change amount on a prepared payment", () => {
     expect(change === undefined || change.disabled).toBe(true);
   });
 });
+
+describe("the prepare amount is derived from one rule, never written back into the draft", () => {
+  const OWNER = { appointmentId: "appt-1", canRecordSettlement: true, initialMethod: "stripe", settlementQuotedAmountCents: 6_000 };
+  const LOCAL = {};
+  const finalCharge = () => host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')?.value;
+  async function typeInto(testId: string, value: string) {
+    const input = host.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  const cancelled = attempt({ status: "cancelled" });
+  const newer = (status: string) =>
+    attempt({ id: "att-other", status, amountCents: 6_000, createdAt: "2026-12-07T01:00:00.000Z", ...(status === "failed" ? { failedAt: "2026-12-07T01:05:00.000Z", failureCode: "card_declined" } : {}) });
+  async function changeAmount(extra: Record<string, unknown>) {
+    await render([attempt()], false, extra);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    await render([cancelled], true, extra);
+  }
+
+  for (const [path, extra] of [["fee draft", OWNER], ["local", LOCAL]] as const) {
+    it(`${path} path: a newer attempt seen first as ready and then failed offers the booked amount, never the abandoned one`, async () => {
+      await changeAmount(extra);
+      expect(finalCharge()).toBe("90.00");
+      await render([newer("ready"), cancelled], false, extra);
+      await render([newer("failed"), cancelled], true, extra);
+      expect(finalCharge()).toBe("60.00");
+    });
+
+    it(`${path} path: a newer attempt that arrives already failed offers the booked amount`, async () => {
+      await changeAmount(extra);
+      await render([newer("failed"), cancelled], true, extra);
+      expect(finalCharge()).toBe("60.00");
+    });
+
+    it(`${path} path: an amount typed before another tab's attempt is kept through its ready and failed states`, async () => {
+      await changeAmount(extra);
+      await typeInto("final-charge-input", "75.00");
+      await render([newer("ready"), cancelled], false, extra);
+      await render([newer("failed"), cancelled], true, extra);
+      expect(finalCharge()).toBe("75.00");
+    });
+
+    it(`${path} path: an owner edit is kept through prepare and a decline`, async () => {
+      await changeAmount(extra);
+      await typeInto("final-charge-input", "75.00");
+      await typeInto("adjustment-reason-input", "Shorter session");
+      await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+      expect(prepareAction).toHaveBeenCalledTimes(1);
+      const fresh = attempt({ id: "att-new", amountCents: 7_500, createdAt: "2026-12-07T01:00:00.000Z" });
+      await render([fresh, cancelled], false, extra);
+      await render([{ ...fresh, status: "failed", failedAt: "2026-12-07T01:05:00.000Z", failureCode: "card_declined" }, cancelled], true, extra);
+      expect(finalCharge()).toBe("75.00");
+      expect(host.querySelector<HTMLInputElement>('[data-testid="adjustment-reason-input"]')?.value).toBe("Shorter session");
+    });
+  }
+
+  it("an untouched reopened amount the owner prepares again is kept through a decline, as the owner chose it", async () => {
+    await changeAmount(OWNER);
+    await typeInto("adjustment-reason-input", "Package price");
+    await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+    const fresh = attempt({ id: "att-new", amountCents: 9_000, createdAt: "2026-12-07T01:00:00.000Z" });
+    await render([fresh, cancelled], false, OWNER);
+    await render([{ ...fresh, status: "failed", failedAt: "2026-12-07T01:05:00.000Z", failureCode: "card_declined" }, cancelled], true, OWNER);
+    expect(finalCharge()).toBe("90.00");
+  });
+
+  it("Change amount never writes the abandoned amount into the observed fee draft", async () => {
+    const observed: Array<string | undefined> = [];
+    const extra = { ...OWNER, onDraftObserved: (d: { finalFee: string } | undefined) => observed.push(d?.finalFee) };
+    await changeAmount(extra);
+    expect(finalCharge()).toBe("90.00");
+    expect(observed).not.toContain("90.00");
+  });
+
+  it("with a still-owes settlement, Change amount reopens at the old amount, not the recorded balance", async () => {
+    cancelReadyAction.mockResolvedValueOnce({ ok: true, previousAmountCents: 5_000 });
+    const owes = { appointmentId: "appt-1", canRecordSettlement: true, settledMethod: "still_owes", settledId: "set-1", settledAmountCents: 9_000, settledQuotedCents: 6_000 };
+    const prior = attempt({ amountCents: 5_000 });
+    await render([prior], false, owes);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    await render([{ ...prior, status: "cancelled" }], true, owes);
+    expect(finalCharge()).toBe("50.00");
+  });
+
+  it("a confirmed charge that ends in manual review moves focus to the pending panel", async () => {
+    executeAction.mockResolvedValueOnce({ ok: false, outcome: "needs_manual_review", error: "This payment needs manual review." });
+    await render([attempt()], false);
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    await waitForArming();
+    const confirm = byText(/^Confirm Stripe charge · /)!;
+    confirm.focus();
+    await act(async () => { confirm.click(); });
+    await render([attempt({ status: "pending_stripe", stripePaymentIntentId: "pi_1" })], false);
+    expect(byText(/^Run charge$/)).toBeUndefined();
+    const target = host.querySelector<HTMLElement>('[data-testid="session-payment-pending"]');
+    expect(target).not.toBeNull();
+    expect(document.activeElement).toBe(target);
+  });
+});

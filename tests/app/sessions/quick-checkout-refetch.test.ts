@@ -47,7 +47,7 @@ describe("quick checkout fix is isolated to the modal", () => {
       expect(CARD).toMatch(new RegExp(`${action}[?]?:`));
       expect(CARD).not.toMatch(new RegExp(`${action}\\s*=\\s*\\w+\\(`));
     }
-    const DOM_OR_LOCAL = new Set(["onChange", "onClick", "onSubmit", "onFeeChange", "onDraftObserved", "onAmountReopened", "onChargeFailed"]);
+    const DOM_OR_LOCAL = new Set(["onChange", "onClick", "onSubmit", "onFeeChange", "onDraftObserved", "onAmountReopened", "onChargeFailed", "onAmountChange", "onReasonChange"]);
     const callerHooks = [
       ...new Set([...CARD.matchAll(/\bon[A-Z]\w*/g)].map((m) => m[0])),
     ]
