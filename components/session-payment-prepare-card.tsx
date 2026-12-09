@@ -197,11 +197,15 @@ export function SessionPaymentPrepareCard({
     [],
   );
   const [preparePending, startPrepareTransition] = useTransition();
-  const [prepareJustSucceeded, setPrepareJustSucceeded] = useState<
+  const [preparedAttempt, setPrepareJustSucceeded] = useState<
     { attemptId: string } | null
   >(null);
+  const [declinedAttemptId, setDeclinedAttemptId] = useState<string | null>(null);
   const [reopened, setReopened] = useState<{ attemptId: string; cents: number } | null>(null);
 
+  const prepareJustSucceeded =
+    preparedAttempt !== null && !eligibility.existingAttempts.some((a) => a.id === preparedAttempt.attemptId)
+      ? preparedAttempt : null;
   const activeAttempt =
     eligibility.existingAttempts.find((a) =>
       ACTIVE_STATUSES.has(a.status),
@@ -261,10 +265,11 @@ export function SessionPaymentPrepareCard({
     reopened !== null && eligibility.existingAttempts[0]?.id === reopened.attemptId ? reopened.cents : null;
   const reopenedSuperseded = reopened !== null && reopenedPrefillCents === null;
   useEffect(() => {
-    if (!reopenedSuperseded) return;
+    if (!reopenedSuperseded || reopened === null) return;
+    const untouched = feeDraft?.finalFee === centsToAmountInputValue(reopened.cents);
     setReopened(null);
-    setFeeDraft(undefined);
-  }, [reopenedSuperseded, setFeeDraft]);
+    if (untouched) setFeeDraft(undefined);
+  }, [reopenedSuperseded, reopened, feeDraft, setFeeDraft]);
   function reopenAmount(attemptId: string, previousCents: number) {
     setPrepareJustSucceeded(null);
     setReopened({ attemptId, cents: previousCents });
@@ -315,10 +320,6 @@ export function SessionPaymentPrepareCard({
           const r = await prepareAction(fd);
           if (r.ok) {
             setPrepareJustSucceeded({ attemptId: r.attemptId });
-            if (reopened !== null) {
-              setReopened(null);
-              setFeeDraft(undefined);
-            }
             router.refresh();
             return;
           }
@@ -363,6 +364,7 @@ export function SessionPaymentPrepareCard({
           bookedCents={bookedCents}
           cancelReadyAction={cancelReadyAction}
           onAmountReopened={reopenAmount}
+          onChargeFailed={setDeclinedAttemptId}
           reopenPending={reopened !== null && reopened.attemptId === activeAttempt.id}
           sessionId={sessionId}
           clientId={clientId}
@@ -378,6 +380,7 @@ export function SessionPaymentPrepareCard({
         <PreviousTerminalCallout
           attempt={previousTerminalAttempt}
           isOwner={isOwner}
+          focusOnMount={declinedAttemptId === previousTerminalAttempt.id}
         />
       )}
 
@@ -466,13 +469,15 @@ export function SessionPaymentPrepareCard({
 function PreviousTerminalCallout({
   attempt,
   isOwner,
+  focusOnMount = false,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   isOwner: boolean;
+  focusOnMount?: boolean;
 }) {
   switch (attempt.status) {
     case "failed":
-      return <FailedPanel attempt={attempt} isOwner={isOwner} />;
+      return <FailedPanel attempt={attempt} isOwner={isOwner} focusOnMount={focusOnMount} />;
     case "cancelled":
       return <CancelledPanel attempt={attempt} />;
     case "blocked":
@@ -554,6 +559,7 @@ function AttemptStatusPanel({
   bookedCents,
   cancelReadyAction,
   onAmountReopened,
+  onChargeFailed,
   reopenPending,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
@@ -567,6 +573,7 @@ function AttemptStatusPanel({
   bookedCents: number | null;
   cancelReadyAction?: CancelReadyAction;
   onAmountReopened: (attemptId: string, previousCents: number) => void;
+  onChargeFailed: (attemptId: string) => void;
   reopenPending: boolean;
 }) {
   switch (attempt.status) {
@@ -582,6 +589,7 @@ function AttemptStatusPanel({
           bookedCents={bookedCents}
           cancelReadyAction={cancelReadyAction}
           onAmountReopened={onAmountReopened}
+          onChargeFailed={onChargeFailed}
           reopenPending={reopenPending}
         />
       );
@@ -622,6 +630,7 @@ function ReadyPanel({
   bookedCents,
   cancelReadyAction,
   onAmountReopened,
+  onChargeFailed,
   reopenPending,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
@@ -633,6 +642,7 @@ function ReadyPanel({
   bookedCents: number | null;
   cancelReadyAction?: CancelReadyAction;
   onAmountReopened: (attemptId: string, previousCents: number) => void;
+  onChargeFailed: (attemptId: string) => void;
   reopenPending: boolean;
 }) {
   const visitBilled = useContext(VisitBilledContext);
@@ -848,6 +858,7 @@ function ReadyPanel({
                     setExecuteError(r.error);
                     setExecuteBlockingReasons(r.blockingReasons ?? []);
                     returnFocusToRun.current = true;
+                    onChargeFailed(attempt.id);
                     setConfirmExecute(false);
                   });
                 }}
@@ -1281,12 +1292,23 @@ function RefundSubPanel({
 function FailedPanel({
   attempt,
   isOwner,
+  focusOnMount = false,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   isOwner: boolean;
+  focusOnMount?: boolean;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusOnMount) panelRef.current?.focus();
+  }, [focusOnMount]);
   return (
-    <div className="rounded-md border border-red-200 bg-red-50/70 p-3 dark:border-red-900/50 dark:bg-red-950/20">
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      data-testid="session-payment-failed"
+      className="rounded-md border border-red-200 bg-red-50/70 p-3 outline-hidden focus-visible:ring-2 focus-visible:ring-red-400 dark:border-red-900/50 dark:bg-red-950/20"
+    >
       <PaymentSummaryCard
         summary={derivePaymentSummary(attempt)}
         subLine={

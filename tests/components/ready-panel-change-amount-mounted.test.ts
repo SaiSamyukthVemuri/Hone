@@ -58,6 +58,7 @@ let host: HTMLDivElement;
 let root: Root;
 const executeAction = vi.fn();
 const cancelReadyAction = vi.fn();
+const prepareAction = vi.fn();
 const noop = async () => ({ ok: false as const, error: "not called" });
 
 function props(attempts: unknown[], eligible: boolean, extra: Record<string, unknown> = {}) {
@@ -68,7 +69,7 @@ function props(attempts: unknown[], eligible: boolean, extra: Record<string, unk
     eligibility: eligibility(attempts, eligible),
     amountResult: BOOKED,
     isOwner: true,
-    prepareAction: noop,
+    prepareAction,
     executeAction,
     sendReceiptAction: noop,
     refundAction: noop,
@@ -89,6 +90,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   executeAction.mockResolvedValue({ ok: true, outcome: "succeeded", stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" });
   cancelReadyAction.mockResolvedValue({ ok: true, previousAmountCents: 9_000 });
+  prepareAction.mockResolvedValue({ ok: true, attemptId: "att-new" });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -250,6 +252,55 @@ describe("Change amount on a prepared payment", () => {
     const otherTab = attempt({ id: "att-other", status: "failed", amountCents: 7_500, createdAt: "2026-12-07T01:00:00.000Z", failedAt: "2026-12-07T01:05:00.000Z" });
     await render([otherTab, attempt({ status: "cancelled" })], true, owner);
     expect(host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')!.value).toBe("60.00");
+  });
+
+  async function typeInto(testId: string, value: string) {
+    const input = host.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  const OWNER = { appointmentId: "appt-1", canRecordSettlement: true, initialMethod: "stripe", settlementQuotedAmountCents: 6_000 };
+  const finalCharge = () => host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')!.value;
+
+  it("keeps the owner's new amount after Change amount, prepare and a declined charge", async () => {
+    await render([attempt()], false, OWNER);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    await render([attempt({ status: "cancelled" })], true, OWNER);
+    await typeInto("final-charge-input", "75.00");
+    await typeInto("adjustment-reason-input", "Shorter session");
+    await act(async () => { byText(/^Checkout with Stripe$/)!.click(); });
+    expect(prepareAction).toHaveBeenCalledTimes(1);
+    const fresh = attempt({ id: "att-new", amountCents: 7_500, createdAt: "2026-12-07T01:00:00.000Z" });
+    await render([fresh, attempt({ status: "cancelled" })], false, OWNER);
+    await render([{ ...fresh, status: "failed", failedAt: "2026-12-07T01:05:00.000Z", failureCode: "card_declined" }, attempt({ status: "cancelled" })], true, OWNER);
+    expect(finalCharge()).toBe("75.00");
+  });
+
+  it("keeps an unsubmitted edit when a newer attempt arrives from another tab", async () => {
+    await render([attempt()], false, OWNER);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    await render([attempt({ status: "cancelled" })], true, OWNER);
+    await typeInto("final-charge-input", "75.00");
+    const otherTab = attempt({ id: "att-other", status: "failed", amountCents: 8_000, createdAt: "2026-12-07T01:00:00.000Z", failedAt: "2026-12-07T01:05:00.000Z" });
+    await render([otherTab, attempt({ status: "cancelled" })], true, OWNER);
+    expect(finalCharge()).toBe("75.00");
+  });
+
+  it("after a declined charge, focus moves to the failure message that replaces the ready panel", async () => {
+    executeAction.mockResolvedValueOnce({ ok: false, outcome: "failed", error: "Your card was declined.", failureCode: "card_declined" });
+    await render([attempt()], false);
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    await waitForArming();
+    const confirm = byText(/^Confirm Stripe charge · /)!;
+    confirm.focus();
+    await act(async () => { confirm.click(); });
+    await render([attempt({ status: "failed", failedAt: "2026-12-07T00:10:00.000Z", failureCode: "card_declined" })], true);
+    expect(byText(/^Run charge$/)).toBeUndefined();
+    const target = host.querySelector<HTMLElement>('[data-testid="session-payment-failed"]');
+    expect(target).not.toBeNull();
+    expect(document.activeElement).toBe(target);
   });
 
   it("shows the refusal and keeps the prepared attempt when the server refuses", async () => {
