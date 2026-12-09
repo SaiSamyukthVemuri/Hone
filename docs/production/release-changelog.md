@@ -1345,3 +1345,16 @@ deployment, route smoke and human acceptance.
 | **#2159** | `01-ops/2159-release-receipt.json` | Squash-merged | Migration runner tooling | `8d189a6cd`, READY on Vercel Production (`dpl_FX8TkeAPFJY1abrreSByDsmJaynb`). |
 | **#2146** | `01-ops/2146-release-receipt.json` | Squash-merged | Read-only Taxes card | `ca5b3f30b`, READY on Vercel Production (`dpl_AUrguiZQ94w8UecfgZKkMpk72ZaW`). |
 | **#2160** | `01-ops/2160-release-receipt.json` | Squash-merged | Rollout allow-list on the operator rollouts page | `440e22657`, READY on Vercel Production (`dpl_6BFAmnZ966YUpJRbLcxpBgjFLtB9`). |
+| **#2161** | none | Squash-merged | Production record refresh 127 | `d9f63c64c`, READY on Vercel Production (`dpl_92u3raUsXerzEtSQwEMeC8MEB2TY`). |
+| **#2149** | `01-ops/2149-release-receipt.json` | Squash-merged | Owner adds and ends a tax from Settings | `ad43f50e7`, READY on Vercel Production (`dpl_49xen9ATiLZB1DskdUqrmKUaasgT`). |
+| **#2152** | `01-ops/2152-release-receipt.json` | Squash-merged | Taxed or not taxed per service, with price preview | `dc61dc49a`, READY on Vercel Production (`dpl_EELd7rFrVkpR81eS66ktjWzntb7f`). |
+| **#2162** | `01-ops/2162-release-receipt.json` | Squash-merged | Migration runner expected grants | `5c1b8b49c`, READY on Vercel Production (`dpl_FsmE4hxhkHrTW71PRjKxuR8FSjyh`). |
+| **#2163** | `01-ops/2163-release-receipt.json` | Squash-merged | Production apply record for batch 1 | `58648dd20`, READY on Vercel Production (`dpl_2LkAVAjdNmnDY8EGFgXMtDGrhr2o`). |
+| **#2176** | `01-ops/2176-release-receipt.json` | Squash-merged | CodeQL test cleanup in app and component tests | `b2a96d3be`, READY on Vercel Production (`dpl_2joip5oz45yYn1wRZPfF9USBaZse`). |
+| **#2169** | `01-ops/2169-release-receipt.json` | Squash-merged | Waitlist count starts with the admission read | `3f0a85e2f`, Vercel Production build `dpl_EfTF8uVrybQHHPuC4DHJhetG9jC7` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2175** | `01-ops/2175-release-receipt.json` | Squash-merged | CodeQL test cleanup in lib tests | `d17140af8`, READY on Vercel Production (`dpl_9g9uPB1AR8gMFSPTyuVW2SV7t4CU`). |
+| **#2174** | `01-ops/2174-release-receipt.json` | Squash-merged | Hardened visibleText test handling | `d4ae921ac`, READY on Vercel Production (`dpl_JAcaxL2yWZ81NudpQNfUVxrw93oP`). |
+| **#2167** | `01-ops/2167-release-receipt.json` | Squash-merged | Machines publication record | `fd7d529b7`, READY on Vercel Production (`dpl_3JuNPR9ANYpP2H9BRB5a7UfSaHJ8`). |
+| **#2166** | `01-ops/2166-release-receipt.json` | Squash-merged | "Partly refunded" label on the appointment row | `3efc4a794`, Vercel Production build `dpl_78YPowqi6arPLzdukuYX477gvwWJ` CANCELED when a later merge's build superseded it; the #2173 build is READY and includes this change. |
+| **#2177** | `01-ops/2177-release-receipt.json` | Squash-merged | Regex input escaping in tests | `0e8fc7942`, Vercel Production build `dpl_F4jFukMVBBk4FokfsrxK2ibDdsfj` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2173** | `01-ops/2173-release-receipt.json` | Squash-merged | Refuse a save from a tab opened for another studio | `79f14bbd3`, READY on Vercel Production (`dpl_DN1192bh3xwXHfv7vvoQpgVgVLUX`). |

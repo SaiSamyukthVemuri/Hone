@@ -16,12 +16,12 @@ const OWNER = ["owner"] as const;
 
 export const waitlistVisible: NonNullable<SettingsNavEntry["visibleWhen"]> = async (ctx) => {
   if (ctx.role !== "owner") return false;
+  const hasEntries = createClient()
+    .then((supabase) => hasActiveWaitlistEntries(supabase, ctx.studio.id))
+    .catch(() => false);
   const admission = await getNewClientAdmissionMode(ctx.studio);
   const waitlistLive = newClientWaitlistCommitIsDurable(admission, ctx.studio.slug);
-  return (
-    waitlistLive ||
-    (await hasActiveWaitlistEntries(await createClient(), ctx.studio.id))
-  );
+  return waitlistLive || (await hasEntries);
 };
 
 export async function showWaitlistInPrimaryNav(ctx: SettingsNavContext): Promise<boolean> {

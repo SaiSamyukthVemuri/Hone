@@ -49,7 +49,7 @@ describe("utm_* values inside retained URLs", () => {
   it("non-id utm values are unchanged", () => {
     const url = `${HOST}/pricing?utm_source=newsletter&utm_campaign=spring%202026&utm_content=hero-cta`;
     const out = pageview({ $current_url: url });
-    expect((out.properties as Record<string, string>).$current_url).toBe(url.replace("%20", "+"));
+    expect((out.properties as Record<string, string>).$current_url).toBe(`${HOST}/pricing?utm_source=newsletter&utm_campaign=spring+2026&utm_content=hero-cta`);
   });
 });
 
