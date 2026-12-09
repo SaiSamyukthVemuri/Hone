@@ -235,8 +235,8 @@ A new waitlist invitation is **also texted** to an eligible prospect, beside its
   - `prospectMayReceiveSms`;
   - a usable number (`invalid_phone`);
   - STOP re-read phone-wide (`opted_out`, `suppression_check_failed`);
-  - the production fence (`non_production_deployment`);
-  - the Hone toll-free sender block (`tollfree_waitlist_blocked`).
+  - the Hone toll-free sender block (`tollfree_waitlist_blocked`);
+  - the production fence (`non_production_deployment`).
 
   Each is settled on the claimed row.
 - **What it says.** The studio name and what happens next. It has **no link**: there is nothing to do yet, and the secure booking link only ever comes with an invitation (`/invitation/<token>`, to book a consultation).
