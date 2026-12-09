@@ -58,7 +58,7 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
     paymentState === "refunded" ||
     paymentState === "refunded_full"
   ) {
-    const label = paymentState === "paid" ? "Paid" : "Refunded";
+    const label = paymentState === "paid" ? "Paid" : paymentState === "refunded" ? "Partly refunded" : "Refunded";
     const badge = (
       <span
         data-testid={`appointment-payment-${paymentState}`}
