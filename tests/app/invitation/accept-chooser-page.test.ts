@@ -53,12 +53,22 @@ describe("accept-invitation page", () => {
     expect(html).not.toContain('name="invitation_id"');
     vi.restoreAllMocks();
   });
-  it("keeps the single-invitation path unchanged and never reads the list", async () => {
+  it("the single-invitation form carries the id of the invitation it shows, so consent for A can only link A", async () => {
     ctx.single = { status: "ok", studio_name: "Studio A", role: "practitioner" };
+    ctx.list = [{ id: A, studio_name: "Studio A", role: "practitioner", expires_at: future() }];
+    const html = await render();
+    expect(html).toContain("Join Studio A as practitioner");
+    expect(html).toMatch(new RegExp(`<input[^>]*type="hidden"[^>]*name="invitation_id"[^>]*value="${A}"|<input[^>]*name="invitation_id"[^>]*type="hidden"[^>]*value="${A}"|<input[^>]*type="hidden"[^>]*value="${A}"[^>]*name="invitation_id"`));
+    expect(html).not.toContain(B);
+  });
+  it("before 0447 (no list function) the single-invitation form keeps the original zero-argument path", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    ctx.single = { status: "ok", studio_name: "Studio A", role: "practitioner" };
+    ctx.listError = { code: "PGRST202", message: "Could not find the function" };
     const html = await render();
     expect(html).toContain("Join Studio A as practitioner");
     expect(html).not.toContain('name="invitation_id"');
-    expect(ctx.calls).toEqual(["my_pending_invitation"]);
+    vi.restoreAllMocks();
   });
   it("says each other invitation stays open until it is accepted, never that it was joined", async () => {
     const html = await render();

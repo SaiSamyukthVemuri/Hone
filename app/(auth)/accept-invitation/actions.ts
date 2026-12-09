@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { isDeskEnabled } from "@/lib/desk/flag";
-import { isInvitationId, loadInvitationChoices } from "@/lib/auth/invitation-choices";
+import { isInvitationId, isMissingFunction, loadInvitationChoices } from "@/lib/auth/invitation-choices";
 
 export type AcceptState = { error: string } | null;
 
@@ -23,11 +23,6 @@ const EXPIRED = "This invitation has expired. Ask the studio to send a new one."
 function hasConsent(formData: FormData): boolean {
   const consent = formData.get("consent");
   return consent === "on" || consent === "true";
-}
-
-function isMissingFunction(error: unknown): boolean {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return code === "PGRST202" || code === "42883";
 }
 
 async function finishAcceptance(res: AcceptResult): Promise<never> {

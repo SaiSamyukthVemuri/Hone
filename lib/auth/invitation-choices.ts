@@ -3,13 +3,18 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 export type InvitationChoice = { id: string; studioName: string; role: string };
 export type InvitationChoices =
   | { status: "ok"; choices: InvitationChoice[] }
-  | { status: "unavailable" };
+  | { status: "unavailable"; missing: boolean };
 
 type RpcClient = {
   rpc: (fn: "my_pending_invitations") => PromiseLike<{ data: unknown; error: unknown }>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isMissingFunction(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return code === "PGRST202" || code === "42883";
+}
 
 export function isInvitationId(value: unknown): value is string {
   return typeof value === "string" && UUID.test(value);
@@ -26,9 +31,9 @@ export async function loadInvitationChoices(supabase: RpcClient): Promise<Invita
         timestamp: new Date().toISOString(),
       }),
     );
-    return { status: "unavailable" };
+    return { status: "unavailable", missing: isMissingFunction(error) };
   }
-  if (!Array.isArray(data)) return { status: "unavailable" };
+  if (!Array.isArray(data)) return { status: "unavailable", missing: false };
   const now = Date.now();
   const choices: InvitationChoice[] = [];
   for (const row of data as Array<Record<string, unknown>>) {

@@ -260,6 +260,10 @@ from the form: it must be one of the session user's own invitations, and
 `admin_accept_pending_invitation(user, id)` re-derives the address from the
 session user and refuses an id for another address (`no_invitation`) or an
 expired one (`expired`). Email, studio and role are never read from the form.
+The single-invitation form also posts the id of the invitation it displays and
+accepts by id (from `0447`), so consent given for one studio can only link that
+studio; if that invitation is gone by submit time, nothing is linked. Before
+`0447` (no by-id functions) the single form keeps the zero-argument accept.
 Only the chosen invitation is accepted. The others stay pending until the person
 accepts each one on this page: from `0447` reconcile never joins a studio from
 consent given at another, so a later sign-in routes the next invitation here

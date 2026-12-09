@@ -73,13 +73,13 @@ describe("loadInvitationChoices", () => {
   ])("fails closed when $label", async ({ error }) => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     ctx.listError = error;
-    expect(await loadInvitationChoices(client())).toEqual({ status: "unavailable" });
+    expect(await loadInvitationChoices(client())).toEqual({ status: "unavailable", missing: error.code === "PGRST202" });
     expect(String(spy.mock.calls[0]?.[0])).not.toContain("someone@example.com");
     spy.mockRestore();
   });
   it("fails closed on a payload that is not a list", async () => {
     ctx.list = { status: "ok" };
-    expect(await loadInvitationChoices(client())).toEqual({ status: "unavailable" });
+    expect(await loadInvitationChoices(client())).toEqual({ status: "unavailable", missing: false });
   });
 });
 describe("acceptChosenInvitationAction", () => {
@@ -163,5 +163,12 @@ describe("acceptChosenInvitationAction", () => {
     ctx.result = { status: "linked", choose_studio: true };
     await expect(acceptChosenInvitationAction(null, choose(A))).rejects.toThrow("REDIRECT:/dashboard");
     expect(ctx.clearSelection).toHaveBeenCalledTimes(1);
+  });
+  it("the page showed A; A expired and B invited before submit: nothing is linked, B included", async () => {
+    ctx.list = [{ id: B, studio_name: "Studio B", role: "practitioner", expires_at: future() }];
+    const r = await acceptChosenInvitationAction(null, choose(A));
+    expect(r?.error).toMatch(/no longer available/);
+    expect(ctx.adminRpc).not.toHaveBeenCalled();
+    expect(ctx.clearSelection).not.toHaveBeenCalled();
   });
 });

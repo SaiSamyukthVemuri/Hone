@@ -23,8 +23,13 @@ export default async function AcceptInvitationPage() {
     studio_name?: string;
     role?: string;
   };
-  const chooser: InvitationChoices | null =
-    info.status === "ambiguous" ? await loadInvitationChoices(supabase) : null;
+  const single = info.status === "ok" && info.studio_name ? info : null;
+  const choices: InvitationChoices | null =
+    single !== null || info.status === "ambiguous" ? await loadInvitationChoices(supabase) : null;
+  const singleChoice =
+    single !== null && choices?.status === "ok" && choices.choices.length === 1 ? choices.choices[0] : null;
+  const legacySingle = single !== null && choices?.status === "unavailable" && choices.missing;
+  const chooser = single === null ? choices : null;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-16">
@@ -33,19 +38,20 @@ export default async function AcceptInvitationPage() {
           Join your studio
         </h1>
 
-        {info.status === "ok" && info.studio_name ? (
+        {singleChoice || legacySingle ? (
           <>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
               You&rsquo;ve been invited to{" "}
               <strong className="text-neutral-900 dark:text-neutral-100">
-                {info.studio_name}
+                {singleChoice?.studioName ?? single?.studio_name}
               </strong>{" "}
-              as {info.role ?? "practitioner"}. Review the current Terms and
+              as {singleChoice?.role ?? single?.role ?? "practitioner"}. Review the current Terms and
               Privacy Policy, then confirm to join.
             </p>
             <AcceptForm
-              studioName={info.studio_name}
-              role={info.role ?? "practitioner"}
+              studioName={singleChoice?.studioName ?? single?.studio_name ?? ""}
+              role={singleChoice?.role ?? single?.role ?? "practitioner"}
+              invitationId={singleChoice?.id}
             />
           </>
         ) : chooser?.status === "ok" && chooser.choices.length > 0 ? (
@@ -58,12 +64,12 @@ export default async function AcceptInvitationPage() {
             </p>
             <ChooseInvitationForm choices={chooser.choices} />
           </>
-        ) : chooser?.status === "unavailable" ? (
+        ) : choices?.status === "unavailable" ? (
           <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-            There is more than one pending invitation for your account, and we
-            couldn&rsquo;t load them. Please contact the studio or Hone support.
+            We couldn&rsquo;t load your invitation. Please contact the studio
+            or Hone support.
           </p>
-        ) : chooser?.status === "ok" ? (
+        ) : choices?.status === "ok" ? (
           <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
             Your invitations changed while this page was loading. Refresh this
             page to see them again.
