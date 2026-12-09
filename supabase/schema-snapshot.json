@@ -3,7 +3,7 @@
   "migrations": {
     "count": 311,
     "last": "0447_pending_invitations_per_studio_expiry.sql",
-    "sha256": "647837d53a2f0c1ce113c72430cf380d925fe52761a73616d40261b1e1d66667"
+    "sha256": "880d051161acfc2b74db79db2193f89a06acd5acf1d19e0cc0fd9c90fbe7e8e0"
   },
   "public": {
     "tables": [

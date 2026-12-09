@@ -1,8 +1,10 @@
 -- 0447 (HON-186). A pending invitation at one studio no longer blocks every other studio, and invitations expire.
 --
 -- * One pending invitation per (studio, email) instead of one per email across all studios.
--- * expires_at, default now() + 14 days (operator decision, 9 Dec). Existing rows, pending ones included, take the
---   default at apply time, so a pending invitation stays acceptable for 14 days after this migration.
+-- * A pending invitation created more than 14 days before this migration is revoked first (operator decision, 9 Dec):
+--   pending -> revoked is the final-status path 0441 allows, and the rule names no row, so it reads no client data.
+-- * expires_at, default now() + 14 days (operator decision, 9 Dec). The rows still pending take the default at apply
+--   time, so only an invitation younger than 14 days stays acceptable, for 14 days after this migration.
 -- * status 'expired', final like accepted and revoked (extends 0441, HON-169).
 -- * Acceptance by a chosen invitation: reconcile_my_pending_invitation(uuid) and admin_accept_pending_invitation(uuid,
 --   uuid). The 0141 signatures stay for version skew; they now ignore expired rows and hand the single invitation to the
@@ -45,6 +47,10 @@ $$;
 alter table public.pending_invitations drop constraint pending_invitations_status_check;
 alter table public.pending_invitations add constraint pending_invitations_status_check
   check (status in ('pending', 'accepted', 'revoked', 'expired'));
+
+update public.pending_invitations
+  set status = 'revoked'
+  where status = 'pending' and created_at < now() - interval '14 days';
 
 alter table public.pending_invitations
   add column expires_at timestamptz not null default (now() + interval '14 days');

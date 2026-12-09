@@ -1,6 +1,7 @@
 -- Rollback of 0447. Restores the 0441 guard, the 0141 acceptance bodies, the 0433 hook body and the 0007 per-email
 -- pending index. Refuses while any email is pending at more than one studio: the operator revokes the extras first, the
 -- rollback never picks one. Expired invitations become revoked, which is the closest earlier state.
+-- The stale invitations 0447 revoked stay revoked: revoked is final under 0441, and this file cannot tell them apart.
 begin;
 set local lock_timeout = '5s';
 

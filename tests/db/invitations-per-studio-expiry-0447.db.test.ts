@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, closePool, seedStudio, userQuery } from "./helpers/harness";
+import { readFileSync } from "node:fs";
+import { adminQuery, adminTx, asRole, closePool, seedStudio, userQuery } from "./helpers/harness";
 
 afterAll(async () => {
   await closePool();
@@ -55,6 +56,49 @@ describe("0447 one pending invitation per studio and email", () => {
     expect(Number(r.days)).toBe(14);
     const [{ n }] = await q<{ n: number }>(`select count(*)::int as n from public.pending_invitations where expires_at is null`);
     expect(n).toBe(0);
+  });
+});
+
+describe("0447 revokes the stale pending invitations at apply (operator decision, 9 Dec)", () => {
+  const UP = readFileSync("supabase/migrations/0447_pending_invitations_per_studio_expiry.sql", "utf8");
+  const start = UP.indexOf("update public.pending_invitations\n  set status = 'revoked'");
+  const STALE_REVOKE = UP.slice(start, UP.indexOf(";", start) + 1);
+  const ROLLBACK = new Error("roll back the replayed 0447 statement");
+
+  it("replays the migration's own statement: a pending invitation older than 14 days is revoked; a fresh one stays pending, expiring 14 days out", async () => {
+    expect(start).toBeGreaterThan(-1);
+    expect(STALE_REVOKE).toMatch(/created_at < now\(\) - interval '14 days';$/);
+    const a = await seedStudio("inv0447stale");
+    const seen = await adminTx(async (x) => {
+      const ins = async (age: string) =>
+        (await x(
+          `insert into public.pending_invitations (studio_id, email, role, display_name, created_at)
+           values ($1, $2, 'practitioner', 'Invited', now() - $3::interval) returning id`,
+          [a.studioId, freshEmail(), age],
+        )).rows[0].id as string;
+      const stale = await ins("141 days");
+      const fresh = await ins("0 seconds");
+      const acceptedStale = await ins("141 days");
+      await x(`update public.pending_invitations set status = 'accepted', accepted_at = now() where id = $1`, [acceptedStale]);
+      await x(STALE_REVOKE);
+      const rows = (await x(
+        `select id, status, round(extract(epoch from (expires_at - now())) / 86400)::int as days
+           from public.pending_invitations where id = any($1::uuid[])`,
+        [[stale, fresh, acceptedStale]],
+      )).rows as { id: string; status: string; days: number }[];
+      const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+      const [{ n }] = (await x(
+        `select count(*)::int as n from public.pending_invitations where status = 'pending' and created_at < now() - interval '14 days'`,
+      )).rows as { n: number }[];
+      throw Object.assign(ROLLBACK, { seen: { stale: byId[stale], fresh: byId[fresh], acceptedStale: byId[acceptedStale], n } });
+    }).catch((e) => {
+      if (e !== ROLLBACK) throw e;
+      return (e as Error & { seen: Record<string, { status: string; days: number } | number> }).seen;
+    });
+    expect(seen.stale).toMatchObject({ status: "revoked" });
+    expect(seen.fresh).toEqual(expect.objectContaining({ status: "pending", days: 14 }));
+    expect(seen.acceptedStale).toMatchObject({ status: "accepted" });
+    expect(seen.n).toBe(0);
   });
 });
 
@@ -128,6 +172,20 @@ describe("0447 acceptance by chosen invitation", () => {
     expect([await status(atA), await status(atB)]).toEqual(["pending", "accepted"]);
     const members = await q<{ studio_id: string }>(`select studio_id from public.practitioners where user_id = $1 and active`, [user]);
     expect(members.map((m) => m.studio_id)).toEqual([b.studioId]);
+  });
+
+  it("with two unexpired invitations, the caller's legacy reconcile and my_pending_invitation answer ambiguous and pick neither", async () => {
+    const a = await seedStudio("inv0447amb1");
+    const b = await seedStudio("inv0447amb2");
+    const email = freshEmail();
+    const user = await newUser(email);
+    const atA = await invite(a.studioId, email);
+    const atB = await invite(b.studioId, email.toUpperCase());
+    expect((await userQuery(user, `select public.reconcile_my_pending_invitation() as r`)).rows[0].r).toEqual({ status: "ambiguous", choose_studio: false });
+    expect((await userQuery(user, `select public.my_pending_invitation() as r`)).rows[0].r).toEqual({ status: "ambiguous" });
+    expect(await acceptLegacy(user)).toEqual({ status: "ambiguous", choose_studio: false });
+    expect([await status(atA), await status(atB)]).toEqual(["pending", "pending"]);
+    expect(await q(`select 1 from public.practitioners where user_id = $1`, [user])).toEqual([]);
   });
 
   it("an id whose email is not the caller's, or that does not exist, answers no_invitation and changes nothing", async () => {

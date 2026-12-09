@@ -17,6 +17,8 @@ const NEW_COMMANDS: Array<[string, string, string[]]> = [
   ["expire_pending_invitations", "uuid,text", ["service_role"]],
 ];
 
+const STALE_REVOKE = "update public.pending_invitations set status = 'revoked' where status = 'pending' and created_at < now() - interval '14 days';";
+
 const fnBody = (src: string, head: string) => {
   const i = src.indexOf(head);
   expect(i, head).toBeGreaterThan(-1);
@@ -56,10 +58,35 @@ describe("0447 pending invitations per studio, with expiry", () => {
     expect(c).toContain(normalizeSql("create unique index pending_invitations_studio_email_pending_unique on public.pending_invitations (studio_id, lower(email)) where status = 'pending';"));
   });
 
-  it("adds expires_at as not null with a 14-day default in one statement, so pending rows get apply time + 14 days without an update", () => {
+  it("adds expires_at as not null with a 14-day default in one statement, so the rows still pending get apply time + 14 days", () => {
     const c = normalizeSql(stripComments(UP));
     expect(c).toContain(normalizeSql("add column expires_at timestamptz not null default (now() + interval '14 days');"));
     expect(c).not.toMatch(/update public\.pending_invitations set expires_at/);
+  });
+
+  it("revokes every pending invitation older than 14 days, once, by a data-free rule, before expires_at is added", () => {
+    const c = normalizeSql(stripComments(UP));
+    const revoke = normalizeSql(STALE_REVOKE);
+    expect(c.split(revoke).length - 1).toBe(1);
+    expect(c.indexOf(revoke)).toBeLessThan(c.indexOf(normalizeSql("add column expires_at")));
+    expect(c.indexOf(revoke)).toBeGreaterThan(c.indexOf(normalizeSql("check (status in ('pending', 'accepted', 'revoked', 'expired'))")));
+    expect(c.match(/update public\.pending_invitations set status = '[a-z]+' where status = 'pending' and created_at/g)).toEqual([
+      "update public.pending_invitations set status = 'revoked' where status = 'pending' and created_at",
+    ]);
+    const code = stripComments(UP);
+    expect(code).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    expect(code).not.toContain("@");
+  });
+
+  it("the legacy zero-argument signatures never lock or pick a row: they count the unexpired pending ids and refuse more than one", () => {
+    for (const head of [
+      "create or replace function public.reconcile_my_pending_invitation()",
+      "create or replace function public.admin_accept_pending_invitation(p_user_id uuid)",
+    ]) {
+      const b = fnBody(UP, head);
+      expect(b, head).not.toMatch(/into v_invite|for update/);
+      expect(b, head).toContain("elsif cardinality(v_ids) > 1 then\n    return jsonb_build_object('status', 'ambiguous', 'choose_studio', false);");
+    }
   });
 
   it("makes expired a status and final, keeping the 0441 guard otherwise unchanged", () => {
@@ -114,5 +141,6 @@ describe("0447 pending invitations per studio, with expiry", () => {
     }
     expect(d).toContain(normalizeSql("create unique index pending_invitations_email_pending_unique on public.pending_invitations (lower(email)) where status = 'pending';"));
     expect(d).toContain(normalizeSql("drop column expires_at;"));
+    expect(d).not.toMatch(/set status = 'pending'/);
   });
 });
