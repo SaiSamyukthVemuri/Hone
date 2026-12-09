@@ -157,6 +157,15 @@ describe("cancelReadySessionPaymentAction", () => {
     expect(r.ok === false && r.error).toMatch(/nothing was charged/i);
   });
 
+  it("a cancelled attempt that carries a PaymentIntent or charged_at is never told nothing was charged", async () => {
+    for (const stamp of [{ stripe_payment_intent_id: "pi_9" }, { charged_at: "2026-12-09T00:00:00.000Z" }]) {
+      db.row = seed({ status: "cancelled", ...stamp });
+      const r = await cancelReadySessionPaymentAction(form());
+      expect(r.ok === false && r.error).not.toMatch(/nothing was charged/i);
+      expect(r.ok === false && r.error).toMatch(/charge has (already )?started/i);
+    }
+  });
+
   it("an attempt whose charge started says the charge started", async () => {
     db.row = seed({ status: "pending_stripe" });
     const r = await cancelReadySessionPaymentAction(form());

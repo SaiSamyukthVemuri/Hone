@@ -259,7 +259,7 @@ const CHANGE_AMOUNT_CHARGE_STARTED_ERROR =
 const CHANGE_AMOUNT_UNAVAILABLE_ERROR =
   "This prepared payment can no longer be changed here. Refresh to see its current state.";
 
-// Constraint: only ready -> cancelled (a forward move under 0438), never a money column; a new amount is a new row.
+// Constraint: only ready -> cancelled, like the settlement retire and fee cancel; never a money column.
 export async function cancelReadySessionPaymentAction(
   formData: FormData,
 ): Promise<CancelReadySessionPaymentResult> {
@@ -322,10 +322,10 @@ export async function cancelReadySessionPaymentAction(
       .maybeSingle();
     if (currentErr) return { ok: false, error: CHANGE_AMOUNT_UNAVAILABLE_ERROR };
     const row = current as { status?: string; stripe_payment_intent_id?: string | null; charged_at?: string | null } | null;
-    if (row?.status === "cancelled") return { ok: false, error: CHANGE_AMOUNT_ALREADY_CANCELLED_ERROR };
-    if (row && (row.status === "pending_stripe" || row.status === "succeeded" || row.stripe_payment_intent_id || row.charged_at)) {
+    if (row && (row.stripe_payment_intent_id || row.charged_at || row.status === "pending_stripe" || row.status === "succeeded")) {
       return { ok: false, error: CHANGE_AMOUNT_CHARGE_STARTED_ERROR };
     }
+    if (row?.status === "cancelled") return { ok: false, error: CHANGE_AMOUNT_ALREADY_CANCELLED_ERROR };
     return { ok: false, error: CHANGE_AMOUNT_UNAVAILABLE_ERROR };
   }
 

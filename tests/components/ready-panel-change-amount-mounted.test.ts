@@ -60,8 +60,9 @@ const executeAction = vi.fn();
 const cancelReadyAction = vi.fn();
 const noop = async () => ({ ok: false as const, error: "not called" });
 
-function props(attempts: unknown[], eligible: boolean) {
+function props(attempts: unknown[], eligible: boolean, extra: Record<string, unknown> = {}) {
   return {
+    ...extra,
     sessionId: "sess-1",
     clientId: "client-1",
     eligibility: eligibility(attempts, eligible),
@@ -75,8 +76,8 @@ function props(attempts: unknown[], eligible: boolean) {
   } as never;
 }
 
-async function render(attempts: unknown[], eligible: boolean) {
-  await act(async () => root.render(createElement(SessionPaymentPrepareCard, props(attempts, eligible))));
+async function render(attempts: unknown[], eligible: boolean, extra: Record<string, unknown> = {}) {
+  await act(async () => root.render(createElement(SessionPaymentPrepareCard, props(attempts, eligible, extra))));
 }
 
 const buttons = () => [...host.querySelectorAll("button")];
@@ -172,6 +173,18 @@ describe("the charge step cannot be confirmed by a double click", () => {
     expect(after).toBe(before);
   });
 
+  it("a confirmed charge that fails returns focus to Run charge", async () => {
+    executeAction.mockResolvedValueOnce({ ok: false, outcome: "blocked", error: "The charge could not be run." });
+    await render([attempt()], false);
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    await waitForArming();
+    const confirm = byText(/^Confirm Stripe charge · /)!;
+    confirm.focus();
+    await act(async () => { confirm.click(); });
+    expect(host.textContent).toContain("The charge could not be run.");
+    expect(document.activeElement).toBe(byText(/^Run charge$/));
+  });
+
   it("Cancel on the confirmation disarms it and Run charge is usable again", async () => {
     await render([attempt()], false);
     await act(async () => { byText(/^Run charge$/)!.click(); });
@@ -225,6 +238,17 @@ describe("Change amount on a prepared payment", () => {
     const retried = attempt({ id: "att-new", amountCents: 7_500, createdAt: "2026-12-07T01:00:00.000Z" });
     await render([retried, attempt({ status: "cancelled" })], false);
     await render([{ ...retried, status: "failed", failedAt: "2026-12-07T01:05:00.000Z" }, attempt({ status: "cancelled" })], true);
+    expect(host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')!.value).toBe("60.00");
+  });
+
+  it("on the owner's settlement path too, a later failed attempt reopens at the booked default, not the abandoned amount", async () => {
+    const owner = { appointmentId: "appt-1", canRecordSettlement: true, initialMethod: "stripe", settlementQuotedAmountCents: 6_000 };
+    await render([attempt()], false, owner);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    await render([attempt({ status: "cancelled" })], true, owner);
+    expect(host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')!.value).toBe("90.00");
+    const otherTab = attempt({ id: "att-other", status: "failed", amountCents: 7_500, createdAt: "2026-12-07T01:00:00.000Z", failedAt: "2026-12-07T01:05:00.000Z" });
+    await render([otherTab, attempt({ status: "cancelled" })], true, owner);
     expect(host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')!.value).toBe("60.00");
   });
 

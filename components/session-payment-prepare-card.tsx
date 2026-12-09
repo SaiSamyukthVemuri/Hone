@@ -259,6 +259,12 @@ export function SessionPaymentPrepareCard({
   useEffect(() => { onDraftObserved?.(feeDraft); });
   const reopenedPrefillCents =
     reopened !== null && eligibility.existingAttempts[0]?.id === reopened.attemptId ? reopened.cents : null;
+  const reopenedSuperseded = reopened !== null && reopenedPrefillCents === null;
+  useEffect(() => {
+    if (!reopenedSuperseded) return;
+    setReopened(null);
+    setFeeDraft(undefined);
+  }, [reopenedSuperseded, setFeeDraft]);
   function reopenAmount(attemptId: string, previousCents: number) {
     setPrepareJustSucceeded(null);
     setReopened({ attemptId, cents: previousCents });
@@ -309,7 +315,10 @@ export function SessionPaymentPrepareCard({
           const r = await prepareAction(fd);
           if (r.ok) {
             setPrepareJustSucceeded({ attemptId: r.attemptId });
-            setReopened(null);
+            if (reopened !== null) {
+              setReopened(null);
+              setFeeDraft(undefined);
+            }
             router.refresh();
             return;
           }
@@ -638,10 +647,6 @@ function ReadyPanel({
   useEffect(() => {
     if (!confirmExecute) {
       setConfirmArmed(false);
-      if (returnFocusToRun.current) {
-        returnFocusToRun.current = false;
-        runChargeRef.current?.focus();
-      }
       return;
     }
     cancelConfirmRef.current?.focus();
@@ -658,6 +663,11 @@ function ReadyPanel({
     chargeId: string | null;
   } | null>(null);
   const busy = executePending || changePending || reopenPending;
+  useEffect(() => {
+    if (confirmExecute || busy || !returnFocusToRun.current) return;
+    returnFocusToRun.current = false;
+    runChargeRef.current?.focus();
+  }, [confirmExecute, busy]);
   const charging = formatMoney(attempt.amountCents, attempt.currency);
   const canChangeAmount =
     cancelReadyAction !== undefined &&
@@ -837,6 +847,7 @@ function ReadyPanel({
                     }
                     setExecuteError(r.error);
                     setExecuteBlockingReasons(r.blockingReasons ?? []);
+                    returnFocusToRun.current = true;
                     setConfirmExecute(false);
                   });
                 }}
