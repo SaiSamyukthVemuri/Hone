@@ -131,11 +131,11 @@ describe("Settings → Waitlist tab visibility", () => {
     }));
     expect(await waitlistTabShown()).toBe(true);
   });
-  it("2. owner + PERSISTED WAITLIST → visible, without needing the presence read", async () => {
+  it("2. owner + PERSISTED WAITLIST → visible with no entries; the presence read runs alongside, not after (HON-195)", async () => {
     admissionScenario.value = { ok: true, mode: "waitlist", source: "persisted" };
     expect(await waitlistTabShown()).toBe(true);
-    expect(queries).toHaveLength(0);
-    expect(clientsBuilt).toBe(0);
+    expect(queries).toHaveLength(1);
+    expect(clientsBuilt).toBe(1);
   });
   it("3. owner + no rows + mode OPEN → hidden", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
