@@ -47,10 +47,17 @@ describe("the waitlist notice beside the stored v2 question", () => {
   });
 });
 describe("auto-replies", () => {
-  it("HELP reply is GSM-7 and one segment", () => {
+  it("HELP reply is Sam's approved wording (9 Dec 2026), exactly", () => {
+    expect(APPOINTMENT_SMS_HELP_REPLY).toBe(
+      "Hone: You're receiving appointment texts from Hone on behalf of your studio. For help, email support@hone.care or visit hone.care. Msg & data rates may apply. Reply STOP to opt out.",
+    );
+  });
+  it("HELP reply is GSM-7 with a plain apostrophe, and exactly two concatenated segments (181 units; 153 per part)", () => {
     const u = gsm7Units(APPOINTMENT_SMS_HELP_REPLY);
-    expect(u).not.toBeNull();
-    expect(u as number).toBeLessThanOrEqual(GSM7_SEGMENT_UNITS);
+    expect(u).toBe(181);
+    expect(APPOINTMENT_SMS_HELP_REPLY).not.toMatch(/[\u2018\u2019]/);
+    expect(u as number).toBeGreaterThan(GSM7_SEGMENT_UNITS);
+    expect(Math.ceil((u as number) / 153)).toBe(2);
   });
   it("HELP and INFO are help keywords; START, UNSTOP and STOP are not", () => {
     expect(isHelpKeyword("help")).toBe(true);
