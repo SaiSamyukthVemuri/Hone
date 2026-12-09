@@ -266,6 +266,19 @@ Safe, self-scoped copy (no DB/Auth text, no cross-tenant info):
   by a different account.)
 - `?reason=invite-ambiguous` → more than one pending invitation for the account;
   contact support.
+
+### Invitation expiry and several studios (0447, HON-186)
+
+From migration `0447` an address can hold one pending invitation **per studio**,
+so two studios can invite the same person. Each invitation carries `expires_at`,
+14 days after it is created (operator decision, 9 Dec 2026); after that it
+counts as gone everywhere (acceptance, the signup hook, the chooser list) and
+`expire_pending_invitations()` (service role) marks it `expired`, which is final
+like `accepted` and `revoked`. `my_pending_invitations()` lists the caller's
+unexpired invitations, and `reconcile_my_pending_invitation(id)` /
+`admin_accept_pending_invitation(user, id)` accept the chosen one. The original
+zero-argument calls still work and still answer `ambiguous` when more than one
+studio is waiting, until the accept page offers the chooser.
 - no reason (0 memberships) → the invite-only gate.
 
 ## 8. Analytics event catalogue

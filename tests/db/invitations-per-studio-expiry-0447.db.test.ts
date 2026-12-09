@@ -1,0 +1,230 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { adminQuery, asRole, closePool, seedStudio, userQuery } from "./helpers/harness";
+
+afterAll(async () => {
+  await closePool();
+});
+
+const q = async <T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
+const freshEmail = () => `inv0447-${randomUUID().slice(0, 8)}@harness.local`;
+
+async function newUser(email: string): Promise<string> {
+  const id = randomUUID();
+  await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [id, email]);
+  return id;
+}
+
+async function invite(studioId: string, email: string, expiresAt?: string): Promise<string> {
+  const [row] = await q<{ id: string }>(
+    `insert into public.pending_invitations (studio_id, email, role, display_name, expires_at)
+     values ($1, $2, 'practitioner', 'Invited', coalesce($3::timestamptz, now() + interval '14 days')) returning id`,
+    [studioId, email, expiresAt ?? null],
+  );
+  return row.id;
+}
+
+const status = async (id: string) => (await q<{ status: string }>(`select status from public.pending_invitations where id = $1`, [id]))[0].status;
+const past = () => new Date(Date.now() - 60_000).toISOString();
+const acceptById = async (userId: string, inviteId: string) =>
+  (await q<{ r: Record<string, unknown> }>(`select public.admin_accept_pending_invitation($1, $2) as r`, [userId, inviteId]))[0].r;
+const acceptLegacy = async (userId: string) =>
+  (await q<{ r: Record<string, unknown> }>(`select public.admin_accept_pending_invitation($1) as r`, [userId]))[0].r;
+
+describe("0447 one pending invitation per studio and email", () => {
+  it("two studios can each hold a pending invitation for the same address, in any letter case", async () => {
+    const a = await seedStudio("inv0447a");
+    const b = await seedStudio("inv0447b");
+    const email = freshEmail();
+    await invite(a.studioId, email);
+    const second = await invite(b.studioId, email.toUpperCase());
+    expect(await status(second)).toBe("pending");
+  });
+
+  it("a second pending invitation for the same address at the same studio is refused 23505", async () => {
+    const a = await seedStudio("inv0447c");
+    const email = freshEmail();
+    await invite(a.studioId, email);
+    await expect(invite(a.studioId, email.toUpperCase())).rejects.toMatchObject({ code: "23505" });
+  });
+
+  it("every row has expires_at, and a new invitation defaults to 14 days out", async () => {
+    const a = await seedStudio("inv0447d");
+    const id = await invite(a.studioId, freshEmail());
+    const [r] = await q<{ days: number }>(`select round(extract(epoch from (expires_at - created_at)) / 86400) as days from public.pending_invitations where id = $1`, [id]);
+    expect(Number(r.days)).toBe(14);
+    const [{ n }] = await q<{ n: number }>(`select count(*)::int as n from public.pending_invitations where expires_at is null`);
+    expect(n).toBe(0);
+  });
+});
+
+describe("0447 expired is final, like accepted and revoked (HON-169)", () => {
+  it("pending -> expired is allowed, and an expired invitation cannot be reopened, accepted or revoked", async () => {
+    const a = await seedStudio("inv0447e");
+    const id = await invite(a.studioId, freshEmail());
+    await adminQuery(`update public.pending_invitations set status = 'expired' where id = $1`, [id]);
+    expect(await status(id)).toBe("expired");
+    for (const next of ["pending", "accepted", "revoked"]) {
+      await expect(adminQuery(`update public.pending_invitations set status = $2 where id = $1`, [id, next])).rejects.toMatchObject({
+        code: "23514",
+        message: expect.stringMatching(/already expired, which is final/),
+      });
+    }
+    expect(await status(id)).toBe("expired");
+  });
+
+  it("the owner cannot reopen an expired invitation under row security either", async () => {
+    const a = await seedStudio("inv0447f");
+    const id = await invite(a.studioId, freshEmail());
+    await adminQuery(`update public.pending_invitations set status = 'expired' where id = $1`, [id]);
+    await expect(userQuery(a.userId, `update public.pending_invitations set status = 'pending' where id = $1`, [id])).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("after expiry the studio can invite the same address again", async () => {
+    const a = await seedStudio("inv0447g");
+    const email = freshEmail();
+    const old = await invite(a.studioId, email, past());
+    await adminQuery(`select public.expire_pending_invitations($1, $2)`, [a.studioId, email]);
+    const fresh = await invite(a.studioId, email);
+    expect([await status(old), await status(fresh)]).toEqual(["expired", "pending"]);
+  });
+});
+
+describe("0447 sweeper", () => {
+  it("expires only overdue pending rows in its scope and returns how many", async () => {
+    const a = await seedStudio("inv0447h");
+    const b = await seedStudio("inv0447i");
+    const overdue = await invite(a.studioId, freshEmail(), past());
+    const live = await invite(a.studioId, freshEmail());
+    const otherStudio = await invite(b.studioId, freshEmail(), past());
+    const revoked = await invite(a.studioId, freshEmail(), past());
+    await adminQuery(`update public.pending_invitations set status = 'revoked' where id = $1`, [revoked]);
+    const [{ n }] = await q<{ n: number }>(`select public.expire_pending_invitations($1) as n`, [a.studioId]);
+    expect(n).toBe(1);
+    expect([await status(overdue), await status(live), await status(otherStudio), await status(revoked)]).toEqual(["expired", "pending", "pending", "revoked"]);
+  });
+
+  it("scoped by email, it touches only that address", async () => {
+    const a = await seedStudio("inv0447j");
+    const email = freshEmail();
+    const mine = await invite(a.studioId, email, past());
+    const other = await invite(a.studioId, freshEmail(), past());
+    const [{ n }] = await q<{ n: number }>(`select public.expire_pending_invitations($1, $2) as n`, [a.studioId, ` ${email.toUpperCase()} `]);
+    expect(n).toBe(1);
+    expect([await status(mine), await status(other)]).toEqual(["expired", "pending"]);
+  });
+});
+
+describe("0447 acceptance by chosen invitation", () => {
+  it("with invitations from two studios, the legacy call answers ambiguous and the by-id call links only the chosen studio", async () => {
+    const a = await seedStudio("inv0447k");
+    const b = await seedStudio("inv0447l");
+    const email = freshEmail();
+    const user = await newUser(email);
+    const atA = await invite(a.studioId, email);
+    const atB = await invite(b.studioId, email);
+    expect(await acceptLegacy(user)).toEqual({ status: "ambiguous", choose_studio: false });
+    expect(await acceptById(user, atB)).toMatchObject({ status: "linked" });
+    expect([await status(atA), await status(atB)]).toEqual(["pending", "accepted"]);
+    const members = await q<{ studio_id: string }>(`select studio_id from public.practitioners where user_id = $1 and active`, [user]);
+    expect(members.map((m) => m.studio_id)).toEqual([b.studioId]);
+  });
+
+  it("an id whose email is not the caller's, or that does not exist, answers no_invitation and changes nothing", async () => {
+    const a = await seedStudio("inv0447m");
+    const theirs = await invite(a.studioId, freshEmail());
+    const user = await newUser(freshEmail());
+    expect(await acceptById(user, theirs)).toEqual({ status: "no_invitation", choose_studio: false });
+    expect(await acceptById(user, randomUUID())).toEqual({ status: "no_invitation", choose_studio: false });
+    expect(await status(theirs)).toBe("pending");
+  });
+
+  it("an expired invitation is refused by id and ignored by the legacy call, even before the sweeper runs", async () => {
+    const a = await seedStudio("inv0447n");
+    const email = freshEmail();
+    const user = await newUser(email);
+    const id = await invite(a.studioId, email, past());
+    expect(await acceptById(user, id)).toEqual({ status: "expired", choose_studio: false });
+    expect(await acceptLegacy(user)).toEqual({ status: "no_invitation", choose_studio: false });
+    const reconciled = await userQuery(user, `select public.reconcile_my_pending_invitation() as r`);
+    expect(reconciled.rows[0].r).toEqual({ status: "no_invitation", choose_studio: false });
+    const byId = await userQuery(user, `select public.reconcile_my_pending_invitation($1) as r`, [id]);
+    expect(byId.rows[0].r).toEqual({ status: "expired", choose_studio: false });
+    expect(await status(id)).toBe("pending");
+  });
+
+  it("the legacy call still accepts the single unexpired invitation", async () => {
+    const a = await seedStudio("inv0447o");
+    const email = freshEmail();
+    const user = await newUser(email);
+    await invite(a.studioId, freshEmail());
+    const id = await invite(a.studioId, email);
+    await invite((await seedStudio("inv0447p")).studioId, email, past());
+    expect(await acceptLegacy(user)).toMatchObject({ status: "linked" });
+    expect(await status(id)).toBe("accepted");
+  });
+
+  it("my_pending_invitations lists only the caller's unexpired pending invitations, oldest first", async () => {
+    const a = await seedStudio("inv0447q");
+    const b = await seedStudio("inv0447r");
+    const c = await seedStudio("inv0447s");
+    const email = freshEmail();
+    const user = await newUser(email);
+    const first = await invite(a.studioId, email);
+    const second = await invite(b.studioId, email);
+    await invite(c.studioId, email, past());
+    await invite(a.studioId, freshEmail());
+    const r = await userQuery(user, `select public.my_pending_invitations() as r`);
+    const list = r.rows[0].r as { id: string; role: string; studio_name: string; expires_at: string }[];
+    expect(list.map((x) => x.id)).toEqual([first, second]);
+    expect(Object.keys(list[0]).sort()).toEqual(["expires_at", "id", "role", "studio_name"]);
+    const nobody = await newUser(freshEmail());
+    expect((await userQuery(nobody, `select public.my_pending_invitations() as r`)).rows[0].r).toEqual([]);
+  });
+});
+
+describe("0447 signup hook admits only an unexpired invitation", () => {
+  const decide = async (email: string) =>
+    (await q<{ r: Record<string, unknown> }>(`select public.hone_before_user_created($1::jsonb) as r`, [
+      JSON.stringify({ metadata: { name: "before-user-created" }, user: { email } }),
+    ]))[0].r;
+
+  it("an unexpired invitation allows sign-up; an expired one, swept or not, is refused", async () => {
+    const [{ open }] = await q<{ open: boolean }>(`select self_serve_open as open from public.auth_signup_policy where id = 1`);
+    expect(open).toBe(false);
+    const a = await seedStudio("inv0447t");
+    const live = freshEmail();
+    const overdue = freshEmail();
+    await invite(a.studioId, live);
+    await invite(a.studioId, overdue, past());
+    expect(await decide(live)).toEqual({});
+    expect(await decide(overdue)).toMatchObject({ error: { http_code: 403 } });
+    await adminQuery(`select public.expire_pending_invitations($1)`, [a.studioId]);
+    expect(await decide(overdue)).toMatchObject({ error: { http_code: 403 } });
+  });
+});
+
+describe("0447 execute privileges", () => {
+  const priv = async (sig: string) =>
+    (await q<{ a: boolean; u: boolean; s: boolean }>(
+      `select has_function_privilege('anon', $1, 'execute') a, has_function_privilege('authenticated', $1, 'execute') u,
+              has_function_privilege('service_role', $1, 'execute') s`,
+      [sig],
+    ))[0];
+
+  it.each([
+    ["public.my_pending_invitations()", { a: false, u: true, s: false }],
+    ["public.reconcile_my_pending_invitation(uuid)", { a: false, u: true, s: false }],
+    ["public.admin_accept_pending_invitation(uuid,uuid)", { a: false, u: false, s: true }],
+    ["public.expire_pending_invitations(uuid,text)", { a: false, u: false, s: true }],
+    ["public.pending_invitations_final_status_guard()", { a: false, u: false, s: false }],
+    ["public.hone_before_user_created(jsonb)", { a: false, u: false, s: false }],
+  ])("%s", async (sig, expected) => {
+    expect(await priv(sig)).toEqual(expected);
+  });
+
+  it("an authenticated caller cannot run the sweeper or accept for someone else", async () => {
+    await expect(asRole("authenticated", (x) => x(`select public.expire_pending_invitations()`))).rejects.toMatchObject({ code: "42501" });
+    await expect(asRole("authenticated", (x) => x(`select public.admin_accept_pending_invitation($1, $2)`, [randomUUID(), randomUUID()]))).rejects.toMatchObject({ code: "42501" });
+  });
+});
