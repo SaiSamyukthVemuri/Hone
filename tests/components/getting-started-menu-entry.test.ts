@@ -3,12 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const completeAction = vi.fn();
 let completeResult: () => Promise<boolean> = async () => false;
-vi.mock("@/app/(app)/getting-started-status-action", () => ({
-  gettingStartedCompleteAction: () => {
-    completeAction();
-    return completeResult();
-  },
-}));
+let statusCode = 200;
+type SentRequest = { url: string; method: string; headers: Record<string, string> };
+const sent: SentRequest[] = [];
+vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const headers = Object.fromEntries(new Headers(init?.headers).entries());
+  sent.push({ url, method: (init?.method ?? "GET").toUpperCase(), headers });
+  if (url === "/api/getting-started/status") completeAction();
+  const complete = await completeResult();
+  return new Response(JSON.stringify(statusCode === 200 ? { complete } : { error: "forbidden" }), {
+    status: statusCode,
+    headers: { "Content-Type": "application/json" },
+  });
+});
 vi.mock("@/app/(app)/dashboard/actions", () => ({ signOut: vi.fn() }));
 const page = (id: string, title: string, href: string) => ({ id: `page:${id}`, type: "page", title, href });
 const searchAction = vi.fn(async (q: string) => ({
@@ -74,6 +82,8 @@ const open = async (h: HTMLElement, selector: string) => {
 
 beforeEach(() => {
   completeAction.mockReset();
+  statusCode = 200;
+  sent.length = 0;
   searchAction.mockClear();
 });
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); });
@@ -110,6 +120,27 @@ describe("HON-108 Getting Started menu entry", () => {
         const h = render(menu.el("owner"));
         await open(h, menu.trigger);
         expect(entry(h)).not.toBeNull();
+      });
+
+      it("shows the entry when the status route refuses or errors", async () => {
+        completeResult = async () => true;
+        for (const code of [401, 403, 500]) {
+          statusCode = code;
+          const h = render(menu.el("owner"));
+          await open(h, menu.trigger);
+          expect(entry(h), String(code)).not.toBeNull();
+        }
+      });
+
+      it("opening the menu sends one plain GET and no Server Action POST, so nothing queues ahead of Sign out", async () => {
+        completeResult = async () => true;
+        const h = render(menu.el("owner"));
+        await open(h, menu.trigger);
+        expect(sent).toEqual([expect.objectContaining({ url: "/api/getting-started/status", method: "GET" })]);
+        for (const request of sent) {
+          expect(request.method).not.toBe("POST");
+          expect(request.headers["next-action"]).toBeUndefined();
+        }
       });
 
       it("never reads for staff, who never see the entry", async () => {
@@ -170,12 +201,23 @@ describe("HON-108 Getting Started search shortcut", () => {
   });
 });
 
+describe("HON-108 completion read transport", () => {
+  it("the menus read completion through a GET route, never a Server Action", async () => {
+    const { readFileSync, existsSync } = await import("node:fs");
+    const hook = readFileSync("app/(app)/use-getting-started-complete.ts", "utf8");
+    expect(hook).toMatch(/fetch\(GETTING_STARTED_STATUS_PATH/);
+    expect(hook).toMatch(/method: "GET"/);
+    expect(hook).not.toMatch(/from "\.\/[^"]*action/);
+    expect(existsSync("app/(app)/getting-started-status-action.ts")).toBe(false);
+  });
+});
+
 describe("HON-108 shell query budget", () => {
   it("the app shell renders without any setup-completion read", async () => {
     const { readFileSync } = await import("node:fs");
     for (const file of ["app/(app)/layout.tsx", "app/(app)/HeaderCluster.tsx"]) {
       const code = readFileSync(file, "utf8");
-      expect(code, file).not.toMatch(/onboarding\/getting-started|getting-started-status-action|GettingStarted(Signals|Complete)/);
+      expect(code, file).not.toMatch(/onboarding\/getting-started|getting-started-status|use-getting-started-complete|GettingStarted(Signals|Complete)/);
     }
   });
 });

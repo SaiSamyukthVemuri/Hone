@@ -258,11 +258,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/global-search-actions.ts": {
     globalSearchAction: "staff",
   },
-  // HON-108: read-only. Reads whether the signed-in owner's own studio has finished the Getting started checklist; a
-  // non-owner gets false before any read. Writes nothing.
-  "app/(app)/getting-started-status-action.ts": {
-    gettingStartedCompleteAction: "owner(self)",
-  },
   "app/(app)/notifications/actions.ts": {
     markAllNotificationsAsReadAction: "staff",
   },
@@ -525,6 +520,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/api/google-calendar/oauth/callback/route.ts": {
     GET: "not_staff(oauth)+admin",
+  },
+  // HON-108: read-only GET. Returns only whether the signed-in owner's own studio has finished the Getting started
+  // checklist; a non-owner gets 403 before any read. Writes nothing; no-store.
+  "app/api/getting-started/status/route.ts": {
+    GET: "owner(self)",
   },
   "app/api/notifications/summary/route.ts": {
     GET: "staff",
