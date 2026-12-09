@@ -593,6 +593,9 @@ function AttemptStatusPanel({
   }
 }
 
+// Constraint: Confirm ignores clicks briefly after it appears, so a double click cannot charge.
+const CONFIRM_ARMING_DELAY_MS = 500;
+
 function ReadyPanel({
   attempt,
   sessionId,
@@ -618,6 +621,15 @@ function ReadyPanel({
   const [changePending, startChangeTransition] = useTransition();
   const [changeError, setChangeError] = useState<string | null>(null);
   const [confirmExecute, setConfirmExecute] = useState(false);
+  const [confirmArmed, setConfirmArmed] = useState(false);
+  useEffect(() => {
+    if (!confirmExecute) {
+      setConfirmArmed(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setConfirmArmed(true), CONFIRM_ARMING_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [confirmExecute]);
   const [executePending, startExecuteTransition] = useTransition();
   const [executeError, setExecuteError] = useState<string | null>(null);
   const [executeBlockingReasons, setExecuteBlockingReasons] = useState<string[]>(
@@ -717,9 +729,6 @@ function ReadyPanel({
             type="button"
             disabled={busy || confirmExecute || attempt.currency === null}
             onClick={() => {
-              setExecuteError(null);
-              setExecuteBlockingReasons([]);
-              setChangeError(null);
               if (!confirmExecute) {
                 setConfirmExecute(true);
                 return;
@@ -778,10 +787,12 @@ function ReadyPanel({
               <button
                 type="button"
                 data-testid="ready-confirm-charge"
-                disabled={executePending || attempt.currency === null}
+                disabled={!confirmArmed || executePending || attempt.currency === null}
                 onClick={() => {
+                  if (!confirmArmed) return;
                   setExecuteError(null);
                   setExecuteBlockingReasons([]);
+                  setChangeError(null);
                   const fd = new FormData();
                   fd.set("attempt_id", attempt.id);
                   fd.set("session_id", sessionId);

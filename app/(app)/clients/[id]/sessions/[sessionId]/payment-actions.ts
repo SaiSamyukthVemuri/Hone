@@ -263,12 +263,18 @@ export async function cancelReadySessionPaymentAction(
   let studioId: string;
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-    if (practitioner.role !== "owner") throw new Error("owner_only");
+    if (practitioner.role !== "owner") {
+      logInternal("session_payment_amount_change_denied_not_owner", {
+        studioId: studio.id,
+        practitionerId: practitioner.id,
+      });
+      return { ok: false, error: OWNER_ONLY_AMOUNT_ERROR };
+    }
     practitionerId = practitioner.id;
     studioId = studio.id;
   } catch (err) {
     logInternal("session_payment_cancel_ready_auth_failed", { errorClass: thrownErrorClass(err) });
-    return { ok: false, error: OWNER_ONLY_AMOUNT_ERROR };
+    return { ok: false, error: NOT_AUTHORIZED_ERROR };
   }
 
   const attemptId = strOrEmpty(formData.get("attempt_id"));

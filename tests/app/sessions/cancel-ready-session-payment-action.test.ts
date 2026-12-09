@@ -8,13 +8,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const identity = {
   practitioner: { id: "prac-1", role: "owner" as string, active: true },
   studio: { id: "studio-1", timezone: "America/Toronto" },
+  refusal: null as Error | null,
 };
 
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({
-    practitioner: identity.practitioner,
-    studio: identity.studio,
-  }),
+  getCurrentPractitionerWithStudio: async () => {
+    if (identity.refusal) throw identity.refusal;
+    return { practitioner: identity.practitioner, studio: identity.studio };
+  },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
@@ -81,6 +82,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 
+const { OWNER_ONLY_AMOUNT_ERROR } = await import("@/lib/billing/checkout-final-amount");
+const { IdentityRefusalError } = await import("@/lib/supabase/identity-refusal");
+const STANDARD_REFUSAL = "You don't have permission to prepare a session payment in this studio.";
 const { cancelReadySessionPaymentAction } = await import(
   "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions"
 );
@@ -94,6 +98,7 @@ function form(fields: Record<string, string> = {}): FormData {
 
 beforeEach(() => {
   identity.practitioner.role = "owner";
+  identity.refusal = null;
   db.row = seed();
   db.updates = [];
   db.tables = [];
@@ -171,6 +176,27 @@ describe("cancelReadySessionPaymentAction", () => {
     expect(r.ok).toBe(false);
     expect(db.updates).toHaveLength(0);
     expect(db.row?.status).toBe("ready");
+  });
+
+  it("tells a real non-owner that only the owner can change the final charge", async () => {
+    identity.practitioner.role = "practitioner";
+    const r = await cancelReadySessionPaymentAction(form());
+    expect(r).toEqual({ ok: false, error: OWNER_ONLY_AMOUNT_ERROR });
+  });
+
+  it("a tab opened for another studio gets the standard refusal, not the owner-only one", async () => {
+    identity.refusal = new IdentityRefusalError("studio-switched", "The page was opened for a different studio.");
+    const r = await cancelReadySessionPaymentAction(form());
+    expect(r.ok).toBe(false);
+    expect(r.ok === false && r.error).toBe(STANDARD_REFUSAL);
+    expect(db.updates).toHaveLength(0);
+  });
+
+  it("an expired or missing sign-in gets the standard refusal, not the owner-only one", async () => {
+    identity.refusal = new Error("not authenticated");
+    const r = await cancelReadySessionPaymentAction(form());
+    expect(r.ok === false && r.error).toBe(STANDARD_REFUSAL);
+    expect(db.updates).toHaveLength(0);
   });
 
   it("refuses a missing attempt id without writing", async () => {

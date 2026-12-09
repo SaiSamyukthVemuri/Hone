@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-206 slice 1, mounted. Chloe double-clicked Run charge and the second
+// HON-206 slice 1, mounted. An owner double-clicked Run charge and the second
 // click landed on Confirm, charging the booked $90 instead of $60. These tests
 // click the real controls and assert on the actions the card actually calls.
 
@@ -80,6 +80,8 @@ async function render(attempts: unknown[], eligible: boolean) {
 }
 
 const buttons = () => [...host.querySelectorAll("button")];
+const ARMING_WAIT_MS = 650;
+const waitForArming = () => act(async () => { await new Promise((r) => setTimeout(r, ARMING_WAIT_MS)); });
 const byText = (re: RegExp) => buttons().find((b) => re.test(b.textContent ?? ""));
 
 beforeEach(() => {
@@ -115,11 +117,46 @@ describe("the charge step cannot be confirmed by a double click", () => {
     await act(async () => { byText(/^Run charge$/)!.click(); });
     const confirm = byText(/^Confirm Stripe charge · \$90\.00 CAD$/);
     expect(confirm).toBeDefined();
+    await waitForArming();
     await act(async () => { confirm!.click(); });
     expect(executeAction).toHaveBeenCalledTimes(1);
     const fd = executeAction.mock.calls[0][0] as FormData;
     expect(fd.get("attempt_id")).toBe("att-ready");
     expect(fd.get("confirm_charge")).toBe("true");
+  });
+
+  it("Confirm cannot be clicked until its arming delay has passed", async () => {
+    await render([attempt()], false);
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    const confirm = byText(/^Confirm Stripe charge · /)!;
+    expect(confirm.disabled).toBe(true);
+    await act(async () => { confirm.click(); });
+    expect(executeAction).not.toHaveBeenCalled();
+    await waitForArming();
+    expect(byText(/^Confirm Stripe charge · /)!.disabled).toBe(false);
+  });
+
+  it("arming keeps an earlier error and its blocking reasons in place, so Run charge does not move", async () => {
+    executeAction.mockResolvedValueOnce({
+      ok: false, outcome: "lineage_mismatch", error: "The charge could not be run.", blockingReasons: ["The studio's Stripe account is not ready to take charges."],
+    });
+    await render([attempt()], false);
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    await waitForArming();
+    await act(async () => { byText(/^Confirm Stripe charge · /)!.click(); });
+    expect(executeAction).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("The charge could not be run.");
+    expect(host.textContent).toContain("not ready to take charges");
+
+    const run = byText(/^Run charge$/)!;
+    const before = [...run.closest('[data-testid="ready-charge-section"]')!.children].indexOf(run.parentElement!);
+    await act(async () => { run.click(); });
+    await act(async () => { run.click(); });
+    expect(executeAction).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("The charge could not be run.");
+    expect(host.textContent).toContain("not ready to take charges");
+    const after = [...run.closest('[data-testid="ready-charge-section"]')!.children].indexOf(run.parentElement!);
+    expect(after).toBe(before);
   });
 
   it("Cancel on the confirmation disarms it and Run charge is usable again", async () => {

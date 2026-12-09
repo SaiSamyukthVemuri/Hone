@@ -14,6 +14,7 @@ import {
   sessionPaymentRegion,
 } from "./helpers/checkout-flow";
 import { captureActionPosts, replayAction } from "./helpers/action-replay";
+import { invocationsForAccount } from "./helpers/fake-stripe-ledger-e2e";
 
 // ===========================================================================
 // Checkout default amount + optional internal note (Chloe production feedback)
@@ -523,7 +524,7 @@ test.describe("an operator-authored final charge", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 5a. HON-206 slice 1. Chloe double-clicked through Run charge and charged the
+// 5a. HON-206 slice 1. An owner double-clicked through Run charge and charged the
 //     booked $90 for a visit that should have been $60. The charge step now
 //     shows both numbers, Confirm is not under Run charge, and a prepared
 //     amount can be changed. Nothing here runs a charge.
@@ -603,6 +604,76 @@ test.describe("changing a prepared amount before the charge", () => {
     expect(Number(rows[0].amount_cents)).toBe(6000);
     expect(rows[1].status).toBe("cancelled");
     expect(Number(rows[1].amount_cents)).toBe(12000);
+  });
+});
+
+// 5a-ii. The same double click on a phone, starting from a panel that already
+//        shows an earlier error. Arming must not move Run charge, and Confirm is
+//        unclickable for a moment after it appears, so the second click charges nothing.
+test.describe("a double click on Run charge after an earlier error, at phone width", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  let seed: PaymentSeed;
+
+  test.beforeAll(async () => {
+    seed = await seedEligiblePaymentWithLogin({
+      label: "dblclick-after-error",
+      bookedService: { name: `${SERVICE_NAME_PREFIX} Phone`, priceCents: SERVICE_PRICE_CENTS },
+    });
+    await adminQuery(`update public.sessions set price_paid_cents = null where id = $1`, [
+      seed.sessionId,
+    ]);
+  });
+
+  test.afterAll(async () => {
+    await cleanupPaymentScenario(seed.studioId);
+    await closePool();
+  });
+
+  const setChargesEnabled = (enabled: boolean) =>
+    adminQuery(`update public.studio_payment_settings set stripe_charges_enabled = $2 where studio_id = $1`, [
+      seed.studioId,
+      enabled,
+    ]);
+
+  test("never confirms the charge", async ({ page }) => {
+    await loginAsOwner(page, seed);
+    await openSessionDetail(page, seed);
+    const region = sessionPaymentRegion(page);
+    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await expectPreparedDurable(region);
+
+    // An earlier attempt to charge is blocked, so an error and a reason sit above Run charge.
+    await setChargesEnabled(false);
+    try {
+      await region.getByRole("button", { name: /^run charge$/i }).click();
+      await region.getByTestId("ready-confirm-charge").click();
+      await expect(region.getByText(/not ready to take charges/i)).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await setChargesEnabled(true);
+    }
+    const piCreates = () =>
+      invocationsForAccount(seed.connectedAccountId).filter((c) => c.method === "pi_create").length;
+    expect(piCreates()).toBe(0);
+
+    const run = region.getByRole("button", { name: /^run charge$/i });
+    await expect(run).toBeEnabled();
+    const box = (await run.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.dblclick(x, y);
+
+    await expect(region.getByTestId("ready-confirm-charge")).toBeVisible();
+    await page.waitForTimeout(1500);
+    const underCursor = await page.evaluate(
+      ({ px, py }) => document.elementFromPoint(px, py)?.closest("button")?.textContent ?? null,
+      { px: x, py: y },
+    );
+    expect(underCursor).toBe("Run charge");
+    await expect(region.getByText(/not ready to take charges/i)).toBeVisible();
+    const rows = await attemptsFor(seed.sessionId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("ready");
+    expect(piCreates()).toBe(0);
   });
 });
 
