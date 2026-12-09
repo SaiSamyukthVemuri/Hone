@@ -132,7 +132,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     page,
   }) => {
     const invitedEmail = email("recon8");
-    await createLocalAuthUser(invitedEmail);
+    const userId = await createLocalAuthUser(invitedEmail);
     const first = await insertBareStudio("recon8-a");
     const second = await insertBareStudio("recon8-b");
     await insertPendingInvite(first.studioId, invitedEmail);
@@ -154,5 +154,10 @@ test.describe("invitation reconciliation — existing accounts", () => {
       [first.studioId]: "pending",
       [second.studioId]: "accepted",
     });
+    await page.context().clearCookies();
+    await signIn(page, invitedEmail);
+    await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    await expect(page.getByRole("button", { name: `Join ${first.name} as practitioner` })).toBeVisible();
+    expect(await invitationAndMembership(first.studioId, invitedEmail, userId)).toEqual({ invite: "pending", members: 0 });
   });
 });
