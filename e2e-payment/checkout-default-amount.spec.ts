@@ -523,6 +523,90 @@ test.describe("an operator-authored final charge", () => {
 });
 
 // ---------------------------------------------------------------------------
+// 5a. HON-206 slice 1. Chloe double-clicked through Run charge and charged the
+//     booked $90 for a visit that should have been $60. The charge step now
+//     shows both numbers, Confirm is not under Run charge, and a prepared
+//     amount can be changed. Nothing here runs a charge.
+// ---------------------------------------------------------------------------
+test.describe("changing a prepared amount before the charge", () => {
+  let seed: PaymentSeed;
+
+  test.beforeAll(async () => {
+    seed = await seedEligiblePaymentWithLogin({
+      label: "change-amount",
+      bookedService: {
+        name: `${SERVICE_NAME_PREFIX} Change`,
+        priceCents: SERVICE_PRICE_CENTS,
+      },
+    });
+    await adminQuery(`update public.sessions set price_paid_cents = null where id = $1`, [
+      seed.sessionId,
+    ]);
+  });
+
+  test.afterAll(async () => {
+    await cleanupPaymentScenario(seed.studioId);
+    await closePool();
+  });
+
+  test("shows booked and charging amounts, keeps Confirm off Run charge, and re-prepares at a new amount", async ({
+    page,
+  }) => {
+    await loginAsOwner(page, seed);
+    await openSessionDetail(page, seed);
+    const region = sessionPaymentRegion(page);
+
+    await finalChargeField(page).fill("120.00");
+    await reasonField(page).fill("Client discount");
+    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await expectPreparedDurable(region);
+    await expect(region.getByTestId("ready-amount-line")).toHaveText(
+      "Booked $145.00 CAD · Charging $120.00 CAD",
+    );
+
+    // A second click where Run charge was lands on a disabled Run charge, not Confirm.
+    const run = region.getByRole("button", { name: /^run charge$/i });
+    const box = (await run.boundingBox())!;
+    await run.click();
+    const confirm = region.getByRole("button", { name: "Confirm Stripe charge · $120.00 CAD", exact: true });
+    await expect(confirm).toBeVisible();
+    await expect(run).toBeDisabled();
+    const underCursor = await page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.textContent ?? null,
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    );
+    expect(underCursor).toBe("Run charge");
+    await region.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+
+    // Change amount: the prepared row is cancelled and the form returns with $120.
+    await region.getByTestId("ready-change-amount").click();
+    await expect(finalChargeField(page)).toHaveValue("120.00", { timeout: 20_000 });
+    await expect(reasonField(page)).toHaveValue("");
+    let rows = await attemptsFor(seed.sessionId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("cancelled");
+    expect(Number(rows[0].amount_cents)).toBe(12000);
+
+    await finalChargeField(page).fill("60.00");
+    await reasonField(page).fill("Shorter session");
+    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await expectPreparedDurable(region);
+    await expect(region.getByTestId("ready-amount-line")).toHaveText(
+      "Booked $145.00 CAD · Charging $60.00 CAD",
+    );
+
+    // A new row at the new amount; the cancelled one keeps its original amount.
+    rows = await attemptsFor(seed.sessionId);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].status).toBe("ready");
+    expect(Number(rows[0].amount_cents)).toBe(6000);
+    expect(rows[1].status).toBe("cancelled");
+    expect(Number(rows[1].amount_cents)).toBe(12000);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 5b. The $0 decision (24 Nov 2026). The AGREED price for the client and visit decides what $0 means:
 //   - ALREADY FREE: an explicit $0 price (service or client-specific) shows "No payment due". The visit finishes with
 //     no waiver reason, no payment receipt and no Stripe attempt. A MISSING price is never $0 (see "no resolvable price").

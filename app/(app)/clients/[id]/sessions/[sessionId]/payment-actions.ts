@@ -246,6 +246,78 @@ export async function prepareSessionPaymentChargeAction(
   return { ok: true, attemptId: inserted.id };
 }
 
+export type CancelReadySessionPaymentResult =
+  | { ok: true; previousAmountCents: number }
+  | { ok: false; error: string };
+
+const CHANGE_AMOUNT_CANCEL_REASON =
+  "Cancelled before charging so the owner could change the amount.";
+const CHANGE_AMOUNT_REFUSED_ERROR =
+  "This payment can no longer be changed: its charge has started or it was already closed. Refresh to see its current state.";
+
+// Constraint: only ready -> cancelled (a forward move under 0438), never a money column; a new amount is a new row.
+export async function cancelReadySessionPaymentAction(
+  formData: FormData,
+): Promise<CancelReadySessionPaymentResult> {
+  let practitionerId: string;
+  let studioId: string;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    if (practitioner.role !== "owner") throw new Error("owner_only");
+    practitionerId = practitioner.id;
+    studioId = studio.id;
+  } catch (err) {
+    logInternal("session_payment_cancel_ready_auth_failed", { errorClass: thrownErrorClass(err) });
+    return { ok: false, error: OWNER_ONLY_AMOUNT_ERROR };
+  }
+
+  const attemptId = strOrEmpty(formData.get("attempt_id"));
+  const clientId = strOrEmpty(formData.get("client_id"));
+  const sessionId = strOrEmpty(formData.get("session_id"));
+  if (!attemptId) {
+    return { ok: false, error: GENERIC_PRACTITIONER_ERROR };
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("payment_charge_attempts")
+    .update({
+      status: "cancelled",
+      cancelled_at: new Date().toISOString(),
+      cancelled_by_practitioner_id: practitionerId,
+      cancelled_reason: CHANGE_AMOUNT_CANCEL_REASON,
+    })
+    .eq("id", attemptId)
+    .eq("studio_id", studioId)
+    .eq("charge_reason", "session_payment")
+    .eq("status", "ready")
+    .is("stripe_payment_intent_id", null)
+    .is("charged_at", null)
+    .is("visit_bill_id", null)
+    .select("id, amount_cents")
+    .maybeSingle();
+  if (error) {
+    logInternal("session_payment_cancel_ready_update_failed", {
+      code: dbErrorCode(error),
+      attemptId,
+    });
+    return { ok: false, error: GENERIC_PRACTITIONER_ERROR };
+  }
+  if (!data) {
+    return { ok: false, error: CHANGE_AMOUNT_REFUSED_ERROR };
+  }
+
+  if (clientId && sessionId) {
+    revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
+  } else {
+    revalidatePath("/clients");
+  }
+  return {
+    ok: true,
+    previousAmountCents: (data as { amount_cents: number }).amount_cents,
+  };
+}
+
 export type ExecuteSessionPaymentResult =
   | {
       ok: true;

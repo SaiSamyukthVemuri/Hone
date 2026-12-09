@@ -194,6 +194,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     executeSessionPaymentChargeAction: "owner(self)+admin",
     sendPaymentChargeReceiptAction: "owner(self)",
     refundPaymentChargeAttemptAction: "owner(self)+admin",
+    cancelReadySessionPaymentAction: "owner(self)+admin",
   },
   "app/(app)/clients/[id]/sessions/[sessionId]/whole-session-copy-actions.ts": {
     getWholeSessionCopySourceAction: "staff",

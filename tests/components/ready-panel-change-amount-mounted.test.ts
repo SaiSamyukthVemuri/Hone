@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// HON-206 slice 1, mounted. Chloe double-clicked Run charge and the second
+// click landed on Confirm, charging the booked $90 instead of $60. These tests
+// click the real controls and assert on the actions the card actually calls.
+
+const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
+  recordAppointmentSettlementAction: async () => ({ ok: true }),
+  waiveAppointmentFeeAction: async () => ({ ok: true }),
+}));
+
+const { SessionPaymentPrepareCard } = await import("@/components/session-payment-prepare-card");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const BOOKED = {
+  kind: "resolved" as const,
+  amountCents: 6_000,
+  source: "service_price" as const,
+  serviceName: "Electrolysis 15 min",
+  durationMinutes: 15,
+  customPricingNote: null,
+};
+
+const attempt = (over: Record<string, unknown> = {}) => ({
+  id: "att-ready", status: "ready", amountCents: 9_000, currency: "cad", createdAt: "2026-12-07T00:00:00.000Z",
+  stripePaymentIntentId: null, stripeChargeId: null, chargedAt: null, failedAt: null, failureCode: null, failureMessageSafe: null,
+  receiptStatus: null, receiptSentAt: null, receiptEmailTo: null, receiptFailureCode: null, receiptFailureMessageSafe: null,
+  refundStatus: null, stripeRefundStatus: null, refundAmountCents: null, refundedAt: null, stripeRefundId: null,
+  cumulativeFullRefundVerified: false, refundFailureCode: null, refundFailureMessageSafe: null, ...over,
+});
+
+const eligibility = (attempts: unknown[], eligible: boolean) => eligible
+  ? {
+      eligible: true as const,
+      session: { id: "sess-1", modality: "electrolysis", startedAt: null, endedAt: null, pricePaidCents: null },
+      appointment: { id: "appt-1", status: "completed", startsAt: null },
+      client: { id: "client-1", name: "Test Client" },
+      card: { id: "card-1", brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 },
+      cardAuthorization: { signatureId: "sig-1", templateVersion: 2, signedAt: "2026-01-01T00:00:00.000Z" },
+      stripeAccountId: "acct_1", stripeCustomerId: "cus_1", stripePaymentMethodId: "pm_1",
+      existingAttempts: attempts,
+      jurisdiction: { country: "CA" as const, currency: "cad" as const },
+    }
+  : {
+      eligible: false as const,
+      blockingReasons: ["A session payment attempt is already prepared for this session (status: ready). Cancel it before preparing another."],
+      existingAttempts: attempts,
+      jurisdiction: { country: "CA" as const, currency: "cad" as const },
+    };
+
+let host: HTMLDivElement;
+let root: Root;
+const executeAction = vi.fn();
+const cancelReadyAction = vi.fn();
+const noop = async () => ({ ok: false as const, error: "not called" });
+
+function props(attempts: unknown[], eligible: boolean) {
+  return {
+    sessionId: "sess-1",
+    clientId: "client-1",
+    eligibility: eligibility(attempts, eligible),
+    amountResult: BOOKED,
+    isOwner: true,
+    prepareAction: noop,
+    executeAction,
+    sendReceiptAction: noop,
+    refundAction: noop,
+    cancelReadyAction,
+  } as never;
+}
+
+async function render(attempts: unknown[], eligible: boolean) {
+  await act(async () => root.render(createElement(SessionPaymentPrepareCard, props(attempts, eligible))));
+}
+
+const buttons = () => [...host.querySelectorAll("button")];
+const byText = (re: RegExp) => buttons().find((b) => re.test(b.textContent ?? ""));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  executeAction.mockResolvedValue({ ok: true, outcome: "succeeded", stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" });
+  cancelReadyAction.mockResolvedValue({ ok: true, previousAmountCents: 9_000 });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+describe("the charge step cannot be confirmed by a double click", () => {
+  it("two clicks on Run charge arm the confirmation but never run the charge", async () => {
+    await render([attempt()], false);
+    const run = byText(/^Run charge$/);
+    expect(run).toBeDefined();
+    await act(async () => { run!.click(); });
+    await act(async () => { run!.click(); });
+    expect(executeAction).not.toHaveBeenCalled();
+    const confirm = byText(/^Confirm Stripe charge · /);
+    expect(confirm).toBeDefined();
+    expect(confirm).not.toBe(run);
+    expect(confirm!.parentElement).not.toBe(run!.parentElement);
+    expect(run!.isConnected).toBe(true);
+    expect(run!.disabled).toBe(true);
+  });
+
+  it("the separate Confirm control runs the charge once, with the amount on it", async () => {
+    await render([attempt()], false);
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    const confirm = byText(/^Confirm Stripe charge · \$90\.00 CAD$/);
+    expect(confirm).toBeDefined();
+    await act(async () => { confirm!.click(); });
+    expect(executeAction).toHaveBeenCalledTimes(1);
+    const fd = executeAction.mock.calls[0][0] as FormData;
+    expect(fd.get("attempt_id")).toBe("att-ready");
+    expect(fd.get("confirm_charge")).toBe("true");
+  });
+
+  it("Cancel on the confirmation disarms it and Run charge is usable again", async () => {
+    await render([attempt()], false);
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    await act(async () => { byText(/^Cancel$/)!.click(); });
+    expect(byText(/^Confirm Stripe charge/)).toBeUndefined();
+    expect(byText(/^Run charge$/)!.disabled).toBe(false);
+    expect(executeAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("Change amount on a prepared payment", () => {
+  it("cancels the prepared attempt and reopens the prepare form with the old amount", async () => {
+    await render([attempt()], false);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    expect(cancelReadyAction).toHaveBeenCalledTimes(1);
+    const fd = cancelReadyAction.mock.calls[0][0] as FormData;
+    expect(fd.get("attempt_id")).toBe("att-ready");
+    expect(executeAction).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalled();
+
+    // The refresh lands: the attempt is cancelled and the session is free again.
+    await render([attempt({ status: "cancelled" })], true);
+    const input = host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]');
+    expect(input).not.toBeNull();
+    expect(input!.value).toBe("90.00");
+    // $90 differs from the booked $60, so the reason is required again, empty.
+    const reason = host.querySelector<HTMLInputElement>('[data-testid="adjustment-reason-input"]');
+    expect(reason).not.toBeNull();
+    expect(reason!.value).toBe("");
+    expect(reason!.required).toBe(true);
+  });
+
+  it("shows the refusal and keeps the prepared attempt when the server refuses", async () => {
+    cancelReadyAction.mockResolvedValue({ ok: false, error: "This charge has already started, so its amount can no longer be changed." });
+    await render([attempt()], false);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    expect(host.textContent).toContain("can no longer be changed");
+    expect(byText(/^Run charge$/)).toBeDefined();
+  });
+
+  it("is not offered while the confirmation is armed", async () => {
+    await render([attempt()], false);
+    await act(async () => { byText(/^Run charge$/)!.click(); });
+    const change = byText(/^Change amount$/);
+    expect(change === undefined || change.disabled).toBe(true);
+  });
+});

@@ -198,6 +198,14 @@ What the row carries vs leaves null:
 
 The prepare card explicitly does NOT render any "Pay now" or "Charge card" affordance. The disclaimer reads `"This prepares a test-mode payment record. It does not charge the client."` Three structural dormancy guards remained intact at that time (key gate / code gate / DB CHECK) plus a fourth from PR #171 (`payment_charge_attempts_livemode_false_check`). *(Historical: 0101 later dropped that CHECK; live session payments are now enabled — see §3.)* The legacy `manual_fee_charge_attempts` runtime is byte-for-byte untouched.
 
+### The charge step and Change amount (HON-206)
+
+Once a session payment is prepared, the ready panel shows **Booked $X · Charging $Y** before anything is charged (only "Charging $Y" when the booked price did not resolve). **Run charge** arms the confirmation and then stays in place, disabled. **Confirm Stripe charge · $Y** is a separate, differently styled button in a confirmation box below it, so a double click on Run charge cannot run the charge. **Cancel** in that box disarms it.
+
+An owner can press **Change amount** on a `ready` attempt that has no PaymentIntent id. `cancelReadySessionPaymentAction` (owner only) makes one conditional update: `status='ready'`, `charge_reason='session_payment'`, `stripe_payment_intent_id is null`, `charged_at is null` and `visit_bill_id is null` become `status='cancelled'` with `cancelled_at`, `cancelled_by_practitioner_id` and a fixed `cancelled_reason`. It writes no money column. A row the charge claim already moved to `pending_stripe` matches nothing and is refused. The prepare form then reopens with the old amount filled in, and the usual owner-only amount rule and adjustment reason apply to the new attempt, which is a new row. `ready -> cancelled` is one of the forward moves allowed by 0438 (#2128).
+
+On the dashboard, the card handoff reads **Finish visit and review card charge · $Z**, where $Z is the Final fee entered in the dialog.
+
 ```
 client opens /portal -> "Add card" entry
   -> portal verifies a signed card_authorization signature exists
