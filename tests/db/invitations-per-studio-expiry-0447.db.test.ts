@@ -295,6 +295,12 @@ describe("0447 consent is never reused across studios (HON-212, operator decisio
     ).rows[0].r as Record<string, unknown>;
   const activeStudios = async (user: string) =>
     (await q<{ studio_id: string }>(`select studio_id from public.practitioners where user_id = $1 and active order by studio_id`, [user])).map((m) => m.studio_id);
+  const anyMembershipAt = async (studioId: string, user: string) =>
+    (await q(
+      `select 1 from public.practitioners where studio_id = $1 and user_id = $2
+       union all select 1 from public.studio_receptionists where studio_id = $1 and user_id = $2`,
+      [studioId, user],
+    )).length;
 
   it("a member of studio A with a pending invitation from B: reconcile answers acceptance_required and B stays pending", async () => {
     const a = await seedStudio("inv0447xa");
@@ -308,6 +314,7 @@ describe("0447 consent is never reused across studios (HON-212, operator decisio
     expect(await reconcile(user, atB)).toMatchObject({ status: "acceptance_required", choose_studio: false });
     expect([await status(atA), await status(atB)]).toEqual(["accepted", "pending"]);
     expect(await activeStudios(user)).toEqual([a.studioId]);
+    expect(await anyMembershipAt(b.studioId, user)).toBe(0);
   });
 
   it("current consent on an INACTIVE membership elsewhere does not link a new studio either", async () => {
@@ -326,6 +333,7 @@ describe("0447 consent is never reused across studios (HON-212, operator decisio
     expect(await reconcile(user)).toMatchObject({ status: "acceptance_required", choose_studio: false });
     expect(await status(atB)).toBe("pending");
     expect(await activeStudios(user)).toEqual([]);
+    expect(await anyMembershipAt(b.studioId, user)).toBe(0);
   });
 
   it("the same studio re-inviting an active member still reconciles as already_linked", async () => {
