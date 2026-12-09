@@ -15,6 +15,7 @@ import {
   type PhoneSuppressionAnswer,
 } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { TOLLFREE_WAITLIST_SKIP_REASON, waitlistSmsBlockedForSender } from "@/lib/sms/tollfree-waitlist-block";
 
 export type WaitlistJoinAckSmsOutcome =
   | { state: "accepted" }
@@ -63,6 +64,7 @@ export async function sendWaitlistJoinAckSms(args: {
   }
 
   const skip =
+    (waitlistSmsBlockedForSender() ? TOLLFREE_WAITLIST_SKIP_REASON : null) ??
     eligibilitySkip(claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
   if (skip) {

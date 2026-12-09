@@ -387,3 +387,51 @@ describe("MSG-007 success-path log privacy", () => {
     );
   });
 });
+describe("waitlist texts are blocked on a toll-free sender until the operator lifts the block", () => {
+  const extra = ["HONE_TOLLFREE_WAITLIST_SMS", "TWILIO_MESSAGING_SERVICE_SID"] as const;
+  const kept: Partial<Record<(typeof extra)[number], string | undefined>> = {};
+  beforeEach(() => {
+    for (const k of extra) {
+      kept[k] = process.env[k];
+      delete process.env[k];
+    }
+  });
+  afterEach(() => {
+    for (const k of extra) {
+      if (kept[k] === undefined) delete process.env[k];
+      else process.env[k] = kept[k];
+    }
+  });
+  it("the Hone toll-free sender: skipped with the named reason, recorded, and no provider request", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+18446320010";
+    expect(await send()).toEqual({ state: "skipped", reason: "tollfree_waitlist_blocked" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(settled()).toEqual([
+      expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "tollfree_waitlist_blocked" }),
+    ]);
+  });
+  it("a Messaging Service sender cannot be shown to be non-toll-free, so it is blocked too", async () => {
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"2".repeat(32)}`;
+    expect(await send()).toEqual({ state: "skipped", reason: "tollfree_waitlist_blocked" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("control: a studio's own geographic number keeps sending", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+16045550100";
+    expect(await send()).toEqual({ state: "accepted" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("the operator switch, set to exactly `lifted`, opens the toll-free sender", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+18446320010";
+    process.env.HONE_TOLLFREE_WAITLIST_SMS = "lifted";
+    expect(await send()).toEqual({ state: "accepted" });
+    expect(form().get("From")).toBe("+18446320010");
+  });
+  it("any other switch value keeps the block", async () => {
+    process.env.TWILIO_FROM_NUMBER = "+18446320010";
+    for (const v of ["true", "1", "LIFTED", "allow", ""]) {
+      process.env.HONE_TOLLFREE_WAITLIST_SMS = v;
+      expect(await send(), v).toEqual({ state: "skipped", reason: "tollfree_waitlist_blocked" });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

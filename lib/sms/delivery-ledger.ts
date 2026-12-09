@@ -22,6 +22,7 @@ export const SMS_SKIP_REASONS = [
   "non_production_deployment",
   "provider_not_configured",
   "suppression_check_failed",
+  "tollfree_waitlist_blocked",
 ] as const;
 export type SmsSkipReason = (typeof SMS_SKIP_REASONS)[number];
 
