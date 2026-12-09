@@ -531,6 +531,7 @@ export async function readGettingStartedComplete(
 ): Promise<boolean> {
   try {
     const signals = await getGettingStartedSignals(studio, practitionerName, opts);
+    if (signals.liveTreatmentConsent === null) return false;
     return isGettingStartedComplete(buildGettingStarted(signals));
   } catch {
     return false;
