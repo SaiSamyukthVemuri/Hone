@@ -143,6 +143,45 @@ describe("HON-108 Getting Started menu entry", () => {
         }
       });
 
+      it("reads again on every open, and shows what the newest read says", async () => {
+        completeResult = async () => false;
+        const h = render(menu.el("owner"));
+        await open(h, menu.trigger);
+        expect(entry(h)).not.toBeNull();
+        await open(h, menu.trigger);
+        completeResult = async () => true;
+        await open(h, menu.trigger);
+        expect(completeAction).toHaveBeenCalledTimes(2);
+        expect(entry(h)).toBeNull();
+      });
+
+      it("a reopen never shows the previous open's answer while its own read is pending", async () => {
+        completeResult = async () => true;
+        const h = render(menu.el("owner"));
+        await open(h, menu.trigger);
+        expect(entry(h)).toBeNull();
+        await open(h, menu.trigger);
+        completeResult = () => new Promise<boolean>(() => {});
+        await open(h, menu.trigger);
+        expect(completeAction).toHaveBeenCalledTimes(2);
+        expect(entry(h)).not.toBeNull();
+      });
+
+      it("a slow answer from an earlier open cannot overwrite the current one", async () => {
+        let finishFirst: (value: boolean) => void = () => {};
+        completeResult = () => new Promise<boolean>((resolve) => { finishFirst = resolve; });
+        const h = render(menu.el("owner"));
+        await open(h, menu.trigger);
+        await open(h, menu.trigger);
+        completeResult = async () => false;
+        await open(h, menu.trigger);
+        expect(entry(h)).not.toBeNull();
+        finishFirst(true);
+        await settle();
+        expect(completeAction).toHaveBeenCalledTimes(2);
+        expect(entry(h)).not.toBeNull();
+      });
+
       it("never reads for staff, who never see the entry", async () => {
         completeResult = async () => false;
         const h = render(menu.el("practitioner"));

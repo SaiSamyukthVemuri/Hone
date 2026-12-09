@@ -17,19 +17,21 @@ async function readComplete(signal: AbortSignal): Promise<boolean> {
 }
 
 export function useGettingStartedCompleteOnOpen(open: boolean, enabled: boolean): boolean {
-  const [complete, setComplete] = useState(false);
+  const [openCount, setOpenCount] = useState(0);
+  const [wasOpen, setWasOpen] = useState(false);
+  const [answer, setAnswer] = useState<{ openCount: number; complete: boolean } | null>(null);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpenCount(openCount + 1);
+  }
   useEffect(() => {
     if (!open || !enabled) return;
     const controller = new AbortController();
-    readComplete(controller.signal).then(
-      (value) => {
-        if (!controller.signal.aborted) setComplete(value);
-      },
-      () => {
-        if (!controller.signal.aborted) setComplete(false);
-      },
-    );
+    const settle = (complete: boolean) => {
+      if (!controller.signal.aborted) setAnswer({ openCount, complete });
+    };
+    readComplete(controller.signal).then(settle, () => settle(false));
     return () => controller.abort();
-  }, [open, enabled]);
-  return complete;
+  }, [open, enabled, openCount]);
+  return open && enabled && answer?.openCount === openCount && answer.complete;
 }

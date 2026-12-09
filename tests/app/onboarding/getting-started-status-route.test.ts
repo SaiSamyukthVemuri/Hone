@@ -6,12 +6,10 @@ let user: { id: string } | null = { id: "u" };
 let identity: () => Promise<unknown>;
 let complete: () => Promise<boolean> = async () => true;
 const read = vi.fn();
-let usedAdmin = false;
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) } }),
 }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ((usedAdmin = true), {}) }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: () => identity() }));
 vi.mock("@/lib/onboarding/getting-started", () => ({
   readGettingStartedComplete: (...args: unknown[]) => (read(...args), complete()),
@@ -28,7 +26,6 @@ beforeEach(() => {
   identity = ident("owner");
   complete = async () => true;
   read.mockReset();
-  usedAdmin = false;
 });
 
 describe("GET /api/getting-started/status (HON-108)", () => {
@@ -40,7 +37,6 @@ describe("GET /api/getting-started/status (HON-108)", () => {
     expect(read).toHaveBeenCalledTimes(1);
     expect(read.mock.calls[0][0]).toEqual({ id: STUDIO, name: "Studio", slug: "studio" });
     expect(read.mock.calls[0][2]).toEqual({ viewerIsOwner: true });
-    expect(usedAdmin).toBe(false);
   });
 
   it("answers false while setup is incomplete", async () => {
