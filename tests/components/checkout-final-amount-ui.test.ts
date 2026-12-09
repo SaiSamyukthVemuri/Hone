@@ -322,7 +322,14 @@ function renderReady(
   );
 }
 
-const textOf = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+function textOf(html: string): string {
+  let out = html;
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(/<[^>]*>/g, "");
+  }
+  return out.replace(/\s+/g, " ");
+}
 
 describe("the charge step shows what is booked and what will be charged", () => {
   it("shows Booked $X · Charging $Y before the charge runs", () => {
