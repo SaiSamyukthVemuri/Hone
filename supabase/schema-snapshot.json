@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 310,
-    "last": "0442_studio_named_taxes.sql",
-    "sha256": "3cac74c2e1d8393460f643003a5d4d9b48b9408f57aa08ccea5f3eeebb424680"
+    "count": 311,
+    "last": "0447_pending_invitations_per_studio_expiry.sql",
+    "sha256": "7daad41b09864a0a78679ada5736c7e1dffdc457df832a815aa94d2cc884e769"
   },
   "public": {
     "tables": [
@@ -367,6 +367,7 @@
       "ensure_visit_bill",
       "erase_waitlist_decline_answers",
       "expire_new_client_waitlist_invitation",
+      "expire_pending_invitations",
       "expire_pending_sessions",
       "expire_platform_lead_alerts",
       "export_waitlist_decline_answers",
@@ -457,6 +458,7 @@
       "move_appointment_core",
       "move_or_reassign_appointment",
       "my_pending_invitation",
+      "my_pending_invitations",
       "new_client_waitlist_entries_erase_on_remove",
       "new_client_waitlist_entries_record_event",
       "new_client_waitlist_entries_server_timestamps",
