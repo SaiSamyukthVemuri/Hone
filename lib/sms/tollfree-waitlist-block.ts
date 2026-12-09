@@ -10,7 +10,9 @@ export function isTollFreeSender(e164: string): boolean {
   return NANP_TOLL_FREE.test(e164.replace(/[\s().-]/g, ""));
 }
 
-export function waitlistSmsBlockedForSender(env: NodeJS.ProcessEnv = process.env): boolean {
+export function waitlistSmsBlockedForSender(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
   if (env[TOLLFREE_WAITLIST_SMS_SWITCH] === TOLLFREE_WAITLIST_SMS_LIFTED) return false;
   if ((env.TWILIO_MESSAGING_SERVICE_SID ?? "").trim() !== "") return true;
   return isTollFreeSender((env.TWILIO_FROM_NUMBER ?? "").trim());
