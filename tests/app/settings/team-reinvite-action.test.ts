@@ -11,6 +11,7 @@ const ctx = vi.hoisted(() => ({
   others: [] as Row[],
   afterInsert: null as Row[] | null,
   practitioners: [] as Row[],
+  desk: [] as Row[],
   byId: null as Row | null,
   refreshed: [{ id: "x" }] as unknown[],
   calls: [] as Call[],
@@ -47,6 +48,7 @@ function builder(table: string) {
     }
     if (table === "pending_invitations") return resolve({ data: studioPendingRows(), error: null });
     if (table === "practitioners") return resolve({ data: ctx.practitioners, error: null });
+    if (table === "studio_receptionists") return resolve({ data: ctx.desk, error: null });
     return resolve({ data: [], error: null });
   };
   return b;
@@ -99,6 +101,7 @@ beforeEach(() => {
   ctx.others = [];
   ctx.afterInsert = null;
   ctx.practitioners = [];
+  ctx.desk = [];
   ctx.calls = [];
   ctx.sent = [];
 });
@@ -251,6 +254,17 @@ describe("an address only ever matches itself (exact, case-insensitive)", () => 
   it.each(LOOKALIKES)("%s: an active practitioner with the lookalike address does not block the invite", async (_name, address, lookalike) => {
     ctx.practitioners = [{ id: "p", email: lookalike }];
     expect(await invite("practitioner", address)).toEqual({ ok: true, email: address });
+  });
+
+  it.each(LOOKALIKES)("%s: an active front desk member with the lookalike address does not block a front desk invite", async (_name, address, lookalike) => {
+    ctx.desk = [{ id: "d", email: lookalike }];
+    expect(await invite("receptionist", address)).toEqual({ ok: true, email: address });
+  });
+
+  it("a front desk member stored in another letter case is already on the front desk", async () => {
+    ctx.desk = [{ id: "d", email: EMAIL.toUpperCase() }];
+    expect(await invite("receptionist")).toEqual({ ok: false, error: `${EMAIL} is already on this studio's front desk.` });
+    expect(writes()).toEqual([]);
   });
 
   it("the same address in another letter case is still the same address", async () => {

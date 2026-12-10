@@ -156,17 +156,15 @@ async function issueInvitation(
   }
 
   if (role === "receptionist") {
-    const { data: existingDesk, error: deskErr } = await supabase
+    const { data: activeDesk, error: deskErr } = await supabase
       .from("studio_receptionists")
-      .select("id")
+      .select("id, email")
       .eq("studio_id", studioId)
-      .eq("email", email)
-      .eq("active", true)
-      .maybeSingle();
+      .eq("active", true);
     if (deskErr) {
       return { ok: false, error: "Could not check the front desk team." };
     }
-    if (existingDesk) {
+    if (((activeDesk ?? []) as Array<{ email: string | null }>).some((d) => sameAddress(d.email, email))) {
       return { ok: false, error: `${email} is already on this studio's front desk.` };
     }
   }
