@@ -282,9 +282,9 @@ describe("a studio whose sender does not resolve sends nothing, and the roster s
       expect(html).not.toMatch(/continue|earlier consent|until|data-grace-client|Request text consent|could not be checked/);
     });
   }
-  it("a studio off the SMS allowlist: the not-sending state even with its sender resolved, and nothing is read", async () => {
+  it("a studio off the SMS allowlist with no sender row of its own: the not-sending state, and nothing is read", async () => {
     const calls: string[] = [];
-    const a = senderAdmin(ONE, NOT_PAUSED, calls);
+    const a = senderAdmin({ data: [], error: null }, NOT_PAUSED, calls);
     allow.off = new Set([A]);
     try {
       const sender = await readGraceSender(a, A);

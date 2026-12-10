@@ -40,6 +40,7 @@ const SID = `SM${"ab".repeat(16)}`;
 
 type SenderRead = { data: unknown; error: unknown };
 let senderRead: SenderRead;
+let pauseRead: SenderRead;
 const rpcs: string[] = [];
 const posts: URLSearchParams[] = [];
 
@@ -56,6 +57,7 @@ const admin = {
   rpc: (fn: string, args?: Record<string, unknown>) => {
     rpcs.push(fn);
     if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve(senderRead);
+    if (fn === "studio_sms_pause_state") return Promise.resolve(pauseRead);
     const permission = permissionRpc(fn, args);
     if (permission) return Promise.resolve(permission);
     if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
@@ -71,6 +73,7 @@ beforeEach(() => {
   rpcs.length = 0;
   posts.length = 0;
   senderRead = { data: [], error: null };
+  pauseRead = { data: { paused: false }, error: null };
   for (const k of ENV_KEYS) delete process.env[k];
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = LISTED;
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
@@ -158,6 +161,17 @@ describe("(b) a studio neither allowlisted nor holding an approved sender skips,
       else process.env.TWILIO_FROM_NUMBER = from;
       expect(await reminder(LISTED), String(from)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     }
+    expect(posts).toEqual([]);
+  });
+  it("an allowlisted studio the operator paused does not fall back to the shared sender", async () => {
+    pauseRead = { data: { paused: true }, error: null };
+    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(await invitation(LISTED)).toEqual({ state: "skipped", reason: "no_approved_sender" });
+    expect(posts).toEqual([]);
+  });
+  it("an allowlisted studio whose pause state cannot be read does not fall back either", async () => {
+    pauseRead = { data: null, error: { message: "connection refused" } };
+    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
     expect(posts).toEqual([]);
   });
   it("an unset or malformed allowlist gives nobody the shared sender", async () => {

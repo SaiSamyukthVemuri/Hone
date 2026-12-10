@@ -9,7 +9,6 @@ import { readSmsPermissionFacts } from "./consent-ledger-store";
 import { legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { formatGraceLastDay } from "./legacy-grace-format";
 import { normalizePhoneForSms } from "./phone";
-import { studioMaySendSms } from "./studio-allowlist";
 import { readStudioSmsPauseState } from "./studio-pause";
 import { resolveStudioSmsSender } from "./studio-sender";
 
@@ -42,7 +41,6 @@ const BATCH = 10;
 export type GraceSender = { ok: true; senderE164: string } | { ok: false; paused: boolean };
 
 export async function readGraceSender(admin: SupabaseClient, studioId: string): Promise<GraceSender> {
-  if (!studioMaySendSms(studioId)) return { ok: false, paused: false };
   let resolved: Awaited<ReturnType<typeof resolveStudioSmsSender>> | null = null;
   try {
     resolved = await resolveStudioSmsSender(admin, studioId);

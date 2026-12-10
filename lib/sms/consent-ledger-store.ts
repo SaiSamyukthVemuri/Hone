@@ -16,7 +16,6 @@ import {
   type SmsPermissionFacts,
   type SmsVerdictReason,
 } from "./consent-ledger";
-import { studioMaySendSms } from "./studio-allowlist";
 
 
 export type FactsRead = { ok: true; facts: SmsPermissionFacts } | { ok: false };
@@ -229,7 +228,6 @@ export async function readTextingResumes(
       if (!facts.ok) return { ok: false };
       if (rowStopStands(facts.facts.keywords, sender, rowStopAt, facts.facts.stampExplained === true)) rowStampStands = true;
       if (!sender) continue;
-      if (!studioMaySendSms(row.studio_id)) continue;
       if (!sendsFromThisNumber.has(row.studio_id)) {
         const resolved = await resolveStudioSmsSender(admin, row.studio_id);
         if (!resolved.ok && resolved.reason !== "no_active_sender") return { ok: false };

@@ -13,39 +13,45 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 const CALLERS = ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/join-ack-sms.ts", "lib/waitlist/delivery/sms.ts"];
-describe("every sendSmsSafely caller is behind the studio allowlist", () => {
-  it("the callers are exactly the known, gated set", () => {
+describe("every sendSmsSafely caller sends only from the sender the resolver approved", () => {
+  it("the callers are exactly the known set", () => {
     const callers = [...walk("app"), ...walk("lib"), ...walk("components")]
       .filter((f) => f !== path.join("lib", "sms", "twilio.ts"))
       .filter((f) => /\bsendSmsSafely\s*\(/.test(read(f)))
       .sort();
     expect(callers).toEqual([...CALLERS].sort());
   });
-  it("passesConsentGate checks the allowlist before anything else", () => {
-    const src = read("lib/sms/consent-gate.ts");
-    const body = src.slice(src.indexOf("export function passesConsentGate"));
-    const gate = body.indexOf("if (!studioMaySendSms(studio.id)) return { ok: false, reason: STUDIO_NOT_ALLOWLISTED };");
-    expect(gate).toBeGreaterThan(-1);
-    expect(gate).toBeLessThan(body.indexOf("toggleOn"));
-  });
-  it("appointment texts: every send through the ledger is preceded, in its function, by passesConsentGate", () => {
+  it("appointment texts: every send through the ledger is preceded, in its function, by the consent gate and the sender resolver", () => {
     const src = read("lib/sms/send-appointment.ts");
     const calls = [...src.matchAll(/await sendWithLedgerRow\(/g)].map((m) => m.index ?? 0);
     expect(calls.length).toBeGreaterThan(0);
     for (const at of calls) {
-      const fnStart = src.lastIndexOf("async function ", at);
-      expect(src.slice(fnStart, at), `call at ${at}`).toContain("passesConsentGate(");
+      const fn = src.slice(src.lastIndexOf("async function ", at), at);
+      expect(fn, `call at ${at}`).toContain("passesConsentGate(");
+      expect(fn, `call at ${at}`).toContain("await resolveStudioSmsSender(");
+      expect(fn.indexOf("await resolveStudioSmsSender("), `call at ${at}`).toBeLessThan(fn.indexOf("await claimReminderSmsSend(") === -1 ? fn.length : fn.indexOf("await claimReminderSmsSend("));
     }
     const direct = [...src.matchAll(/sendSmsSafely\(/g)].map((m) => m.index ?? 0);
     for (const at of direct) expect(src.lastIndexOf("async function ", at)).toBe(src.indexOf("async function sendWithLedgerRow"));
   });
-  it("waitlist texts: the allowlist skip comes before the first provider call", () => {
+  it("waitlist texts: the sender is resolved, and a refusal settled, before the first provider call", () => {
     for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
       const src = read(f);
-      const gate = src.indexOf("(studioMaySendSms(args.studio.id) ? null : STUDIO_NOT_ALLOWLISTED)");
-      expect(gate, f).toBeGreaterThan(-1);
-      expect(gate, f).toBeLessThan(src.indexOf("await sendSmsSafely("));
+      const resolve = src.indexOf("await resolveStudioSmsSender(args.admin, args.studio.id)");
+      expect(resolve, f).toBeGreaterThan(-1);
+      expect(resolve, f).toBeLessThan(src.indexOf("await sendSmsSafely("));
     }
+  });
+  it("the allowlist and the shared From number are read only by the resolver's fallback, never by a send path", () => {
+    const readers = (pattern: RegExp) =>
+      [...walk("app"), ...walk("lib"), ...walk("components")].filter((f) => pattern.test(read(f))).sort();
+    expect(readers(/\bcurrentSmsSender\s*\(/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts")]);
+    expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts")]);
+    for (const f of [...CALLERS, "lib/sms/consent-gate.ts"]) expect(read(f), f).not.toContain("studioMaySendSms");
+    const resolver = read("lib/sms/studio-sender.ts");
+    expect(resolver).toContain("if (data.length === 0) return sharedSenderFor(admin, studioId, env);");
+    expect(resolver).toMatch(/if \(pause === "paused"\) return \{ ok: false, reason: "no_active_sender" \};/);
+    expect(resolver.match(/sharedSenderFor\(/g)).toHaveLength(2);
   });
   it("the test-only open gate is never imported by application code", () => {
     for (const f of [...walk("app"), ...walk("lib"), ...walk("components")]) {

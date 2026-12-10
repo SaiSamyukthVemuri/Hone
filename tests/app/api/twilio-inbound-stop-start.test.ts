@@ -84,6 +84,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           if (number === "fail") return Promise.resolve({ data: null, error: { code: "XX" } });
           return Promise.resolve({ data: number ? [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: number }] : [], error: null });
         }
+        if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
         if (fn === "suppress_waitlist_prospects") {
           h.suppressArgs.push(args);
@@ -342,8 +343,9 @@ describe("START", () => {
     expect(xml).not.toContain(START_RESUMED_REPLY);
     expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
   });
-  it("a studio off the SMS allowlist is not counted as resumed: the 'can't turn texts back on' line, never 'back on'", async () => {
+  it("a studio with neither an approved sender nor a place on the SMS allowlist is not counted as resumed: the 'can't turn texts back on' line", async () => {
     h.keywordAnswer = "restored";
+    h.senders = {};
     h.phoneRows = [consentingRow()];
     h.keywords = [lifted];
     h.purposesByStudio = { s1: ["appointment_reminders"] };
@@ -351,16 +353,22 @@ describe("START", () => {
     const xml = await (await say("START")).text();
     expect(xml).not.toContain(START_RESUMED_REPLY);
     expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
-    h.notAllowlisted = new Set();
-    expect(await (await say("START")).text()).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
   });
-  it("a studio with no approved sender is not counted either", async () => {
+  it("an allowlisted studio with no sender row of its own texts from the shared number, so it is counted as resumed", async () => {
     h.keywordAnswer = "restored";
     h.senders = {};
     h.phoneRows = [consentingRow()];
     h.keywords = [lifted];
     h.purposesByStudio = { s1: ["appointment_reminders"] };
-    expect(await (await say("START")).text()).not.toContain(START_RESUMED_REPLY);
+    expect(await (await say("START")).text()).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+  });
+  it("a studio off the allowlist that holds its own approved sender is counted as resumed", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    h.notAllowlisted = new Set(["s1"]);
+    expect(await (await say("START")).text()).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
   });
   it("an unreadable approved sender: the read-back fails closed and says nothing", async () => {
     h.keywordAnswer = "restored";

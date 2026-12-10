@@ -17,7 +17,7 @@ describe("the happy path resolves the STUDIO's own identity", () => {
   it("returns the active sender's messaging service", async () => {
     const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
-    expect(r).toEqual({ ok: true, messagingServiceSid: SID, senderE164: NUMBER });
+    expect(r).toEqual({ ok: true, source: "studio", messagingServiceSid: SID, senderE164: NUMBER });
   });
   it("asks 0423's approved-sender command, not the table", async () => {
     const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
