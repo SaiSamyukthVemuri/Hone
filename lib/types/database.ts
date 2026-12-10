@@ -41,6 +41,8 @@ export type Studio = {
   send_intake_reminders?: boolean;
   auto_mark_no_shows: boolean;
   send_no_show_followup: boolean;
+  send_rebooking_reminders: boolean;
+  rebooking_reminder_weeks: number;
   show_treatment_time_to_clients: boolean;
   public_booking_horizon_months:
     | 1
@@ -328,6 +330,9 @@ export type Appointment = {
   intake_reminder_3d_sent_at: string | null;
   intake_reminder_3d_send_attempts: number;
   intake_reminder_3d_claimed_at: string | null;
+  rebooking_reminder_send_attempts?: number;
+  rebooking_reminder_claimed_at?: string | null;
+  rebooking_reminder_sent_at?: string | null;
   sync_version: number;
   rescheduled_from_appointment_id: string | null;
   rescheduled_to_appointment_id: string | null;
@@ -530,6 +535,7 @@ export type Client = {
   sms_consent_source: "public_booking" | "practitioner" | "import" | null;
   sms_opted_out_at: string | null;
   sms_opt_out_source: "twilio_stop" | "practitioner" | null;
+  optional_email_opted_out_at?: string | null;
   normalized_email: string | null;
 
   portrait_image_id: string | null;

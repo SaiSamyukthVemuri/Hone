@@ -506,6 +506,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/no-show-check/route.ts": {
     GET: "not_staff(cron)",
   },
+  "app/api/cron/rebooking-reminders/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
   "app/api/cron/sweep-note-drafts/route.ts": {
     GET: "not_staff(cron)+admin",
   },
@@ -585,6 +588,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     saveIntakeStepAction: "not_staff(token_link)+admin",
     submitIntakeAction: "not_staff(token_link)+admin",
   },
+  "app/email-opt-out/[token]/actions.ts": {
+    confirmOptionalEmailOptOut: "not_staff(token_link)",
+  },
   "app/invitation/[token]/actions.ts": {
     loadInvitationAction: "not_staff(token_link)",
     requestInvitationProofAction: "not_staff(token_link)",
@@ -639,6 +645,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "list_due_rebooking_reminders",
+  "record_client_optional_email_opt_out",
   "create_studio_tax",
   "end_studio_tax",
   "withdraw_studio_tax",
@@ -887,6 +895,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_calendar_sync_op: "--sD",
   claim_conversion_delivery: "--sD",
   claim_email_send: "--sD",
+  list_due_rebooking_reminders: "--sD",
+  record_client_optional_email_opt_out: "--sD",
   claim_new_client_waitlist_entries: "--sD",
   claim_postcare_send: "--sD",
   claim_reminder_sms_send: "--sD",

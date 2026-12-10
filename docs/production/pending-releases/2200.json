@@ -1,0 +1,6 @@
+{
+  "pr": 2200,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0452_client_rebooking_reminders.sql"],
+  "release_receipt": "01-ops/2200-release-receipt.json"
+}
