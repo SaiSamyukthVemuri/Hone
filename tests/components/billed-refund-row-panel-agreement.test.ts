@@ -88,14 +88,16 @@ function database(s: Scenario) {
   return {
     from(table: string) {
       let ordered = false;
+      let earlierCards = false;
       const q: Record<string, unknown> = {};
       const self = () => q;
       Object.assign(q, {
         select: self, eq: self, is: self, not: self, in: self, range: self, limit: self,
+        or: () => { earlierCards = true; return q; },
         order: () => { ordered = true; return q; },
         maybeSingle: () => Promise.resolve({ data: (tables[table] ?? [])[0] ?? null, error: null }),
         then: (res: (v: unknown) => unknown) => {
-          const rows = tables[table] ?? [];
+          const rows = earlierCards ? [] : tables[table] ?? [];
           return res({ data: table === "payment_refunds" && ordered ? byRequestedAt(rows) : rows, error: null });
         },
       });
