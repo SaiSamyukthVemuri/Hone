@@ -27,7 +27,7 @@ export const GATES: Record<string, RegExp> = {
   platform_admin: /\b(isAdmin|requirePlatformAdmin)\s*\(/,
   portal_session: /\b(getCurrentPortalSession|requirePortalSessionForAction)\s*\(/,
   // verify / resolve / consume CALLS only. Hashing or minting a token, or selecting a token_hash column, is not proof.
-  token_proof: /\b(verifyIntakeToken|verifyCancellationToken|resolveInvitation|consumeOAuthState)\s*\(/,
+  token_proof: /\b(verifyIntakeToken|verifyCancellationToken|resolveInvitation|resolveSmsShortLink|consumeOAuthState)\s*\(/,
   webhook_signature: /\b(validateTwilioFormRequest|constructEvent)\s*\(/,
   cron_secret: /\bisAuthorizedCronRequest\s*\(/,
 };

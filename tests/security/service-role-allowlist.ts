@@ -623,6 +623,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "verifyIntakeToken",
   },
   {
+    path: "app/i/[id]/page.tsx",
+    purpose: "Public, unauthenticated SMS short link resolver.",
+    why: "No session; the short id is a 128-bit bearer credential. resolveSmsShortLink looks up only sha256(id) through the service_role-only resolve_sms_short_link command and opens a destination sealed under the id, then redirects to the long link's own page, which runs its own token checks.",
+    scopeGuard: "resolveSmsShortLink",
+  },
+  {
     path: "app/manage/[token]/actions.ts",
     purpose: "Public, unauthenticated token-scoped route/query.",
     why: "No session; the bearer signed/hashed token is verified (verifyCancellationToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
