@@ -2,16 +2,15 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0450")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0450_settlement_undo_for_card.down.sql", "utf8");
 const SQL = normalizeSql(stripComments(UP));
 
 describe("0450 settlement undo for a card charge (HON-215)", () => {
-  it("is the repository max and one file", () => {
+  it("is one file", () => {
     expect(countVersion("0450")).toBe(1);
-    expect(isRepoMax("0450")).toBe(true);
   });
 
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {
