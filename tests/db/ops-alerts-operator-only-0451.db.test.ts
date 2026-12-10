@@ -120,7 +120,7 @@ describe("0451: ops_alerts is operator-only", () => {
     expect((await adminQuery(`select has_table_privilege('service_role', 'public.ops_alerts', 'maintain') as ok`)).rows[0].ok).toBe(true);
   });
 
-  it("the five SECURITY DEFINER functions are unchanged by it: definer, owned by postgres, pinned search_path, not executable by anon or authenticated", async () => {
+  it("the SECURITY DEFINER functions that name the table are unchanged by it: definer, owned by postgres, pinned search_path, not executable by anon or authenticated", async () => {
     const r = await adminQuery(
       `select p.proname, p.prosecdef, pg_get_userbyid(p.proowner) as owner, p.proconfig::text as cfg,
               has_function_privilege('anon', p.oid, 'execute') as anon_x, has_function_privilege('authenticated', p.oid, 'execute') as auth_x
@@ -128,8 +128,9 @@ describe("0451: ops_alerts is operator-only", () => {
         where n.nspname = 'public' and p.prosrc ilike '%ops_alerts%'
         order by 1`,
     );
-    // Every function whose body names the table, so a new one is noticed here (production read 2026-12-10 found exactly these five).
-    expect(r.rows.map((x) => x.proname)).toEqual(["claim_stripe_account_country_alert", "enqueue_calendar_outbound", "enqueue_calendar_outbound_on_delete", "flag_payment_refund_review", "reminder_sms_unroutable_studios"]);
+    // Every function whose body names the table, so a new one is noticed here (production read 2026-12-10 found the first five).
+    // 0456 list_stuck_payment_refunds (HON-123) reads it only to skip refunds already alerted, returns nothing from it, and is service_role-only.
+    expect(r.rows.map((x) => x.proname)).toEqual(["claim_stripe_account_country_alert", "enqueue_calendar_outbound", "enqueue_calendar_outbound_on_delete", "flag_payment_refund_review", "list_stuck_payment_refunds", "reminder_sms_unroutable_studios"]);
     for (const x of r.rows) {
       expect(x.prosecdef, x.proname).toBe(true);
       expect(x.owner, x.proname).toBe("postgres");

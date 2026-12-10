@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 315,
-    "last": "0453_refund_review_per_failure.sql",
-    "sha256": "e904d3dfd50a333686720cb48ded556875399e24f2a975f86af36e688afba29e"
+    "count": 316,
+    "last": "0456_stuck_payment_refunds_read.sql",
+    "sha256": "fb21b4f70c5eebfd88982dffa0a3b10eed2f5e5e622b972a3654f5d44eaba5f7"
   },
   "public": {
     "tables": [
@@ -437,6 +437,7 @@
       "link_waitlist_followup_appointment",
       "list_dismissed_attention",
       "list_platform_rollout",
+      "list_stuck_payment_refunds",
       "list_waitlist_times_feedback",
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",

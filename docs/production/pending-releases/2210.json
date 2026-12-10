@@ -1,0 +1,6 @@
+{
+  "pr": 2210,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0456_stuck_payment_refunds_read.sql"],
+  "release_receipt": "01-ops/2210-release-receipt.json"
+}

@@ -163,13 +163,14 @@ describe("ops_alerts is written operator-only when it carries money or a client 
     const ALLOWED_RECEIVERS = new Set(["admin", "args.admin", "createAdminClient()"]);
     expect(reads.filter((r) => !ALLOWED_RECEIVERS.has(r.receiver)), "a read whose client is not the service-role client").toEqual([]);
 
-    // 2. A bare `admin` is bound to createAdminClient() in that file; `args.admin` is only the stuck-fee sweep, and its only caller passes
-    //    createAdminClient().
+    // 2. A bare `admin` is bound to createAdminClient() in that file; `args.admin` is only the stuck-fee and stuck-refund sweeps, and their only
+    //    caller passes createAdminClient().
     for (const r of reads.filter((x) => x.receiver === "admin")) {
       expect(TEXT.get(r.file)!, `${r.file}: admin must be createAdminClient()`).toMatch(/\badmin\s*=\s*(await\s+)?createAdminClient\(\)/);
     }
-    expect(reads.filter((r) => r.receiver === "args.admin").map((r) => r.file)).toEqual(["lib/billing/stuck-fee-sweep.ts"]);
+    expect(reads.filter((r) => r.receiver === "args.admin").map((r) => r.file)).toEqual(["lib/billing/stuck-fee-sweep.ts", "lib/billing/stuck-refund-sweep.ts"]);
     expect(TEXT.get("app/api/cron/stuck-fee-sweep/route.ts")!).toMatch(/sweepStuckFeeAttempts\(\{\s*admin:\s*createAdminClient\(\)\s*\}\)/);
+    expect(TEXT.get("app/api/cron/stuck-fee-sweep/route.ts")!).toMatch(/sweepStuckPaymentRefunds\(\{\s*admin:\s*createAdminClient\(\)\s*\}\)/);
 
     // 3. Where the reads live: admin pages, or library code run by crons and the writer. Never the signed-in app, booking, portal or token routes.
     const files = [...new Set(reads.map((r) => r.file))].sort();
@@ -178,6 +179,7 @@ describe("ops_alerts is written operator-only when it carries money or a client 
       "app/admin/ops-alerts/page.tsx",
       "app/admin/payments/manual-review/page.tsx",
       "lib/billing/stuck-fee-sweep.ts",
+      "lib/billing/stuck-refund-sweep.ts",
       "lib/cron/reminder-heartbeat.ts",
       "lib/google-calendar/sync/reconcile-heartbeat.ts",
       "lib/ops/alerts.ts",

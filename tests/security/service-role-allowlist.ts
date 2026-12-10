@@ -145,11 +145,15 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/api/cron/stuck-fee-sweep/route.ts",
-    purpose: "Monitoring for the manual-fee feature: a non-mutating sweep that raises the critical ops alert for a stuck fee attempt.",
+    purpose:
+      "Monitoring for manual fees and partial card refunds: non-mutating sweeps that raise the critical ops alert for a stuck fee attempt " +
+      "or a card refund left pending_stripe (HON-123).",
     why:
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, then calls " +
       "sweepStuckFeeAttempts, which only READS payment_charge_attempts and ops_alerts and writes only an ops_alerts row through " +
-      "recordOpsAlertDurably. It never updates an attempt and never calls Stripe. It returns counts only.",
+      "recordOpsAlertDurably, and sweepStuckPaymentRefunds, which only READS pending card refunds through the service_role-only " +
+      "list_stuck_payment_refunds() (ids, money and timestamps, never the reason) and ops_alerts, and writes only an ops_alerts row the same way. " +
+      "Neither updates an attempt or a refund, and neither calls Stripe. It returns counts only.",
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
