@@ -33,7 +33,10 @@ export type RefundReviewMark = { by: string; on: string };
 export const refundReviewedLabel = (m: RefundReviewMark) => `Refund reviewed by ${m.by} on ${m.on}`;
 export type LedgerReview = { id: string; amountCents: number; settled: boolean };
 export const OBSERVED_REFUND_LABEL = "Refunded in the Stripe dashboard";
-export type VisitLedger = { studioLive?: boolean; cardAssumesLive?: boolean; bill: LedgerBill | null; cards: LedgerCard[]; externals: LedgerExternal[]; refunds: LedgerRefund[]; reviewOpen?: boolean; reviews?: LedgerReview[] };
+export type EarlierCardPayment = { id: string; amountCents: number; chargedAt: string; refundStatus: string | null; refundAmountCents: number | null; refundedAt: string | null; test?: boolean };
+export type VisitLedger = { studioLive?: boolean; cardAssumesLive?: boolean; bill: LedgerBill | null; cards: LedgerCard[]; externals: LedgerExternal[]; refunds: LedgerRefund[]; reviewOpen?: boolean; reviews?: LedgerReview[]; earlier?: EarlierCardPayment[] };
+export const EARLIER_CARD_LABEL = "Earlier card payment (outside this bill)";
+export const EARLIER_REFUND_LABEL = "Earlier card payment refunded (outside this bill)";
 
 export function aggregateRefundGaps(
   attempt: { id: string; amountCents: number; refundStatus: string | null; refundAmountCents: number | null },
@@ -115,6 +118,13 @@ export function refundsReviewed<T extends RefundEntry>(refunds: readonly T[], co
 
 export function historyLines(l: VisitLedger): HistoryLine[] {
   const lines: HistoryLine[] = [];
+  for (const e of l.earlier ?? []) {
+    const test = e.test === true ? { test: true } : {};
+    lines.push({ key: `earlier-card:${e.id}`, label: EARLIER_CARD_LABEL, amountCents: e.amountCents, direction: "in", at: e.chargedAt, status: "received", ...test });
+    if (e.refundStatus === "succeeded" && typeof e.refundAmountCents === "number" && e.refundAmountCents > 0) {
+      lines.push({ key: `earlier-refund:${e.id}`, label: EARLIER_REFUND_LABEL, amountCents: e.refundAmountCents, direction: "out", at: e.refundedAt ?? e.chargedAt, status: "received", ...test });
+    }
+  }
   for (const c of l.cards) {
     lines.push({
       key: `card:${c.id}`, label: c.test ? TEST_PAYMENT_LABEL : "Card", test: c.test === true, amountCents: c.amountCents, direction: "in", at: c.at,
