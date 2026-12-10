@@ -195,10 +195,9 @@ export async function POST(req: Request): Promise<Response> {
     });
     stopDoneTwiml = messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY);
   }
-  if (stopRecorded === "error") {
-    logError("twilio_inbound_stop_record_failed", { messageSid });
-    return NextResponse.json({ ok: false }, { status: 500 });
-  }
+  // Constraint: a ledger failure still stamps the client and waitlist rows below, then answers 500 so Twilio retries.
+  const stopLedgerFailed = stopRecorded === "error";
+  if (stopLedgerFailed) logError("twilio_inbound_stop_record_failed", { messageSid });
 
   let matchedClients: Array<{ id: string; studio_id: string }> = [];
   let alreadyOptedOutCount = 0;
@@ -363,6 +362,8 @@ export async function POST(req: Request): Promise<Response> {
       });
     }
   }
+
+  if (stopLedgerFailed) return NextResponse.json({ ok: false }, { status: 500 });
 
   if (
     (!stopLifted && clientScanFailed) ||
