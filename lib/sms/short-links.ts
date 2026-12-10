@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type SmsShortLinkPurpose = "intake" | "manage" | "waitlist_invitation";
 
 export const SMS_SHORT_LINK_PATH = "/i/";
-// Security: 128 bits from the CSPRNG. Never sequential and never derived from any client, studio or appointment id.
+// Security: 128 CSPRNG bits; never sequential, never derived from a client, studio or appointment id.
 export const SMS_SHORT_ID_LENGTH = 22;
 const SHORT_ID_BYTES = 16;
 const SHORT_ID_RE = /^[A-Za-z0-9_-]{22}$/;
@@ -76,8 +76,7 @@ function logIssue(outcome: string): void {
   } catch { }
 }
 
-// Returns the short URL, or the long URL unchanged whenever a short link cannot be issued (0448 not applied, a timeout, an
-// unexpected shape). The long URL is never logged.
+// Constraint: any failure (0448 not applied, a timeout) returns the long URL; neither URL is logged.
 export async function shortenSmsLink(args: {
   admin: SupabaseClient;
   studioId: string;
@@ -124,9 +123,7 @@ function logMiss(): void {
   } catch { }
 }
 
-// Returns the destination path for a live short link, or null; the caller answers every null the same way.
-// Security: every miss takes the same path (one lookup, one log line carrying no part, prefix or hash of the id), so a
-// malformed, unknown, expired or unreadable id cannot be told apart by answer, log or timing.
+// Security: every miss is one lookup and one log line with no part, prefix or hash of the id.
 export async function resolveSmsShortLink(admin: SupabaseClient, shortId: unknown): Promise<string | null> {
   const path = await lookup(admin, shortId);
   if (path === null) logMiss();
