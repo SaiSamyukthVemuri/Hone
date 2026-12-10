@@ -1,0 +1,6 @@
+{
+  "pr": 2192,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0450_settlement_undo_for_card.sql"],
+  "release_receipt": "01-ops/2192-release-receipt.json"
+}
