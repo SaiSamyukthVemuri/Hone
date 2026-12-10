@@ -1013,6 +1013,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   replace_waitlist_invitation: "--sD",
   record_refund_sent: "--sD",
   request_payment_refund: "-u-D",
+  requeue_platform_lead_alert: "--sD",
   request_waitlist_withdrawal: "--sD",
   reschedule_appointment_v2: "--sD",
   resolve_payment_refund_review: "-u-D",
