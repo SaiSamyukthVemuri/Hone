@@ -3,7 +3,7 @@
   "migrations": {
     "count": 314,
     "last": "0452_client_rebooking_reminders.sql",
-    "sha256": "13e45c9fd8d213cf72e0c21f9784e4f9e72f1b11691c2101481cf2f538f0288d"
+    "sha256": "4aea9b5b0ae2efea64133503802343e27f5f397f456c1bad0ebd487a44e0dd82"
   },
   "public": {
     "tables": [

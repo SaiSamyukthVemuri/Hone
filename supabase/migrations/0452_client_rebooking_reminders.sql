@@ -66,11 +66,6 @@ alter table public.studios
   add constraint studios_rebooking_reminder_weeks_ck
     check (rebooking_reminder_weeks between 2 and 52);
 
-comment on column public.studios.send_rebooking_reminders is
-  'HON-223: email clients who have not rebooked. Operator-only (guard_rebooking_reminder_activation); off by default.';
-comment on column public.studios.rebooking_reminder_weeks is
-  'HON-223: weeks after the last completed visit (studio-local dates) before a rebooking reminder is due.';
-
 create or replace function public.guard_rebooking_reminder_activation()
 returns trigger
 language plpgsql
