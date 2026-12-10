@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 311,
+    "count": 312,
     "last": "0447_pending_invitations_per_studio_expiry.sql",
-    "sha256": "7daad41b09864a0a78679ada5736c7e1dffdc457df832a815aa94d2cc884e769"
+    "sha256": "8be8db878eb3c170aa35e96b711652aa213e0e935caf91b1c63f8f91f387574d"
   },
   "public": {
     "tables": [
@@ -478,6 +478,7 @@
       "payment_charge_attempts_claimed_at_guard",
       "payment_charge_attempts_jurisdiction_guard",
       "payment_charge_attempts_money_immutable",
+      "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
       "payment_refund_money",
