@@ -225,6 +225,17 @@ describe("the sweep checks a toll-free number's verification, not an A2P campaig
       expect(d.writes).toEqual([]);
       expect(alerts).toHaveLength(1);
     });
+    it.each(["provider_timeout", "provider_unavailable", "provider_rate_limited", "provider_network"] as const)(
+      "a provider error (%s) leaves an approved row approved, writes nothing, and the sender keeps resolving",
+      async (code) => {
+        provider = new FakeSmsProvisioningProvider({ tollfreeReadFails: code });
+        const d = db({ registration: approved() });
+        expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
+        expect(d.writes).toEqual([]);
+        expect(d.registration()!.status).toBe("approved");
+        expect((await d.admin.rpc("resolve_approved_studio_sms_sender", { p_studio_id: STUDIO })).data).toHaveLength(1);
+      },
+    );
     it("a row that was never approved is left as it is when nothing is filed", async () => {
       provider.script.tollfreeVerifications = {};
       const d = db({ registration: { ...approved(), status: "rejected", missing_information: "Carrier codes: 30485" } });
@@ -319,13 +330,31 @@ describe("the owner's status card for a toll-free number", () => {
 
   it("reads only THIS live active sender's toll-free verification, for this exact number", () => {
     expect(verificationForSender(state([reg()]), TOLL_FREE)).toEqual({ status: "rejected", reason: "Carrier codes: 30485" });
-    expect(verificationForSender(state([reg({ sender_id: "other" })]), TOLL_FREE)).toBeNull();
-    expect(verificationForSender(state([reg({ phone_number: "+18445550999" })]), TOLL_FREE)).toBeNull();
-    expect(verificationForSender(state([reg({ kind: "us_10dlc" })]), TOLL_FREE)).toBeNull();
+    const notFiled = { status: "not_filed", reason: null };
+    expect(verificationForSender(state([reg({ sender_id: "other" })]), TOLL_FREE)).toEqual(notFiled);
+    expect(verificationForSender(state([reg({ phone_number: "+18445550999" })]), TOLL_FREE)).toEqual(notFiled);
+    expect(verificationForSender(state([reg({ kind: "us_10dlc" })]), TOLL_FREE)).toEqual(notFiled);
     expect(verificationForSender(state([reg({ status: "bogus" })]), TOLL_FREE)).toBeNull();
     expect(verificationForSender(state([reg()]), "+12125550123")).toBeNull();
     expect(verificationForSender(state([reg()], []), TOLL_FREE)).toBeNull();
     for (const bad of [null, "x", { senders: [] }]) expect(verificationForSender(bad, TOLL_FREE)).toBeNull();
+  });
+  describe("no verification on file: the card does not say one is waiting", () => {
+    it("no row for this sender, or the pending row a revoke leaves (no reference), reads as not filed", () => {
+      expect(verificationForSender(state([]), TOLL_FREE)).toEqual({ status: "not_filed", reason: null });
+      expect(verificationForSender(state([reg({ status: "pending", missing_information: null, provider_reference: null })]), TOLL_FREE)).toEqual({ status: "not_filed", reason: null });
+      expect(verificationForSender(state([reg({ status: "pending", missing_information: null, provider_reference: HH })]), TOLL_FREE)).toEqual({ status: "pending", reason: null });
+      expect(senderApproval(none, TOLL_FREE, "not_filed")).toBe("not_filed");
+    });
+    it.each(["none", "shared"] as const)("texting %s: says nothing is on file, never that texts move once the carrier verifies, and routes to support once", (t) => {
+      const v = presentSenderStatus(active, "not_filed", t);
+      expect(v.headline).toBe("No toll-free verification on file");
+      expect(v.headline).not.toMatch(/waiting/i);
+      expect(v.detail).not.toMatch(/once the carrier verifies|waiting|passed a send test\. Texts to clients move/i);
+      expect(v.detail).not.toMatch(/Contact Hone support/i);
+      expect(v.recovery).toBe("support");
+      expect(v.detail).toMatch(t === "shared" ? /Hone's shared number/ : /sends no texts/i);
+    });
   });
   it("approval: pending, needs changes, rejected and suspended come from the recorded verification", () => {
     expect(senderApproval(none, TOLL_FREE, "pending")).toBe("pending");

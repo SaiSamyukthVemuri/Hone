@@ -49,6 +49,61 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({ ok: true, verification: { ...NONE, numberOwned: false } });
     expect(calls).toHaveLength(1);
   });
+  describe("an outage is a provider error, never a reason to revoke an approval", () => {
+    const abort = () =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          calls.push({ url: String(url), method: "GET" });
+          throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        }),
+      );
+    it("a lookup that times out is provider_timeout, not 'not owned', and the list is never read", async () => {
+      abort();
+      expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_timeout" });
+      expect(calls).toHaveLength(1);
+    });
+    it.each([
+      [500, "provider_unavailable"],
+      [503, "provider_unavailable"],
+      [429, "provider_rate_limited"],
+      [401, "provider_unauthorized"],
+      [404, "provider_rejected"],
+    ])("a lookup answering %i is %s, not 'not owned', even with an empty number list", async (status, code) => {
+      stubFetch([{ status, json: { incoming_phone_numbers: [] } }]);
+      expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code });
+      expect(calls).toHaveLength(1);
+    });
+    it("a lookup with no number list at all is unparseable, not 'not owned'", async () => {
+      stubFetch([{ status: 200, json: {} }]);
+      expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_response_unparseable" });
+    });
+    it.each([
+      [500, "provider_unavailable"],
+      [429, "provider_rate_limited"],
+      [404, "provider_rejected"],
+    ])("a list request answering %i is %s, not 'no verification', even with an empty list", async (status, code) => {
+      stubFetch([owned, { status, json: { verifications: [] } }]);
+      expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code });
+      expect(calls).toHaveLength(2);
+    });
+    it("a list request that times out is provider_timeout, not 'no verification'", async () => {
+      let i = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          calls.push({ url: String(url), method: "GET" });
+          if (i++ === 0) return { ok: true, status: 200, json: async () => owned.json } as unknown as Response;
+          throw Object.assign(new Error("aborted"), { name: "AbortError" });
+        }),
+      );
+      expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_timeout" });
+    });
+    it("a list with no verifications field is unparseable, not 'no verification'", async () => {
+      stubFetch([owned, { status: 200, json: {} }]);
+      expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_response_unparseable" });
+    });
+  });
   it("two numbers answering one lookup is a mismatch, never a guess", async () => {
     stubFetch([{ status: 200, json: { incoming_phone_numbers: [{ sid: PN, phone_number: NUMBER }, { sid: `PN${"c".repeat(32)}`, phone_number: NUMBER }] } }]);
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_resource_mismatch" });

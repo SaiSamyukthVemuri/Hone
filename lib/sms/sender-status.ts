@@ -89,7 +89,7 @@ export type SenderStatusView = {
   lastTestOkAt: string | null;
 };
 
-export type SenderApproval = "approved" | "pending" | "needs_changes" | "rejected" | "suspended" | "paused" | "unknown";
+export type SenderApproval = "approved" | "pending" | "not_filed" | "needs_changes" | "rejected" | "suspended" | "paused" | "unknown";
 
 export type SenderTexting = "shared" | "none" | "paused";
 
@@ -110,6 +110,7 @@ export function senderApproval(
   if (campaignStatus === "failed" || campaignStatus === "rejected") return "rejected";
   if (campaignStatus === "requires_information") return "needs_changes";
   if (campaignStatus === "suspended") return "suspended";
+  if (campaignStatus === "not_filed") return "not_filed";
   return "pending";
 }
 
@@ -144,10 +145,11 @@ export function verificationForSender(state: unknown, phoneNumber: string | null
   if (!Array.isArray(senders) || !Array.isArray(registrations)) return null;
   const live = senders as Array<{ id?: unknown; status?: unknown; phone_number?: unknown }>;
   if (live.length !== 1 || live[0].status !== "active" || live[0].phone_number !== phoneNumber || typeof live[0].id !== "string") return null;
-  const reg = (registrations as Array<{ sender_id?: unknown; phone_number?: unknown; kind?: unknown; status?: unknown; missing_information?: unknown }>).find(
-    (r) => r.sender_id === live[0].id && r.phone_number === phoneNumber && r.kind === "toll_free_verification",
-  );
-  if (!reg || typeof reg.status !== "string" || !RECORDED_VERIFICATION_STATUSES.has(reg.status)) return null;
+  const reg = (
+    registrations as Array<{ sender_id?: unknown; phone_number?: unknown; kind?: unknown; status?: unknown; missing_information?: unknown; provider_reference?: unknown }>
+  ).find((r) => r.sender_id === live[0].id && r.phone_number === phoneNumber && r.kind === "toll_free_verification");
+  if (!reg || (reg.status === "pending" && reg.provider_reference == null)) return { status: "not_filed", reason: null };
+  if (typeof reg.status !== "string" || !RECORDED_VERIFICATION_STATUSES.has(reg.status)) return null;
   return { status: reg.status, reason: typeof reg.missing_information === "string" ? reg.missing_information : null };
 }
 
@@ -167,6 +169,11 @@ function tollFreeCopy(approval: SenderApproval, texting: SenderTexting): { headl
       return {
         headline: "Waiting for toll-free verification",
         detail: `This number passed a send test. Texts to clients move to it once the carrier verifies it; ${until}`,
+      };
+    case "not_filed":
+      return {
+        headline: "No toll-free verification on file",
+        detail: `This number passed a send test, but no toll-free verification is on file for it, so it cannot text clients yet; ${until}`,
       };
     case "needs_changes":
       return {
@@ -197,6 +204,7 @@ function activeCopy(approval: SenderApproval, texting: SenderTexting): { headlin
         detail: "This studio has its own number. It passed a send test and the carrier has approved it, so texts to clients leave from it.",
       };
     case "pending":
+    case "not_filed":
       return {
         headline: "Waiting for carrier approval",
         detail: shared
@@ -322,7 +330,9 @@ export function presentSenderStatus(
         detail: copy.detail,
         phoneNumber: row.phone_number,
         recovery:
-          approval === "rejected" || approval === "needs_changes" || approval === "suspended" || approval === "paused" ? "support" : "none",
+          approval === "rejected" || approval === "needs_changes" || approval === "suspended" || approval === "paused" || approval === "not_filed"
+            ? "support"
+            : "none",
         errorCode: approval === "rejected" || approval === "needs_changes" ? reason : null,
         lastTestOkAt: row.last_test_ok_at,
       };
