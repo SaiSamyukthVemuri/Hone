@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ilikeExact, listTeamInvitations, planInvitation } from "@/lib/team/invitation-plan";
+import { listTeamInvitations, planInvitation, sameAddress } from "@/lib/team/invitation-plan";
 import type { PendingInvitation } from "@/lib/types/database";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
@@ -79,9 +79,12 @@ describe("listTeamInvitations: the team page shows an expired invitation as expi
   });
 });
 
-describe("ilikeExact", () => {
-  it("escapes the LIKE wildcards and the escape character, and nothing else", () => {
-    expect(ilikeExact("a_b%c\\d@Example.test")).toBe("a\\_b\\%c\\\\d@Example.test");
-    expect(ilikeExact("plain@example.test")).toBe("plain@example.test");
+describe("sameAddress", () => {
+  it("is exact apart from letter case and surrounding space; LIKE wildcards are plain characters", () => {
+    expect(sameAddress(" Person@Example.TEST ", "person@example.test")).toBe(true);
+    for (const [a, b] of [["alice@x.test", "a*e@x.test"], ["alice@x.test", "a%e@x.test"], ["axb@x.test", "a_b@x.test"], ["ab@x.test", "a\\b@x.test"]]) {
+      expect(sameAddress(a, b), b).toBe(false);
+    }
+    expect(sameAddress(null, "a@x.test")).toBe(false);
   });
 });

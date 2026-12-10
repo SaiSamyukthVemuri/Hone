@@ -4,10 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // has expired succeeds, and inviting one whose invitation is still open refreshes it in place. Before 0447 the
 // rows carry no expires_at and the action refuses exactly as it did.
 
-type Call = { op: string; values?: unknown; filters: Array<[string, unknown]> };
+type Call = { table: string; op: string; values?: unknown; filters: Array<[string, unknown]> };
+type Row = Record<string, unknown>;
 const ctx = vi.hoisted(() => ({
-  open: null as Record<string, unknown> | null,
-  byId: null as Record<string, unknown> | null,
+  open: null as Row | null,
+  others: [] as Row[],
+  afterInsert: null as Row[] | null,
+  practitioners: [] as Row[],
+  byId: null as Row | null,
   refreshed: [{ id: "x" }] as unknown[],
   calls: [] as Call[],
   sent: [] as string[],
@@ -16,20 +20,15 @@ const ctx = vi.hoisted(() => ({
   insertError: null as { code: string; message: string } | null,
 }));
 
-function likeMatches(pattern: string, value: string): boolean {
-  let re = "";
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-    if (c === "\\") re += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    else if (c === "%") re += ".*";
-    else if (c === "_") re += ".";
-    else re += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${re}$`, "i").test(value);
+// The fake answers every pending read with ALL of the studio's pending rows, like the coarse query the code sends,
+// so only the code's own exact address comparison can pick the right one.
+function studioPendingRows(): Row[] {
+  if (ctx.afterInsert && ctx.calls.some((c) => c.op === "insert")) return ctx.afterInsert;
+  return [...ctx.others, ...(ctx.open ? [{ email: EMAIL, ...ctx.open }] : [])];
 }
 
 function builder(table: string) {
-  const call: Call = { op: "select", filters: [] };
+  const call: Call = { table, op: "select", filters: [] };
   ctx.calls.push(call);
   const b: Record<string, unknown> = {};
   for (const m of ["eq", "ilike", "in"]) {
@@ -39,14 +38,17 @@ function builder(table: string) {
   b.update = (values: unknown) => ((call.op = "update"), (call.values = values), b);
   b.insert = async (values: unknown) => ((call.op = "insert"), (call.values = values), { error: ctx.insertError });
   b.maybeSingle = async () => {
-    if (table !== "pending_invitations") return { data: null, error: null };
-    if (call.filters.some(([f]) => f === "eq:id")) return { data: ctx.byId, error: null };
-    const pattern = call.filters.find(([f]) => f === "ilike:email")?.[1] as string;
-    const open = ctx.open && likeMatches(pattern, String(ctx.open.email ?? EMAIL)) ? ctx.open : null;
-    return { data: open, error: null };
+    if (table === "pending_invitations" && call.filters.some(([f]) => f === "eq:id")) return { data: ctx.byId, error: null };
+    return { data: null, error: null };
   };
-  b.then = (resolve: (v: unknown) => void) =>
-    resolve(call.op === "update" && "expires_at" in (call.values as object) ? { data: ctx.refreshed, error: null } : { error: null });
+  b.then = (resolve: (v: unknown) => void) => {
+    if (call.op === "update") {
+      return resolve("expires_at" in (call.values as object) ? { data: ctx.refreshed, error: null } : { error: null });
+    }
+    if (table === "pending_invitations") return resolve({ data: studioPendingRows(), error: null });
+    if (table === "practitioners") return resolve({ data: ctx.practitioners, error: null });
+    return resolve({ data: [], error: null });
+  };
   return b;
 }
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -94,6 +96,9 @@ beforeEach(() => {
   ctx.texts = [];
   ctx.capAllowed = true;
   ctx.insertError = null;
+  ctx.others = [];
+  ctx.afterInsert = null;
+  ctx.practitioners = [];
   ctx.calls = [];
   ctx.sent = [];
 });
@@ -109,10 +114,11 @@ describe("before 0447 (no expires_at on the row), the invite action is unchanged
     expect(ctx.sent).toEqual([]);
   });
 
-  it("the open-invitation read selects every column, so it never names expires_at before the column exists", async () => {
+  it("the open-invitation read selects every column of this studio's pending rows: no expires_at filter, no address pattern", async () => {
     await invite();
-    const read = ctx.calls.find((c) => c.filters.some(([f, v]) => f === "eq:status" && v === "pending"));
-    expect(read?.filters).toEqual([["eq:studio_id", "studio-1"], ["ilike:email", EMAIL], ["eq:status", "pending"]]);
+    const read = ctx.calls.find((c) => c.table === "pending_invitations" && c.op === "select");
+    expect(read?.filters).toEqual([["eq:studio_id", "studio-1"], ["eq:status", "pending"]]);
+    expect(ctx.calls.flatMap((c) => c.filters).filter(([f]) => f.startsWith("ilike:"))).toEqual([]);
   });
 
   it("no open invitation: one insert and one email, as before", async () => {
@@ -209,14 +215,16 @@ describe("after 0447", () => {
     expect(ctx.texts[0]).not.toContain("Old name");
   });
 
-  it("a concurrent invite at this studio (23505 on the per-studio index) asks for a reload, not support", async () => {
-    ctx.insertError = { code: "23505", message: 'duplicate key value violates unique constraint "pending_invitations_studio_email_pending_unique"' };
+  it("a 23505 whose conflicting row is in this studio asks for a reload, before or after 0447", async () => {
+    ctx.insertError = { code: "23505", message: "duplicate key value violates unique constraint" };
+    ctx.afterInsert = [{ id: "theirs", email: EMAIL.toUpperCase(), role: "practitioner", status: "pending" }];
     expect(await invite()).toEqual({ ok: false, error: `Someone at this studio just invited ${EMAIL}. Reload the page to see that invitation.` });
     expect(ctx.sent).toEqual([]);
   });
 
-  it("before 0447 a 23505 on the per-email index keeps today's support message", async () => {
-    ctx.insertError = { code: "23505", message: 'duplicate key value violates unique constraint "pending_invitations_email_pending_unique"' };
+  it("a 23505 with no conflicting row in this studio (before 0447: another studio's invitation) keeps the support message", async () => {
+    ctx.insertError = { code: "23505", message: "duplicate key value violates unique constraint" };
+    ctx.afterInsert = [{ id: "someone-else", email: "other@example.test", role: "practitioner", status: "pending" }];
     expect(await invite()).toEqual({
       ok: false,
       error: `${EMAIL} can't be invited right now because an earlier invitation to this address is still open. Contact Hone support to clear it, then invite them again.`,
@@ -224,18 +232,35 @@ describe("after 0447", () => {
   });
 });
 
-describe("an address with LIKE wildcards only matches itself", () => {
-  it("inviting a_b while axb has a live invitation inserts for a_b and leaves axb alone", async () => {
-    ctx.open = { id: "axb-live", email: "axb@example.test", role: "practitioner", status: "pending", expires_at: future() };
-    expect(await invite("practitioner", "a_b@example.test")).toEqual({ ok: true, email: "a_b@example.test" });
-    expect(writes()).toEqual([{ op: "insert", values: expect.objectContaining({ email: "a_b@example.test" }) }]);
-    expect(ctx.sent).toEqual(["a_b@example.test"]);
+// Each pair: the address invited, and a different address that a LIKE pattern built from it would match.
+const LOOKALIKES = [
+  ["star", "a*e@example.test", "alice@example.test"],
+  ["percent", "a%e@example.test", "alice@example.test"],
+  ["underscore", "a_b@example.test", "axb@example.test"],
+  ["backslash", "a\\b@example.test", "ab@example.test"],
+] as const;
+
+describe("an address only ever matches itself (exact, case-insensitive)", () => {
+  it.each(LOOKALIKES)("%s: a live invitation for the lookalike is left alone and the address gets its own row", async (_name, address, lookalike) => {
+    ctx.others = [{ id: "lookalike-live", email: lookalike, role: "practitioner", status: "pending", expires_at: future() }];
+    expect(await invite("practitioner", address)).toEqual({ ok: true, email: address });
+    expect(writes()).toEqual([{ op: "insert", values: expect.objectContaining({ email: address }) }]);
+    expect(ctx.sent).toEqual([address]);
   });
 
-  it("a % in the address is literal too", async () => {
-    ctx.open = { id: "other", email: "a-anything-b@example.test", role: "practitioner", status: "pending", expires_at: future() };
-    expect(await invite("practitioner", "a%b@example.test")).toEqual({ ok: true, email: "a%b@example.test" });
-    expect(writes().map((w) => w.op)).toEqual(["insert"]);
+  it.each(LOOKALIKES)("%s: an active practitioner with the lookalike address does not block the invite", async (_name, address, lookalike) => {
+    ctx.practitioners = [{ id: "p", email: lookalike }];
+    expect(await invite("practitioner", address)).toEqual({ ok: true, email: address });
+  });
+
+  it("the same address in another letter case is still the same address", async () => {
+    ctx.others = [{ id: "mine", email: EMAIL.toUpperCase(), role: "practitioner", status: "pending", expires_at: future() }];
+    ctx.practitioners = [];
+    expect(await invite()).toEqual({ ok: true, email: EMAIL });
+    expect(writes().map((w) => w.op)).toEqual(["update"]);
+    ctx.calls = [];
+    ctx.practitioners = [{ id: "p", email: ` ${EMAIL.toUpperCase()} ` }];
+    expect((await invite()).ok).toBe(false);
   });
 });
 

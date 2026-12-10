@@ -4,10 +4,7 @@ import {
   requirePractitionerWithStudio,
   getPractitionersForStudio,
 } from "@/lib/supabase/queries";
-import type {
-  PendingInvitation,
-  Practitioner,
-} from "@/lib/types/database";
+import type { Practitioner } from "@/lib/types/database";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
@@ -15,9 +12,8 @@ import {
   revokeInvitationAction,
 } from "./actions";
 import {
-  RECENT_INVITATION_HISTORY_MS,
-  RECENT_INVITATION_HISTORY_ROWS,
   listTeamInvitations,
+  readTeamInvitations,
   type ListedInvitation,
 } from "@/lib/team/invitation-plan";
 import { ReceptionistActiveForm } from "./ReceptionistActiveForm";
@@ -62,31 +58,10 @@ function relativeTime(iso: string): string {
 async function getPendingInvitations(
   studioId: string,
 ): Promise<ListedInvitation[]> {
-  const supabase = await createClient();
   const now = new Date();
-  const [pending, recent] = await Promise.all([
-    supabase
-      .from("pending_invitations")
-      .select("*")
-      .eq("studio_id", studioId)
-      .eq("status", "pending")
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("pending_invitations")
-      .select("*")
-      .eq("studio_id", studioId)
-      .neq("status", "pending")
-      .gte("created_at", new Date(now.getTime() - RECENT_INVITATION_HISTORY_MS).toISOString())
-      .order("created_at", { ascending: false })
-      .limit(RECENT_INVITATION_HISTORY_ROWS),
-  ]);
-  const error = pending.error ?? recent.error;
-  if (error)
-    throw new Error(`Failed to load invitations: ${dbErrorCode(error)}`);
-  return listTeamInvitations(
-    [...(pending.data ?? []), ...(recent.data ?? [])] as PendingInvitation[],
-    now,
-  );
+  const read = await readTeamInvitations(await createClient(), studioId, now);
+  if (!read.ok) throw new Error(`Failed to load invitations: ${read.code}`);
+  return listTeamInvitations(read.rows, now);
 }
 
 export default async function TeamSettingsPage() {

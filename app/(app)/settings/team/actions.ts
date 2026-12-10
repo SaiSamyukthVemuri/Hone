@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import type { InvitationRole, PendingInvitation } from "@/lib/types/database";
-import { ilikeExact, planInvitation, readOpenInvitation, writeInvitation } from "@/lib/team/invitation-plan";
+import { planInvitation, readOpenInvitation, sameAddress, writeInvitation } from "@/lib/team/invitation-plan";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -137,16 +137,17 @@ async function issueInvitation(
 ): Promise<InviteResult> {
   const supabase = await createClient();
 
-  const { data: existingPractitioner, error: existingErr } = await supabase
+  const { data: activePractitioners, error: existingErr } = await supabase
     .from("practitioners")
-    .select("id")
+    .select("id, email")
     .eq("studio_id", studioId)
-    .ilike("email", ilikeExact(email))
-    .eq("active", true)
-    .maybeSingle();
+    .eq("active", true);
   if (existingErr) {
     return { ok: false, error: "Could not check existing practitioners." };
   }
+  const existingPractitioner = ((activePractitioners ?? []) as Array<{ email: string | null }>).some((p) =>
+    sameAddress(p.email, email),
+  );
   if (existingPractitioner) {
     return {
       ok: false,

@@ -3,17 +3,17 @@ import type { InvitationRole, PendingInvitation } from "@/lib/types/database";
 import { isLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 import { seatRefusalMessage } from "@/lib/team-seats/errors";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
+import { dbErrorCode } from "@/lib/logging/error-class";
 
 export const INVITATION_LIFETIME_MS = 14 * 24 * 60 * 60 * 1000;
 export const EXPIRED_INVITATION_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
-// Constraint: no expires_at filter, so this works before 0447; 90 days covers 30 shown + 14 lifetime.
-export const RECENT_INVITATION_HISTORY_MS = 90 * 24 * 60 * 60 * 1000;
-export const RECENT_INVITATION_HISTORY_ROWS = 200;
+export const INVITATION_HISTORY_ROWS = 200;
+const PG_UNDEFINED_COLUMN = "42703";
 
 export type OpenInvitation = Pick<PendingInvitation, "id" | "role" | "expires_at"> & { display_name?: string | null };
 
-export function ilikeExact(value: string): string {
-  return value.replace(/[\\%_]/g, "\\$&");
+export function sameAddress(stored: string | null | undefined, email: string): boolean {
+  return typeof stored === "string" && stored.trim().toLowerCase() === email.trim().toLowerCase();
 }
 
 // Constraint: an open row without expires_at predates 0447, so it is refused exactly as before the apply.
@@ -41,7 +41,6 @@ export type InvitationFields = {
 
 const PG_UNIQUE_VIOLATION = "23505";
 const PG_RAISE_EXCEPTION = "P0001";
-const PER_STUDIO_PENDING_INDEX = /pending_invitations_studio_email_pending_unique/;
 
 export type InvitationWrite =
   | { ok: true }
@@ -61,19 +60,15 @@ export async function readOpenInvitation(
     .from("pending_invitations")
     .select("*")
     .eq("studio_id", studioId)
-    .ilike("email", ilikeExact(email))
-    .eq("status", "pending")
-    .maybeSingle();
+    .eq("status", "pending");
   if (error) return { ok: false };
-  return { ok: true, open: (data as OpenInvitation | null) ?? null };
+  const rows = (data ?? []) as Array<OpenInvitation & { email: string }>;
+  return { ok: true, open: rows.find((row) => sameAddress(row.email, email)) ?? null };
 }
 
-function writeRefused(error: PostgrestError, duplicateMeansOpen: boolean): InvitationWrite {
+function writeRefused(error: PostgrestError): InvitationWrite {
   const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
   if (seatRefusal) return { ok: false, reason: "refused", message: seatRefusal };
-  if (duplicateMeansOpen && error.code === PG_UNIQUE_VIOLATION) {
-    return { ok: false, reason: PER_STUDIO_PENDING_INDEX.test(error.message) ? "duplicate_here" : "duplicate_elsewhere" };
-  }
   return { ok: false, reason: "refused", message: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };
 }
 
@@ -94,7 +89,7 @@ export async function writeInvitation(
       .eq("studio_id", fields.studioId)
       .eq("status", "pending")
       .select("id");
-    if (refreshed.error) return writeRefused(refreshed.error, false);
+    if (refreshed.error) return writeRefused(refreshed.error);
     return refreshed.data && refreshed.data.length === 1 ? { ok: true } : { ok: false, reason: "changed" };
   }
   if (plan.kind === "replace_expired") {
@@ -104,7 +99,7 @@ export async function writeInvitation(
       .eq("id", plan.id)
       .eq("studio_id", fields.studioId)
       .eq("status", "pending");
-    if (expired.error) return writeRefused(expired.error, false);
+    if (expired.error) return writeRefused(expired.error);
   }
   const inserted = await supabase.from("pending_invitations").insert({
     studio_id: fields.studioId,
@@ -114,7 +109,37 @@ export async function writeInvitation(
     display_name: fields.displayName,
     status: "pending",
   });
-  return inserted.error ? writeRefused(inserted.error, true) : { ok: true };
+  if (!inserted.error) return { ok: true };
+  if (inserted.error.code !== PG_UNIQUE_VIOLATION) return writeRefused(inserted.error);
+  const conflict = await readOpenInvitation(supabase, fields.studioId, fields.email);
+  return { ok: false, reason: conflict.ok && conflict.open ? "duplicate_here" : "duplicate_elsewhere" };
+}
+
+// Constraint: before 0447 expires_at is missing (42703); only pending rows are shown then, as before.
+export async function readTeamInvitations(
+  supabase: Db,
+  studioId: string,
+  now: Date,
+): Promise<{ ok: true; rows: PendingInvitation[] } | { ok: false; code: string }> {
+  const [pending, history] = await Promise.all([
+    supabase
+      .from("pending_invitations")
+      .select("*")
+      .eq("studio_id", studioId)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("pending_invitations")
+      .select("*")
+      .eq("studio_id", studioId)
+      .neq("status", "pending")
+      .gte("expires_at", new Date(now.getTime() - EXPIRED_INVITATION_SHOWN_MS).toISOString())
+      .order("created_at", { ascending: false })
+      .limit(INVITATION_HISTORY_ROWS),
+  ]);
+  if (pending.error) return { ok: false, code: dbErrorCode(pending.error) };
+  if (history.error && history.error.code !== PG_UNDEFINED_COLUMN) return { ok: false, code: dbErrorCode(history.error) };
+  return { ok: true, rows: [...(pending.data ?? []), ...(history.error ? [] : (history.data ?? []))] as PendingInvitation[] };
 }
 
 export type ListedInvitation = { invitation: PendingInvitation; expired: boolean };
@@ -123,7 +148,7 @@ export type ListedInvitation = { invitation: PendingInvitation; expired: boolean
 export function listTeamInvitations(rows: readonly PendingInvitation[], now: Date): ListedInvitation[] {
   const newest = new Map<string, PendingInvitation>();
   for (const row of rows) {
-    const key = row.email.toLowerCase();
+    const key = row.email.trim().toLowerCase();
     const seen = newest.get(key);
     if (!seen || Date.parse(row.created_at) > Date.parse(seen.created_at)) newest.set(key, row);
   }
@@ -131,7 +156,7 @@ export function listTeamInvitations(rows: readonly PendingInvitation[], now: Dat
   for (const row of rows) {
     if (row.status === "pending") {
       listed.push({ invitation: row, expired: !isLivePendingInvitation(row, now) });
-    } else if (row.status === "expired" && newest.get(row.email.toLowerCase()) === row) {
+    } else if (row.status === "expired" && newest.get(row.email.trim().toLowerCase()) === row) {
       const expiresAt = row.expires_at ? Date.parse(row.expires_at) : NaN;
       if (Number.isFinite(expiresAt) && now.getTime() - expiresAt < EXPIRED_INVITATION_SHOWN_MS) {
         listed.push({ invitation: row, expired: true });

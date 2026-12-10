@@ -8,9 +8,10 @@ import {
   listTeamInvitations,
   planInvitation,
   readOpenInvitation,
+  readTeamInvitations,
   writeInvitation,
 } from "@/lib/team/invitation-plan";
-import type { InvitationRole, PendingInvitation } from "@/lib/types/database";
+import type { InvitationRole } from "@/lib/types/database";
 
 // HON-210: team settings' invite runs as the signed-in owner, under RLS, through the real PostgREST. With 0447 an
 // expired invitation is replaced and a live one is refreshed in place, never leaving two pending rows for one
@@ -60,6 +61,19 @@ async function seedInvite(studioId: string, email: string, expiresIn?: string): 
     expiresIn === undefined ? [studioId, email] : [studioId, email, expiresIn],
   );
   return (rows[0] as { id: string }).id;
+}
+
+async function readOpenOrThrow(db: SupabaseClient, studioId: string, email: string) {
+  const read = await readOpenInvitation(db, studioId, email);
+  if (!read.ok) throw new Error("the open-invitation read failed");
+  return read.open;
+}
+
+async function teamList(s: SeededStudio) {
+  const now = new Date();
+  const read = await readTeamInvitations(asOwner(s.userId), s.studioId, now);
+  if (!read.ok) throw new Error(`the team invitation read failed: ${read.code}`);
+  return listTeamInvitations(read.rows, now);
 }
 
 async function reinvite(s: SeededStudio, email: string, role: InvitationRole) {
@@ -120,25 +134,65 @@ describe("team settings re-invite as the owner, through PostgREST and RLS", () =
     const s = await seedStudio("reinv210d");
     const overdue = await seedInvite(s.studioId, freshEmail(), "-1 minute");
     const live = await seedInvite(s.studioId, freshEmail(), "3 days");
-    const { data, error } = await asOwner(s.userId).from("pending_invitations").select("*").eq("studio_id", s.studioId).order("created_at", { ascending: false });
-    expect(error).toBeNull();
-    const listed = listTeamInvitations(data as PendingInvitation[], new Date());
+    const listed = await teamList(s);
     expect(new Map(listed.map((l) => [l.invitation.id, l.expired]))).toEqual(new Map([[overdue, true], [live, false]]));
   });
 
-  it("an address with LIKE wildcards matches only itself: inviting a_b while axb is open inserts for a_b and leaves axb alone", async () => {
+  it("with 0447: a swept invitation that was resent for months stays listed as expired for 30 days after it expired", async (t) => {
+    t.skip(!has0447, "this stack has no 0447");
+    const s = await seedStudio("reinv210hist");
+    const insertAged = async (createdAgo: string, expiredAgo: string) =>
+      ((await adminQuery(
+        `insert into public.pending_invitations (studio_id, email, role, display_name, status, created_at, expires_at)
+         values ($1, $2, 'practitioner', 'Invited', 'expired', now() - $3::interval, now() - $4::interval) returning id`,
+        [s.studioId, freshEmail(), createdAgo, expiredAgo],
+      )).rows[0] as { id: string }).id;
+    const recent = await insertAged("120 days", "10 days");
+    const old = await insertAged("120 days", "40 days");
+    const listed = await teamList(s);
+    expect(listed.map((l) => [l.invitation.id, l.expired])).toEqual([[recent, true]]);
+    expect(listed.some((l) => l.invitation.id === old)).toBe(false);
+  });
+
+  it("a 23505 from a racing invite at this studio is reported as this studio's, before or after 0447", async () => {
+    const s = await seedStudio("reinv210race");
+    const email = freshEmail();
+    const db = asOwner(s.userId);
+    const plan = planInvitation((await readOpenOrThrow(db, s.studioId, email)), "practitioner", new Date());
+    expect(plan).toEqual({ kind: "new" });
+    await seedInvite(s.studioId, email.toUpperCase());
+    const write = await writeInvitation(db, plan as { kind: "new" }, { studioId: s.studioId, email, invitedBy: s.practitionerId, role: "practitioner", displayName: "Invited" }, new Date());
+    expect(write).toEqual({ ok: false, reason: "duplicate_here" });
+  });
+
+  it("an invitation for the same address at another studio: before 0447 it blocks (reported as elsewhere), after 0447 it does not", async () => {
+    const mine = await seedStudio("reinv210mine");
+    const theirs = await seedStudio("reinv210theirs");
+    const email = freshEmail();
+    await seedInvite(theirs.studioId, email);
+    const { plan, write } = await reinvite(mine, email, "practitioner");
+    expect(plan).toEqual({ kind: "new" });
+    expect(write).toEqual(has0447 ? { ok: true } : { ok: false, reason: "duplicate_elsewhere" });
+  });
+
+  it.each([
+    ["star", "a*e", "alice"],
+    ["percent", "a%e", "alice"],
+    ["underscore", "a_b", "axb"],
+    ["backslash", "a\\b", "ab"],
+  ])("%s: an address matches only itself; a live invitation for the lookalike is untouched", async (_name, local, lookalikeLocal) => {
     const s = await seedStudio("reinv210like");
     const tag = randomUUID().slice(0, 8);
-    const axb = `axb-${tag}@harness.local`;
-    const aUnderscoreB = `a_b-${tag}@harness.local`;
-    const live = has0447 ? await seedInvite(s.studioId, axb, "3 days") : await seedInvite(s.studioId, axb);
-    const before = await rowsFor(s.studioId, axb);
-    const { plan, write } = await reinvite(s, aUnderscoreB, "practitioner");
+    const address = `${local}-${tag}@harness.local`;
+    const lookalike = `${lookalikeLocal}-${tag}@harness.local`;
+    const live = has0447 ? await seedInvite(s.studioId, lookalike, "3 days") : await seedInvite(s.studioId, lookalike);
+    const before = await rowsFor(s.studioId, lookalike);
+    const { plan, write } = await reinvite(s, address, "practitioner");
     expect(plan).toEqual({ kind: "new" });
     expect(write).toEqual({ ok: true });
-    expect(await rowsFor(s.studioId, axb)).toEqual(before);
+    expect(await rowsFor(s.studioId, lookalike)).toEqual(before);
     expect(before.map((r) => r.id)).toEqual([live]);
-    expect((await rowsFor(s.studioId, aUnderscoreB)).map((r) => r.status)).toEqual(["pending"]);
+    expect((await rowsFor(s.studioId, address)).map((r) => r.status)).toEqual(["pending"]);
   });
 
   it("without 0447: an open invitation is refused and nothing is written; the team list reads and shows it waiting", async (t) => {
@@ -153,9 +207,7 @@ describe("team settings re-invite as the owner, through PostgREST and RLS", () =
       expect(write).toBeNull();
     }
     expect(await rowsFor(s.studioId, email)).toEqual(before);
-    const { data, error } = await asOwner(s.userId).from("pending_invitations").select("*").eq("studio_id", s.studioId).order("created_at", { ascending: false });
-    expect(error).toBeNull();
-    expect(listTeamInvitations(data as PendingInvitation[], new Date()).map((l) => [l.invitation.id, l.expired])).toEqual([[open, false]]);
+    expect((await teamList(s)).map((l) => [l.invitation.id, l.expired])).toEqual([[open, false]]);
   });
 
   it("without 0447: no open invitation means one insert, as today", async (t) => {
