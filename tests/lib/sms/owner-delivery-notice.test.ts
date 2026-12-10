@@ -59,10 +59,8 @@ function fake(answer: { data: unknown; error: unknown } | "throw", clientAppoint
     const query = {
       select: () => query,
       eq: () => query,
-      in: async (_col: string, ids: string[]) => ({
-        data: clientAppointments.filter((a) => ids.includes(a)).map((id) => ({ id })),
-        error: null,
-      }),
+      then: (resolve: (v: { data: Array<{ id: string }>; error: null }) => unknown) =>
+        resolve({ data: clientAppointments.map((id) => ({ id })), error: null }),
     };
     return query;
   });

@@ -85,8 +85,7 @@ export async function readClientSmsDeliveryFailure(input: {
       .from("appointments")
       .select("id")
       .eq("studio_id", input.studioId)
-      .eq("client_id", input.clientId)
-      .in("id", [...failures.keys()]);
+      .eq("client_id", input.clientId);
     if (error || !Array.isArray(data)) {
       log("client_appointments");
       return null;
