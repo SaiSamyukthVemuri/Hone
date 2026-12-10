@@ -24,8 +24,8 @@ afterAll(async () => {
 
 async function record(userId: string, s: PaymentScenario, method: string, livemode = LIVE) {
   return asUser(userId, async (q) => {
-    const fn = method === "waived" ? "waive_appointment_fee($1,$2,4500,'synthetic waiver',$4)" : "record_appointment_settlement($1,$2,$3,4500,null,$4)";
-    const args = method === "waived" ? [s.studioId, s.appointmentId, null, livemode] : [s.studioId, s.appointmentId, method, livemode];
+    const fn = method === "waived" ? "waive_appointment_fee($1,$2,4500,'synthetic waiver',$3)" : "record_appointment_settlement($1,$2,$3,4500,null,$4)";
+    const args = method === "waived" ? [s.studioId, s.appointmentId, livemode] : [s.studioId, s.appointmentId, method, livemode];
     const r = await q(`select * from public.${fn}`, args);
     return r.rows[0] as { result: string; settlement_id: string };
   });
@@ -62,11 +62,11 @@ async function attemptOnNewSession(s: PaymentScenario, status: string, extra: { 
     `insert into public.payment_charge_attempts
        (id, studio_id, charge_reason, client_id, session_id, appointment_id,
         created_by_practitioner_id, amount_cents, currency, status, stripe_livemode,
-        client_payment_method_id, card_authorization_signature_id, stripe_payment_intent_id, charged_at,
+        client_payment_method_id, card_authorization_signature_id, stripe_account_id, stripe_payment_intent_id, charged_at,
         refund_status, refund_amount_cents)
      select $1::uuid, studio_id, charge_reason, client_id, $2::uuid, appointment_id,
             created_by_practitioner_id, amount_cents, currency, $3::text, $5::boolean,
-            client_payment_method_id, card_authorization_signature_id,
+            client_payment_method_id, card_authorization_signature_id, coalesce(stripe_account_id, 'acct_undo_synthetic'),
             case when $3::text in ('pending_stripe','succeeded') then 'pi_u_' || left($1::text, 8) end,
             case when $3::text = 'succeeded' then now() end,
             case when $6::boolean then 'succeeded' end,

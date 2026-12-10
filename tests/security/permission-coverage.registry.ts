@@ -30,6 +30,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     recordAppointmentSettlementAction: "staff",
     waiveAppointmentFeeAction: "staff",
     supersedeAppointmentSettlementAction: "staff",
+    undoSettlementForCardAction: "staff",
   },
   // HON-123 / HON-122. Every action takes its studio and person from the signed-in session through ONE helper that returns null unless the practitioner is
   // the OWNER (checkout money is owner-only, HON-44), and refuses before any read when it does. "owner?(owner)" is that helper. The three that also use the
@@ -832,6 +833,7 @@ export const RPC_NAMES: readonly string[] = [
   "suppress_waitlist_prospects",
   "sync_machine_profile_contract",
   "sync_studio_account_status",
+  "undo_appointment_settlement_for_card",
   "update_block_with_entry",
   "update_client_profile_if_unchanged",
   "update_own_practitioner_profile",
@@ -1061,6 +1063,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   suppress_waitlist_prospects: "--sD",
   sync_machine_profile_contract: "--sD",
   sync_studio_account_status: "--sD",
+  undo_appointment_settlement_for_card: "-u-D",
   update_block_with_entry: "-u-D",
   update_client_profile_if_unchanged: "-u-I",
   update_own_practitioner_profile: "-u-D",

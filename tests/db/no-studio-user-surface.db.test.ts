@@ -50,7 +50,7 @@ import {
 // the seeded local fixture. That is a reviewed list, not a proof that they are harmless, and the
 // census does not scrub or otherwise vouch for the report it writes. Behavioural role-check
 // proofs (valid fixture ids, an asserted refusal, a rolled-back scratch copy that stops
-// refusing) exist for: record/supersede_appointment_settlement, set_new_client_admission_mode,
+// refusing) exist for: record/supersede/undo_appointment_settlement(_for_card), set_new_client_admission_mode,
 // receptionist_move_appointment (scratch RED) and receptionist_cancel/create_appointment (stranger
 // refused; removing the desk gate leaves the shared core's own refusal, so no RED) (no authorised-caller
 // control: no receptionist fixture), and the four own-identity RPCs (valid args plus a member control).
@@ -934,6 +934,8 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
       layers: [{ label: "membership", re: /v_practitioner := public\.session_actor_practitioner\(p_studio_id\);/ }, { label: "owner", re: /if not public\.is_studio_owner\(p_studio_id\) then/ }] },
     { name: "supersede_appointment_settlement", args: `'%S'::uuid, '${randomUUID()}'::uuid, 'paid_cash', 1000, 'valid reason', null, false`, ownerCode: "not_owner",
       layers: [{ label: "membership", re: /v_practitioner := public\.session_actor_practitioner\(p_studio_id\);/ }, { label: "owner", re: /if not public\.is_studio_owner\(p_studio_id\) then/ }] },
+    { name: "undo_appointment_settlement_for_card", args: `'%S'::uuid, '${randomUUID()}'::uuid, 'valid reason', false`, ownerCode: "not_owner",
+      layers: [{ label: "membership", re: /v_actor := public\.session_actor_practitioner\(p_studio_id\);/ }, { label: "owner", re: /if not public\.is_studio_owner\(p_studio_id\) then/ }] },
     // Receptionist desk commands: gate is receptionist_actor_id(). No receptionist fixture exists
     // here, so there is no "authorised caller passes" control; the proof is that the stranger is
     // refused and that removing the gate changes the outcome.

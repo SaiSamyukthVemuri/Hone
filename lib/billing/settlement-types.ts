@@ -46,10 +46,12 @@ export function isExternallyCollected(method: SettlementMethod): boolean {
 export type SettlementResultCode =
   | "recorded"
   | "corrected"
+  | "undone"
   | "already_settled"
   | "fee_changed"
   | "stale_target"
   | "card_payment_exists"
+  | "card_charge_exists"
   | "not_completed"
   | "not_found"
   | "not_owner"
@@ -85,6 +87,7 @@ export const SETTLEMENT_BADGE_LABEL: Record<SettlementMethod, string> = {
 export const SETTLEMENT_RESULT_MESSAGE: Record<SettlementResultCode, string> = {
   recorded: "Recorded.",
   corrected: "Correction recorded.",
+  undone: "Undone. The record is kept in the history, and the card can be charged.",
   already_settled:
     "This appointment already has a recorded outcome, so nothing was added.",
   fee_changed: "The booked price has changed. Reopen checkout to review the current fee.",
@@ -92,6 +95,8 @@ export const SETTLEMENT_RESULT_MESSAGE: Record<SettlementResultCode, string> = {
     "This record was already corrected by someone else. Reload to see the current outcome.",
   card_payment_exists:
     "Hone has already taken card payment for this appointment. Refund it first if that is wrong.",
+  card_charge_exists:
+    "This visit already has a card charge that succeeded or is still in progress, so the record cannot be undone.",
   not_completed: "Only a completed appointment can have an outcome recorded.",
   not_found: "Appointment not found in this studio.",
   not_owner: "Only the studio owner can do that.",
