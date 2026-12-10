@@ -826,6 +826,11 @@ const PINNED: string[] = [
   "fn public.discard_client_note_draft(p_studio_id uuid, p_client_id uuid, p_kind text, p_target text, p_generation uuid)",
   "fn public.dismiss_attention_item(p_studio uuid, p_item_key text, p_instance_token text)",
   "fn public.edit_client_pinned_note(p_studio_id uuid, p_client_id uuid, p_note_id uuid, p_original_text text, p_text text)",
+  // 0443 (failed refund marked reviewed). get_payment_refund_failure_reviews: GATED READ, CONSTANT EMPTY ANSWER. Its WHERE requires
+  // is_studio_owner(p_studio_id), so anyone who is not that studio's owner, a no-studio user included, reaches zero rows (a colleague's
+  // empty read is pinned in payment-refund-failure-reviews-0443). mark_payment_refund_reviewed resolves session_actor_practitioner first,
+  // which raises for a no-studio user, so it is not listed.
+  "fn public.get_payment_refund_failure_reviews(p_studio_id uuid, p_appointment_ids uuid[])",
   // 0435 (machine switches). get_studio_machine_choices(): GATED READ, CONSTANT EMPTY ANSWER. It selects only the models of studios where the
   // caller is an ACTIVE owner or practitioner (a user with no studio, a receptionist and a stranger match none, so zero rows), and only while the
   // platform rollout is on. Pinned per actor in tests/db/machine-switches.db.test.ts ("a caller with no studio ..."). The two commands
