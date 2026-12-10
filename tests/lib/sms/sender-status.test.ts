@@ -519,11 +519,13 @@ describe("approved, not merely active", () => {
   it("the setup page reads the lookup's answer for every readable view and passes approval and texting to the card", () => {
     const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
     expect(page).toMatch(/const reading = smsRead\.ok\s*\?\s*await readOwnSenderReading\(\s*createAdminClient\(\),\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \? smsRead\.sender\.phone_number : null,\s*\)/);
-    expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting\)/);
+    expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting, reading\.reason\)/);
     const reader = readFileSync(path.join(process.cwd(), "lib/sms/sender-approval-read.ts"), "utf8");
     expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
     expect(reader).toContain("readStudioSmsPauseState(admin, studioId)");
-    expect(reader).toContain('senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber), pause === "paused")');
+    expect(reader).toContain('senderApproval(resolution, phoneNumber, evidence, pause === "paused")');
+    expect(reader).toContain("isTollFreeNumber(phoneNumber) ? (verification?.status ?? null) : campaignStatusForSender(state, phoneNumber)");
+    expect(reader).toContain("isTollFreeNumber(phoneNumber) ? verificationForSender(state, phoneNumber) : null");
     expect(reader).toContain('texting: senderTexting(resolution, pause === "paused")');
   });
 });

@@ -197,7 +197,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, and builds none unless live provisioning " +
       "is armed (HONE_SMS_PROVISIONING_LIVE plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
       "through get_live_studio_sms_sender_registration_state, and writes only through record_studio_sms_campaign_binding (service_role only, checked_at " +
-      "guarded). A failed read writes nothing. It returns counts only.",
+      "guarded) or, for a toll-free number (HON-219), record_studio_sms_sender_registration (0217/0458, service_role only, compare-and-set on the " +
+      "sender, the number and the record's updated_at). A failed read writes nothing. It returns counts only.",
     scopeGuard: "isAuthorizedCronRequest",
   },
   {

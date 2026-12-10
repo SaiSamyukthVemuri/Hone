@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 321,
-    "last": "0453_refund_review_per_failure.sql",
-    "sha256": "190b21a0d7a6d6f4a571cea4d5f59cb03a64e44a16088f2f9bb4e1039d8c386a"
+    "count": 322,
+    "last": "0458_studio_sms_toll_free_approval.sql",
+    "sha256": "da504fa88b54c65f123dbe32d09b843f535c59cdba383b440be7f525522759d7"
   },
   "public": {
     "tables": [

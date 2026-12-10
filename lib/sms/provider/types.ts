@@ -81,8 +81,16 @@ export type MessagingServiceConfig = {
 
 export type CampaignReading = { campaignSid: string | null; status: string | null };
 
+export type TollfreeVerificationReading = {
+  verificationSid: string | null;
+  status: string | null;
+  editAllowed: boolean;
+  errorCodes: number[];
+};
+
 export interface CampaignStatusReader {
   readCampaignStatus(input: { messagingServiceSid: string }): Promise<ProviderResult<{ campaign: CampaignReading }>>;
+  readTollfreeVerification(input: { phoneNumber: string }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>>;
 }
 
 export type SearchNumbersInput = {

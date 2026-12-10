@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordOpsAlert } from "@/lib/ops/alerts";
-import type { CampaignReading, CampaignStatusReader } from "./provider/types";
+import type { CampaignReading, CampaignStatusReader, TollfreeVerificationReading } from "./provider/types";
 
 
 export const BINDING_STATUSES = ["verified", "pending", "in_progress", "failed", "suspended", "unrecognized", "none"] as const;
@@ -26,14 +26,54 @@ export function mapCampaignStatus(reading: CampaignReading): { ok: true; campaig
   return { ok: true, campaignSid: reading.campaignSid, status };
 }
 
+export type RegistrationStatus = "pending" | "requires_information" | "approved" | "rejected" | "suspended";
+
+const TOLL_FREE = /^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$/;
+const VERIFICATION_REFERENCE = /^[A-Za-z0-9_-]{1,64}$/;
+const REASON_MAX = 300;
+
+// Constraint: the reason the owner sees is carrier codes only; provider text is never stored or shown.
+function codesReason(codes: number[]): string {
+  if (codes.length === 0) return "Carrier codes: none given";
+  let out = "Carrier codes:";
+  for (const [i, c] of codes.entries()) {
+    const next = `${out}${i === 0 ? " " : ", "}${c}`;
+    if (next.length > REASON_MAX) break;
+    out = next;
+  }
+  return out;
+}
+
+export function mapTollfreeVerification(
+  reading: TollfreeVerificationReading,
+): { ok: true; status: RegistrationStatus | null; missing: string | null; reference: string | null } | { ok: false } {
+  if (reading.status === null) return { ok: true, status: null, missing: null, reference: null };
+  const reference = reading.verificationSid && VERIFICATION_REFERENCE.test(reading.verificationSid) ? reading.verificationSid : null;
+  const codes = reading.errorCodes.filter((c) => Number.isInteger(c) && c > 0);
+  switch (reading.status) {
+    case "TWILIO_APPROVED":
+      return { ok: true, status: "approved", missing: null, reference };
+    case "PENDING_REVIEW":
+    case "IN_REVIEW":
+      return { ok: true, status: "pending", missing: null, reference };
+    case "TWILIO_REJECTED":
+      return reading.editAllowed
+        ? { ok: true, status: "requires_information", missing: codesReason(codes), reference }
+        : { ok: true, status: "rejected", missing: codes.length > 0 ? codesReason(codes) : null, reference };
+    default:
+      return { ok: false };
+  }
+}
+
 export type CampaignSyncOutcome =
-  | { result: "recorded"; status: BindingStatus }
+  | { result: "recorded"; status: BindingStatus | RegistrationStatus }
   | { result: "refused"; reason: string }
-  | { result: "skipped"; reason: "no_active_sender" }
+  | { result: "skipped"; reason: "no_active_sender" | "no_verification" }
   | { result: "failed"; reason: "state_read_failed" | "provider_read_failed" | "write_failed" };
 
 type LiveSender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
 type LiveBinding = { sender_id: string; checked_at: string | null };
+type LiveRegistration = { sender_id: string; phone_number: string; kind: string; updated_at: string | null };
 
 async function alert(studioId: string, stage: string, code: string | null) {
   await recordOpsAlert({
@@ -53,7 +93,7 @@ export async function syncStudioCampaignBinding(args: {
   const { admin, provider, studioId } = args;
 
   const { data, error } = await admin.rpc("get_live_studio_sms_sender_registration_state", { p_studio_id: studioId });
-  const state = (data ?? null) as { senders?: unknown; campaign_bindings?: unknown } | null;
+  const state = (data ?? null) as { senders?: unknown; campaign_bindings?: unknown; registrations?: unknown } | null;
   if (error || !state || !Array.isArray(state.senders) || !Array.isArray(state.campaign_bindings)) {
     await alert(studioId, "state_read", error?.code ?? null);
     return { result: "failed", reason: "state_read_failed" };
@@ -68,6 +108,9 @@ export async function syncStudioCampaignBinding(args: {
   if (!sender.phone_number || !NANP.test(sender.phone_number) || !sender.messaging_service_sid || !MESSAGING_SERVICE_SID.test(sender.messaging_service_sid)) {
     await alert(studioId, "sender_shape", null);
     return { result: "failed", reason: "state_read_failed" };
+  }
+  if (TOLL_FREE.test(sender.phone_number)) {
+    return syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number }, registrations: state.registrations });
   }
   const expectedCheckedAt = (state.campaign_bindings as LiveBinding[]).find((b) => b.sender_id === sender.id)?.checked_at ?? null;
 
@@ -91,6 +134,49 @@ export async function syncStudioCampaignBinding(args: {
   const row = Array.isArray(write.data) ? (write.data[0] as { result?: unknown } | undefined) : undefined;
   if (write.error || typeof row?.result !== "string") {
     await alert(studioId, "write", write.error?.code ?? null);
+    return { result: "failed", reason: "write_failed" };
+  }
+  if (row.result !== "recorded") return { result: "refused", reason: row.result };
+  return { result: "recorded", status: mapped.status };
+}
+
+async function syncTollfreeVerification(args: {
+  admin: SupabaseClient;
+  provider: CampaignStatusReader;
+  studioId: string;
+  sender: { id: string; phone_number: string };
+  registrations: unknown;
+}): Promise<CampaignSyncOutcome> {
+  const { admin, provider, studioId, sender } = args;
+  if (!Array.isArray(args.registrations)) {
+    await alert(studioId, "tollfree_state_read", null);
+    return { result: "failed", reason: "state_read_failed" };
+  }
+  const expectedUpdatedAt =
+    (args.registrations as LiveRegistration[]).find(
+      (r) => r.sender_id === sender.id && r.phone_number === sender.phone_number && r.kind === "toll_free_verification",
+    )?.updated_at ?? null;
+
+  const read = await provider.readTollfreeVerification({ phoneNumber: sender.phone_number });
+  const mapped = read.ok ? mapTollfreeVerification(read.verification) : ({ ok: false } as const);
+  if (!mapped.ok) {
+    await alert(studioId, "tollfree_provider_read", read.ok ? "unparseable" : read.code);
+    return { result: "failed", reason: "provider_read_failed" };
+  }
+  if (mapped.status === null) return { result: "skipped", reason: "no_verification" };
+
+  const write = await admin.rpc("record_studio_sms_sender_registration", {
+    p_studio_id: studioId,
+    p_expected_sender_id: sender.id,
+    p_expected_phone: sender.phone_number,
+    p_status: mapped.status,
+    p_missing: mapped.missing,
+    p_provider_reference: mapped.reference,
+    p_expected_updated_at: expectedUpdatedAt,
+  });
+  const row = Array.isArray(write.data) ? (write.data[0] as { result?: unknown } | undefined) : undefined;
+  if (write.error || typeof row?.result !== "string") {
+    await alert(studioId, "tollfree_write", write.error?.code ?? null);
     return { result: "failed", reason: "write_failed" };
   }
   if (row.result !== "recorded") return { result: "refused", reason: row.result };
