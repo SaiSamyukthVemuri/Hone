@@ -1306,6 +1306,12 @@ export async function runSessionPaymentCharge(args: {
   }
 
   const sender = stripe ?? (await getSessionPaymentStripe(attemptRow.studio_id, "new_money", { accountId: card.stripe_account_id, livemode }));
+  // Constraint: the SDK may send this create again under the same key; count every send.
+  let sends = 0;
+  const countSend = (event: Stripe.RequestEvent) => {
+    if (event.idempotency_key === idempotencyKey) sends += 1;
+  };
+  if (typeof sender.on === "function") sender.on("request", countSend);
   let pi: Stripe.PaymentIntent;
   try {
     pi = await sender.paymentIntents.create(
@@ -1338,9 +1344,13 @@ export async function runSessionPaymentCharge(args: {
       },
     );
   } catch (err) {
+    // Constraint: a refusal after any earlier send of this key says nothing about that send, so it is never terminal.
+    const refusedRetry = (sends > 1 || claim.result !== "claimed") && !(err instanceof Stripe.errors.StripeCardError)
+      && !(err as { payment_intent?: unknown }).payment_intent;
     if (
       err instanceof Stripe.errors.StripeError &&
-      isDefinitiveChargeRefusal(err)
+      isDefinitiveChargeRefusal(err) &&
+      !refusedRetry
     ) {
       const decline = err as unknown as {
         code?: string;
@@ -1449,6 +1459,8 @@ export async function runSessionPaymentCharge(args: {
       outcome: "needs_manual_review",
       message: NEEDS_MANUAL_REVIEW_MESSAGE,
     };
+  } finally {
+    if (typeof sender.off === "function") sender.off("request", countSend);
   }
 
   // Constraint: check the money before any status branch.

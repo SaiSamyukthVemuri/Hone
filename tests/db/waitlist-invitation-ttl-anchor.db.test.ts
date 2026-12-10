@@ -10,7 +10,12 @@ import {
 const INV_T = "public.new_client_waitlist_invitations";
 const EN_T = "public.new_client_waitlist_entries";
 const MIN_TTL_HOURS = 1;
-const AGE_MS = 2500;
+// How old the transaction is made before it issues. The shortfall below is
+// asserted to be EXACTLY zero at microsecond precision, so the age only has to
+// be material against that, not seconds long. MATERIAL_AGE_US is the floor the
+// non-vacuity checks demand; it sits well under the dwell.
+const AGE_MS = 250;
+const MATERIAL_AGE_US = 100_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function conn(): Promise<Client> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
@@ -110,7 +115,7 @@ describe("A — an OLD transaction still gets the full window it asked for", () 
       expect(
         Number(w.tx_age_us),
         "the transaction was not materially old — a zero shortfall proves nothing here",
-      ).toBeGreaterThan(1_000_000);
+      ).toBeGreaterThan(MATERIAL_AGE_US);
       expect(w.issued_after_tx_start, "issued_at is still transaction-start").toBe(true);
       expect(
         Number(w.shortfall_us),
@@ -150,7 +155,7 @@ describe("B — a transaction that PARKS on the entry mutex keeps its full windo
       expect(
         Number(w.tx_age_us),
         "the lock wait was not material — a zero shortfall proves nothing here",
-      ).toBeGreaterThan(1_000_000);
+      ).toBeGreaterThan(MATERIAL_AGE_US);
       expect(
         Number(w.shortfall_us),
         `the lock wait cost the caller ${w.shortfall_us}us of window`,

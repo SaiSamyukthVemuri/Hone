@@ -363,6 +363,7 @@ export async function cleanupPaymentScenario(studioId: string): Promise<void> {
      delete from public.visit_external_payments where studio_id='${studioId}';
      delete from public.visit_bills where studio_id='${studioId}';
      delete from public.studio_tax_services where studio_id='${studioId}';
+     delete from public.studio_taxes where studio_id='${studioId}';
      delete from public.studio_tax_settings where studio_id='${studioId}'`,
   );
   for (const sql of [

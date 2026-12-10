@@ -5,7 +5,7 @@ import { VisitMoneyBlock } from "@/components/visit-money-block";
 import type { VisitMoneySummary } from "@/lib/billing/visit-money";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
-import { createContext, useContext, useEffect, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { checkoutDraftAmount, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import { waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";
@@ -19,6 +19,7 @@ import type {
   SessionPaymentAmountResult,
 } from "@/lib/billing/session-payment-amount";
 import { decideSessionPaymentPresentation } from "@/lib/billing/ready-control-permission";
+import { resolvePrepareFormAmount, type PrepareFormEntry, type PrepareFormReopen } from "@/lib/billing/prepare-form-amount";
 import {
   NO_CARD_ON_FILE_REASON,
   SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH,
@@ -104,6 +105,12 @@ type RefundResult =
 
 type RefundAction = (formData: FormData) => Promise<RefundResult>;
 
+type CancelReadyResult =
+  | { ok: true; previousAmountCents: number }
+  | { ok: false; error: string };
+
+type CancelReadyAction = (formData: FormData) => Promise<CancelReadyResult>;
+
 function formatCadFromCents(cents: number | null): string {
   if (cents == null) return "";
   return formatCents(cents);
@@ -155,6 +162,7 @@ export function SessionPaymentPrepareCard({
   executeAction,
   sendReceiptAction,
   refundAction,
+  cancelReadyAction,
 }: {
   sessionId: string;
   clientId: string;
@@ -181,6 +189,7 @@ export function SessionPaymentPrepareCard({
   executeAction: ExecuteAction;
   sendReceiptAction: SendReceiptAction;
   refundAction: RefundAction;
+  cancelReadyAction?: CancelReadyAction;
 }) {
   const router = useRouter();
   const [prepareError, setPrepareError] = useState<string | null>(null);
@@ -189,10 +198,16 @@ export function SessionPaymentPrepareCard({
     [],
   );
   const [preparePending, startPrepareTransition] = useTransition();
-  const [prepareJustSucceeded, setPrepareJustSucceeded] = useState<
+  const [preparedAttempt, setPrepareJustSucceeded] = useState<
     { attemptId: string } | null
   >(null);
+  const [chargeFocusAttemptId, setChargeFocusAttemptId] = useState<string | null>(null);
+  const [reopen, setReopen] = useState<PrepareFormReopen | null>(null);
+  const [entry, setEntry] = useState<PrepareFormEntry | null>(null);
 
+  const prepareJustSucceeded =
+    preparedAttempt !== null && !eligibility.existingAttempts.some((a) => a.id === preparedAttempt.attemptId)
+      ? preparedAttempt : null;
   const activeAttempt =
     eligibility.existingAttempts.find((a) =>
       ACTIVE_STATUSES.has(a.status),
@@ -238,6 +253,7 @@ export function SessionPaymentPrepareCard({
     showPrepareForm,
   });
 
+  const bookedCents = presentation.bookedAmountCents;
   const freeVisit = presentation.freeNoticeServiceName !== null;
   const canOfferSettlement = Boolean(appointmentId && canRecordSettlement && !cardMoneyHeld && !prepareJustSucceeded && (!freeVisit || settledMethod));
   const draftReference = presentation.prepareFormAmount?.amountCents ?? settlementQuotedAmountCents;
@@ -247,14 +263,51 @@ export function SessionPaymentPrepareCard({
   const outstanding = settledMethod === "still_owes" && settledAmountCents !== null && settledAmountCents > 0
     ? settledAmountCents : null;
   useEffect(() => { onDraftObserved?.(feeDraft); });
-  const confirmWaiver = Boolean(feeDraft && checkoutDraftAmount(feeDraft.finalFee) === 0);
+  const formAmount = presentation.prepareFormAmount;
+  const entryBasis = `${formAmount?.amountCents ?? ""}:${outstanding ?? ""}:${feeDraft ? "draft" : "local"}`;
+  const prepareValues = resolvePrepareFormAmount({
+    entry,
+    basis: entryBasis,
+    reopen,
+    latestAttemptId: latestHistoricalAttempt?.id ?? null,
+    defaultAmount: feeDraft?.finalFee ?? centsToAmountInputValue(outstanding ?? formAmount?.amountCents ?? 0),
+    defaultReason: feeDraft?.reason
+      ?? (outstanding !== null && formAmount !== null && outstanding !== formAmount.amountCents ? "Collect recorded outstanding balance" : ""),
+  });
+  function recordEntry(next: { amount?: string; reason?: string }) {
+    setEntry((prev) => ({ ...(prev !== null && prev.basis === entryBasis ? prev : { basis: entryBasis }), ...next }));
+  }
+  function changeFee(next: CheckoutFeeDraft) {
+    recordEntry({
+      ...(next.finalFee !== feeDraft?.finalFee ? { amount: next.finalFee } : {}),
+      ...(next.reason !== feeDraft?.reason ? { reason: next.reason } : {}),
+    });
+    setFeeDraft(next);
+  }
+  function changeAmount(value: string) {
+    recordEntry({ amount: value });
+    if (feeDraft) setFeeDraft({ ...feeDraft, finalFee: value });
+  }
+  function changeReason(value: string) {
+    recordEntry({ reason: value });
+    if (feeDraft) setFeeDraft({ ...feeDraft, reason: value });
+  }
+  function reopenAmount(attemptId: string, previousCents: number) {
+    setPrepareJustSucceeded(null);
+    setReopen({ cancelledAttemptId: attemptId, amount: centsToAmountInputValue(previousCents), reason: "" });
+    setEntry(null);
+    setFeeDraft(undefined);
+    router.refresh();
+  }
+  const confirmWaiver = Boolean(feeDraft && checkoutDraftAmount(prepareValues.amount) === 0);
   const needsSavedCard = !eligibility.eligible && eligibility.blockingReasons.includes(NO_CARD_ON_FILE_REASON);
   const stripeForm = presentation.prepareFormAmount !== null && eligibleDetails ? (
     <PrepareForm
-      feeDraft={feeDraft}
-      onFeeChange={setFeeDraft}
+      finalAmount={prepareValues.amount}
+      reason={prepareValues.reason}
+      onAmountChange={changeAmount}
+      onReasonChange={changeReason}
       confirmWaiver={confirmWaiver}
-      outstandingCents={outstanding}
       sessionId={sessionId}
       eligibility={eligibleDetails}
       amount={presentation.prepareFormAmount}
@@ -287,6 +340,7 @@ export function SessionPaymentPrepareCard({
           }
           const r = await prepareAction(fd);
           if (r.ok) {
+            recordEntry({ amount: prepareValues.amount, reason: prepareValues.reason });
             setPrepareJustSucceeded({ attemptId: r.attemptId });
             router.refresh();
             return;
@@ -329,6 +383,12 @@ export function SessionPaymentPrepareCard({
         <AttemptStatusPanel
           attempt={activeAttempt}
           runChargeVisible={presentation.runChargeVisible && mayCollectPayment}
+          bookedCents={bookedCents}
+          cancelReadyAction={cancelReadyAction}
+          onAmountReopened={reopenAmount}
+          onChargeFailed={setChargeFocusAttemptId}
+          focusOnMount={chargeFocusAttemptId === activeAttempt.id}
+          reopenPending={reopen !== null && reopen.cancelledAttemptId === activeAttempt.id}
           sessionId={sessionId}
           clientId={clientId}
           isOwner={isOwner}
@@ -343,6 +403,7 @@ export function SessionPaymentPrepareCard({
         <PreviousTerminalCallout
           attempt={previousTerminalAttempt}
           isOwner={isOwner}
+          focusOnMount={chargeFocusAttemptId === previousTerminalAttempt.id}
         />
       )}
 
@@ -358,7 +419,7 @@ export function SessionPaymentPrepareCard({
       {appointmentId && canOfferSettlement && (
         <AppointmentSettlementControls
           feeDraft={feeDraft}
-          onFeeChange={setFeeDraft}
+          onFeeChange={changeFee}
           initialMethod={initialMethod ?? (isOwner && needsSavedCard ? "paid_e_transfer" : undefined)}
           currency={eligibility.jurisdiction?.currency ?? null}
           stripeForm={stripeForm}
@@ -431,13 +492,15 @@ export function SessionPaymentPrepareCard({
 function PreviousTerminalCallout({
   attempt,
   isOwner,
+  focusOnMount = false,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   isOwner: boolean;
+  focusOnMount?: boolean;
 }) {
   switch (attempt.status) {
     case "failed":
-      return <FailedPanel attempt={attempt} isOwner={isOwner} />;
+      return <FailedPanel attempt={attempt} isOwner={isOwner} focusOnMount={focusOnMount} />;
     case "cancelled":
       return <CancelledPanel attempt={attempt} />;
     case "blocked":
@@ -516,6 +579,12 @@ function AttemptStatusPanel({
   sendReceiptAction,
   refundAction,
   runChargeVisible,
+  bookedCents,
+  cancelReadyAction,
+  onAmountReopened,
+  onChargeFailed,
+  focusOnMount,
+  reopenPending,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   sessionId: string;
@@ -525,6 +594,12 @@ function AttemptStatusPanel({
   sendReceiptAction: SendReceiptAction;
   refundAction: RefundAction;
   runChargeVisible: boolean;
+  bookedCents: number | null;
+  cancelReadyAction?: CancelReadyAction;
+  onAmountReopened: (attemptId: string, previousCents: number) => void;
+  onChargeFailed: (attemptId: string) => void;
+  focusOnMount: boolean;
+  reopenPending: boolean;
 }) {
   switch (attempt.status) {
     case "ready":
@@ -536,10 +611,15 @@ function AttemptStatusPanel({
           isOwner={isOwner}
           executeAction={executeAction}
           runChargeVisible={runChargeVisible}
+          bookedCents={bookedCents}
+          cancelReadyAction={cancelReadyAction}
+          onAmountReopened={onAmountReopened}
+          onChargeFailed={onChargeFailed}
+          reopenPending={reopenPending}
         />
       );
     case "pending_stripe":
-      return <PendingPanel attempt={attempt} isOwner={isOwner} />;
+      return <PendingPanel attempt={attempt} isOwner={isOwner} focusOnMount={focusOnMount} />;
     case "succeeded":
       return (
         <SucceededPanel
@@ -562,6 +642,9 @@ function AttemptStatusPanel({
   }
 }
 
+// Constraint: Confirm ignores clicks briefly after it appears, so a double click cannot charge.
+const CONFIRM_ARMING_DELAY_MS = 500;
+
 function ReadyPanel({
   attempt,
   sessionId,
@@ -569,6 +652,11 @@ function ReadyPanel({
   isOwner,
   executeAction,
   runChargeVisible,
+  bookedCents,
+  cancelReadyAction,
+  onAmountReopened,
+  onChargeFailed,
+  reopenPending,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   sessionId: string;
@@ -576,8 +664,30 @@ function ReadyPanel({
   isOwner: boolean;
   executeAction: ExecuteAction;
   runChargeVisible: boolean;
+  bookedCents: number | null;
+  cancelReadyAction?: CancelReadyAction;
+  onAmountReopened: (attemptId: string, previousCents: number) => void;
+  onChargeFailed: (attemptId: string) => void;
+  reopenPending: boolean;
 }) {
+  const visitBilled = useContext(VisitBilledContext);
+  const [changePending, startChangeTransition] = useTransition();
+  const [changeError, setChangeError] = useState<string | null>(null);
   const [confirmExecute, setConfirmExecute] = useState(false);
+  const [confirmArmed, setConfirmArmed] = useState(false);
+  const confirmLabelId = useId();
+  const runChargeRef = useRef<HTMLButtonElement>(null);
+  const cancelConfirmRef = useRef<HTMLButtonElement>(null);
+  const returnFocusToRun = useRef(false);
+  useEffect(() => {
+    if (!confirmExecute) {
+      setConfirmArmed(false);
+      return;
+    }
+    cancelConfirmRef.current?.focus();
+    const timer = window.setTimeout(() => setConfirmArmed(true), CONFIRM_ARMING_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [confirmExecute]);
   const [executePending, startExecuteTransition] = useTransition();
   const [executeError, setExecuteError] = useState<string | null>(null);
   const [executeBlockingReasons, setExecuteBlockingReasons] = useState<string[]>(
@@ -587,6 +697,19 @@ function ReadyPanel({
     paymentIntentId: string;
     chargeId: string | null;
   } | null>(null);
+  const busy = executePending || changePending || reopenPending;
+  useEffect(() => {
+    if (confirmExecute || busy || !returnFocusToRun.current) return;
+    returnFocusToRun.current = false;
+    runChargeRef.current?.focus();
+  }, [confirmExecute, busy]);
+  const charging = formatMoney(attempt.amountCents, attempt.currency);
+  const canChangeAmount =
+    cancelReadyAction !== undefined &&
+    isOwner &&
+    !visitBilled &&
+    attempt.stripePaymentIntentId === null &&
+    attempt.chargedAt === null;
 
   if (executeSuccess) {
     return (
@@ -631,9 +754,16 @@ function ReadyPanel({
         <p className="text-[11px] font-medium uppercase tracking-wider text-amber-900 dark:text-amber-200">
           Charge client
         </p>
+        <p
+          data-testid="ready-amount-line"
+          className="text-sm font-medium tabular-nums text-amber-950 dark:text-amber-100"
+        >
+          {bookedCents !== null && <>Booked {formatMoney(bookedCents, attempt.currency)} · </>}
+          <span className="text-lg font-semibold">Charging {charging}</span>
+        </p>
         <p className="text-xs text-amber-900 dark:text-amber-200">
           The client&apos;s saved card will be charged{" "}
-          {formatMoney(attempt.amountCents, attempt.currency)}.
+          {charging}.
         </p>
         {attempt.currency === null && (
           <p data-testid="attempt-currency-unknown" className="text-xs text-red-700 dark:text-red-400" role="alert">
@@ -645,6 +775,11 @@ function ReadyPanel({
             {executeError}
           </p>
         )}
+        {changeError && (
+          <p className="text-xs text-red-700 dark:text-red-400" role="alert">
+            {changeError}
+          </p>
+        )}
         {executeBlockingReasons.length > 0 && (
           <ul className="flex flex-col gap-1 text-xs text-amber-900 dark:text-amber-200">
             {executeBlockingReasons.map((r, idx) => (
@@ -652,71 +787,146 @@ function ReadyPanel({
             ))}
           </ul>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            ref={runChargeRef}
             type="button"
-            disabled={executePending || attempt.currency === null}
+            disabled={busy || confirmExecute || attempt.currency === null}
             onClick={() => {
-              setExecuteError(null);
-              setExecuteBlockingReasons([]);
               if (!confirmExecute) {
                 setConfirmExecute(true);
                 return;
               }
-              const fd = new FormData();
-              fd.set("attempt_id", attempt.id);
-              fd.set("session_id", sessionId);
-              fd.set("client_id", clientId);
-              fd.set("confirm_charge", "true");
-              fd.set("expected_currency", attempt.currency ?? "");
-              startExecuteTransition(async () => {
-                const r = await executeAction(fd);
-                if (r.ok) {
-                  setExecuteSuccess({
-                    paymentIntentId: r.stripePaymentIntentId,
-                    chargeId: r.stripeChargeId,
-                  });
-                  setConfirmExecute(false);
-                  return;
-                }
-                setExecuteError(r.error);
-                setExecuteBlockingReasons(r.blockingReasons ?? []);
-                setConfirmExecute(false);
-              });
             }}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
           >
-            {executePending
-              ? "Running charge..."
-              : confirmExecute
-                ? `Confirm Stripe charge · ${formatMoney(attempt.amountCents, attempt.currency)}`
-                : "Run charge"}
+            {"Run charge"}
           </button>
-          {confirmExecute && !executePending && (
+          {canChangeAmount && (
             <button
               type="button"
-              onClick={() => setConfirmExecute(false)}
-              className="text-xs underline text-neutral-600 dark:text-neutral-400"
+              data-testid="ready-change-amount"
+              disabled={busy || confirmExecute}
+              onClick={() => {
+                if (!cancelReadyAction) return;
+                setChangeError(null);
+                setExecuteError(null);
+                const fd = new FormData();
+                fd.set("attempt_id", attempt.id);
+                fd.set("session_id", sessionId);
+                fd.set("client_id", clientId);
+                startChangeTransition(async () => {
+                  const r = await cancelReadyAction(fd);
+                  if (!r.ok) {
+                    setChangeError(r.error);
+                    return;
+                  }
+                  onAmountReopened(attempt.id, r.previousAmountCents);
+                });
+              }}
+              className="rounded-md border border-neutral-400 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-600 dark:bg-neutral-950 dark:text-neutral-200"
             >
-              Cancel
+              {changePending || reopenPending ? "Opening the amount..." : "Change amount"}
             </button>
           )}
         </div>
+        {confirmExecute && (
+          <div
+            data-testid="ready-confirm-step"
+            role="group"
+            aria-labelledby={confirmLabelId}
+            className="flex flex-col gap-2 rounded-md border border-red-300 bg-white p-3 dark:border-red-800 dark:bg-neutral-950"
+          >
+            <p id={confirmLabelId} aria-live="polite" className="text-sm text-neutral-900 dark:text-neutral-100">
+              Charge <span className="font-semibold tabular-nums">{charging}</span> to the client&apos;s saved card now?
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {!executePending && (
+                <button
+                  ref={cancelConfirmRef}
+                  type="button"
+                  onClick={() => {
+                    returnFocusToRun.current = true;
+                    setConfirmExecute(false);
+                  }}
+                  className="text-xs underline text-neutral-600 dark:text-neutral-400"
+                >
+                  Cancel
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="ready-confirm-charge"
+                aria-disabled={!confirmArmed}
+                disabled={executePending || attempt.currency === null}
+                onClick={() => {
+                  if (!confirmArmed) return;
+                  setExecuteError(null);
+                  setExecuteBlockingReasons([]);
+                  setChangeError(null);
+                  const fd = new FormData();
+                  fd.set("attempt_id", attempt.id);
+                  fd.set("session_id", sessionId);
+                  fd.set("client_id", clientId);
+                  fd.set("confirm_charge", "true");
+                  fd.set("expected_currency", attempt.currency ?? "");
+                  startExecuteTransition(async () => {
+                    const r = await executeAction(fd);
+                    if (r.ok) {
+                      setExecuteSuccess({
+                        paymentIntentId: r.stripePaymentIntentId,
+                        chargeId: r.stripeChargeId,
+                      });
+                      setConfirmExecute(false);
+                      return;
+                    }
+                    setExecuteError(r.error);
+                    setExecuteBlockingReasons(r.blockingReasons ?? []);
+                    returnFocusToRun.current = true;
+                    onChargeFailed(attempt.id);
+                    setConfirmExecute(false);
+                  });
+                }}
+                className="rounded-md bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              >
+                {executePending
+                  ? "Running charge..."
+                  : `Confirm Stripe charge · ${charging}`}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
       )}
     </div>
   );
 }
 
+function useFocusOnMount(focusOnMount: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusOnMount) ref.current?.focus();
+  }, [focusOnMount]);
+  return ref;
+}
+
 function PendingPanel({
   attempt,
   isOwner,
+  focusOnMount = false,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   isOwner: boolean;
+  focusOnMount?: boolean;
 }) {
+  const panelRef = useFocusOnMount(focusOnMount);
   return (
-    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      data-testid="session-payment-pending"
+      className="rounded-md border border-amber-300 bg-amber-50 p-3 outline-hidden focus-visible:ring-2 focus-visible:ring-amber-400 dark:border-amber-800 dark:bg-amber-950/30"
+    >
       <PaymentSummaryCard
         summary={derivePaymentSummary(attempt)}
         subLine="Reload in a minute to recheck. It may need manual review if it stays pending."
@@ -1123,12 +1333,20 @@ function RefundSubPanel({
 function FailedPanel({
   attempt,
   isOwner,
+  focusOnMount = false,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
   isOwner: boolean;
+  focusOnMount?: boolean;
 }) {
+  const panelRef = useFocusOnMount(focusOnMount);
   return (
-    <div className="rounded-md border border-red-200 bg-red-50/70 p-3 dark:border-red-900/50 dark:bg-red-950/20">
+    <div
+      ref={panelRef}
+      tabIndex={-1}
+      data-testid="session-payment-failed"
+      className="rounded-md border border-red-200 bg-red-50/70 p-3 outline-hidden focus-visible:ring-2 focus-visible:ring-red-400 dark:border-red-900/50 dark:bg-red-950/20"
+    >
       <PaymentSummaryCard
         summary={derivePaymentSummary(attempt)}
         subLine={
@@ -1214,10 +1432,11 @@ function UnknownStatusPanel({
 }
 
 function PrepareForm({
-  feeDraft,
-  onFeeChange,
+  finalAmount,
+  reason,
+  onAmountChange,
+  onReasonChange,
   confirmWaiver,
-  outstandingCents,
   sessionId,
   eligibility,
   amount,
@@ -1228,10 +1447,11 @@ function PrepareForm({
   blockingReasons,
   onSubmit,
 }: {
-  feeDraft?: CheckoutFeeDraft;
-  onFeeChange: (draft: CheckoutFeeDraft) => void;
+  finalAmount: string;
+  reason: string;
+  onAmountChange: (value: string) => void;
+  onReasonChange: (value: string) => void;
   confirmWaiver: boolean;
-  outstandingCents: number | null;
   sessionId: string;
   eligibility: Extract<SessionPaymentEligibility, { eligible: true }>;
   amount: ResolvedSessionPaymentAmount;
@@ -1242,19 +1462,6 @@ function PrepareForm({
   blockingReasons: string[];
   onSubmit: (formData: FormData) => void;
 }) {
-  const [localAmount, setLocalAmount] = useState(
-    centsToAmountInputValue(outstandingCents ?? amount.amountCents),
-  );
-  const [localReason, setLocalReason] = useState(
-    outstandingCents !== null && outstandingCents !== amount.amountCents ? "Collect recorded outstanding balance" : "",
-  );
-
-  const finalAmount = feeDraft?.finalFee ?? localAmount;
-  function setFinalAmount(value: string) {
-    if (feeDraft) onFeeChange({...feeDraft, finalFee: value});
-    else setLocalAmount(value);
-  }
-
   const parsed = parseCadAmountToCents(
     finalAmount,
     SESSION_PAYMENT_AMOUNT_CEILING_CENTS,
@@ -1350,7 +1557,7 @@ function PrepareForm({
           data-testid="final-charge-input"
           aria-label={`Final charge in ${currencyName(eligibility.jurisdiction.currency)}`}
           value={finalAmount}
-          onChange={(e) => setFinalAmount(e.target.value)}
+          onChange={(e) => onAmountChange(e.target.value)}
           inputMode="decimal"
           autoComplete="off"
           maxLength={16}
@@ -1394,11 +1601,8 @@ function PrepareForm({
               data-testid="adjustment-reason-input"
               aria-label="Reason for adjustment"
               required
-              value={feeDraft?.reason ?? localReason}
-              onChange={e => {
-                if (feeDraft) onFeeChange({...feeDraft, reason: e.target.value});
-                else setLocalReason(e.target.value);
-              }}
+              value={reason}
+              onChange={(e) => onReasonChange(e.target.value)}
               maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH}
               placeholder="Client discount, aftercare product, package adjustment…"
               className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"

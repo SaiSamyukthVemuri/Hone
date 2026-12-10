@@ -99,6 +99,15 @@ const base = {
   decimals: 0,
 };
 
+function visibleRowText(rowHtml: string): string {
+  let text = rowHtml;
+  for (let markup = ""; markup !== text; ) {
+    markup = text;
+    text = markup.replace(/<[^>]*>/g, "");
+  }
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function reading(o: {
   captureId?: string | null;
   groupKey?: string;
@@ -764,11 +773,7 @@ describe("the change summary names which stage moved", () => {
     const out = html();
     const text = (id: string) => {
       const from = out.indexOf(`data-testid="${id}"`);
-      return out
-        .slice(out.indexOf(">", from) + 1, out.indexOf("</li>", from))
-        .replace(/<[^>]*>/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
+      return visibleRowText(out.slice(out.indexOf(">", from) + 1, out.indexOf("</li>", from)));
     };
     const a = text("recorded-change-g1-slow-duration");
     const b = text("recorded-change-g1-snap-duration");
@@ -807,11 +812,7 @@ describe("the change summary names which stage moved", () => {
     const rowText = (id: string) => {
       const from = out.indexOf(`data-testid="${id}"`);
       expect(from, `${id} did not render`).toBeGreaterThan(-1);
-      return out
-        .slice(out.indexOf(">", from) + 1, out.indexOf("</li>", from))
-        .replace(/<[^>]*>/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
+      return visibleRowText(out.slice(out.indexOf(">", from) + 1, out.indexOf("</li>", from)));
     };
     expect(rowText("recorded-change-g1-slow-duration")).toMatch(/\bslow\b/);
     expect(rowText("recorded-change-g1-snap-duration")).toMatch(/\bsnap\b/);
