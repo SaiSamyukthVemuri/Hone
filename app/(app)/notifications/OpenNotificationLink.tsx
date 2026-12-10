@@ -28,7 +28,14 @@ export function OpenNotificationLink({
       .catch(() => {});
   };
   return (
-    <Link href={href} className={className} onClick={markRead} onAuxClick={markRead}>
+    <Link
+      href={href}
+      className={className}
+      onClick={markRead}
+      onAuxClick={(event) => {
+        if (event.button === 1) markRead();
+      }}
+    >
       {children}
     </Link>
   );
