@@ -121,8 +121,9 @@ describe("toll-free verification status mapped to 0217's vocabulary", () => {
       expect(m.ok && m.status, s).not.toBe("approved");
     }
   });
-  it("nothing filed yet is no status at all, so nothing is written", () => {
+  it("nothing filed yet, or a draft not yet submitted, is no status at all, so nothing is written", () => {
     expect(mapTollfreeVerification(reading(null))).toEqual({ ok: true, status: null, missing: null, reference: null });
+    expect(mapTollfreeVerification(reading("DRAFT"))).toEqual({ ok: true, status: null, missing: null, reference: null });
   });
   it("an unrecognised status is unparseable, never guessed", () => {
     expect(mapTollfreeVerification(reading("SOMETHING_NEW"))).toEqual({ ok: false });

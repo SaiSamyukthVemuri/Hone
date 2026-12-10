@@ -47,7 +47,7 @@ function codesReason(codes: number[]): string {
 export function mapTollfreeVerification(
   reading: TollfreeVerificationReading,
 ): { ok: true; status: RegistrationStatus | null; missing: string | null; reference: string | null } | { ok: false } {
-  if (reading.status === null) return { ok: true, status: null, missing: null, reference: null };
+  if (reading.status === null || reading.status === "DRAFT") return { ok: true, status: null, missing: null, reference: null };
   const reference = reading.verificationSid && VERIFICATION_REFERENCE.test(reading.verificationSid) ? reading.verificationSid : null;
   const codes = reading.errorCodes.filter((c) => Number.isInteger(c) && c > 0);
   switch (reading.status) {

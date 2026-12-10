@@ -1,0 +1,102 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Recorded = { url: string; method: string };
+let calls: Recorded[] = [];
+function stubFetch(responses: Array<{ status: number; json: unknown }>) {
+  let i = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), method: init?.method ?? "GET" });
+      const res = responses[Math.min(i, responses.length - 1)];
+      i += 1;
+      return { ok: res.status >= 200 && res.status < 300, status: res.status, json: async () => res.json } as unknown as Response;
+    }),
+  );
+}
+beforeEach(() => {
+  calls = [];
+  vi.stubEnv("TWILIO_ACCOUNT_SID", "ACtest");
+  vi.stubEnv("TWILIO_AUTH_TOKEN", "sekrit");
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+async function reader() {
+  return (await import("@/lib/sms/provider/twilio-provider")).twilioCampaignStatusReader;
+}
+const NUMBER = "+18445550123";
+const PN = `PN${"a".repeat(32)}`;
+const HH = `HH${"b".repeat(32)}`;
+const owned = { status: 200, json: { incoming_phone_numbers: [{ sid: PN, phone_number: NUMBER }] } };
+const NONE = { verificationSid: null, status: null, editAllowed: false, errorCodes: [] };
+
+describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
+  it("looks the number up on Hone's account, then lists verifications filtered by that number's PN sid, GET only", async () => {
+    stubFetch([owned, { status: 200, json: { verifications: [] } }]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({ ok: true, verification: NONE });
+    expect(calls.map((c) => c.method)).toEqual(["GET", "GET"]);
+    const lookup = new URL(calls[0].url);
+    expect(lookup.pathname).toBe("/2010-04-01/Accounts/ACtest/IncomingPhoneNumbers.json");
+    expect(lookup.searchParams.get("PhoneNumber")).toBe(NUMBER);
+    const list = new URL(calls[1].url);
+    expect(`${list.origin}${list.pathname}`).toBe("https://messaging.twilio.com/v1/Tollfree/Verifications");
+    expect(list.searchParams.get("TollfreePhoneNumberSid")).toBe(PN);
+  });
+  it("a number not on the account has no verification, and the list is never read", async () => {
+    stubFetch([{ status: 200, json: { incoming_phone_numbers: [] } }]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({ ok: true, verification: NONE });
+    expect(calls).toHaveLength(1);
+  });
+  it("two numbers answering one lookup is a mismatch, never a guess", async () => {
+    stubFetch([{ status: 200, json: { incoming_phone_numbers: [{ sid: PN, phone_number: NUMBER }, { sid: `PN${"c".repeat(32)}`, phone_number: NUMBER }] } }]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_resource_mismatch" });
+  });
+  it("a lookup that answers for another number is unparseable", async () => {
+    stubFetch([{ status: 200, json: { incoming_phone_numbers: [{ sid: PN, phone_number: "+18445550999" }] } }]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_response_unparseable" });
+  });
+  it("one verification: its sid, status, edit flag and every carrier code from both fields, once each", async () => {
+    stubFetch([
+      owned,
+      {
+        status: 200,
+        json: {
+          verifications: [
+            {
+              sid: HH,
+              status: "TWILIO_REJECTED",
+              edit_allowed: true,
+              error_code: 30485,
+              rejection_reason: "free text from the provider",
+              rejection_reasons: [{ code: 30485, reason: "x" }, { code: "30489", reason: "y" }, { code: "not-a-code" }],
+            },
+          ],
+        },
+      },
+    ]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({
+      ok: true,
+      verification: { verificationSid: HH, status: "TWILIO_REJECTED", editAllowed: true, errorCodes: [30485, 30489] },
+    });
+  });
+  it("more than one verification for the number is unparseable", async () => {
+    stubFetch([owned, { status: 200, json: { verifications: [{ sid: HH, status: "IN_REVIEW" }, { sid: HH, status: "TWILIO_APPROVED" }] } }]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_response_unparseable" });
+  });
+  it.each([
+    [401, "provider_unauthorized"],
+    [429, "provider_rate_limited"],
+    [503, "provider_unavailable"],
+  ])("HTTP %s from the list maps to %s", async (status, code) => {
+    stubFetch([owned, { status, json: {} }]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code });
+  });
+  it("no credentials: no request at all", async () => {
+    vi.stubEnv("TWILIO_AUTH_TOKEN", "");
+    stubFetch([owned]);
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_not_configured" });
+    expect(calls).toHaveLength(0);
+  });
+});
