@@ -465,6 +465,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/admin/actions.ts": {
     markDemoContactedAction: "not_staff(platform_admin)+admin",
+    retryLeadAlertAction: "not_staff(platform_admin)+admin",
   },
   "app/admin/ops-alerts/actions.ts": {
     sendTestCriticalAlertAction: "not_staff(platform_admin)",
@@ -786,6 +787,7 @@ export const RPC_NAMES: readonly string[] = [
   "replace_waitlist_invitation",
   "record_refund_sent",
   "request_payment_refund",
+  "requeue_platform_lead_alert",
   "request_waitlist_withdrawal",
   "reschedule_appointment_v2",
   "resolve_payment_refund_review",
@@ -1014,6 +1016,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   replace_waitlist_invitation: "--sD",
   record_refund_sent: "--sD",
   request_payment_refund: "-u-D",
+  requeue_platform_lead_alert: "--sD",
   request_waitlist_withdrawal: "--sD",
   reschedule_appointment_v2: "--sD",
   resolve_payment_refund_review: "-u-D",
