@@ -43,7 +43,8 @@ describe("0448 SMS short links", () => {
   it("stores no short id and no destination in clear: only a sha256 hex hash and base64url ciphertext", () => {
     const c = normalizeSql(stripComments(UP));
     expect(c).toContain("check(id_hash ~ '^[0-9a-f]{64}$')");
-    expect(c).toContain("check(ciphertext ~ '^[A-Za-z0-9_-]{24,1400}$')");
+    expect(c).toContain("check(ciphertext ~ '^[A-Za-z0-9_-]+$' and char_length(ciphertext)between 24 and 4096)");
+    expect(c, "PostgreSQL regex repetition bounds stop at 255").not.toMatch(/\{\d+,\d{4,}\}/);
     expect(c).not.toMatch(/\b(token|url|path|phone|client_id|appointment_id)\b[^,;]*\btext\b/);
   });
 

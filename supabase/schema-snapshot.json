@@ -3,7 +3,7 @@
   "migrations": {
     "count": 312,
     "last": "0448_sms_short_links.sql",
-    "sha256": "e2d32021f887aca1760bb89676cba4ba38d9bded93d05312724b0cedba07ff53"
+    "sha256": "4644ef366e20dea0f6dad3817379be66d2915a51d8cdefbb689f367b9a4fa75f"
   },
   "public": {
     "tables": [

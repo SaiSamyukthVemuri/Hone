@@ -35,12 +35,24 @@ import { newSmsShortId, sealSmsShortLink } from "@/lib/sms/short-links";
 
 const DEST = `/manage/${"p".repeat(100)}.${"s".repeat(43)}`;
 const render = async (id: string) => renderToStaticMarkup(await Page({ params: Promise.resolve({ id }) }));
+const INTAKE = `/intake/${"q".repeat(100)}.${"s".repeat(43)}`;
 function issue(expiresAt: Date): string {
   const id = newSmsShortId();
-  const s = sealSmsShortLink(id, "manage", DEST);
+  const s = sealSmsShortLink(id, "manage", [{ kind: "manage", path: DEST, expiresAt: expiresAt.toISOString() }]);
   state.rows.set(s.idHash, { purpose: "manage", nonce: s.nonce, ciphertext: s.ciphertext, expires_at: expiresAt.toISOString() });
   return id;
 }
+function issueAppointment(intakeAt: Date, manageAt: Date, purpose = "appointment"): string {
+  const id = newSmsShortId();
+  const s = sealSmsShortLink(id, "appointment", [
+    { kind: "intake", path: INTAKE, expiresAt: intakeAt.toISOString() },
+    { kind: "manage", path: DEST, expiresAt: manageAt.toISOString() },
+  ]);
+  const rowAt = new Date(Math.max(intakeAt.getTime(), manageAt.getTime()));
+  state.rows.set(s.idHash, { purpose, nonce: s.nonce, ciphertext: s.ciphertext, expires_at: rowAt.toISOString() });
+  return id;
+}
+const hrefs = (html: string) => [...html.matchAll(/href="(\/(?:intake|manage)\/[^"]+)"/g)].map((m) => m[1]);
 const neighbour = (id: string, i: number) => id.slice(0, i) + (id[i] === "A" ? "B" : "A") + id.slice(i + 1);
 
 beforeEach(() => {
@@ -75,6 +87,33 @@ describe("the short link page", () => {
     expect(pages[0]).not.toContain(live);
     expect(state.redirects).toEqual([]);
     expect(state.lookups).toBe(5);
+  });
+
+  it("shows an appointment link as two plain buttons to the long-link pages, and nothing else about the client or visit", async () => {
+    const soon = new Date(Date.now() + 3_600_000);
+    const html = await render(issueAppointment(soon, soon));
+    expect(hrefs(html)).toEqual([INTAKE, DEST]);
+    expect(html).toContain("Intake form");
+    expect(html).toContain("Manage appointment");
+    expect(html).not.toMatch(/<a [^>]*rel="prefetch"|<link [^>]*prefetch/);
+    expect(state.redirects).toEqual([]);
+  });
+
+  it("drops the intake button once the intake token has expired, and shows the generic page when both have", async () => {
+    const soon = new Date(Date.now() + 3_600_000);
+    const past = new Date(Date.now() - 1_000);
+    expect(hrefs(await render(issueAppointment(past, soon)))).toEqual([DEST]);
+    const generic = await render(newSmsShortId());
+    expect(await render(issueAppointment(past, past))).toBe(generic);
+  });
+
+  it("a row whose stored purpose was tampered with opens nothing and shows the generic page", async () => {
+    const soon = new Date(Date.now() + 3_600_000);
+    const generic = await render(newSmsShortId());
+    expect(await render(issueAppointment(soon, soon, "manage"))).toBe(generic);
+    expect(await render(issueAppointment(soon, soon, "intake"))).toBe(generic);
+    state.allowed = false;
+    expect(await render(issueAppointment(soon, soon))).toBe(generic);
   });
 
   it("is never indexed and sends no referrer", () => {
