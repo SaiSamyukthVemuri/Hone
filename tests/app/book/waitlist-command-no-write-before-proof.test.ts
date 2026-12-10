@@ -79,7 +79,7 @@ function makeChain(table: string) {
           ? {
               data: {
                 id: CLIENT_ID, name: "Returning Client", email: "returning@example.test",
-                phone: "+15550100", sms_consent_at: scenario.clientSmsConsentAt, sms_opted_out_at: null,
+                phone: "+16045550100", sms_consent_at: scenario.clientSmsConsentAt, sms_opted_out_at: null,
               },
               error: null,
             }
@@ -92,7 +92,7 @@ function makeChain(table: string) {
         ? {
             data: {
               id: CLIENT_ID, name: "Forged Booker", email: "forged@example.test",
-              phone: "+15550111", sms_consent_at: null, sms_opted_out_at: null,
+              phone: "+16045550111", sms_consent_at: null, sms_opted_out_at: null,
             },
             error: null,
           }
@@ -242,7 +242,7 @@ function form(overrides: Record<string, string> = {}): FormData {
   fd.set("starts_at", START_ISO);
   fd.set("name", "Someone Else");
   fd.set("email", "returning@example.test");
-  fd.set("phone", "+15550100");
+  fd.set("phone", "+16045550100");
   fd.set("client_type", "new");
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
@@ -431,5 +431,23 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     expect(markerReads).toBe(0);
     expect(authorizeCalls).toEqual([]);
     expectNothingMutated();
+  });
+});
+describe("a booking that asks for texts needs a Canadian or US number", () => {
+  it.each(["+44 7700 900123", "+1 876 555 0100", "+1 671 555 0100", "+1 800 555 0100"])(
+    "%s with the text box ticked is refused before anything runs",
+    async (phone) => {
+      const r = await publicBookAppointmentAction(form({ sms_consent: "true", phone }));
+      expect(r).toEqual({
+        ok: false,
+        error: "Texts can go only to a Canadian or US mobile number. Enter one, or untick the text message option.",
+      });
+      expectNothingMutated();
+      expect(events).toEqual([]);
+    },
+  );
+  it("the same number books when texts are not asked for", async () => {
+    const r = await publicBookAppointmentAction(form({ phone: "+44 7700 900123" }));
+    expect(r.ok).toBe(true);
   });
 });
