@@ -7,7 +7,7 @@ describe("the support contact: an email or a phone number, nothing else", () => 
     ["support+sms@studio.co.uk", "support+sms@studio.co.uk"],
     ["+1 (416) 555-0100", "+14165550100"],
     ["416-555-0100", "+14165550100"],
-    ["+442071838750", "+442071838750"],
+    ["+442079460750", "+442079460750"],
   ])("%s -> %s", (raw, value) => {
     expect(parseHelpContact(raw)).toEqual({ ok: true, value });
   });
