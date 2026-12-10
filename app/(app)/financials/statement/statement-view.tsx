@@ -37,7 +37,6 @@ import { clientStatementHref } from "@/lib/finance/statement-screen";
 import { splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst, slicePage } from "@/lib/finance/statement-paging";
 import type { StatementView as View } from "@/lib/finance/statement-read";
-import type { YearMonth } from "@/lib/finance/statement-period";
 import { FINDER_TOO_MANY, STATEMENT_READ_UNAVAILABLE } from "@/lib/finance/statement-screen";
 
 import { ClientFinder } from "../statements/client-finder";
@@ -151,7 +150,7 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
         </span>
         <span>
           {info?.clientId ? (
-            <Link href={clientStatementHref(info.clientId, view.month as YearMonth, "month")} className="text-fg underline underline-offset-2">{info.clientName}</Link>
+            <Link href={clientStatementHref(info.clientId, view.month, "month")} className="text-fg underline underline-offset-2">{info.clientName}</Link>
           ) : (
             <span className="text-fg">{info?.clientName}</span>
           )}
@@ -240,7 +239,7 @@ export function StatementView({
         <p className="text-sm text-fg-muted">Business &nbsp;/&nbsp; Statements</p>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-[clamp(32px,4vw,46px)] font-bold leading-[1.07] tracking-[-2px] text-fg">Monthly statements</h1>
-          <MonthControls base="/financials/statement" month={view.month as YearMonth} maxMonth={(maxMonth ?? "9999-12") as YearMonth} />
+          <MonthControls base="/financials/statement" month={view.month} maxMonth={(maxMonth ?? "9999-12")} />
         </div>
         <div className="flex flex-wrap items-start gap-3">
           {tabs}
@@ -248,7 +247,7 @@ export function StatementView({
             <section aria-labelledby="stmt-find" className="min-w-0 flex-1 basis-60 md:max-w-sm">
               <h2 id="stmt-find" className="sr-only">Find a client</h2>
               {finder.state === "ok" ? (
-                <ClientFinder month={view.month as YearMonth} monthLabel={view.label} clients={finder.clients} monthVisits={null} showMonthCount={false} lastVisits={finder.lastVisits} />
+                <ClientFinder month={view.month} monthLabel={view.label} clients={finder.clients} monthVisits={null} showMonthCount={false} lastVisits={finder.lastVisits} />
               ) : (
                 <p className="text-sm text-fg">{finder.state === "too_many" ? FINDER_TOO_MANY : STATEMENT_READ_UNAVAILABLE.read_failed}</p>
               )}

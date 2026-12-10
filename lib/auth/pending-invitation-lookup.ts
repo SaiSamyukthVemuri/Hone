@@ -21,5 +21,5 @@ export async function findPendingInvitationId(
     .limit(1)
     .maybeSingle();
   if (error) return { id: null, failed: true };
-  return { id: (data as { id: string } | null)?.id ?? null, failed: false };
+  return { id: data?.id ?? null, failed: false };
 }

@@ -139,7 +139,7 @@ async function readLatestIntake(
     .limit(1)
     .maybeSingle();
   if (requireKnown && error) throw new Error("reminder intake state unavailable");
-  return (data as { id: string; status: string } | null) ?? null;
+  return data ?? null;
 }
 
 async function sendReminderViaOperation(
@@ -289,7 +289,7 @@ async function sendReminderPass(opts: {
   }
 
   stats.attempted += 1;
-  const attemptNumber = (appt[attemptsColumn] as number) + 1;
+  const attemptNumber = appt[attemptsColumn] + 1;
 
   const intakeUrl =
     intakeIncomplete && intake

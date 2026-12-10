@@ -1,7 +1,6 @@
 import {
   accountCountryVerdict,
   parseJurisdiction,
-  type PaymentCountry,
   type PaymentCurrency,
   type StudioPaymentJurisdiction,
 } from "@/lib/billing/payment-jurisdiction";
@@ -73,7 +72,7 @@ export function evaluateSetup(input: SetupInput): SetupVerdict {
   if (!input.hasConnectedAccount) return blocked("awaiting_stripe_account");
 
   const verdict = accountCountryVerdict(
-    entered.country as PaymentCountry,
+    entered.country,
     input.observedAccountCountry,
     input.conflictingAccountCountry,
   );

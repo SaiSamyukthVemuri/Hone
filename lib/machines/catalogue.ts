@@ -1,6 +1,7 @@
 import type {
   EvidenceRef,
   MachineProfile,
+  NumericRange,
   OpenQuestion,
   VerificationState,
 } from "./profile-contract";
@@ -764,6 +765,46 @@ export const MACHINE_CATALOGUE: readonly MachineProfile[] = [
 
 export type IntegrityViolation = { profileId: string; problem: string };
 
+function repeatedKeys(keys: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const repeated: string[] = [];
+  for (const key of keys) {
+    if (seen.has(key)) repeated.push(key);
+    seen.add(key);
+  }
+  return repeated;
+}
+
+function malformedRangeProblems(r: NumericRange): string[] {
+  const bad: string[] = [];
+  if (r.min !== undefined && !Number.isFinite(r.min)) bad.push("min is not finite");
+  if (r.max !== undefined && !Number.isFinite(r.max)) bad.push("max is not finite");
+  if (
+    r.min !== undefined &&
+    r.max !== undefined &&
+    Number.isFinite(r.min) &&
+    Number.isFinite(r.max) &&
+    r.min > r.max
+  ) {
+    bad.push(`min ${r.min} exceeds max ${r.max}`);
+  }
+  if (r.step !== undefined && (!Number.isFinite(r.step) || r.step <= 0)) {
+    bad.push(`step ${r.step} is not a positive increment`);
+  }
+  return bad;
+}
+
+function rangeSourceProblems(r: NumericRange, evidenceIds: ReadonlySet<string>): string[] {
+  const problems: string[] = [];
+  if (r.class === "hardware-enforced" && r.discrepancy) {
+    problems.push("claims a hardware-enforced bound while sources disagree");
+  }
+  if (!evidenceIds.has(r.evidence)) {
+    problems.push(`range cites unknown evidence '${r.evidence}'`);
+  }
+  return problems;
+}
+
 export function catalogueIntegrity(
   profiles: readonly MachineProfile[] = MACHINE_CATALOGUE,
 ): IntegrityViolation[] {
@@ -835,17 +876,13 @@ export function catalogueIntegrity(
         ...mode.stages.map((st) => ({ stage: st.key, fields: st.fields })),
       ];
       for (const scope of scopes) {
-        const fieldKeys = new Set<string>();
-        for (const f of scope.fields) {
-          if (fieldKeys.has(f.key)) {
-            out.push({
-              profileId: p.profileId,
-              problem: `mode ${mode.key}${
-                scope.stage ? ` stage ${scope.stage}` : ""
-              } has duplicate field key '${f.key}'`,
-            });
-          }
-          fieldKeys.add(f.key);
+        for (const key of repeatedKeys(scope.fields.map((f) => f.key))) {
+          out.push({
+            profileId: p.profileId,
+            problem: `mode ${mode.key}${
+              scope.stage ? ` stage ${scope.stage}` : ""
+            } has duplicate field key '${key}'`,
+          });
         }
       }
     }
@@ -906,43 +943,15 @@ export function catalogueIntegrity(
           out.push({ profileId: p.profileId, problem: `field ${mode.key}.${f.key} has malformed text/choice metadata` });
         }
 
-        for (const r of f.ranges ?? []) {
-          const bad: string[] = [];
-          if (r.min !== undefined && !Number.isFinite(r.min)) bad.push("min is not finite");
-          if (r.max !== undefined && !Number.isFinite(r.max)) bad.push("max is not finite");
-          if (
-            r.min !== undefined &&
-            r.max !== undefined &&
-            Number.isFinite(r.min) &&
-            Number.isFinite(r.max) &&
-            r.min > r.max
-          ) {
-            bad.push(`min ${r.min} exceeds max ${r.max}`);
-          }
-          if (r.step !== undefined && (!Number.isFinite(r.step) || r.step <= 0)) {
-            bad.push(`step ${r.step} is not a positive increment`);
-          }
-          for (const problem of bad) {
-            out.push({
-              profileId: p.profileId,
-              problem: `field ${mode.key}.${f.key} range is malformed: ${problem}`,
-            });
-          }
+        for (const problem of (f.ranges ?? []).flatMap(malformedRangeProblems)) {
+          out.push({
+            profileId: p.profileId,
+            problem: `field ${mode.key}.${f.key} range is malformed: ${problem}`,
+          });
         }
 
-        for (const r of f.ranges ?? []) {
-          if (r.class === "hardware-enforced" && r.discrepancy) {
-            out.push({
-              profileId: p.profileId,
-              problem: `field ${mode.key}.${f.key} claims a hardware-enforced bound while sources disagree`,
-            });
-          }
-          if (!evidenceIds.has(r.evidence)) {
-            out.push({
-              profileId: p.profileId,
-              problem: `field ${mode.key}.${f.key} range cites unknown evidence '${r.evidence}'`,
-            });
-          }
+        for (const problem of (f.ranges ?? []).flatMap((r) => rangeSourceProblems(r, evidenceIds))) {
+          out.push({ profileId: p.profileId, problem: `field ${mode.key}.${f.key} ${problem}` });
         }
 
         const qualifies =

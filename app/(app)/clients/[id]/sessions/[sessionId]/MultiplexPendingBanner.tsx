@@ -111,7 +111,7 @@ export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlock
           </button>
         ) : (
           <>
-            <button type="button" data-testid="multiplex-finish-confirm" disabled={pending || photoCount === null} onClick={finish} className="min-h-11 rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900">
+            <button type="button" data-testid="multiplex-finish-confirm" disabled={pending || photoCount === null} onClick={() => void finish()} className="min-h-11 rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900">
               {pending ? "Removing…" : MULTIPLEX_FINISH_CONFIRM}
             </button>
             <button type="button" data-testid="multiplex-finish-back" disabled={pending} onClick={() => { setOpen(false); setError(null); }} className="min-h-11 rounded-md border border-neutral-300 px-4 text-sm disabled:opacity-50 dark:border-neutral-700">

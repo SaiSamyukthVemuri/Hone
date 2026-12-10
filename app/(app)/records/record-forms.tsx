@@ -214,7 +214,7 @@ function OperatorPicker({
   const savedIsStaff =
     !!defaultPractitionerId && staff.some((s) => s.id === defaultPractitionerId);
   const initial = savedIsStaff
-    ? (defaultPractitionerId as string)
+    ? defaultPractitionerId
     : defaultName
       ? OTHER_OPERATOR
       : currentPractitionerId;

@@ -245,6 +245,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
         if (reset && rotation.known.includes(pass)) {
           result.coverageUnconfirmed = true;
           rotation.next = REMINDER_SCAN_PASSES[index];
+          // eslint-disable-next-line max-depth -- checkpoint, retry and save order in the scan loop is load-bearing; not flattened in a lint-only change
           if (!await save(pass, state, rotation)) return unavailable("coordination", "coordination_unavailable");
           return finish("partial", "checkpoint_reset");
         }
@@ -283,6 +284,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
           rows = await bounded(ports.readPage(pass, query, AbortSignal.timeout(1000)));
           result.readRetry.recovered = true;
         } catch (retryError) {
+          // eslint-disable-next-line max-depth -- checkpoint, retry and save order in the scan loop is load-bearing; not flattened in a lint-only change
           if (isReadTimeout(retryError)) result.readRetry.timeouts = 2;
           throw retryError;
         }
@@ -308,6 +310,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
           attempts.set(pass, (attempts.get(pass) ?? 0) + 1);
         }
         if (outcome.kind === "claim_unavailable") {
+          // eslint-disable-next-line max-depth -- checkpoint, retry and save order in the scan loop is load-bearing; not flattened in a lint-only change
           if (!await save(pass, state, rotation)) return unavailable("coordination", "coordination_unavailable");
           stage = "handler";
           return unavailable("claim_unavailable", "claim_unavailable");

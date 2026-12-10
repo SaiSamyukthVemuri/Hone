@@ -232,7 +232,7 @@ export function ServiceVisibilityForm({ action, serviceId, serviceName, active }
   return (
     <form
       action={action as unknown as (formData: FormData) => Promise<void>}
-      onSubmit={async (event) => {
+      onSubmit={(event) => void (async () => {
         event.preventDefault();
         if (submitting.current) return;
         submitting.current = true;
@@ -251,7 +251,7 @@ export function ServiceVisibilityForm({ action, serviceId, serviceName, active }
           submitting.current = false;
           setPending(false);
         }
-      }}
+      })()}
     >
       <input type="hidden" name="id" value={serviceId} />
       <input type="hidden" name="active" value={active ? "false" : "true"} />

@@ -296,6 +296,17 @@ export function describeAutoReceipt(
       return "pending";
     case "blocked_by_refund":
       return "needs_attention";
+    case "not_authorized":
+    case "not_found":
+    case "not_succeeded":
+    case "missing_payment_intent":
+    case "client_email_missing":
+    case "studio_missing":
+    case "send_failed_retryable":
+    case "send_failed_terminal":
+    case "receipt_pdf_unavailable":
+    case "send_failed_state_not_recorded":
+    case "database_error":
     default:
       return "needs_attention";
   }

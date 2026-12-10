@@ -441,8 +441,8 @@ function BlockSection({
 
           {isNativeMachineBlock(block) && nativeReadings[block.id] ? (
             <MachineRecordedSetups
-              readings={nativeReadings[block.id]!.readings}
-              unavailable={nativeReadings[block.id]!.unavailable}
+              readings={nativeReadings[block.id].readings}
+              unavailable={nativeReadings[block.id].unavailable}
               catalogue={MACHINE_CATALOGUE}
               unitNames={nativeUnitNames}
             />

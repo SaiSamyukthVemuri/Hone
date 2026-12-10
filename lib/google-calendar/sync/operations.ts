@@ -50,6 +50,12 @@ async function handleGoogleError(ctx: SyncOperationContext, deps: OperationDeps,
       return { code: "terminal_conflict", errorCode: err.code };
     case "config_error":
       return { code: "retry_ineligible", errorCode: err.code };
+    case "conflict":
+    case "not_found":
+    case "success":
+    case "invalid_grant":
+    case "precondition_failed":
+    case "transient":
     default:
       return { code: "retry_transient", errorCode: err.code };
   }
@@ -441,7 +447,7 @@ async function handleDelete(ctx: SyncOperationContext, deps: OperationDeps): Pro
   if (ctx.job.honeEntityType === "timed_block") return { code: "retry_ineligible", errorCode: "operation_not_implemented" };
   try {
     const payload = ctx.job.payload ?? {};
-    const linkIdFromPayload = typeof payload["hone_link_id"] === "string" ? (payload["hone_link_id"] as string) : null;
+    const linkIdFromPayload = typeof payload["hone_link_id"] === "string" ? payload["hone_link_id"] : null;
 
     if (ctx.job.honeEntityId && ctx.job.honeEntityType) {
       let link = await deps.store.loadActiveLinkByEntity(ctx.job.studioId, ctx.job.honeEntityType, ctx.job.honeEntityId);

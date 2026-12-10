@@ -293,7 +293,7 @@ export function LaserEntryRow({
   density?: "comfortable" | "compact";
   action?: React.ReactNode;
 }) {
-  const params = (entry.equipment_params ?? {}) as Record<string, unknown>;
+  const params = (entry.equipment_params ?? {});
   const meta: string[] = [];
   if (entry.session_number != null) {
     meta.push(`Treatment #${entry.session_number}`);

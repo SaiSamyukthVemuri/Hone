@@ -195,7 +195,7 @@ export async function claimWaitlistInvitationSms(
       }
       return {
         result: "claimed",
-        messageId: row.message_id as string,
+        messageId: row.message_id,
         target: {
           phone: stringOrNull(row?.phone),
           smsConsentAt: stringOrNull(row?.sms_consent_at),
@@ -269,7 +269,7 @@ export async function claimWaitlistJoinAckSms(
       }
       return {
         result: "claimed",
-        messageId: row.message_id as string,
+        messageId: row.message_id,
         target: {
           phone: stringOrNull(row?.phone),
           smsConsentAt: stringOrNull(row?.sms_consent_at),
@@ -396,13 +396,13 @@ export async function recordSmsDeliveryStatus(
     }
     return {
       result: result as SmsDeliveryStatusResult["result"],
-      studioId: isLedgerMessageId(row?.studio_id) ? (row?.studio_id as string) : null,
+      studioId: isLedgerMessageId(row?.studio_id) ? row?.studio_id : null,
       purpose:
         typeof row?.purpose === "string" && PURPOSES.has(row.purpose)
           ? (row.purpose as SmsPurpose)
           : null,
       appointmentId: isLedgerMessageId(row?.appointment_id)
-        ? (row?.appointment_id as string)
+        ? row?.appointment_id
         : null,
     };
   } catch {

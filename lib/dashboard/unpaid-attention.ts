@@ -230,7 +230,7 @@ export async function loadUnpaidAttention(opts: {
     items.push({
       appointmentId: a.id,
       clientId: a.client_id ?? `appointment:${a.id}`,
-      clientName: c ? clientDisplayName({ name: c.name, preferred_name: c.preferred_name } as never) || "Client" : "Client deleted",
+      clientName: c ? clientDisplayName({ name: c.name, preferred_name: c.preferred_name }) || "Client" : "Client deleted",
       endsAt: a.ends_at,
       balance:
         result.kind === "owed"

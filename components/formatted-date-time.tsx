@@ -18,6 +18,7 @@ function optionsFor(format: Format): Intl.DateTimeFormatOptions {
       return { hour: "numeric", minute: "2-digit" };
     case "weekday-date":
       return { weekday: "long", month: "long", day: "numeric" };
+    case "datetime":
     default:
       return {
         month: "short",

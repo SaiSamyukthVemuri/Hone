@@ -135,6 +135,7 @@ export class TwilioVerifyProvider implements MobileVerificationProvider {
           return "rejected";
         case "canceled":
           return "rejected";
+        case null:
         default:
           return "unavailable";
       }

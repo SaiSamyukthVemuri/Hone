@@ -217,6 +217,7 @@ function safeCommitError(code: string | undefined): string {
       return "This copy couldn't be repeated safely. Reload the preview and try again.";
     case "HN007":
       return "A copied area or setting is invalid. Reload the preview and try again.";
+    case undefined:
     default:
       return GENERIC_ERROR;
   }

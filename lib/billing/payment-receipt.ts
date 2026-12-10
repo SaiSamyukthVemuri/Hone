@@ -271,7 +271,7 @@ export async function sendPaymentChargeReceipt(args: {
       message: "Charge attempt not found.",
     };
   }
-  const attempt = attemptRow as AttemptRow;
+  const attempt = attemptRow;
   if (attempt.status !== "succeeded") {
     return {
       ok: false,
@@ -362,7 +362,7 @@ export async function sendPaymentChargeReceipt(args: {
       message: STUDIO_MISSING_MESSAGE,
     };
   }
-  const studio = studioRow as StudioRow;
+  const studio = studioRow;
 
   // Constraint: this conditional UPDATE is the atomic claim; a row already sending or sent refuses it.
   const claimQuery = admin

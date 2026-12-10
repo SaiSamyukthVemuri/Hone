@@ -118,5 +118,5 @@ export function parseEmailOperationRender(value: unknown): EmailOperationRender 
 
 export function parseEmailOperationAuthority(value: unknown): EmailOperationAuthority | null {
   const v = record(value); const keys = ["appointment", "client", "studio", "intake", "service", "practitioner"];
-  return v && exact(v, keys) && keys.every((k) => typeof v[k] === "string" && (/^[0-9]+$/.test(v[k] as string) || (["service", "practitioner"].includes(k) && v[k] === "unassigned"))) ? Object.freeze({ ...v }) as EmailOperationAuthority : null;
+  return v && exact(v, keys) && keys.every((k) => typeof v[k] === "string" && (/^[0-9]+$/.test(v[k]) || (["service", "practitioner"].includes(k) && v[k] === "unassigned"))) ? Object.freeze({ ...v }) as EmailOperationAuthority : null;
 }

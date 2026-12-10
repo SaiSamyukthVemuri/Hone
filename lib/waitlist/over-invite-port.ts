@@ -139,8 +139,8 @@ export async function claimItems(db: Rpc, input: { perStudio: number; total: num
     p_per_studio: input.perStudio,
     p_total: input.total,
     p_lease_seconds: input.leaseSeconds,
-    p_batch_id: scoped ? (m!.batchId as string) : null,
-    p_actor_user_id: scoped ? (m!.actorUserId as string) : null,
+    p_batch_id: scoped ? (m.batchId as string) : null,
+    p_actor_user_id: scoped ? (m.actorUserId as string) : null,
   });
   if (error) return failure(error);
   const list = rows(data);

@@ -51,7 +51,7 @@ export function buildWaitlistAnalytics(input: {
   const { command, outcomes } = input;
   const partition = [outcomes.declined, outcomes.linkUsed, outcomes.expiredRecorded, outcomes.released, outcomes.open, outcomes.deadlinePassed];
   const coherent = command !== null && outcomes.total === command.invitationsTotal && !summary.inconsistent &&
-    partition.every((n) => n !== null) && (partition as number[]).reduce((a, b) => a + b, 0) === command.invitationsTotal &&
+    partition.every((n) => n !== null) && partition.reduce((a, b) => a + b, 0) === command.invitationsTotal &&
     command.peopleInvited <= command.invitationsTotal &&
     command.bookedLinkedLive + command.bookedThenCancelled + command.convertedUnlinked <= (outcomes.linkUsed ?? -1);
   const booked = command ? command.bookedLinkedLive + command.bookedThenCancelled : 0;

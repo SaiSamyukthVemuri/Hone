@@ -632,7 +632,7 @@ function NoteForm({
           }}
           discardFailed={draft.discardFailed}
           busy={locked}
-          onDiscard={async () => {
+          onDiscard={() => void (async () => {
             onBusy(true);
             const ok = await draft.discard().finally(() => onBusy(false));
             if (!ok) {
@@ -640,7 +640,7 @@ function NoteForm({
               if (!revised && JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;
             }
-          }}
+          })()}
         />
       )}
 

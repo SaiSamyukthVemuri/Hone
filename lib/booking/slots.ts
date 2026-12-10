@@ -263,7 +263,7 @@ export async function getAvailableSlots(
     buffer,
     openTime,
     closeTime,
-    reservations: (reservations ?? []) as ReservationRow[],
+    reservations: (reservations ?? []),
     excludeReservation,
     options,
   });

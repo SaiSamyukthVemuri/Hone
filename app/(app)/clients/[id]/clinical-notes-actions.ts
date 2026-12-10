@@ -219,7 +219,7 @@ async function insertClinicalNote(params: {
     });
     return { ok: false, code: "error", error: VERIFY_FAILED_COPY };
   }
-  const row = verified as ClientClinicalNote | null;
+  const row = verified;
   if (
     !row ||
     row.client_id !== clientId ||

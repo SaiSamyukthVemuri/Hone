@@ -148,6 +148,7 @@ export async function getPortalUpcomingAppointments(
       if (!page.error && !Array.isArray(page.data)) throw new Error("invalid_appointment_response");
       return page;
     }, { rowKey: (row) => row.id });
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- callers receive the PostgREST error object unchanged
     if (error || !data) throw error ?? new Error("missing_appointment_response");
 
     return data.map((row) => {
@@ -304,7 +305,7 @@ export async function getPortalMessagesForClient(
     );
     return [];
   }
-  return (data ?? []) as PortalMessageForClient[];
+  return (data ?? []);
 }
 
 export async function getPortalRepliesForClient(
@@ -329,7 +330,7 @@ export async function getPortalRepliesForClient(
     );
     return [];
   }
-  return (data ?? []) as PortalReplyForClient[];
+  return (data ?? []);
 }
 
 export async function findActiveClientsForStudioPortalLogin(

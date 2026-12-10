@@ -84,7 +84,7 @@ export async function loadManualFeeExecuteHold(
       .eq("id", attempt.studio_id)
       .maybeSingle();
     if (studio.error || !studio.data) return MANUAL_FEE_SETTING_UNREADABLE_MESSAGE;
-    const off = manualFeeSettingBlockMessage(reasonKey, studio.data as ManualFeeSettingRow);
+    const off = manualFeeSettingBlockMessage(reasonKey, studio.data);
     if (off) return off;
     const frozen = await db
       .from("payment_charge_attempts")

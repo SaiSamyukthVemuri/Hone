@@ -16,6 +16,7 @@ export function buildChargeDescription(row: {
       return row.session_id
         ? `Session payment for session ${row.session_id}`
         : "Session payment";
+    case null:
     default:
       return "Studio payment";
   }

@@ -117,7 +117,7 @@ export async function saveLegalIdentityAction(formData: FormData): Promise<Legal
       .eq("studio_id", studio.id)
       .maybeSingle();
     if (readErr || !now) return { ok: false, error: GENERIC };
-    return { ok: false, error: CHANGED, current: toParts(now as StoredRow) };
+    return { ok: false, error: CHANGED, current: toParts(now) };
   }
 
   revalidatePath(`/clients/${clientId}`);

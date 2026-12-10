@@ -15,14 +15,14 @@ function CopyButton({ value, label, name }: { value: string; label: string; name
       type="button"
       className={ACTION}
       aria-label={state === "idle" ? name : undefined}
-      onClick={async () => {
+      onClick={() => void (async () => {
         try {
           await navigator.clipboard.writeText(value);
           setState("copied");
         } catch {
           setState("failed");
         }
-      }}
+      })()}
     >
       {state === "copied" ? "Copied" : state === "failed" ? "Couldn’t copy" : label}
     </button>

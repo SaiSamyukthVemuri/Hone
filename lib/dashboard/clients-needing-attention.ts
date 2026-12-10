@@ -114,15 +114,12 @@ export function buildClientsNeedingAttention(
         sessionBlocks.map((b) => [b.caution_for_next_session, b.caution_note, b.reaction_type, b.tolerance_rating, b.observation_chips_list ?? []]),
       );
       for (const b of sessionBlocks) {
-        if (!acc.notableReactionLabel) {
-          const label = notableReactionLabel(
-            b.reaction_type,
-            b.observation_chips_list ?? [],
-          );
-          if (label) {
-            acc.notableReactionLabel = label;
-            acc.reactionDate = s.started_at;
-          }
+        const label = acc.notableReactionLabel
+          ? null
+          : notableReactionLabel(b.reaction_type, b.observation_chips_list ?? []);
+        if (label) {
+          acc.notableReactionLabel = label;
+          acc.reactionDate = s.started_at;
         }
         if (acc.latestToleranceRating == null && b.tolerance_rating != null) {
           acc.latestToleranceRating = b.tolerance_rating;

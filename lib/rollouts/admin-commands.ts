@@ -12,6 +12,7 @@ export type RolloutOutcome = { kind: "ok"; value: string } | { kind: "refused" }
 
 const REFUSAL_CLASSES = /^(22|23|42|P0)[0-9A-Z]{3}$/;
 
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the structural client cast keeps tsc from TS2589 (instantiation excessively deep)
 const defaultRpc: RolloutRpc = (fn, args) => createAdminClient().rpc(fn, args) as unknown as ReturnType<RolloutRpc>;
 
 async function call(rpc: RolloutRpc, fn: string, args: Record<string, unknown>): Promise<RolloutOutcome> {

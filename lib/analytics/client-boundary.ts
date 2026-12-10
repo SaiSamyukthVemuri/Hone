@@ -151,9 +151,9 @@ function isNonHttpUrl(value: string): boolean {
   const decoded = whatwgTrim(decodeBounded(value) ?? value);
   const m = /^([a-z][a-z0-9+.-]*):(.*)$/is.exec(decoded);
   if (!m) return false;
-  const scheme = m[1]!.toLowerCase();
+  const scheme = m[1].toLowerCase();
   if (scheme === "http" || scheme === "https") return false;
-  return m[2]!.startsWith("//") || DATA_SCHEMES.has(scheme) || SPECIAL_SCHEMES.has(scheme);
+  return m[2].startsWith("//") || DATA_SCHEMES.has(scheme) || SPECIAL_SCHEMES.has(scheme);
 }
 
 const STRUCTURAL_KEYS = new Set(["$elements_chain", "$el_text"]);
@@ -201,7 +201,7 @@ function sanitizeProps(value: unknown, key: string, depth: number): unknown {
   if (Object.values(descriptors).some((descriptor) => !Object.hasOwn(descriptor, "value")))
     return "[unsupported]";
   if (Array.isArray(value)) {
-    const length = descriptors.length!.value as number;
+    const length = descriptors.length.value as number;
     const out: unknown[] = new Array(length);
     for (let i = 0; i < length; i += 1) {
       const descriptor = descriptors[String(i)];

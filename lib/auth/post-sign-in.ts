@@ -53,6 +53,7 @@ export async function resolvePostSignInDestination(
       dest = "/dashboard";
       clearSelection = true;
     }
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- without the cast tsc fails with TS2589 (instantiation excessively deep)
     if (dest === "/dashboard" && explicitNext === null && returnKey === null && (await receptionistOnlyLandsOnDesk(supabase as unknown as EntrySupabase, userId))) {
       dest = "/desk";
     }

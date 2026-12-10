@@ -279,7 +279,7 @@ const SPAN_QUERY_KEYS = ["url.query", "http.query", "url.fragment", "http.fragme
 
 function stripSpanUrlData(data: Record<string, unknown>): void {
   for (const key of SPAN_URL_KEYS) {
-    if (typeof data[key] === "string") data[key] = sanitizeUrlString(data[key] as string);
+    if (typeof data[key] === "string") data[key] = sanitizeUrlString(data[key]);
   }
   for (const key of SPAN_QUERY_KEYS) delete data[key];
 }
@@ -312,7 +312,7 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
     }
     if (breadcrumb.category === "navigation") {
       for (const key of ["from", "to", "url"]) {
-        if (typeof data[key] === "string") data[key] = sanitizeUrlString(data[key] as string);
+        if (typeof data[key] === "string") data[key] = sanitizeUrlString(data[key]);
       }
     }
     breadcrumb.data = deepScrub(

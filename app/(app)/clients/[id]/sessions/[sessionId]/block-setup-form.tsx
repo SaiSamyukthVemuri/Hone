@@ -64,7 +64,6 @@ import {
   TOLERANCE_OPTIONS,
   isReactionType,
   reactionTypeLabel,
-  type ReactionType,
 } from "@/lib/sessions/clinical-response";
 import {
   OBSERVATIONS_RESPONSE_HEADING,
@@ -634,7 +633,7 @@ export function BlockSetupForm({
     if (draftFrozen) return;
     setDraftRaw(...args);
   };
-  setDraftRef.current = setDraft as (u: (d: Draft) => Draft) => void;
+  setDraftRef.current = setDraft;
   const [pendingSaveKey, setPendingSaveKeyRaw] = useState<string | null>(null);
   const bareCreateKeyRef = useRef<string | null>(null);
   const createAttemptRef = useRef<{
@@ -912,7 +911,7 @@ export function BlockSetupForm({
         isReactionType(draft.reactionType) &&
         isChipSelected(
           draft.observationChips,
-          reactionTypeLabel(draft.reactionType as ReactionType),
+          reactionTypeLabel(draft.reactionType),
         )
           ? draft.reactionType
           : null,
@@ -1384,7 +1383,7 @@ export function BlockSetupForm({
                 type="button"
                 aria-pressed={selected}
                 onClick={() =>
-                  update("machineFrequency", selected ? "" : (f as string))
+                  update("machineFrequency", selected ? "" : f)
                 }
                 className={`rounded-full border px-4 py-2 text-sm transition ${
                   selected
@@ -1492,7 +1491,7 @@ export function BlockSetupForm({
           photoCount={photoCount}
           pending={convertPending}
           error={convertError}
-          onConfirm={confirmConvert}
+          onConfirm={() => void confirmConvert()}
           onCancel={() => {
             setConvertOpen(false);
             setConvertDismissed(true);

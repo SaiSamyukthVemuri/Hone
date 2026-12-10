@@ -53,6 +53,6 @@ export async function submitWaitlistEntry(
   }
 
   const alertId = saved.alert_id;
-  schedulePlatformLeadAlert(alertId);
+  void schedulePlatformLeadAlert(alertId);
   return { ok: true };
 }

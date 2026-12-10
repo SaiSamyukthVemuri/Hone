@@ -95,7 +95,7 @@ export async function findCalendarOpeningsAction(params: FindTimeInput): Promise
   const batchSize = 4;
   for (let i = 0; i < targets.data.length; i += batchSize) {
     const batch = targets.data.slice(i, i + batchSize);
-    const ranges = await Promise.all(batch.map(target => shared ?? load(target.id)));
+    const ranges = await Promise.all(batch.map(async target => shared ?? load(target.id)));
     for (const [index, range] of ranges.entries()) {
       if (!range.ok) return readFailure("slots");
       const target = batch[index];

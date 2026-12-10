@@ -55,7 +55,7 @@ function toValue(
   row: Practitioner & { studio: Studio },
 ): PractitionerWithStudio {
   const { studio, ...practitioner } = row;
-  return { practitioner: practitioner as Practitioner, studio };
+  return { practitioner: practitioner, studio };
 }
 
 async function loadActiveMembershipRows(

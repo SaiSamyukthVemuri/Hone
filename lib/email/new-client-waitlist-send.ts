@@ -105,7 +105,7 @@ async function attempt(
     if (raced === "__timeout__") {
       return { status: "ambiguous", reason: "timeout" };
     }
-    const result = raced as ProviderResult;
+    const result = raced;
     if (!result) return { status: "ambiguous", reason: "no_message_id" };
     if (result.error) {
       const name = normalizeProviderRefusalCode(result.error.name);
@@ -145,7 +145,7 @@ export async function sendWaitlistEmailIdempotent(args: {
     args.transport !== undefined
       ? args.transport
       : ((getResendTransport() ??
-          (resend as unknown)) as IdempotentEmailTransport | null);
+          resend) as IdempotentEmailTransport | null);
 
   if (!transport) return localRefusal("not_configured");
   if (!args.to || !args.to.includes("@")) {

@@ -389,7 +389,7 @@ export function InviteComposerView({
     <form
       action={outcomeAction ?? action ?? undefined}
       onSubmit={(e) => {
-        const by = (e.nativeEvent as SubmitEvent).submitter;
+        const by = e.nativeEvent.submitter;
         const via = by?.getAttribute("data-testid");
         if (beyondEstimateSubmitStep({ atZero, via }) === "ask") {
           e.preventDefault();

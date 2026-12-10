@@ -177,8 +177,8 @@ export async function loadSlotsForAuthorizedDates(
   if (sorted.length === 0) return { ok: true, byDate: [] };
   const tz = ctx.timezone;
   const capacityOn = ctx.practitionerCapacityEnabled === true && ctx.practitionerId != null;
-  const first = sorted[0]!;
-  const last = sorted[sorted.length - 1]!;
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
 
   const rangeStartUtc = utcInstantFromLocal(first, "00:00", tz);
   const rangeEndUtc = new Date(
@@ -198,7 +198,7 @@ export async function loadSlotsForAuthorizedDates(
       [overrides, defaults] = (await Promise.all([
         getStudioWideOverridesSafe(supabase, ctx.studioId, first, last),
         getStudioWideDefaultsSafe(supabase, ctx.studioId),
-      ])) as [typeof overrides, typeof defaults];
+      ]));
     }
   } catch {
     return { ok: false, error: "Availability could not be read." };
@@ -238,7 +238,7 @@ export async function loadSlotsForAuthorizedDates(
     starts_on: string;
     ends_on: string;
   }>;
-  const reservations = (reservationRes.data ?? []) as ReservationRow[];
+  const reservations = (reservationRes.data ?? []);
 
   const overrideByDate = new Map(overrides.map((o) => [o.effective_date, o]));
   const defaultByDow = new Map(defaults.map((d) => [d.day_of_week, d]));

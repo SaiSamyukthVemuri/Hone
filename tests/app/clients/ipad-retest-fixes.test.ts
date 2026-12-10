@@ -45,7 +45,7 @@ describe("3. charting order + chips", () => {
     expect(box).toMatch(/toggleFindingChip\(draft\.observationChips, c\)/);
     expect(FORM).not.toMatch(/REACTION_TYPES\.map/);
     expect(FORM).toMatch(
-      /isChipSelected\([\s\S]{0,60}reactionTypeLabel\(draft\.reactionType as ReactionType\)/,
+      /isChipSelected\([\s\S]{0,60}reactionTypeLabel\(draft\.reactionType\)/,
     );
   });
   it("legacy reaction notes stay visible; tolerance rating remains", () => {

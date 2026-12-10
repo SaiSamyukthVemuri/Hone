@@ -245,7 +245,7 @@ export function ClientBudgetCard({
               }
             }
           }}
-          onDiscard={async () => {
+          onDiscard={() => void (async () => {
             setBusy(true);
             const ok = await draft.discard().finally(() => setBusy(false));
             if (!ok) {
@@ -253,7 +253,7 @@ export function ClientBudgetCard({
               if (JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;
             }
-          }}
+          })()}
         />
       )}
 

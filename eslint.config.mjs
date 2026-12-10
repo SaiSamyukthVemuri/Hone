@@ -383,6 +383,47 @@ const eslintConfig = [
     },
   },
   {
+    files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+    rules: { "max-depth": ["error", 4] },
+  },
+  // Type-aware rules. They build a TypeScript program, which takes `next lint`
+  // from ~45 s to ~180 s. HONE_TYPED_LINT=off drops them: PR CI does that for
+  // the whole-tree pass and then runs them on the PR's changed files only
+  // (`npm run lint:typed`, scripts/lint-typed-changed.mjs). Pushes to main, the
+  // nightly and a plain local `npm run lint` keep the full typed set.
+  ...(process.env.HONE_TYPED_LINT === "off" ? [] : [{
+    files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+    languageOptions: {
+      // The lint-probe tests lint virtual, never-on-disk `__*_probe` files
+      // through this config; the project service only knows files on disk, so
+      // those names parse in the default project instead of failing as fatal.
+      parserOptions: {
+        projectService: {
+          allowDefaultProject: [
+            "app/__*_probe.ts",
+            "app/(app)/financials/__*_probe.ts",
+            "components/__*_probe.tsx",
+            "lib/finance/__*_probe.ts",
+          ],
+        },
+        tsconfigRootDir: __dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/only-throw-error": "error",
+      "@typescript-eslint/restrict-template-expressions": ["error", { allowNumber: true }],
+      "@typescript-eslint/switch-exhaustiveness-check": [
+        "error",
+        { considerDefaultExhaustiveForUnions: false, requireDefaultForNonUnion: false },
+      ],
+      "@typescript-eslint/no-unnecessary-type-assertion": "error",
+    },
+  }]),
+  {
     files: ["{app,components,lib,scripts}/**/*.{ts,tsx,js,jsx,mjs,cjs}"],
     plugins: { "hone-comments": commentsPlugin },
     rules: { "hone-comments/no-comments": "error" },

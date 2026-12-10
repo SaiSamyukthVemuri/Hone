@@ -81,6 +81,7 @@ export async function autoSendPostcareOnComplete(
     let admin = deps?.admin;
     if (!admin) {
       const { createAdminClient } = await import("@/lib/supabase/admin-server");
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the structural client cast keeps tsc from TS2589 (instantiation excessively deep)
       admin = createAdminClient() as unknown as AdminLike;
     }
     const send = deps?.sendPostcare ?? sendPostcareToClient;
@@ -102,11 +103,11 @@ export async function autoSendPostcareOnComplete(
     if (!studio) return logOutcome(appointmentId, "load_error");
 
     const gate = shouldAutoSendPostcare({
-      deliveryMode: studio.postcare_delivery_mode as string | null | undefined,
+      deliveryMode: studio.postcare_delivery_mode,
       status: appt.status as string | null | undefined,
       serviceModality: service?.modality,
       clientEmail: client?.email,
-      aftercareText: studio.postcare_aftercare_text as string | null | undefined,
+      aftercareText: studio.postcare_aftercare_text,
     });
     if (!gate.ok) return logOutcome(appointmentId, gate.reason);
 
@@ -137,13 +138,13 @@ export async function autoSendPostcareOnComplete(
         practitionerName: clientFacingPractitionerName(performer),
         serviceName: service?.name ?? null,
         startsAt: appt.starts_at ? new Date(appt.starts_at as string) : null,
-        aftercareText: (studio.postcare_aftercare_text as string | null) ?? null,
-        warningSignsText: (studio.postcare_warning_signs_text as string | null) ?? null,
+        aftercareText: studio.postcare_aftercare_text ?? null,
+        warningSignsText: studio.postcare_warning_signs_text ?? null,
         productRecommendationsText:
-          (studio.postcare_product_recommendations_text as string | null) ?? null,
-        reviewUrl: (studio.postcare_review_url as string | null) ?? null,
+          studio.postcare_product_recommendations_text ?? null,
+        reviewUrl: studio.postcare_review_url ?? null,
         reviewPromptText:
-          (studio.postcare_review_prompt_text as string | null) ?? null,
+          studio.postcare_review_prompt_text ?? null,
       }),
     );
 

@@ -24,34 +24,6 @@ export type ConvertToMultiplexResult =
   | { ok: true; newBlockId: string; notice?: string }
   | { ok: false; error: string; partial?: boolean; nextGeneration?: number };
 
-type OldBlock = {
-  id: string;
-  session_id: string;
-  deleted_at: string | null;
-  machine_profile_id: string | null;
-  studio_machine_id: string | null;
-  minutes_performed: number | null;
-  delete_reason: string | null;
-  probe_key: string | null;
-  probe_label: string | null;
-  probe_type: string | null;
-  probe_size: string | null;
-  primary_area: string | null;
-  side: string | null;
-  custom_area_detail: string | null;
-  block_name: string | null;
-  block_notes: string | null;
-  probe_lot_number: string | null;
-  probe_inventory_item_id: string | null;
-  probe_lot_confirmed: boolean | null;
-  tolerance_rating: number | null;
-  reaction_type: string | null;
-  reaction_notes: string | null;
-  caution_for_next_session: boolean | null;
-  caution_note: string | null;
-  numbing_status: string | null;
-  numbing_notes: string | null;
-};
 
 export async function convertAreaToMultiplexAction(input: {
   clientId: string;
@@ -81,7 +53,7 @@ export async function convertAreaToMultiplexAction(input: {
     .eq("id", input.blockId)
     .maybeSingle();
   if (oldErr || !oldRow) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-  const old = oldRow as unknown as OldBlock;
+  const old = oldRow;
   if (old.session_id !== input.sessionId) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   if (old.machine_profile_id !== null || old.studio_machine_id !== null) {
     return { ok: false, error: "This area already has a machine recorded, so it cannot be switched." };
@@ -101,7 +73,7 @@ export async function convertAreaToMultiplexAction(input: {
   if (areaErr || entryErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   const { payload } = buildLegacyCarry(
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
-    (entryRows ?? []) as never,
+    (entryRows ?? []),
   );
   if (payload.probeInventoryItemId) {
     const { data: item, error: itemErr } = await supabase

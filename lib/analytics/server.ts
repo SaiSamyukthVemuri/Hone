@@ -52,7 +52,7 @@ function allowlistProperties(
   for (const [key, value] of Object.entries(properties ?? {})) {
     if (value === undefined) continue;
     if (ALLOWED_EVENT_PROPERTIES.has(key)) {
-      if (!PROPERTY_SHAPES[key]!(value)) {
+      if (!PROPERTY_SHAPES[key](value)) {
         warnNameOnly({ event: "analytics_property_value_rejected", analyticsEvent: event, property: key });
         return null;
       }

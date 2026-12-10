@@ -311,7 +311,14 @@ export function TreatmentImagesManager({
   async function onArchive(id: string) {
     setError(null);
     setBusyId(id);
-    const res = await archiveTreatmentImageAction({ imageId: id, clientId });
+    let res: Awaited<ReturnType<typeof archiveTreatmentImageAction>>;
+    try {
+      res = await archiveTreatmentImageAction({ imageId: id, clientId });
+    } catch {
+      setBusyId(null);
+      setError("Could not reach Hone to archive this photo. Reload the page and check before trying again.");
+      return;
+    }
     setBusyId(null);
     if (!res.ok) {
       setError(res.error);
@@ -330,7 +337,7 @@ export function TreatmentImagesManager({
           Stored privately. Visible to practitioners in this studio. JPEG, PNG,
           or WebP, up to 15 MB.
         </p>
-        <form onSubmit={onUpload} className="mt-3 flex flex-col gap-3">
+        <form onSubmit={(e) => void onUpload(e)} className="mt-3 flex flex-col gap-3">
           {hasSessions ? (
             <fieldset disabled={uploading} className="flex flex-col gap-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
               <legend className="px-1 text-xs font-medium text-neutral-500">
@@ -616,7 +623,7 @@ export function TreatmentImagesManager({
                   <Button
                     variant="quiet"
                     size="sm"
-                    onClick={() => onArchive(img.id)}
+                    onClick={() => void onArchive(img.id)}
                     pending={busyId === img.id}
                     busyLabel="Archiving…"
                     className="underline"

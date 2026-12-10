@@ -232,7 +232,7 @@ export function MachineFirstSetupConnected({
           variant="secondary"
           size="sm"
           className="self-start"
-          onClick={open}
+          onClick={() => void open()}
           disabled={state === "loading" || settingDraftFrozen}
           data-testid="machine-first-open"
         >

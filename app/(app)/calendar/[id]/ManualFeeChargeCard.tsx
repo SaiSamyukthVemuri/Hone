@@ -375,6 +375,7 @@ function AttemptStatusPanel({
       return <NeedsActionPanel />;
     case "cancelled":
       return <CancelledPanel attempt={attempt} />;
+    case "unclear":
     default:
       return <UnclearPanel attempt={attempt} />;
   }

@@ -60,7 +60,7 @@ export function retainedHistoricalConsentForms(
     storedResponses &&
     typeof storedResponses === "object" &&
     !Array.isArray(storedResponses)
-      ? (storedResponses as Record<string, unknown>)
+      ? storedResponses
       : {};
   const raw = map[INTAKE_CONSENT_RESPONSES.id];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
@@ -209,7 +209,7 @@ export function readIntakeConsentResponses(
 ): IntakeConsentView {
   const map =
     responses && typeof responses === "object" && !Array.isArray(responses)
-      ? (responses as Record<string, unknown>)
+      ? responses
       : {};
   const raw = map[INTAKE_CONSENT_RESPONSES.id];
   if (raw === undefined || raw === null) {

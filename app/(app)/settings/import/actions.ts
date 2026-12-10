@@ -15,7 +15,6 @@ import {
   toMemoryInsertFields,
   validSourceType,
   type ExistingClient,
-  type PlannedGroup,
 } from "@/lib/import/quick-import";
 import {
   isImportOperator,
@@ -101,7 +100,7 @@ async function loadExistingClients(
     .select("id, name, email, phone, date_of_birth")
     .eq("studio_id", studioId);
   if (error) throw new Error("Could not load existing clients for the import.");
-  return (data ?? []) as ExistingClient[];
+  return (data ?? []);
 }
 
 function toPreview(plan: ReturnType<typeof buildImportPlan>): PreviewSummary {
@@ -247,7 +246,7 @@ export async function confirmImportAction(
   }
 
   const memoryInserts: Record<string, unknown>[] = [];
-  for (const g of toCreate as PlannedGroup[]) {
+  for (const g of toCreate) {
     const clientId = idBySignature.get(g.group.key);
     if (!clientId) continue;
     for (const row of g.group.rows) {

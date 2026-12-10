@@ -43,6 +43,7 @@ export function deriveReceiptLine(
       return { kind: "failed" };
     case "sending":
       return { kind: "sending" };
+    case null:
     default:
       return { kind: "none" };
   }

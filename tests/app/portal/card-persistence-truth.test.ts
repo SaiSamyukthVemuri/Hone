@@ -110,7 +110,7 @@ describe("finalization is recoverable, not a dead end", () => {
 
   it("the not-confirmed state renders the recovery button, not a dead message", () => {
     expect(FORM_EXEC).toMatch(/phase === "notConfirmed" \|\| phase === "rechecking"/);
-    expect(FORM_EXEC).toMatch(/onClick=\{onCheckAgain\}/);
+    expect(FORM_EXEC).toMatch(/onClick=\{\(\) => void onCheckAgain\(\)\}/);
   });
 
   it("does not promise a page that will not update itself", () => {

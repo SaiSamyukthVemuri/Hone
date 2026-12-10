@@ -38,5 +38,5 @@ export async function getPortalMessageRepliesForPractitionerView(
     );
     return [];
   }
-  return (data ?? []) as PortalMessageReplyForPractitioner[];
+  return (data ?? []);
 }

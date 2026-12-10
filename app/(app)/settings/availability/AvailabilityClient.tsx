@@ -502,7 +502,7 @@ export function AvailabilityClient({
             onCloseDay={closeDayInEditor}
             onCopyFrom={copyHoursFrom}
             onCancel={closeEditor}
-            onSave={saveDay}
+            onSave={() => void saveDay()}
           />
         )}
 
@@ -841,7 +841,7 @@ function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<Actio
   return (
     <form
       action={action as unknown as (fd: FormData) => Promise<void>}
-      onSubmit={async (event) => {
+      onSubmit={(event) => void (async () => {
         event.preventDefault();
         if (submitting.current) return;
         submitting.current = true;
@@ -856,7 +856,7 @@ function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<Actio
           submitting.current = false;
           setPending(false);
         }
-      }}
+      })()}
       className="flex flex-col items-end gap-1"
     >
       <input type="hidden" name="id" value={id} />

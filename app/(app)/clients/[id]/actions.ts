@@ -68,7 +68,7 @@ async function visibleClientId(
     );
     return null;
   }
-  return data ? String((data as { id: unknown }).id) : null;
+  return data ? String(data.id) : null;
 }
 
 function nullableString(value: FormDataEntryValue | null): string | null {

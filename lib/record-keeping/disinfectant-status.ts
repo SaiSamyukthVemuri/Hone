@@ -45,6 +45,9 @@ export function disinfectantStatusLabel(status: DisinfectantDueStatus): string {
       return "Due today";
     case "due_soon":
       return "Due soon";
+    case "none":
+    case "replaced":
+    case "scheduled":
     default:
       return "";
   }

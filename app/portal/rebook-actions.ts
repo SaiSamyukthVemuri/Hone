@@ -168,12 +168,12 @@ async function resolvePortalBookingContext(): Promise<
     ctx: {
       studio: studioRow as Studio,
       clientId,
-      clientName: ((clientRow.name as string | null) ?? "").trim() || "Client",
+      clientName: (clientRow.name ?? "").trim() || "Client",
       clientPreferredName: clientRow.preferred_name ?? null,
-      clientEmail: (clientRow.email as string | null) ?? null,
-      clientPhone: (clientRow.phone as string | null) ?? null,
-      clientSmsConsentAt: (clientRow.sms_consent_at as string | null) ?? null,
-      clientSmsOptedOutAt: (clientRow.sms_opted_out_at as string | null) ?? null,
+      clientEmail: clientRow.email ?? null,
+      clientPhone: clientRow.phone ?? null,
+      clientSmsConsentAt: clientRow.sms_consent_at ?? null,
+      clientSmsOptedOutAt: clientRow.sms_opted_out_at ?? null,
     },
   };
 }
@@ -463,7 +463,7 @@ export async function bookAnotherAppointmentAction(
             });
             return null;
           }
-          return pr as AssignedPractitioner;
+          return pr;
         },
       )
     : null;

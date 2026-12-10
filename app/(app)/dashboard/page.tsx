@@ -118,7 +118,6 @@ import { memorySourceLabels } from "@/lib/dashboard/memory-source-labels";
 import {
   resolveTodayIntakeAction,
   selectCurrentIntakeByClient,
-  type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
 import { UnfinishedVisitsNote } from "./unfinished-visits-note";
 import { RosterScopeToggle } from "./roster-scope-toggle";
@@ -1110,7 +1109,7 @@ function AppointmentStatusPill({ status }: { status: AppointmentStatus }) {
         "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
     },
   };
-  const v = variant[status as "completed" | "no_show" | "cancelled"];
+  const v = variant[status];
   if (!v) return null;
   return (
     <span
@@ -1202,7 +1201,7 @@ async function loadIntakeStatusByClient(
   if (error) {
     throw new Error("Failed to load intake status");
   }
-  return selectCurrentIntakeByClient((data ?? []) as TodayIntakeRow[]);
+  return selectCurrentIntakeByClient((data ?? []));
 }
 
 async function countActiveServices(studioId: string): Promise<number> {

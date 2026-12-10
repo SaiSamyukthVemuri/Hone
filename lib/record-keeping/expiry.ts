@@ -26,6 +26,7 @@ export function supplyExpiryLabel(state: SupplyExpiryState): string | null {
       return "Expires today";
     case "expiring":
       return "Expires soon";
+    case "neutral":
     default:
       return null;
   }

@@ -103,7 +103,7 @@ export async function recordProspectSmsConsentAction(
       .eq("studio_id", studioId)
       .maybeSingle();
     if (entryError) throw entryError;
-    phone = (entry as { phone: string | null } | null)?.phone ?? null;
+    phone = entry?.phone ?? null;
   } catch {
     logRefusal(studioId, "entry_read_failed");
     return { ok: false, message: CHECK_FAILED };

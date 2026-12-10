@@ -67,7 +67,7 @@ export function readElectrolysisAcknowledgement(
 ): AcknowledgementView {
   const map =
     responses && typeof responses === "object" && !Array.isArray(responses)
-      ? (responses as Record<string, unknown>)
+      ? responses
       : {};
   const raw = map[ELECTROLYSIS_ACKNOWLEDGEMENT.id];
   if (raw === undefined || raw === null) {

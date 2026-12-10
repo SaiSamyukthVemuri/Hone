@@ -56,7 +56,7 @@ export function GlobalSearch({
     if (!open) return;
     let cancelled = false;
     setLoading(true);
-    const timer = setTimeout(async () => {
+    const timer = setTimeout(() => void (async () => {
       const response = await globalSearchAction(query).catch(() => null);
       if (cancelled) return;
       setLoading(false);
@@ -64,7 +64,7 @@ export function GlobalSearch({
       setClientsTruncated(response?.ok === true && response.clientsTruncated === true);
       setReferenceTruncated(response?.ok === true && response.referenceTruncated === true);
       setResults(response?.ok ? response.results : []);
-    }, 250);
+    })(), 250);
     return () => {
       cancelled = true;
       clearTimeout(timer);

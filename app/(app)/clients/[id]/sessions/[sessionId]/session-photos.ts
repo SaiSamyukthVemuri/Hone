@@ -39,7 +39,7 @@ export async function signedSessionPhotos(input: {
     if (error || !rows || rows.length === 0) return [];
 
     const areasByBlock = await getSessionBlockAreasByBlockIds(
-      rows.map((r) => r.session_block_id).filter((x): x is string => Boolean(x)),
+      rows.map((r: { session_block_id: string | null }) => r.session_block_id).filter((x): x is string => Boolean(x)),
       input.studioId,
     );
     const admin = createAdminClient();

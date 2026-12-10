@@ -65,7 +65,7 @@ describe("B. one unified observations & skin response box (charting unification)
     expect(FORM).toMatch(/reactionType:\s*\n?\s*draft\.reactionType &&/);
     expect(FORM).toMatch(/isReactionType\(draft\.reactionType\) &&/);
     expect(FORM).toMatch(
-      /isChipSelected\([\s\S]{0,60}reactionTypeLabel\(draft\.reactionType as ReactionType\)/,
+      /isChipSelected\([\s\S]{0,60}reactionTypeLabel\(draft\.reactionType(?: as ReactionType)?\)/,
     );
     expect(FORM).toMatch(/\? draft\.reactionType\s*\n?\s*: null/);
   });

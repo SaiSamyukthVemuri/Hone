@@ -54,7 +54,7 @@ describe("session-start refusals (a booking assigned to a colleague is SAID, not
     expect(PAGE).toMatch(/\{!refusalCopy && <ModalityPicker clientId=\{id\} appointmentId=\{appointmentId\} \/>\}/);
     expect(PAGE).toMatch(/data-testid="session-start-refusal"/);
     expect(PAGE).not.toMatch(/\.eq\("studio_id", studio\.id\)/);
-    expect(PAGE).toMatch(/classifyAppointmentForStart\(appt as StartAppointmentLookup \| null, \{ studioId: studio\.id, clientId: id, practitionerId: practitioner\.id \}\)/);
+    expect(PAGE).toMatch(/classifyAppointmentForStart\(appt, \{ studioId: studio\.id, clientId: id, practitionerId: practitioner\.id \}\)/);
     expect(PAGE).not.toMatch(/parseSessionStartRefusal\(/);
     expect(PAGE).not.toMatch(/sp\.refused/);
     expect(PAGE).toMatch(

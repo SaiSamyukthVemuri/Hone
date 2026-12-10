@@ -128,6 +128,7 @@ export async function sendOverInviteAction(_prev: OverInviteResult, formData: Fo
         return { state: "notice", notice: N.ownerOnly };
       case "confirmation_required":
         return { state: "notice", notice: N.needConfirm };
+      case "invalid_input":
       default:
         return { state: "notice", notice: N.malformed };
     }

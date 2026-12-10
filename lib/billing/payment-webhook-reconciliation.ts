@@ -110,7 +110,7 @@ async function resolveAttemptByMetadataOrId(args: {
       };
     }
     if (data) {
-      return { ok: true, attempt: data as AttemptRow, via: "canonical_metadata" };
+      return { ok: true, attempt: data, via: "canonical_metadata" };
     }
   }
 
@@ -131,7 +131,7 @@ async function resolveAttemptByMetadataOrId(args: {
       };
     }
     if (data) {
-      return { ok: true, attempt: data as AttemptRow, via: "legacy_metadata" };
+      return { ok: true, attempt: data, via: "legacy_metadata" };
     }
   }
 
@@ -152,7 +152,7 @@ async function resolveAttemptByMetadataOrId(args: {
       };
     }
     if (data) {
-      return { ok: true, attempt: data as AttemptRow, via: "stripe_id_fallback" };
+      return { ok: true, attempt: data, via: "stripe_id_fallback" };
     }
   }
   if (args.fallbackByChargeId) {
@@ -172,7 +172,7 @@ async function resolveAttemptByMetadataOrId(args: {
       };
     }
     if (data) {
-      return { ok: true, attempt: data as AttemptRow, via: "stripe_id_fallback" };
+      return { ok: true, attempt: data, via: "stripe_id_fallback" };
     }
   }
 

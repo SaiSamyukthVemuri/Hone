@@ -344,7 +344,7 @@ export default async function ClientCheatSheetPage({
       ? submittedIntake.questionnaire_snapshot
       : null).kind !== "invalid"
     ? computeFitzpatrickEstimate(
-        (submittedIntake.responses ?? {}) as Record<string, unknown>,
+        (submittedIntake.responses ?? {}),
       )
     : null;
   const practitionerNames: Record<string, string> = Object.fromEntries(
@@ -450,7 +450,7 @@ export default async function ClientCheatSheetPage({
           );
           clinicalHistoryUnavailable = true;
         } else {
-          summaryBlockRows = (recentBlocks ?? []) as SummaryBlockRow[];
+          summaryBlockRows = (recentBlocks ?? []);
         }
       }
     })().catch((err: unknown) => {

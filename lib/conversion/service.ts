@@ -19,6 +19,39 @@ function deliveryKey(eventId: string, provider: string): string {
   return `${eventId}:${provider}`;
 }
 
+async function deliverWithAdapter(
+  adapter: ConversionProviderAdapter,
+  event: ConversionEvent,
+  config: ProviderConfig,
+  ctx: DeliverContext,
+  record: DeliveryRecord,
+): Promise<void> {
+  let payload = null as ReturnType<typeof adapter.buildPayload>;
+  try {
+    payload = adapter.buildPayload(event, config);
+  } catch {
+    payload = null;
+  }
+  if (!payload) {
+    record.skippedReason = "no_payload_for_event";
+    return;
+  }
+  try {
+    const res = await adapter.send(payload, config);
+    if (res.ok) {
+      record.status = "sent";
+      record.providerEventId = res.providerEventId ?? null;
+      ctx.delivered?.add(deliveryKey(event.eventId, config.provider));
+    } else {
+      record.status = "failed";
+      record.lastErrorSafe = res.errorSafe;
+    }
+  } catch {
+    record.status = "failed";
+    record.lastErrorSafe = "adapter_threw";
+  }
+}
+
 export async function deliverConversionEvent(
   event: ConversionEvent,
   ctx: DeliverContext,
@@ -45,30 +78,7 @@ export async function deliverConversionEvent(
       if (!adapter) {
         record.skippedReason = "adapter_not_available";
       } else {
-        let payload = null as ReturnType<typeof adapter.buildPayload>;
-        try {
-          payload = adapter.buildPayload(event, config);
-        } catch {
-          payload = null;
-        }
-        if (!payload) {
-          record.skippedReason = "no_payload_for_event";
-        } else {
-          try {
-            const res = await adapter.send(payload, config);
-            if (res.ok) {
-              record.status = "sent";
-              record.providerEventId = res.providerEventId ?? null;
-              ctx.delivered?.add(deliveryKey(event.eventId, config.provider));
-            } else {
-              record.status = "failed";
-              record.lastErrorSafe = res.errorSafe;
-            }
-          } catch {
-            record.status = "failed";
-            record.lastErrorSafe = "adapter_threw";
-          }
-        }
+        await deliverWithAdapter(adapter, event, config, ctx, record);
       }
     }
 

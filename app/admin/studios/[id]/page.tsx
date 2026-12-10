@@ -115,13 +115,7 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
     (availabilityCount > 0 ? 1 : 0) +
     (s.slug && serviceCount > 0 ? 1 : 0);
 
-  const ob = (onboardingRes.data ?? null) as {
-    status: string;
-    welcome_email_status: "not_sent" | "sending" | "sent" | "failed";
-    welcome_email_last_sent_at: string | null;
-    completed_at: string | null;
-    dismissed_at: string | null;
-  } | null;
+  const ob = (onboardingRes.data ?? null);
 
   return {
     id: s.id,

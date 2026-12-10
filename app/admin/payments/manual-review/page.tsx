@@ -11,7 +11,6 @@ import {
   selectPaymentReviewAlerts,
   toStuckAttemptView,
   type StuckAttemptRow,
-  type ReviewAlertRow,
   type StuckAttemptView,
   type ReviewAlertView,
 } from "@/lib/billing/payment-manual-review";
@@ -60,7 +59,7 @@ export default async function PaymentManualReviewPage() {
     throw new Error("Could not load the payment manual-review queue.");
   }
   const alerts = selectPaymentReviewAlerts(
-    (alertRows ?? []) as unknown as ReviewAlertRow[],
+    alertRows ?? [],
   );
 
   return (

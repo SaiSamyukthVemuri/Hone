@@ -36,6 +36,7 @@ export default async function NoAccessPage({
     redirect("/dashboard");
   }
   const multiple = memberships.length > 1;
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- without the cast tsc can fail with TS2589 (instantiation excessively deep)
   const deskOpen = memberships.length === 0 && (await deskEntryAvailable(supabase as unknown as EntrySupabase, user.id));
   const inviteIssue =
     !multiple &&

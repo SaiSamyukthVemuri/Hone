@@ -16,7 +16,7 @@ type Row = Record<string, unknown> | null;
 async function readOne(admin: SupabaseClient, table: string, columns: string, id: string): Promise<Row> {
   try {
     const { data } = await admin.from(table).select(columns).eq("id", id).maybeSingle();
-    return data && typeof data === "object" ? (data as unknown as Record<string, unknown>) : null;
+    return data && typeof data === "object" ? data : null;
   } catch {
     return null;
   }

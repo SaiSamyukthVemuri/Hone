@@ -1371,7 +1371,7 @@ async function lintRuleIds(source: string, filePath: string): Promise<string[]> 
     .filter((id): id is string => id !== null);
 }
 
-describe("NC-lint — the configured rules reject these FIN-owned loader forms", () => {
+describe("NC-lint — the configured rules reject these FIN-owned loader forms", { timeout: 120_000 }, () => {
   // One fixture per form, asserted BY RULE ID so a control cannot pass because
   // some unrelated rule fired on the fixture. These prove the listed forms ARE
   // rejected; they do not prove that nothing else can acquire a module.

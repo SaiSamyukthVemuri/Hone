@@ -140,8 +140,8 @@ export function changesWithin(
   for (const list of series.values()) {
     const ordered = [...list].sort((a, b) => a.revision - b.revision);
     for (let i = 1; i < ordered.length; i += 1) {
-      const from = ordered[i - 1]!;
-      const to = ordered[i]!;
+      const from = ordered[i - 1];
+      const to = ordered[i];
       if (sameValue(from, to)) continue;
       out.push({
         groupKey: to.groupKey,

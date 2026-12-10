@@ -272,7 +272,7 @@ async function loadAuthorisedClient(
     practitionerName: practitioner.display_name?.trim()
       ? practitioner.display_name.trim()
       : practitioner.email,
-    client: client as { id: string; name: string; email: string | null },
+    client: client,
   };
 }
 
@@ -293,7 +293,7 @@ async function loadStudioForReissue(studioId: string): Promise<
     return { ok: false, error: STUDIO_NOT_AVAILABLE };
   }
   if (!data) return { ok: false, error: STUDIO_NOT_AVAILABLE };
-  return { ok: true, studio: data as { id: string; name: string } };
+  return { ok: true, studio: data };
 }
 
 export async function requestIntakeUpdateAction(

@@ -72,7 +72,7 @@ export function MachinePriorSetup({
 
   if (readings.length === 0) return null;
 
-  const first = readings[0]!;
+  const first = readings[0];
   const profile = recordedProfile(catalogue, first.profileId, first.profileVersion);
   const historical = !profile;
   const mode = profile ? findMode(profile, first.modeKey) : undefined;
@@ -143,9 +143,9 @@ export function MachinePriorSetup({
 
       {[...byGroup.entries()].map(([groupKey, rows]) => (
         <div key={groupKey} className="flex flex-col gap-0.5">
-          {rows[0]!.channels.length > 0 && (
+          {rows[0].channels.length > 0 && (
             <span className="text-xs text-neutral-500">
-              Channels {rows[0]!.channels.join(", ")}
+              Channels {rows[0].channels.join(", ")}
             </span>
           )}
 

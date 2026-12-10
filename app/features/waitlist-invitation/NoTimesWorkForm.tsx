@@ -78,7 +78,7 @@ export function NoTimesWorkForm({
       />
       {shown[id] ? (
         <p id={`no-times-${id}-error`} role="alert" className="text-sm text-[#8A1C1C]">
-          {ANSWER_PROBLEM_COPY[shown[id] as keyof typeof ANSWER_PROBLEM_COPY]}
+          {ANSWER_PROBLEM_COPY[shown[id]]}
         </p>
       ) : null}
     </div>

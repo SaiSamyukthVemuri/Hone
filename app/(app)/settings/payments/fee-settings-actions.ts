@@ -47,7 +47,7 @@ async function loadRow(studioId: string): Promise<Row | null> {
     .eq("id", studioId)
     .maybeSingle();
   if (error || !data) return null;
-  return data as Row;
+  return data;
 }
 
 type Guard = [column: string, value: unknown];
@@ -57,8 +57,8 @@ function guardsFor(row: Row, type: FeeType, whats: Array<"enabled" | "mode" | "p
 async function casWrite(studioId: string, column: string, expected: unknown, next: unknown, guards: Guard[] = []): Promise<FeeSettingResult> {
   const supabase = await createClient();
   let q = supabase.from("studios").update({ [column]: next }).eq("id", studioId);
-  q = expected === null ? q.is(column, null) : q.eq(column, expected as string | number | boolean);
-  for (const [gc, gv] of guards) q = gv === null ? q.is(gc, null) : q.eq(gc, gv as string | number | boolean);
+  q = expected === null ? q.is(column, null) : q.eq(column, expected);
+  for (const [gc, gv] of guards) q = gv === null ? q.is(gc, null) : q.eq(gc, gv);
   const { data, error } = await q.select("id");
   if (error) {
     console.error(
@@ -128,7 +128,7 @@ export async function saveManualFeeRuleAction(input: {
   const supabase = await createClient();
   let q = supabase.from("studios").update({ [col(input.feeType, "mode")]: input.mode, [valueColumn]: parsed.value }).eq("id", studioId);
   for (const [column, value] of ruleGuards(input.feeType, input.expected)) {
-    q = value === null ? q.is(column, null) : q.eq(column, value as string | number | boolean);
+    q = value === null ? q.is(column, null) : q.eq(column, value);
   }
   const { data, error } = await q.select("id");
   if (error) {

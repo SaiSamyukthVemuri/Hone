@@ -190,7 +190,7 @@ export default async function ClientIntakePage({
     : null;
   const catalogue = questionnaireForRow(intake.questionnaire_snapshot);
   const INTAKE_STEPS = catalogue.steps;
-  const responses = (intake.responses ?? {}) as Record<string, unknown>;
+  const responses = (intake.responses ?? {});
   const viewingNonLatest = latest != null && intake.id !== latest.id;
 
   const historyRows = history.map((h) => ({
@@ -763,6 +763,9 @@ function portalPhotoLabel(state: PortalPhotoConsentView["state"]): string {
       return PORTAL_PHOTO_CONSENT_COPY.denied;
     case "outdated":
       return PORTAL_PHOTO_CONSENT_COPY.needsReview;
+    case "signed":
+    case "not_signed":
+    case "not_answered":
     default:
       return PORTAL_PHOTO_CONSENT_COPY.notCompleted;
   }

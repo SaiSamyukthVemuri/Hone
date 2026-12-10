@@ -262,6 +262,7 @@ export async function issueScopedInvitation(input: {
       case "not_found":
       case "invalid_input":
         return { kind: result };
+      case null:
       default:
         return { kind: "unavailable" };
     }
@@ -324,6 +325,7 @@ export async function resolveInvitation(rawToken: string): Promise<ResolveOutcom
       case "expired":
       case "unscoped":
         return { kind: result };
+      case null:
       default:
         return { kind: "unavailable" };
     }
@@ -377,6 +379,7 @@ export async function beginRecipientProof(
       case "not_live":
       case "invalid_input":
         return { kind: result };
+      case null:
       default:
         return { kind: "unavailable" };
     }
@@ -418,6 +421,7 @@ export async function completeRecipientProof(
       case "not_live":
       case "invalid_input":
         return { kind: result };
+      case null:
       default:
         return { kind: "unavailable" };
     }
@@ -493,6 +497,7 @@ export async function consumeInvitationForBooking(
       case "not_live":
       case "invalid_input":
         return { kind: result };
+      case null:
       default:
         return { kind: "unavailable" };
     }
@@ -529,6 +534,7 @@ export async function declineInvitation(input: {
       case "not_live":
       case "invalid_input":
         return { kind: result };
+      case null:
       default:
         return { kind: "unavailable" };
     }
@@ -695,6 +701,7 @@ export async function revokeInvitation(input: { entryId: string }): Promise<Revo
       case "not_releasable":
       case "invalid_input":
         return { kind: scalarCode(data) as "already_redeemed" | "not_releasable" | "invalid_input" };
+      case null:
       default:
         return { kind: "unavailable" };
     }
@@ -722,6 +729,7 @@ export async function expireInvitation(input: { entryId: string }): Promise<Expi
       case "not_invited":
       case "invalid_input":
         return { kind: code };
+      case null:
       default:
         return { kind: "unavailable" };
     }
@@ -751,6 +759,7 @@ export async function recordInvitationConversion(input: {
       case "client_not_found":
       case "invalid_input":
         return { kind: code };
+      case null:
       default:
         return { kind: "unavailable" };
     }

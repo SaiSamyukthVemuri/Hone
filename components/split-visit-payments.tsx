@@ -219,7 +219,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
           </p>
           {rv.settled && (
             <button type="button" className={`${secondary} mt-2`} disabled={busy} data-testid="split-review-confirm"
-              onClick={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }}>
+              onClick={() => void (async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } catch { setNote({ tone: "blocked", message: "That did not go through. Reload the page and check before trying again." }); } finally { setBusy(false); } })()}>
               Confirm this refund
             </button>
           )}
@@ -240,7 +240,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
 
       {ledger.cards.filter((c) => c.status === "succeeded" && !c.receiptSent).map((c) => (
         <button key={c.id} type="button" className={secondary} disabled={busy}
-          onClick={async () => { setBusy(true); try { apply(await sendSplitCardReceiptAction(form({ attempt_id: c.id }))); } finally { setBusy(false); } }}>
+          onClick={() => void (async () => { setBusy(true); try { apply(await sendSplitCardReceiptAction(form({ attempt_id: c.id }))); } catch { setNote({ tone: "blocked", message: "That did not go through. Reload the page and check before trying again." }); } finally { setBusy(false); } })()}>
           Send receipt for {fmt(c.amountCents)} card payment
         </button>
       ))}
@@ -252,13 +252,13 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
             <span className="flex items-baseline gap-3">
               {l.status === "not_sent" && !unknown && (
                 <button type="button" className="text-sm underline" disabled={busy} data-testid="split-cancel-attempt"
-                  onClick={async () => { setBusy(true); try { const aid = l.key.slice(5); const cr = await cancelSplitCardAttemptAction(form({ attempt_id: aid })); apply(cr); if (cr.ok) releaseAttempt(aid); } finally { setBusy(false); } }}>
+                  onClick={() => void (async () => { setBusy(true); try { const aid = l.key.slice(5); const cr = await cancelSplitCardAttemptAction(form({ attempt_id: aid })); apply(cr); if (cr.ok) releaseAttempt(aid); } catch { setNote({ tone: "blocked", message: "That did not go through. Reload the page and check before trying again." }); } finally { setBusy(false); } })()}>
                   Cancel this card payment
                 </button>
               )}
               {l.status === "refund_in_progress" && (
                 <button type="button" className="text-sm underline" disabled={busy} data-testid="split-recheck-refund"
-                  onClick={async () => { setBusy(true); try { const rid = l.key.slice(7); const rr = await recheckCardRefundAction(form({ refund_id: rid })); apply(rr); if (!rr.checking) { const x = releaseRefund(subsRef.current, awaitingRef.current, rid); subsRef.current = x.subs; awaitingRef.current = x.awaiting; } } finally { setBusy(false); } }}>
+                  onClick={() => void (async () => { setBusy(true); try { const rid = l.key.slice(7); const rr = await recheckCardRefundAction(form({ refund_id: rid })); apply(rr); if (!rr.checking) { const x = releaseRefund(subsRef.current, awaitingRef.current, rid); subsRef.current = x.subs; awaitingRef.current = x.awaiting; } } catch { setNote({ tone: "blocked", message: "That did not go through. Reload the page and check before trying again." }); } finally { setBusy(false); } })()}>
                   Check refund status
                 </button>
               )}

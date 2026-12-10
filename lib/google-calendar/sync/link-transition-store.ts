@@ -140,7 +140,7 @@ export function createAdminOpsLinkStore(): OpsLinkStore {
         syncVersion: Number((data as Record<string, unknown>).sync_version ?? 0),
         startsAt: data.starts_at as string,
         endsAt: data.ends_at as string,
-        studioTimezone: (studios?.timezone as string | undefined) ?? "",
+        studioTimezone: studios?.timezone ?? "",
       };
     },
     async transition(args) {

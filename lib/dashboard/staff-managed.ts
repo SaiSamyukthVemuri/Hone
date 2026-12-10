@@ -22,7 +22,7 @@ export async function loadStaffManagedClinicChecked(
       .eq("id", studioId)
       .maybeSingle();
     if (error) return STAFF_MANAGED_UNKNOWN;
-    return isStaffManagedClinic(data as ClientSelfServiceSettings);
+    return isStaffManagedClinic(data);
   } catch {
     return STAFF_MANAGED_UNKNOWN;
   }
@@ -36,7 +36,7 @@ export async function loadStaffManagedClinic(supabase: SupabaseClient, studioId:
       .eq("id", studioId)
       .maybeSingle();
     if (error) return false;
-    return isStaffManagedClinic(data as ClientSelfServiceSettings);
+    return isStaffManagedClinic(data);
   } catch {
     return false;
   }

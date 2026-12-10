@@ -146,7 +146,7 @@ export async function sendSmsSafely(
       typeof parsed === "object" &&
       parsed !== null &&
       typeof (parsed as { sid?: unknown }).sid === "string"
-        ? ((parsed as { sid: string }).sid as string)
+        ? ((parsed as { sid: string }).sid)
         : null;
     const sid = rawSid !== null && MESSAGE_SID_RE.test(rawSid) ? rawSid : null;
 

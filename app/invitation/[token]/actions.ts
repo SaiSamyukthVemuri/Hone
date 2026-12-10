@@ -657,7 +657,7 @@ export async function noTimesWorkAction(
   if (!checked.ok) return offerState(rawToken, ctx.resolve, ctx.studio, { kind: "proven" }, "note_invalid");
   const sent: unknown = contact;
   const plain = typeof sent === "object" && sent !== null && !Array.isArray(sent);
-  if (sent !== undefined && (!plain || !resolveContactChoice(sent as ContactChoiceInput, null).ok)) {
+  if (sent !== undefined && (!plain || !resolveContactChoice(sent, null).ok)) {
     return offerState(rawToken, ctx.resolve, ctx.studio, { kind: "proven" }, "contact_invalid");
   }
   const out = await declineWithAnswers({
@@ -915,6 +915,7 @@ function bookingRefusalFor(result: {
       return "slot_taken";
     case "invitation_refused":
       return "not_permitted";
+    case undefined:
     default:
       return "unavailable";
   }

@@ -64,7 +64,7 @@ export default async function EditClientPage({
         pendingLabel="Saving…"
         cancelHref={`/clients/${id}`}
         hiddenFields={{ client_id: id }}
-        baseline={baselineFromRow(c as unknown as Record<string, unknown>)}
+        baseline={baselineFromRow(c)}
         saveAnywayLabel="Save changes anyway"
         softSave
       />

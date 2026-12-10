@@ -43,15 +43,19 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
       return;
     }
     setStatus({ kind: "google" });
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-      },
-    });
-    if (error) {
-      setStatus({ kind: "error", message: error.message });
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) {
+        setStatus({ kind: "error", message: error.message });
+      }
+    } catch {
+      setStatus({ kind: "error", message: "Could not start Google sign-in. Try again in a moment." });
     }
   }
 
@@ -63,7 +67,13 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
     }
     setStatus({ kind: "sending" });
 
-    const result = await requestPractitionerMagicLinkAction(email);
+    let result: Awaited<ReturnType<typeof requestPractitionerMagicLinkAction>>;
+    try {
+      result = await requestPractitionerMagicLinkAction(email);
+    } catch {
+      setStatus({ kind: "error", message: "Could not send the sign-in link. Try again in a moment." });
+      return;
+    }
     if (!result.ok) {
       setStatus({ kind: "error", message: result.error });
     } else {
@@ -179,7 +189,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
               <>
               <button
                 type="button"
-                onClick={handleGoogle}
+                onClick={() => void handleGoogle()}
                 disabled={gateDisabled}
                 className="mx-auto mb-6 flex w-full items-center justify-center gap-3 px-6 py-3 text-[14px] font-medium transition-colors disabled:opacity-50"
                 style={{
@@ -229,7 +239,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
                 code={code}
                 onEmail={setEmail}
                 onCode={setCode}
-                onSubmit={handleCode}
+                onSubmit={(e) => void handleCode(e)}
                 onUseLink={() => {
                   setMode("link");
                   setStatus({ kind: "idle" });
@@ -240,7 +250,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
                 error={status.kind === "error" ? status.message : null}
               />
             ) : (
-            <form onSubmit={handleMagicLink}>
+            <form onSubmit={(e) => void handleMagicLink(e)}>
               <label
                 htmlFor="login-email"
                 className="mb-2 block text-left text-[14px] font-medium"

@@ -35,7 +35,7 @@ function emptyState(): FormState {
 
 function fromLastEntry(e: LaserEntry | null): FormState {
   if (!e) return emptyState();
-  const params = (e.equipment_params ?? {}) as Record<string, unknown>;
+  const params = (e.equipment_params ?? {});
   return {
     zone: e.zone ?? "",
     session_number: e.session_number != null ? String(e.session_number) : "",

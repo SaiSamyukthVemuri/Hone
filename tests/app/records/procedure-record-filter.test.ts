@@ -249,7 +249,7 @@ describe("scope guards", () => {
   it("machine frequency renders where recorded, never invented", () => {
     expect(PAGE).toMatch(/a\.machineFrequency \? ` · \$\{a\.machineFrequency\}` : ""/);
     expect(PRINT).toMatch(/a\.machineFrequency \? ` · \$\{a\.machineFrequency\}` : ""/);
-    expect(QUERIES).toMatch(/machineFrequency: \(b\.machine_frequency as string \| null\) \?\? null/);
+    expect(QUERIES).toMatch(/machineFrequency: b\.machine_frequency \?\? null/);
   });
 
   it("PR #222 exposure owner tier is untouched by this PR", () => {

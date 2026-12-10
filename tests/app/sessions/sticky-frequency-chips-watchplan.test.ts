@@ -59,7 +59,7 @@ describe("machine frequency: tap toggle with a sticky last-used default", () => 
     expect(ACTIONS).not.toMatch(/createAdminClient/);
   });
   it("changing the toggle still updates the draft and the save payload", () => {
-    expect(FORM).toMatch(/update\("machineFrequency", selected \? "" : \(f as string\)\)/);
+    expect(FORM).toMatch(/update\("machineFrequency", selected \? "" : f\)/);
     expect(FORM).toMatch(/machineFrequency: \(draft\.machineFrequency \|\| null\) as/);
   });
   it("existing saved values and null/legacy records still render safely", () => {

@@ -10,13 +10,13 @@ function decodeRound(units: Unit[]): Unit[] | null {
   const out: Unit[] = [];
   let changed = false;
   for (let i = 0; i < units.length; i += 1) {
-    const u = units[i]!;
+    const u = units[i];
     const h1 = units[i + 1];
     const h2 = units[i + 2];
     if (u.ch === "%" && isHex(h1) && isHex(h2)) {
-      const code = parseInt(h1!.ch + h2!.ch, 16);
+      const code = parseInt(h1.ch + h2.ch, 16);
       if (code < 0x80) {
-        out.push({ ch: String.fromCharCode(code), start: u.start, end: h2!.end });
+        out.push({ ch: String.fromCharCode(code), start: u.start, end: h2.end });
         i += 2;
         changed = true;
         continue;
@@ -28,7 +28,7 @@ function decodeRound(units: Unit[]): Unit[] | null {
 }
 
 export function replaceDecodedMatches(token: string, detectors: readonly Detector[]): string | undefined {
-  let units: Unit[] = Array.from({ length: token.length }, (_v, i) => ({ ch: token[i]!, start: i, end: i + 1 }));
+  let units: Unit[] = Array.from({ length: token.length }, (_v, i) => ({ ch: token[i], start: i, end: i + 1 }));
   for (let round = 0; ; round += 1) {
     const next = decodeRound(units);
     if (next === null) break;
@@ -39,8 +39,8 @@ export function replaceDecodedMatches(token: string, detectors: readonly Detecto
   const hits: Array<{ start: number; end: number; placeholder: string }> = [];
   for (const { re, placeholder } of detectors) {
     for (const m of decoded.matchAll(re)) {
-      const first = units[m.index!]!;
-      const last = units[m.index! + m[0].length - 1]!;
+      const first = units[m.index];
+      const last = units[m.index + m[0].length - 1];
       hits.push({ start: first.start, end: last.end, placeholder });
     }
   }

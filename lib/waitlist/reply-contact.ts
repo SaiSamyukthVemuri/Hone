@@ -11,7 +11,7 @@ export async function loadReplyContacts(studioId: string, entryIds: readonly str
       .eq("studio_id", studioId)
       .in("id", [...entryIds]);
     if (error || !Array.isArray(data)) return { kind: "unknown" };
-    return contactsFromRows(entryIds, data as Array<Record<string, unknown>>);
+    return contactsFromRows(entryIds, data);
   } catch {
     return { kind: "unknown" };
   }

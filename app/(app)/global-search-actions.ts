@@ -300,7 +300,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
   if (clientSearch === null) return { ok: false };
   const clientRows = clientSearch.rows;
 
-  const clientIds = clientRows.map((c) => c.id as string);
+  const clientIds = clientRows.map((c) => c.id);
   const status = statusForQuery(query);
   const childBlockIds = [
     ...new Set(
@@ -377,7 +377,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       type: "client",
       title: clientDisplayName(c) || "Client",
       subtitle:
-        (c.email as string | null) || (c.phone as string | null) || undefined,
+        c.email || c.phone || undefined,
       href: `/clients/${c.id}`,
     });
   }
@@ -392,8 +392,8 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
   }
 
   const memoryBlockRows = mergeMemoryBlockRows<MemoryBlockRow>(
-    blockRows as unknown as MemoryBlockRow[],
-    childBlockRows as unknown as MemoryBlockRow[],
+    blockRows,
+    childBlockRows,
     MEMORY_CAP,
   );
 
@@ -418,14 +418,14 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       ? session?.client[0]
       : session?.client;
     const area =
-      blockAreasLabel(searchAreasByBlock.get(b.id as string), {
-        primary_area: b.primary_area as string | null,
-        side: b.side as string | null,
+      blockAreasLabel(searchAreasByBlock.get(b.id), {
+        primary_area: b.primary_area,
+        side: b.side,
       }) ||
-      (b.block_name as string | null) ||
+      b.block_name ||
       "Treatment area";
-    const lot = b.probe_lot_number as string | null;
-    const caution = b.caution_note as string | null;
+    const lot = b.probe_lot_number;
+    const caution = b.caution_note;
     results.push({
       id: `memory:block:${b.id}`,
       type: "memory",
@@ -436,7 +436,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
           ? `Probe lot ${lot} · ${area}`
           : `Session · ${area}`,
       href: `/clients/${session?.client_id}/sessions/${b.session_id}`,
-      date: fmtDate((session?.started_at as string) ?? (b.created_at as string)),
+      date: fmtDate(session?.started_at ?? b.created_at),
     });
   }
   for (const s of noteRows) {

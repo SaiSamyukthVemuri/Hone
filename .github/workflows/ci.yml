@@ -424,7 +424,23 @@ jobs:
         run: npm run typecheck
 
       - name: Lint
+        # Typed ESLint rules build a TypeScript program: measured 178 s for the
+        # whole tree against 45 s without them. A PR lints the whole tree
+        # without them here, then runs them on its changed files in the next
+        # step. Pushes to the production branch keep the full typed set, and so
+        # does the nightly (nightly.yml runs plain `npm run lint`). Gap: a type
+        # change in one file can create a violation in an unchanged file; the
+        # push run and the nightly catch that after merge.
         run: npm run lint
+        env:
+          HONE_TYPED_LINT: ${{ github.event_name == 'pull_request' && 'off' || 'on' }}
+
+      - name: Typed lint (changed files)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run lint:typed -- --base "$LINT_BASE_SHA" --head "$LINT_HEAD_SHA"
+        env:
+          LINT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          LINT_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'HEAD' }}
 
       - name: Build
         # OFFLINE-FONT GATE. The preload refuses any request to
