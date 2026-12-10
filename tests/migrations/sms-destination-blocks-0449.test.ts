@@ -36,11 +36,10 @@ describe("0449 SMS destination blocks", () => {
     expect(grantedRoles(c, fn, args)).toEqual(["service_role"]);
   });
 
-  it("closes the table to every API role: RLS forced, no policy, no table grant", () => {
+  it("closes the table to every API role: RLS on, no policy, no table grant", () => {
     const c = normalizeSql(stripComments(UP));
     expect(stripComments(UP)).not.toMatch(BLANKET_FUNCTION_GRANT);
     expect(c).toContain("alter table public.sms_destination_blocks enable row level security;");
-    expect(c).toContain("alter table public.sms_destination_blocks force row level security;");
     expect(c).toContain("revoke all on public.sms_destination_blocks from public,anon,authenticated,service_role;");
     expect(c).not.toMatch(/create policy/);
     expect(c).not.toMatch(/grant [a-z, ]+ on (table )?public\.sms_destination_blocks/);

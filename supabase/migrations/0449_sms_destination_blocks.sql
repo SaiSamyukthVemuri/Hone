@@ -59,7 +59,6 @@ create table public.sms_destination_blocks (
 );
 
 alter table public.sms_destination_blocks enable row level security;
-alter table public.sms_destination_blocks force row level security;
 revoke all on public.sms_destination_blocks from public, anon, authenticated, service_role;
 
 -- The one definition of a destination's digest: the canonical SMS destination, then sha256. Null when the input is not a

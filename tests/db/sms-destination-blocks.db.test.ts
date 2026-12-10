@@ -122,8 +122,9 @@ describe("a 30034 blocks that destination for that studio and sender", () => {
   it("a waitlist join acknowledgement blocks the entry's own number", async () => {
     const entryId = randomUUID();
     await q(
-      `insert into public.new_client_waitlist_entries (id, studio_id, name, email, phone, status)
-       values ($1, $2, 'Prospect', $3, $4, 'waiting')`,
+      `insert into public.new_client_waitlist_entries
+         (id, studio_id, name, email, phone, status, source, joined_at, joined_at_provenance)
+       values ($1, $2, 'Prospect', $3, $4, 'waiting', 'public_booking', now(), 'form')`,
       [entryId, B.studioId, `p-${entryId.slice(0, 8)}@harness.local`, "+15555550188"],
     );
     const messageSid = sid();
