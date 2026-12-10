@@ -14,6 +14,14 @@ import {
   type ReminderSchedulerStatus,
 } from "@/lib/cron/reminder-heartbeat";
 import { markDemoContactedAction } from "./actions";
+import { leadAlertConfigurationStatus } from "@/lib/platform-leads/alert-delivery";
+import {
+  failedPageFrom,
+  LeadAlertCell,
+  LeadAlertsCard,
+  loadLeadAlerts,
+  type LeadAlertsView,
+} from "./lead-alerts";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
 export const dynamic = "force-dynamic";
@@ -213,8 +221,13 @@ async function loadConsole(): Promise<{
   };
 }
 
-export default async function AdminIndexPage() {
+export default async function AdminIndexPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await requirePlatformAdmin();
+  const params = (await searchParams) ?? {};
   const { studios, overview, practitioners, waitlist, waitlistTotal, demoRequests } =
     await loadConsole();
   const lastSignIns = loadStudioListSignIns(createAdminClient(), studios.map((studio) => studio.id))
@@ -224,6 +237,13 @@ export default async function AdminIndexPage() {
     await readReminderHeartbeat(),
     Date.now(),
   );
+  const leadAlerts = await loadLeadAlerts(
+    createAdminClient,
+    demoRequests.map((r) => r.id),
+    waitlist.map((r) => r.id),
+    failedPageFrom(params.leadAlertsFailedPage),
+  );
+  const leadAlertConfig = leadAlertConfigurationStatus();
 
   return (
     <div className="flex flex-col gap-10">
@@ -239,14 +259,15 @@ export default async function AdminIndexPage() {
       <AuditLogCard />
       <OverviewCards overview={overview} />
       <ReminderSchedulerCard status={reminderScheduler} />
+      <LeadAlertsCard config={leadAlertConfig} view={leadAlerts} />
       <StudiosSection studios={studios} lastSignIns={lastSignIns} />
       <QuickLinks />
 
       <hr className="border-neutral-200 dark:border-neutral-800" />
 
       <PractitionersSection practitioners={practitioners} />
-      <WaitlistSection rows={waitlist} total={waitlistTotal} />
-      <DemoRequestsSection rows={demoRequests} />
+      <WaitlistSection rows={waitlist} total={waitlistTotal} alerts={leadAlerts} />
+      <DemoRequestsSection rows={demoRequests} alerts={leadAlerts} />
     </div>
   );
 }
@@ -653,7 +674,15 @@ function PractitionersSection({
   );
 }
 
-function WaitlistSection({ rows, total }: { rows: WaitlistRow[]; total: number }) {
+function WaitlistSection({
+  rows,
+  total,
+  alerts,
+}: {
+  rows: WaitlistRow[];
+  total: number;
+  alerts: LeadAlertsView;
+}) {
   return (
     <SectionShell
       title="Waitlist"
@@ -666,6 +695,7 @@ function WaitlistSection({ rows, total }: { rows: WaitlistRow[]; total: number }
               <Th>Email</Th>
               <Th>Practice name</Th>
               <Th>Created</Th>
+              <Th>Alert</Th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
@@ -678,6 +708,9 @@ function WaitlistSection({ rows, total }: { rows: WaitlistRow[]; total: number }
                 <Td className="text-neutral-500">
                   <FormattedDateTime iso={r.created_at} />
                 </Td>
+                <Td>
+                  <LeadAlertCell alert={alerts.byWaitlist.get(r.id)} loadError={alerts.loadError} />
+                </Td>
               </tr>
             ))}
           </tbody>
@@ -687,7 +720,13 @@ function WaitlistSection({ rows, total }: { rows: WaitlistRow[]; total: number }
   );
 }
 
-function DemoRequestsSection({ rows }: { rows: DemoRequestRow[] }) {
+function DemoRequestsSection({
+  rows,
+  alerts,
+}: {
+  rows: DemoRequestRow[];
+  alerts: LeadAlertsView;
+}) {
   return (
     <SectionShell title="Demo requests" subtitle={`Latest ${rows.length} shown.`}>
       <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
@@ -703,6 +742,7 @@ function DemoRequestsSection({ rows }: { rows: DemoRequestRow[] }) {
               <Th>Tool</Th>
               <Th>Status</Th>
               <Th>Created</Th>
+              <Th>Alert</Th>
               <Th></Th>
             </tr>
           </thead>
@@ -721,6 +761,9 @@ function DemoRequestsSection({ rows }: { rows: DemoRequestRow[] }) {
                 <Td>{r.status ?? "new"}</Td>
                 <Td className="text-neutral-500">
                   <FormattedDateTime iso={r.created_at} />
+                </Td>
+                <Td>
+                  <LeadAlertCell alert={alerts.byDemoRequest.get(r.id)} loadError={alerts.loadError} />
                 </Td>
                 <Td>
                   {r.status !== "contacted" && (
