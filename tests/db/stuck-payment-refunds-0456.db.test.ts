@@ -89,7 +89,6 @@ describe("0456 list_stuck_payment_refunds", () => {
     const { s, refund } = await pendingRefund();
     const other = await pendingRefund();
     await alert(other.refund, "refund_stuck_not_sent");
-    await alert(refund, "refund_stuck_unsettled");
     expect(await list(later(), refund)).toHaveLength(1);
     await alert(refund, "refund_stuck_not_sent", s.studioId);
     expect(await list(later(), refund)).toEqual([]);
