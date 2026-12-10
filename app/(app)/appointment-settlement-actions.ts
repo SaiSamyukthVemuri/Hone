@@ -30,7 +30,7 @@ export type SettlementActionResult =
       message: string;
     };
 
-type SettlementAction = "record" | "waive" | "supersede";
+type SettlementAction = "record" | "waive" | "supersede" | "undo";
 
 function classifyRpcError(error: { code?: string; message?: string }): {
   dbCode: string;
@@ -291,6 +291,47 @@ export async function supersedeAppointmentSettlementAction(
   const code = readCode(data);
   if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   if (code === "corrected") {
+    await refresh();
+    return {
+      ok: true,
+      code,
+      message: SETTLEMENT_RESULT_MESSAGE[code],
+      settlementId: readId(data),
+    };
+  }
+  return failure(code);
+}
+
+export async function undoSettlementForCardAction(
+  formData: FormData,
+): Promise<SettlementActionResult> {
+  let studioId: string;
+  let isOwner: boolean;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    studioId = studio.id;
+    isOwner = practitioner.role === "owner";
+  } catch {
+    return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
+  }
+  if (!isOwner) return failure("not_owner");
+
+  const settlementId = String(formData.get("settlement_id") ?? "");
+  const reason = parseNote(formData.get("reason"));
+  if (!settlementId || !reason) return failure("invalid_input");
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("undo_appointment_settlement_for_card", {
+    p_studio_id: studioId,
+    p_expected_settlement_id: settlementId,
+    p_reason: reason,
+    p_livemode: inferStripeLivemode(),
+  });
+  if (error) return rpcFailure("undo", classifyRpcError(error));
+
+  const code = readCode(data);
+  if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
+  if (code === "undone") {
     await refresh();
     return {
       ok: true,

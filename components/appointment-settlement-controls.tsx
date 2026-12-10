@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import {
   recordAppointmentSettlementAction,
   supersedeAppointmentSettlementAction,
+  undoSettlementForCardAction,
   waiveAppointmentFeeAction,
   type SettlementActionResult,
 } from "@/app/(app)/appointment-settlement-actions";
@@ -116,6 +117,9 @@ export function AppointmentSettlementControls({
             outstandingCents={settledAmountCents}
             onRecorded={onRecorded}
           />
+        )}
+        {isOwner && settledId && (
+          <UndoForCard settledId={settledId} onRecorded={onRecorded} />
         )}
       </div>
     );
@@ -417,6 +421,105 @@ function ReceivedPaymentCorrection({
       )}
       {error && (
         <p role="alert" data-testid="settlement-received-error" className="mt-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function UndoForCard({
+  settledId,
+  onRecorded,
+}: {
+  settledId: string;
+  onRecorded?: () => void | Promise<void>;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = () => {
+    setError(null);
+    if (!reason.trim()) {
+      setError("Say why you are undoing this record.");
+      return;
+    }
+    const fd = new FormData();
+    fd.set("settlement_id", settledId);
+    fd.set("reason", reason.trim());
+    startTransition(async () => {
+      const r = await undoSettlementForCardAction(fd);
+      if (r.ok) {
+        setOpen(false);
+        router.refresh();
+        if (onRecorded) {
+          try {
+            await onRecorded();
+          } catch {
+          }
+        }
+        return;
+      }
+      setError(r.message);
+    });
+  };
+
+  return (
+    <div data-testid="settlement-undo" className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+      {!open ? (
+        <button
+          type="button"
+          data-testid="settlement-undo-open"
+          onClick={() => setOpen(true)}
+          className="inline-flex min-h-[44px] items-center rounded-md border border-neutral-300 px-3 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+        >
+          Undo, charge card instead
+        </button>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Use this when this outcome was picked by mistake and the client is
+            paying by card. The record is kept in the history, and checkout
+            offers the card again. It cannot be undone once a card charge has
+            succeeded or started.
+          </p>
+          <label className="text-xs text-neutral-700 dark:text-neutral-300">
+            Reason for undoing (required, kept with the record)
+            <input
+              value={reason}
+              maxLength={500}
+              disabled={pending}
+              data-testid="settlement-undo-reason"
+              onChange={(e) => setReason(e.target.value)}
+              className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
+            />
+          </label>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              data-testid="settlement-undo-confirm"
+              onClick={submit}
+              className="inline-flex min-h-[44px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+            >
+              {pending ? "Undoing..." : "Undo and charge card"}
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setOpen(false)}
+              className="inline-flex min-h-[44px] items-center rounded-md border border-neutral-300 px-3 text-xs dark:border-neutral-700"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" data-testid="settlement-undo-error" className="mt-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200">
           {error}
         </p>
       )}

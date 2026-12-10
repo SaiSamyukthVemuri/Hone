@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 314,
+    "count": 315,
     "last": "0451_ops_alerts_operator_only.sql",
-    "sha256": "b99a41bb5209a708dc1a8e195428e5be8b83d28e5700d14dabbd7f3f75d9dd4c"
+    "sha256": "d9ae5e4ffa06e5566299f109a41403e3df62c6f71f6208892b9cb5fc77399878"
   },
   "public": {
     "tables": [
@@ -210,6 +210,7 @@
       "appointment_settlements_currency_from_jurisdiction",
       "appointment_settlements_method_for_jurisdiction",
       "appointment_settlements_no_delete",
+      "appointment_settlements_retirement_guard",
       "appointment_settlements_server_timestamps",
       "appointment_settlements_visit_bill_guard",
       "appointment_transition_allowed",
@@ -745,6 +746,7 @@
       "treatment_image_actor",
       "treatment_images_clear_stage_without_session",
       "treatment_plan_stages_set_studio_id",
+      "undo_appointment_settlement_for_card",
       "update_block_with_entry",
       "update_client_profile_if_unchanged",
       "update_own_practitioner_profile",
