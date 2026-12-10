@@ -28,14 +28,16 @@ const ROW_STOP_AT = new Date(NOW - 2 * 3_600_000).toISOString();
 const iso = (ms: number) => new Date(ms).toISOString();
 const UNTIL = iso(NOW + 86_400_000);
 type Kw = { sender: string | null; last_stop_at: string | null; last_start_at: string | null };
+const stampExplainedBy = (keywords: Kw[], rowStopAt: unknown) =>
+  typeof rowStopAt === "string" && keywords.some((k) => k.last_stop_at !== null && Date.parse(k.last_stop_at) === Date.parse(rowStopAt));
 function admin(opts: { keywords?: Kw[]; senderOk?: boolean; paused?: boolean } = {}): SupabaseClient {
   const facts = { phone: PHONE, purposes: [], consents: [], unworded_consent: true, keywords: opts.keywords ?? [] };
   const senderOk = opts.senderOk !== false && opts.paused !== true;
   return {
-    rpc: (fn: string) =>
+    rpc: (fn: string, args?: Record<string, unknown>) =>
       Promise.resolve(
         fn === "sms_send_permission_facts"
-          ? { data: facts, error: null }
+          ? { data: { ...facts, stamp_explained: stampExplainedBy(facts.keywords, args?.p_row_stop_at) }, error: null }
           : fn === "resolve_approved_studio_sms_sender"
             ? { data: senderOk ? [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }] : [], error: null }
             : fn === "studio_sms_pause_state"

@@ -168,7 +168,7 @@ export default async function ClientsPage({
         </PendingLink>
       </div>
 
-      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone || "UTC"} requestConsentHref={(id) => `/clients/${id}#text-consent`} />
+      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone || "UTC"} requestConsentHref={(id) => `/clients/${id}?tab=messages#text-consent`} />
 
       <ViewTabs current={view} />
 

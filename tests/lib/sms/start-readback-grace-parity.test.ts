@@ -4,6 +4,7 @@ import { checkAppointmentSmsPermission, readTextingResumes } from "@/lib/sms/con
 import { passesConsentGate } from "@/lib/sms/consent-gate";
 import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_ENV } from "@/lib/sms/legacy-consent-grace";
 import type { SmsType } from "@/lib/types/database";
+import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const allow = vi.hoisted(() => ({ listed: true }));
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
@@ -27,10 +28,10 @@ function legacyClientAfterStopStart(senderOk = true): SupabaseClient {
   };
   const row = { studio_id: STUDIO, sms_consent_at: "2026-01-01T00:00:00.000Z", sms_opted_out_at: STOP_AT, sms_opt_out_source: "twilio_stop", archived_at: null };
   return {
-    rpc: (fn: string) =>
+    rpc: (fn: string, args?: Record<string, unknown>) =>
       Promise.resolve(
         fn === "sms_send_permission_facts"
-          ? { data: facts, error: null }
+          ? { data: { ...facts, keywords: withRowStampFacts(facts.keywords, args?.p_row_stop_at) }, error: null }
           : fn === "resolve_approved_studio_sms_sender"
             ? { data: senderOk ? [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }] : [], error: null }
             : fn === "studio_sms_pause_state"

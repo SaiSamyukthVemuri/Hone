@@ -333,7 +333,7 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await providerStop(A_NUM, "abc")).toBe("nothing_to_stop");
   });
-  it("21610 -> fresh (verified) consent -> 21610 again: the consent lifts nothing (Sam, 7 Dec 2026); the writer still records a NEW provider STOP newer than the consent", async () => {
+  it("21610 -> fresh (verified) consent -> 21610 again: no consent lifts the provider STOP, so the writer adds nothing", async () => {
     const c = await client(S);
     expect(await providerStop(null, c.e164)).toBe("recorded");
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
@@ -342,15 +342,27 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     expect(await providerStop(null, c.e164)).toBe("already_stopped");
     await verifiedConsent(S, c.id, c.e164, "appointment_reminders");
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
-    expect(await providerStop(null, c.e164)).toBe("recorded");
-    const newer = await adminQuery(
-      `select (select max(occurred_at) from public.sms_keyword_events where phone_e164 = $1 and kind = 'stop')
-            > (select max(created_at) from public.sms_consent_events where phone_e164 = $1 and phone_verified_at is not null) as later`,
-      [c.e164],
-    );
-    expect(newer.rows[0]!.later).toBe(true);
-    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await providerStop(null, c.e164)).toBe("already_stopped");
+    const n = await adminQuery(`select count(*)::int n from public.sms_keyword_events where phone_e164 = $1 and source = 'provider_21610'`, [c.e164]);
+    expect(n.rows[0]!.n).toBe(1);
+  });
+  it("a row stamp is the STOP's own time cut to milliseconds: that STOP explains it, and a stamp no STOP explains stands after any START", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    const sid = `SM${randomUUID().replace(/-/g, "")}`;
+    await keyword(A_NUM, c.e164, "stop", sid);
+    const occurred = ((await adminQuery(`select public.sms_stop_event_state($1) as s`, [sid])).rows[0]!.s as { occurred_at: string }).occurred_at;
+    const stamp = new Date(occurred).toISOString();
+    await keyword(B_NUM, c.e164, "stop");
+    const read = async (rowStopAt: string) =>
+      parseSmsPermissionFacts((await adminQuery(`select public.sms_send_permission_facts($1, $2, $3) as f`, [S.studioId, c.e164, rowStopAt])).rows[0]!.f)!;
+    expect((await read(stamp)).stampExplained).toBe(true);
+    const lost = new Date(Date.parse(stamp) - 60_000).toISOString();
+    expect((await read(lost)).stampExplained).toBe(false);
+    await keyword(A_NUM, c.e164, "start");
+    await keyword(B_NUM, c.e164, "start");
+    expect(smsSendVerdict(await read(stamp), { purpose: "appointment_reminders", sender: A_NUM, rowStopAt: stamp })).toEqual({ ok: true });
+    expect(smsSendVerdict(await read(lost), { purpose: "appointment_reminders", sender: B_NUM, rowStopAt: lost })).toEqual({ ok: false, reason: "stopped" });
   });
   it("sms_stop_event_state: the STOP's own time; lifted only by a later START on the same sender", async () => {
     const c = await client(S);

@@ -20,7 +20,7 @@
 --    moves to its own number, a START to that number would lift a STOP the client sent to the shared number. sms_send_permission_facts is redefined so a keyword event whose sender is NOT any studio's own number (any
 --    studio_sms_senders row, live or released, by phone_number or claimed_phone_number) is reported with sender NULL: an
 --    unknown-sender STOP, which blocks every sender (lib/sms/consent-ledger.ts stopBlocks). Sam's rule (4 Dec 2026) for those holds:
---    no START lifts an unknown-sender STOP (only a later verified consent to the studio does), so for such a number stop_stands is
+--    no START and no consent lifts an unknown-sender STOP, so for such a number stop_stands is
 --    simply "a STOP exists"; a START to the shared number cannot restore texts from a studio's own number. Fail closed: a number Hone
 --    does not know as a studio's own is never treated as "a different sender". Every other key and value is unchanged from 0426
 --    (0423's body plus last_version).

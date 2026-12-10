@@ -40,9 +40,15 @@ describe("the chart card", () => {
     expect(html(null)).toBe("");
     expect(html("needs_fresh_consent")).toContain('id="text-consent"');
   });
-  it("the Clients page's grace notice links each listed client to that card", async () => {
+  it("the Clients page's grace notice links each listed client to that card, on the Messages tab where it renders", async () => {
     const { readFileSync } = await import("node:fs");
-    expect(readFileSync("app/(app)/clients/page.tsx", "utf8")).toContain("requestConsentHref={(id) => `/clients/${id}#text-consent`}");
+    const { resolveProfileTab } = await import("@/lib/clients/profile-tabs");
+    const href = /requestConsentHref=\{\(id\) => `\/clients\/\$\{id\}([^`]*)`\}/.exec(readFileSync("app/(app)/clients/page.tsx", "utf8"))?.[1];
+    expect(href).toBeDefined();
+    const url = new URL(`https://hone.test/clients/c1${href}`);
+    expect(url.hash).toBe("#text-consent");
+    expect(resolveProfileTab(url.searchParams.get("tab"), { isOwner: false })).toEqual({ tab: "messages", denied: false });
+    expect(readFileSync("app/(app)/clients/[id]/page.tsx", "utf8")).toMatch(/activeTab === "messages" && \(\s*<>\s*<TextConsentRequestCard/);
   });
   it("a client on the legacy grace still reads as needing fresh consent (the grace keeps texts going; it is not consent)", async () => {
     expect(await state({ ...base, purposes: [], unwordedConsent: true })).toBe("needs_fresh_consent");
@@ -73,11 +79,11 @@ describe("a practitioner's withdrawal offers no consent request", () => {
   });
   it("a Twilio-STOP stamp is unchanged: still read, and a START after it leaves the renewal state", async () => {
     const stamp = "2026-11-01T00:00:00Z";
-    const started = { ...renewal, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: "2026-11-02T00:00:00Z" }] };
+    const started = { ...renewal, stampExplained: true, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: "2026-11-02T00:00:00Z" }] };
     const r = read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, started);
     expect(await r.run()).toBe("needs_renewed_consent");
     expect(r.factsSpy).toHaveBeenCalledOnce();
-    const stopped = { ...renewal, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: null }] };
+    const stopped = { ...renewal, stampExplained: true, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: null }] };
     expect(await read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, stopped).run()).toBeNull();
   });
 });
