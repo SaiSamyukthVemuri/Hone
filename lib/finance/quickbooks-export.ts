@@ -70,7 +70,7 @@ function rowsForLine(line: StatementMoneyLine, visit: QuickbooksVisit): Quickboo
   if (line.kind === "refunded_card_session" || line.kind === "refunded_card_fee") {
     return [
       { ...base, type: "Payment", cents: line.cents, method: "card" },
-      { ...base, type: "Refund", cents: -line.cents, method: "card" },
+      { ...base, type: "Refund", cents: -line.cents, method: "card", reference: line.refundReference ?? base.reference },
     ];
   }
   if (line.kind === "refunded_partial") return [{ ...base, type: "Refund", cents: -line.cents, method: line.via ?? "other" }];

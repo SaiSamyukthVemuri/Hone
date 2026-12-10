@@ -97,6 +97,22 @@ describe("the range is in the studio's time zone", () => {
   });
 });
 
+describe("references", () => {
+  it("a fully refunded card payment keeps the PaymentIntent on its payment row and the Stripe refund id on its refund row", async () => {
+    const attempt = {
+      id: "att-1", charge_reason: "session_payment", status: "succeeded", amount_cents: 8000, currency: "usd",
+      refund_status: "succeeded", refund_amount_cents: 8000, stripe_refund_status: "succeeded", stripe_refund_id: "re_full",
+      stripe_charge_refund_event_id: "evt_full", stripe_livemode: true, appointment_id: APPT, session_id: null, visit_bill_id: null, stripe_payment_intent_id: "pi_full",
+    };
+    const r = await load("owner", recording({ ...healthy(), appointment_settlements: ok([]), payment_charge_attempts: ok([attempt]) }).client);
+    if (!(r.access === "granted" && r.ok)) throw new Error("read failed");
+    expect(r.rows.map((x) => [x.type, x.cents, x.method, x.reference])).toEqual([
+      ["Payment", 8000, "card", "pi_full"],
+      ["Refund", -8000, "card", "re_full"],
+    ]);
+  });
+});
+
 describe("failures are not files", () => {
   it("a failed read is read_failed and an over-large range is too_many_appointments", async () => {
     const { client } = recording({ ...healthy(), appointment_settlements: { data: null, error: { message: "boom" } } });

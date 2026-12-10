@@ -29,7 +29,7 @@ const card = (appointmentId: string, cents: number, over: Partial<StatementCardR
   ...over,
 });
 const fullyRefunded = (appointmentId: string, cents: number) =>
-  card(appointmentId, cents, { refundStatus: "succeeded", refundAmountCents: cents, providerRefundStatus: "succeeded", stripeRefundId: "re_1", cumulativeFullRefundVerified: true });
+  card(appointmentId, cents, { refundStatus: "succeeded", refundAmountCents: cents, providerRefundStatus: "succeeded", stripeRefundId: "re_1", cumulativeFullRefundVerified: true, refundReference: "re_1" });
 const settle = (appointmentId: string, method: string, cents: number | null, over: Partial<StatementSettlementRow> = {}): StatementSettlementRow => ({
   appointmentId,
   method,
@@ -83,7 +83,7 @@ describe("rows: every payment and every refund, nothing else", () => {
     expect(rows.map((r) => [r.localDate, r.type, r.cents, r.method, r.reference])).toEqual([
       ["2026-03-02", "Payment", 9000, "card", "pi_a1"],
       ["2026-03-03", "Payment", 8000, "card", "pi_a2"],
-      ["2026-03-03", "Refund", -8000, "card", "pi_a2"],
+      ["2026-03-03", "Refund", -8000, "card", "re_1"],
       ["2026-03-04", "Payment", 5000, "card", "pi_a3"],
       ["2026-03-04", "Refund", -2000, "card", "re_partial"],
       ["2026-03-05", "Payment", 2500, "card", "pi_a4"],
@@ -139,7 +139,7 @@ describe("the CSV file", () => {
     expect(lines[0]).toBe("Date,Description,Amount,Client,Service,Method,Stripe fee,Reference,Currency");
     expect(lines[0]).toBe(QUICKBOOKS_COLUMNS.join(","));
     expect(lines[1]).toBe("02/03/2026,Payment - Ada L - Electrolysis,90.00,Ada L,Electrolysis,Card,,pi_a1,USD");
-    expect(lines[3]).toBe("03/03/2026,Refund - Grace H - Electrolysis,-80.00,Grace H,Electrolysis,Card,,pi_a2,USD");
+    expect(lines[3]).toBe("03/03/2026,Refund - Grace H - Electrolysis,-80.00,Grace H,Electrolysis,Card,,re_1,USD");
     expect(lines[7]).toBe("05/03/2026,Payment - Ada L,45.00,Ada L,,Cash,,ref-a4-paid_cash,USD");
     expect(lines.at(-1)).toBe("");
     expect(lines).toHaveLength(12);

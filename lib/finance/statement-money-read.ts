@@ -205,6 +205,7 @@ export async function readMoneyForAppointments(
       stripeLivemode: r.stripe_livemode,
       inBill: typeof r.visit_bill_id === "string" && r.visit_bill_id.length > 0,
       ...ref(r.stripe_payment_intent_id ?? r.id),
+      ...(withRefs ? { refundReference: splitRefundedAttempts.has(r.id) ? null : r.stripe_refund_id } : {}),
     });
   }
   return {
