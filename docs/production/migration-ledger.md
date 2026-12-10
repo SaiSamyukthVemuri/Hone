@@ -318,7 +318,7 @@ The owner ran PKG-0433-TAIL stages 12, 19, 23, 24 and 40 as one batch through ho
 
 ### The 0435 apply (facts as recorded by the operator, 2026-12-10; operator receipt `01-ops/day-20261207/migrations/BATCH-2-APPLY-RECEIPT-20261210.md`)
 
-- **What it is.** `0435_machine_switches.sql` (sealed sha256 `e6206541…`, seal `ca305706…`; equal to this tree's file): the studio machine switches of #1780, renumbered from the unapplied `0419` so it runs after `0432`. Stage 40 of the 7 Dec order, part of batch 2.
+- **What it is.** `0435_machine_switches.sql` (sealed sha256 `e6206541…`, seal `ca305706…`; equal to this tree's file): the studio machine switches of #1780, renumbered from the unapplied `0419` so it runs after `0432`. Package stage 40 (row 18 of the 7 Dec order), part of batch 2.
 - **Approval.** The owner ran batch 2 (the sealed PKG-0433-TAIL stages 12, 19, 23, 24 and 40) through hone-migrate with one batch phrase naming batch seal `a7ae0a45…`, released by OPS after batch 1's 24-hour read passed. The permissions check before `0433` equalled the pinned value (1557 entries, `f77a5987…`).
 - **Apply.** One `db push --include-all` (below `0436`) of exactly that file at 2026-12-10T01:15:44Z (client side), the last stage of the batch. APPLIED+VERIFIED; its apply-time checks passed (3 of 3); the runner reconciled the record (RECONCILE-2026-12-10T01:15:51Z).
 - **Read-back.** Sealed read-back passed with the sealed pins; the batch's final state is recorded above.
