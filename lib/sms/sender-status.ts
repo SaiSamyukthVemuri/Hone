@@ -96,8 +96,8 @@ export function senderApproval(
   phoneNumber: string | null,
   campaignStatus: string | null = null,
 ): SenderApproval {
-  if (resolution.ok) return phoneNumber !== null && resolution.senderE164 === phoneNumber ? "approved" : "unknown";
-  if (resolution.reason !== "no_active_sender") return "unknown";
+  if (resolution.ok && resolution.source === "studio") return phoneNumber !== null && resolution.senderE164 === phoneNumber ? "approved" : "unknown";
+  if (!resolution.ok && resolution.reason !== "no_active_sender") return "unknown";
   if (campaignStatus === "failed") return "rejected";
   if (campaignStatus === "suspended") return "suspended";
   return "pending";

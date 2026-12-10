@@ -96,7 +96,7 @@ describe("search, choose, provision (fake provider), then the card through every
     expect(pending.html).toContain("Waiting for carrier approval");
     expect(pending.html).toContain(chosen);
     expect(pending.picker).toBe("already_has_sender");
-    const approved = card(row, senderApproval({ ok: true, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen }, chosen, "verified"));
+    const approved = card(row, senderApproval({ ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen }, chosen, "verified"));
     expect(approved.html).toContain("Sender approved");
     for (const [campaign, headline] of [["failed", "Carrier registration not approved"], ["suspended", "Texting suspended by the carrier"]] as const) {
       const c = card(row, senderApproval({ ok: false, reason: "no_active_sender" }, chosen, campaign));

@@ -452,18 +452,24 @@ describe("the null branches claim only what the row proves", () => {
 describe("approved, not merely active", () => {
   const active = ok(row({ status: "active", phone_number: "+15555550123", last_test_ok_at: "2026-09-20T00:00:00Z" }));
   it("approval is derived from 0423's answer for this exact number", () => {
-    expect(senderApproval({ ok: true, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123")).toBe("approved");
+    expect(senderApproval({ ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123")).toBe("approved");
     expect(senderApproval({ ok: false, reason: "no_active_sender" }, "+15555550123")).toBe("pending");
-    expect(senderApproval({ ok: true, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550999" }, "+15555550123")).toBe("unknown");
+    expect(senderApproval({ ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550999" }, "+15555550123")).toBe("unknown");
     expect(senderApproval({ ok: false, reason: "read_failed" }, "+15555550123")).toBe("unknown");
     expect(senderApproval({ ok: false, reason: "ambiguous_active_sender" }, "+15555550123")).toBe("unknown");
+  });
+  it("an allowlisted studio still texting from Hone's shared sender is not shown as approved for its own number", () => {
+    const shared = { ok: true as const, source: "shared" as const, messagingServiceSid: null, senderE164: "+15555550123" };
+    expect(senderApproval(shared, "+15555550123")).toBe("pending");
+    expect(senderApproval(shared, "+15555550999", "failed")).toBe("rejected");
+    expect(senderApproval(shared, null)).toBe("pending");
   });
   it("a recorded FAILED or SUSPENDED campaign is rejected / suspended, not pending", () => {
     const none = { ok: false as const, reason: "no_active_sender" as const };
     expect(senderApproval(none, "+15555550123", "failed")).toBe("rejected");
     expect(senderApproval(none, "+15555550123", "suspended")).toBe("suspended");
     for (const c of ["pending", "in_progress", "none", "unrecognized", null]) expect(senderApproval(none, "+15555550123", c)).toBe("pending");
-    expect(senderApproval({ ok: true, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123", "failed")).toBe("approved");
+    expect(senderApproval({ ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123", "failed")).toBe("approved");
     expect(senderApproval({ ok: false, reason: "read_failed" }, "+15555550123", "failed")).toBe("unknown");
   });
   it("rejected and suspended: say texts are not going out, route to support, and offer no second number", () => {
