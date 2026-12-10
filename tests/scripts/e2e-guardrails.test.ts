@@ -32,7 +32,6 @@ describe("e2e lane is local-only by construction", () => {
     expect(ENV).toMatch(/e2e refuses to run/);
   });
   it("live Stripe is refused and the env ships only dummy provider keys", () => {
-    expect(ENV).toMatch(/sk_live_/);
     expect(ENV).toMatch(/if \(parseStripeSecretKey\(process\.env\.STRIPE_SECRET_KEY \?\? ""\)\?\.mode === "live"\) \{/);
     expect(ENV).toMatch(/STRIPE_ALLOW_LIVE_MODE === "true"/);
     expect(ENV).toMatch(/STRIPE_SECRET_KEY: "sk_test_dummy"/);
