@@ -33,7 +33,7 @@ const allow = vi.hoisted(() => ({ off: new Set<string>() }));
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
   const listed = (id: unknown) => typeof id === "string" && !allow.off.has(id);
-  return { ...real, studioMaySendSms: listed, studioUsesSharedSender: listed };
+  return { ...real, studioMaySendSms: listed, studioUsesSharedSender: () => false };
 });
 const row = (id: string, name: string, phone: string | null, extra: Partial<GraceClientRow> = {}): GraceClientRow => ({
   id,
