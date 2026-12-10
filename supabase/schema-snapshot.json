@@ -3,7 +3,7 @@
   "migrations": {
     "count": 320,
     "last": "0451_ops_alerts_operator_only.sql",
-    "sha256": "e9244ad516428103c97dc053e242da5cc9c0e5e480eef9cd0be7230c4294e3e3"
+    "sha256": "b27d40fca9a3973716203e0c31f5d97502ead59addf44c3c968ccd1f4e20140d"
   },
   "public": {
     "tables": [

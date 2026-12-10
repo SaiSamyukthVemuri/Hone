@@ -7,9 +7,12 @@
 -- as well, because 0410 keys STOP and START to the number a client texted, so a
 -- STOP to one studio's number must not block another's.
 --
--- Product rule (Sam, 5 Dec 2026): a studio without an APPROVED sender sends NO
--- SMS. There is no fallback to Hone's own number, for appointment or waitlist
--- texts. For US texting, APPROVED means two things together:
+-- Product rule (Sam, 5 Dec 2026; amended 10 Dec 2026): a studio's texts leave
+-- from its APPROVED sender. This function never falls back: zero rows means the
+-- studio has no approved sender. The application then gives Hone's shared number
+-- only to a studio on the operator's fail-closed allowlist that is not paused;
+-- any other studio without an approved sender sends NO SMS, for appointment or
+-- waitlist texts. For US texting, APPROVED means two things together:
 --
 --   1. the sender is `active` -- 0191's readiness CHECK proves the number was
 --      bought, attached to a Messaging Service and test-sent successfully; and
@@ -157,7 +160,7 @@ as $$
 $$;
 
 comment on function public.resolve_approved_studio_sms_sender(uuid) is
-  'HON-93. The APPROVED sender a studio''s outbound SMS must leave from: its messaging_service_sid AND its number. Approved = status active AND the sender''s 0229 campaign binding is verified for the same number and Messaging Service. Zero rows means no approved sender, so the studio sends no SMS (no Hone-wide fallback). Returns a set so a broken one-live-sender invariant surfaces as ambiguity. service_role only.';
+  'HON-93. The APPROVED sender a studio''s outbound SMS must leave from: its messaging_service_sid AND its number. Approved = status active AND the sender''s 0229 campaign binding is verified for the same number and Messaging Service. Zero rows means no approved sender; this function never falls back, and only an allowlisted, unpaused studio then texts from Hone''s shared number (decided in the application). Returns a set so a broken one-live-sender invariant surfaces as ambiguity. service_role only.';
 
 -- Supabase's ALTER DEFAULT PRIVILEGES grants EXECUTE to anon, authenticated AND
 -- service_role at function-create time; every one is revoked by name first.

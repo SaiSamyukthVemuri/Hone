@@ -205,6 +205,24 @@ describe("(c) an approved sender wins over the shared sender", () => {
   });
 });
 
+describe("(e) a deploy that sets TWILIO_MESSAGING_SERVICE_SID turns the shared sender off", () => {
+  const ENV_SERVICE = `MG${"e".repeat(32)}`;
+  beforeEach(() => {
+    process.env.TWILIO_MESSAGING_SERVICE_SID = ENV_SERVICE;
+  });
+  it("an allowlisted studio with no sender row skips, even with a usable TWILIO_FROM_NUMBER, and nothing is posted", async () => {
+    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: false, reason: "no_active_sender" });
+    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(await invitation(LISTED)).toEqual({ state: "skipped", reason: "no_approved_sender" });
+    expect(posts).toEqual([]);
+  });
+  it("a studio with an approved row still sends from its own row, never from the env Messaging Service", async () => {
+    senderRead = { data: [STUDIO_ROW], error: null };
+    expect(await reminder(LISTED)).toMatchObject({ ok: true });
+    expect(sentFrom()).toEqual([{ from: STUDIO_ROW.phone_number, service: STUDIO_ROW.messaging_service_sid }]);
+  });
+});
+
 describe("(d) a sender read that fails or is ambiguous never falls back to the shared sender", () => {
   for (const [label, read] of [
     ["read error", { data: null, error: { message: "connection refused" } }],
