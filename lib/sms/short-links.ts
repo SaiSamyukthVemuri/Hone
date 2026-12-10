@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type SmsShortLinkPurpose = "intake" | "manage" | "waitlist_invitation";
 
 export const SMS_SHORT_LINK_PATH = "/i/";
-// Security: 128 bits from the CSPRNG (Sam, binding). Never sequential and never derived from any client, studio or appointment id.
+// Security: 128 bits from the CSPRNG. Never sequential and never derived from any client, studio or appointment id.
 export const SMS_SHORT_ID_LENGTH = 22;
 const SHORT_ID_BYTES = 16;
 const SHORT_ID_RE = /^[A-Za-z0-9_-]{22}$/;

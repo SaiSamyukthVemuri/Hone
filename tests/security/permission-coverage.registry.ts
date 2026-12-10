@@ -982,6 +982,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   receptionist_find_openings_v2: "-u-D",
   receptionist_studio_timezone: "-u-D",
   record_email_attempt: "--sD",
+  // 0448: service_role only, security definer. The SMS senders issue short links and the public /i page resolves them through the service-role client.
+  issue_sms_short_link: "--sD",
+  resolve_sms_short_link: "--sD",
   record_email_result: "--sD",
   record_new_client_waitlist_conversion: "--sD",
   // 0213: service_role only, security definer. The two public lead forms call these through the service-role client; no signed-in or anonymous role can run them.
