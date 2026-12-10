@@ -166,7 +166,7 @@ const WHITESPACE_OR_CONTROL = /[\p{White_Space}\p{Cc}]/u;
 const INVISIBLE_OR_MARK = /[\p{Cf}\p{M}]/u;
 const MARKS = /\p{M}/gu;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-const TRAILING_SEPARATORS = /[ ,&+:;\/-]+$/;
+const TRAILING_SEPARATORS = /[ ,&+:;\/\\|(\[{<"_~*#=-]+$/;
 
 function gsm7LabelChar(c: string): string {
   if (WHITESPACE_OR_CONTROL.test(c)) return " ";
@@ -189,12 +189,10 @@ function withinUnits(label: string, budget: number): string {
     if (units + u > budget) break;
     units += u;
   }
-  let prefix = chars.slice(0, cut).join("");
-  if (chars[cut] !== " ") {
-    const lastSpace = prefix.lastIndexOf(" ");
-    if (lastSpace > 0) prefix = prefix.slice(0, lastSpace);
-  }
-  return prefix.replace(TRAILING_SEPARATORS, "");
+  const hardCut = chars.slice(0, cut).join("");
+  const lastSpace = chars[cut] === " " ? -1 : hardCut.lastIndexOf(" ");
+  const atWord = (lastSpace > 0 ? hardCut.slice(0, lastSpace) : hardCut).replace(TRAILING_SEPARATORS, "");
+  return LETTER_OR_DIGIT.test(atWord) ? atWord : hardCut.replace(TRAILING_SEPARATORS, "");
 }
 
 function toGsm7(text: string): string {

@@ -1,0 +1,76 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import * as templates from "@/lib/sms/templates";
+import { smsStudioLabel } from "@/lib/sms/templates";
+import { invitationSmsDeadlineLabel } from "@/lib/waitlist/invitation-deadline";
+import { gsm7CharUnits } from "@/lib/sms/gsm7";
+
+const SHORT = `https://hone.care/i/${"Z".repeat(22)}`;
+const LONG = "https://hone.care/manage/x";
+const BUDGET = 24;
+const SEPARATORS = /[ ,&+:;/\\|([{<"_~*#=-]/;
+const GSM = (s: string) =>
+  [...s.normalize("NFC")].map((c) => (gsm7CharUnits(c) !== null ? c : c.normalize("NFKD").replace(/\p{M}/gu, ""))).join("");
+
+const NAMES: Record<string, string> = {
+  "25 characters": "Bright Skin Laser Clinic1",
+  "31 characters": "Smooth Skin Electrolysis Studio",
+  "60 characters": "The Downtown Electrolysis and Laser Hair Removal Studio Group",
+  "one 40-character word": "Electrolysisandlaserhairremovalstudiosxx",
+  accented: "Électrolyse Ça Va Clinique de Montréal Québec",
+  "accented, 31 characters": "Clínica Depilación Señora Muñoz",
+  "separator before the cut": "Laser & Coooooooooooooooooooooooooooooo",
+  "separator only first word": "& Electrolysisandlaserhairremovalstudio",
+};
+
+function checkCut(name: string, label: string, budget: number | null) {
+  const rendered = GSM(name);
+  expect(label).not.toBe("Your clinic");
+  expect(label.length).toBeGreaterThan(0);
+  if (budget !== null) expect(label.length).toBeLessThanOrEqual(budget);
+  expect(rendered.startsWith(label), `${label} is a prefix of ${rendered}`).toBe(true);
+  expect(label).not.toMatch(new RegExp(`${SEPARATORS.source}$`));
+  if (label === rendered || SEPARATORS.test(rendered[label.length])) return;
+  expect(label.replace(/^[^\p{L}\p{N}]*/u, "").includes(" "), `${name} -> ${label}: a mid-word cut only inside a first word longer than the budget`).toBe(false);
+  if (budget !== null) {
+    const firstWord = rendered.replace(/^[^\p{L}\p{N}]*/u, "").split(" ")[0];
+    expect(rendered.indexOf(firstWord) + firstWord.length).toBeGreaterThan(budget);
+  }
+}
+
+describe("a studio name longer than the budget is cut cleanly, never dropped", () => {
+  it.each(Object.entries(NAMES))("%s, at the 24-character budget", (_k, name) => {
+    checkCut(name, smsStudioLabel(name, BUDGET, "Your clinic"), BUDGET);
+  });
+
+  it("a single 40-character word is cut mid-word to exactly the budget", () => {
+    expect(smsStudioLabel(NAMES["one 40-character word"], BUDGET, "Your clinic")).toBe(NAMES["one 40-character word"].slice(0, BUDGET));
+  });
+
+  it("a separator before the word cut never leaves the label empty", () => {
+    expect(smsStudioLabel("& Electrolysisandlaserhairremovalstudio", BUDGET, "Your clinic")).toBe("& Electrolysisandlaserha");
+    expect(smsStudioLabel("Laser & Coooooooooooooooooooooooooooooo", BUDGET, "Your clinic")).toBe("Laser");
+  });
+
+  it.each(Object.entries(NAMES))("%s, inside every short-link template at its own worst-case budget", (_k, name) => {
+    const at = new Date("2026-09-30T16:30:00Z");
+    const tz = "America/Argentina/ComodRivadavia";
+    const texts = [
+      templates.buildBookingConfirmationSms({ studioName: name, startsAt: at, timezone: tz, intakeUrl: LONG, manageUrl: LONG, shortUrl: SHORT }),
+      templates.build2hReminderSms({ studioName: name, startsAt: at, timezone: tz, intakeUrl: LONG, manageUrl: LONG, shortUrl: SHORT }),
+      templates.buildWaitlistInvitationSms({ studioName: name, invitationUrl: LONG, expiresAtLabel: "x", shortUrl: SHORT, shortExpiresAtLabel: invitationSmsDeadlineLabel(at, tz) }),
+    ];
+    for (const text of texts) {
+      const label = text.split(/: booked |: today at | waitlist: book by /)[0];
+      checkCut(name, label, null);
+    }
+    const r24 = templates.build24hReminderSms({ studioName: name, startsAt: at, timezone: tz, intakeUrl: LONG, manageUrl: LONG, shortUrl: SHORT });
+    checkCut(name, r24.slice("Reminder: ".length, r24.indexOf(", ", "Reminder: ".length)), null);
+  });
+
+  it("only a name with no letter or digit GSM-7 can carry falls back to the studio-neutral label", () => {
+    expect(smsStudioLabel("Студия Анна", BUDGET, "Your clinic")).toBe("Your clinic");
+    expect(smsStudioLabel("Студия Anna", BUDGET, "Your clinic")).toBe("Anna");
+    expect(smsStudioLabel("", BUDGET, "Your clinic")).toBe("Your clinic");
+  });
+});
