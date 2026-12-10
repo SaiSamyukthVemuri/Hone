@@ -29,10 +29,19 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
   const plain = build({ ...base });
   const body = build({ ...base, intakeUrl: INTAKE_URL });
   it("carries a concise intake CTA and the secure link", () => {
-    expect(body).toContain(`Intake: ${INTAKE_URL}`);
+    expect(body).toContain("complete your intake form");
+    expect(body).toContain(INTAKE_URL);
   });
-  it("labels the intake link the same way in both windows, so the text fits one segment", () => {
-    expect(body.match(/ Intake: /g) ?? []).toHaveLength(1);
+  it("uses this window's ruled wording", () => {
+    if (kind === "24h") {
+      expect(body).toContain(
+        "Please complete your intake form before your visit:",
+      );
+    } else {
+      expect(body).toContain(
+        "If you haven't already, please complete your intake form:",
+      );
+    }
   });
   it("ADDS to the appointment reminder rather than replacing it", () => {
     expect(body).toContain("Willow");
@@ -41,10 +50,10 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
     expect(body.length).toBeGreaterThan(plain.length);
   });
   it("stays ONE message: a single body, not an appointment SMS plus an intake SMS", () => {
-    expect(body.match(/Intake: /g) ?? []).toHaveLength(1);
-    expect(body.match(/Manage: /g) ?? []).toHaveLength(1);
+    expect(body.match(/complete your intake form/g) ?? []).toHaveLength(1);
+    expect(body.match(/Manage appointment:/g) ?? []).toHaveLength(1);
     expect(
-      body.match(/Reply STOP to opt out\./g) ?? [],
+      body.match(/Do not reply here except STOP to opt out\./g) ?? [],
     ).toHaveLength(1);
   });
   it("NEVER states completion state and carries no clinical or health detail", () => {
@@ -52,13 +61,13 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
     expect(body).not.toMatch(/\b(medical|health|diagnos|condition|medication|treatment plan)\b/i);
   });
   it("keeps the STOP disclosure last, per the shipped SMS contract", () => {
-    expect(body.trimEnd().endsWith("Reply STOP to opt out.")).toBe(
+    expect(body.trimEnd().endsWith("Do not reply here except STOP to opt out.")).toBe(
       true,
     );
   });
   it("follows the existing studio-safe part convention", () => {
-    const intakeAt = body.indexOf("Intake: ");
-    const manageAt = body.indexOf("Manage: ");
+    const intakeAt = body.indexOf("complete your intake form");
+    const manageAt = body.indexOf("Manage appointment:");
     expect(intakeAt).toBeGreaterThan(-1);
     expect(manageAt).toBeGreaterThan(intakeAt);
   });

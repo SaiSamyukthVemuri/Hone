@@ -1,3 +1,4 @@
+import { localLongDate, localTimeString12h } from "@/lib/booking/tz";
 import { GSM7_SEGMENT_UNITS, gsm7CharUnits, gsm7Units } from "./gsm7";
 
 export type BookingConfirmationSmsInput = {
@@ -6,6 +7,7 @@ export type BookingConfirmationSmsInput = {
   timezone: string;
   intakeUrl: string | null;
   manageUrl: string | null;
+  shortUrl?: string | null;
 };
 
 export type ReminderSmsInput = {
@@ -14,17 +16,25 @@ export type ReminderSmsInput = {
   timezone: string;
   manageUrl: string | null;
   intakeUrl?: string | null;
+  shortUrl?: string | null;
 };
 
-const REPLY_DISCLOSURE = "Reply STOP to opt out.";
-const STUDIO_FALLBACK = "Your clinic";
-const SHORT_LINK_URL = /^https?:\/\/([^/\s]+\/i\/[A-Za-z0-9_-]{22})$/;
-
-// Constraint: a short link drops its scheme so two fit one segment; a long fallback link keeps it.
-export function smsLinkText(url: string): string {
-  const m = url.match(SHORT_LINK_URL);
-  return m ? m[1] : url;
+function appointmentMoment(startsAt: Date, timezone: string): string {
+  const long = localLongDate(startsAt, timezone);
+  const withoutYear = long.replace(/,\s*\d{4}$/, "");
+  const time = localTimeString12h(startsAt, timezone);
+  return `${withoutYear} at ${time}`;
 }
+
+function joinParts(parts: ReadonlyArray<string | null>): string {
+  const filtered = parts.filter(
+    (p): p is string => typeof p === "string" && p.length > 0,
+  );
+  return filtered.join(". ");
+}
+
+const REPLY_DISCLOSURE = "Do not reply here except STOP to opt out.";
+const STUDIO_FALLBACK = "Your clinic";
 
 function smsMoment(startsAt: Date, timezone: string): string {
   return toGsm7(
@@ -46,13 +56,12 @@ function smsTime(startsAt: Date, timezone: string): string {
   );
 }
 
-function linkParts(intakeUrl: string | null | undefined, manageUrl: string | null | undefined): string {
-  const intake = intakeUrl ? ` Intake: ${smsLinkText(intakeUrl)}` : "";
-  const manage = manageUrl ? ` Manage: ${smsLinkText(manageUrl)}` : "";
-  return `${intake}${manage}`;
+function shortLinkLabel(intakeUrl: string | null | undefined, manageUrl: string | null | undefined): string {
+  if (intakeUrl && manageUrl) return "Intake & manage";
+  return intakeUrl ? "Intake form" : "Manage";
 }
 
-// Constraint: only the studio name gives way (GSM-7, cut to fit one segment); a link is never cut.
+// Constraint: only the studio name gives way (GSM-7, cut to fit one segment); the link is never cut.
 function fitStudio(studioName: string, render: (studio: string) => string): string {
   const fixed = gsm7Units(render("")) ?? GSM7_SEGMENT_UNITS;
   return render(smsStudioLabel(studioName, Math.max(GSM7_SEGMENT_UNITS - fixed, MIN_STUDIO_LABEL_UNITS), STUDIO_FALLBACK));
@@ -60,37 +69,72 @@ function fitStudio(studioName: string, render: (studio: string) => string): stri
 
 const MIN_STUDIO_LABEL_UNITS = 8;
 
-export function buildBookingConfirmationSms(p: BookingConfirmationSmsInput): string {
-  const moment = smsMoment(p.startsAt, p.timezone);
-  const links = linkParts(p.intakeUrl, p.manageUrl);
-  return fitStudio(p.studioName, (studio) => `${studio}: booked ${moment}.${links} ${REPLY_DISCLOSURE}`);
+export function buildBookingConfirmationSms(
+  p: BookingConfirmationSmsInput,
+): string {
+  if (p.shortUrl) {
+    const moment = smsMoment(p.startsAt, p.timezone);
+    const label = shortLinkLabel(p.intakeUrl, p.manageUrl);
+    return fitStudio(p.studioName, (studio) => `${studio}: booked ${moment}. ${label}: ${p.shortUrl} ${REPLY_DISCLOSURE}`);
+  }
+  const moment = appointmentMoment(p.startsAt, p.timezone);
+  const head = `${p.studioName}: confirmed for ${moment}`;
+  const intake = p.intakeUrl ? `Intake: ${p.intakeUrl}` : null;
+  const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
+  const body = joinParts([head, intake, manage]);
+  return `${body}. ${REPLY_DISCLOSURE}`;
 }
 
 export function build24hReminderSms(p: ReminderSmsInput): string {
-  const moment = smsMoment(p.startsAt, p.timezone);
-  const links = linkParts(p.intakeUrl, p.manageUrl);
-  return fitStudio(p.studioName, (studio) => `Reminder: ${studio}, ${moment}.${links} ${REPLY_DISCLOSURE}`);
+  if (p.shortUrl) {
+    const moment = smsMoment(p.startsAt, p.timezone);
+    const label = shortLinkLabel(p.intakeUrl, p.manageUrl);
+    return fitStudio(p.studioName, (studio) => `Reminder: ${studio}, ${moment}. ${label}: ${p.shortUrl} ${REPLY_DISCLOSURE}`);
+  }
+  const moment = appointmentMoment(p.startsAt, p.timezone);
+  const head = `Reminder from ${p.studioName}: appointment ${moment}`;
+  const intake = p.intakeUrl
+    ? `Please complete your intake form before your visit: ${p.intakeUrl}`
+    : null;
+  const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
+  const body = joinParts([head, intake, manage]);
+  return `${body}. ${REPLY_DISCLOSURE}`;
 }
 
 export function build2hReminderSms(p: ReminderSmsInput): string {
-  const time = smsTime(p.startsAt, p.timezone);
-  const links = linkParts(p.intakeUrl, p.manageUrl);
-  return fitStudio(p.studioName, (studio) => `${studio}: today at ${time}.${links} ${REPLY_DISCLOSURE}`);
+  if (p.shortUrl) {
+    const time = smsTime(p.startsAt, p.timezone);
+    const label = shortLinkLabel(p.intakeUrl, p.manageUrl);
+    return fitStudio(p.studioName, (studio) => `${studio}: today at ${time}. ${label}: ${p.shortUrl} ${REPLY_DISCLOSURE}`);
+  }
+  const head = `Today's appointment with ${p.studioName} is at ${
+    localTimeString12h(p.startsAt, p.timezone)
+  }`;
+  const intake = p.intakeUrl
+    ? `If you haven't already, please complete your intake form: ${p.intakeUrl}`
+    : null;
+  const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
+  const body = joinParts([head, intake, manage]);
+  return `${body}. ${REPLY_DISCLOSURE}`;
 }
 
 export type WaitlistInvitationSmsInput = {
   studioName: string;
   invitationUrl: string;
   expiresAtLabel: string;
+  shortUrl?: string | null;
+  shortExpiresAtLabel?: string;
 };
 
 export function buildWaitlistInvitationSms(p: WaitlistInvitationSmsInput): string {
-  const deadline = toGsm7(p.expiresAtLabel);
-  const link = smsLinkText(p.invitationUrl);
-  return fitStudio(
-    p.studioName,
-    (studio) => `${studio} waitlist: you're invited to book. Choose a time by ${deadline}: ${link} ${REPLY_DISCLOSURE}`,
-  );
+  if (p.shortUrl) {
+    const deadline = toGsm7(p.shortExpiresAtLabel ?? p.expiresAtLabel);
+    return fitStudio(p.studioName, (studio) => `${studio} waitlist: book by ${deadline}: ${p.shortUrl} ${REPLY_DISCLOSURE}`);
+  }
+  const studio = p.studioName.trim() || "Your clinic";
+  const head = `${studio}: you're invited to book a consultation from the waitlist`;
+  const action = `Choose a time by ${p.expiresAtLabel}: ${p.invitationUrl}`;
+  return `${joinParts([head, action])} ${REPLY_DISCLOSURE}`;
 }
 
 export type WaitlistJoinAckSmsInput = {

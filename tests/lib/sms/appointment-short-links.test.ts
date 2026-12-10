@@ -6,9 +6,11 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }))
 import { sendBookingConfirmationSmsToClient, send24hReminderSmsToClient } from "@/lib/sms/send-appointment";
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { generateIntakeToken } from "@/lib/intake/tokens";
+import { openSmsShortLink } from "@/lib/sms/short-links";
+import { buildBookingConfirmationSms } from "@/lib/sms/templates";
 
 const SID = `SM${"3c".repeat(16)}`;
-const SHORT = /hone\.care\/i\/[A-Za-z0-9_-]{22}/g;
+const SHORT = /https:\/\/hone\.care\/i\/([A-Za-z0-9_-]{22})/g;
 const h = { issue: { data: true as unknown, error: null as unknown }, rpcs: [] as Array<{ fn: string; args: Record<string, unknown> }> };
 let startsAt: Date;
 let intakeExpires: Date;
@@ -29,7 +31,7 @@ function admin(): SupabaseClient {
 }
 const studio = {
   id: "studio-1",
-  name: "Willow",
+  name: "Example Studio",
   send_confirmation_sms: true,
   send_24h_sms_reminders: true,
   send_2h_sms_reminders: true,
@@ -69,17 +71,25 @@ const confirm = (over: Partial<Parameters<typeof sendBookingConfirmationSmsToCli
   sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: "America/Toronto", studio, client, intakeUrl, manageUrl, ...over });
 
 describe("appointment texts carry short links once 0448 exists", () => {
-  it("the confirmation carries two short links and neither token, each expiring with its own token, issued after the claim", async () => {
+  it("the confirmation carries ONE https short link and neither token; it opens to both pages, each until its own token expires", async () => {
     expect(await confirm()).toEqual({ ok: true, messageSid: SID });
     const text = body();
-    expect(text.match(SHORT)).toHaveLength(2);
+    const found = [...text.matchAll(SHORT)];
+    expect(found).toHaveLength(1);
     expect(text).not.toContain("/manage/");
     expect(text).not.toContain("/intake/");
     expect(text.length).toBeLessThanOrEqual(160);
+    expect(text.endsWith(" Do not reply here except STOP to opt out.")).toBe(true);
+    expect(text.startsWith("Example Studio: ")).toBe(true);
     expect(issues()).toEqual([
-      expect.objectContaining({ p_studio_id: "studio-1", p_purpose: "intake", p_expires_at: intakeExpires.toISOString() }),
-      expect.objectContaining({ p_studio_id: "studio-1", p_purpose: "manage", p_expires_at: startsAt.toISOString() }),
+      expect.objectContaining({ p_studio_id: "studio-1", p_purpose: "appointment", p_expires_at: intakeExpires.toISOString() }),
     ]);
+    const row = { purpose: "appointment", nonce: issues()[0].p_nonce, ciphertext: issues()[0].p_ciphertext };
+    expect(openSmsShortLink(found[0][1], row)?.destinations).toEqual([
+      { kind: "intake", path: new URL(intakeUrl).pathname },
+      { kind: "manage", path: new URL(manageUrl).pathname },
+    ]);
+    expect(openSmsShortLink(found[0][1], row, startsAt.getTime() + 1)?.destinations).toEqual([{ kind: "intake", path: new URL(intakeUrl).pathname }]);
     const order = h.rpcs.map((c) => c.fn);
     expect(order.indexOf("issue_sms_short_link")).toBeGreaterThan(order.indexOf("claim_sms_send"));
   });
@@ -90,11 +100,18 @@ describe("appointment texts carry short links once 0448 exists", () => {
     expect(issues()).toEqual([]);
   });
 
-  it("keeps today's long links when issuing fails (0448 not applied)", async () => {
+  it("sends today's exact text, both long links, when issuing fails (0448 not applied)", async () => {
     h.issue = { data: null, error: { code: "PGRST202" } };
     await confirm();
+    expect(body()).toBe(buildBookingConfirmationSms({ studioName: "Example Studio", startsAt, timezone: "America/Toronto", intakeUrl, manageUrl }));
     expect(body()).toContain(manageUrl);
     expect(body()).toContain(intakeUrl);
+  });
+
+  it("a manage-only confirmation uses a manage short link that redirects straight to the manage page", async () => {
+    await confirm({ intakeUrl: null });
+    expect([...body().matchAll(SHORT)]).toHaveLength(1);
+    expect(issues()).toEqual([expect.objectContaining({ p_purpose: "manage", p_expires_at: startsAt.toISOString() })]);
   });
 
   it("a reminder reports the intake link as included when it went out short", async () => {
@@ -109,6 +126,7 @@ describe("appointment texts carry short links once 0448 exists", () => {
       intakeUrl,
     });
     expect(r).toEqual({ ok: true, messageSid: SID, intakeLinkIncluded: true });
-    expect(body().match(SHORT)).toHaveLength(2);
+    expect([...body().matchAll(SHORT)]).toHaveLength(1);
+    expect(body()).toContain("Intake & manage: https://hone.care/i/");
   });
 });

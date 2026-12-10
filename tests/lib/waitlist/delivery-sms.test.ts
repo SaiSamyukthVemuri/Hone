@@ -5,6 +5,7 @@ import {
   sendWaitlistInvitationSms,
 } from "@/lib/waitlist/delivery/sms";
 import { invitationSmsDeadlineLabel } from "@/lib/waitlist/invitation-deadline";
+import { invitationExpiryLabel } from "@/lib/waitlist/delivery/policy";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -117,14 +118,14 @@ afterEach(() => {
 });
 const settled = () => h.rpcs.filter((c) => c.fn === "settle_sms_message").map((c) => c.args);
 const form = (i = 0) => new URLSearchParams(String(fetchMock.mock.calls[i]![1]!.body));
-describe("an eligible prospect is texted once, with the secure link and the invitation's deadline", () => {
+describe("an eligible prospect is texted once, with the secure link and the email's deadline", () => {
   it("sends one SMS and records it accepted", async () => {
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = form().get("Body")!;
     expect(body).toContain("Willow");
     expect(body).toContain(URL_);
-    expect(body).toContain(invitationSmsDeadlineLabel(new Date(EXPIRES), "America/Toronto"));
+    expect(body).toContain(invitationExpiryLabel(new Date(EXPIRES), "America/Toronto"));
     expect(body).toMatch(/STOP/);
     expect(form().get("To")).toBe("+16045550199");
     expect(form().get("StatusCallback")).toBe(`https://hone.care/api/twilio/message-status?m=${ROW}`);
@@ -138,7 +139,9 @@ describe("an eligible prospect is texted once, with the secure link and the invi
     h.issue = { data: true, error: null };
     expect(await send()).toEqual({ state: "accepted" });
     const body = form().get("Body")!;
-    expect(body).toMatch(/ hone\.care\/i\/[A-Za-z0-9_-]{22} /);
+    expect(body).toMatch(/: https:\/\/hone\.care\/i\/[A-Za-z0-9_-]{22} Do not reply here except STOP to opt out\.$/);
+    expect(body).toContain(`by ${invitationSmsDeadlineLabel(new Date(later), "America/Toronto")}:`);
+    expect(body.length).toBeLessThanOrEqual(160);
     expect(body).not.toContain(TOKEN);
     const issue = h.rpcs.find((c) => c.fn === "issue_sms_short_link")!;
     expect(issue.args).toMatchObject({ p_studio_id: "studio-1", p_purpose: "waitlist_invitation", p_expires_at: later });

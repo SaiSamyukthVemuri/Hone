@@ -231,29 +231,21 @@ async function lookup(admin: SupabaseClient, shortId: unknown): Promise<SmsShort
   }
 }
 
-// Security: read from the token's own payload so the short link never outlives it; the page verifies the token.
-export function signedTokenExpiry(longUrl: string): Date | null {
-  try {
-    const token = new URL(longUrl).pathname.split("/").pop() ?? "";
-    const [payload] = token.split(".");
-    const parsed: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    const raw = parsed && typeof parsed === "object" ? (parsed as { expires_at?: unknown }).expires_at : null;
-    if (typeof raw !== "string") return null;
-    const at = new Date(raw);
-    return Number.isNaN(at.getTime()) ? null : at;
-  } catch {
-    return null;
-  }
-}
-
-export async function shortenSignedSmsLink(args: {
+// Constraint: one short link for the appointment's intake and manage links; null keeps both long links.
+export async function issueAppointmentSmsLink(args: {
   admin: SupabaseClient;
   studioId: string;
-  purpose: "intake" | "manage";
-  longUrl: string | null;
+  intakeUrl: string | null;
+  manageUrl: string | null;
 }): Promise<string | null> {
-  if (!args.longUrl) return null;
-  const expiresAt = signedTokenExpiry(args.longUrl);
-  if (!expiresAt) return args.longUrl;
-  return shortenSmsLink({ admin: args.admin, studioId: args.studioId, purpose: args.purpose, longUrl: args.longUrl, expiresAt });
+  const targets: SmsShortLinkTarget[] = [];
+  for (const [kind, longUrl] of [["intake", args.intakeUrl], ["manage", args.manageUrl]] as const) {
+    if (!longUrl) continue;
+    const expiresAt = signedTokenExpiry(longUrl);
+    if (!expiresAt) return null;
+    targets.push({ kind, longUrl, expiresAt });
+  }
+  if (targets.length === 0) return null;
+  const purpose: SmsShortLinkPurpose = targets.length === 2 ? "appointment" : targets[0].kind === "intake" ? "intake" : "manage";
+  return issueSmsShortLink({ admin: args.admin, studioId: args.studioId, purpose, targets });
 }

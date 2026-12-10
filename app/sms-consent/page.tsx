@@ -30,7 +30,8 @@ export const metadata: Metadata = marketingMetadata("/sms-consent");
 const SYNTHETIC_STUDIO = "Example Studio";
 const SYNTHETIC_START = new Date("2030-06-04T18:30:00Z");
 const TZ = "America/Toronto";
-const EXAMPLE_LINK = "https://hone.care/i/Example0Link1Sample2xy";
+const EXAMPLE_LINK = "https://hone.care/example";
+const EXAMPLE_SHORT_LINK = "https://hone.care/i/Example0Link1Sample2xy";
 
 const samples: ReadonlyArray<{ title: string; body: string }> = [
   {
@@ -41,6 +42,7 @@ const samples: ReadonlyArray<{ title: string; body: string }> = [
       timezone: TZ,
       intakeUrl: null,
       manageUrl: EXAMPLE_LINK,
+      shortUrl: EXAMPLE_SHORT_LINK,
     }),
   },
   {
@@ -50,6 +52,7 @@ const samples: ReadonlyArray<{ title: string; body: string }> = [
       startsAt: SYNTHETIC_START,
       timezone: TZ,
       manageUrl: EXAMPLE_LINK,
+      shortUrl: EXAMPLE_SHORT_LINK,
     }),
   },
   {
@@ -59,6 +62,7 @@ const samples: ReadonlyArray<{ title: string; body: string }> = [
       startsAt: SYNTHETIC_START,
       timezone: TZ,
       manageUrl: EXAMPLE_LINK,
+      shortUrl: EXAMPLE_SHORT_LINK,
     }),
   },
 ];
@@ -69,8 +73,10 @@ const waitlistSamples: ReadonlyArray<{ title: string; body: string }> = [
     title: "Waitlist: invitation to book, sent beside the invitation email",
     body: buildWaitlistInvitationSms({
       studioName: SYNTHETIC_STUDIO,
-      invitationUrl: EXAMPLE_LINK,
-      expiresAtLabel: invitationSmsDeadlineLabel(new Date("2030-06-07T21:00:00Z"), TZ),
+      invitationUrl: "https://hone.care/invitation/example",
+      expiresAtLabel: "Friday, June 7 at 5:00 PM",
+      shortUrl: EXAMPLE_SHORT_LINK,
+      shortExpiresAtLabel: invitationSmsDeadlineLabel(new Date("2030-06-07T21:00:00Z"), TZ),
     }),
   },
 ];

@@ -8,13 +8,11 @@ import { GSM7_SEGMENT_UNITS, gsm7Units } from "@/lib/sms/gsm7";
 import { SMS_SHORT_ID_LENGTH, SMS_SHORT_LINK_PATH } from "@/lib/sms/short-links";
 import { invitationSmsDeadlineLabel } from "@/lib/waitlist/invitation-deadline";
 
-// Every text Hone composes must be ONE GSM-7 segment: at most 160 GSM-7 units and no character outside GSM-7 (one curly quote
-// or emoji turns the whole text into UCS-2, 70 characters a segment). Worst case: the production origin, a real-length short
-// id, every timezone in both seasons at the longest weekday, month and time, and studio names up to 100 characters with
-// characters GSM-7 cannot carry. No template carries a client's name, so there is no name input to vary.
 const ORIGIN = "https://hone.care";
 const SHORT = `${ORIGIN}${SMS_SHORT_LINK_PATH}${"Z".repeat(SMS_SHORT_ID_LENGTH)}`;
-const SHORT_TEXT = SHORT.replace(/^https:\/\//, "");
+const LONG = `${ORIGIN}/manage/${"e".repeat(114)}.${"s".repeat(43)}`;
+const LONG_INTAKE = `${ORIGIN}/intake/${"i".repeat(114)}.${"s".repeat(43)}`;
+const NAME_BUDGET = 24;
 const STUDIOS = [
   "",
   "Hone",
@@ -24,36 +22,44 @@ const STUDIOS = [
   "Ten Words That Keep Going And Going And Going And Going Past Any Budget",
 ];
 const ZONES = (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf("timeZone");
-// A Wednesday in September (longest short weekday and month do not matter, but the longest hour and day do: 12:30, two-digit
-// day) and a January date, so both daylight and standard time are rendered.
 const INSTANTS = ["2026-09-30T04:30:00Z", "2026-09-30T16:30:00Z", "2026-01-28T04:30:00Z", "2026-01-28T16:30:00Z"].map((s) => new Date(s));
 
-type Render = () => Iterable<{ label: string; text: string; links: string[] }>;
-function* appointment(build: (p: templates.ReminderSmsInput & templates.BookingConfirmationSmsInput) => string) {
-  for (const studioName of STUDIOS) for (const timezone of ZONES) for (const startsAt of INSTANTS) {
+type Render = (studios?: readonly string[]) => Iterable<{ label: string; text: string; links: string[] }>;
+const LINK_SETS = [[LONG_INTAKE, LONG], [null, LONG], [LONG_INTAKE, null]] as const;
+function* appointment(
+  build: (p: templates.ReminderSmsInput & templates.BookingConfirmationSmsInput) => string,
+  studios: readonly string[] = STUDIOS,
+) {
+  for (const studioName of studios) for (const timezone of ZONES) for (const startsAt of INSTANTS) for (const [intakeUrl, manageUrl] of LINK_SETS) {
     yield {
-      label: `${timezone} ${startsAt.toISOString()} ${studioName.length}`,
-      text: build({ studioName, startsAt, timezone, intakeUrl: SHORT, manageUrl: SHORT }),
-      links: [SHORT_TEXT, SHORT_TEXT],
+      label: `${timezone} ${startsAt.toISOString()} ${studioName.length} ${Boolean(intakeUrl)}/${Boolean(manageUrl)}`,
+      text: build({ studioName, startsAt, timezone, intakeUrl, manageUrl, shortUrl: SHORT }),
+      links: [SHORT],
     };
   }
 }
 
 const CASES: Record<string, Render> = {
-  buildBookingConfirmationSms: () => appointment(templates.buildBookingConfirmationSms),
-  build24hReminderSms: () => appointment(templates.build24hReminderSms),
-  build2hReminderSms: () => appointment(templates.build2hReminderSms),
-  *buildWaitlistInvitationSms() {
-    for (const studioName of STUDIOS) for (const tz of ZONES) for (const at of INSTANTS) {
+  buildBookingConfirmationSms: (studios) => appointment(templates.buildBookingConfirmationSms, studios),
+  build24hReminderSms: (studios) => appointment(templates.build24hReminderSms, studios),
+  build2hReminderSms: (studios) => appointment(templates.build2hReminderSms, studios),
+  *buildWaitlistInvitationSms(studios = STUDIOS) {
+    for (const studioName of studios) for (const tz of ZONES) for (const at of INSTANTS) {
       yield {
         label: `${tz} ${at.toISOString()} ${studioName.length}`,
-        text: templates.buildWaitlistInvitationSms({ studioName, invitationUrl: SHORT, expiresAtLabel: invitationSmsDeadlineLabel(at, tz) }),
-        links: [SHORT_TEXT],
+        text: templates.buildWaitlistInvitationSms({
+          studioName,
+          invitationUrl: `${ORIGIN}/invitation/${"v".repeat(43)}`,
+          expiresAtLabel: "Wednesday, September 30 at 12:30 PM (America/Argentina/ComodRivadavia)",
+          shortUrl: SHORT,
+          shortExpiresAtLabel: invitationSmsDeadlineLabel(at, tz),
+        }),
+        links: [SHORT],
       };
     }
   },
-  *buildWaitlistJoinAckSms() {
-    for (const studioName of STUDIOS) yield { label: String(studioName.length), text: templates.buildWaitlistJoinAckSms({ studioName }), links: [] };
+  *buildWaitlistJoinAckSms(studios = STUDIOS) {
+    for (const studioName of studios) yield { label: String(studioName.length), text: templates.buildWaitlistJoinAckSms({ studioName }), links: [] };
   },
 };
 const CONSTANTS: Record<string, string> = { APPOINTMENT_SMS_HELP_REPLY };
@@ -92,13 +98,23 @@ describe("every SMS template fits ONE GSM-7 segment in the worst case", () => {
     expect(units as number).toBeLessThanOrEqual(GSM7_SEGMENT_UNITS);
   });
 
-  it("a long fallback link is never cut, and the text stays GSM-7 even when it no longer fits one segment", () => {
-    const long = `${ORIGIN}/manage/${"e".repeat(114)}.${"s".repeat(43)}`;
-    const text = templates.buildBookingConfirmationSms({
-      studioName: STUDIOS[3], startsAt: INSTANTS[0], timezone: "America/Toronto", intakeUrl: long, manageUrl: long,
-    });
-    expect(text.split(long)).toHaveLength(3);
-    expect(gsm7Units(text)).not.toBeNull();
+  it(`a studio name of ${NAME_BUDGET} GSM-7 characters is never shortened, in any template, zone or link set`, () => {
+    const name = "Abcdefghij Klmnopqrs Tuv".padEnd(NAME_BUDGET, "w");
+    expect(name).toHaveLength(NAME_BUDGET);
+    for (const render of Object.values(CASES)) {
+      for (const { label, text } of render([name])) expect(text.startsWith(name) || text.includes(` ${name},`), `${label}: ${text}`).toBe(true);
+    }
+  }, 60_000);
+
+  it("without a short link (0448 not applied, or issuing failed) every text keeps both long links whole, as today", () => {
+    const args = { studioName: "Example Studio", startsAt: INSTANTS[0], timezone: "America/Toronto", intakeUrl: LONG_INTAKE, manageUrl: LONG };
+    for (const build of [templates.buildBookingConfirmationSms, templates.build24hReminderSms, templates.build2hReminderSms]) {
+      const text = build({ ...args, shortUrl: null });
+      expect(text).toContain(LONG_INTAKE);
+      expect(text).toContain(LONG);
+      expect(text).not.toContain(SMS_SHORT_LINK_PATH);
+      expect(text.endsWith("Do not reply here except STOP to opt out.")).toBe(true);
+    }
   });
 });
 
