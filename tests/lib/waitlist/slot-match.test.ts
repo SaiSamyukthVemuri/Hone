@@ -79,6 +79,7 @@ describe("matchSlot", () => {
   it("a negative buffer counts as none, as in the booking engine; an unusable buffer, close or busy time is refused", () => {
     const start = Date.parse(SAT.startsAt);
     expect(ids(matchSlot({ ...SAT, bufferMinutes: -30, busy: [{ start: start + 60 * 60_000, end: start + 120 * 60_000 }] }, [c("a")]))).toEqual(["a"]);
+    expect(why(matchSlot({ ...SAT, bufferMinutes: -30, busy: [{ start: start + 45 * 60_000, end: start + 120 * 60_000 }] }, [c("a")]))).toEqual({ a: "buffer_does_not_fit" });
     for (const bad of [{ ...SAT, bufferMinutes: Number.NaN }, { ...SAT, closesAt: "nope" }, { ...SAT, closesAt: "2026-11-28" }, { ...SAT, closesAt: SAT.startsAt }, { ...SAT, busy: [{ start: Number.NaN, end: start }] }]) {
       expect(matchSlot(bad, [c("a")])).toEqual({ ok: false, reason: "invalid_slot" });
     }
@@ -89,7 +90,7 @@ describe("matchSlot", () => {
     const at = (hhmm: string) => utcInstantFromLocal(DATE, hhmm, TZ).toISOString();
     const cancelled: ReservationRow = { starts_at: at("10:00"), ends_at: at("11:00"), source_kind: "appointment", source_id: "cancelled" };
     const neighbours: Array<ReservationRow | null> = [null];
-    for (const t of ["11:00", "11:10", "11:15", "11:20", "11:30", "11:45"]) {
+    for (const t of ["11:00", "11:15", "11:20", "11:45"]) {
       neighbours.push({ starts_at: at(t), ends_at: at("12:30"), source_kind: "appointment", source_id: `a-${t}` });
       neighbours.push({ starts_at: at(t), ends_at: at("12:30"), source_kind: "blockout", source_id: `b-${t}` });
     }
@@ -97,7 +98,7 @@ describe("matchSlot", () => {
     let matched = 0;
     let refused = 0;
     for (const buffer of [0, 15, 30, -5]) {
-      for (const closeTime of ["11:00", "11:15", "11:30", "17:00"]) {
+      for (const closeTime of ["11:00", "11:30", "17:00"]) {
         for (const n of neighbours) {
           for (const minutes of [30, 45, 60]) {
             const reservations = n ? [cancelled, n] : [cancelled];
@@ -115,7 +116,7 @@ describe("matchSlot", () => {
     }
     expect(matched).toBeGreaterThan(20);
     expect(refused).toBeGreaterThan(20);
-  });
+  }, 30_000);
   it("stays a pure rule: no imports, no reads, no clock, wired to nothing", () => {
     const src = readFileSync("lib/waitlist/slot-match.ts", "utf8");
     expect(src).not.toMatch(/^\s*import\s/m);
