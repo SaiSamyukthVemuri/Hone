@@ -1,3 +1,4 @@
+import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
 import { addDays } from "@/lib/booking/tz";
 import { statementCsvLine } from "@/lib/finance/statement-csv";
 import type { MoneyVia, Statement, StatementBucket, StatementKind, StatementMoneyLine } from "@/lib/finance/statement";
@@ -97,10 +98,16 @@ export function quickbooksRows(statement: Statement, visits: ReadonlyMap<string,
   return rows;
 }
 
-function quickbooksDate(localDate: string): string {
+export type QuickbooksDateFormat = "MM/DD/YYYY" | "DD/MM/YYYY";
+
+export function quickbooksDateFormat(country: PaymentCountry | null): QuickbooksDateFormat {
+  return country === "US" ? "MM/DD/YYYY" : "DD/MM/YYYY";
+}
+
+function quickbooksDate(localDate: string, format: QuickbooksDateFormat): string {
   const m = ISO_DATE.exec(localDate);
   if (!m) throw new QuickbooksReconciliationError("bad date");
-  return `${m[3]}/${m[2]}/${m[1]}`;
+  return format === "MM/DD/YYYY" ? `${m[2]}/${m[3]}/${m[1]}` : `${m[3]}/${m[2]}/${m[1]}`;
 }
 
 function decimal(cents: number): string {
@@ -111,12 +118,12 @@ function decimal(cents: number): string {
 
 const AMOUNT_AT: ReadonlySet<number> = new Set([QUICKBOOKS_COLUMNS.indexOf("Amount")]);
 
-export function quickbooksCsv(rows: readonly QuickbooksRow[], currency: string): string {
+export function quickbooksCsv(rows: readonly QuickbooksRow[], currency: string, dateFormat: QuickbooksDateFormat): string {
   const cur = currency.toUpperCase();
   const lines = [statementCsvLine([...QUICKBOOKS_COLUMNS])];
   for (const r of rows) {
     const description = [r.type, r.clientName, r.serviceName].filter((x): x is string => typeof x === "string" && x.trim().length > 0).join(" - ");
-    lines.push(statementCsvLine([quickbooksDate(r.localDate), description, decimal(r.cents), r.clientName, r.serviceName ?? "", METHOD_LABEL[r.method], "", r.reference ?? "", cur], AMOUNT_AT));
+    lines.push(statementCsvLine([quickbooksDate(r.localDate, dateFormat), description, decimal(r.cents), r.clientName, r.serviceName ?? "", METHOD_LABEL[r.method], "", r.reference ?? "", cur], AMOUNT_AT));
   }
   return `${lines.join("\r\n")}\r\n`;
 }

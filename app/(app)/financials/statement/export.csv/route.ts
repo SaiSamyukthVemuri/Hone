@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
-import { quickbooksCsv, quickbooksCsvFileName } from "@/lib/finance/quickbooks-export";
+import { quickbooksCsv, quickbooksCsvFileName, quickbooksDateFormat } from "@/lib/finance/quickbooks-export";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
       if (read.reason === "too_many_appointments") return refuse(422, "range_too_large");
       return refuse(503, "unavailable");
     }
-    body = quickbooksCsv(read.rows, read.currency);
+    body = quickbooksCsv(read.rows, read.currency, quickbooksDateFormat(jurisdiction.ok ? jurisdiction.jurisdiction.country : null));
     fileName = quickbooksCsvFileName(read.range);
   } catch {
     return refuse(503, "unavailable");

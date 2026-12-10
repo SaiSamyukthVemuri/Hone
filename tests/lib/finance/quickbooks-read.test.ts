@@ -8,6 +8,7 @@ function recording(results: Record<string, Result>) {
   const calls: Call[] = [];
   const client = {
     from: (table: string) => {
+      calls.push({ table, method: "from", args: [table] });
       const chain: unknown = new Proxy(() => undefined, {
         get: (_x, prop) => {
           if (prop === "then") return (res: (v: unknown) => void) => res(results[table] ?? { data: [], error: null });
@@ -59,9 +60,15 @@ describe("authorization", () => {
     expect(r).toMatchObject({ access: "granted", ok: true });
     const tables = [...new Set(calls.map((c) => c.table))];
     expect(tables).toEqual(expect.arrayContaining(["appointments", "appointment_settlements", "payment_charge_attempts", "payment_refunds", "visit_external_payments", "clients", "services"]));
-    for (const t of tables) {
-      const scoped = calls.some((c) => c.table === t && c.method === "eq" && c.args[0] === "studio_id" && c.args[1] === STUDIO);
-      expect(scoped, t).toBe(true);
+    const queries: Call[][] = [];
+    for (const c of calls) {
+      if (c.method === "from") queries.push([c]);
+      else queries[queries.length - 1]?.push(c);
+    }
+    expect(queries.length).toBeGreaterThanOrEqual(tables.length);
+    for (const q of queries) {
+      const scoped = q.some((c) => c.method === "eq" && c.args[0] === "studio_id" && c.args[1] === STUDIO);
+      expect(scoped, `${q[0].table}: ${q.map((c) => c.method).join(".")}`).toBe(true);
     }
     const clientCols = calls.filter((c) => c.table === "clients" && c.method === "select").map((c) => c.args[0]);
     expect(clientCols).toEqual(["id, name, preferred_name"]);

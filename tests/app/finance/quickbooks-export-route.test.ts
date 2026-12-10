@@ -14,7 +14,7 @@ const row = { localDate: "2026-03-05", type: "Payment", cents: 4500, clientName:
 const call = (qs = "?from=2026-03-01&to=2026-03-31") => GET(new NextRequest(`http://localhost/financials/statement/export.csv${qs}`));
 beforeEach(() => {
   h.who.mockReset().mockResolvedValue(owner);
-  h.jurisdiction.mockReset().mockResolvedValue({ ok: true, jurisdiction: { currency: "usd" } });
+  h.jurisdiction.mockReset().mockResolvedValue({ ok: true, jurisdiction: { country: "US", currency: "usd" } });
   h.read.mockReset().mockResolvedValue({ access: "granted", ok: true, range, currency: "usd", rows: [row] });
 });
 
@@ -26,8 +26,23 @@ describe("the QuickBooks CSV route", () => {
     expect(r.headers.get("content-disposition")).toBe('attachment; filename="quickbooks-payments-2026-03-01-to-2026-03-31.csv"');
     expect(r.headers.get("cache-control")).toBe("no-store, private");
     expect(r.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(await r.text()).toBe("Date,Description,Amount,Client,Service,Method,Stripe fee,Reference,Currency\r\n05/03/2026,Payment - Ada - Electrolysis,45.00,Ada,Electrolysis,Cash,,set-1,USD\r\n");
+    expect(await r.text()).toBe("Date,Description,Amount,Client,Service,Method,Stripe fee,Reference,Currency\r\n03/05/2026,Payment - Ada - Electrolysis,45.00,Ada,Electrolysis,Cash,,set-1,USD\r\n");
     expect(h.read).toHaveBeenCalledWith(owner.practitioner, studio, "usd", "2026-03-01", "2026-03-31");
+  });
+  it("a US studio's file is MM/DD/YYYY and a Canadian studio's is DD/MM/YYYY", async () => {
+    h.read.mockResolvedValue({ access: "granted", ok: true, range, currency: "usd", rows: [{ ...row, localDate: "2026-04-03" }] });
+    expect((await (await call()).text()).split("\r\n")[1]).toMatch(/^04\/03\/2026,/);
+    h.jurisdiction.mockResolvedValue({ ok: true, jurisdiction: { country: "CA", currency: "cad" } });
+    h.read.mockResolvedValue({ access: "granted", ok: true, range, currency: "cad", rows: [{ ...row, localDate: "2026-04-03" }] });
+    expect((await (await call()).text()).split("\r\n")[1]).toMatch(/^03\/04\/2026,/);
+  });
+  it("the form names the exact date format the file uses", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { QuickbooksExportForm } = await import("@/app/(app)/financials/statement/quickbooks-export-form");
+    const html = (dateFormat: "MM/DD/YYYY" | "DD/MM/YYYY") => renderToStaticMarkup(createElement(QuickbooksExportForm, { studioId: studio.id, startLocal: "2026-04-01", endLocalExclusive: "2026-05-01", dateFormat }));
+    expect(html("MM/DD/YYYY")).toContain("Dates are written MM/DD/YYYY. When QuickBooks asks for the date format, choose MM/DD/YYYY.");
+    expect(html("DD/MM/YYYY")).toContain("Dates are written DD/MM/YYYY. When QuickBooks asks for the date format, choose DD/MM/YYYY.");
   });
   it("a non-owner is refused with nothing read", async () => {
     for (const role of ["practitioner", "assistant", "receptionist"]) {

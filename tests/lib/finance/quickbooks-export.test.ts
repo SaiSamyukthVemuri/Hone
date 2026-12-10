@@ -6,6 +6,7 @@ import {
   QUICKBOOKS_COLUMNS,
   quickbooksCsv,
   quickbooksCsvFileName,
+  quickbooksDateFormat,
   QuickbooksReconciliationError,
   quickbooksRows,
   quickbooksTotalsFromStatement,
@@ -132,7 +133,7 @@ describe("reconciliation with Statements for the same range", () => {
 describe("the CSV file", () => {
   it("starts with QuickBooks' Date, Description, Amount, has no byte-order mark, and writes dd/mm/yyyy dates and signed decimal amounts", () => {
     const { statement, visits } = mixedMonth();
-    const csv = quickbooksCsv(quickbooksRows(statement, visits), "usd");
+    const csv = quickbooksCsv(quickbooksRows(statement, visits), "usd", "DD/MM/YYYY");
     const lines = csv.split("\r\n");
     expect(csv.charCodeAt(0)).toBe("D".charCodeAt(0));
     expect(lines[0]).toBe("Date,Description,Amount,Client,Service,Method,Stripe fee,Reference,Currency");
@@ -143,9 +144,19 @@ describe("the CSV file", () => {
     expect(lines.at(-1)).toBe("");
     expect(lines).toHaveLength(12);
   });
+  it("dates follow the studio's country: a US studio gets MM/DD/YYYY, any other DD/MM/YYYY, so 3 April is never read as 4 March", () => {
+    expect(quickbooksDateFormat("US")).toBe("MM/DD/YYYY");
+    expect(quickbooksDateFormat("CA")).toBe("DD/MM/YYYY");
+    expect(quickbooksDateFormat(null)).toBe("DD/MM/YYYY");
+    const statement = buildStatement({ studioCurrency: "usd", appointments: [appt("a1", "2026-04-03T15:00:00Z")], cardRows: [], settlementRows: [settle("a1", "paid_cash", 1000)], legacyFeeRows: [] });
+    const rows = quickbooksRows(statement, new Map([["a1", info("2026-04-03")]]));
+    const dateOf = (format: "MM/DD/YYYY" | "DD/MM/YYYY") => quickbooksCsv(rows, "usd", format).split("\r\n")[1].split(",")[0];
+    expect(dateOf(quickbooksDateFormat("US"))).toBe("04/03/2026");
+    expect(dateOf(quickbooksDateFormat("CA"))).toBe("03/04/2026");
+  });
   it("the Stripe fee column is always blank: Hone does not store Stripe's processing fee", () => {
     const { statement, visits } = mixedMonth();
-    const body = quickbooksCsv(quickbooksRows(statement, visits), "usd").split("\r\n").slice(1, -1);
+    const body = quickbooksCsv(quickbooksRows(statement, visits), "usd", "MM/DD/YYYY").split("\r\n").slice(1, -1);
     const at = QUICKBOOKS_COLUMNS.indexOf("Stripe fee");
     for (const line of body) expect(line.split(",")[at]).toBe("");
   });
@@ -155,7 +166,7 @@ describe("the CSV file", () => {
   it("formula injection: a client or service name that starts a formula is neutralised, a negative amount is not", () => {
     const statement = buildStatement({ studioCurrency: "usd", appointments: [appt("a1", "2026-03-02T15:00:00Z")], cardRows: [], settlementRows: [settle("a1", "paid_cash", 1250), settle("a1", "partial_refund", 1250, { via: "cash", reference: "=cmd|' /C calc'!A0" })], legacyFeeRows: [] });
     const rows = quickbooksRows(statement, new Map([["a1", info("2026-03-02", '=HYPERLINK("http://x","y")', "@SUM(1)")]]));
-    const [, pay, refund] = quickbooksCsv(rows, "usd").split("\r\n");
+    const [, pay, refund] = quickbooksCsv(rows, "usd", "MM/DD/YYYY").split("\r\n");
     expect(pay).toContain(`"'=HYPERLINK(""http://x"",""y"")"`);
     expect(pay).toContain(",'@SUM(1),");
     expect(pay).toContain(",12.50,");
