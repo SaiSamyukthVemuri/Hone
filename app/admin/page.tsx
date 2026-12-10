@@ -225,7 +225,7 @@ export default async function AdminIndexPage({
   searchParams,
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
-} = {}) {
+}) {
   await requirePlatformAdmin();
   const params = (await searchParams) ?? {};
   const { studios, overview, practitioners, waitlist, waitlistTotal, demoRequests } =
