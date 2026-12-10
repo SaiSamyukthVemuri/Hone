@@ -440,6 +440,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(auth)/accept-invitation/actions.ts": {
     acceptInvitationAction: "not_staff(auth)+admin",
+    acceptChosenInvitationAction: "not_staff(auth)+admin",
   },
   "app/(auth)/auth/callback/route.ts": {
     GET: "not_staff(auth)",
@@ -727,6 +728,7 @@ export const RPC_NAMES: readonly string[] = [
   "materialize_recurring_break_rule",
   "move_or_reassign_appointment",
   "my_pending_invitation",
+  "my_pending_invitations",
   "observe_appointment_email_operation",
   "open_new_client_waitlist_admission_round",
   "platform_rollout_enabled_for",
@@ -951,6 +953,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   materialize_recurring_break_rule: "--sD",
   move_or_reassign_appointment: "--sD",
   my_pending_invitation: "-usD",
+  my_pending_invitations: "-u-D",
   observe_appointment_email_operation: "ABSENT",
   open_new_client_waitlist_admission_round: "--sD",
   platform_rollout_enabled_for: "--sD",
