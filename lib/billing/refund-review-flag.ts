@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlertDurably } from "@/lib/ops/alerts";
 import { webhookStripe } from "@/lib/stripe/webhook-platform";
+import { settleHoneRefundFromEvent } from "@/lib/billing/payment-refund-event-settle";
 
 export const REFUND_REVIEW_ALERT_ROUTE = "app/api/stripe/webhook";
 export const FLAG_NO_ROW_REASONS = ["list_incomplete", "refund_evidence_refused"] as const;
@@ -38,6 +39,10 @@ async function callFlag(a: FlagArgs): Promise<string> {
   return r.result;
 }
 const PLACED = new Set(["flagged", "known", "already_flagged", "auto_closed", "covered", "ignored"]);
+const MAY_BE_HONE_OWN = new Set(["known", "ignored"]);
+async function settleIfHoneOwn(result: string, attemptId: string, event: Stripe.Event, refund: Stripe.Refund): Promise<void> {
+  if (MAY_BE_HONE_OWN.has(result)) await settleHoneRefundFromEvent({ attemptId, event, refund });
+}
 const refundArgs = (attemptId: string, event: Stripe.Event, r: Stripe.Refund): FlagArgs => ({
   attemptId, refundId: r.id, status: r.status ?? null, amountCents: r.amount, currency: r.currency ?? null, eventId: event.id, eventCreated: event.created,
   reason: "partial_dashboard_refund", honeRefundId: r.metadata?.hone_payment_refund_id ?? null,
@@ -79,6 +84,7 @@ export async function flagChargeRefunds(attemptId: string, event: Stripe.Event, 
     const result = await callFlag(refundArgs(attemptId, event, r));
     if (result === "not_billed") return { kind: "not_billed" };
     if (!PLACED.has(result)) failClosed = "unplaceable_refund";
+    await settleIfHoneOwn(result, attemptId, event, r);
   }
   return { kind: "billed", failClosed };
 }
@@ -86,6 +92,7 @@ export async function flagChargeRefunds(attemptId: string, event: Stripe.Event, 
 export async function flagStandaloneRefund(attemptId: string, event: Stripe.Event, refund: Stripe.Refund): Promise<BilledRefundFlagOutcome> {
   const result = await callFlag(refundArgs(attemptId, event, refund));
   if (result === "not_billed") return { kind: "not_billed" };
+  await settleIfHoneOwn(result, attemptId, event, refund);
   return { kind: "billed", failClosed: PLACED.has(result) ? null : "unplaceable_refund" };
 }
 
