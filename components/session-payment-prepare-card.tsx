@@ -303,6 +303,7 @@ export function SessionPaymentPrepareCard({
   const needsSavedCard = !eligibility.eligible && eligibility.blockingReasons.includes(NO_CARD_ON_FILE_REASON);
   const stripeForm = presentation.prepareFormAmount !== null && eligibleDetails ? (
     <PrepareForm
+      focusAmountOnMount={reopen !== null && latestHistoricalAttempt?.id === reopen.cancelledAttemptId}
       finalAmount={prepareValues.amount}
       reason={prepareValues.reason}
       onAmountChange={changeAmount}
@@ -1432,6 +1433,7 @@ function UnknownStatusPanel({
 }
 
 function PrepareForm({
+  focusAmountOnMount = false,
   finalAmount,
   reason,
   onAmountChange,
@@ -1447,6 +1449,7 @@ function PrepareForm({
   blockingReasons,
   onSubmit,
 }: {
+  focusAmountOnMount?: boolean;
   finalAmount: string;
   reason: string;
   onAmountChange: (value: string) => void;
@@ -1462,6 +1465,10 @@ function PrepareForm({
   blockingReasons: string[];
   onSubmit: (formData: FormData) => void;
 }) {
+  const amountInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusAmountOnMount) amountInputRef.current?.focus();
+  }, [focusAmountOnMount]);
   const parsed = parseCadAmountToCents(
     finalAmount,
     SESSION_PAYMENT_AMOUNT_CEILING_CENTS,
@@ -1552,6 +1559,7 @@ function PrepareForm({
           Final charge ({currencyLabel(eligibility.jurisdiction.currency)})
         </span>
         <input
+          ref={amountInputRef}
           type="text"
           name="final_amount_dollars"
           data-testid="final-charge-input"
