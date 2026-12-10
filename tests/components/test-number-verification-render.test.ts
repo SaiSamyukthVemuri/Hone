@@ -62,14 +62,20 @@ describe("the Verify provider: the fenced live adapter only when live Verify is 
     try { fn(); } finally { vi.unstubAllEnvs(); }
   };
   it("unarmed, or armed without any one piece: null, so nothing is stored or sent", () => {
-    withEnv({}, () => expect(pickerVerificationProvider()).toBeNull());
+    withEnv({}, () => expect(pickerVerificationProvider("live")).toBeNull());
     for (const drop of Object.keys(ARMED)) {
       const env: Record<string, string> = { ...ARMED };
       delete env[drop];
-      withEnv(env, () => expect(pickerVerificationProvider(), drop).toBeNull());
+      withEnv(env, () => expect(pickerVerificationProvider("live"), drop).toBeNull());
     }
   });
   it("armed: the live Twilio Verify adapter (which fences every request), never the fake", () => {
-    withEnv(ARMED, () => expect(pickerVerificationProvider()).toBeInstanceOf(TwilioVerifyProvider));
+    withEnv(ARMED, () => expect(pickerVerificationProvider("live")).toBeInstanceOf(TwilioVerifyProvider));
+  });
+  it("armed Verify but provisioning fake or off (HONE_SMS_PROVISIONING_LIVE unset): null, so no real code text goes out", () => {
+    withEnv(ARMED, () => {
+      expect(pickerVerificationProvider("fake")).toBeNull();
+      expect(pickerVerificationProvider(null)).toBeNull();
+    });
   });
 });

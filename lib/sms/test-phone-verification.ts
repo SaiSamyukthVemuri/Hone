@@ -37,7 +37,8 @@ export function testPhoneHash(env: Env, e164: string): { hash: string; keyId: st
 
 export type StartFailure = "invalid_number" | "unavailable" | "rate_limited" | "not_owner" | "send_failed" | "not_allowlisted";
 
-export function pickerVerificationProvider(): MobileVerificationProvider | null {
+export function pickerVerificationProvider(provisioning: "live" | "fake" | null): MobileVerificationProvider | null {
+  if (provisioning !== "live") return null;
   if (!liveMobileVerificationArmed()) return null;
   return resolveMobileVerificationProvider();
 }

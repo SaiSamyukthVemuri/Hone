@@ -117,7 +117,7 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
   const ctx = await context();
   if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
-  const provider = ctx.provider ? pickerVerificationProvider() : null;
+  const provider = ctx.provider ? pickerVerificationProvider(pickerProviderKind(ctx.env)) : null;
   if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
   const out = await startOwnerTestVerification({
     store: ctx.testVerifications,
@@ -135,7 +135,7 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
 export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {
   const ctx = await context();
   if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
-  const provider = ctx.provider ? pickerVerificationProvider() : null;
+  const provider = ctx.provider ? pickerVerificationProvider(pickerProviderKind(ctx.env)) : null;
   if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
   const verificationId = typeof input?.verificationId === "string" ? input.verificationId : "";
   const out = await checkOwnerTestVerification({
