@@ -34,7 +34,7 @@ export const WAITLIST_SMS_FREQUENCY = "usually one text when you join and one fo
 export const APPOINTMENT_SMS_AUDIENCE =
   "Appointment texts go to clients who opted in on that studio's booking form; they then cover that client's appointments at that studio, including ones the studio books for them.";
 export const WAITLIST_SMS_AUDIENCE =
-  "Waitlist texts are sent only to people who agreed: either by answering Yes on the studio's waitlist form, or by telling the studio they agree, which the studio then records in Hone for that studio's waitlist only.";
+  "Waitlist texts are sent only to people who answered Yes on the studio's waitlist form themselves. A consent a studio records on someone's behalf is not enough on its own.";
 
 export const WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
   `Texts come from the studio you are joining, about this waitlist only: ${WAITLIST_SMS_FREQUENCY}. Sent using Hone, the studio's booking software.`,

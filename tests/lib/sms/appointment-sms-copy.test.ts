@@ -140,12 +140,14 @@ describe("public wording stays true (STOP scope, who is texted, who operates Hon
     }
     for (const f of files) expect(read(f), f).toMatch(/PUBLIC_SMS_STOP_SCOPE|PUBLIC_SMS_STOP_SUMMARY|PUBLIC_SMS_OPT_OUT_LINES/);
   });
-  it("waitlist texts are described as sent to people who agreed, by the form or recorded by the studio", () => {
-    expect(WAITLIST_SMS_AUDIENCE).toContain("either by answering Yes on the studio's waitlist form, or by telling the studio they agree");
+  it("waitlist texts are described as sent only to people who answered Yes themselves, never on a studio-recorded consent", () => {
+    expect(WAITLIST_SMS_AUDIENCE).toContain("only to people who answered Yes on the studio's waitlist form themselves");
+    expect(WAITLIST_SMS_AUDIENCE).toContain("A consent a studio records on someone's behalf is not enough on its own");
     for (const f of ["app/privacy/page.tsx", "app/terms/page.tsx"]) {
-      expect(flat(f), f).toContain("only to people who agreed");
-      expect(flat(f), f).toMatch(/telling the studio they agree/);
+      expect(flat(f), f).toContain("only to people who agreed by answering Yes on the studio's waitlist form themselves");
+      expect(flat(f), f).not.toMatch(/telling the studio they agree/);
     }
+    expect(flat("app/sms-consent/page.tsx")).toContain("Such a note is <strong>not</strong> a basis for texts");
     for (const f of ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx"]) expect(read(f), f).toContain("WAITLIST_SMS_AUDIENCE");
   });
   it("appointment texts are not described as 'people who ticked the box'", () => {
@@ -215,5 +217,20 @@ describe("preview renders carry no function-valued prop on any host element (the
   });
   it("the walker does see a handler (non-vacuity)", () => {
     expect(offenders({ type: "input", props: { onChange: () => {} } })).toEqual(["<input> onChange"]);
+  });
+});
+describe("the public opt-in page describes the STOP and START replies this branch sends", () => {
+  const page = readFileSync("app/sms-consent/page.tsx", "utf8");
+  it("free-text opt-outs get Hone's own reply, by the exported constants", () => {
+    expect(page).toContain("{FREE_TEXT_STOP_REPLY}");
+    expect(page).toContain("{FREE_TEXT_STOP_EMAIL_REPLY}");
+    expect(page).not.toMatch(/Hone does not send its own\./);
+  });
+  it("START is documented: only the number it was sent to, with both replies", () => {
+    expect(page).toContain('<H3 id="reply-start">');
+    expect(page).toContain("START turns texts back on only from the number it was sent to");
+    expect(page).toContain("{START_RESUMED_REPLY}");
+    expect(page).toContain("{START_STILL_BLOCKED_REPLY}");
+    expect(page).not.toMatch(/After STOP, no further texts are sent to that number\./);
   });
 });

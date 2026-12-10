@@ -29,3 +29,21 @@ describe("0410: claim_waitlist_invitation_sms is 0207's body with one change", (
     }
   });
 });
+describe("0410: every STOP writer serializes on the same per-phone lock", () => {
+  const sql = read("supabase/migrations/0410_sms_stop_start_ledger.sql");
+  const body = (name: string) => {
+    const start = sql.indexOf(`create or replace function public.${name}(`);
+    expect(start, name).toBeGreaterThan(-1);
+    return sql.slice(start, sql.indexOf("\n$$;", start));
+  };
+  const locks = (src: string) => [...src.matchAll(/pg_advisory_xact_lock\(([^;]*)\);/g)].map((m) => m[1]);
+  const KEY = "pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0)";
+  it("record_sms_keyword takes the phone-wide key", () => {
+    expect(new Set(locks(body("record_sms_keyword")))).toEqual(new Set([KEY]));
+  });
+  it("the 21610 provider-STOP writer takes the same key, before it reads the ledger", () => {
+    const writer = body("record_sms_provider_stop");
+    expect(locks(writer)).toEqual([KEY]);
+    expect(writer.indexOf("pg_advisory_xact_lock")).toBeLessThan(writer.indexOf("from public.sms_keyword_events"));
+  });
+});
