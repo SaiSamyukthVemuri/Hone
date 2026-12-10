@@ -39,7 +39,7 @@ function sinks(file: string): Array<{ kind: string; text: string }> {
   return found;
 }
 
-const HANDLERS = ["lib/billing/payment-partial-refund.ts", "lib/billing/visit-payments.ts", "app/(app)/visit-payment-actions.ts", "lib/billing/billed-visits.ts", "lib/finance/statement-money-read.ts"];
+const HANDLERS = ["lib/billing/payment-partial-refund.ts", "lib/billing/payment-refund-event-settle.ts", "lib/billing/visit-payments.ts", "app/(app)/visit-payment-actions.ts", "lib/billing/billed-visits.ts", "lib/finance/statement-money-read.ts"];
 
 describe("owner-written free text on money records stays private", () => {
   it("no log, alert, notification, email call or Stripe metadata in the ledger code mentions a reason or note", () => {
@@ -81,6 +81,7 @@ describe("owner-written free text on money records stays private", () => {
       .sort();
     expect(readers).toEqual([
       "lib/billing/billed-visits.ts",
+      "lib/billing/payment-refund-event-settle.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
       "lib/finance/statement-money-read.ts",
