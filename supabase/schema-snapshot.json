@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 315,
+    "count": 316,
     "last": "0457_payment_refund_event_read.sql",
-    "sha256": "0de15b250ca5988a2e23d28fefe101772cd4a3c489c915406b41711ef1cd80a1"
+    "sha256": "a5641d2c0ce8050fadcdcb1fb811b487830fd48b8260ea3f84104f2039fb4d69"
   },
   "public": {
     "tables": [
@@ -490,6 +490,7 @@
       "payment_refund_reviews_guard",
       "payment_refund_sale_tax",
       "payment_refundable_cents",
+      "payment_refunds_failure_seq",
       "payment_refunds_guard",
       "payment_refunds_mirror_attempt",
       "payment_refunds_tax_guard",
