@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase/server";
 
 export type SmsDeliveryFailure = "us_carrier_blocked" | "not_delivered";
 
@@ -70,13 +71,16 @@ export function worstSmsDeliveryFailure(
   return worst;
 }
 
-export async function readClientSmsDeliveryFailure(
-  supabase: SupabaseClient,
-  input: { studioId: string; clientId: string; isOwner: boolean },
-): Promise<SmsDeliveryFailure | null> {
-  const failures = await readOwnerSmsDeliveryFailures(supabase, input);
-  if (failures.size === 0) return null;
+export async function readClientSmsDeliveryFailure(input: {
+  studioId: string;
+  clientId: string;
+  isOwner: boolean;
+}): Promise<SmsDeliveryFailure | null> {
+  if (!input.isOwner) return null;
   try {
+    const supabase = (await createClient()) as unknown as SupabaseClient;
+    const failures = await readOwnerSmsDeliveryFailures(supabase, input);
+    if (failures.size === 0) return null;
     const { data, error } = await supabase
       .from("appointments")
       .select("id")

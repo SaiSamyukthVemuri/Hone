@@ -237,9 +237,7 @@ export default async function ClientCheatSheetPage({
   const isOverview = activeTab === "overview";
   const smsFailureRead =
     isOverview && isOwner
-      ? createClient().then((supabase) =>
-          readClientSmsDeliveryFailure(supabase, { studioId: studio.id, clientId: client.id, isOwner }),
-        ).catch(() => null)
+      ? readClientSmsDeliveryFailure({ studioId: studio.id, clientId: client.id, isOwner })
       : Promise.resolve(null);
   const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
   const isMessages = activeTab === "messages";

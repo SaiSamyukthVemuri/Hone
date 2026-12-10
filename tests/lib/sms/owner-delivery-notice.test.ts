@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
+const server = vi.hoisted(() => ({ client: null as unknown, created: 0 }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => {
+    server.created += 1;
+    return server.client;
+  },
+}));
+
 import {
   readClientSmsDeliveryFailure,
   readOwnerSmsDeliveryFailures,
@@ -73,7 +82,10 @@ describe("owner read of SMS delivery failures", () => {
     const failures = await readOwnerSmsDeliveryFailures(f.client, { studioId: STUDIO, isOwner: false });
     expect(failures.size).toBe(0);
     expect(f.rpc).not.toHaveBeenCalled();
-    expect(await readClientSmsDeliveryFailure(f.client, { studioId: STUDIO, clientId: "c", isOwner: false })).toBeNull();
+    server.client = f.client;
+    server.created = 0;
+    expect(await readClientSmsDeliveryFailure({ studioId: STUDIO, clientId: "c", isOwner: false })).toBeNull();
+    expect(server.created).toBe(0);
     expect(f.from).not.toHaveBeenCalled();
   });
 
@@ -87,12 +99,10 @@ describe("owner read of SMS delivery failures", () => {
   });
 
   it("the client notice uses only that client's appointments, preferring the US carrier block", async () => {
-    const mine = fake({ data: incidents, error: null }, [OTHER, BLOCKED]);
-    expect(await readClientSmsDeliveryFailure(mine.client, { studioId: STUDIO, clientId: "c", isOwner: true })).toBe(
-      "us_carrier_blocked",
-    );
-    const notMine = fake({ data: incidents, error: null }, []);
-    expect(await readClientSmsDeliveryFailure(notMine.client, { studioId: STUDIO, clientId: "c", isOwner: true })).toBeNull();
+    server.client = fake({ data: incidents, error: null }, [OTHER, BLOCKED]).client;
+    expect(await readClientSmsDeliveryFailure({ studioId: STUDIO, clientId: "c", isOwner: true })).toBe("us_carrier_blocked");
+    server.client = fake({ data: incidents, error: null }, []).client;
+    expect(await readClientSmsDeliveryFailure({ studioId: STUDIO, clientId: "c", isOwner: true })).toBeNull();
   });
 });
 
