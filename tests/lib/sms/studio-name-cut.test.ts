@@ -78,6 +78,47 @@ describe("a studio name longer than the budget is cut cleanly, never dropped", (
     expect(smsStudioLabel("Physiotherapy and Spa", BUDGET, "Your clinic")).toBe("Physiotherapy and Spa");
   });
 
+  it.each([
+    ["Wellness Centre for Women and Men", 24, "Wellness Centre"],
+    ["Physiotherapy in Motion Downtown", 20, "Physiotherapy"],
+    ["Physiotherapy in Motion Downtown", 24, "Physiotherapy in Motion"],
+    ["Clinique de physiotherapie de Montreal Est", 24, "Clinique"],
+    ["Clinique de physiotherapie de Montreal Est", 32, "Clinique de physiotherapie"],
+    ['Skin Clinic "Best" Massage Therapy', 24, 'Skin Clinic "Best"'],
+    ['Skin Clinic "Best Massage" Therapy', 24, "Skin Clinic"],
+    ["Laser {Downtown Toronto West} Studio", 24, "Laser"],
+    ["Mind-Body-Spirit-Wellness-Centre", 24, "Mind-Body-Spirit"],
+    ["Electrolysis Laser Spa Toronto", 22, "Electrolysis Laser Spa"],
+    ["Electrolysis Clinic MD Toronto", 22, "Electrolysis Clinic MD"],
+    ["Electrolysisandlaserhairremoval Studio", 24, "Electrolysisandlaserhair"],
+    ["Physiotherapy and Massage Therapy Clinic", 24, "Physiotherapy"],
+    ["Yoga (Downtown Toronto Waterfront) Studio", 24, "Yoga"],
+    ["Skin Clinic of the Greater Toronto Area", 24, "Skin Clinic"],
+  ] as const)("%j at %i keeps %j", (name, budget, expected) => {
+    expect(smsStudioLabel(name, budget, "Your clinic")).toBe(expected);
+  });
+
+  it("at every budget, a cut never ends on a short lowercase word, an open bracket or quote, a separator or a hyphen", () => {
+    const names = [
+      "Wellness Centre for Women and Men", "Physiotherapy in Motion Downtown", "Clinique de physiotherapie de Montreal Est",
+      'Skin Clinic "Best Massage" Therapy', "Laser {Downtown Toronto West} Studio", "Mind-Body-Spirit-Wellness-Centre",
+      "Yoga [Downtown] Studio and Spa Centre", "La Clinique du Laser et de la Peau a Quebec", ...Object.values(NAMES),
+    ];
+    const bad: string[] = [];
+    for (const name of names) for (let budget = 8; budget <= 40; budget++) {
+      const label = smsStudioLabel(name, budget, "Your clinic");
+      const last = label.split(/[ -]/).at(-1)!;
+      const multiToken = /[ -]/.test(label);
+      const opens = [...label].filter((c) => "([{".includes(c)).length - [...label].filter((c) => ")]}".includes(c)).length;
+      const quotes = [...label].filter((c) => c === '"').length;
+      if (label === "Your clinic" || label.length === 0) bad.push(`${name} @${budget}: dropped`);
+      if (/[ ,&+:;/\\|([{<_~*#=-]$/.test(label)) bad.push(`${name} @${budget}: trailing separator "${label}"`);
+      if (multiToken && /^(?:\p{Ll}{1,3}|&)$/u.test(last)) bad.push(`${name} @${budget}: dangling "${label}"`);
+      if (multiToken && (opens > 0 || quotes % 2 === 1)) bad.push(`${name} @${budget}: unmatched opener "${label}"`);
+    }
+    expect(bad).toEqual([]);
+  });
+
   it("trimming a connector never empties a name", () => {
     expect(smsStudioLabel("The Electrolysisandlaserhairremovalstudio", BUDGET, "Your clinic")).toBe("The");
     expect(smsStudioLabel("(Electrolysisandlaserhairremovalstudio)", BUDGET, "Your clinic")).toBe("(Electrolysisandlaserhai");
