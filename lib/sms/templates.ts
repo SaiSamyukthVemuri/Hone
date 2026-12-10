@@ -166,7 +166,9 @@ const WHITESPACE_OR_CONTROL = /[\p{White_Space}\p{Cc}]/u;
 const INVISIBLE_OR_MARK = /[\p{Cf}\p{M}]/u;
 const MARKS = /\p{M}/gu;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-const TRAILING_SEPARATORS = /[ ,&+:;\/\\|(\[{<"_~*#=-]+$/;
+const TRAILING_SEPARATORS = /[ ,&+:;\/-]+$/;
+const SHORT_LINK_TRAILING_SEPARATORS = /[ ,&+:;\/\\|(\[{<"_~*#=-]+$/;
+const DANGLING_CONNECTOR = /\s+(?:and|of|the|&)$/i;
 
 function gsm7LabelChar(c: string): string {
   if (WHITESPACE_OR_CONTROL.test(c)) return " ";
@@ -189,10 +191,57 @@ function withinUnits(label: string, budget: number): string {
     if (units + u > budget) break;
     units += u;
   }
+  let prefix = chars.slice(0, cut).join("");
+  if (chars[cut] !== " ") {
+    const lastSpace = prefix.lastIndexOf(" ");
+    if (lastSpace > 0) prefix = prefix.slice(0, lastSpace);
+  }
+  return prefix.replace(TRAILING_SEPARATORS, "");
+}
+
+function joinAckSenderLabel(studioName: string | null | undefined): string {
+  const raw = typeof studioName === "string" ? studioName : "";
+  let label = "";
+  for (const c of raw.normalize("NFC")) label += gsm7LabelChar(c);
+  label = withinUnits(label.replace(/ {2,}/g, " ").trim(), JOIN_ACK_LABEL_BUDGET);
+  return LETTER_OR_DIGIT.test(label) ? label : JOIN_ACK_LABEL_FALLBACK;
+}
+
+function unmatchedOpenBracket(label: string): number {
+  const open: number[] = [];
+  [...label].forEach((c, i) => {
+    if (c === "(" || c === "[") open.push(i);
+    else if ((c === ")" || c === "]") && open.length > 0) open.pop();
+  });
+  return open.length > 0 ? open[0] : -1;
+}
+
+function tidyCut(label: string): string {
+  let out = label;
+  for (;;) {
+    const bracket = unmatchedOpenBracket(out);
+    let next = bracket >= 0 ? out.slice(0, bracket) : out;
+    next = next.replace(DANGLING_CONNECTOR, "").replace(SHORT_LINK_TRAILING_SEPARATORS, "");
+    if (next === out) return out;
+    if (!LETTER_OR_DIGIT.test(next)) return out;
+    out = next;
+  }
+}
+
+function shortLinkWithinUnits(label: string, budget: number): string {
+  if ((gsm7Units(label) ?? Infinity) <= budget) return label;
+  const chars = [...label];
+  let units = 0;
+  let cut = 0;
+  for (; cut < chars.length; cut++) {
+    const u = gsm7CharUnits(chars[cut]) ?? Infinity;
+    if (units + u > budget) break;
+    units += u;
+  }
   const hardCut = chars.slice(0, cut).join("");
   const lastSpace = chars[cut] === " " ? -1 : hardCut.lastIndexOf(" ");
-  const atWord = (lastSpace > 0 ? hardCut.slice(0, lastSpace) : hardCut).replace(TRAILING_SEPARATORS, "");
-  return LETTER_OR_DIGIT.test(atWord) ? atWord : hardCut.replace(TRAILING_SEPARATORS, "");
+  const atWord = tidyCut((lastSpace > 0 ? hardCut.slice(0, lastSpace) : hardCut).replace(SHORT_LINK_TRAILING_SEPARATORS, ""));
+  return LETTER_OR_DIGIT.test(atWord) ? atWord : hardCut.replace(SHORT_LINK_TRAILING_SEPARATORS, "");
 }
 
 function toGsm7(text: string): string {
@@ -203,10 +252,10 @@ function toGsm7(text: string): string {
 
 export function smsStudioLabel(studioName: string | null | undefined, budget: number, fallback: string): string {
   const raw = typeof studioName === "string" ? studioName : "";
-  const label = withinUnits(toGsm7(raw), budget);
+  const label = shortLinkWithinUnits(toGsm7(raw), budget);
   return LETTER_OR_DIGIT.test(label) ? label : fallback;
 }
 
 export function buildWaitlistJoinAckSms(p: WaitlistJoinAckSmsInput): string {
-  return `${smsStudioLabel(p.studioName, JOIN_ACK_LABEL_BUDGET, JOIN_ACK_LABEL_FALLBACK)}${JOIN_ACK_COPY}`;
+  return `${joinAckSenderLabel(p.studioName)}${JOIN_ACK_COPY}`;
 }
