@@ -58,7 +58,7 @@ async function seed(
        (id, name, owner_email, timezone, buffer_minutes, slug,
         public_booking_horizon_months, practitioner_capacity_enabled)
      values ($1,$2,$3,$4,$5,$6,3,$7)`,
-    [studioId, `Parity ${label}`, email, tz, buffer, `${label}-${studioId.slice(0, 8)}`, capacity],
+    [studioId, `Parity ${label}`, email, tz, buffer, `${label}-${studioId.slice(0, 8)}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), capacity],
   );
   await adminQuery(
     `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active)

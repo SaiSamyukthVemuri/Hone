@@ -148,11 +148,6 @@ export const APILUS_MODALITIES_BY_MODE: Record<
   ],
 };
 
-export const ALL_APILUS_MODALITIES: ReadonlyArray<string> = [
-  ...APILUS_MODALITIES_BY_MODE.thermo,
-  ...APILUS_MODALITIES_BY_MODE.blend,
-];
-
 export const APILUS_MODALITY_LABELS: Readonly<Record<string, string>> = {
   Picoflash: "PicoFlash",
   Meloflash: "MeloFlash",
@@ -201,19 +196,6 @@ export const COMMON_ALLERGIES: ReadonlyArray<string> = [
   "Adhesive bandages",
   "Hydrogen peroxide",
   "Aloe",
-];
-
-export const COMMON_SKIN_CONDITIONS: ReadonlyArray<string> = [
-  "Acne-prone",
-  "Rosacea",
-  "Hidradenitis suppurativa",
-  "Eczema / atopic dermatitis",
-  "Psoriasis",
-  "Hyperpigmentation tendency",
-  "Hypopigmentation tendency",
-  "Keloid scarring history",
-  "Recent sun exposure",
-  "Currently pregnant",
 ];
 
 export const FLUENCE_MIN = 1;

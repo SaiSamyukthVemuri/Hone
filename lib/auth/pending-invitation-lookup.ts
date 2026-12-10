@@ -16,6 +16,9 @@ export async function findPendingInvitationId(
     .select("id")
     .eq("email", invitationEmailKey(email))
     .eq("status", "pending")
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(1)
     .maybeSingle();
   if (error) return { id: null, failed: true };
   return { id: (data as { id: string } | null)?.id ?? null, failed: false };

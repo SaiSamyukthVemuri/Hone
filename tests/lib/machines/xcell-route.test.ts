@@ -73,9 +73,15 @@ describe("one xCell, one name", () => {
     expect(machineModelLabel(pur)).not.toMatch(/pur/i);
   });
   it("leaves every other model's label exactly as it was", () => {
+    const renamed: Record<string, string> = {
+      "dectro-apilus:senior-3g": "Apilus Senior 3G",
+      "dectro-apilus:junior-3g": "Apilus Junior 3G",
+    };
     for (const p of MACHINE_CATALOGUE.filter((x) => x.profileId !== XCELL_PUR_PROFILE_ID)) {
-      expect(machineModelLabel(p), p.profileId).toBe(`${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`);
+      const expected = renamed[p.profileId] ?? `${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`;
+      expect(machineModelLabel(p), p.profileId).toBe(expected);
     }
+    expect(MACHINE_CATALOGUE.map((p) => p.profileId)).toEqual(expect.arrayContaining(Object.keys(renamed)));
   });
   it("is offered for registration while the studio has no live xCell unit, and only then (one xCell, no duplicate)", () => {
     const none = registrableProfiles(MACHINE_CATALOGUE, [], true).map((p) => p.profileId);

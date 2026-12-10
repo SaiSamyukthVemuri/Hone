@@ -11,17 +11,6 @@ export function EyebrowCaption({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function MutedCaption({ children }: { children: React.ReactNode }) {
-  return (
-    <span
-      className="text-[10px] font-medium uppercase"
-      style={{ letterSpacing: "0.2em", color: MARKETING_PALETTE.muted }}
-    >
-      {children}
-    </span>
-  );
-}
-
 export function Hairline({ className = "" }: { className?: string }) {
   return (
     <div

@@ -2,11 +2,16 @@ import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PendingLink } from "@/components/pending-link";
 import { PrimaryNavLink } from "./PrimaryNavLink";
 import { AppMain } from "./AppMain";
+import { NavigationProgress } from "./NavigationProgress";
+import { Suspense } from "react";
 import { HeaderCluster } from "./HeaderCluster";
 import { NotificationsProvider } from "./NotificationsProvider";
 import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
+import { PageStudioGuard } from "@/components/page-studio-guard";
+import { pageStudioStatusAction } from "./page-studio-actions";
+import { switchStudioAction } from "@/app/(auth)/no-access/actions";
 import { createClient } from "@/lib/supabase/server";
 import {
   getRequestAuthUser,
@@ -59,6 +64,18 @@ export default async function AppLayout({
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
+      {canSwitchStudio && (
+        <PageStudioGuard
+          key={studio.id}
+          studioId={studio.id}
+          studioName={studio.name}
+          checkAction={pageStudioStatusAction}
+          switchBackAction={switchStudioAction}
+        />
+      )}
+      <Suspense fallback={null}>
+        <NavigationProgress />
+      </Suspense>
       <SignOutFlightProvider>
       <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>

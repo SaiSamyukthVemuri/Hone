@@ -5,10 +5,12 @@ const client = () => ({
   from: (table: string) => {
     const q: Record<string, unknown> = {};
     let probe = false;
+    let earlierCards = false;
     for (const m of ["select", "is", "not", "order", "limit"]) q[m] = () => q;
+    q.or = () => { earlierCards = true; return q; };
     q.eq = (col: string, v: unknown) => { if (col === "stripe_livemode" && v === true) probe = true; return q; };
     q.maybeSingle = async () => ({ data: (h.rows[table] ?? [])[0] ?? null, error: null });
-    q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: probe && h.noLiveAttempts ? [] : h.rows[table] ?? [], error: null }).then(res);
+    q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: (probe && h.noLiveAttempts) || earlierCards ? [] : h.rows[table] ?? [], error: null }).then(res);
     return q;
   },
   rpc: async () => ({ data: [{ refunded_cents: h.rows.__refunded ? 4000 : 0, review_open: false }], error: null }),
