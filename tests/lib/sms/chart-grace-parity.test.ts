@@ -108,21 +108,26 @@ const sharedGate = async (db: SupabaseClient, studio: Studio, client: Client, sm
   const read = await readSmsPermissionFacts(db, STUDIO, PHONE, rowStopAtOf(client));
   return read.ok && appointmentWholeGate({ studio, client, smsType, facts: read.facts, sender: SENDER }).ok;
 };
+const SENDER_STATES = {
+  own_row_off_allowlist: { senderOk: true, listed: false },
+  shared_sender_allowlisted: { senderOk: false, listed: true },
+  no_sender_off_allowlist: { senderOk: false, listed: false },
+} as const;
 function* combos() {
-  for (const listed of [true, false]) {
+  for (const [s, { senderOk, listed }] of Object.entries(SENDER_STATES)) {
     for (const [g, env] of Object.entries(GRACE_STATES)) {
       for (const [k, keywords] of Object.entries(KEYWORDS)) {
         for (const [sw, switches] of Object.entries(SWITCHES)) {
           for (const [rw, row] of Object.entries(ROWS)) {
-            yield { label: `${g} ${k} ${sw} ${rw} listed=${listed}`, listed, env, keywords, studio: { ...STUDIO_ROW, ...switches }, client: { ...CLIENT, ...row } };
+            yield { label: `${g} ${k} ${sw} ${rw} ${s}`, senderOk, listed, env, keywords, studio: { ...STUDIO_ROW, ...switches }, client: { ...CLIENT, ...row } };
           }
         }
       }
     }
   }
 }
-const COMBOS = 2 * 6 * 4 * 3 * 5;
-const arm = (c: { listed: boolean; env: Record<string, string> }) => {
+const COMBOS = 3 * 6 * 4 * 3 * 5;
+const arm = (c: { listed: boolean; env: Readonly<Record<string, string>> }) => {
   clearGrace();
   Object.assign(process.env, c.env);
   allow.listed = c.listed;
@@ -180,13 +185,14 @@ describe("the chart's grace state", () => {
     }
     expect((await readClientTextConsent(admin(), STUDIO_ROW, CLIENT)).graceUntil?.toISOString()).toBe(UNTIL);
   });
-  it("grace active but a STOP stands, the studio is off the allowlist, or has no sender: no grace date", async () => {
+  it("grace active but a STOP stands, or the studio has neither its own sender nor a place on the allowlist: no grace date", async () => {
     Object.assign(process.env, GRACE_STATES.active);
     expect((await readClientTextConsent(admin({ keywords: KEYWORDS.stop_on_sender }), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
     expect((await readClientTextConsent(admin({ keywords: KEYWORDS.stop_unknown_sender }), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
-    expect((await readClientTextConsent(admin({ senderOk: false }), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
+    expect((await readClientTextConsent(admin({ senderOk: false }), STUDIO_ROW, CLIENT)).graceUntil?.toISOString()).toBe(UNTIL);
     allow.listed = false;
-    expect((await readClientTextConsent(admin(), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
+    expect((await readClientTextConsent(admin(), STUDIO_ROW, CLIENT)).graceUntil?.toISOString()).toBe(UNTIL);
+    expect((await readClientTextConsent(admin({ senderOk: false }), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
   });
   it("grace active but every switch is off, the row has no consent of its own, or the client is archived: no grace date", async () => {
     Object.assign(process.env, GRACE_STATES.active);
@@ -200,19 +206,19 @@ describe("the chart's grace state", () => {
     let n = 0;
     for (const c of combos()) {
       arm(c);
-      const chart = await readClientTextConsent(admin({ keywords: c.keywords }), c.studio, c.client);
-      const sends = await sharedGraceSends(admin({ keywords: c.keywords }), c.studio, c.client);
+      const chart = await readClientTextConsent(admin({ keywords: c.keywords, senderOk: c.senderOk }), c.studio, c.client);
+      const sends = (c.senderOk || c.listed) && (await sharedGraceSends(admin({ keywords: c.keywords }), c.studio, c.client));
       expect(chart.graceUntil !== null, c.label).toBe(sends);
       if (chart.graceUntil) continues += 1;
       n += 1;
     }
     expect(n).toBe(COMBOS);
-    expect(continues).toBe(6);
+    expect(continues).toBe(12);
   });
 });
 describe("the Clients roster, its notice and the chart header badge (Privacy P.1)", () => {
   const roster = async (c: ReturnType<typeof combos> extends Generator<infer T> ? T : never) => {
-    const db = admin({ keywords: c.keywords });
+    const db = admin({ keywords: c.keywords, senderOk: c.senderOk });
     return loadLegacyGraceRoster({
       admin: db,
       studioId: STUDIO,
@@ -228,17 +234,17 @@ describe("the Clients roster, its notice and the chart header badge (Privacy P.1
     for (const c of combos()) {
       arm(c);
       const r = await roster(c);
-      const sends = await sharedGraceSends(admin({ keywords: c.keywords }), c.studio, c.client);
+      const sends = (c.senderOk || c.listed) && (await sharedGraceSends(admin({ keywords: c.keywords }), c.studio, c.client));
       expect(r?.onGrace.some((x) => x.clientId === c.client.id) ?? false, c.label).toBe(sends);
       expect(graceUntilFor(r, c.client.id) !== null, `badge ${c.label}`).toBe(sends);
       if (sends) listed += 1;
     }
-    expect(listed).toBe(6);
+    expect(listed).toBe(12);
   });
   it("with every switch off there is no notice, no badge and no card", async () => {
     Object.assign(process.env, GRACE_STATES.active);
     const off = { ...STUDIO_ROW, ...SWITCHES.all_off };
-    const r = await roster({ label: "", listed: true, env: GRACE_STATES.active, keywords: [], studio: off, client: CLIENT });
+    const r = await roster({ label: "", senderOk: true, listed: true, env: GRACE_STATES.active, keywords: [], studio: off, client: CLIENT });
     expect(r).toBeNull();
     expect(graceUntilFor(r, CLIENT.id)).toBeNull();
     expect((await readClientTextConsent(admin(), off, CLIENT)).graceUntil).toBeNull();
@@ -247,7 +253,7 @@ describe("the Clients roster, its notice and the chart header badge (Privacy P.1
     Object.assign(process.env, GRACE_STATES.active);
     for (const source of ["practitioner", null] as const) {
       const client = { ...CLIENT, sms_opted_out_at: ROW_STOP_AT, sms_opt_out_source: source };
-      const r = await roster({ label: "", listed: true, env: GRACE_STATES.active, keywords: [], studio: STUDIO_ROW, client });
+      const r = await roster({ label: "", senderOk: true, listed: true, env: GRACE_STATES.active, keywords: [], studio: STUDIO_ROW, client });
       expect(r?.onGrace ?? [], String(source)).toEqual([]);
     }
   });
@@ -266,14 +272,14 @@ describe("one grace decision (source pin)", () => {
 });
 describe("no promise of continued texts when anything blocks the send (Sam, 6 Dec 2026)", () => {
   const CONTINUE = /continue/i;
-  type Case = { keywords?: Kw[]; paused?: boolean; listed?: boolean; env?: Record<string, string>; studio?: Partial<Studio>; client?: Partial<Client> };
+  type Case = { keywords?: Kw[]; paused?: boolean; senderOk?: boolean; listed?: boolean; env?: Record<string, string>; studio?: Partial<Studio>; client?: Partial<Client> };
   const BLOCKED: Record<string, Case> = {
     stop: { keywords: KEYWORDS.stop_on_sender },
     stop_unknown_sender: { keywords: KEYWORDS.stop_unknown_sender },
     switches_off: { studio: SWITCHES.all_off },
     paused: { paused: true },
     archived: { client: ROWS.archived },
-    off_allowlist: { listed: false },
+    no_sender_off_allowlist: { senderOk: false, listed: false },
     window_expired: { env: GRACE_STATES.expired },
     window_not_started: { env: GRACE_STATES.not_started },
     window_over_cap: { env: GRACE_STATES.over_cap },
@@ -281,7 +287,7 @@ describe("no promise of continued texts when anything blocks the send (Sam, 6 De
     window_absent: { env: GRACE_STATES.absent },
   };
   const surfaceDb = (c: Case, studio: Studio, client: Client) => {
-    const rpcs = admin({ keywords: c.keywords, paused: c.paused });
+    const rpcs = admin({ keywords: c.keywords, paused: c.paused, senderOk: c.senderOk });
     const row = { ...client, studio_id: STUDIO, email: "client@example.test" };
     return {
       rpc: rpcs.rpc,

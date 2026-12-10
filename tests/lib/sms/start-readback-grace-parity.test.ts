@@ -17,7 +17,7 @@ const STOP_AT = "2026-12-05T10:00:00.000Z";
 const START_AT = "2026-12-05T11:00:00.000Z";
 const NOW = Date.now();
 const iso = (ms: number) => new Date(ms).toISOString();
-function legacyClientAfterStopStart(): SupabaseClient {
+function legacyClientAfterStopStart(senderOk = true): SupabaseClient {
   const facts = {
     phone: PHONE,
     purposes: [],
@@ -32,8 +32,10 @@ function legacyClientAfterStopStart(): SupabaseClient {
         fn === "sms_send_permission_facts"
           ? { data: facts, error: null }
           : fn === "resolve_approved_studio_sms_sender"
-            ? { data: [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }], error: null }
-            : { data: null, error: { message: fn } },
+            ? { data: senderOk ? [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }] : [], error: null }
+            : fn === "studio_sms_pause_state"
+              ? { data: { paused: false }, error: null }
+              : { data: null, error: { message: fn } },
       ),
     from: () => {
       const chain: Record<string, unknown> = {};
@@ -107,20 +109,24 @@ describe("one grace decision (source pin)", () => {
     expect(rest).not.toMatch(/legacyConsentGrace\(/);
     expect(rest.match(/appointmentSendVerdict\(/g)?.length).toBe(2);
   });
-  it("PARITY with the WHOLE gate: for every grace state, on or off the allowlist, resumes exactly when a send would pass the whole gate", async () => {
-    let offListResumed = 0;
-    for (const listed of [true, false]) {
+  it("PARITY with the WHOLE gate: for every grace state and sender (own row, shared by allowlist, none), resumes exactly when a send would pass", async () => {
+    let noSenderResumed = 0;
+    let resumed = 0;
+    const senders = { own_row_off_allowlist: [true, false], shared_sender_allowlisted: [false, true], no_sender_off_allowlist: [false, false] } as const;
+    for (const [label, [senderOk, listed]] of Object.entries(senders)) {
       for (const [state, env] of Object.entries(GRACE_STATES)) {
         for (const k of [LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_UNTIL_ENV]) delete process.env[k];
         Object.assign(process.env, env);
         allow.listed = listed;
-        const read = await readTextingResumes(legacyClientAfterStopStart(), PHONE, SENDER);
-        const sends = (await Promise.all((["confirmation", "reminder_24h", "reminder_2h"] as const).map(wholeGate))).some(Boolean);
-        expect(read.ok && read.resumes, `${state} listed=${listed}`).toBe(sends);
-        if (!listed && read.ok && read.resumes) offListResumed += 1;
+        const read = await readTextingResumes(legacyClientAfterStopStart(senderOk), PHONE, SENDER);
+        const sends = (senderOk || listed) && (await Promise.all((["confirmation", "reminder_24h", "reminder_2h"] as const).map(wholeGate))).some(Boolean);
+        expect(read.ok && read.resumes, `${state} ${label}`).toBe(sends);
+        if (read.ok && read.resumes) resumed += 1;
+        if (!senderOk && !listed && read.ok && read.resumes) noSenderResumed += 1;
       }
     }
-    expect(offListResumed).toBe(0);
+    expect(noSenderResumed).toBe(0);
+    expect(resumed).toBeGreaterThan(0);
     allow.listed = true;
     Object.assign(process.env, GRACE_STATES.active);
     expect(await wholeGate("reminder_24h")).toBe(true);

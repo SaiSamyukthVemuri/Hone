@@ -1,6 +1,5 @@
 import type { Client, Studio, SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./twilio";
-import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
 
 
 export type ConsentGateInput = {
@@ -23,8 +22,6 @@ type ConsentGateResult =
 
 export function passesConsentGate(input: ConsentGateInput): ConsentGateResult {
   const { studio, client, smsType } = input;
-
-  if (!studioMaySendSms(studio.id)) return { ok: false, reason: STUDIO_NOT_ALLOWLISTED };
 
   const toggleOn =
     smsType === "confirmation"

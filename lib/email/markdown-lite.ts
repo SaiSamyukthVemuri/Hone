@@ -1,12 +1,4 @@
-export function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
+import { escapeHtml } from "@/lib/email/escape-html";
 function safeLinkHref(escapedUrl: string): string | null {
   const lower = escapedUrl.toLowerCase();
   if (

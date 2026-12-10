@@ -53,10 +53,10 @@ describe("checkout for a confirmed dashboard visit", () => {
     await render("confirmed", past, "chargeable", "card_on_file");
     await click("Checkout");
     expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
-    expect(button("Finish visit and review card charge").disabled).toBe(false);
+    expect(button("Finish visit and review card charge · $90.00 CAD").disabled).toBe(false);
     expect([...host.querySelectorAll("button")].some(b => b.textContent?.startsWith("Confirm payment"))).toBe(false);
     expect(complete).not.toHaveBeenCalled();
-    await click("Finish visit and review card charge");
+    await click("Finish visit and review card charge · $90.00 CAD");
     expect(complete).toHaveBeenCalledTimes(1);
     expect([...complete.mock.calls[0][0].entries()]).toEqual([["appointment_id", appointmentId]]);
     expect(checkout()?.getAttribute("data-method")).toBe("stripe");
@@ -85,6 +85,18 @@ describe("checkout for a confirmed dashboard visit", () => {
     await render("completed", past);
     expect(checkout()?.getAttribute("data-appointment")).toBe(appointmentId);
     expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+  it("HON-206: the card-review label names the final fee as the owner edits it", async () => {
+    loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
+    await render("confirmed", past, "chargeable", "card_on_file");
+    await click("Checkout");
+    expect(button("Finish visit and review card charge · $90.00 CAD").disabled).toBe(false);
+    const input = host.querySelector<HTMLInputElement>('[data-testid="checkout-final-fee"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "60.00");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("Finish visit and review card charge · $60.00 CAD")).toBeDefined();
   });
   it("carries the edited fee and partial receipt into review without sending either to the finish action", async () => {
     loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });

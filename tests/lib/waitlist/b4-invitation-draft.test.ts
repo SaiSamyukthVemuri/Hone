@@ -391,7 +391,18 @@ function shippedApplicationRoots(): string[] {
  * `components/`, or any other directory is still reachable, and this walk
  * follows it. Narrowing WHAT IS CLAIMED must never narrow WHERE THE WALK LOOKS.
  */
+// WALKED ONCE PER FILE RUN. Two tests below ask for this graph; it is a pure
+// function of the tree, and nothing in this file writes to the tree, so the second
+// caller gets a copy of the first walk instead of re-reading and re-parsing every
+// reachable module.
+let reachableMemo: Map<string, string[]> | undefined;
+
 function reachableFromApp(): Map<string, string[]> {
+  reachableMemo ??= walkReachableFromApp();
+  return new Map(reachableMemo);
+}
+
+function walkReachableFromApp(): Map<string, string[]> {
   const reached = new Map<string, string[]>();
   const queue: string[] = [];
   for (const entry of shippedApplicationRoots()) {
@@ -401,13 +412,8 @@ function reachableFromApp(): Map<string, string[]> {
   while (queue.length > 0) {
     const current = queue.shift()!;
     const path = reached.get(current)!;
-    let text: string;
-    try {
-      text = readFileSync(join(ROOT, current), "utf8");
-    } catch {
-      continue;
-    }
-    for (const spec of importSpecifiers(current, text)) {
+    // An unreadable file contributes no edges, exactly as when this read inline; a visitor throw fails the test.
+    for (const spec of cachedImportSpecifiers(current)) {
       const target = resolveSpecifier(current, spec);
       if (target === null || reached.has(target)) continue;
       reached.set(target, [...path, target]);
@@ -441,8 +447,8 @@ function reachableFromApp(): Map<string, string[]> {
  * `importSpecifiers` for a file, parsed at most once.
  *
  * THE FIXPOINT BELOW REVISITS MODULES; THE PARSE MUST NOT. `reachableFromApp`
- * visits each module exactly once, so reading and parsing inside its loop costs
- * nothing. The root-set propagation re-enqueues a module every time its set
+ * visits each module exactly once, and it reads through this same cache, so the
+ * fixpoint after it parses nothing new. The root-set propagation re-enqueues a module every time its set
  * grows, and with ~319 roots under `app/` a shared module is re-enqueued dozens
  * of times — each one previously a fresh `readFileSync` plus a full
  * `ts.createSourceFile`. Measured on one machine: 2.9s before, 14.5s after,
@@ -458,12 +464,15 @@ const specifierCache = new Map<string, string[]>();
 function cachedImportSpecifiers(file: string): string[] {
   const hit = specifierCache.get(file);
   if (hit !== undefined) return hit;
-  let specs: string[];
+  // Only an unreadable file contributes no edges. A throw from importSpecifiers is a
+  // bug in this test's visitor and must fail the test, not drop modules from the graph.
+  let source: string | null;
   try {
-    specs = importSpecifiers(file, readFileSync(join(ROOT, file), "utf8"));
+    source = readFileSync(join(ROOT, file), "utf8");
   } catch {
-    specs = [];
+    source = null;
   }
+  const specs = source === null ? [] : importSpecifiers(file, source);
   specifierCache.set(file, specs);
   return specs;
 }
