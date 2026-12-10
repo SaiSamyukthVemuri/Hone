@@ -3,7 +3,7 @@
   "migrations": {
     "count": 314,
     "last": "0452_client_rebooking_reminders.sql",
-    "sha256": "4aea9b5b0ae2efea64133503802343e27f5f397f456c1bad0ebd487a44e0dd82"
+    "sha256": "6b4c3f792ad140de9394e899fe280ab0bf35e6423328ccd813cb609cc0b81039"
   },
   "public": {
     "tables": [
@@ -212,6 +212,7 @@
       "appointment_settlements_server_timestamps",
       "appointment_settlements_visit_bill_guard",
       "appointment_transition_allowed",
+      "appointments_rebooking_reminder_claim_guard",
       "approve_client_id_photo_wording",
       "archive_treatment_image",
       "assert_block_in_session",
@@ -291,6 +292,7 @@
       "client_personal_notes_set_studio_id",
       "clients_erase_waitlist_decline_answers",
       "clients_identity_guard",
+      "clients_optional_email_opt_out_guard",
       "clients_portrait_integrity",
       "clients_portrait_pointer_frozen",
       "clients_sms_permission_guard",

@@ -265,6 +265,74 @@ describe("0452 isolation and authority", () => {
     expect(r.rows[0].send_rebooking_reminders).toBe(true);
   });
 
+  it("an owner session cannot clear or move a client's opt-out; the service-role command still records it", async () => {
+    const s = await studio("optout-guard");
+    const r = await asRole("service_role", (q) => q(`select public.record_client_optional_email_opt_out($1, $2) as ok`, [s.studioId, s.clientId]));
+    expect(r.rows[0].ok).toBe(true);
+    await adminQuery(`select public.record_client_optional_email_opt_out($1, $2)`, [s.studioId, s.clientId]);
+    const before = (await adminQuery(`select optional_email_opted_out_at as t from public.clients where id = $1`, [s.clientId])).rows[0].t as Date;
+    expect(before).not.toBeNull();
+    await expect(
+      asUser(s.userId, (q) => q(`update public.clients set optional_email_opted_out_at = null where id = $1`, [s.clientId])),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(
+      asUser(s.userId, (q) => q(`update public.clients set optional_email_opted_out_at = now() + interval '1 day' where id = $1`, [s.clientId])),
+    ).rejects.toMatchObject({ code: "23514" });
+    const again = await adminQuery(`select public.record_client_optional_email_opt_out($1, $2) as ok`, [s.studioId, s.clientId]);
+    expect(again.rows[0].ok).toBe(true);
+    const after = (await adminQuery(`select optional_email_opted_out_at as t from public.clients where id = $1`, [s.clientId])).rows[0].t as Date;
+    expect(after.toISOString()).toBe(before.toISOString());
+  });
+
+  it("an owner session recording an opt-out gets the database clock, not a chosen time", async () => {
+    const s = await studio("optout-member");
+    await asUser(s.userId, (q) => q(`update public.clients set optional_email_opted_out_at = '2001-01-01T00:00:00Z' where id = $1`, [s.clientId]));
+    const t = (await adminQuery(`select optional_email_opted_out_at as t from public.clients where id = $1`, [s.clientId])).rows[0].t as Date;
+    expect(t.getUTCFullYear()).toBeGreaterThan(2001);
+  });
+
+  it("an owner session cannot reset or rewind the sent marker, so a reminded gap stays closed", async () => {
+    const s = await studio("sent-guard");
+    const a = await appt(s.studioId, s.clientId, dueNow(), "completed");
+    const won = await adminQuery(`select public.claim_email_send($1, 'rebooking_reminder') as won`, [a]);
+    expect(won.rows[0].won).toBe(true);
+    await adminQuery(`select public.record_email_result($1, 'rebooking_reminder', true)`, [a]);
+    for (const sql of [
+      `update public.appointments set rebooking_reminder_sent_at = null where id = $1`,
+      `update public.appointments set rebooking_reminder_sent_at = rebooking_reminder_sent_at - interval '1 year' where id = $1`,
+      `update public.appointments set rebooking_reminder_send_attempts = 0, rebooking_reminder_claimed_at = null where id = $1`,
+    ]) {
+      await expect(asUser(s.userId, (q) => q(sql, [a])), sql).rejects.toMatchObject({ code: "42501" });
+    }
+    const row = await adminQuery(`select rebooking_reminder_sent_at is not null as sent from public.appointments where id = $1`, [a]);
+    expect(row.rows[0].sent).toBe(true);
+    expect(await listed(s.studioId)).toEqual([]);
+  });
+
+  it("the claim-column guard holds on its own, even if a later grant and policy let browser sessions update appointments", async () => {
+    const s = await studio("sent-guard-grant");
+    const a = await appt(s.studioId, s.clientId, dueNow(), "completed");
+    await adminQuery(`update public.appointments set rebooking_reminder_sent_at = now() where id = $1`, [a]);
+    const c = new Client({ connectionString: resolveLocalDbUrl() });
+    await c.connect();
+    try {
+      await c.query("begin");
+      await c.query("grant update (rebooking_reminder_sent_at) on public.appointments to authenticated");
+      await c.query("create policy hon223_tmp_member_update on public.appointments for update to authenticated using (true) with check (true)");
+      await c.query("set local role authenticated");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: s.userId, role: "authenticated" })]);
+      await expect(c.query(`update public.appointments set rebooking_reminder_sent_at = null where id = $1 returning id`, [a])).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await c.query("rollback").catch(() => undefined);
+      await c.end();
+    }
+    const priv = await adminQuery(
+      `select has_column_privilege('authenticated', 'public.appointments', 'rebooking_reminder_sent_at', 'UPDATE') as p,
+              (select count(*)::int from pg_policy where polname = 'hon223_tmp_member_update') as tmp`,
+    );
+    expect(priv.rows[0]).toEqual({ p: false, tmp: 0 });
+  });
+
   it("no browser role can call the new commands", async () => {
     const id = randomUUID();
     const calls = [

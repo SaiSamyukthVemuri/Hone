@@ -17,12 +17,14 @@
 --        The client's opt-out of optional (non-appointment) email, stamped by
 --        the unsubscribe link in the reminder through
 --        record_client_optional_email_opt_out. Appointment confirmations and
---        reminders do not read it.
+--        reminders do not read it. Terminal: a guard trigger refuses any change
+--        once it is set, for every role (the 0211 SMS-STOP rule).
 --
 --   3. public.appointments.rebooking_reminder_{send_attempts,claimed_at,sent_at}
 --        "Once per gap" is keyed on the client's last completed visit: the
 --        claim columns live on THAT appointment. A later visit opens a new gap
---        with its own columns.
+--        with its own columns. A guard trigger refuses any change to them by
+--        anon or authenticated, so a reminded gap cannot be reopened.
 --
 --   4. claim_email_send / record_email_result gain a 'rebooking_reminder'
 --      branch. The five existing branches are reproduced verbatim from 0098.
@@ -106,6 +108,49 @@ alter table public.clients
 comment on column public.clients.optional_email_opted_out_at is
   'HON-223: the client opted out of optional email (rebooking reminders). Appointment email does not read it.';
 
+-- An opt-out is terminal, for every role, as 0211 makes an SMS STOP terminal. A browser session (anon /
+-- authenticated, owners included) may record one, stamped on the database clock, but never clear or move it.
+create or replace function public.clients_optional_email_opt_out_guard()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_member constant boolean := current_user in ('anon', 'authenticated');
+begin
+  if tg_op = 'INSERT' then
+    if v_member and new.optional_email_opted_out_at is not null then
+      new.optional_email_opted_out_at := pg_catalog.now();
+    end if;
+    return new;
+  end if;
+
+  if old.optional_email_opted_out_at is not null
+     and new.optional_email_opted_out_at is distinct from old.optional_email_opted_out_at then
+    raise exception 'clients: an optional-email opt-out is terminal and its time is immutable'
+      using errcode = 'check_violation';
+  end if;
+
+  if v_member
+     and old.optional_email_opted_out_at is null
+     and new.optional_email_opted_out_at is not null then
+    new.optional_email_opted_out_at := pg_catalog.now();
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.clients_optional_email_opt_out_guard() from public;
+revoke all on function public.clients_optional_email_opt_out_guard() from anon;
+revoke all on function public.clients_optional_email_opt_out_guard() from authenticated;
+revoke all on function public.clients_optional_email_opt_out_guard() from service_role;
+
+create trigger clients_optional_email_opt_out_guard_trg
+  before insert or update of optional_email_opted_out_at
+  on public.clients
+  for each row
+  execute function public.clients_optional_email_opt_out_guard();
+
 create or replace function public.record_client_optional_email_opt_out(
   p_studio_id uuid,
   p_client_id uuid
@@ -146,6 +191,36 @@ alter table public.appointments
 
 comment on column public.appointments.rebooking_reminder_claimed_at is
   'HON-223: held by claim_email_send before the provider call; cleared by record_email_result. Stale after 5 minutes.';
+
+-- The claim columns are written only by claim_email_send / record_email_result (SECURITY DEFINER) and the
+-- service role. A browser session can never change them, so a gap that was already reminded cannot be reopened.
+create or replace function public.appointments_rebooking_reminder_claim_guard()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if current_user in ('anon', 'authenticated')
+     and (new.rebooking_reminder_sent_at is distinct from old.rebooking_reminder_sent_at
+          or new.rebooking_reminder_send_attempts is distinct from old.rebooking_reminder_send_attempts
+          or new.rebooking_reminder_claimed_at is distinct from old.rebooking_reminder_claimed_at) then
+    raise exception 'appointments: rebooking reminder delivery state is written only by the claim pair (role %)',
+      current_user using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.appointments_rebooking_reminder_claim_guard() from public;
+revoke all on function public.appointments_rebooking_reminder_claim_guard() from anon;
+revoke all on function public.appointments_rebooking_reminder_claim_guard() from authenticated;
+revoke all on function public.appointments_rebooking_reminder_claim_guard() from service_role;
+
+create trigger appointments_rebooking_reminder_claim_guard_trg
+  before update of rebooking_reminder_sent_at, rebooking_reminder_send_attempts, rebooking_reminder_claimed_at
+  on public.appointments
+  for each row
+  execute function public.appointments_rebooking_reminder_claim_guard();
 
 -- ---------------------------------------------------------------------------
 -- 4. The one eligibility predicate, and the candidate list

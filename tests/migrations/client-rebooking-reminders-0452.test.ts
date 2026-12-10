@@ -45,6 +45,14 @@ describe("0452 grants", () => {
       }
     }
   });
+  it("revokes both guard trigger functions from every role and grants them to no one", () => {
+    for (const f of ["clients_optional_email_opt_out_guard()", "appointments_rebooking_reminder_claim_guard()"]) {
+      for (const r of ["public", "anon", "authenticated", "service_role"]) {
+        expect(U).toContain(`revoke all on function public.${f} from ${r};`);
+      }
+      expect(U).not.toMatch(new RegExp(`grant [^;]*${f.replace(/[()]/g, "\\$&")}`));
+    }
+  });
   it("grants the callable ones to service_role only and the trigger function to no one", () => {
     for (const f of NEW.slice(1)) expect(U).toContain(`grant execute on function public.${f} to service_role;`);
     expect(U).not.toMatch(/grant [^;]*guard_rebooking_reminder_activation/);
@@ -100,6 +108,21 @@ describe("0452 setting", () => {
   });
 });
 
+describe("0452 guards", () => {
+  it("an opt-out is terminal for every role, and a browser session's opt-out is stamped by the database clock", () => {
+    const g = fnBody(UP, "clients_optional_email_opt_out_guard");
+    expect(g).toContain("old.optional_email_opted_out_at is not null");
+    expect(g).toContain("an optional-email opt-out is terminal");
+    expect(g).toContain("new.optional_email_opted_out_at := pg_catalog.now();");
+    expect(U).toMatch(/before insert or update of optional_email_opted_out_at\s+on public\.clients/);
+  });
+  it("a browser session cannot change any rebooking claim column", () => {
+    const g = fnBody(UP, "appointments_rebooking_reminder_claim_guard");
+    for (const c of ["rebooking_reminder_sent_at", "rebooking_reminder_send_attempts", "rebooking_reminder_claimed_at"]) expect(g).toContain(`new.${c} is distinct from old.${c}`);
+    expect(U).toMatch(/before update of rebooking_reminder_sent_at, rebooking_reminder_send_attempts, rebooking_reminder_claimed_at\s+on public\.appointments/);
+  });
+});
+
 describe("0452 down", () => {
   it("refuses while any studio has the reminders on, and drops what 0452 added", () => {
     expect(DOWN.indexOf("send_rebooking_reminders)")).toBeGreaterThan(-1);
@@ -109,6 +132,8 @@ describe("0452 down", () => {
       "drop function public.rebooking_reminder_is_due(uuid, timestamptz);",
       "drop function public.record_client_optional_email_opt_out(uuid, uuid);",
       "drop trigger studios_guard_rebooking_reminder_trg on public.studios;",
+      "drop trigger clients_optional_email_opt_out_guard_trg on public.clients;",
+      "drop trigger appointments_rebooking_reminder_claim_guard_trg on public.appointments;",
       "drop column optional_email_opted_out_at;",
       "drop column send_rebooking_reminders;",
     ]) expect(DOWN).toContain(d);

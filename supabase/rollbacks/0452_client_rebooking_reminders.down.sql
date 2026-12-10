@@ -139,6 +139,10 @@ drop function public.list_due_rebooking_reminders(uuid, integer);
 drop function public.rebooking_reminder_is_due(uuid, timestamptz);
 drop function public.record_client_optional_email_opt_out(uuid, uuid);
 drop trigger studios_guard_rebooking_reminder_trg on public.studios;
+drop trigger clients_optional_email_opt_out_guard_trg on public.clients;
+drop function public.clients_optional_email_opt_out_guard();
+drop trigger appointments_rebooking_reminder_claim_guard_trg on public.appointments;
+drop function public.appointments_rebooking_reminder_claim_guard();
 drop function public.guard_rebooking_reminder_activation();
 
 alter table public.appointments
