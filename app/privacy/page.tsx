@@ -94,13 +94,16 @@ export default function PrivacyPolicyPage() {
       <H3 id="from-practitioners-directly">From practitioners directly</H3>
       <UL>
         <li>Name, email address, phone number</li>
-        <li>Login credentials (passwords are hashed, never stored in plaintext)</li>
+        <li>
+          Sign-in details: your email address, or your Google account if you
+          sign in with Google. Hone signs you in with one-time email links or
+          Google, and does not ask for or store passwords.
+        </li>
         <li>Studio name, business address, business contact info</li>
         <li>
-          Billing information for a paid Hone plan. Stripe, our payment
-          processor, handles card details; Hone does not store full card
-          numbers. We keep billing records such as the plan, invoices and
-          payment status.
+          Billing information for your Hone plan, such as the plan and
+          invoices. Where a card is used, Stripe, our payment processor,
+          handles the card details, and Hone does not store full card numbers.
         </li>
       </UL>
 
@@ -225,7 +228,10 @@ export default function PrivacyPolicyPage() {
         <li>Respond to support requests</li>
         <li>Detect and prevent fraud, abuse, and security incidents</li>
         <li>Comply with legal obligations</li>
-        <li>Improve the service through aggregate, anonymized analysis</li>
+        <li>
+          Improve the service through aggregate analysis of pseudonymous usage
+          events (see section 7.2)
+        </li>
       </UL>
       <P>
         <strong>We do not:</strong>
@@ -344,8 +350,9 @@ export default function PrivacyPolicyPage() {
         <li>Email delivery: Resend</li>
         <li>Text messages: Twilio, when a studio turns text messages on</li>
         <li>
-          Payments: Stripe, for Hone subscription billing and, when a studio
-          turns them on, client payments
+          Payments: Stripe, for client payments when a studio turns them on.
+          When online plans launch, Stripe will also handle Hone&rsquo;s own
+          billing.
         </li>
         <li>Error monitoring: Sentry</li>
         <li>Product analytics: PostHog</li>

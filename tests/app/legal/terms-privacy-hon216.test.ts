@@ -72,35 +72,69 @@ describe("HON-216: Terms prices match the pricing page source", () => {
   });
 });
 
-describe("HON-216: Terms billing matches the HON-89 subscription rules", () => {
+describe("HON-216: Terms billing is true today and states the HON-89 rules for online plans", () => {
   const billing = TERMS.slice(TERMS.indexOf('id="payment-and-billing"'), TERMS.indexOf('id="termination"'));
+  const online = TERMS.slice(TERMS.indexOf('id="online-plans"'), TERMS.indexOf('id="price-changes"'));
 
-  it("a failed renewal keeps full use for 7 days", () => {
-    expect(billing).toMatch(/keeps\s+full use of Hone for 7 days after the payment fails/);
+  it("says online plans are not available and studios pay by written agreement", () => {
+    expect(billing).toMatch(/Online plans and self-service checkout are not yet\s+available/);
+    expect(billing).toMatch(/subscribes to Hone by written agreement with us/);
+  });
+
+  it("the HON-89 rules sit in a section that is only about online plans, in the future tense", () => {
+    expect(online.length).toBeGreaterThan(500);
+    expect(online).toMatch(/When online plans launch/);
+    expect(online).toMatch(/these rules will apply\s+to a plan bought online/);
+  });
+
+  it("a failed payment keeps full use for 7 days", () => {
+    expect(online).toMatch(/will\s+keep full use of Hone for 7 days after the payment fails/);
   });
 
   it("after the deadline only new bookings and new chart entries stop", () => {
-    expect(billing).toMatch(/cannot add new bookings or new chart entries/);
-    expect(billing).toMatch(/still see existing records/);
-    expect(billing).toMatch(/export the\s+studio&rsquo;s data/);
+    expect(online).toMatch(/not be able to add new bookings or new chart entries/);
+    expect(online).toMatch(/still see existing records/);
+    expect(online).toMatch(/export the\s+studio&rsquo;s data/);
   });
 
   it("payment restores the same studio, staff and records", () => {
-    expect(billing).toMatch(/Your studio, staff and\s+records stay as they were/);
+    expect(online).toMatch(/Your studio, staff\s+and records will stay as they were/);
   });
 
   it("cancellation takes effect at the end of the paid period and can be undone", () => {
-    expect(billing).toMatch(/takes effect at the end of the\s+period you have already paid for/);
-    expect(billing).toMatch(/undo the cancellation/);
-  });
-
-  it("never says nonpayment suspends or deletes the account", () => {
-    expect(billing).not.toMatch(/suspend (your|the) account/i);
-    expect(billing).not.toMatch(/delete/i);
+    expect(online).toMatch(/will take effect at the end of the period you have already paid for/);
+    expect(online).toMatch(/undo the cancellation/);
   });
 
   it("keeps studio-to-client payments outside this section", () => {
     expect(billing).toMatch(/separate\s+from the payments your studio takes from its own clients/);
+  });
+});
+
+describe("HON-216: nowhere do the Terms let unpaid fees suspend the account", () => {
+  const termination = TERMS.slice(TERMS.indexOf('id="termination"'), TERMS.indexOf('id="disclaimers"'));
+  const suspendList = termination.slice(
+    termination.indexOf("We may suspend or terminate your account if"),
+    termination.indexOf("</UL>"),
+  );
+
+  it("the suspension grounds in section 9 do not include fees", () => {
+    expect(suspendList.length).toBeGreaterThan(50);
+    expect(suspendList).not.toMatch(/fee|pay/i);
+  });
+
+  it("section 9 sends unpaid fees to the agreement or section 8.3 and rules out suspension", () => {
+    expect(termination).toMatch(/Unpaid fees are handled under your written agreement/);
+    expect(termination).toMatch(/We do not suspend your account for unpaid fees/);
+  });
+
+  it("no sentence anywhere ties suspending the account to payment", () => {
+    const text = TERMS.replace(/\{" "\}/g, " ").replace(/<\/?(P|li|UL|H2|H3)\b[^>]*>/g, ". ").replace(/\s+/g, " ");
+    for (const sentence of text.split(/(?<=[.:])\s/)) {
+      if (/suspend/i.test(sentence) && !/do not suspend/i.test(sentence)) {
+        expect(sentence, sentence).not.toMatch(/fee|payment|unpaid|nonpayment/i);
+      }
+    }
   });
 });
 

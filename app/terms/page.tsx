@@ -220,8 +220,9 @@ export default function TermsOfServicePage() {
         <li>Email delivery: Resend</li>
         <li>Text messages: Twilio, when a studio turns text messages on</li>
         <li>
-          Payments: Stripe, for subscription billing and, when a studio turns
-          them on, client payments
+          Payments: Stripe, for client payments when a studio turns them on.
+          When online plans launch, Stripe will also handle Hone&rsquo;s own
+          billing.
         </li>
         <li>Error monitoring: Sentry</li>
         <li>Product analytics: PostHog</li>
@@ -305,7 +306,18 @@ export default function TermsOfServicePage() {
         <strong>This section is about what your studio pays Hone.</strong>
       </P>
 
-      <H3 id="plans-and-prices">8.1 Plans and prices</H3>
+      <H3 id="how-studios-pay-today">8.1 How studios pay today</H3>
+      <P>
+        <strong>
+          There is no automated Hone subscription billing system at this time.
+        </strong>{" "}
+        Online plans and self-service checkout are not yet available. Today, a
+        studio subscribes to Hone by written agreement with us. Fees are
+        agreed directly with you as a participating studio, and that agreement
+        sets what you pay and how you pay it.
+      </P>
+
+      <H3 id="plans-and-prices">8.2 Plans and prices</H3>
       <P>Hone&rsquo;s published plans are:</P>
       <UL>
         <li>Solo: US$49/month, for one practitioner</li>
@@ -313,107 +325,97 @@ export default function TermsOfServicePage() {
         <li>Larger studios: priced by agreement with us</li>
       </UL>
       <P>
-        All prices are in US dollars (USD). If tax applies to your
-        subscription, it is shown on your invoice.
-      </P>
-      <P>
-        If your studio uses Hone under a separate written agreement with us,
-        that agreement sets what you pay. Where it differs from this section,
+        All prices are in US dollars (USD). If tax applies, it will be shown on
+        your invoice. Where your written agreement differs from this section,
         the agreement applies.
       </P>
 
-      <H3 id="paying-online">8.2 Paying for a plan online</H3>
+      <H3 id="online-plans">8.3 When online plans launch</H3>
       <P>
-        If you subscribe to a plan online, you pay by card through Stripe, our
-        payment processor. We do not store your full card number.
+        We plan to offer these plans online. Before we do, we will update these
+        Terms and tell existing studios. From then on, these rules will apply
+        to a plan bought online:
       </P>
-      <P>
-        Your subscription is billed monthly, in advance. It renews
-        automatically each month until you cancel it. By subscribing, you
-        authorize us to charge your card for each renewal.
-      </P>
-
-      <H3 id="failed-payments">8.3 Failed payments</H3>
-      <P>
-        If a renewal payment fails, we tell the studio owner. Your studio keeps
-        full use of Hone for 7 days after the payment fails. Stripe may retry
-        the payment during that time.
-      </P>
-      <P>If the invoice is still unpaid after those 7 days:</P>
       <UL>
         <li>
-          Your studio cannot add new bookings or new chart entries. Chart
-          entries for appointments booked before that point can still be
-          added.
+          You will pay by card through Stripe, our payment processor. We will
+          not store your full card number.
         </li>
         <li>
-          Your team can still see existing records, according to each
-          person&rsquo;s role.
+          The plan will be billed monthly, in advance, and will continue each
+          month until you cancel it. You will authorize us to charge your card
+          for each month.
         </li>
         <li>
-          The studio owner can still reach billing, pay the invoice and export
-          the studio&rsquo;s data.
+          If a monthly payment fails, we will tell the studio owner. Your studio
+          will keep full use of Hone for 7 days after the payment fails, and
+          Stripe may retry the payment during that time.
+        </li>
+        <li>
+          If the invoice is still unpaid after those 7 days, your studio will
+          not be able to add new bookings or new chart entries. Chart entries
+          for appointments booked before that point will still be possible.
+          Your team will still see existing records, according to each
+          person&rsquo;s role. The studio owner will still reach billing, pay
+          the invoice and export the studio&rsquo;s data.
+        </li>
+        <li>
+          Once the invoice is paid, these limits will end. Your studio, staff
+          and records will stay as they were.
+        </li>
+        <li>
+          The studio owner will be able to cancel at any time. Cancellation
+          will take effect at the end of the period you have already paid for.
+          Until then, your studio will keep full use of Hone, and the owner will
+          be able to undo the cancellation.
+        </li>
+        <li>
+          Cancelling will not refund the current month, and we will not charge
+          you again after the cancellation takes effect.
+        </li>
+        <li>
+          After the paid period ends, your studio will not be able to add new
+          bookings or new chart entries. Your team will still see existing
+          records, and the owner will still be able to export the
+          studio&rsquo;s data and subscribe again. Your studio, staff and
+          records will be kept.
         </li>
       </UL>
-      <P>
-        Once the invoice is paid, these limits end. Your studio, staff and
-        records stay as they were.
-      </P>
 
-      <H3 id="cancelling">8.4 Cancelling</H3>
-      <P>
-        The studio owner can cancel the subscription in Hone&rsquo;s
-        subscription settings. Cancellation takes effect at the end of the
-        period you have already paid for. Until then, your studio keeps full
-        use of Hone, and the owner can undo the cancellation.
-      </P>
-      <P>
-        Cancelling does not refund the current month. We do not charge you
-        again after the cancellation takes effect.
-      </P>
-      <P>
-        After the paid period ends, your studio cannot add new bookings or new
-        chart entries. Your team can still see existing records, and the owner
-        can still export the studio&rsquo;s data. The owner can subscribe again
-        later. Your studio, staff and records are kept.
-      </P>
-
-      <H3 id="price-changes">8.5 Price changes</H3>
+      <H3 id="price-changes">8.4 Price changes</H3>
       <P>
         We may change our prices. We will email the studio owner at least 30
-        days before a new price applies to your subscription.
+        days before a new price applies to your studio.
       </P>
 
-      <H3 id="client-payments">8.6 Payments from your clients</H3>
+      <H3 id="client-payments">8.5 Payments from your clients</H3>
       <P>
         This section is
         separate from the payments your studio takes from its own clients
-        through Stripe. Those are governed by your own Stripe agreement and by the
-        policies you set for your clients. Nothing in this section changes how
-        client payments, refunds, or fees work.
+        through Stripe. Those are governed by your own Stripe agreement and by
+        the policies you set for your clients. Nothing in this section changes
+        how client payments, refunds, or fees work.
       </P>
 
       <H2 id="termination">9. Termination</H2>
       <P>
         You may terminate your account at any time by contacting
-        privacy@hone.care. To cancel a paid subscription, see section{" "}
-        <a href="#cancelling" className="underline">
-          8.4
-        </a>
-        .
+        privacy@hone.care.
       </P>
       <P>We may suspend or terminate your account if:</P>
       <UL>
         <li>You violate these Terms</li>
-        <li>
-          Fees you owe us stay unpaid after the steps in section{" "}
-          <a href="#failed-payments" className="underline">
-            8.3
-          </a>
-        </li>
         <li>Required by law</li>
         <li>We discontinue the service (with at least 90 days notice)</li>
       </UL>
+      <P>
+        Unpaid fees are handled under your written agreement or, for a plan
+        bought online, under section{" "}
+        <a href="#online-plans" className="underline">
+          8.3
+        </a>
+        . We do not suspend your account for unpaid fees.
+      </P>
       <P>
         On termination, you may export Your Data. After that, Your Data may be
         archived and removed from everyday use, subject to section{" "}
@@ -609,15 +611,18 @@ export default function TermsOfServicePage() {
 
       <H2 id="data-export">16. Data export and return on termination</H2>
       <P>
-        On termination of your account, you may request a copy of Your Data
-        within 30 days of termination by emailing privacy@hone.care.
+        While your account is open, the studio owner can download the
+        studio&rsquo;s records at any time from Hone&rsquo;s data settings, as
+        a ZIP of CSV files. The export lists what it includes and what it does
+        not yet carry, such as photos.
       </P>
       <P>
-        We will provide Your Data in a machine-readable format that we select
-        (typically CSV or JSON). We are not obligated to provide data in any
-        specific proprietary format, in a format compatible with any specific
-        third-party software, or with any specific data transformation or
-        restructuring.
+        For anything the export leaves out, email privacy@hone.care, before
+        termination or within 30 days after it. We will provide that data in a
+        machine-readable format that we select. We are not obligated to provide
+        data in any specific proprietary format, in a format compatible with
+        any specific third-party software, or with any specific data
+        transformation or restructuring.
       </P>
       <P>
         After termination we may archive Your Data and remove it from everyday
