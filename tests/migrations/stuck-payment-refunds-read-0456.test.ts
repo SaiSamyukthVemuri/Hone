@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import { STUCK_REFUND_EVENT, STUCK_REFUND_REASON_NOT_SENT, STUCK_REFUND_REASON_UNSETTLED } from "@/lib/billing/stuck-refund-sweep";
 import { isRepoMax } from "./helpers/migration-state";
 
 // 0456 (HON-123): SOURCE contract. Behaviour is proved on a real database by tests/db/stuck-payment-refunds-0456.db.test.ts.
@@ -35,6 +37,13 @@ describe("0456 up", () => {
   it("returns no free-text column", () => {
     const sel = U.slice(U.indexOf("select r.id"), U.indexOf("from public.payment_refunds"));
     expect(sel).not.toMatch(/reason|failure_message|note/);
+  });
+  it("skips a refund already alerted for its current stuck reason, using the sweep's own event and reason names", () => {
+    const skip = U.slice(U.indexOf("not exists"), U.indexOf("order by"));
+    expect(skip).toMatch(/from public\.ops_alerts a/);
+    expect(skip).toContain(`a.event = '${STUCK_REFUND_EVENT}'`);
+    expect(skip).toContain("a.safe_details->>'payment_refund_id' = r.id::text");
+    expect(skip).toContain(`case when nullif(r.stripe_refund_id, '') is null then '${STUCK_REFUND_REASON_NOT_SENT}' else '${STUCK_REFUND_REASON_UNSETTLED}' end`);
   });
   it("revokes EXECUTE from public, anon, authenticated and service_role by name, then grants service_role only", () => {
     const fn = "public.list_stuck_payment_refunds(timestamptz, integer)";

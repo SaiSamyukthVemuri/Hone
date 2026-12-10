@@ -5,8 +5,11 @@
 --
 -- WHAT IT DOES: adds ONE read-only SECURITY DEFINER function, list_stuck_payment_refunds(requested_before, limit), returning the card refunds still
 -- pending_stripe that were requested before the cutoff, oldest first, legacy mirror rows of a whole-payment refund included (marked legacy). It returns ids, money and timestamps only, never reason or any other free text.
+-- A refund that already has a payment_refund_needs_manual_review alert for its CURRENT stuck reason (refund_stuck_not_sent while no Stripe refund
+-- id is held, refund_stuck_unsettled once one is) is skipped, so a backlog larger than the sweep's limit reaches every refund on later runs
+-- instead of re-reading the same oldest rows. It reads ops_alerts for that check only and returns nothing from it.
 -- It writes nothing. EXECUTE is revoked from public, anon, authenticated and service_role by name, then granted to service_role only.
--- No table, policy or table grant changes.
+-- No table, policy, index or table grant changes.
 --
 -- Rollback: supabase/rollbacks/0456_stuck_payment_refunds_read.down.sql.
 
@@ -45,6 +48,13 @@ as $$
      and r.attempt_id is not null
      and p_requested_before is not null
      and r.requested_at < p_requested_before
+     and not exists (
+       select 1
+         from public.ops_alerts a
+        where a.event = 'payment_refund_needs_manual_review'
+          and a.safe_details->>'payment_refund_id' = r.id::text
+          and a.safe_details->>'stuck_reason' = case when nullif(r.stripe_refund_id, '') is null then 'refund_stuck_not_sent' else 'refund_stuck_unsettled' end
+     )
    order by r.requested_at, r.id
    limit least(greatest(coalesce(p_limit, 0), 0), 1000);
 $$;

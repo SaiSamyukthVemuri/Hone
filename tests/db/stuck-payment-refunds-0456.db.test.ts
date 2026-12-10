@@ -7,6 +7,7 @@ import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario
 type Row = Record<string, unknown>;
 const created: string[] = [];
 afterAll(async () => {
+  await adminQuery(`delete from public.ops_alerts where id = any($1::uuid[])`, [alerted]).catch(() => undefined);
   for (const id of created) {
     await adminQuery(`alter table public.payment_refunds disable trigger payment_refunds_guard_trg`).catch(() => undefined);
     await adminQuery(`delete from public.payment_refunds where studio_id = $1`, [id]).catch(() => undefined);
@@ -37,6 +38,14 @@ async function pendingRefund(): Promise<{ s: PaymentScenario; attempt: string; r
   expect(r.result).toBe("requested");
   return { s, attempt, refund: r.refund_id as string };
 }
+const alerted: string[] = [];
+const alert = async (refund: string, stuckReason: string, studioId: string | null = null, event = "payment_refund_needs_manual_review") => {
+  const id = (await adminQuery(
+    `insert into public.ops_alerts (severity, event, message, studio_id, safe_details) values ('critical', $1, 'synthetic', $2, jsonb_build_object('payment_refund_id', $3::text, 'stuck_reason', $4::text)) returning id`,
+    [event, studioId, refund, stuckReason],
+  )).rows[0].id as string;
+  alerted.push(id);
+};
 const later = () => new Date(Date.now() + 60_000).toISOString();
 const earlier = () => new Date(Date.now() - 3600_000).toISOString();
 const list = (before: string, id: string, limit = 1000) =>
@@ -75,6 +84,26 @@ describe("0456 list_stuck_payment_refunds", () => {
     expect(capped.rows[0].n).toBeLessThanOrEqual(1000);
     const nul = await asRole("service_role", (q) => q(`select count(*)::int n from public.list_stuck_payment_refunds(null, 10)`));
     expect(nul.rows[0].n).toBe(0);
+  });
+  it("a refund already alerted for its CURRENT stuck reason is skipped, so a backlog past the limit still reaches every refund on later runs", async () => {
+    const { s, refund } = await pendingRefund();
+    const other = await pendingRefund();
+    await alert(other.refund, "refund_stuck_not_sent");
+    await alert(refund, "refund_stuck_unsettled");
+    expect(await list(later(), refund)).toHaveLength(1);
+    await alert(refund, "refund_stuck_not_sent", s.studioId);
+    expect(await list(later(), refund)).toEqual([]);
+    const re = `re_${tok()}`;
+    await adminQuery(`select * from public.record_refund_sent($1,$2)`, [refund, re]);
+    expect((await list(later(), refund))[0]).toMatchObject({ stripe_refund_id: re });
+    await alert(refund, "refund_stuck_unsettled");
+    expect(await list(later(), refund)).toEqual([]);
+    expect(await list(later(), other.refund)).toEqual([]);
+  });
+  it("NEGATIVE: an alert under another event does not hide a stuck refund", async () => {
+    const { refund } = await pendingRefund();
+    await alert(refund, "refund_stuck_not_sent", null, "some_other_event");
+    expect(await list(later(), refund)).toHaveLength(1);
   });
   it("only the service role may call it: anon, authenticated and the studio owner are refused", async () => {
     const { s } = await pendingRefund();
