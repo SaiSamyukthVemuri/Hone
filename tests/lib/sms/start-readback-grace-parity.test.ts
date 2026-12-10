@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkAppointmentSmsPermission, readTextingResumes } from "@/lib/sms/consent-ledger-store";
 import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_ENV } from "@/lib/sms/legacy-consent-grace";
 import type { SmsType } from "@/lib/types/database";
+import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const PHONE = "+16475551234";
 const SENDER = "+16045550100";
@@ -20,7 +21,12 @@ function legacyClientAfterStopStart(): SupabaseClient {
   };
   const row = { studio_id: STUDIO, sms_consent_at: "2026-01-01T00:00:00.000Z", sms_opted_out_at: STOP_AT, sms_opt_out_source: "twilio_stop", archived_at: null };
   return {
-    rpc: (fn: string) => Promise.resolve(fn === "sms_send_permission_facts" ? { data: facts, error: null } : { data: null, error: { message: fn } }),
+    rpc: (fn: string, args?: Record<string, unknown>) =>
+      Promise.resolve(
+        fn === "sms_send_permission_facts"
+          ? { data: { ...facts, keywords: withRowStampFacts(facts.keywords, args?.p_row_stop_at) }, error: null }
+          : { data: null, error: { message: fn } },
+      ),
     from: () => {
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;

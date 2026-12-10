@@ -246,13 +246,17 @@ as $$
                -- the pair's latest STOP has no later START, by SEQUENCE
                'stop_stands', k.stop_seq is not null and (k.start_seq is null or k.start_seq < k.stop_seq),
                -- a START on this sender later than the client row's stamp (microseconds; a tie is not later)
-               'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false)))
+               'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false),
+               -- one of this sender's STOPs wrote the row stamp: the route stamps the STOP's own time, cut to milliseconds
+               'stop_wrote_row_stamp', coalesce(k.wrote_row_stamp, false)))
         from (
           select s.sender_e164,
                  max(s.seq) filter (where s.kind = 'stop')          as stop_seq,
                  max(s.seq) filter (where s.kind = 'start')         as start_seq,
                  max(s.occurred_at) filter (where s.kind = 'stop')  as last_stop_at,
-                 max(s.occurred_at) filter (where s.kind = 'start') as last_start_at
+                 max(s.occurred_at) filter (where s.kind = 'start') as last_start_at,
+                 bool_or(s.kind = 'stop'
+                         and date_trunc('milliseconds', s.occurred_at) = date_trunc('milliseconds', p_row_stop_at)) as wrote_row_stamp
             from public.sms_keyword_events s
            where v.phone is not null and s.phone_e164 = v.phone
            group by s.sender_e164
@@ -264,10 +268,9 @@ $$;
 
 -- The provider's own block (Twilio error 21610, an unsubscribed recipient): the carrier or Twilio already blocks this (sender, phone), so
 -- Hone records it as a STOP on that sender, which only a START from that phone to that sender lifts. Idempotent while it stands: nothing
--- is written while the pair's latest STOP is newer than its latest START AND newer than the phone's latest worded consent. A 21610 that
--- arrives AFTER a fresh VERIFIED consent (which lifts an unknown-sender STOP for that studio) or after a START is a fresh fact and writes a new STOP,
--- so the verdict blocks again instead of every later reminder failing at the provider. A NULL sender (a Messaging Service whose number
--- is unknown) is kept as an unknown-sender STOP.
+-- is written while the pair's latest STOP has no later START. A 21610 that arrives after a START is a fresh fact and writes a new STOP,
+-- so the verdict blocks again instead of every later reminder failing at the provider. No consent lifts any STOP. A NULL sender (a
+-- Messaging Service whose number is unknown) is kept as an unknown-sender STOP.
 -- Returns 'recorded' | 'already_stopped' | 'nothing_to_stop' (no usable phone).
 create or replace function public.record_sms_provider_stop(
   p_sender text,
@@ -280,26 +283,20 @@ as $$
 declare
   v_phone  text := public.sms_normalized_phone(coalesce(p_phone, ''));
   v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
-  v_stop      timestamptz;
   v_stop_seq  bigint;
   v_start_seq bigint;
-  v_consent   timestamptz;
 begin
   if v_phone is null then
     return 'nothing_to_stop';
   end if;
   -- The same phone-wide lock as record_sms_keyword, so a provider STOP and an inbound STOP or START for this phone never interleave.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
-  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start'),
-         max(k.occurred_at) filter (where k.kind = 'stop')
-    into v_stop_seq, v_start_seq, v_stop
+  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+    into v_stop_seq, v_start_seq
     from public.sms_keyword_events k
    where k.phone_e164 = v_phone and k.sender_e164 is not distinct from v_sender;
-  -- Only a VERIFIED consent lifts an unknown-sender STOP, so only one can make a standing provider STOP stale.
-  select max(e.created_at) into v_consent from public.sms_consent_events e where e.phone_e164 = v_phone and e.phone_verified_at is not null;
-  -- Standing: by sequence within the pair. Stale: a verified consent later than the STOP (a cross-table comparison, microseconds, a tie is
-  -- not later).
-  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) and (v_consent is null or v_consent <= v_stop) then
+  -- Standing: by sequence within the pair.
+  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) then
     return 'already_stopped';
   end if;
   insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid)

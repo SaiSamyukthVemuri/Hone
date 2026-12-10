@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
-import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
+import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 import {
   send24hReminderSmsToClient,
   send2hReminderSmsToClient,
@@ -52,7 +52,7 @@ function admin(opts: { clients: Candidate[]; clientsReadFails?: boolean; prospec
       if (fn === "waitlist_prospect_suppression_candidates") return page(opts.prospects ?? []);
       const facts = permissionRpc(fn, args);
       if (facts && fn === "sms_send_permission_facts") {
-        return Promise.resolve({ data: { ...(facts.data as object), keywords: opts.keywords ?? [] }, error: null });
+        return Promise.resolve({ data: { ...(facts.data as object), keywords: withRowStampFacts(opts.keywords ?? [], args?.p_row_stop_at) }, error: null });
       }
       return Promise.resolve(facts ?? { data: true, error: null });
     },

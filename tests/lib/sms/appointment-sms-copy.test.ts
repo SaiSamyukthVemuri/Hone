@@ -43,7 +43,9 @@ describe("the waitlist notice beside the stored v2 question", () => {
     expect(n).toContain("Msg & data rates may apply");
     expect(n).toContain("Reply HELP for help, STOP to opt out");
     expect(n).toContain("STOP ends texts from Hone to this phone for every studio");
-    expect(n).toContain("reply START to the same number to turn them back on");
+    expect(n).toContain("waitlist texts included");
+    expect(n).toContain("START does not turn waitlist texts back on");
+    expect(n).not.toContain("turn them back on");
     expect(n).not.toContain("this studio's waitlist only");
     expect(n).toContain("Consent isn't a condition of joining");
   });
@@ -183,7 +185,8 @@ describe("the public opt-in page describes the STOP and START replies this branc
   });
   it("START is documented: only the number it was sent to, with both replies", () => {
     expect(page).toContain('<H3 id="reply-start">');
-    expect(page).toContain("START turns texts back on only from the number it was sent to");
+    expect(page).toContain("START turns appointment texts back on only from the number it was sent to");
+    expect(page).toContain("It never turns waitlist texts back on.");
     expect(page).toContain("{START_RESUMED_REPLY}");
     expect(page).toContain("{START_STILL_BLOCKED_REPLY}");
     expect(page).not.toMatch(/After STOP, no further texts are sent to that number\./);

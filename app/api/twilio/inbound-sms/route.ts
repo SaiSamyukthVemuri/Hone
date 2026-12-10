@@ -33,6 +33,7 @@ import {
 } from "@/lib/sms/consent-ledger-store";
 import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } from "@/lib/sms/consent-ledger";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 
 
@@ -159,9 +160,16 @@ export async function POST(req: Request): Promise<Response> {
       return twimlResponse(EMPTY_TWIML);
     }
     const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, to) : null;
+    const phoneWide =
+      readBack && readBack.ok
+        ? await lookupPhoneWideSuppression(startAdmin, from, { scope: "appointment", sender: normalizePhoneForSms(to) })
+        : null;
     const reply = chooseStartReply({
       outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
-      readBack: readBack && readBack.ok ? { resumes: readBack.resumes, stillBlocked: readBack.stillBlocked } : null,
+      readBack:
+        readBack && readBack.ok && phoneWide && phoneWide.ok
+          ? { resumes: readBack.resumes && !phoneWide.suppressed, stillBlocked: readBack.stillBlocked || phoneWide.suppressed }
+          : null,
     });
     logEvent("twilio_inbound_start", { messageSid, outcome: recorded, reply });
     if (reply === "resumed") return twimlResponse(messageTwiml(START_RESUMED_REPLY));

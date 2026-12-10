@@ -264,8 +264,9 @@ export default function SmsConsentPage() {
       </P>
       <H3 id="reply-start">A person replies START (or UNSTOP)</H3>
       <P>
-        START turns texts back on only from the number it was sent to, and only for the kinds of text the person had already agreed to. A STOP
-        sent to another of Hone&rsquo;s numbers keeps blocking that number until the person replies START to it too. YES does not count as START.
+        START turns appointment texts back on only from the number it was sent to, and only for the kinds of text the person had already
+        agreed to. It never turns waitlist texts back on. A STOP sent to another of Hone&rsquo;s numbers keeps blocking that number until the
+        person replies START to it too. YES does not count as START.
         Once Hone has checked that texts can go out again, it replies:
       </P>
       <P>

@@ -25,7 +25,7 @@ export const WAITLIST_SMS_AUDIENCE =
 
 export const WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
   `Texts come from Hone on behalf of the studio you are joining, about this waitlist only: ${WAITLIST_SMS_FREQUENCY}.`,
-  "Msg & data rates may apply. Reply HELP for help, STOP to opt out. STOP ends texts from Hone to this phone for every studio; reply START to the same number to turn them back on.",
+  "Msg & data rates may apply. Reply HELP for help, STOP to opt out. STOP ends texts from Hone to this phone for every studio, waitlist texts included. START does not turn waitlist texts back on.",
   "Consent isn't a condition of joining. If you say No, we email you instead and your place is the same.",
 ];
 
