@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 313,
-    "last": "0451_ops_alerts_operator_only.sql",
-    "sha256": "e9fb9dd6ba51ade81e84e9346f39c85ee79beb53f8869cb4a71cc2b0bf8f7d6b"
+    "count": 314,
+    "last": "0457_payment_refund_event_read.sql",
+    "sha256": "00cda3ee2344db3373d2d380b25d69d039d01809ac494610b3e9752b45a9191e"
   },
   "public": {
     "tables": [
@@ -508,6 +508,7 @@
       "public_booking_tz_offset_minutes",
       "public_cancel_appointment_with_token",
       "public_reschedule_slot_candidates",
+      "read_payment_refund_for_event",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",
       "read_waitlist_followups",

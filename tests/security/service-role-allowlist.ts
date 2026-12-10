@@ -339,7 +339,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/billing/payment-refund-event-settle.ts",
     purpose: "Webhook settlement of Hone's own pending card refund (HON-122).",
-    why: "Service-role reads the payment_refunds row and its attempt and calls record_refund_sent / finish_payment_refund (service_role only), from the signed Stripe webhook after the event is bound to its attempt; the attempt read is scoped to the refund row's studio_id, and nothing is written unless Stripe's retrieved refund matches the row.",
+    why: "Service-role reads the payment_refunds row through the service_role-only read_payment_refund_for_event() (0457; ids, money and status, never the reason; service_role has no table privilege) and its attempt, and calls record_refund_sent / finish_payment_refund (service_role only), from the signed Stripe webhook after the event is bound to its attempt; the attempt read is scoped to the refund row's studio_id, and nothing is written unless Stripe's retrieved refund matches the row.",
     scopeGuard: '.eq("studio_id"',
   },
   {
