@@ -3,7 +3,7 @@
   "migrations": {
     "count": 312,
     "last": "0449_sms_destination_blocks.sql",
-    "sha256": "69a9aeb0c0ad02a244ae21ef577966521c6cf68ca6ff5247f7f0feaad92ffe87"
+    "sha256": "f553b6a1443b6a145ba848bb1fab6d60a8b9f299f6452beb4c2bc627b19e5a0c"
   },
   "public": {
     "tables": [
@@ -103,6 +103,7 @@
       "sessions",
       "sms_destination_blocks",
       "sms_outbound_messages",
+      "sms_send_destinations",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
@@ -290,6 +291,7 @@
       "client_note_drafts_guard",
       "client_note_drafts_set_studio_id",
       "client_personal_notes_set_studio_id",
+      "clients_erase_sms_destination",
       "clients_erase_waitlist_decline_answers",
       "clients_identity_guard",
       "clients_portrait_integrity",
@@ -461,6 +463,7 @@
       "my_pending_invitation",
       "my_pending_invitations",
       "new_client_waitlist_entries_erase_on_remove",
+      "new_client_waitlist_entries_erase_sms_destination",
       "new_client_waitlist_entries_record_event",
       "new_client_waitlist_entries_server_timestamps",
       "new_client_waitlist_entries_transition_guard",
@@ -469,6 +472,7 @@
       "new_client_waitlist_invitations_no_delete",
       "new_client_waitlist_invitations_server_timestamps",
       "new_client_waitlist_resolve_owner",
+      "note_sms_send_destination",
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
@@ -688,6 +692,7 @@
       "show_studio_service",
       "sms_destination_blocked",
       "sms_destination_digest",
+      "sms_destination_erase_for_number",
       "sms_normalized_phone",
       "sms_outbound_messages_identity_guard",
       "sms_outbound_messages_open_incident",

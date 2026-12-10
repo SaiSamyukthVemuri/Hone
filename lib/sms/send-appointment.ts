@@ -29,7 +29,7 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
-import { isSmsDestinationBlocked } from "./destination-block";
+import { isSmsDestinationBlocked, noteSmsSendDestination } from "./destination-block";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
@@ -547,6 +547,7 @@ async function sendWithLedgerRow(args: {
     null,
     args.budget,
   );
+  if (messageId) await noteSmsSendDestination(args.admin, { messageId, to: args.to });
   const result = await sendSmsSafely({
     to: args.to,
     body: args.body,

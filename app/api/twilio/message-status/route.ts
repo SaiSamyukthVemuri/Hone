@@ -11,7 +11,6 @@ import {
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import {
   US_CARRIER_BLOCK_ERROR_CODE,
-  currentSmsSenderKey,
   recordSmsDestinationBlock,
 } from "@/lib/sms/destination-block";
 
@@ -113,10 +112,7 @@ export async function POST(req: Request): Promise<Response> {
     isFailedDeliveryStatus(status) &&
     (recorded.result === "updated" || recorded.result === "stale")
   ) {
-    const senderKey = currentSmsSenderKey();
-    const block = senderKey
-      ? await recordSmsDestinationBlock(createAdminClient(), { messageId, senderKey })
-      : "invalid_input";
+    const block = await recordSmsDestinationBlock(createAdminClient(), { messageId });
     logEvent("twilio_status_destination_block", { result: block ?? "unavailable" });
   }
 

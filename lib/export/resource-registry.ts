@@ -880,6 +880,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Derived from SMS delivery-ledger failures (0449): a sender and a one-way digest of a destination that a US carrier refused (Twilio 30034), so Hone stops paying for texts that cannot arrive. Holds counts, timestamps and no phone number, nothing a studio authored; the attempt history is decided with sms_outbound_messages.",
   },
 
+  sms_send_destinations: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "Derived from the SMS delivery ledger (0449): the sender and a one-way digest of the destination each ledger row was sent with, kept so a US carrier block applies to the number actually texted. No phone number and nothing a studio authored; it cascades with its ledger row, whose attempt history is decided with sms_outbound_messages.",
+  },
+
   calendar_connection_secrets: {
     kind: "excluded",
     category: "security",

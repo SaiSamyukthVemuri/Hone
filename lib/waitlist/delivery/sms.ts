@@ -9,7 +9,7 @@ import {
   smsStatusCallbackUrl,
   type SmsSkipReason,
 } from "@/lib/sms/delivery-ledger";
-import { isSmsDestinationBlocked } from "@/lib/sms/destination-block";
+import { isSmsDestinationBlocked, noteSmsSendDestination } from "@/lib/sms/destination-block";
 import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
 import {
   lookupPhoneWideSuppression,
@@ -104,6 +104,7 @@ export async function sendWaitlistInvitationSms(args: {
     expiresAtLabel: invitationExpiryLabel(new Date(claim.target.expiresAt), args.studio.timezone),
   });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
+  await noteSmsSendDestination(args.admin, { messageId: claim.messageId, to });
 
   let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl });
   if (!result.ok && result.attempt === "refused" && result.retryable) {

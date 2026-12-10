@@ -344,6 +344,7 @@ describe("the slot is recorded before the ledger is settled", () => {
       "sms_destination_blocked",
       "claim_reminder_sms_send",
       "begin_appointment_sms_message",
+      "note_sms_send_destination",
       "record_sms_result",
       "settle_sms_message",
     ]);
@@ -396,6 +397,7 @@ describe("the slot is recorded before the ledger is settled", () => {
       "sms_destination_blocked",
       "claim_sms_send",
       "begin_appointment_sms_message",
+      "note_sms_send_destination",
       "record_sms_result",
       "settle_sms_message",
     ]);
@@ -563,6 +565,7 @@ describe("one ledger budget per cron run", () => {
       "sms_destination_blocked",
       "claim_reminder_sms_send",
       "begin_appointment_sms_message",
+      "note_sms_send_destination",
       "record_sms_result",
       "settle_sms_message",
     ]);
@@ -586,7 +589,7 @@ describe("MSG006 production final-failure observer", () => {
     expect(read.columns).toBe(`sms_${smsType}_send_attempts, sms_${smsType}_sent_at, sms_${smsType}_claimed_at`);
     expect(read.filters).toEqual([["id", "appt-1"], ["studio_id", "studio-1"]]);
     expect(read.signal).toBeInstanceOf(AbortSignal);
-    expect(read.rpcsBefore).toEqual(["sms_destination_blocked", "claim_reminder_sms_send", "begin_appointment_sms_message", "record_sms_result", "settle_sms_message"]);
+    expect(read.rpcsBefore).toEqual(["sms_destination_blocked", "claim_reminder_sms_send", "begin_appointment_sms_message", "note_sms_send_destination", "record_sms_result", "settle_sms_message"]);
     expect(recorded()).toEqual([false]); expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it.each([2])("attempt %s remains below the existing alert threshold", async (count) => {

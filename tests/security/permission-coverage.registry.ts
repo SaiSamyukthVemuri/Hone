@@ -638,6 +638,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "note_sms_send_destination",
   "record_sms_destination_block",
   "sms_destination_blocked",
   "create_studio_tax",
@@ -983,6 +984,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   receptionist_studio_timezone: "-u-D",
   record_email_attempt: "--sD",
   // 0449: service_role only. The Twilio status callback records a 30034 block; the SMS senders check it before any claim.
+  note_sms_send_destination: "--sD",
   record_sms_destination_block: "--sD",
   sms_destination_blocked: "--sD",
   record_email_result: "--sD",

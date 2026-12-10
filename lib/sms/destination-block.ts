@@ -31,6 +31,28 @@ function log(event: string, fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ event, ...fields, timestamp: new Date().toISOString() }));
 }
 
+type BoundedRpc = { ok: true; data: unknown } | { ok: false; shape: "timeout" | "rpc_error" | "threw" | "missing" };
+
+// Constraint: every call here is bounded, so a hung database never holds a send or the status callback open.
+async function boundedRpc(
+  call: () => PromiseLike<{ data: unknown; error: { code?: unknown } | null }>,
+): Promise<BoundedRpc> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), CHECK_BOUND_MS);
+    });
+    const answer = await Promise.race([call(), timeout]);
+    if (answer === "timeout") return { ok: false, shape: "timeout" };
+    if (answer.error) return { ok: false, shape: isMissingObject(answer.error) ? "missing" : "rpc_error" };
+    return { ok: true, data: answer.data };
+  } catch {
+    return { ok: false, shape: "threw" };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 // Constraint: cost control, not consent; a failed or missing read means not blocked.
 export async function isSmsDestinationBlocked(
   admin: SupabaseClient,
@@ -39,34 +61,36 @@ export async function isSmsDestinationBlocked(
 ): Promise<boolean> {
   const senderKey = currentSmsSenderKey(env);
   if (!senderKey) return false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const timeout = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), CHECK_BOUND_MS);
-    });
-    const answer = await Promise.race([
-      admin.rpc("sms_destination_blocked", {
-        p_studio_id: input.studioId,
-        p_sender_key: senderKey,
-        p_destination: input.to,
-      }),
-      timeout,
-    ]);
-    if (answer === "timeout") {
-      log("sms_destination_block_check_failed", { shape: "timeout" });
-      return false;
-    }
-    if (answer.error) {
-      if (!isMissingObject(answer.error)) log("sms_destination_block_check_failed", { shape: "rpc_error" });
-      return false;
-    }
-    return answer.data === true;
-  } catch {
-    log("sms_destination_block_check_failed", { shape: "threw" });
+  const answer = await boundedRpc(() =>
+    admin.rpc("sms_destination_blocked", {
+      p_studio_id: input.studioId,
+      p_sender_key: senderKey,
+      p_destination: input.to,
+    }),
+  );
+  if (!answer.ok) {
+    if (answer.shape !== "missing") log("sms_destination_block_check_failed", { shape: answer.shape });
     return false;
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
   }
+  return answer.data === true;
+}
+
+// Security: the callback blocks the pair noted here, not the subject's current number.
+export async function noteSmsSendDestination(
+  admin: SupabaseClient,
+  input: { messageId: string; to: string },
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const senderKey = currentSmsSenderKey(env);
+  if (!senderKey) return;
+  const answer = await boundedRpc(() =>
+    admin.rpc("note_sms_send_destination", {
+      p_message_id: input.messageId,
+      p_sender_key: senderKey,
+      p_destination: input.to,
+    }),
+  );
+  if (!answer.ok && answer.shape !== "missing") log("sms_send_destination_note_failed", { shape: answer.shape });
 }
 
 export type DestinationBlockResult =
@@ -77,25 +101,21 @@ export type DestinationBlockResult =
   | "invalid_input";
 const BLOCK_RESULTS = new Set<string>(["blocked", "not_blocking", "no_destination", "unknown_message", "invalid_input"]);
 
-// Security: SQL reads the destination from the ledger row; no number passes through here.
+// Security: SQL reads the sender and destination noted at send time; no number passes through here.
 export async function recordSmsDestinationBlock(
   admin: SupabaseClient,
-  input: { messageId: string; senderKey: string },
+  input: { messageId: string },
 ): Promise<DestinationBlockResult | null> {
-  try {
-    const { data, error } = await admin.rpc("record_sms_destination_block", {
+  const answer = await boundedRpc(() =>
+    admin.rpc("record_sms_destination_block", {
       p_message_id: input.messageId,
-      p_sender_key: input.senderKey,
-    });
-    if (error) {
-      if (!isMissingObject(error)) log("sms_destination_block_record_failed", { shape: "rpc_error" });
-      return null;
-    }
-    if (typeof data === "string" && BLOCK_RESULTS.has(data)) return data as DestinationBlockResult;
-    log("sms_destination_block_record_failed", { shape: "unknown_result" });
-    return null;
-  } catch {
-    log("sms_destination_block_record_failed", { shape: "threw" });
+    }),
+  );
+  if (!answer.ok) {
+    if (answer.shape !== "missing") log("sms_destination_block_record_failed", { shape: answer.shape });
     return null;
   }
+  if (typeof answer.data === "string" && BLOCK_RESULTS.has(answer.data)) return answer.data as DestinationBlockResult;
+  log("sms_destination_block_record_failed", { shape: "unknown_result" });
+  return null;
 }

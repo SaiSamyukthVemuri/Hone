@@ -4,9 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 // One in-memory stand-in for the database, shared by the send path and the status callback, so a 30034 reported on the
 // callback is what the next send reads. It mirrors 0449: a block is keyed by (studio, sender, canonical destination) and is
-// written only for a ledger row that already records 30034 as undelivered or failed, for the destination that row was
-// sent to (the fake learns it from the provider request; 0449 reads it from the row's subject).
-type Row = { studio: string; status: string; code: number | null; to?: string };
+// written only for a ledger row that already records 30034 as undelivered or failed, for the sender and destination the
+// send path noted on that row before the provider call.
+type Row = { studio: string; status: string; code: number | null; noted?: { sender: string; to: string } };
 const db: {
   ledger: Map<string, Row>;
   blocks: Set<string>;
@@ -15,7 +15,17 @@ const db: {
   missing: boolean;
   blockReadError: boolean;
   blockWriteError: boolean;
-} = { ledger: new Map(), blocks: new Set(), nextRow: 0, rpcs: [], missing: false, blockReadError: false, blockWriteError: false };
+  blockWriteHangs: boolean;
+} = {
+  ledger: new Map(),
+  blocks: new Set(),
+  nextRow: 0,
+  rpcs: [],
+  missing: false,
+  blockReadError: false,
+  blockWriteError: false,
+  blockWriteHangs: false,
+};
 
 const canon = (to: unknown) => (typeof to === "string" ? `+${to.replace(/\D/g, "").replace(/^(?=\d{10}$)/, "1")}` : "");
 const MISSING = { data: null, error: { code: "PGRST202", message: "Could not find the function" } };
@@ -44,16 +54,26 @@ function fakeAdmin(): SupabaseClient {
           row.code = (args.p_provider_error_code as number | null) ?? row.code;
           return Promise.resolve({ data: [{ result, studio_id: row.studio, purpose: "appointment_reminder_24h", status: row.status, appointment_id: null }], error: null });
         }
+        case "note_sms_send_destination": {
+          if (db.missing) return Promise.resolve(MISSING);
+          const row = db.ledger.get(String(args.p_message_id));
+          if (row && !row.noted) row.noted = { sender: String(args.p_sender_key), to: String(args.p_destination) };
+          return Promise.resolve({ data: Boolean(row), error: null });
+        }
         case "record_sms_destination_block": {
           if (db.missing) return Promise.resolve(MISSING);
+          if (db.blockWriteHangs) return new Promise(() => {});
           if (db.blockWriteError) return Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } });
+          if (args.p_destination !== undefined || args.p_sender_key !== undefined) {
+            throw new Error("the callback must pass only the ledger row");
+          }
           const row = db.ledger.get(String(args.p_message_id));
           if (!row) return Promise.resolve({ data: "unknown_message", error: null });
           if (row.code !== 30034 || !["undelivered", "failed"].includes(row.status)) {
             return Promise.resolve({ data: "not_blocking", error: null });
           }
-          if (args.p_destination !== undefined) throw new Error("the callback must not pass a destination");
-          db.blocks.add(`${row.studio}|${String(args.p_sender_key)}|${canon(row.to)}`);
+          if (!row.noted) return Promise.resolve({ data: "no_destination", error: null });
+          db.blocks.add(`${row.studio}|${row.noted.sender}|${canon(row.noted.to)}`);
           return Promise.resolve({ data: "blocked", error: null });
         }
         case "sms_destination_blocked":
@@ -109,6 +129,7 @@ const reminder = (phone: string) => ({
 });
 
 let providerCalls: string[] = [];
+let rpcsAtProviderCall: string[][] = [];
 let sid = 0;
 let logs: string[] = [];
 
@@ -164,7 +185,9 @@ beforeEach(() => {
   db.missing = false;
   db.blockReadError = false;
   db.blockWriteError = false;
+  db.blockWriteHangs = false;
   providerCalls = [];
+  rpcsAtProviderCall = [];
   logs = [];
   vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
@@ -174,9 +197,7 @@ beforeEach(() => {
       const form = new URLSearchParams(String(init.body));
       const to = form.get("To") ?? "";
       providerCalls.push(to);
-      const row = new URL(form.get("StatusCallback") ?? "https://x.invalid/").searchParams.get("m");
-      const entry = row ? db.ledger.get(row) : undefined;
-      if (entry) entry.to = to;
+      rpcsAtProviderCall.push([...db.rpcs]);
       return new Response(JSON.stringify({ sid: `SM${String(++sid).padStart(32, "0")}`, status: "queued" }), { status: 201 });
     }),
   );
@@ -284,6 +305,47 @@ describe("a 30034 on the status callback stops every later text to that destinat
     expect(db.blocks.size).toBe(1);
   });
 
+  it("the sender and destination are noted on the ledger row before the provider is called", async () => {
+    await send24hReminderSmsToClient(reminder(US_TO));
+    expect(rpcsAtProviderCall).toHaveLength(1);
+    expect(rpcsAtProviderCall[0].slice(-2)).toEqual(["begin_appointment_sms_message", "note_sms_send_destination"]);
+    expect(db.ledger.get(lastRow())?.noted).toEqual({ sender: SENDER, to: US_TO });
+  });
+
+  it("the number that was texted is blocked, even when the callback names another number and the sender has changed", async () => {
+    const OTHER = "+15555550188";
+    await send24hReminderSmsToClient(reminder(US_TO));
+    process.env.TWILIO_FROM_NUMBER = "+15550002222";
+    await statusCallback(lastRow(), OTHER, "undelivered", "30034", "+15550002222");
+    process.env.TWILIO_FROM_NUMBER = SENDER;
+    providerCalls = [];
+    const old = await send2hReminderSmsToClient(reminder(US_TO));
+    expect(old).toMatchObject({ skipped: true, reason: "destination_blocked" });
+    const fresh = await send2hReminderSmsToClient(reminder(OTHER));
+    expect(fresh.ok).toBe(true);
+    expect(providerCalls).toEqual([OTHER]);
+  });
+
+  it("a ledger row with no send note writes no block", async () => {
+    db.ledger.set("00000000-0000-4000-8000-0000000000aa", { studio: STUDIO, status: "claimed", code: null });
+    const res = await statusCallback("00000000-0000-4000-8000-0000000000aa", US_TO, "undelivered", "30034");
+    expect(res.status).toBe(200);
+    expect(db.blocks.size).toBe(0);
+    expect(logs.join("\n")).toMatch(/"result":"no_destination"/);
+  });
+
+  it("a hung block write is cut off after about a second and the callback still answers 200", async () => {
+    await send24hReminderSmsToClient(reminder(US_TO));
+    db.blockWriteHangs = true;
+    const started = Date.now();
+    const res = await statusCallback(lastRow(), US_TO, "undelivered", "30034");
+    const took = Date.now() - started;
+    expect(res.status).toBe(200);
+    expect(took).toBeGreaterThanOrEqual(900);
+    expect(took).toBeLessThan(3_000);
+    expect(logs.join("\n")).toMatch(/sms_destination_block_record_failed[^\n]*"shape":"timeout"/);
+  });
+
   it("a waitlist invitation to a blocked destination is settled skipped with zero provider calls", async () => {
     await blockUsDestination();
     const settles: Array<Record<string, unknown>> = [];
@@ -331,7 +393,7 @@ describe("before 0449 is applied, everything behaves as today", () => {
     const second = await send2hReminderSmsToClient(reminder(US_TO));
     expect(second.ok).toBe(true);
     expect(providerCalls).toEqual([US_TO, US_TO]);
-    expect(logs.join("\n")).not.toMatch(/sms_destination_block_(check|record)_failed/);
+    expect(logs.join("\n")).not.toMatch(/sms_(destination_block_(check|record)|send_destination_note)_failed/);
   });
 
   it("a failing block read sends anyway (cost control, not consent) and logs the failure", async () => {
