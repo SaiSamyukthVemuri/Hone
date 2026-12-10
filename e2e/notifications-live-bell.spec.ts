@@ -483,6 +483,10 @@ test("13. a new event raises ONE dismissible toast per tab; it dismisses from th
   await owner.page.locator('[data-testid="nav-notifications"]:visible').click();
   await expect(owner.page).toHaveURL(/\/notifications$/);
   await expect(toast(owner.page)).toHaveCount(0);
+  await studioWide(w, "Synthetic toast three");
+  await pollNow(owner);
+  await expect(owner.page.getByText("Synthetic toast three"), "an event that arrives while the list is open appears in it").toBeVisible({ timeout: 15_000 });
+  await expect(toast(owner.page)).toHaveCount(0);
   await owner.page.getByRole("button", { name: "Mark all read" }).click();
   await expectBoth(owner.page, 0);
   await pollNow(member);

@@ -19,3 +19,19 @@ export function visibleToastIds(
   if (live.onNotificationsPage || live.persistedUnread === 0) return [];
   return toastIds(arrivals, dismissed);
 }
+
+export type SettlePlan = { dismiss: string[]; refresh: string[] };
+
+export function settleArrivals(
+  arrivals: readonly string[],
+  dismissed: readonly string[],
+  ctx: { onNotificationsPage: boolean; enteredPage: boolean; persistedUnread: number; refreshing: boolean },
+): SettlePlan {
+  const pending = toastIds(arrivals, dismissed);
+  if (pending.length === 0) return { dismiss: [], refresh: [] };
+  if (ctx.persistedUnread === 0) return { dismiss: pending, refresh: [] };
+  if (!ctx.onNotificationsPage) return { dismiss: [], refresh: [] };
+  if (ctx.enteredPage) return { dismiss: pending, refresh: [] };
+  if (ctx.refreshing) return { dismiss: [], refresh: [] };
+  return { dismiss: [], refresh: pending };
+}

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
-import { dismissAll, toastText, visibleToastIds } from "@/lib/notifications/toast";
+import { dismissAll, settleArrivals, toastText, visibleToastIds } from "@/lib/notifications/toast";
 import { useNotificationsLive } from "./NotificationsProvider";
 
 export function NotificationToastView({ count, onDismiss }: { count: number; onDismiss: () => void }) {
@@ -46,14 +46,31 @@ const NO_ARRIVALS: readonly string[] = [];
 
 export function NotificationToast() {
   const live = useNotificationsLive();
+  const router = useRouter();
   const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  const [refreshing, startRefresh] = useTransition();
+  const refreshedFor = useRef<string[]>([]);
+  const lastPath = useRef<string | null>(null);
   const pathname = usePathname();
+  const onNotificationsPage = pathname === "/notifications";
   const arrivals = live?.arrivals ?? NO_ARRIVALS;
   const persistedUnread = live?.persistedUnread ?? 0;
-  const settled = pathname === "/notifications" || persistedUnread === 0;
   useEffect(() => {
-    if (settled && arrivals.length > 0) setDismissed((d) => dismissAll(d, arrivals));
-  }, [settled, arrivals]);
-  const ids = visibleToastIds(arrivals, dismissed, { onNotificationsPage: pathname === "/notifications", persistedUnread });
+    const enteredPage = onNotificationsPage && lastPath.current !== pathname;
+    lastPath.current = pathname;
+    let settled = dismissed;
+    if (!refreshing && refreshedFor.current.length > 0) {
+      settled = dismissAll(settled, refreshedFor.current);
+      refreshedFor.current = [];
+    }
+    const plan = settleArrivals(arrivals, settled, { onNotificationsPage, enteredPage, persistedUnread, refreshing });
+    if (plan.dismiss.length > 0) settled = dismissAll(settled, plan.dismiss);
+    if (settled !== dismissed) setDismissed(settled);
+    if (plan.refresh.length > 0) {
+      refreshedFor.current = plan.refresh;
+      startRefresh(() => router.refresh());
+    }
+  }, [arrivals, dismissed, onNotificationsPage, pathname, persistedUnread, refreshing, router]);
+  const ids = visibleToastIds(arrivals, dismissed, { onNotificationsPage, persistedUnread });
   return <NotificationToastView count={ids.length} onDismiss={() => setDismissed((d) => dismissAll(d, ids))} />;
 }
