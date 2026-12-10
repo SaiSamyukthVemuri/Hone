@@ -173,9 +173,14 @@ describe("the perms fingerprint pins", () => {
     expect(permsPin(pins, "1|0001|x")).toBeNull();
   });
 
+  it("starts from the production read of 2026-12-08, with the hosted snapshot_appointment_buffer() grants", () => {
+    expect(permsPin(pins, BASE)).toEqual({ md5: "24aceb280540840adeeae502ad63e2b5", entries: 1497 });
+    expect(permsPin(pins, AFTER)).toEqual({ md5: "f77a598748412ea12cd3d82f33644c64", entries: 1557 });
+  });
+
   it("pins the end of the tail batch too, one value per exact final history", () => {
-    expect(permsPin(pins, "317|0441|389e2ea10a979d08c4a857fdae49538b")).toEqual({ md5: "85ec4baef04d6cbc3d7e4a90fb00d644", entries: 1566 });
-    expect(permsPin(pins, "318|0441|979f21590c9cdcbbe304060e03cace4f")).toEqual({ md5: "5b1ef432734b2c3b413a4d0a85ada316", entries: 1585 });
+    expect(permsPin(pins, "317|0441|389e2ea10a979d08c4a857fdae49538b")).toEqual({ md5: "22acb99df68cba5ee05dd75fd4f53feb", entries: 1566 });
+    expect(permsPin(pins, "318|0441|979f21590c9cdcbbe304060e03cace4f")).toEqual({ md5: "f8e18099d278329c45da159532f8c1fa", entries: 1585 });
     const keys = pins.states.map((s: { history: string }) => s.history);
     expect(new Set(keys).size).toBe(keys.length);
     expect(new Set(keys.map((k: string) => k.split("|").slice(0, 2).join("|"))).size).toBe(keys.length);

@@ -1247,7 +1247,12 @@ describe("the owner hint says what to send for an unlisted model", () => {
   it("renders EXACTLY the shared owner-input wording after the ownership sentence", () => {
     const inner = owner.match(/data-testid="machine-owner-hint"[^>]*>([\s\S]*?)<\/p>/);
     expect(inner, "the owner hint is not rendered").toBeTruthy();
-    const text = inner![1]!.replace(/<!--.*?-->/g, "").replace(/\s+/g, " ").trim();
+    let text = inner![1]!;
+    for (let markup = ""; markup !== text; ) {
+      markup = text;
+      text = markup.replace(/<!--[\s\S]*?--!?>/g, "");
+    }
+    text = text.replace(/\s+/g, " ").trim();
     expect(text).toBe(`You own this studio, so you can register its machines. ${OWNER_INPUT_REQUEST}`);
   });
 

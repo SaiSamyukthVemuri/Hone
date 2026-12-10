@@ -1,6 +1,7 @@
 import "server-only";
 
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
+import { studioSwitchedMessage } from "@/lib/studio/page-studio";
 import {
   getCurrentPractitionerWithStudio,
   type PractitionerWithStudio,
@@ -31,6 +32,9 @@ export async function resolveWritingIdentity(): Promise<WritingIdentity> {
     }
     return { ok: true, value };
   } catch (cause) {
+    if (cause instanceof IdentityRefusalError && cause.kind === "studio-switched") {
+      return { ok: false, code: "rejected", error: `${studioSwitchedMessage(cause.sessionStudioName)}.` };
+    }
     if (cause instanceof IdentityRefusalError) {
       return {
         ok: false,

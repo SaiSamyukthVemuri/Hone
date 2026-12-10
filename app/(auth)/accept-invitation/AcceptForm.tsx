@@ -1,23 +1,26 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { acceptInvitationAction } from "./actions";
+import { acceptChosenInvitationAction, acceptInvitationAction } from "./actions";
 
 export function AcceptForm({
   studioName,
   role,
+  invitationId,
 }: {
   studioName: string;
   role: string;
+  invitationId?: string;
 }) {
   const [state, formAction, pending] = useActionState(
-    acceptInvitationAction,
+    invitationId ? acceptChosenInvitationAction : acceptInvitationAction,
     null,
   );
   const [agreed, setAgreed] = useState(false);
 
   return (
     <form action={formAction} className="mt-6 flex flex-col gap-4">
+      {invitationId && <input type="hidden" name="invitation_id" value={invitationId} />}
       <label className="flex items-start gap-3 text-sm text-neutral-700 dark:text-neutral-200">
         <input
           type="checkbox"
