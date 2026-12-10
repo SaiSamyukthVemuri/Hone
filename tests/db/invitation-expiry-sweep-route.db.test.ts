@@ -88,7 +88,7 @@ describe("the invitation expiry cron, through PostgREST", () => {
     expect(await statusOf(revoked)).toBe("revoked");
 
     const second = await sweep();
-    expect(second.body).toMatchObject({ ok: true, installed: true });
+    expect(second.body).toEqual({ ok: true, expired: 0, installed: true });
     expect(await statusOf(overdue)).toBe("expired");
     expect(await statusOf(live)).toBe("pending");
   });

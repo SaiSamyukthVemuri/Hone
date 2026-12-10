@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   }
   const { data, error } = await createAdminClient().rpc("expire_pending_invitations");
   if (error && isMissingFunction(error)) {
-    safeLog.info?.(JSON.stringify({ event: "invitation_expiry_sweep_not_installed", timestamp: new Date().toISOString() }));
+    safeLog.warn(JSON.stringify({ event: "invitation_expiry_sweep_not_installed", timestamp: new Date().toISOString() }));
     return NextResponse.json({ ok: true, expired: 0, installed: false });
   }
   if (error) {

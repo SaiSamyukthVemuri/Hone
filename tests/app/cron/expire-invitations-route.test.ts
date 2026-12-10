@@ -53,7 +53,10 @@ describe("GET /api/cron/expire-invitations", () => {
 
   it.each(["PGRST202", "42883"])("before 0447 (%s, the command is missing) it answers 200 and changes nothing", async (code) => {
     h.result = { data: null, error: { code, message: "missing" } };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const res = await authed();
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('"event":"invitation_expiry_sweep_not_installed"')]);
+    warn.mockRestore();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, expired: 0, installed: false });
     expect(h.calls).toHaveLength(1);
