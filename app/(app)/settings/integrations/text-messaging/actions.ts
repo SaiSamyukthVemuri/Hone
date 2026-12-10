@@ -23,6 +23,7 @@ import {
 } from "@/lib/sms/sender-picker";
 import { pickerMessage, testCodeMessage, type PickerActionState, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
+import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
 
 
 async function context(): Promise<PickerContext | PickerActionState> {
@@ -57,6 +58,15 @@ const identity = (form: FormData) => ({
   helpContact: text(form, "helpContact"),
   confirmed: text(form, "confirmIdentity") === "yes",
 });
+
+async function textingNow(out: { ok: boolean }, studioId: string): Promise<"shared" | "none"> {
+  if (!out.ok) return "none";
+  try {
+    return (await readOwnSenderReading(createAdminClient(), studioId, null)).texting;
+  } catch {
+    return "none";
+  }
+}
 
 async function checkCampaignAfterSetup(studioId: string): Promise<void> {
   if (pickerProviderKind(process.env) !== "live") return;
@@ -94,7 +104,7 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
   });
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
   revalidatePath("/settings/integrations/text-messaging");
-  return { ok: out.ok, message: pickerMessage(out) };
+  return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)) };
 }
 
 export async function connectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
@@ -111,7 +121,7 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
   });
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
   revalidatePath("/settings/integrations/text-messaging");
-  return { ok: out.ok, message: pickerMessage(out) };
+  return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)) };
 }
 
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {

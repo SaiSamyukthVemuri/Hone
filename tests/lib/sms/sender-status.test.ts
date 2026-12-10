@@ -9,6 +9,7 @@ import {
   readOwnStudioSmsSender,
   campaignStatusForSender,
   senderApproval,
+  senderTexting,
   type SenderRead,
   type SenderStatus,
   type StudioSmsSenderState,
@@ -515,12 +516,76 @@ describe("approved, not merely active", () => {
       expect(readFileSync(path.join(process.cwd(), f), "utf8"), f).not.toContain("Sender active");
     }
   });
-  it("the setup page reads approval through 0423 and passes it to the card", () => {
+  it("the setup page reads the lookup's answer for every readable view and passes approval and texting to the card", () => {
     const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
-    expect(page).toMatch(/readOwnSenderApproval\(createAdminClient\(\), studio\.id, smsRead\.sender\.phone_number\)/);
-    expect(page).toMatch(/presentSenderStatus\(smsRead, approval\)/);
+    expect(page).toMatch(/const reading = smsRead\.ok\s*\?\s*await readOwnSenderReading\(\s*createAdminClient\(\),\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \? smsRead\.sender\.phone_number : null,\s*\)/);
+    expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting\)/);
     const reader = readFileSync(path.join(process.cwd(), "lib/sms/sender-approval-read.ts"), "utf8");
     expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
-    expect(reader).toContain("senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber))");
+    expect(reader).toContain("readStudioSmsPauseState(admin, studioId)");
+    expect(reader).toContain('senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber), pause === "paused")');
+    expect(reader).toContain("texting: senderTexting(resolution)");
+  });
+});
+describe("what the owner is told matches what actually sends: shared versus none versus approved", () => {
+  const SHARED = { ok: true as const, source: "shared" as const, messagingServiceSid: null, senderE164: "+15555550100" };
+  const NONE = { ok: false as const, reason: "no_active_sender" as const };
+  const STUDIO = { ok: true as const, source: "studio" as const, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" };
+  const active = ok(row({ status: "active", phone_number: "+15555550123", last_test_ok_at: "2026-09-20T00:00:00Z" }));
+  const NO_TEXTS = /sends no texts|sends none/i;
+  const SHARED_WORDING = /Hone's shared number/;
+  const views = [
+    ok(null),
+    ok(row({ status: "off" })),
+    ok(row({ status: "released", phone_number: "+15555550123", released_at: "2026-09-21T00:00:00Z" })),
+    ok(row({ status: "released", released_at: "2026-09-21T00:00:00Z" })),
+  ];
+  it("senderTexting reads the lookup's answer: shared only for a shared answer", () => {
+    expect(senderTexting(SHARED)).toBe("shared");
+    expect(senderTexting(NONE)).toBe("none");
+    expect(senderTexting(STUDIO)).toBe("none");
+    expect(senderTexting({ ok: false, reason: "read_failed" })).toBe("none");
+  });
+  it("shared: the no-number, released and waiting views say texts leave from Hone's shared number, never that none are sent", () => {
+    for (const v of views) {
+      const view = presentSenderStatus(v, "unknown", "shared");
+      expect(view.detail, view.headline).toMatch(SHARED_WORDING);
+      expect(view.detail, view.headline).not.toMatch(NO_TEXTS);
+    }
+    for (const approval of ["pending", "rejected", "suspended"] as const) {
+      const view = presentSenderStatus(active, approval, "shared");
+      expect(view.detail, approval).toMatch(SHARED_WORDING);
+      expect(view.detail, approval).not.toMatch(NO_TEXTS);
+    }
+  });
+  it("none: the same views say the studio sends none", () => {
+    for (const v of views) {
+      const view = presentSenderStatus(v, "unknown", "none");
+      expect(view.detail, view.headline).toMatch(NO_TEXTS);
+      expect(view.detail, view.headline).not.toMatch(SHARED_WORDING);
+    }
+    expect(presentSenderStatus(active, "pending", "none").detail).toMatch(NO_TEXTS);
+  });
+  it("approved: shows approved, whatever the shared answer would have been", () => {
+    const view = presentSenderStatus(active, senderApproval(STUDIO, "+15555550123"), senderTexting(STUDIO));
+    expect(view.headline).toBe("Sender approved");
+    expect(view.detail).not.toMatch(SHARED_WORDING);
+  });
+});
+describe("an operator pause is shown as a pause, not as waiting for the carrier", () => {
+  const active = ok(row({ status: "active", phone_number: "+15555550123", last_test_ok_at: "2026-09-20T00:00:00Z" }));
+  const NONE = { ok: false as const, reason: "no_active_sender" as const };
+  it("a paused studio with an approved campaign reads paused, and the card says Hone paused it", () => {
+    expect(senderApproval(NONE, "+15555550123", "verified", true)).toBe("paused");
+    expect(senderApproval(NONE, "+15555550123", "failed", true)).toBe("paused");
+    const view = presentSenderStatus(active, "paused");
+    expect(view.headline).toBe("Texting paused by Hone");
+    expect(view.headline).not.toMatch(/carrier approval/i);
+    expect(view.detail).toMatch(/sends none/i);
+    expect(view.recovery).toBe("support");
+  });
+  it("not paused: the recorded campaign state still decides", () => {
+    expect(senderApproval(NONE, "+15555550123", "verified", false)).toBe("pending");
+    expect(senderApproval(NONE, "+15555550123", "failed", false)).toBe("rejected");
   });
 });

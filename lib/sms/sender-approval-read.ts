@@ -1,15 +1,22 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { campaignStatusForSender, senderApproval, type SenderApproval } from "./sender-status";
+import { campaignStatusForSender, senderApproval, senderTexting, type SenderApproval, type SenderTexting } from "./sender-status";
 import { resolveStudioSmsSender } from "./studio-sender";
+import { readStudioSmsPauseState } from "./studio-pause";
 
-export async function readOwnSenderApproval(admin: SupabaseClient, studioId: string, phoneNumber: string | null): Promise<SenderApproval> {
-  const [resolution, state] = await Promise.all([
+export type OwnSenderReading = { approval: SenderApproval; texting: SenderTexting };
+
+export async function readOwnSenderReading(admin: SupabaseClient, studioId: string, phoneNumber: string | null): Promise<OwnSenderReading> {
+  const [resolution, state, pause] = await Promise.all([
     resolveStudioSmsSender(admin, studioId),
     Promise.resolve(admin.rpc("get_live_studio_sms_sender_registration_state", { p_studio_id: studioId })).then(
       ({ data, error }) => (error ? null : (data as unknown)),
       () => null,
     ),
+    readStudioSmsPauseState(admin, studioId),
   ]);
-  return senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber));
+  return {
+    approval: senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber), pause === "paused"),
+    texting: senderTexting(resolution),
+  };
 }

@@ -1,7 +1,7 @@
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { readOwnSenderApproval } from "@/lib/sms/sender-approval-read";
+import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
 import { PendingLink } from "@/components/pending-link";
 import {
   OwnerOnlyNotice,
@@ -28,11 +28,14 @@ export default async function TextMessagingSetupPage() {
     readOwnStudioSmsSender(supabase, studio.id),
   );
 
-  const approval =
-    smsRead.ok && smsRead.sender?.status === "active"
-      ? await readOwnSenderApproval(createAdminClient(), studio.id, smsRead.sender.phone_number)
-      : "unknown";
-  const view = presentSenderStatus(smsRead, approval);
+  const reading = smsRead.ok
+    ? await readOwnSenderReading(
+        createAdminClient(),
+        studio.id,
+        smsRead.sender?.status === "active" ? smsRead.sender.phone_number : null,
+      )
+    : { approval: "unknown" as const, texting: "none" as const };
+  const view = presentSenderStatus(smsRead, reading.approval, reading.texting);
   const visibility = pickerVisibility(view.tone);
 
   return (

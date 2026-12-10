@@ -89,14 +89,22 @@ export type SenderStatusView = {
   lastTestOkAt: string | null;
 };
 
-export type SenderApproval = "approved" | "pending" | "rejected" | "suspended" | "unknown";
+export type SenderApproval = "approved" | "pending" | "rejected" | "suspended" | "paused" | "unknown";
+
+export type SenderTexting = "shared" | "none";
+
+export function senderTexting(resolution: StudioSenderResolution): SenderTexting {
+  return resolution.ok && resolution.source === "shared" ? "shared" : "none";
+}
 
 export function senderApproval(
   resolution: StudioSenderResolution,
   phoneNumber: string | null,
   campaignStatus: string | null = null,
+  paused = false,
 ): SenderApproval {
   if (resolution.ok && resolution.source === "studio") return phoneNumber !== null && resolution.senderE164 === phoneNumber ? "approved" : "unknown";
+  if (paused) return "paused";
   if (!resolution.ok && resolution.reason !== "no_active_sender") return "unknown";
   if (campaignStatus === "failed") return "rejected";
   if (campaignStatus === "suspended") return "suspended";
@@ -118,32 +126,53 @@ export function campaignStatusForSender(state: unknown, phoneNumber: string | nu
   return typeof status === "string" && RECORDED_CAMPAIGN_STATUSES.has(status) ? status : null;
 }
 
-const ACTIVE_COPY: Record<SenderApproval, { headline: string; detail: string }> = {
-  approved: {
-    headline: "Sender approved",
-    detail: "This studio has its own number. It passed a send test and the carrier has approved it, so texts to clients leave from it.",
-  },
-  pending: {
-    headline: "Waiting for carrier approval",
-    detail: "This number passed a send test. Texts to clients start once the carrier approves it; until then this studio sends none.",
-  },
-  rejected: {
-    headline: "Carrier registration not approved",
-    detail:
-      "The carrier did not approve this number's texting registration, so this studio sends no texts. Contact Hone support to correct the registration.",
-  },
-  suspended: {
-    headline: "Texting suspended by the carrier",
-    detail:
-      "The carrier suspended this number's texting registration, so this studio sends no texts. Contact Hone support to have it reviewed.",
-  },
-  unknown: {
-    headline: "Number set up",
-    detail: "This number passed a send test. Its carrier approval could not be read just now, so Hone makes no claim that texts are going out.",
-  },
-};
+const SHARED_UNTIL_APPROVED = "Until it has an approved number of its own, its texts to clients leave from Hone's shared number.";
+const NONE_UNTIL_APPROVED = "This studio sends no texts until it has an approved number.";
+const untilApproved = (texting: SenderTexting) => (texting === "shared" ? SHARED_UNTIL_APPROVED : NONE_UNTIL_APPROVED);
 
-export function presentSenderStatus(read: SenderRead, approval: SenderApproval = "unknown"): SenderStatusView {
+function activeCopy(approval: SenderApproval, texting: SenderTexting): { headline: string; detail: string } {
+  const shared = texting === "shared";
+  switch (approval) {
+    case "approved":
+      return {
+        headline: "Sender approved",
+        detail: "This studio has its own number. It passed a send test and the carrier has approved it, so texts to clients leave from it.",
+      };
+    case "pending":
+      return {
+        headline: "Waiting for carrier approval",
+        detail: shared
+          ? "This number passed a send test. Texts to clients move to it once the carrier approves it; until then they leave from Hone's shared number."
+          : "This number passed a send test. Texts to clients start once the carrier approves it; until then this studio sends none.",
+      };
+    case "rejected":
+      return {
+        headline: "Carrier registration not approved",
+        detail: shared
+          ? "The carrier did not approve this number's texting registration, so texts to clients keep leaving from Hone's shared number. Contact Hone support to correct the registration."
+          : "The carrier did not approve this number's texting registration, so this studio sends no texts. Contact Hone support to correct the registration.",
+      };
+    case "suspended":
+      return {
+        headline: "Texting suspended by the carrier",
+        detail: shared
+          ? "The carrier suspended this number's texting registration, so texts to clients leave from Hone's shared number. Contact Hone support to have it reviewed."
+          : "The carrier suspended this number's texting registration, so this studio sends no texts. Contact Hone support to have it reviewed.",
+      };
+    case "paused":
+      return {
+        headline: "Texting paused by Hone",
+        detail: "Hone has paused this studio's texts, so it sends none until Hone resumes them. Contact Hone support to have it reviewed.",
+      };
+    case "unknown":
+      return {
+        headline: "Number set up",
+        detail: "This number passed a send test. Its carrier approval could not be read just now, so Hone makes no claim that texts are going out.",
+      };
+  }
+}
+
+export function presentSenderStatus(read: SenderRead, approval: SenderApproval = "unknown", texting: SenderTexting = "none"): SenderStatusView {
   if (!read.ok) {
     return {
       status: null,
@@ -165,7 +194,7 @@ export function presentSenderStatus(read: SenderRead, approval: SenderApproval =
       tone: "none",
       headline: "No sender configured",
       detail:
-        "This studio has no SMS sender of its own. This studio sends no texts until it has an approved number.",
+        `This studio has no SMS sender of its own. ${untilApproved(texting)}`,
       phoneNumber: null,
       recovery: "none",
       errorCode: null,
@@ -185,7 +214,7 @@ export function presentSenderStatus(read: SenderRead, approval: SenderApproval =
         tone: "none",
         headline: "No sender configured",
         detail:
-          "This studio has no SMS sender of its own. This studio sends no texts until it has an approved number.",
+          `This studio has no SMS sender of its own. ${untilApproved(texting)}`,
         phoneNumber: null,
         recovery: "none",
         errorCode: null,
@@ -218,10 +247,10 @@ export function presentSenderStatus(read: SenderRead, approval: SenderApproval =
       return {
         status: row.status,
         tone: "live",
-        headline: ACTIVE_COPY[approval].headline,
-        detail: ACTIVE_COPY[approval].detail,
+        headline: activeCopy(approval, texting).headline,
+        detail: activeCopy(approval, texting).detail,
         phoneNumber: row.phone_number,
-        recovery: approval === "rejected" || approval === "suspended" ? "support" : "none",
+        recovery: approval === "rejected" || approval === "suspended" || approval === "paused" ? "support" : "none",
         errorCode: null,
         lastTestOkAt: row.last_test_ok_at,
       };
@@ -277,7 +306,7 @@ export function presentSenderStatus(read: SenderRead, approval: SenderApproval =
             tone: "retired",
             headline: "Number released",
             detail:
-              "This number was given up and is never reused. This studio sends no texts until it has an approved number.",
+              `This number was given up and is never reused. ${untilApproved(texting)}`,
             phoneNumber: row.phone_number,
             recovery: "none",
             errorCode: null,
@@ -288,7 +317,7 @@ export function presentSenderStatus(read: SenderRead, approval: SenderApproval =
             tone: "retired",
             headline: "Sender setup closed",
             detail:
-              "This studio's previous sender setup was closed. This studio sends no texts until it has an approved number.",
+              `This studio's previous sender setup was closed. ${untilApproved(texting)}`,
             phoneNumber: null,
             recovery: "none",
             errorCode: null,

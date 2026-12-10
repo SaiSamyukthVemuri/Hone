@@ -21,15 +21,17 @@ export type PickerActionState =
 
 export const PICKER_IDLE: PickerActionState = { ok: true, message: null };
 
-const WAITING_FOR_APPROVAL =
-  "Your studio's texts will start once the carrier approves this number. Until then no texts are sent to clients.";
+const WAITING_FOR_APPROVAL = {
+  none: "Your studio's texts will start once the carrier approves this number. Until then no texts are sent to clients.",
+  shared: "Your studio's texts move to this number once the carrier approves it. Until then they keep leaving from Hone's shared number.",
+} as const;
 
 type AnyOutcome = { ok: boolean; result?: string; reason?: string };
 
-export function pickerMessage(outcome: AnyOutcome): string {
+export function pickerMessage(outcome: AnyOutcome, texting: "shared" | "none" = "none"): string {
   if (outcome.ok) {
-    if (outcome.result === "already_active") return `This studio already has a sending number. ${WAITING_FOR_APPROVAL}`;
-    return `Number set up and test text sent. ${WAITING_FOR_APPROVAL}`;
+    if (outcome.result === "already_active") return `This studio already has a sending number. ${WAITING_FOR_APPROVAL[texting]}`;
+    return `Number set up and test text sent. ${WAITING_FOR_APPROVAL[texting]}`;
   }
   switch (outcome.reason) {
     case "pricing_not_confirmed":
