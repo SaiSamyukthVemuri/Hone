@@ -276,7 +276,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     if (this.script.tollfreeReadFails) return this.fail(this.script.tollfreeReadFails);
     return {
       ok: true,
-      verification: this.script.tollfreeVerifications?.[input.phoneNumber] ?? { verificationSid: null, status: null, editAllowed: false, errorCodes: [] },
+      verification: this.script.tollfreeVerifications?.[input.phoneNumber] ?? { verificationSid: null, status: null, editAllowed: false, errorCodes: [], numberOwned: true },
     };
   }
 

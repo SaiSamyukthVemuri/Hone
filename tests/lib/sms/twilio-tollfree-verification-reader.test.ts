@@ -30,7 +30,7 @@ const NUMBER = "+18445550123";
 const PN = `PN${"a".repeat(32)}`;
 const HH = `HH${"b".repeat(32)}`;
 const owned = { status: 200, json: { incoming_phone_numbers: [{ sid: PN, phone_number: NUMBER }] } };
-const NONE = { verificationSid: null, status: null, editAllowed: false, errorCodes: [] };
+const NONE = { verificationSid: null, status: null, editAllowed: false, errorCodes: [], numberOwned: true };
 
 describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
   it("looks the number up on Hone's account, then lists verifications filtered by that number's PN sid, GET only", async () => {
@@ -44,9 +44,9 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     expect(`${list.origin}${list.pathname}`).toBe("https://messaging.twilio.com/v1/Tollfree/Verifications");
     expect(list.searchParams.get("TollfreePhoneNumberSid")).toBe(PN);
   });
-  it("a number not on the account has no verification, and the list is never read", async () => {
+  it("a number not on the account is reported as not owned, and the list is never read", async () => {
     stubFetch([{ status: 200, json: { incoming_phone_numbers: [] } }]);
-    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({ ok: true, verification: NONE });
+    expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({ ok: true, verification: { ...NONE, numberOwned: false } });
     expect(calls).toHaveLength(1);
   });
   it("two numbers answering one lookup is a mismatch, never a guess", async () => {
@@ -78,7 +78,7 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     ]);
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({
       ok: true,
-      verification: { verificationSid: HH, status: "TWILIO_REJECTED", editAllowed: true, errorCodes: [30485, 30489] },
+      verification: { verificationSid: HH, status: "TWILIO_REJECTED", editAllowed: true, errorCodes: [30485, 30489], numberOwned: true },
     });
   });
   it("more than one verification for the number is unparseable", async () => {

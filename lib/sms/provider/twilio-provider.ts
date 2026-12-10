@@ -24,12 +24,12 @@ import {
   type SearchNumbersInput,
   type SmsProvisioningProvider,
   type TollfreeVerificationReading,
+  PROVIDER_REQUEST_TIMEOUT_MS,
 } from "./types";
 
 
 const API_BASE = "https://api.twilio.com/2010-04-01";
 const MESSAGING_BASE = "https://messaging.twilio.com/v1";
-const TIMEOUT_MS = 15_000;
 
 const SERVICE_PAGE_LIMIT = 50;
 
@@ -61,7 +61,7 @@ async function request(
   init: { method: "GET" | "POST"; form?: URLSearchParams },
 ): Promise<ProviderResult<RawResponse>> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), PROVIDER_REQUEST_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       method: init.method,
@@ -589,7 +589,7 @@ export const twilioCampaignStatusReader: CampaignStatusReader = {
   }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>> {
     const creds = readCredentials();
     if (!creds) return providerError("provider_not_configured", false);
-    const none: TollfreeVerificationReading = { verificationSid: null, status: null, editAllowed: false, errorCodes: [] };
+    const none: TollfreeVerificationReading = { verificationSid: null, status: null, editAllowed: false, errorCodes: [], numberOwned: true };
 
     const owned = await request(
       creds,
@@ -601,7 +601,7 @@ export const twilioCampaignStatusReader: CampaignStatusReader = {
     if (owned.status !== 200) return httpError(owned.status);
     const numbers = asArray(asRecord(owned.json)?.incoming_phone_numbers);
     if (!numbers) return providerError("provider_response_unparseable", false);
-    if (numbers.length === 0) return { ok: true, verification: none };
+    if (numbers.length === 0) return { ok: true, verification: { ...none, numberOwned: false } };
     if (numbers.length > 1) return providerError("provider_resource_mismatch", false);
     const numberRec = asRecord(numbers[0]);
     const pnSid = numberRec ? asPhoneNumberSid(numberRec.sid) : null;
@@ -629,6 +629,7 @@ export const twilioCampaignStatusReader: CampaignStatusReader = {
         status: asString(row.status),
         editAllowed: row.edit_allowed === true,
         errorCodes: [...new Set(codes)],
+        numberOwned: true,
       },
     };
   },

@@ -171,12 +171,12 @@ function tollFreeCopy(approval: SenderApproval, texting: SenderTexting): { headl
     case "needs_changes":
       return {
         headline: "Verification needs changes",
-        detail: `The carrier asked for changes to this number's toll-free verification before it can text clients; ${until} Contact Hone support to correct it.`,
+        detail: `The carrier asked for changes to this number's toll-free verification before it can text clients; ${until}`,
       };
     case "rejected":
       return {
         headline: "Toll-free verification not approved",
-        detail: `The carrier did not approve this number's toll-free verification; ${until} Contact Hone support to correct it.`,
+        detail: `The carrier did not approve this number's toll-free verification; ${until}`,
       };
     case "suspended":
       return {

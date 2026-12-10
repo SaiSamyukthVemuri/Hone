@@ -61,6 +61,19 @@ describe("0458 a toll-free number is approved by its toll-free verification", ()
     expect(tollFree).toContain("and not public.studio_sms_paused(p_studio_id)");
   });
 
+  it("the toll-free branch never repeats a sender the campaign branch already returned", () => {
+    const tollFree = stripComments(fn(UP, "resolve_approved_studio_sms_sender")).split("union all")[1]!.replace(/\s+/g, " ");
+    expect(tollFree).toContain(
+      "and not exists (select 1 from public.studio_sms_sender_campaign_bindings b where b.sender_id = s.id and b.studio_id = s.studio_id and b.campaign_status = 'verified' and b.phone_number = s.phone_number and b.messaging_service_sid = s.messaging_service_sid)",
+    );
+  });
+
+  it("the relaxed check lets only a rejected row carry a reason besides requires_information, which must have one", () => {
+    expect(missingCheck(UP).replace(/\s+/g, " ")).toBe(
+      "constraint studio_sms_sender_registrations_missing_ck check ((status <> 'requires_information' or missing_information is not null) and (missing_information is null or status in ('requires_information', 'rejected')) and (missing_information is null or length(btrim(missing_information)) between 1 and 300))",
+    );
+  });
+
   it("restates 0217's writer with only its input check changed", () => {
     const before = fn(V0217, "record_studio_sms_sender_registration");
     const after = fn(UP, "record_studio_sms_sender_registration");

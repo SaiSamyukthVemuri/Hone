@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordOpsAlert } from "@/lib/ops/alerts";
-import type { CampaignReading, CampaignStatusReader, TollfreeVerificationReading } from "./provider/types";
+import { PROVIDER_REQUEST_TIMEOUT_MS, type CampaignReading, type CampaignStatusReader, type TollfreeVerificationReading } from "./provider/types";
 
 
 export const BINDING_STATUSES = ["verified", "pending", "in_progress", "failed", "suspended", "unrecognized", "none"] as const;
@@ -68,12 +68,12 @@ export function mapTollfreeVerification(
 export type CampaignSyncOutcome =
   | { result: "recorded"; status: BindingStatus | RegistrationStatus }
   | { result: "refused"; reason: string }
-  | { result: "skipped"; reason: "no_active_sender" | "no_verification" }
+  | { result: "skipped"; reason: "no_active_sender" | "no_verification" | "number_not_owned" }
   | { result: "failed"; reason: "state_read_failed" | "provider_read_failed" | "write_failed" };
 
 type LiveSender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
 type LiveBinding = { sender_id: string; checked_at: string | null };
-type LiveRegistration = { sender_id: string; phone_number: string; kind: string; updated_at: string | null };
+type LiveRegistration = { sender_id: string; phone_number: string; kind: string; status: string; updated_at: string | null };
 
 async function alert(studioId: string, stage: string, code: string | null) {
   await recordOpsAlert({
@@ -152,18 +152,22 @@ async function syncTollfreeVerification(args: {
     await alert(studioId, "tollfree_state_read", null);
     return { result: "failed", reason: "state_read_failed" };
   }
-  const expectedUpdatedAt =
-    (args.registrations as LiveRegistration[]).find(
-      (r) => r.sender_id === sender.id && r.phone_number === sender.phone_number && r.kind === "toll_free_verification",
-    )?.updated_at ?? null;
+  const existing = (args.registrations as LiveRegistration[]).find(
+    (r) => r.sender_id === sender.id && r.phone_number === sender.phone_number && r.kind === "toll_free_verification",
+  );
+  const expectedUpdatedAt = existing?.updated_at ?? null;
 
   const read = await provider.readTollfreeVerification({ phoneNumber: sender.phone_number });
-  const mapped = read.ok ? mapTollfreeVerification(read.verification) : ({ ok: false } as const);
-  if (!mapped.ok) {
+  const parsed = read.ok ? mapTollfreeVerification(read.verification) : ({ ok: false } as const);
+  if (!parsed.ok) {
     await alert(studioId, "tollfree_provider_read", read.ok ? "unparseable" : read.code);
     return { result: "failed", reason: "provider_read_failed" };
   }
-  if (mapped.status === null) return { result: "skipped", reason: "no_verification" };
+  const notOwned = read.ok && !read.verification.numberOwned;
+  if (notOwned) await alert(studioId, "tollfree_number_not_owned", null);
+  // Constraint: an approval with no verification behind it (deleted, back to draft, number gone) must stop counting.
+  if (parsed.status === null && existing?.status !== "approved") return { result: "skipped", reason: notOwned ? "number_not_owned" : "no_verification" };
+  const mapped = parsed.status === null ? { status: "pending" as const, missing: null, reference: null } : { ...parsed, status: parsed.status };
 
   const write = await admin.rpc("record_studio_sms_sender_registration", {
     p_studio_id: studioId,
@@ -184,7 +188,11 @@ async function syncTollfreeVerification(args: {
 }
 
 const SWEEP_MAX_PER_RUN = 200;
-export const SWEEP_BUDGET_MS = 30_000;
+export const SWEEP_ROUTE_MAX_DURATION_SECONDS = 60;
+export const MAX_PROVIDER_REQUESTS_PER_STUDIO = 2;
+export const SWEEP_DATABASE_RESERVE_MS = 10_000;
+export const SWEEP_BUDGET_MS =
+  SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000 - MAX_PROVIDER_REQUESTS_PER_STUDIO * PROVIDER_REQUEST_TIMEOUT_MS - SWEEP_DATABASE_RESERVE_MS;
 
 export type CampaignSweepSummary = {
   checked: number;

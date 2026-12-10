@@ -81,11 +81,14 @@ export type MessagingServiceConfig = {
 
 export type CampaignReading = { campaignSid: string | null; status: string | null };
 
+export const PROVIDER_REQUEST_TIMEOUT_MS = 15_000;
+
 export type TollfreeVerificationReading = {
   verificationSid: string | null;
   status: string | null;
   editAllowed: boolean;
   errorCodes: number[];
+  numberOwned: boolean;
 };
 
 export interface CampaignStatusReader {

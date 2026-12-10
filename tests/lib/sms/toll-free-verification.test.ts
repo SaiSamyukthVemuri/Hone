@@ -90,7 +90,7 @@ function noOptOuts() {
   const q = { select: () => q, not: () => q, gt: () => q, order: () => q, limit: () => Promise.resolve({ data: [], error: null }) };
   return q;
 }
-const reading = (status: string | null, editAllowed = false, errorCodes: number[] = []) => ({ verificationSid: HH, status, editAllowed, errorCodes });
+const reading = (status: string | null, editAllowed = false, errorCodes: number[] = [], numberOwned = true) => ({ verificationSid: HH, status, editAllowed, errorCodes, numberOwned });
 let provider: FakeSmsProvisioningProvider;
 beforeEach(() => {
   alerts.length = 0;
@@ -184,6 +184,53 @@ describe("the sweep checks a toll-free number's verification, not an A2P campaig
     const d = db();
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_verification" });
     expect(d.writes).toEqual([]);
+  });
+  describe("an approval that no longer has a verification behind it stops counting", () => {
+    const approved = (): Registration => ({ sender_id: SENDER_ID, phone_number: TOLL_FREE, kind: "toll_free_verification", status: "approved", missing_information: null, provider_reference: HH, updated_at: T1 });
+    it.each([
+      ["the verification was deleted", () => ({}), null],
+      ["the verification went back to a draft", () => ({ [TOLL_FREE]: reading("DRAFT") }), null],
+      ["the number is no longer on Hone's account", () => ({ [TOLL_FREE]: reading(null, false, [], false) }), "tollfree_number_not_owned"],
+    ] as const)("%s: writes pending through the compare-and-set writer, and the sender stops resolving", async (_label, script, alertStage) => {
+      provider.script.tollfreeVerifications = script() as never;
+      const d = db({ registration: approved() });
+      const resolveRows = async () => (await d.admin.rpc("resolve_approved_studio_sms_sender", { p_studio_id: STUDIO })).data as unknown[];
+      expect(await resolveRows()).toHaveLength(1);
+      expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "pending" });
+      expect(d.writes).toEqual([
+        {
+          p_studio_id: STUDIO,
+          p_expected_sender_id: SENDER_ID,
+          p_expected_phone: TOLL_FREE,
+          p_status: "pending",
+          p_missing: null,
+          p_provider_reference: null,
+          p_expected_updated_at: T1,
+        },
+      ]);
+      expect(d.registration()!.status).toBe("pending");
+      expect(await resolveRows()).toEqual([]);
+      if (alertStage) {
+        expect(alerts).toHaveLength(1);
+        expect(alerts[0]).toMatchObject({ event: "sms_campaign_binding_check_failed", studioId: STUDIO, safeDetails: { stage: alertStage } });
+        expect(JSON.stringify(alerts[0])).not.toContain(TOLL_FREE);
+      } else {
+        expect(alerts).toEqual([]);
+      }
+    });
+    it("a number no longer on the account raises the alert even with nothing to revoke, and writes nothing", async () => {
+      provider.script.tollfreeVerifications = { [TOLL_FREE]: reading(null, false, [], false) };
+      const d = db();
+      expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "skipped", reason: "number_not_owned" });
+      expect(d.writes).toEqual([]);
+      expect(alerts).toHaveLength(1);
+    });
+    it("a row that was never approved is left as it is when nothing is filed", async () => {
+      provider.script.tollfreeVerifications = {};
+      const d = db({ registration: { ...approved(), status: "rejected", missing_information: "Carrier codes: 30485" } });
+      expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_verification" });
+      expect(d.writes).toEqual([]);
+    });
   });
   it("a local number still goes through the campaign check", async () => {
     const d = db({ senders: [{ id: SENDER_ID, status: "active", phone_number: "+12125550123", messaging_service_sid: MG }] });
@@ -305,6 +352,11 @@ describe("the owner's status card for a toll-free number", () => {
     expect(v.errorCode).toBe("Carrier codes: 30485");
     expect(v.recovery).toBe("support");
     expect(v.detail).toMatch(/email reminders still go out/i);
+  });
+  it("needs changes and rejected leave the support line to the card, so it is not said twice", () => {
+    for (const a of ["needs_changes", "rejected"] as const) {
+      for (const t of ["none", "shared"] as const) expect(presentSenderStatus(active, a, t, "Carrier codes: 30485").detail, `${a} ${t}`).not.toMatch(/Contact Hone support/i);
+    }
   });
   it("rejected: shows the reason and routes to support", () => {
     const v = presentSenderStatus(active, "rejected", "none", "Carrier codes: 30485");
