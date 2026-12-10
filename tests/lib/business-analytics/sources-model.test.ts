@@ -6,7 +6,7 @@ import type { AssembleAppointment } from "@/lib/finance/statement-document-assem
 import type { StatementCardRow } from "@/lib/finance/statement";
 import { buildOverview, type OverviewInput, type WindowData } from "@/lib/business-analytics/overview-model";
 import { resolvePeriod, windowInstants } from "@/lib/business-analytics/period";
-import { SOURCE_ROWS, sourceKeyOf, type SourcesTable } from "@/lib/business-analytics/sources-model";
+import { buildSourcesTable, SOURCE_ROWS, sourceKeyOf, type SourcesTable } from "@/lib/business-analytics/sources-model";
 
 // HON-222. Synthetic appointments in a studio on Mountain time. The month of November 2026 opens on the day daylight time ends (1 Nov),
 // so the first boundary is at UTC-6 and the last at UTC-7.
@@ -189,5 +189,15 @@ describe("HON-222: the bookings-by-source table", () => {
     expect(buildOverview(input({ sources: { ok: true, value: missing } })).sources).toEqual({ available: false, reason: "read_failed" });
     expect(buildOverview(input({ sources: { ok: false, reason: "read_failed" } })).sources).toEqual({ available: false, reason: "read_failed" });
     expect(buildOverview(input({ current: { ok: false, reason: "too_many_appointments" } })).sources).toEqual({ available: false, reason: "too_many_appointments" });
+  });
+
+  it("money split by source that does not add up to the total it was given is refused, never shown", () => {
+    const fact = { appointmentId: "x1", clientId: "c1", localDate: "2026-11-05", practitionerId: null, status: "completed", startsAt: "2026-11-05T17:00:00Z" };
+    const base = { window: period.current, filter: { kind: "all" as const }, current: [fact], history: { ok: true as const, facts: [] }, sourceOf: new Map([["x1", "google"]]) };
+    const good = must(buildSourcesTable({ ...base, money: { ok: true, byAppointment: new Map([["x1", 700]]), totalCents: 700 } }));
+    expect(good.total.collectedCents).toBe(700);
+    const off = must(buildSourcesTable({ ...base, money: { ok: true, byAppointment: new Map([["x1", 700]]), totalCents: 701 } }));
+    expect(off.collected).toEqual({ available: false, reason: "not_reconciled" });
+    expect(off.rows.every((r) => r.collectedCents === null)).toBe(true);
   });
 });
