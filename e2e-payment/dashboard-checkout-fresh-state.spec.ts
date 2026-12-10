@@ -97,7 +97,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(stripe(page)).toBeEnabled();
     await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("alertdialog")).not.toContainText(NEEDS_CHART);
-    await page.getByRole("alertdialog").getByRole("button", { name: "Finish visit and review card charge", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: /^Finish visit and review card charge · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
 
     // The payment review keeps Stripe enabled and preselected. We stop here: no charge is confirmed.
     const modal = page.getByRole("dialog");
@@ -151,7 +151,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(stripe(page)).toBeEnabled({ timeout: 15_000 });
     await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("alertdialog")).not.toContainText(NEEDS_CHART);
-    await page.getByRole("alertdialog").getByRole("button", { name: "Finish visit and review card charge", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: /^Finish visit and review card charge · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
 
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();

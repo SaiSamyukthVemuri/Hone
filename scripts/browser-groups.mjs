@@ -23,6 +23,7 @@ export const BROWSER_GROUPS = {
       "multiplex-no-machine.spec.ts",
       "multiplex-new-area-ipad.spec.ts",
       "multiplex-copied-area-ipad.spec.ts",
+      "machine-switches-senior-ipad.spec.ts",
       "machine-mode-then-save.spec.ts",
       "machine-initial-save-retry.spec.ts",
       "copy-settings-machine-readings.spec.ts",
@@ -58,6 +59,7 @@ export const BROWSER_GROUPS = {
       "point-of-care-memory.spec.ts",
       "repeat-client-fast-charting.spec.ts",
       "multi-studio-session-start.spec.ts",
+      "multi-studio-stale-tab.spec.ts",
     ],
   },
   intake: {

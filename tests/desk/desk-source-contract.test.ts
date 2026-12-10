@@ -33,7 +33,7 @@ describe("the desk surface", () => {
   });
   it("limits server actions to the chooser and the receptionist booking workflow", () => {
     const ACTION = "lib/desk/choose-actions.ts";
-    expect(files.filter((f) => /^\s*["']use server["']/m.test(stripComments(src(f)))).sort()).toEqual(["app/(desk)/desk/booking-actions.ts", "app/(desk)/desk/contact-actions.ts", ACTION]);
+    expect(files.filter((f) => /^\s*["']use server["']/m.test(stripComments(src(f)))).sort()).toEqual(["app/(desk)/desk/booking-actions.ts", "app/(desk)/desk/contact-actions.ts", "app/(desk)/desk/page-studio-actions.ts", ACTION]);
     const a = stripComments(src(ACTION));
     expect((a.match(/export async function/g) ?? []).length).toBe(1);
     expect(a).toMatch(/setSelectedStudioId\(/);
@@ -98,6 +98,7 @@ describe("the desk surface", () => {
       "app/(desk)/desk/booking-actions.ts",
       "app/(desk)/desk/contact-actions.ts",
       "app/(desk)/desk/desk-period.ts",
+      "app/(desk)/desk/page-studio-actions.ts",
       "app/(desk)/desk/page.tsx",
       "app/(desk)/layout.tsx",
       "app/(desk-choose)/desk/choose/page.tsx",

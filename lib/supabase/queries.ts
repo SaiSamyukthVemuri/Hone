@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "./server";
 import { readSelectedStudioId } from "./selected-studio";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
+import { comparePageStudio } from "@/lib/studio/page-studio";
+import { readPageStudioStamp } from "@/lib/studio/page-studio-stamp";
 import { authorLabel } from "@/lib/attribution";
 import type { BlockArea } from "@/lib/sessions/block-areas";
 import type {
@@ -80,13 +82,30 @@ type RequestIdentity =
       rows: Array<Practitioner & { studio: Studio }>;
     };
 
+function unverifiedSubject(accessToken: string): string | null {
+  try {
+    const payload = JSON.parse(Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString("utf8"));
+    return typeof payload?.sub === "string" && payload.sub.length > 0 ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
   const supabase = await createClient();
   const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) return { kind: "anonymous" };
+  // Security: getUser still verifies every request; rows are kept only for the user it returns.
+  const claimedUserId = unverifiedSubject(session.access_token);
+  const speculative = claimedUserId ? loadActiveMembershipRows(supabase, claimedUserId) : null;
+  speculative?.catch(() => undefined);
+  const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser(session.access_token);
   if (!user) return { kind: "anonymous" };
-  const rows = await loadActiveMembershipRows(supabase, user.id);
+  const rows = speculative && user.id === claimedUserId ? await speculative : await loadActiveMembershipRows(supabase, user.id);
   return {
     kind: "authenticated",
     userId: user.id,
@@ -137,7 +156,17 @@ export async function listActiveStudioMemberships(): Promise<
   }));
 }
 
-export async function getCurrentPractitionerWithStudio(): Promise<PractitionerWithStudio> {
+export type PageStudioOptions = { pageStudioId?: string | null };
+
+// Security: HON-185 refuses a tab rendered for another studio; the page id is only compared, never written.
+async function refuseSwitchedStudio(value: PractitionerWithStudio, options?: PageStudioOptions): Promise<void> {
+  const stamp = options && "pageStudioId" in options ? options.pageStudioId ?? null : await readPageStudioStamp();
+  if (!comparePageStudio(stamp, value.studio.id).ok) {
+    throw new IdentityRefusalError("studio-switched", "The page was opened for a different studio than the one now selected.", value.studio.name);
+  }
+}
+
+export async function getCurrentPractitionerWithStudio(options?: PageStudioOptions): Promise<PractitionerWithStudio> {
   const identity = await loadRequestIdentity();
 
   if (identity.kind === "anonymous") {
@@ -161,10 +190,11 @@ export async function getCurrentPractitionerWithStudio(): Promise<PractitionerWi
       `Multiple active studio memberships (${membership.options.length}) with no valid studio selection; choose a studio first.`,
     );
   }
+  await refuseSwitchedStudio(membership.value, options);
   return membership.value;
 }
 
-export async function requirePractitionerWithStudio(): Promise<PractitionerWithStudio> {
+export async function requirePractitionerWithStudio(options?: PageStudioOptions): Promise<PractitionerWithStudio> {
   const identity = await loadRequestIdentity();
 
   if (identity.kind === "anonymous") {
@@ -183,6 +213,7 @@ export async function requirePractitionerWithStudio(): Promise<PractitionerWithS
     redirect("/no-access?reason=multiple-studios");
   }
 
+  await refuseSwitchedStudio(membership.value, options);
   return membership.value;
 }
 

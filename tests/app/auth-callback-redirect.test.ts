@@ -29,7 +29,7 @@ describe("successful auth callback redirect boundary", () => {
     expect((await GET(request())).headers.get("location")).toBe(`${ORIGIN}/dashboard`);
     expect(h.identify).toHaveBeenCalledOnce(); expect(h.capture).toHaveBeenCalledOnce();
   });
-  it.each([["acceptance_required", "/accept-invitation"], ["conflict", "/no-access?reason=invite-conflict"], ["ambiguous", "/no-access?reason=invite-ambiguous"]])("preserves invitation routing %s", async (status, path) => {
+  it.each([["acceptance_required", "/accept-invitation"], ["conflict", "/no-access?reason=invite-conflict"], ["ambiguous", "/accept-invitation"]])("preserves invitation routing %s", async (status, path) => {
     h.reconcile.mockResolvedValue({ data: { status }, error: null });
     expect((await GET(request("@outside.example.test"))).headers.get("location")).toBe(`${ORIGIN}${path}`);
   });

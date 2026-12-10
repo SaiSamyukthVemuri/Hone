@@ -135,10 +135,18 @@ describe("the card-truth states are unchanged", () => {
     expect(html).toContain("Processing");
     expect(hasCheckout(html)).toBe(false);
   });
-  it("a PARTIAL/unproven refund keeps the badge and offers nothing", () => {
+  it("a PARTIAL refund reads Partly refunded, keeps the badge and offers nothing (HON-188)", () => {
     const html = render("refunded");
     expect(html).toContain("appointment-payment-refunded");
-    expect(html).toContain("Refunded");
+    expect(html).toContain("Partly refunded");
+    expect(html).not.toMatch(/>\s*Refunded/);
+    expect(hasCheckout(html)).toBe(false);
+  });
+  it("a refund still in flight at Stripe reads Refund pending and offers nothing (HON-159)", () => {
+    const html = render("refund_pending");
+    expect(html).toContain("appointment-payment-refund_pending");
+    expect(html).toContain("Refund pending");
+    expect(html).not.toContain("Refunded");
     expect(hasCheckout(html)).toBe(false);
   });
   it("a FULL refund keeps its badge plus the Record outcome route", () => {
@@ -207,6 +215,7 @@ describe("a completed, unpaid, chargeable visit reads Not paid yet", () => {
     "paid",
     "processing",
     "refunded",
+    "refund_pending",
     "refunded_full",
     "free",
     "unavailable",
@@ -250,5 +259,23 @@ describe("a BILLED visit keeps a payment-management entry point whatever its bad
     const html = renderBilled(state, false);
     expect(hasCheckout(html)).toBe(false);
     expect(html).not.toContain("Manage payments");
+  });
+});
+
+describe("a billed visit with a refund not settled keeps Manage payments beside the card's words", () => {
+  function renderBilled(paymentState: string): string {
+    return renderToStaticMarkup(
+      createElement(AppointmentCheckoutCell, { appointmentId: APPT, status: "completed", paymentState, billed: true } as never) as ReactNode,
+    );
+  }
+  it.each([
+    ["refund_needs_review", "Refund needs review"],
+    ["refund_action", "Refund needs action at Stripe"],
+    ["refund_pending", "Refund pending"],
+  ])("%s shows %s and the Manage payments button", (state, words) => {
+    const html = renderBilled(state);
+    expect(html).toContain(words);
+    expect(hasCheckout(html)).toBe(true);
+    expect(html).toContain("Manage payments");
   });
 });

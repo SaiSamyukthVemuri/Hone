@@ -181,6 +181,8 @@ describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for H
       monitoringPOST(new Request("https://hone.care/monitoring", { method: "POST", body: typeof b === "string" ? b : (b.slice().buffer as ArrayBuffer) }));
     expect((await post(envelope(`https://k@evil.example/${SENTRY_PROJECT_ID}`))).status).toBe(400);
     expect((await post(envelope(`https://k@${SENTRY_DSN_HOST}/999`))).status).toBe(400);
+    expect((await post(envelope(`https://k@${SENTRY_DSN_HOST}.evil.example/${SENTRY_PROJECT_ID}`))).status).toBe(400);
+    expect((await post(envelope(`https://k@${SENTRY_DSN_HOST.replaceAll(".", "x")}/${SENTRY_PROJECT_ID}`))).status).toBe(400);
     expect((await post(envelope(`http://k@${SENTRY_DSN_HOST}/${SENTRY_PROJECT_ID}`))).status).toBe(400);
     expect((await post("not json\n{}"))).toHaveProperty("status", 400);
     expect((await post(new Uint8Array(MAX_PROXY_BODY_BYTES + 1))).status).toBe(413);
@@ -189,7 +191,9 @@ describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for H
   it("the pinned DSN host and project are the ones every runtime is configured with", () => {
     for (const f of ["instrumentation-client.ts", "sentry.server.config.ts", "sentry.edge.config.ts"]) {
       const src = readFileSync(path.join(process.cwd(), f), "utf8");
-      expect(src, f).toMatch(new RegExp(`dsn: "https://[0-9a-f]+@${SENTRY_DSN_HOST.replace(/\./g, "\\.")}/${SENTRY_PROJECT_ID}"`));
+      const dsn = src.match(/dsn: "https:\/\/[0-9a-f]+@([^"]*)"/);
+      expect(dsn, f).not.toBeNull();
+      expect(dsn![1], f).toBe(`${SENTRY_DSN_HOST}/${SENTRY_PROJECT_ID}`);
     }
   });
 });
