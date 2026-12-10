@@ -213,16 +213,17 @@ describe("a period with no visits at all draws no false zero (U3, through the re
 describe("the Overview layout", () => {
   const html = render(healthy());
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-  it("has the new title, the Overview tab as current, Clients and Waitlist as links, and the other three as disabled text", () => {
+  it("has the new title, the Overview tab as current, Clients, Sources and Waitlist as links, and the other three as disabled text", () => {
     expect(html).toContain("<h1");
     expect(html).toMatch(/<h1[^>]*>Analytics<\/h1>/);
     const tabs = html.match(/<ul[^>]*aria-label="Analytics sections"[^>]*>([\s\S]*?)<\/ul>/)?.[1] ?? "";
     expect(tabs).toContain('aria-current="page"');
     expect((tabs.match(/aria-disabled="true"/g) ?? []).length).toBe(3);
     const links = [...tabs.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
-    expect(links).toHaveLength(2);
+    expect(links).toHaveLength(3);
     expect(links).toContain("/financials/analytics/waitlist");
     expect(links[0].startsWith("/financials/analytics/clients")).toBe(true);
+    expect(links[1].startsWith("/financials/analytics/sources")).toBe(true);
     expect(text(tabs)).toMatch(/Capacity.*not available yet.*Treatments.*not available yet.*Team.*not available yet/);
   });
   it("Export data and Print / Save PDF are the existing routes; no explore links to unbuilt pages", () => {

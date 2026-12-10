@@ -216,6 +216,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/financials/analytics/export.csv/route.ts": {
     GET: "owner(self)",
   },
+  "app/(app)/financials/analytics/sources/export.csv/route.ts": {
+    GET: "owner(self)",
+  },
   "app/(app)/financials/statements/[clientId]/export.csv/route.ts": {
     GET: "owner(self)",
   },
