@@ -224,7 +224,7 @@ as $$
 $$;
 
 comment on function public.resolve_approved_studio_sms_sender(uuid) is
-  'HON-93. The APPROVED sender a studio''s outbound SMS must leave from: its messaging_service_sid AND its number. Approved = status active AND the sender''s 0229 campaign binding is verified for the same number and Messaging Service AND (0427) the studio is not paused by an operator. Zero rows means no approved sender, so the studio sends no SMS (no Hone-wide fallback). Returns a set so a broken one-live-sender invariant surfaces as ambiguity. service_role only.';
+  'HON-93. The APPROVED sender a studio''s outbound SMS must leave from: its messaging_service_sid AND its number. Approved = status active AND the sender''s 0229 campaign binding is verified for the same number and Messaging Service AND (0427) the studio is not paused by an operator. Zero rows means no approved sender; this function never falls back, and only an allowlisted, unpaused studio then texts from Hone''s shared number (decided in the application). Returns a set so a broken one-live-sender invariant surfaces as ambiguity. service_role only.';
 
 revoke execute on function public.resolve_approved_studio_sms_sender(uuid) from public;
 revoke execute on function public.resolve_approved_studio_sms_sender(uuid) from anon;
