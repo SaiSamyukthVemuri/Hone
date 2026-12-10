@@ -131,23 +131,15 @@ describe("0141 reconcile — evidence rules", () => {
     expect(await inviteStatus(t.studioId, u.email)).toBe("pending");
   });
 
-  it("B: one coherent current-version evidence row -> EXACT timestamps copied", async () => {
+  it("B: current-version consent at ANOTHER studio is never reused (0447, HON-212) -> acceptance_required", async () => {
     const u = await newAuthUser(`b-${randomUUID().slice(0, 8)}@harness.local`);
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-b");
     await inviteTo(t.studioId, u.email);
 
-    const res = await reconcile(u.id);
-    expect(res.status).toBe("linked");
-
-    const rows = await membershipRows(t.studioId, u.id);
-    expect(rows).toHaveLength(1);
-    // The COPIED evidence, not now().
-    expect(new Date(rows[0].terms_accepted_at).toISOString()).toBe(EVIDENCE_TS);
-    expect(new Date(rows[0].privacy_accepted_at).toISOString()).toBe(EVIDENCE_TS);
-    expect(rows[0].terms_version).toBe(CURRENT);
-    expect(rows[0].privacy_version).toBe(CURRENT);
-    expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
+    expect(await reconcile(u.id)).toMatchObject({ status: "acceptance_required", choose_studio: false });
+    expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
+    expect(await inviteStatus(t.studioId, u.email)).toBe("pending");
   });
 
   it("C: stale terms/privacy version -> acceptance_required (no copy)", async () => {
@@ -205,15 +197,15 @@ describe("0141 reconcile — evidence rules", () => {
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
   });
 
-  it("F: case-variant invitation email -> matched (and linked with evidence)", async () => {
+  it("F: case-variant invitation email -> matched (and sent to explicit acceptance)", async () => {
     const base = `f-${randomUUID().slice(0, 8)}@harness.local`;
     const u = await newAuthUser(base.toLowerCase());
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-f");
     await inviteTo(t.studioId, base.toUpperCase()); // different case
 
-    expect((await reconcile(u.id)).status).toBe("linked");
-    expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
+    expect(await reconcile(u.id)).toMatchObject({ status: "acceptance_required", studio_name: expect.any(String) });
+    expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
   });
 });
 
@@ -262,18 +254,16 @@ describe("0141 reconcile — existing membership + conflict", () => {
 });
 
 describe("0141 — concurrency + atomicity", () => {
-  it("I: two concurrent reconcile calls -> exactly one membership + one accepted invite", async () => {
+  it("I: two concurrent reconcile calls with consent elsewhere -> neither links, the invite stays pending", async () => {
     const u = await newAuthUser(`i-${randomUUID().slice(0, 8)}@harness.local`);
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-i");
     await inviteTo(t.studioId, u.email);
 
     const [a, b] = await Promise.all([reconcile(u.id), reconcile(u.id)]);
-    const statuses = [a.status, b.status].sort();
-    // One links; the other sees it already done.
-    expect(statuses).toContain("linked");
-    expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
-    expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
+    expect([a.status, b.status]).toEqual(["acceptance_required", "acceptance_required"]);
+    expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
+    expect(await inviteStatus(t.studioId, u.email)).toBe("pending");
   });
 
   it("J: two concurrent explicit-accept calls -> exactly one membership + one acceptance", async () => {
@@ -297,11 +287,10 @@ describe("0141 — concurrency + atomicity", () => {
     // invite or vice-versa). Here we pin the invariant directly: a successful
     // link leaves the membership active AND the invite accepted, atomically.
     const u = await newAuthUser(`n-${randomUUID().slice(0, 8)}@harness.local`);
-    await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-n");
     await inviteTo(t.studioId, u.email);
 
-    expect((await reconcile(u.id)).status).toBe("linked");
+    expect((await accept(u.id)).status).toBe("linked");
     const rows = await membershipRows(t.studioId, u.id);
     expect(rows).toHaveLength(1);
     expect(rows[0].active).toBe(true);
@@ -336,14 +325,23 @@ describe("0141 — authorization + no forged input", () => {
     expect(await inviteStatus(t.studioId, invited.email)).toBe("pending");
   });
 
-  it("M: forged caller arguments are impossible (RPC takes none)", async () => {
+  it("M: forged caller arguments are impossible (the only argument is an invitation id, matched to the caller's own email)", async () => {
     const u = await newAuthUser(`m-${randomUUID().slice(0, 8)}@harness.local`);
     await expect(
       userQuery(
         u.id,
-        `select public.reconcile_my_pending_invitation('forged-studio-id')`,
+        `select public.reconcile_my_pending_invitation('forged-studio-id', 'x')`,
       ),
     ).rejects.toThrow(/does not exist|function/i);
+    const s = await seedStudio("m-forged");
+    const other = `m-other-${randomUUID().slice(0, 8)}@harness.local`;
+    await inviteTo(s.studioId, other);
+    const [{ id }] = (await adminQuery(`select id from public.pending_invitations where studio_id = $1`, [s.studioId])).rows;
+    for (const forged of [id, s.studioId]) {
+      const r = await userQuery(u.id, `select public.reconcile_my_pending_invitation($1) as r`, [forged]);
+      expect(r.rows[0].r).toEqual({ status: "no_invitation", choose_studio: false });
+    }
+    expect(await inviteStatus(s.studioId, other)).toBe("pending");
   });
 });
 

@@ -129,6 +129,9 @@ export function DashboardCheckoutEntry({
     : finalCents;
   const freeVisit = feeDraft?.referenceCents === 0;
   const reviewCard = method === "stripe" && !freeVisit && finalCents !== 0;
+  const reviewCardLabel = finalCents === null
+    ? "Finish visit and review card charge"
+    : `Finish visit and review card charge · ${formatMoney(finalCents, currency)}`;
   const confirmLabel = method === "waived" || finalCents === 0
     ? "Confirm fee waiver"
     : method === "still_owes" ? "Record amount owed"
@@ -144,7 +147,7 @@ export function DashboardCheckoutEntry({
           buttonClassName={buttonClassName}
           checkout={newPayment || existingOutcome ? {
             visitLabel,
-            confirmLabel: reviewCard ? "Finish visit and review card charge" : undefined,
+            confirmLabel: reviewCard ? reviewCardLabel : undefined,
             onOpen: openCheckout,
             onCancel: () => { ++quoteRequest.current; setDialogOpen(false); },
             onCompleted: () => {

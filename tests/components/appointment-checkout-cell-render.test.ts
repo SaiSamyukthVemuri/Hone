@@ -135,10 +135,18 @@ describe("the card-truth states are unchanged", () => {
     expect(html).toContain("Processing");
     expect(hasCheckout(html)).toBe(false);
   });
-  it("a PARTIAL/unproven refund keeps the badge and offers nothing", () => {
+  it("a PARTIAL refund reads Partly refunded, keeps the badge and offers nothing (HON-188)", () => {
     const html = render("refunded");
     expect(html).toContain("appointment-payment-refunded");
-    expect(html).toContain("Refunded");
+    expect(html).toContain("Partly refunded");
+    expect(html).not.toMatch(/>\s*Refunded/);
+    expect(hasCheckout(html)).toBe(false);
+  });
+  it("a refund still in flight at Stripe reads Refund pending and offers nothing (HON-159)", () => {
+    const html = render("refund_pending");
+    expect(html).toContain("appointment-payment-refund_pending");
+    expect(html).toContain("Refund pending");
+    expect(html).not.toContain("Refunded");
     expect(hasCheckout(html)).toBe(false);
   });
   it("a refund still in flight at Stripe reads Refund pending and offers nothing (HON-159)", () => {

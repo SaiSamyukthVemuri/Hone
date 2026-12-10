@@ -715,9 +715,16 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
     // A tab cannot be in both regions, or the resolution is wrong.
     for (const href of ownerGated) expect(open.has(href)).toBe(false);
 
+    // HON-108 (operator decision, 9 Dec): the Settings link to Getting started is
+    // owner-only because staff cannot do setup, but staff keep reaching the
+    // read-only checklist through search. This is the only route allowed to be
+    // looser in search, and it must stay a real exception.
+    const searchOpenByDecision = new Set(["/getting-started"]);
+    for (const route of searchOpenByDecision) expect(ownerGated.has(route)).toBe(true);
+
     for (const entry of NAV_ENTRIES) {
       const route = routeOf(entry.href);
-      if (!ownerGated.has(route)) continue;
+      if (!ownerGated.has(route) || searchOpenByDecision.has(route)) continue;
       expect(
         entry.visibility,
         `${entry.id} points at ${route}, which the Settings nav shows only to owners`,

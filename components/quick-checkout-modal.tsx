@@ -13,6 +13,7 @@ import {
   executeSessionPaymentChargeAction,
   sendPaymentChargeReceiptAction,
   refundPaymentChargeAttemptAction,
+  cancelReadySessionPaymentAction,
 } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
 import {
   getQuickCheckoutContextAction,
@@ -260,6 +261,7 @@ export function QuickCheckoutModal({
               executeAction={withRefresh(executeSessionPaymentChargeAction)}
               sendReceiptAction={withRefresh(sendPaymentChargeReceiptAction)}
               refundAction={withRefresh(refundPaymentChargeAttemptAction)}
+              cancelReadyAction={withRefresh(cancelReadySessionPaymentAction)}
             />
 
             <p className="border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
