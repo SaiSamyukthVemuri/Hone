@@ -16,6 +16,7 @@ vi.mock("@/app/(app)/visit-payment-actions", () => ({
   prepareSplitCardPaymentAction: vi.fn(), recordExternalPaymentAction: vi.fn(), refundExternalPaymentAction: vi.fn(), runSplitCardPaymentAction: vi.fn(),
   confirmTransferAction: vi.fn(), sendSplitCardReceiptAction: vi.fn(), refundCardPaymentAction: vi.fn(), voidTransferAction: vi.fn(),
   cancelSplitCardAttemptAction: vi.fn(), recheckCardRefundAction: vi.fn(), resolveRefundReviewAction: vi.fn(),
+  markRefundReviewedAction: vi.fn(async () => ({ ok: true, code: "reviewed", note: { tone: "ok", message: "Marked reviewed." }, state: null })),
 }));
 vi.mock("@/components/checkout-button", async () => {
   const { createElement: ce } = await import("react");
@@ -30,7 +31,8 @@ vi.mock("next/link", async () => {
 });
 
 const { readBilledVisits } = await import("@/lib/billing/billed-visits");
-const { billedVisitPaymentState } = await import("@/lib/billing/appointment-payment-state");
+const { billedVisitPaymentState, billedRefundReviewedNote } = await import("@/lib/billing/appointment-payment-state");
+const actions = await import("@/app/(app)/visit-payment-actions");
 const { loadVisitLedger } = await import("@/lib/billing/visit-payments");
 const { aggregateRefundGaps, visitBalance } = await import("@/lib/billing/visit-payments-core");
 const { SplitVisitPayments } = await import("@/components/split-visit-payments");
@@ -45,7 +47,7 @@ const CHARGE = 5000;
 const PART = 1000;
 
 type Row = Record<string, unknown>;
-type Refund = { on: string; status: "pending_stripe" | "succeeded" | "failed"; at: string | null; legacy?: boolean; dashboard?: boolean };
+type Refund = { on: string; status: "pending_stripe" | "succeeded" | "failed"; at: string | null; legacy?: boolean; dashboard?: boolean; reviewed?: boolean };
 type Scenario = { name: string; cards: string[]; external: boolean; refunds: Refund[]; aggregate?: { card: string; status: "succeeded" | "pending_stripe"; cents: number } };
 
 // Postgres ORDER BY requested_at: ascending, NULLs last, ties in insertion order.
@@ -103,7 +105,9 @@ function database(s: Scenario) {
       });
       return q;
     },
-    rpc: async () => ({ data: [{ refunded_cents: refundedCents, review_open: false }], error: null }),
+    rpc: async (fn: string) => fn === "get_payment_refund_failure_reviews"
+      ? { data: s.refunds.flatMap((r, i) => (r.reviewed && r.status === "failed" ? [{ refund_id: `rf_${i}`, appointment_id: APPT, reviewed_by_name: OWNER_NAME, reviewed_at: "2026-12-04T15:00:00Z", studio_time_zone: "America/Toronto" }] : [])), error: null }
+      : { data: [{ refunded_cents: refundedCents, review_open: false }], error: null },
   };
 }
 
@@ -115,7 +119,7 @@ async function rowSays(s: Scenario): Promise<string> {
   if (!load.ok) throw new Error(`${s.name}: the row read failed`);
   const bill = load.billed.get(APPT)!;
   const state = billedVisitPaymentState(bill, (bill.cards ?? []).map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })));
-  return text(renderToStaticMarkup(createElement(AppointmentCheckoutCell, { appointmentId: APPT, status: "completed", paymentState: state, billed: true } as never) as ReactNode));
+  return text(renderToStaticMarkup(createElement(AppointmentCheckoutCell, { appointmentId: APPT, status: "completed", paymentState: state, billed: true, refundReviewedNote: billedRefundReviewedNote(bill) } as never) as ReactNode));
 }
 
 let root: Root | null = null;
@@ -139,6 +143,8 @@ async function panelSays(s: Scenario): Promise<string> {
 }
 
 const REVIEW = "Refund needs review";
+const OWNER_NAME = "Ana Owner";
+const REVIEWED = `Refund reviewed by ${OWNER_NAME} on Dec 4, 2026`;
 const PENDING_ROW = "Refund pending";
 const PENDING_PANEL = "Checking refund status";
 
@@ -168,7 +174,10 @@ function scenarios(): Scenario[] {
         refunds: [{ on: CARD_1, status: "failed", at: dates[0] }], aggregate: { card: CARD_1, status, cents: CHARGE } });
     }
   }
-  return out;
+  return [...out, ...out.filter((s) => s.refunds.some((r) => r.status === "failed")).flatMap((s) => [
+    { ...s, name: `${s.name} (every failed refund marked reviewed)`, refunds: s.refunds.map((r) => (r.status === "failed" ? { ...r, reviewed: true } : r)) },
+    { ...s, name: `${s.name} (the first failed refund marked reviewed)`, refunds: s.refunds.map((r, i) => (i === s.refunds.findIndex((x) => x.status === "failed") ? { ...r, reviewed: true } : r)) },
+  ])];
 }
 
 describe("a billed visit's row and payments panel render one refund answer", () => {
@@ -187,14 +196,52 @@ describe("a billed visit's row and payments panel render one refund answer", () 
     expect(await rowSays(s)).not.toContain(REVIEW);
   });
 
+  it("a failed refund the owner marked reviewed says who and when on the row and the panel, stays in the history, and offers no second mark", async () => {
+    const s: Scenario = { name: "failed, reviewed", cards: [CARD_1], external: false, refunds: [{ on: CARD_1, status: "failed", at: "2026-12-02T10:00:00Z", reviewed: true }] };
+    const row = await rowSays(s);
+    expect(row).toContain(REVIEWED);
+    expect(row).not.toContain(REVIEW);
+    const panel = await panelSays(s);
+    expect(panel).toContain(REVIEWED);
+    expect(panel).toContain("$10.00");
+    expect(panel).not.toContain(REVIEW);
+    expect(panel).not.toContain("Mark reviewed");
+  });
+
+  it("a later refund on the same payment that fails again needs review again", async () => {
+    const s: Scenario = { name: "failed (reviewed) > failed", cards: [CARD_1], external: false, refunds: [
+      { on: CARD_1, status: "failed", at: "2026-12-02T10:00:00Z", reviewed: true }, { on: CARD_1, status: "failed", at: "2026-12-03T10:00:00Z" },
+    ] };
+    expect(await rowSays(s)).toContain(REVIEW);
+    expect(await rowSays(s)).not.toContain(REVIEWED);
+    expect(await panelSays(s)).toContain(REVIEW);
+  });
+
+  it("the panel's Mark reviewed button sends that refund to the owner command", async () => {
+    (globalThis as { __db?: unknown }).__db = database({ name: "failed", cards: [CARD_1], external: false, refunds: [{ on: CARD_1, status: "failed", at: "2026-12-02T10:00:00Z" }] });
+    const load = await loadVisitLedger(STUDIO, APPT);
+    if (!load.ok) throw new Error("the panel read failed");
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(createElement(SplitVisitPayments, { appointmentId: APPT, currency: "cad", state: { ledger: load.ledger, balance: visitBalance(load.ledger) }, onChanged: () => {} } as never)));
+    const button = host.querySelector<HTMLButtonElement>('[data-testid="split-mark-reviewed"]');
+    expect(button?.textContent).toBe("Mark reviewed");
+    await act(async () => { button!.click(); });
+    const sent = vi.mocked(actions.markRefundReviewedAction).mock.calls[0]?.[0] as FormData;
+    expect(sent.get("refund_id")).toBe("rf_0");
+    expect(sent.get("appointment_id")).toBe(APPT);
+  });
+
   const all = scenarios();
   it("covers the widened sweep", () => {
     expect(all.length).toBeGreaterThan(80);
+    expect(all.filter((s) => s.refunds.some((r) => r.reviewed)).length).toBeGreaterThan(80);
   });
 
-  it("in every scenario the row says Refund needs review exactly when the panel does, and Refund pending exactly when the panel is checking a refund", async () => {
+  it("in every scenario the row says Refund needs review exactly when the panel does, Refund pending exactly when the panel is checking a refund, and Refund reviewed exactly when the panel shows a reviewed refund and none needs review", async () => {
     const wrong: string[] = [];
-    const seen = { review: 0, pending: 0, neither: 0 };
+    const seen = { review: 0, pending: 0, neither: 0, reviewed: 0 };
     for (const s of all) {
       const row = await rowSays(s);
       const panel = await panelSays(s);
@@ -203,11 +250,15 @@ describe("a billed visit's row and payments panel render one refund answer", () 
       const rowReview = row.includes(REVIEW);
       const rowPending = row.includes(PENDING_ROW);
       const panelPending = !panelReview && panel.includes(PENDING_PANEL);
-      if (rowReview !== panelReview || rowPending !== panelPending) wrong.push(`${s.name}: row="${row}" panel="${panel}"`);
+      const rowReviewed = row.includes(REVIEWED);
+      const panelReviewed = !panelReview && panel.includes(REVIEWED);
+      if (panelReviewed) seen.reviewed += 1;
+      if (rowReview !== panelReview || rowPending !== panelPending || rowReviewed !== panelReviewed) wrong.push(`${s.name}: row="${row}" panel="${panel}"`);
     }
     expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
     expect(seen.review).toBeGreaterThan(10);
     expect(seen.pending).toBeGreaterThan(10);
     expect(seen.neither).toBeGreaterThan(10);
+    expect(seen.reviewed).toBeGreaterThan(10);
   });
 });

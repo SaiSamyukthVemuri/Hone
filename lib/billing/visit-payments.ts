@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
+import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
 import type {
   EarlierCardPayment, ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
 } from "@/lib/billing/visit-payments-core";
@@ -96,6 +97,9 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       loadEarlierCardPayments(studioId, appointmentId),
     ]);
     if (bills.error || externals.error || refunds.error || cards.error || position.error || openReviews.error) return { ok: false };
+    const anyFailed = ((refunds.data ?? []) as Record<string, unknown>[]).some((r) => r.status === "failed");
+    const marks = await readRefundFailureReviews(supabase, studioId, anyFailed ? [appointmentId] : []);
+    if (!marks.ok) return { ok: false };
 
     let bill: LedgerBill | null = null;
     if (bills.data) {
@@ -126,6 +130,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         attemptId: typeof r.attempt_id === "string" ? r.attempt_id : null, externalPaymentId: typeof r.external_payment_id === "string" ? r.external_payment_id : null,
         reason: "", observed: r.source === "stripe_dashboard", at: String(r.requested_at), platformFeeReturnedCents: num(r.platform_fee_returned_cents),
         ...(typeof r.attempt_id === "string" && testAttempts.has(r.attempt_id) ? { test: true } : {}),
+        ...(marks.byRefund.has(r.id) ? { reviewed: marks.byRefund.get(r.id) } : {}),
       });
     }
     for (const c of (cards.data ?? []) as Record<string, unknown>[]) {
@@ -164,7 +169,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
 
 export type CommandRow = { result: string; id: string | null; state: string | null };
 
-export type CommandName = "ensure_visit_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review";
+export type CommandName = "ensure_visit_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed";
 
 export async function callCommand(fn: CommandName, args: Record<string, unknown>): Promise<CommandRow> {
   try {
@@ -176,6 +181,7 @@ export async function callCommand(fn: CommandName, args: Record<string, unknown>
       : fn === "void_visit_external_payment" ? await supabase.rpc("void_visit_external_payment", args)
       : fn === "cancel_split_card_attempt" ? await supabase.rpc("cancel_split_card_attempt", args)
       : fn === "resolve_payment_refund_review" ? await supabase.rpc("resolve_payment_refund_review", args)
+      : fn === "mark_payment_refund_reviewed" ? await supabase.rpc("mark_payment_refund_reviewed", args)
       : await supabase.rpc("request_payment_refund", args);
     if (error) return { result: "unavailable", id: null, state: null };
     const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
