@@ -34,7 +34,7 @@ export const WAITLIST_SMS_FREQUENCY = "usually one text when you join and one fo
 export const APPOINTMENT_SMS_AUDIENCE =
   "Appointment texts go to clients who opted in on that studio's booking form; they then cover that client's appointments at that studio, including ones the studio books for them.";
 export const WAITLIST_SMS_AUDIENCE =
-  "Waitlist texts are sent only to people who agreed: either by answering Yes on the studio's waitlist form, or by telling the studio they agree, which the studio then records in Hone for that studio's waitlist only.";
+  "Waitlist texts are sent only to people who answered Yes on the studio's waitlist form themselves. A consent a studio records on someone's behalf is not enough on its own.";
 
 export const WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
   `Texts come from the studio you are joining, about this waitlist only: ${WAITLIST_SMS_FREQUENCY}. Sent using Hone, the studio's booking software.`,
@@ -120,9 +120,9 @@ export const PUBLIC_SMS_CLAUSE_BREAKS = orList(FREE_TEXT_CLAUSE_BREAKS.map((b) =
 export const PUBLIC_SMS_PLAIN_OPT_OUTS = orList(FREE_TEXT_STOP_PHRASES.map((p) => `"${p}"`));
 
 export const PUBLIC_SMS_STOP_SCOPE =
-  "This stops appointment texts from that studio's number to that phone, including for client records added later and any reminder " +
-  "already queued; texts from other studios' numbers continue. It also stops waitlist texts to that phone from every studio that uses " +
-  "Hone. If we cannot tell which number the STOP was sent to, it stops texts from every studio.";
+  "This stops texts to that phone from every studio that uses Hone, appointment and waitlist texts alike, including for client " +
+  "records added later and any reminder already queued. A START to a studio's own number turns that number's appointment texts " +
+  "back on. If the STOP went to a number that is not a studio's own, or we cannot tell which number it went to, START cannot undo it.";
 
 export function studioLinkStopLine(studioName: string): string {
   return (

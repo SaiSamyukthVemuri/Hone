@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // 0451 (HON-126): SOURCE contract for the migration and its down file. Behaviour is the authority and is proved on a real database by
 // tests/db/ops-alerts-operator-only-0451.db.test.ts; this file pins what a database run cannot see in a diff.
@@ -18,10 +17,6 @@ describe("0451 is shaped like a sealed migration", () => {
       expect(f).toMatch(/^commit;$/m);
       expect(f.indexOf("begin;")).toBeLessThan(f.indexOf("set local lock_timeout = '5s'"));
     }
-  });
-  // The current maximum's own test may pin this; it is the one place, and it moves on with the next migration (CLAUDE.md section 2).
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0451")).toBe(true);
   });
 });
 

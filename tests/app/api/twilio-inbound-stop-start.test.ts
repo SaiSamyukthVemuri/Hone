@@ -164,12 +164,14 @@ describe("no usable phone-hash key (fails closed)", () => {
       process.env.SMS_PHONE_HASH_ACTIVE_KEY = active;
     }
   };
-  it("a STOP answers 500 (the provider retries it), reads and writes no row, and calls no ledger command", async () => {
+  it("a STOP answers 500 (the provider retries it) and calls no ledger command, but still stamps the matching rows", async () => {
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
     await withoutKey(async () => {
       const res = await say("STOP");
       expect(res.status).toBe(500);
       expect(h.keywordArgs).toEqual([]);
-      expect(h.calls.filter((c) => c.startsWith("update:") || c.startsWith("insert:") || c === "from:clients")).toEqual([]);
+      expect(h.calls).not.toContain("rpc:record_sms_keyword");
+      expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
     });
   });
   it("a free-text opt-out is the same: 500, nothing recorded", async () => {
@@ -198,11 +200,24 @@ describe("STOP", () => {
       expect(h.calls).toContain("from:clients");
     });
   }
-  it("a ledger failure is a 500 before any row is read or stamped (Twilio retries)", async () => {
+  it("a ledger failure still stamps the matching client and waitlist rows, then answers 500 so Twilio retries", async () => {
     h.keywordError = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    h.prospects = [{ id: "p1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
     const res = await say("STOP");
     expect(res.status).toBe(500);
-    expect(h.calls).toEqual(["rpc:record_sms_keyword"]);
+    expect(h.calls[0]).toBe("rpc:record_sms_keyword");
+    expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
+    expect(h.suppressArgs.map((a) => a.p_entry_ids)).toEqual([["p1"]]);
+    expect(h.calls).not.toContain("rpc:sms_stop_event_state");
+  });
+  it("a ledger failure on a free-text opt-out also stamps the rows and answers 500 with no reply text", async () => {
+    h.keywordError = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("Stop texting me");
+    expect(res.status).toBe(500);
+    expect(h.stamps).toHaveLength(1);
+    expect(await res.text()).not.toContain("<Message>");
   });
   it("a retried STOP (duplicate MessageSid) still runs the row stamps, so a failed first pass is completed", async () => {
     h.keywordAnswer = "duplicate";

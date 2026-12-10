@@ -144,13 +144,14 @@ describe("each public page prints the constants and none of the stale claims", (
     }
   });
 });
-describe("per-studio senders: the wording describes the scope the code enforces (Sam's decision 5, 6 Dec 2026)", () => {
-  it("the scope sentence: per studio number for appointment texts, every studio for waitlist texts, every studio for an unknown number", () => {
+describe("per-studio senders: the wording describes the scope the code enforces (STOP phone-wide, Sam 7 Dec 2026)", () => {
+  it("the scope sentence: a STOP stops every studio's texts to that phone; START to a studio's own number restores that number only", () => {
     expect(PUBLIC_SMS_STOP_SCOPE).toBe(
-      "This stops appointment texts from that studio's number to that phone, including for client records added later and any reminder " +
-        "already queued; texts from other studios' numbers continue. It also stops waitlist texts to that phone from every studio that " +
-        "uses Hone. If we cannot tell which number the STOP was sent to, it stops texts from every studio.",
+      "This stops texts to that phone from every studio that uses Hone, appointment and waitlist texts alike, including for client " +
+        "records added later and any reminder already queued. A START to a studio's own number turns that number's appointment texts " +
+        "back on. If the STOP went to a number that is not a studio's own, or we cannot tell which number it went to, START cannot undo it.",
     );
+    expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("other studios' numbers continue");
     expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("shared number");
     const start = PUBLIC_SMS_START_LINES.join(" ");
     expect(start).toContain("to the same studio number");
