@@ -7,7 +7,7 @@ import { PendingLink } from "@/components/pending-link";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
   canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, methodLabel, parseDollarsToCents, showCheckingStatus,
-  STATUS_LABEL, TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, type Submissions, type CardPhase, type ExternalMethod, type VisitCurrency,
+  STATUS_LABEL, TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, type Submissions, type ExternalMethod, type VisitCurrency,
 } from "@/lib/billing/visit-payments-core";
 import {
   confirmTransferAction, sendSplitCardReceiptAction, prepareSplitCardPaymentAction, refundCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
@@ -52,7 +52,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
     const r = settleFromLedger(subsRef.current, awaitingRef.current, pendingRefundIds ? pendingRefundIds.split(",") : []);
     subsRef.current = r.subs; awaitingRef.current = r.awaiting;
   }, [pendingRefundIds]);
-  const [phase, dispatch] = useReducer(cardReduce, { phase: "idle" } as CardPhase);
+  const [phase, dispatch] = useReducer(cardReduce, { phase: "idle" });
   const pollRef = useRef(0);
   const fmt = (c: number) => formatMoney(c, currency);
   const ownCollectable = balance?.collectableCents ?? 0;

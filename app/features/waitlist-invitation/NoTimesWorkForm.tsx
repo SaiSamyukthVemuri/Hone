@@ -71,6 +71,7 @@ export function NoTimesWorkForm({
         value={value}
         onChange={(e) => {
           set(e.target.value);
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the binding omits this key from rest
           if (shown[id]) setShown(({ [id]: _cleared, ...rest }) => rest);
         }}
         disabled={pending}

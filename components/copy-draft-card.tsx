@@ -89,7 +89,7 @@ export function CopyDraftCard({
       </div>
 
       <MultiAreaEditor
-        value={draft.areas.map((a) => ({ area: a.area, laterality: a.laterality }) as BlockArea)}
+        value={draft.areas.map((a): BlockArea => ({ area: a.area, laterality: a.laterality as BlockArea["laterality"] }))}
         onChange={setAreas}
         idPrefix={`${idp}-areas`}
       />

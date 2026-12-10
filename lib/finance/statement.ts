@@ -98,9 +98,9 @@ export type Statement = {
 };
 
 function emptyBucket(): StatementBucket {
-  const kinds = {} as Record<StatementKind, KindTotal>;
+  const kinds: Partial<Record<StatementKind, KindTotal>> = {};
   for (const k of STATEMENT_KINDS) kinds[k] = { count: 0, cents: 0 };
-  return { kinds, collectedCents: 0, rows: 0 };
+  return { kinds: kinds as Record<StatementKind, KindTotal>, collectedCents: 0, rows: 0 };
 }
 
 export const AMOUNT_KINDS: readonly StatementKind[] = [...COLLECTED_KINDS, ...ADJUSTMENT_KINDS];

@@ -38,7 +38,6 @@ import {
   isGettingStartedComplete,
   getGettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
-import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { Skeleton } from "@/components/ui/skeleton";
 

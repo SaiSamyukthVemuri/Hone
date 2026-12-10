@@ -346,7 +346,7 @@ async function claimReminderSmsSend(
         : { result: "claimed", startsAt };
     }
     if (typeof row?.result === "string" && REMINDER_CLAIM_REFUSALS.has(row.result)) {
-      return { result: row.result } as ReminderClaim;
+      return { result: row.result as Exclude<ReminderClaim["result"], "claimed" | "unavailable"> };
     }
     return { result: "unavailable" };
   } catch {

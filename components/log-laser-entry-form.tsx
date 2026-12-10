@@ -11,7 +11,7 @@ import {
 import type { LaserEntry } from "@/lib/types/database";
 import { appendComment } from "@/lib/comments";
 import { ChipSelector } from "./chip-selector";
-import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
+import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
 type FormState = {
   zone: string;

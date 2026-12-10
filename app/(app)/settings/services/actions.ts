@@ -6,7 +6,6 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { isServiceColorKey } from "@/lib/calendar/service-colors";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 import { isServiceMove, type ServiceMove } from "@/lib/booking/service-order";
-import { dbErrorCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 

@@ -522,13 +522,11 @@ export async function sendPaymentChargeReceiptAction(
 ): Promise<SendPaymentReceiptActionResult> {
   let practitionerId: string;
   let studioId: string;
-  let studioTimezone: string;
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     if (practitioner.role !== "owner") throw new Error("owner_only");
     practitionerId = practitioner.id;
     studioId = studio.id;
-    studioTimezone = studio.timezone;
   } catch (err) {
     logInternal("payment_receipt_action_auth_failed", { errorClass: thrownErrorClass(err) });
     return {
@@ -612,7 +610,6 @@ export async function refundPaymentChargeAttemptAction(
 ): Promise<RefundPaymentActionResult> {
   let practitionerId: string;
   let studioId: string;
-  let studioTimezone: string;
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     if (practitioner.role !== "owner") {
@@ -628,7 +625,6 @@ export async function refundPaymentChargeAttemptAction(
     }
     practitionerId = practitioner.id;
     studioId = studio.id;
-    studioTimezone = studio.timezone;
   } catch (err) {
     logInternal("payment_refund_action_auth_failed", { errorClass: thrownErrorClass(err) });
     return {

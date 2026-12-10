@@ -80,7 +80,7 @@ type Props = {
   hiddenFields?: Record<string, string>;
   baseline?: ProfileBaseline;
   saveAnywayLabel?: string;
-  action: (formData: FormData) => Promise<ClientFormActionResult | ClientFormSavedResult | void>;
+  action: (formData: FormData) => Promise<ClientFormActionResult | ClientFormSavedResult | undefined>;
   softSave?: boolean;
 };
 
@@ -291,7 +291,7 @@ export function ClientForm({
   function keepCurrent() {
     if (!conflicts || !baseline) return;
     setValues((v) => {
-      const next = { ...v } as Record<string, string>;
+      const next: Record<string, string> = { ...v };
       for (const c of conflicts) next[c.key] = c.current;
       return next as unknown as ClientFormValues;
     });
@@ -306,7 +306,7 @@ export function ClientForm({
     const guards = conflicts.filter((c) => c.guard);
     if (guards.length > 0) {
       setValues((v) => {
-        const nv = { ...v } as Record<string, string>;
+        const nv: Record<string, string> = { ...v };
         for (const c of guards) nv[c.key] = c.current;
         return nv as unknown as ClientFormValues;
       });

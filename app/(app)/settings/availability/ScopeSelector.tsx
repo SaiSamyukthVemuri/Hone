@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { PendingContainerLink } from "@/components/pending-link";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import type { ScopePractitioner } from "@/lib/booking/practitioner-availability";

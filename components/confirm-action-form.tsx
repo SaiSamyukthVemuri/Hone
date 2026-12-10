@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
 type Props = {
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- callers pass actions typed to resolve void
   action: (formData: FormData) => Promise<void | ActionResult>;
   fields: Record<string, string>;
   triggerLabel: string;

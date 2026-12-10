@@ -312,7 +312,7 @@ export default async function ClientCheatSheetPage({
       : Promise.resolve([] as Awaited<ReturnType<typeof getPortalMessageRepliesForPractitionerView>>),
     needsConsent
       ? checkConsentTemplatesForStudio(studio.id, { includeCardAuthorization: isOwner })
-      : Promise.resolve({ status: "ok", templates: [] } as Awaited<ReturnType<typeof checkConsentTemplatesForStudio>>),
+      : Promise.resolve<Awaited<ReturnType<typeof checkConsentTemplatesForStudio>>>({ status: "ok", templates: [] }),
     needsConsent
       ? getLatestSignaturesForPractitionerView(studio.id, client.id, { includeCardAuthorization: isOwner })
       : Promise.resolve([] as Awaited<ReturnType<typeof getLatestSignaturesForPractitionerView>>),
@@ -333,7 +333,7 @@ export default async function ClientCheatSheetPage({
     needsCard ? studioPublishableKeyOk(studio.id) : Promise.resolve(true),
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
-      : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
+      : Promise.resolve<Awaited<ReturnType<typeof loadNoteDrafts>>>({ status: "ok", drafts: [] }),
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];

@@ -206,7 +206,7 @@ export async function claimWaitlistInvitationSms(
       };
     }
     if (typeof result === "string" && CLAIM_REFUSALS.has(result)) {
-      return { result } as WaitlistInvitationSmsClaim;
+      return { result: result as Exclude<WaitlistInvitationSmsClaim["result"], "claimed" | "unavailable"> };
     }
     logLedger("sms_invitation_claim_failed", { shape: "unknown_result" });
     return { result: "unavailable" };
@@ -279,7 +279,7 @@ export async function claimWaitlistJoinAckSms(
       };
     }
     if (typeof result === "string" && JOIN_ACK_CLAIM_REFUSALS.has(result)) {
-      return { result } as WaitlistJoinAckSmsClaim;
+      return { result: result as Exclude<WaitlistJoinAckSmsClaim["result"], "claimed" | "unavailable"> };
     }
     logLedger("sms_join_ack_claim_failed", { shape: "unknown_result" });
     return { result: "unavailable" };

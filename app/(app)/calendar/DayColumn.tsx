@@ -687,6 +687,7 @@ export function DayColumn({
             key={a.id}
             type="button"
             onClick={() => setPreview(a)}
+            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- CSS custom properties are not keys of CSSProperties
             style={{
               top, height,
               "--appointment-lane-left": `calc(${100 * lane.column / lane.columns}% + 4px)`,

@@ -31,20 +31,6 @@ function getRedis(): Redis | null {
   return url && token ? new Redis({ url, token }) : null;
 }
 
-function coerceHeartbeat(raw: unknown): ReminderHeartbeat | null {
-  try {
-    const hb =
-      typeof raw === "string" ? (JSON.parse(raw) as ReminderHeartbeat) : raw;
-    if (!hb || typeof hb !== "object") return null;
-    const at = (hb as ReminderHeartbeat).at;
-    return typeof at === "string" && at.length > 0
-      ? (hb as ReminderHeartbeat)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 export function mergeReminderHeartbeat(
   current: ReminderHeartbeat | null,
   candidate: ReminderHeartbeat,

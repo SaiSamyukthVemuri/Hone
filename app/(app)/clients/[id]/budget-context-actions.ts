@@ -40,7 +40,7 @@ export async function updateClientBudgetContextAction(
     return { ok: false, error: "Unrecognised budget level." };
   }
 
-  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  const { studio } = await getCurrentPractitionerWithStudio();
   const supabase = await createClient();
 
   const { data: client, error: clientErr } = await supabase

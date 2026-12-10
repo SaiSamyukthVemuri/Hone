@@ -48,7 +48,6 @@ import type {
   ElectrolysisMode,
   MachineFrequency,
   SessionBlock,
-  SessionBlockSide,
   SessionMode,
 } from "@/lib/types/database";
 import {
@@ -72,6 +71,7 @@ import {
   ADDITIONAL_NOTES_HEADING,
   ADDITIONAL_NOTES_HELPER,
 } from "@/lib/sessions/charting-labels";
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- tests/lib/sessions/side-labels.test.ts pins this import
 import { SESSION_BLOCK_SIDE_OPTIONS } from "@/lib/sessions/side-labels";
 import {
   readAreaOperationIdAtMount,
@@ -79,9 +79,7 @@ import {
   clearAreaOperationParamIfOwned,
   syncAreaOperationParam,
 } from "@/lib/machines/area-operation";
-import { AreaPicker } from "@/components/area-picker";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
-import { BodyMapAreaPicker } from "@/components/body-map-area-picker";
 import { MultiAreaEditor } from "@/components/multi-area-editor";
 import { formatAreaLabel, resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
 import { useRetainedState } from "@/components/charting-state-provider";
@@ -165,8 +163,6 @@ function parseOptionalNumber(
   }
   return { ok: true, value: n };
 }
-
-const SIDE_OPTIONS = SESSION_BLOCK_SIDE_OPTIONS;
 
 type Props = {
   priorProbe?: PreviousVisitProbe | null;

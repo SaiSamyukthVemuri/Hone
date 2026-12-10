@@ -11,7 +11,6 @@ import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-ga
 import { resolveContactChoice, type ContactChoiceInput } from "@/lib/waitlist/decline-contact-phone";
 import { validateNoTimesWork } from "@/lib/waitlist/decline-responses";
 import { dispatchDeclineOwnerEmail } from "@/lib/waitlist/decline-owner-email";
-import { waitlistBookingCommandEnabled } from "@/lib/booking/waitlist-booking-command";
 import {
   beginRecipientProof,
   completeRecipientProof,

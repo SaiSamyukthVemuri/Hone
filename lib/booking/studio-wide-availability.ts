@@ -17,7 +17,6 @@ function failClosed(error: PgErr, what: string): never {
 }
 
 function warnColumnAbsent(what: string): void {
-  // eslint-disable-next-line no-console
   console.warn(`availability_studio_wide_column_absent:${what}`);
 }
 

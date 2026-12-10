@@ -68,7 +68,7 @@ export async function readStudioSettings<K extends StudioSettingKey>(
     .maybeSingle();
   if (error || !data) return null;
   const row = data as unknown as Partial<Record<K, boolean | null>>;
-  const out = {} as Record<K, boolean>;
+  const out: Partial<Record<K, boolean>> = {};
   for (const k of keys) out[k] = resolveStudioSetting(row, k);
-  return out;
+  return out as Record<K, boolean>;
 }

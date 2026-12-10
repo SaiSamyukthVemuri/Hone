@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import type { PerformerOption } from "@/lib/sessions/performer-options";
-import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
+import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
 type Props = {
   sessionId: string;

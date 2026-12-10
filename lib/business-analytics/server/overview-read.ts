@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
+import { localDateString } from "@/lib/booking/tz";
 import { APPOINTMENT_READ_CAP, readAppointmentsKeyset, readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 import { timed } from "@/lib/observability/perf-timing";
 import { createClient } from "@/lib/supabase/server";
@@ -15,7 +15,7 @@ import type { ClientChip, ClientSort } from "../clients-table";
 import type { NameLookup } from "../named-clients";
 import { buildOverview, candidateClientIds, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
 import { parseOverviewParams, type OverviewParams, type RawParams } from "../overview-params";
-import { resolvePeriod, windowInstants, type PeriodWindow, type ResolvedPeriod } from "../period";
+import { resolvePeriod, windowInstants, type ResolvedPeriod } from "../period";
 import type { PriceEvidenceClass } from "../service-value";
 
 export const CLASSES_READ: readonly PriceEvidenceClass[] = ["recorded_at_visit"];

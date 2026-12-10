@@ -88,7 +88,6 @@ export function QuickBookDrawer({
   services,
   studioTimezone,
   timeFormat,
-  practitionerCapacityEnabled,
   isOwner,
   currentPractitionerId,
   currentPractitionerName,

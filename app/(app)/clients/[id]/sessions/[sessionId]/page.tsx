@@ -27,7 +27,6 @@ import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-elig
 import { AftercareExplainedToggle } from "@/app/(app)/records/record-forms";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
 import { DoneChartingButton } from "./DoneChartingButton";
-import { todayInTz } from "@/lib/booking/tz";
 import { getAuthoritativeSessionPaymentAmount } from "@/lib/billing/authoritative-session-payment";
 import {
   executeSessionPaymentChargeAction,
@@ -223,7 +222,7 @@ export default async function SessionDetailPage({
       ? timed("session-chart.treatment-counts", () =>
           getLaserTreatmentCountsForClient(studio.id, id),
         )
-      : Promise.resolve({} as Awaited<ReturnType<typeof getLaserTreatmentCountsForClient>>),
+      : Promise.resolve<Awaited<ReturnType<typeof getLaserTreatmentCountsForClient>>>({}),
     timed("session-chart.audit", () => getSessionAudit(session.id)),
     timed("session-chart.tags", () => getClientTags(studio.id, id)),
     timed("session-chart.clinical-notes", () =>
@@ -351,11 +350,6 @@ export default async function SessionDetailPage({
         : null;
     }
 
-    const svcEmbed = (apptRow as { service?: unknown } | null)?.service;
-    const svcObj = (Array.isArray(svcEmbed) ? svcEmbed[0] : svcEmbed) as {
-      name?: string | null;
-      price_cents?: number | null;
-    } | null;
   }
 
   const blockData = electrolysisContext?.blockChain.blockData ?? null;

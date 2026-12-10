@@ -456,6 +456,7 @@ export async function authorizeInvitationForBooking(input: {
   });
   if (!decision.ok) return { kind: "scope_refused", reason: decision.reason };
 
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- this assertion mints the AUTHORIZED_BRAND
   return {
     kind: "authorized",
     invitation: inv,

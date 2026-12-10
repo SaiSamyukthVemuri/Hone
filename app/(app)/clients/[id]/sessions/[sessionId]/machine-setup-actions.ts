@@ -59,7 +59,6 @@ import {
   registerStudioMachine,
   retireStudioMachine,
   type MachineDb,
-  type ReadingInputRow,
   type ReadingSubmission,
   type RecordedReading,
   type SetupSubmissionGroup,

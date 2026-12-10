@@ -387,6 +387,18 @@ const eslintConfig = [
     plugins: { "hone-comments": commentsPlugin },
     rules: { "hone-comments/no-comments": "error" },
   },
+  {
+    files: ["{app,components,lib}/**/*.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": "error",
+      "@typescript-eslint/consistent-type-assertions": [
+        "error",
+        { assertionStyle: "as", objectLiteralTypeAssertions: "never" },
+      ],
+      "@typescript-eslint/no-invalid-void-type": "error",
+    },
+  },
+  { linterOptions: { reportUnusedDisableDirectives: "error" } },
 ];
 
 export default eslintConfig;
