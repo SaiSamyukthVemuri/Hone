@@ -4,6 +4,7 @@ const S = vi.hoisted(() => ({
   rows: new Map<string, Record<string, unknown>>(),
   attempt: null as Record<string, unknown> | null,
   readError: false,
+  reads: [] as Array<Record<string, unknown>>,
   rpc: vi.fn(),
   retrieve: vi.fn(),
   create: vi.fn(),
@@ -17,16 +18,13 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlertDurably: async (a: Record<str
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
+      if (table === "payment_refunds") throw new Error("service_role has no privilege on payment_refunds (0393); read it through read_payment_refund_for_event");
       const filters: Record<string, unknown> = {};
       const q = {
         select: () => q,
         eq: (col: string, val: unknown) => { filters[col] = val; return q; },
         maybeSingle: async () => {
           if (S.readError) return { data: null, error: { code: "57014" } };
-          if (table === "payment_refunds") {
-            const found = [...S.rows.values()].find((r) => Object.entries(filters).every(([k, v]) => r[k] === v));
-            return { data: found ? { ...found } : null, error: null };
-          }
           if (table === "payment_charge_attempts") {
             const a = S.attempt;
             return { data: a && a.id === filters.id && a.studio_id === filters.studio_id ? { ...a } : null, error: null };
@@ -36,7 +34,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       };
       return q;
     },
-    rpc: (name: string, args: Record<string, unknown>) => S.rpc(name, args),
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name !== "read_payment_refund_for_event") return S.rpc(name, args);
+      S.reads.push(args);
+      if (S.readError) return { data: null, error: { code: "57014" } };
+      const found = [...S.rows.values()].filter((r) => (args.p_refund_id !== null ? r.id === args.p_refund_id : args.p_stripe_refund_id !== null && r.stripe_refund_id === args.p_stripe_refund_id));
+      return { data: found.map((r) => ({ ...r })), error: null };
+    },
   }),
 }));
 import Stripe from "stripe";
@@ -73,6 +77,7 @@ beforeEach(() => {
   S.rows.clear(); S.rows.set(ROW_ID, baseRow());
   S.attempt = baseAttempt();
   S.readError = false;
+  S.reads.length = 0;
   S.rpc.mockReset(); databaseRpcs();
   S.retrieve.mockReset(); S.create.mockReset(); S.list.mockReset();
   S.getStripe.mockReset(); S.getStripe.mockResolvedValue({ refunds: { retrieve: S.retrieve, create: S.create, list: S.list } });
@@ -209,6 +214,12 @@ describe("a temporary failure defers the event and writes nothing", () => {
     S.retrieve.mockRejectedValue(Stripe.errors.StripeError.generate({ type: "api_error", message: "x", statusCode: 500 } as never));
     await expect(settleHoneRefundFromEvent({ attemptId: "att-1", event: evt(), refund: stripeRefund() })).rejects.toBeInstanceOf(RefundEventSettleDeferredError);
     expect(S.rpc).not.toHaveBeenCalled();
+  });
+  it("the row is read through the service-role function: by the metadata id when present, otherwise by the Stripe refund id only", async () => {
+    S.retrieve.mockResolvedValue(stripeRefund({ status: "pending" }));
+    await settleHoneRefundFromEvent({ attemptId: "att-1", event: evt(), refund: stripeRefund() });
+    await settleHoneRefundFromEvent({ attemptId: "att-1", event: evt(), refund: stripeRefund({ metadata: {} }) });
+    expect(S.reads).toEqual([{ p_refund_id: ROW_ID, p_stripe_refund_id: null }, { p_refund_id: null, p_stripe_refund_id: "re_1" }]);
   });
   it("the database cannot read the row", async () => {
     S.readError = true;

@@ -9,7 +9,6 @@ import { FAILURE_MESSAGE_SAFE, sanitizeFailureCode } from "@/lib/billing/payment
 
 export const SETTLE_ROUTE = "app/api/stripe/webhook";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const REFUND_ROW_FIELDS = "id, studio_id, attempt_id, amount_cents, currency, status, source, legacy, stripe_refund_id";
 const ATTEMPT_FIELDS = "id, studio_id, status, stripe_charge_id, stripe_account_id, stripe_livemode";
 
 export type RefundEventSettleResult = "not_hone" | "already_settled" | "pending" | "succeeded" | "failed" | "refused";
@@ -37,11 +36,11 @@ async function refuse(event: Stripe.Event, attemptId: string, refundId: string, 
   return "refused";
 }
 
+// Constraint: service_role holds no privilege on payment_refunds (0393); 0457's service-role-only function is the read, and never returns free text.
 async function readRow(honeId: string | null, stripeRefundId: string): Promise<RefundRow | null> {
-  const q = createAdminClient().from("payment_refunds").select(REFUND_ROW_FIELDS);
-  const { data, error } = await (honeId ? q.eq("id", honeId) : q.eq("stripe_refund_id", stripeRefundId)).maybeSingle();
-  if (error) throw new RefundEventSettleDeferredError();
-  return (data as RefundRow | null) ?? null;
+  const { data, error } = await createAdminClient().rpc("read_payment_refund_for_event", { p_refund_id: honeId, p_stripe_refund_id: honeId ? null : stripeRefundId });
+  if (error || !Array.isArray(data) || data.length > 1) throw new RefundEventSettleDeferredError();
+  return (data[0] as RefundRow | undefined) ?? null;
 }
 
 export async function settleHoneRefundFromEvent(args: { attemptId: string; event: Stripe.Event; refund: Stripe.Refund }): Promise<RefundEventSettleResult> {
