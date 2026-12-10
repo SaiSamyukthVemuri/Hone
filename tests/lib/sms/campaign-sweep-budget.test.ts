@@ -21,6 +21,7 @@ describe("the campaign sweep's worst case fits the cron's maxDuration", () => {
     expect(
       sync.SWEEP_BUDGET_MS + sync.MAX_PROVIDER_REQUESTS_PER_STUDIO * types.PROVIDER_REQUEST_TIMEOUT_MS + sync.SWEEP_DATABASE_RESERVE_MS,
     ).toBeLessThanOrEqual(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000);
+    expect(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000 - (sync.SWEEP_BUDGET_MS + 2 * 15_000)).toBeGreaterThanOrEqual(10_000);
   });
   it("the Twilio adapter bounds every request by that same timeout", () => {
     expect(read("lib/sms/provider/twilio-provider.ts")).toMatch(/setTimeout\(\(\) => controller\.abort\(\), PROVIDER_REQUEST_TIMEOUT_MS\)/);
