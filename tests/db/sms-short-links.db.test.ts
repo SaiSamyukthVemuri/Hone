@@ -65,6 +65,16 @@ describe("sms short links (0448)", () => {
   it("refuses a malformed hash or ciphertext at the table", async () => {
     await expect(adminQuery(ISSUE, ["not-a-hash", studio.studioId, new Date(Date.now() + 3_600_000), nonce(), sealed()])).rejects.toThrow(/id_hash_check/);
     await expect(adminQuery(ISSUE, [hash(), studio.studioId, new Date(Date.now() + 3_600_000), nonce(), "/manage/x"])).rejects.toThrow(/ciphertext_check/);
+    await expect(adminQuery(ISSUE, [hash(), studio.studioId, new Date(Date.now() + 3_600_000), nonce(), "A".repeat(4097)])).rejects.toThrow(/ciphertext_check/);
+  });
+
+  it("holds the two-destination appointment purpose and refuses an unknown one", async () => {
+    const h = hash();
+    const issue = (purpose: string, id: string) =>
+      adminQuery("select public.issue_sms_short_link($1, $2, $3, $4, $5, $6) as ok", [id, studio.studioId, purpose, new Date(Date.now() + 3_600_000), nonce(), "A".repeat(4096)]);
+    expect((await issue("appointment", h)).rows[0].ok).toBe(true);
+    expect((await adminQuery(RESOLVE, [h])).rows[0].purpose).toBe("appointment");
+    await expect(issue("redirect", hash())).rejects.toThrow(/purpose_check/);
   });
 
   it.each(["anon", "authenticated"] as const)("%s can call neither command and cannot read the table", async (role) => {

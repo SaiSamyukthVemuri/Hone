@@ -7,9 +7,12 @@
 -- What a row holds, and what it does not.
 --   * id_hash: sha256 of the short id, hex. The short id itself is never stored, so the table cannot answer a guessed or leaked id
 --     without the id.
---   * The destination path (/intake/<token>, /manage/<token> or /invitation/<token>) is stored ONLY as AES-256-GCM ciphertext under a
---     key derived from the short id. A copy of the table cannot rebuild any link: waitlist invitation tokens stay hash-at-rest.
---   * expires_at is the link's own expiry and never later. resolve_sms_short_link answers nothing for an expired row.
+--   * The destination paths (/intake/<token>, /manage/<token> or /invitation/<token>), each with its own token's expiry, are stored
+--     ONLY as AES-256-GCM ciphertext under a key derived from the short id. A copy of the table cannot rebuild any link: waitlist
+--     invitation tokens stay hash-at-rest. Purpose 'appointment' holds an intake and a manage destination: the app shows a page with
+--     one button for each destination whose own token is still live.
+--   * expires_at is the latest of its destinations' own expiries and never later. resolve_sms_short_link answers nothing for an
+--     expired row.
 --   * studio_id cascades a studio's removal. No client, phone or appointment identifier is stored in clear.
 --
 -- Access. Two service_role-only commands. The table is revoked from every API role, RLS is on and forced, and there are no policies.
@@ -42,9 +45,9 @@ create table public.sms_short_links (
   expires_at timestamptz not null,
   created_at timestamptz not null default now(),
   constraint sms_short_links_id_hash_check check (id_hash ~ '^[0-9a-f]{64}$'),
-  constraint sms_short_links_purpose_check check (purpose in ('intake', 'manage', 'waitlist_invitation')),
+  constraint sms_short_links_purpose_check check (purpose in ('intake', 'manage', 'waitlist_invitation', 'appointment')),
   constraint sms_short_links_nonce_check check (nonce ~ '^[A-Za-z0-9_-]{16}$'),
-  constraint sms_short_links_ciphertext_check check (ciphertext ~ '^[A-Za-z0-9_-]{24,1400}$')
+  constraint sms_short_links_ciphertext_check check (ciphertext ~ '^[A-Za-z0-9_-]+$' and char_length(ciphertext) between 24 and 4096)
 );
 create index sms_short_links_expires_at_idx on public.sms_short_links (expires_at);
 create index sms_short_links_studio_id_idx on public.sms_short_links (studio_id);
