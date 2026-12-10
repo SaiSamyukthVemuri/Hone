@@ -10,14 +10,10 @@ import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
-import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
-import { seatRefusalMessage } from "@/lib/team-seats/errors";
 import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
-const PG_UNIQUE_VIOLATION = "23505";
-const PG_RAISE_EXCEPTION = "P0001";
 
 export type InviteResult =
   | { ok: true; email: string }
@@ -174,10 +170,11 @@ async function issueInvitation(
     }
   }
 
-  const { data: openInvite, error: inviteErr } = await readOpenInvitation(supabase, studioId, email);
-  if (inviteErr) {
+  const openRead = await readOpenInvitation(supabase, studioId, email);
+  if (!openRead.ok) {
     return { ok: false, error: "Could not check existing invitations." };
   }
+  const openInvite = openRead.open;
   const now = new Date();
   const plan = planInvitation(openInvite, role, now);
   if (plan.kind === "refuse_pending") {
@@ -207,19 +204,16 @@ async function issueInvitation(
   );
 
   if (!write.ok) {
-    const { error } = write;
-    if (!error) {
+    if (write.reason === "changed") {
       return { ok: false, error: "That invitation changed while you were sending it. Reload the page and try again." };
     }
-    const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
-    if (seatRefusal) return { ok: false, error: seatRefusal };
-    if (write.step === "insert" && error.code === PG_UNIQUE_VIOLATION) {
+    if (write.reason === "duplicate") {
       return {
         ok: false,
         error: `${email} can't be invited right now because an earlier invitation to this address is still open. Contact Hone support to clear it, then invite them again.`,
       };
     }
-    return { ok: false, error: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };
+    return { ok: false, error: write.message };
   }
 
   await sendInvitationEmail({

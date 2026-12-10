@@ -65,9 +65,9 @@ async function seedInvite(studioId: string, email: string, expiresIn?: string): 
 async function reinvite(s: SeededStudio, email: string, role: InvitationRole) {
   const db = asOwner(s.userId);
   const now = new Date();
-  const open = await readOpenInvitation(db, s.studioId, email);
-  expect(open.error).toBeNull();
-  const plan = planInvitation(open.data, role, now);
+  const read = await readOpenInvitation(db, s.studioId, email);
+  if (!read.ok) throw new Error("the open-invitation read failed");
+  const plan = planInvitation(read.open, role, now);
   if (plan.kind === "refuse_pending") return { plan, write: null };
   const write = await writeInvitation(db, plan, { studioId: s.studioId, email, invitedBy: s.practitionerId, role, displayName: "Invited" }, now);
   return { plan, write };

@@ -1,6 +1,8 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { InvitationRole, PendingInvitation } from "@/lib/types/database";
 import { isLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
+import { seatRefusalMessage } from "@/lib/team-seats/errors";
+import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 
 export const INVITATION_LIFETIME_MS = 14 * 24 * 60 * 60 * 1000;
 export const EXPIRED_INVITATION_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
@@ -30,10 +32,14 @@ export type InvitationFields = {
   displayName: string | null;
 };
 
+const PG_UNIQUE_VIOLATION = "23505";
+const PG_RAISE_EXCEPTION = "P0001";
+
 export type InvitationWrite =
   | { ok: true }
-  | { ok: false; step: "expire" | "insert" | "refresh"; error: PostgrestError }
-  | { ok: false; step: "refresh"; error: null };
+  | { ok: false; reason: "changed" }
+  | { ok: false; reason: "duplicate" }
+  | { ok: false; reason: "refused"; message: string };
 
 type Db = Pick<SupabaseClient, "from">;
 
@@ -41,7 +47,7 @@ export async function readOpenInvitation(
   supabase: Db,
   studioId: string,
   email: string,
-): Promise<{ data: OpenInvitation | null; error: PostgrestError | null }> {
+): Promise<{ ok: true; open: OpenInvitation | null } | { ok: false }> {
   const { data, error } = await supabase
     .from("pending_invitations")
     .select("*")
@@ -49,7 +55,15 @@ export async function readOpenInvitation(
     .ilike("email", email)
     .eq("status", "pending")
     .maybeSingle();
-  return { data: (data as OpenInvitation | null) ?? null, error };
+  if (error) return { ok: false };
+  return { ok: true, open: (data as OpenInvitation | null) ?? null };
+}
+
+function writeRefused(error: PostgrestError, duplicateMeansOpen: boolean): InvitationWrite {
+  const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
+  if (seatRefusal) return { ok: false, reason: "refused", message: seatRefusal };
+  if (duplicateMeansOpen && error.code === PG_UNIQUE_VIOLATION) return { ok: false, reason: "duplicate" };
+  return { ok: false, reason: "refused", message: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };
 }
 
 export async function writeInvitation(
@@ -59,26 +73,26 @@ export async function writeInvitation(
   now: Date,
 ): Promise<InvitationWrite> {
   if (plan.kind === "refresh") {
-    const { data, error } = await supabase
+    const refreshed = await supabase
       .from("pending_invitations")
       .update({ expires_at: new Date(now.getTime() + INVITATION_LIFETIME_MS).toISOString() })
       .eq("id", plan.id)
       .eq("studio_id", fields.studioId)
       .eq("status", "pending")
       .select("id");
-    if (error) return { ok: false, step: "refresh", error };
-    return data && data.length === 1 ? { ok: true } : { ok: false, step: "refresh", error: null };
+    if (refreshed.error) return writeRefused(refreshed.error, false);
+    return refreshed.data && refreshed.data.length === 1 ? { ok: true } : { ok: false, reason: "changed" };
   }
   if (plan.kind === "replace_expired") {
-    const { error } = await supabase
+    const expired = await supabase
       .from("pending_invitations")
       .update({ status: "expired" })
       .eq("id", plan.id)
       .eq("studio_id", fields.studioId)
       .eq("status", "pending");
-    if (error) return { ok: false, step: "expire", error };
+    if (expired.error) return writeRefused(expired.error, false);
   }
-  const { error } = await supabase.from("pending_invitations").insert({
+  const inserted = await supabase.from("pending_invitations").insert({
     studio_id: fields.studioId,
     email: fields.email,
     invited_by: fields.invitedBy,
@@ -86,7 +100,7 @@ export async function writeInvitation(
     display_name: fields.displayName,
     status: "pending",
   });
-  return error ? { ok: false, step: "insert", error } : { ok: true };
+  return inserted.error ? writeRefused(inserted.error, true) : { ok: true };
 }
 
 export type ListedInvitation = { invitation: PendingInvitation; expired: boolean };
