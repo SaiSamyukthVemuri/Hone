@@ -1,0 +1,6 @@
+{
+  "pr": 2184,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0448_sms_short_links.sql"],
+  "release_receipt": "01-ops/2184-release-receipt.json"
+}
