@@ -95,7 +95,7 @@ describe("team settings re-invite as the owner, through PostgREST and RLS", () =
     const live = await seedInvite(s.studioId, email, "1 day");
     const before = Date.now();
     const { plan, write } = await reinvite(s, email, "practitioner");
-    expect(plan).toEqual({ kind: "refresh", id: live });
+    expect(plan).toEqual({ kind: "refresh", id: live, displayName: "Invited" });
     expect(write).toEqual({ ok: true });
     const rows = await rowsFor(s.studioId, email);
     expect(rows.map((r) => [r.id, r.status])).toEqual([[live, "pending"]]);
