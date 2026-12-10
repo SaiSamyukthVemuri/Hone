@@ -135,6 +135,15 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "app/api/cron/expire-invitations/route.ts",
+    purpose: "HON-210: scheduled sweep that marks team invitations past their 14-day expiry (0447) as expired.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest, a constant-time compare) before building a client, then calls the " +
+      "service_role-only expire_pending_invitations() command, which moves pending rows whose expires_at has passed to expired and returns a COUNT. " +
+      "It reads and returns no email address or studio. Before 0447 is applied the command is missing and the route changes nothing.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
     path: "app/api/cron/sweep-note-drafts/route.ts",
     purpose: "HON-130: scheduled retention sweep of autosaved note drafts (expired drafts and cleared rows).",
     why:
