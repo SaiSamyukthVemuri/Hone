@@ -18,7 +18,7 @@ export default function TermsOfServicePage() {
     <PolicyLayout
       title="Hone Terms of Service"
       effectiveDate="May 22, 2026"
-      lastUpdated="November 22, 2026"
+      lastUpdated="December 10, 2026"
     >
       <H2 id="acceptance">1. Acceptance of these terms</H2>
       <P>
@@ -207,14 +207,29 @@ export default function TermsOfServicePage() {
       </UL>
 
       <H3 id="dpa-subprocessors">7.4 Sub-processors</H3>
-      <P>We use the following sub-processors to provide Hone:</P>
+      <P>
+        We use these sub-processors to provide Hone. They are listed by what
+        they do.
+      </P>
       <UL>
-        <li>Supabase (database and authentication, AWS US-East-1)</li>
-        <li>Vercel (web hosting)</li>
-        <li>Resend (transactional email)</li>
-        <li>Twilio (SMS, when enabled)</li>
-        <li>Stripe (payment processing, when enabled)</li>
-        <li>Anthropic (AI features, when enabled)</li>
+        <li>Web hosting and website analytics: Vercel</li>
+        <li>
+          Database, sign-in and file storage: Supabase, hosted on Amazon Web
+          Services in US-East-1 (United States)
+        </li>
+        <li>Email delivery: Resend</li>
+        <li>Text messages: Twilio, when a studio turns text messages on</li>
+        <li>
+          Payments: Stripe, for subscription billing and, when a studio turns
+          them on, client payments
+        </li>
+        <li>Error monitoring: Sentry</li>
+        <li>Product analytics: PostHog</li>
+        <li>Rate limiting and background job coordination: Upstash</li>
+        <li>
+          Sign-in with Google, and Google Calendar sync when a studio connects
+          it: Google
+        </li>
       </UL>
       <P>
         We will notify account holders by email at least 30 days before adding
@@ -287,40 +302,111 @@ export default function TermsOfServicePage() {
 
       <H2 id="payment-and-billing">8. Payment and billing</H2>
       <P>
-        Hone is currently operated as a supervised pilot.{" "}
-        <strong>
-          There is no automated Hone subscription billing system at this time.
-        </strong>{" "}
-        Any fees for your use of Hone are agreed directly with you as a
-        participating studio, and invoiced or collected by arrangement. We do
-        not currently charge studios on a recurring subscription, and no
-        Hone-to-studio subscription, plan, or entitlement is created,
-        enforced, or cancelled automatically by the product.
+        <strong>This section is about what your studio pays Hone.</strong>
+      </P>
+
+      <H3 id="plans-and-prices">8.1 Plans and prices</H3>
+      <P>Hone&rsquo;s published plans are:</P>
+      <UL>
+        <li>Solo: US$49/month, for one practitioner</li>
+        <li>Studio: US$99/month, for up to three practitioners</li>
+        <li>Larger studios: priced by agreement with us</li>
+      </UL>
+      <P>
+        All prices are in US dollars (USD). If tax applies to your
+        subscription, it is shown on your invoice.
       </P>
       <P>
-        Automated subscription billing may be introduced later. If it is, we
-        will publish the applicable pricing and give existing studios at least
-        30 days&rsquo; notice before it begins to apply to them, and these
-        Terms will be updated at the same time.
+        If your studio uses Hone under a separate written agreement with us,
+        that agreement sets what you pay. Where it differs from this section,
+        the agreement applies.
+      </P>
+
+      <H3 id="paying-online">8.2 Paying for a plan online</H3>
+      <P>
+        If you subscribe to a plan online, you pay by card through Stripe, our
+        payment processor. We do not store your full card number.
       </P>
       <P>
-        <strong>This section is about what your studio pays Hone.</strong> It
-        is separate from the payments your studio takes from its own clients
-        through Stripe, which are governed by your own Stripe agreement and by
-        the policies you set for your clients. Nothing in this section changes
-        how client payments, refunds, or fees work.
+        Your subscription is billed monthly, in advance. It renews
+        automatically each month until you cancel it. By subscribing, you
+        authorize us to charge your card for each renewal.
+      </P>
+
+      <H3 id="failed-payments">8.3 Failed payments</H3>
+      <P>
+        If a renewal payment fails, we tell the studio owner. Your studio keeps
+        full use of Hone for 7 days after the payment fails. Stripe may retry
+        the payment during that time.
+      </P>
+      <P>If the invoice is still unpaid after those 7 days:</P>
+      <UL>
+        <li>
+          Your studio cannot add new bookings or new chart entries. Chart
+          entries for appointments booked before that point can still be
+          added.
+        </li>
+        <li>
+          Your team can still see existing records, according to each
+          person&rsquo;s role.
+        </li>
+        <li>
+          The studio owner can still reach billing, pay the invoice and export
+          the studio&rsquo;s data.
+        </li>
+      </UL>
+      <P>
+        Once the invoice is paid, these limits end. Your studio, staff and
+        records stay as they were.
+      </P>
+
+      <H3 id="cancelling">8.4 Cancelling</H3>
+      <P>
+        The studio owner can cancel the subscription in Hone&rsquo;s
+        subscription settings. Cancellation takes effect at the end of the
+        period you have already paid for. Until then, your studio keeps full
+        use of Hone, and the owner can undo the cancellation.
+      </P>
+      <P>
+        Cancelling does not refund the current month. We do not charge you
+        again after the cancellation takes effect.
+      </P>
+      <P>
+        After the paid period ends, your studio cannot add new bookings or new
+        chart entries. Your team can still see existing records, and the owner
+        can still export the studio&rsquo;s data. The owner can subscribe again
+        later. Your studio, staff and records are kept.
+      </P>
+
+      <H3 id="price-changes">8.5 Price changes</H3>
+      <P>
+        We may change our prices. We will email the studio owner at least 30
+        days before a new price applies to your subscription.
+      </P>
+
+      <H3 id="client-payments">8.6 Payments from your clients</H3>
+      <P>
+        This section is
+        separate from the payments your studio takes from its own clients
+        through Stripe. Those are governed by your own Stripe agreement and by the
+        policies you set for your clients. Nothing in this section changes how
+        client payments, refunds, or fees work.
       </P>
 
       <H2 id="termination">9. Termination</H2>
       <P>
         You may terminate your account at any time by contacting
-        privacy@hone.care.
+        privacy@hone.care. To cancel a paid subscription, see section{" "}
+        <a href="#cancelling" className="underline">
+          8.4
+        </a>
+        .
       </P>
       <P>We may suspend or terminate your account if:</P>
       <UL>
         <li>You violate these Terms</li>
         <li>
-          You fail to pay any fees separately agreed with us (see section{" "}
+          You do not pay fees you owe us (see section{" "}
           <a href="#payment-and-billing" className="underline">
             8
           </a>
@@ -417,7 +503,7 @@ export default function TermsOfServicePage() {
       </P>
       <UL>
         <li>
-          <strong>$100 CAD</strong>, or
+          <strong>US$100</strong>, or
         </li>
         <li>
           The total amount you paid us for Hone in the 12 months preceding the
@@ -468,14 +554,13 @@ export default function TermsOfServicePage() {
 
       <H2 id="governing-law">13. Governing law and disputes</H2>
       <P>
-        These Terms are governed by the laws of the Province of Ontario and
-        the federal laws of Canada applicable therein, without regard to
-        conflict of laws principles.
+        These Terms are governed by the laws of the State of Delaware, United
+        States, without regard to its conflict of laws rules.
       </P>
       <P>
-        Any dispute arising from these Terms or use of Hone will be resolved
-        in the courts of Ontario, Canada, and you consent to the exclusive
-        jurisdiction of these courts.
+        Any dispute arising from these Terms or your use of Hone will be
+        resolved in the state or federal courts located in the State of
+        Delaware. You consent to the exclusive jurisdiction of those courts.
       </P>
       <P>
         You waive any right to participate in a class action or class
@@ -498,8 +583,7 @@ export default function TermsOfServicePage() {
         </li>
         <li>
           Failure or unavailability of third-party services (including but
-          not limited to Supabase, Vercel, AWS, Resend, Twilio, Stripe,
-          Anthropic)
+          not limited to Supabase, Vercel, AWS, Resend, Twilio and Stripe)
         </li>
         <li>
           Power outages, telecommunications failures, infrastructure failures

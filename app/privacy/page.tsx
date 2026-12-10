@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 const EFFECTIVE_DATE = "May 22, 2026";
 
-const LAST_UPDATED = "November 22, 2026";
+const LAST_UPDATED = "December 10, 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -77,6 +77,15 @@ export default function PrivacyPolicyPage() {
         prospective clients&rsquo; information. Hone is the{" "}
         <strong>data processor</strong>.
       </P>
+      <P>
+        As a processor, we handle that information only to run Hone for the
+        studio, on the studio&rsquo;s instructions. The Data Processing
+        Agreement in section 7 of our{" "}
+        <a className="underline" href="/terms#dpa">
+          Terms of Service
+        </a>{" "}
+        sets out those duties.
+      </P>
 
       <H2 id="personal-information-we-collect">
         3. Personal information we collect
@@ -87,7 +96,12 @@ export default function PrivacyPolicyPage() {
         <li>Name, email address, phone number</li>
         <li>Login credentials (passwords are hashed, never stored in plaintext)</li>
         <li>Studio name, business address, business contact info</li>
-        <li>Billing information (processed by our payment processor, not stored by Hone)</li>
+        <li>
+          Billing information for a paid Hone plan. Stripe, our payment
+          processor, handles card details; Hone does not store full card
+          numbers. We keep billing records such as the plan, invoices and
+          payment status.
+        </li>
       </UL>
 
       <H3 id="from-practitioners-about-clients">
@@ -163,7 +177,7 @@ export default function PrivacyPolicyPage() {
       </UL>
       <P>
         Sensitive health information receives enhanced protection under
-        Canadian privacy law and our practices:
+        applicable privacy laws and our practices:
       </P>
       <UL>
         <li>
@@ -319,15 +333,27 @@ export default function PrivacyPolicyPage() {
       <P>We share personal information only as follows:</P>
       <P>
         <strong>With service providers</strong> who help us operate Hone, under
-        contract:
+        contract. They are listed by what they do:
       </P>
       <UL>
-        <li>Supabase (database and authentication)</li>
-        <li>Vercel (web hosting)</li>
-        <li>Resend (transactional email delivery)</li>
-        <li>Twilio (SMS delivery, when enabled by practitioner)</li>
-        <li>Stripe (payment processing, when enabled by practitioner)</li>
-        <li>Anthropic (AI-assisted features, when enabled, with data minimization)</li>
+        <li>Web hosting and website analytics: Vercel</li>
+        <li>
+          Database, sign-in and file storage: Supabase, hosted on Amazon Web
+          Services in US-East-1 (United States)
+        </li>
+        <li>Email delivery: Resend</li>
+        <li>Text messages: Twilio, when a studio turns text messages on</li>
+        <li>
+          Payments: Stripe, for Hone subscription billing and, when a studio
+          turns them on, client payments
+        </li>
+        <li>Error monitoring: Sentry</li>
+        <li>Product analytics: PostHog</li>
+        <li>Rate limiting and background job coordination: Upstash</li>
+        <li>
+          Sign-in with Google, and Google Calendar sync when a studio connects
+          it: Google
+        </li>
       </UL>
       <P>
         <strong>When required by law</strong>, such as in response to a valid
@@ -471,7 +497,42 @@ export default function PrivacyPolicyPage() {
         <li>raw access tokens or portal links</li>
       </UL>
 
-      <H2 id="your-rights-under-pipeda">8. Your rights under PIPEDA</H2>
+      <H3 id="hone-analytics-and-error-monitoring">
+        7.2 Hone&rsquo;s own analytics and error monitoring
+      </H3>
+      <P>
+        We measure how Hone is used so we can improve it. We do not use this
+        for advertising, and we do not use it to track you across other
+        websites.
+      </P>
+      <UL>
+        <li>
+          On Hone&rsquo;s public marketing pages, PostHog records page visits
+          and clicks. Your browser may store an analytics identifier for this.
+          On every other page, including the app, booking pages, the client
+          portal, sign-in and payment pages, your browser sends PostHog no
+          events.
+        </li>
+        <li>
+          Vercel Web Analytics counts page views and measures page speed. On
+          pages other than the marketing pages, we remove studio names, record
+          identifiers and private links from the page address before it is
+          sent, and we send nothing from private-link pages.
+        </li>
+        <li>
+          Inside the app, we record a short list of product events, for
+          example that an appointment was booked. These use internal account
+          and studio identifiers. They do not include client names, contact
+          details, or health information.
+        </li>
+        <li>
+          When something breaks, Sentry receives an error report. We remove
+          personal information from these reports before they are sent.
+        </li>
+      </UL>
+
+      <H2 id="your-rights-under-pipeda">8. Your privacy rights</H2>
+      <P>Your rights depend on where you live.</P>
       <P>
         If you are in Canada, you have the following rights under the Personal
         Information Protection and Electronic Documents Act (PIPEDA):
@@ -497,6 +558,12 @@ export default function PrivacyPolicyPage() {
       <P>
         To exercise any of these rights, contact us at{" "}
         <strong>privacy@hone.care</strong>. We will respond within 30 days.
+      </P>
+      <P>
+        If you are in the United States, your state&rsquo;s privacy laws may
+        give you rights to access, correct or delete your personal
+        information. Contact us at <strong>privacy@hone.care</strong> to make
+        a request.
       </P>
       <P>
         If you are a client of a practitioner using Hone, please contact your
@@ -543,6 +610,13 @@ export default function PrivacyPolicyPage() {
         not the same as permanent erasure: the record remains in our systems,
         and in backups, unless and until it is permanently deleted following a
         request we have reviewed and actioned.
+      </P>
+      <P>
+        <strong>Export.</strong> A studio owner can download the studio&rsquo;s
+        records at any time from Hone&rsquo;s data settings, as a ZIP of CSV
+        files. The export is a named subset: it lists what it includes and what
+        it does not yet carry, such as photos. A studio owner who needs more
+        can write to <strong>privacy@hone.care</strong>.
       </P>
       <P>
         We do not currently operate an automatic timed purge that permanently
@@ -616,9 +690,10 @@ export default function PrivacyPolicyPage() {
 
       <H2 id="international-users">12. International users</H2>
       <P>
-        Hone is operated from Canada with infrastructure in the United States.
-        If you access Hone from outside Canada or the US, you consent to the
-        transfer of your information to these jurisdictions.
+        Hone is operated by Hone Care, Inc., a Delaware corporation, and its
+        infrastructure is in the United States. If you use Hone from outside
+        the United States, your information is transferred to and processed in
+        the United States.
       </P>
       <P>
         We do not currently target users in the European Economic Area, United
