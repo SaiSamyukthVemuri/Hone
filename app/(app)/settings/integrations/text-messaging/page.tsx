@@ -11,7 +11,7 @@ import {
 import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
 import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
-import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
+import { pickerVisibility, resumableAttempt } from "@/lib/sms/sender-picker-copy";
 import { senderPricing } from "@/lib/sms/sender-pricing";
 import {
   presentSenderStatus,
@@ -55,6 +55,7 @@ export default async function TextMessagingSetupPage() {
       <SmsSenderStatusCard view={view} />
       {visibility === "picker" ? <SenderPicker
           pricing={senderPricing(process.env)}
+          resume={resumableAttempt(smsRead)}
           identityPrefill={{
             displayName: studio.name && studio.name.trim().length <= 30 ? studio.name.trim() : null,
             helpContact: studio.postcare_contact_email ?? null,

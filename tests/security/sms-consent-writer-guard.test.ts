@@ -164,7 +164,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
       down.indexOf("drop table if exists public.studio_sms_campaign_sweep_attempts;"),
     );
     const sweep = readFileSync("lib/sms/campaign-binding-sync.ts", "utf8");
-    expect(sweep).toContain('args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: SWEEP_LIMIT })');
+    expect(sweep).toContain('args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: 1 })');
     expect(sweep).not.toMatch(/\.from\(\s*["']studio_sms_senders["']/);
   });
   it("0429 DOWN restores 0426's HELP lookup body before dropping the identities table, so HELP keeps answering", () => {

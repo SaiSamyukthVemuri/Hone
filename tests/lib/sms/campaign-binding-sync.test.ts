@@ -234,7 +234,7 @@ describe("a downgrade stops sends through 0423", () => {
 describe("the sweep", () => {
   it("checks each studio with an active sender and counts outcomes", async () => {
     const d = db();
-    expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false });
+    expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false });
   });
   it("lists studios through 0429's definer only (0191 revoked the senders table from service_role); a failed list is read_failed", async () => {
     const calls: Array<[string, Record<string, unknown>]> = [];
@@ -247,8 +247,8 @@ describe("the sweep", () => {
         throw new Error(`no direct table read (${t})`);
       },
     } as unknown as SupabaseClient;
-    expect(await syncCampaignBindings({ admin, provider })).toEqual({ checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: true });
-    expect(calls).toEqual([["studio_sms_campaign_sweep_batch", { p_limit: 200 }]]);
+    expect(await syncCampaignBindings({ admin, provider })).toEqual({ checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: true, stopped_early: false });
+    expect(calls).toEqual([["studio_sms_campaign_sweep_batch", { p_limit: 1 }]]);
   });
   it("rotates by last ATTEMPT (never attempted first, ties by studio id): 250 permanently failing and 200 healthy senders are all attempted in three runs", async () => {
     const ids = Array.from({ length: 450 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
@@ -308,6 +308,72 @@ describe("the sweep", () => {
     expect(seen.size).toBe(450);
     expect([...ids].filter((id) => !failing.has(id)).every((id) => recorded.has(id))).toBe(true);
     expect([...failing].some((id) => recorded.has(id))).toBe(false);
+  });
+});
+describe("the sweep fits the cron's 60 s budget (maxDuration)", () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+  const mg = (i: number) => `MG${i.toString(16).padStart(32, "0")}`;
+  function rotation(stepMs: number) {
+    const attempted = new Map<string, number>();
+    const processed: string[] = [];
+    let clock = 0;
+    let now = 0;
+    const admin = {
+      rpc(fn: string, a: Record<string, unknown> = {}) {
+        if (fn === "studio_sms_campaign_sweep_batch") {
+          const order = [...ids].sort((x, y) => (attempted.get(x) ?? -1) - (attempted.get(y) ?? -1) || (x < y ? -1 : 1));
+          const picked = order.slice(0, Number(a.p_limit));
+          clock += 1;
+          for (const id of picked) attempted.set(id, clock);
+          return Promise.resolve({ data: picked.map((studio_id) => ({ studio_id })), error: null });
+        }
+        if (fn === "get_live_studio_sms_sender_registration_state") {
+          const i = ids.indexOf(String(a.p_studio_id));
+          processed.push(ids[i]!);
+          now += stepMs;
+          return Promise.resolve({
+            data: {
+              senders: [{ id: `s-${i}`, studio_id: ids[i], status: "active", phone_number: `+1212555${String(1000 + i)}`, messaging_service_sid: mg(i) }],
+              registrations: [],
+              campaign_bindings: [],
+            },
+            error: null,
+          });
+        }
+        if (fn === "record_studio_sms_campaign_binding") return Promise.resolve({ data: [{ result: "recorded", binding_id: "b" }], error: null });
+        return Promise.resolve({ data: null, error: { code: "XX000" } });
+      },
+      from: (t: string) => {
+        throw new Error(`no direct table read (${t})`);
+      },
+    } as unknown as SupabaseClient;
+    const many = new FakeSmsProvisioningProvider({ campaigns: Object.fromEntries(ids.map((_, i) => [mg(i), { campaignSid: QE, status: "VERIFIED" }])) });
+    return { admin, many, attempted, processed, now: () => now };
+  }
+  it("a run that reaches its time budget stops, and the senders it did not reach are left unmarked", async () => {
+    const r = rotation(10_000);
+    const out = await syncCampaignBindings({ admin: r.admin, provider: r.many, now: r.now });
+    expect(out.stopped_early).toBe(true);
+    expect(out.checked).toBe(r.processed.length);
+    expect(r.processed.length).toBeLessThan(ids.length);
+    expect(r.now()).toBeLessThan(60_000);
+    expect([...r.attempted.keys()].sort()).toEqual([...r.processed].sort());
+  });
+  it("the next run checks the senders the cut-off left, before any it already checked", async () => {
+    const r = rotation(10_000);
+    await syncCampaignBindings({ admin: r.admin, provider: r.many, now: r.now });
+    const first = new Set(r.processed);
+    r.processed.length = 0;
+    const later = r.now();
+    await syncCampaignBindings({ admin: r.admin, provider: r.many, now: () => r.now() - later });
+    const left = ids.filter((id) => !first.has(id));
+    expect(r.processed.slice(0, Math.min(left.length, r.processed.length))).toEqual(left.slice(0, r.processed.length));
+  });
+  it("with time to spare it checks every sender once and stops when the rotation comes back round", async () => {
+    const r = rotation(1);
+    const out = await syncCampaignBindings({ admin: r.admin, provider: r.many, now: r.now });
+    expect(out).toMatchObject({ checked: ids.length, recorded: ids.length, stopped_early: false });
+    expect(new Set(r.processed).size).toBe(ids.length);
   });
 });
 describe("right after the picker sets up a number", () => {

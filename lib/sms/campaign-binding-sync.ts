@@ -97,20 +97,45 @@ export async function syncStudioCampaignBinding(args: {
   return { result: "recorded", status: mapped.status };
 }
 
-const SWEEP_LIMIT = 200;
+const SWEEP_MAX_PER_RUN = 200;
+export const SWEEP_BUDGET_MS = 30_000;
 
-export type CampaignSweepSummary = { checked: number; recorded: number; refused: number; skipped: number; failed: number; read_failed: boolean };
+export type CampaignSweepSummary = {
+  checked: number;
+  recorded: number;
+  refused: number;
+  skipped: number;
+  failed: number;
+  read_failed: boolean;
+  stopped_early: boolean;
+};
 
 export async function syncCampaignBindings(args: {
   admin: SupabaseClient;
   provider: CampaignStatusReader;
+  now?: () => number;
+  budgetMs?: number;
 }): Promise<CampaignSweepSummary> {
-  const summary: CampaignSweepSummary = { checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: false };
-  const { data, error } = await args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: SWEEP_LIMIT });
-  if (error || !Array.isArray(data)) return { ...summary, read_failed: true };
-  for (const { studio_id } of data as Array<{ studio_id: string }>) {
+  const now = args.now ?? Date.now;
+  const deadline = now() + (args.budgetMs ?? SWEEP_BUDGET_MS);
+  const summary: CampaignSweepSummary = { checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false };
+  const seen = new Set<string>();
+  while (summary.checked < SWEEP_MAX_PER_RUN) {
+    // Constraint: claim one studio at a time, so a budget cut-off leaves the rest unstamped for the next run.
+    if (now() >= deadline) {
+      summary.stopped_early = true;
+      break;
+    }
+    const { data, error } = await args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: 1 });
+    if (error || !Array.isArray(data)) {
+      summary.read_failed = true;
+      break;
+    }
+    const studioId = (data as Array<{ studio_id: string }>)[0]?.studio_id;
+    if (!studioId || seen.has(studioId)) break;
+    seen.add(studioId);
     summary.checked += 1;
-    const out = await syncStudioCampaignBinding({ admin: args.admin, provider: args.provider, studioId: studio_id });
+    const out = await syncStudioCampaignBinding({ admin: args.admin, provider: args.provider, studioId });
     if (out.result === "recorded") summary.recorded += 1;
     else if (out.result === "refused") summary.refused += 1;
     else if (out.result === "skipped") summary.skipped += 1;

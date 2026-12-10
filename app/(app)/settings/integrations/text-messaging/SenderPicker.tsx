@@ -4,7 +4,7 @@ import { TestNumberVerification } from "./TestNumberVerification";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { PICKER_IDLE, type PickerCandidate } from "@/lib/sms/sender-picker-copy";
+import { PICKER_IDLE, type PickerCandidate, type PickerResume } from "@/lib/sms/sender-picker-copy";
 import type { SenderPricing } from "@/lib/sms/sender-pricing";
 import {
   connectSenderNumberAction,
@@ -36,15 +36,20 @@ function CountrySelect() {
 export function SenderPicker({
   pricing,
   identityPrefill,
+  resume = null,
 }: {
   pricing: SenderPricing;
   identityPrefill: { displayName: string | null; helpContact: string | null };
+  resume?: PickerResume | null;
 }) {
   const identityFields = (
     <PickerIdentityFields displayNamePrefill={identityPrefill.displayName} helpContactPrefill={identityPrefill.helpContact} />
   );
   const [mode, setMode] = useState<"select" | "connect">("select");
-  const [chosen, setChosen] = useState<PickerCandidate | null>(null);
+  const [chosen, setChosen] = useState<PickerCandidate | null>(
+    resume ? { phoneNumber: resume.phoneNumber, formatted: resume.phoneNumber, locality: null, region: null } : null,
+  );
+  const resuming = resume !== null && chosen?.phoneNumber === resume.phoneNumber;
   const [found, search, searching] = useActionState(searchSenderNumbersAction, PICKER_IDLE);
   const [selected, select, selecting] = useActionState(selectSenderNumberAction, PICKER_IDLE);
   const [connected, connect, connecting] = useActionState(connectSenderNumberAction, PICKER_IDLE);
@@ -88,12 +93,17 @@ export function SenderPicker({
         </>
       ) : null}
 
-      {mode === "select" && chosen && found.ok ? (
+      {mode === "select" && chosen && (found.ok || resuming) ? (
         <form action={select} className="flex flex-col gap-3">
+          {resuming ? (
+            <p className="text-sm">
+              Setting up this number did not finish. Try again with the same number; Hone already holds it for your studio.
+            </p>
+          ) : null}
           <PickerConfirm
             candidate={chosen}
-            country={found.country ?? "US"}
-            areaCode={found.areaCode ?? null}
+            country={resuming ? resume.country : found.ok ? (found.country ?? "US") : "US"}
+            areaCode={resuming ? resume.areaCode : found.ok ? (found.areaCode ?? null) : null}
             pending={selecting}
             pricing={pricing}
             onBack={() => setChosen(null)}

@@ -1,3 +1,4 @@
+import type { SenderRead } from "./sender-status";
 
 export const PICKER_CONSENT_VERSION = "sms_sender_owner_consent_v2";
 export const PICKER_CONSENT_WORDING = {
@@ -20,6 +21,15 @@ export type PickerActionState =
   | { ok: false; message: string };
 
 export const PICKER_IDLE: PickerActionState = { ok: true, message: null };
+
+export type PickerResume = { phoneNumber: string; country: string; areaCode: string | null };
+
+export function resumableAttempt(read: SenderRead): PickerResume | null {
+  if (!read.ok || !read.sender) return null;
+  const s = read.sender;
+  if (s.status !== "error" || !s.phone_number || (s.country !== "US" && s.country !== "CA")) return null;
+  return { phoneNumber: s.phone_number, country: s.country, areaCode: s.requested_area_code };
+}
 
 const WAITING_FOR_APPROVAL = {
   none: "Your studio's texts will start once the carrier approves this number. Until then no texts are sent to clients.",
