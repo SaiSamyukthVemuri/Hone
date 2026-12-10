@@ -435,6 +435,9 @@ export default function PrivacyPolicyPage() {
         <li>Authentication (keeping you signed in)</li>
         <li>Session management</li>
         <li>Security (preventing cross-site request forgery)</li>
+        <li>
+          Hone&rsquo;s own product analytics, as described in section 7.2
+        </li>
       </UL>
       <P>
         Hone does not enable advertising or behavioral tracking by default, and
@@ -507,9 +510,12 @@ export default function PrivacyPolicyPage() {
       </P>
       <UL>
         <li>
+          Our analytics tool, PostHog, may store an analytics identifier in
+          your browser on any Hone page.
+        </li>
+        <li>
           On Hone&rsquo;s public marketing pages, PostHog records page visits
-          and clicks. Your browser may store an analytics identifier for this.
-          On every other page, including the app, booking pages, the client
+          and clicks. On every other page, including the app, booking pages, the client
           portal, sign-in and payment pages, your browser sends PostHog no
           events.
         </li>
@@ -526,8 +532,9 @@ export default function PrivacyPolicyPage() {
           details, or health information.
         </li>
         <li>
-          When something breaks, Sentry receives an error report. We remove
-          personal information from these reports before they are sent.
+          When something breaks, Sentry receives an error report. These
+          reports are set up to leave out personal information, and they are
+          filtered before they are sent.
         </li>
       </UL>
 

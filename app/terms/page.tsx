@@ -406,11 +406,10 @@ export default function TermsOfServicePage() {
       <UL>
         <li>You violate these Terms</li>
         <li>
-          You do not pay fees you owe us (see section{" "}
-          <a href="#payment-and-billing" className="underline">
-            8
+          Fees you owe us stay unpaid after the steps in section{" "}
+          <a href="#failed-payments" className="underline">
+            8.3
           </a>
-          )
         </li>
         <li>Required by law</li>
         <li>We discontinue the service (with at least 90 days notice)</li>

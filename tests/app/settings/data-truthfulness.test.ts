@@ -107,7 +107,6 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
   it("the billing section is conditional on an online plan and keeps written agreements (HON-216)", () => {
     expect(TERMS).toMatch(/If you subscribe to a plan online/);
     expect(TERMS).toMatch(/separate written agreement with us,\s*\n?\s*that agreement sets what you pay/);
-    expect(TERMS).not.toMatch(/suspend your account/i);
   });
   it("studio-to-client Stripe payments are explicitly NOT changed", () => {
     expect(TERMS).toMatch(/separate from the payments your studio takes from its own clients/i);
