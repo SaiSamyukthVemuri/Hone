@@ -358,6 +358,7 @@ export const NO_ROW: Record<string, string> = {
   session_block_areas: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   session_copy_operations: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   sms_outbound_messages: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
+  sms_destination_blocks: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no policy, no API-role grant).",
   stripe_account_provisioning_attempts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   stripe_charge_attempts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   stripe_customer_provisioning_attempts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",

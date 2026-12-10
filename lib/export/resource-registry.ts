@@ -875,9 +875,9 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
 
   sms_destination_blocks: {
     kind: "excluded",
-    category: "security",
+    category: "derived",
     reason:
-      "Delivery mechanics (0449): a sender and a one-way digest of a destination that a US carrier refused (Twilio 30034), so Hone stops paying for texts that cannot arrive. Holds no phone number and nothing a studio wrote; the digest is meaningless outside Hone.",
+      "Derived from SMS delivery-ledger failures (0449): a sender and a one-way digest of a destination that a US carrier refused (Twilio 30034), so Hone stops paying for texts that cannot arrive. Holds counts, timestamps and no phone number, nothing a studio authored; the attempt history is decided with sms_outbound_messages.",
   },
 
   calendar_connection_secrets: {
