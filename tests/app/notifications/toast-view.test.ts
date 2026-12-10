@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NotificationToastView } from "@/app/(app)/NotificationToast";
 import { NotificationsBell } from "@/app/(app)/NotificationsBell";
@@ -21,6 +21,13 @@ describe("the new-notification toast", () => {
     expect(html).toMatch(/<a[^>]*href="\/notifications"/);
     expect(html).toMatch(/<button[^>]*type="button"[^>]*aria-label="Dismiss new notifications"/);
   });
+  it("below md it keeps the bottom-right corner free for the calendar's add button, and returns there from md up", () => {
+    const region = view(1).match(/data-testid="notification-toast-region"[^>]*class="([^"]*)"|class="([^"]*)"[^>]*data-testid="notification-toast-region"/);
+    const classes = (region?.[1] ?? region?.[2] ?? "").split(" ");
+    expect(classes).toContain("right-24");
+    expect(classes).toContain("md:right-[max(1rem,env(safe-area-inset-right))]");
+    expect(classes).not.toContain("right-[max(1rem,env(safe-area-inset-right))]");
+  });
   it("sits on the toast layer and carries no entrance animation", () => {
     const html = view(1);
     expect(html).toContain("z-45");
@@ -30,14 +37,13 @@ describe("the new-notification toast", () => {
 
 describe("the provider hosts exactly one toast region", () => {
   it("one live region even though the bell renders twice", () => {
-    const html = renderToStaticMarkup(
-      createElement(NotificationsProvider, {
-        initialPersistedUnread: 1,
-        computedUnread: 0,
-        renderRevision: 1,
-        children: [createElement(NotificationsBell, { key: "a", unread: 0 }), createElement(NotificationsBell, { key: "b", unread: 0 })],
-      }),
-    );
+    const props: ComponentProps<typeof NotificationsProvider> = {
+      initialPersistedUnread: 1,
+      computedUnread: 0,
+      renderRevision: 1,
+      children: [createElement(NotificationsBell, { key: "a", unread: 0 }), createElement(NotificationsBell, { key: "b", unread: 0 })],
+    };
+    const html = renderToStaticMarkup(createElement(NotificationsProvider, props));
     expect(html.match(/data-testid="notification-toast-region"/g)).toHaveLength(1);
   });
 });

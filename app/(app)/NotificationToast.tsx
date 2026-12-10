@@ -13,12 +13,12 @@ export function NotificationToastView({ count, onDismiss }: { count: number; onD
       role="status"
       aria-live="polite"
       data-testid="notification-toast-region"
-      className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-[max(1rem,env(safe-area-inset-right))] z-45 print:hidden"
+      className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] right-24 z-45 flex justify-start md:left-auto md:right-[max(1rem,env(safe-area-inset-right))] md:justify-end print:hidden"
     >
       {count > 0 && (
         <div
           data-testid="notification-toast"
-          className="pointer-events-auto flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-lg border border-line-strong bg-surface py-2 pl-4 pr-2 text-sm text-fg shadow-lg"
+          className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-surface py-2 pl-4 pr-2 text-sm text-fg shadow-lg"
         >
           <p className="font-medium">{toastText(count)}</p>
           <PendingLink

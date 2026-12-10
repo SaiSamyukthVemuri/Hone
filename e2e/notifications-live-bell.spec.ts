@@ -489,3 +489,29 @@ test("13. a new event raises ONE dismissible toast per tab; it dismisses from th
   await expect(toast(member.page)).toHaveCount(0);
   for (const t of [owner, member]) expect(t.errors).toEqual([]);
 });
+
+test("14. at 390 px a showing toast leaves the mobile calendar's add button clear and clickable", async ({ browser }) => {
+  const w = await world();
+  const owner = await signedIn(browser, w.seed.ownerEmail, { width: 390, height: 844 });
+  const settled = owner.responses();
+  await owner.page.goto("/calendar?view=week&layout=grid");
+  await expect.poll(owner.responses, { timeout: 20_000 }).toBeGreaterThan(settled);
+  const add = owner.page.getByRole("button", { name: "Add appointment or block time" });
+  await expect(add).toBeVisible();
+
+  await studioWide(w, "Synthetic phone toast");
+  await pollNow(owner);
+  const toast = owner.page.getByTestId("notification-toast");
+  await expect(toast).toBeVisible();
+
+  const a = await add.boundingBox();
+  const t = await toast.boundingBox();
+  expect(a && t, "both are laid out").toBeTruthy();
+  const overlaps = a!.x < t!.x + t!.width && t!.x < a!.x + a!.width && a!.y < t!.y + t!.height && t!.y < a!.y + a!.height;
+  expect(overlaps, "the toast does not cover the add button").toBe(false);
+
+  await add.click();
+  await expect(owner.page.getByRole("dialog", { name: "Choose action for selected time" })).toBeVisible();
+  await expect(toast).toBeVisible();
+  expect(owner.errors).toEqual([]);
+});
