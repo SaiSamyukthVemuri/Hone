@@ -444,3 +444,48 @@ test("11. at 390 px both bell instances are in the DOM, one request on load, and
   // exactly one of the two is the visible one
   await expect(t.page.locator('[data-testid="nav-notifications"]:visible')).toHaveCount(1);
 });
+
+test("13. a new event raises ONE dismissible toast per tab; it dismisses from the keyboard, stays gone across polls and a reload, and clears when the items are read elsewhere", async ({ browser }) => {
+  const w = await world();
+  const owner = await signedIn(browser, w.seed.ownerEmail);
+  const member = await signedIn(browser, w.memberEmail);
+  const toast = (p: Page) => p.getByTestId("notification-toast");
+  const words = (p: Page) => toast(p).locator("p");
+  for (const t of [owner, member]) await expect(toast(t.page)).toHaveCount(0);
+
+  await studioWide(w, "Synthetic toast one");
+  for (const t of [owner, member]) {
+    await pollNow(t);
+    await expect(t.page.getByTestId("notification-toast-region")).toHaveCount(1);
+    await expect(words(t.page)).toHaveText("1 new notification");
+    await pollNow(t);
+    await expect(toast(t.page)).toHaveCount(1);
+    await expect(words(t.page)).toHaveText("1 new notification");
+  }
+
+  await owner.page.getByRole("button", { name: "Dismiss new notifications" }).focus();
+  await owner.page.keyboard.press("Enter");
+  await expect(toast(owner.page)).toHaveCount(0);
+  for (let i = 0; i < 2; i++) await pollNow(owner);
+  await expect(toast(owner.page)).toHaveCount(0);
+  const before = owner.responses();
+  await owner.page.reload();
+  await expect.poll(owner.responses, { timeout: 20_000 }).toBeGreaterThan(before);
+  await pollNow(owner);
+  await expect(toast(owner.page)).toHaveCount(0);
+
+  await studioWide(w, "Synthetic toast two");
+  await pollNow(owner);
+  await expect(words(owner.page)).toHaveText("1 new notification");
+  await pollNow(member);
+  await expect(words(member.page)).toHaveText("2 new notifications");
+
+  await owner.page.locator('[data-testid="nav-notifications"]:visible').click();
+  await expect(owner.page).toHaveURL(/\/notifications$/);
+  await expect(toast(owner.page)).toHaveCount(0);
+  await owner.page.getByRole("button", { name: "Mark all read" }).click();
+  await expectBoth(owner.page, 0);
+  await pollNow(member);
+  await expect(toast(member.page)).toHaveCount(0);
+  for (const t of [owner, member]) expect(t.errors).toEqual([]);
+});
