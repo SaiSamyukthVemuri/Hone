@@ -143,11 +143,12 @@ describe("0452 eligibility (rebooking_reminder_is_due)", () => {
     const noEmail = await client(s.studioId, null);
     await adminQuery(`update public.clients set email = null where id = $1`, [noEmail]);
     const never = await client(s.studioId);
+    const base = dueNow().getTime();
     const ids = {
-      optedOut: await appt(s.studioId, optedOut, dueNow(), "completed"),
-      archived: await appt(s.studioId, archived, new Date(dueNow().getTime() - 3_600_000), "completed"),
-      noEmail: await appt(s.studioId, noEmail, new Date(dueNow().getTime() - 7_200_000), "completed"),
-      never: await appt(s.studioId, never, new Date(dueNow().getTime() - 10_800_000), "no_show"),
+      optedOut: await appt(s.studioId, optedOut, new Date(base), "completed"),
+      archived: await appt(s.studioId, archived, new Date(base - 2 * 3_600_000), "completed"),
+      noEmail: await appt(s.studioId, noEmail, new Date(base - 4 * 3_600_000), "completed"),
+      never: await appt(s.studioId, never, new Date(base - 6 * 3_600_000), "no_show"),
     };
     await adminQuery(`update public.clients set archived_at = now() where id = $1`, [archived]);
     const r = await adminQuery(`select public.record_client_optional_email_opt_out($1, $2) as ok`, [s.studioId, optedOut]);
@@ -217,8 +218,8 @@ describe("0452 sending through the claim pair", () => {
 
   it("the email carries the studio name and booking link and no treatment details", async () => {
     const s = await studio("content");
-    const svc = await adminQuery(`select display_name from public.practitioners where id = $1`, [s.practitionerId]);
-    const practitionerName = svc.rows[0].display_name as string;
+    const practitionerName = "Quillon Sentinel";
+    await adminQuery(`update public.practitioners set display_name = $2 where id = $1`, [s.practitionerId, practitionerName]);
     await appt(s.studioId, s.clientId, dueNow(), "completed", { practitionerId: s.practitionerId, notes: "Thermolysis upper lip 25 min HON223MARK" });
     const sent: Sent[] = [];
     await run.runRebookingReminders({ admin, send: sender(sent), appOrigin: () => "https://app.hon223.test" });

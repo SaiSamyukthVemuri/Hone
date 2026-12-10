@@ -893,6 +893,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_calendar_sync_op: "--sD",
   claim_conversion_delivery: "--sD",
   claim_email_send: "--sD",
+  list_due_rebooking_reminders: "--sD",
+  record_client_optional_email_opt_out: "--sD",
   claim_new_client_waitlist_entries: "--sD",
   claim_postcare_send: "--sD",
   claim_reminder_sms_send: "--sD",
