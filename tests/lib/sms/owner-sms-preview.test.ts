@@ -8,7 +8,7 @@ import { generateCancellationToken } from "@/lib/booking/tokens";
 import { generateIntakeToken } from "@/lib/intake/tokens";
 import { SMS_SHORT_ID_LENGTH, isSmsShortId } from "@/lib/sms/short-links";
 import { send2hReminderSmsToClient } from "@/lib/sms/send-appointment";
-import { SMS_PREVIEW_SHORT_ID, previewStartsAt, smsPreviewShortUrl, studioSmsPreviews } from "@/lib/sms/preview";
+import { SMS_PREVIEW_SHORT_ID, previewStartsAt, smsPreviewLinks, studioSmsPreviews } from "@/lib/sms/preview";
 import { readFileSync } from "node:fs";
 
 const SID = `SM${"3c".repeat(16)}`;
@@ -69,9 +69,17 @@ afterEach(() => {
 });
 
 const TZ = "America/Toronto";
-const sentUrl = () => body().match(SHORT)![0];
-const previews = (shortUrl: string) => studioSmsPreviews({ studioName: studio.name, timezone: TZ, startsAt, shortUrl });
-const reminder = (send: typeof send24hReminderSmsToClient, intake: string | null) =>
+const sentUrl = () => body().match(SHORT)?.[0] ?? "https://hone.care/i/unused-short-link-0000";
+type Links = { intake: string | null; manage: string | null };
+const previews = (links: Links, shortUrl: string) =>
+  studioSmsPreviews({
+    studioName: studio.name,
+    timezone: TZ,
+    startsAt,
+    invitationExpiresAt: startsAt,
+    links: { intakeUrl: links.intake ?? intakeUrl, manageUrl: links.manage, invitationUrl: "https://hone.care/invitation/x", shortUrl },
+  });
+const reminder = (send: typeof send24hReminderSmsToClient) =>
   send({
     admin: admin(),
     appointmentId: "appt-1",
@@ -80,46 +88,64 @@ const reminder = (send: typeof send24hReminderSmsToClient, intake: string | null
     studio,
     client,
     manageUrlFor: () => manageUrl,
-    intakeUrl: intake,
+    intakeUrl,
+  });
+const confirm = (intake: string | null) =>
+  sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: TZ, studio, client, intakeUrl: intake, manageUrl });
+
+const CASES = [
+  { title: "Confirmation, with an intake form", send: () => confirm(intakeUrl) },
+  { title: "Confirmation, no intake form", send: () => confirm(null) },
+  { title: "Reminder, about 24 hours before", send: () => reminder(send24hReminderSmsToClient) },
+  { title: "Reminder, a few hours before", send: () => reminder(send2hReminderSmsToClient) },
+] as const;
+const pick = (title: string, shortUrl: string) => previews({ intake: intakeUrl, manage: manageUrl }, shortUrl).find((p) => p.title === title)!;
+
+describe("the owner's preview is the text the sender sends", () => {
+  it.each(CASES)("$title, after the short-link update: equals the sent text with a short link", async ({ title, send }) => {
+    await send();
+    expect(body()).toMatch(SHORT);
+    expect(pick(title, sentUrl()).after?.body).toBe(body());
   });
 
-describe("the owner's preview is the exact text the sender sends", () => {
-  it("confirmation with an intake form", async () => {
-    await sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: TZ, studio, client, intakeUrl, manageUrl });
-    expect(previews(sentUrl())[0].body).toBe(body());
+  it.each(CASES)("$title, now (0448 not applied, or issuing fails): equals today's sent text", async ({ title, send }) => {
+    h.issue = { data: null, error: { code: "PGRST202" } };
+    await send();
+    expect(body()).not.toMatch(SHORT);
+    expect(pick(title, sentUrl()).now.body).toBe(body());
   });
 
-  it("confirmation without an intake form", async () => {
-    await sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: TZ, studio, client, intakeUrl: null, manageUrl });
-    expect(previews(sentUrl())[1].body).toBe(body());
-  });
-
-  it("24-hour reminder", async () => {
-    await reminder(send24hReminderSmsToClient, intakeUrl);
-    expect(previews(sentUrl())[2].body).toBe(body());
-  });
-
-  it("2-hour reminder", async () => {
-    await reminder(send2hReminderSmsToClient, intakeUrl);
-    expect(previews(sentUrl())[3].body).toBe(body());
-  });
-
-  it("the example link has a real short link's length and shape, so the preview's length is the sent length", async () => {
+  it("the example short link has a real short link's length and shape, so the preview's count is the sent count", async () => {
     expect(SMS_PREVIEW_SHORT_ID).toHaveLength(SMS_SHORT_ID_LENGTH);
     expect(isSmsShortId(SMS_PREVIEW_SHORT_ID)).toBe(true);
-    await sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: TZ, studio, client, intakeUrl, manageUrl });
-    const preview = previews(smsPreviewShortUrl("https://hone.care/"))[0];
+    await confirm(intakeUrl);
+    const preview = studioSmsPreviews({
+      studioName: studio.name, timezone: TZ, startsAt, invitationExpiresAt: startsAt, links: smsPreviewLinks("https://hone.care/", true),
+    })[0].after!;
     expect(preview.body.replace(SMS_PREVIEW_SHORT_ID, "")).toBe(body().replace(sentUrl().slice(-SMS_SHORT_ID_LENGTH), ""));
     expect(preview.units).toBe(body().length);
     expect(preview.units!).toBeLessThanOrEqual(160);
   });
 
-  it("a studio whose clients cannot manage online sees the intake-only text the sender sends", async () => {
+  it("the example long links have real token lengths, so today's count is close to what is sent", () => {
+    const links = smsPreviewLinks("https://hone.care", true);
+    expect(new URL(links.manageUrl!).pathname.split("/")[2].length).toBe(new URL(manageUrl).pathname.split("/")[2].length);
+    expect(new URL(links.intakeUrl).pathname.split("/")[2].length).toBe(new URL(intakeUrl).pathname.split("/")[2].length);
+    expect(new URL(links.invitationUrl).pathname.split("/")[2]).toMatch(/^[0-9a-z]{64}$/);
+  });
+
+  it("a studio whose clients cannot manage online sees the intake-only texts the sender sends", async () => {
     const closed = { ...studio, client_self_service_enabled: false } as typeof studio;
     await sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: TZ, studio: closed, client, intakeUrl, manageUrl: null });
-    const p = studioSmsPreviews({ studioName: studio.name, timezone: TZ, startsAt, shortUrl: sentUrl(), manageLink: false });
+    const p = previews({ intake: intakeUrl, manage: null }, sentUrl());
     expect(p.map((x) => x.title)).not.toContain("Confirmation, no intake form");
-    expect(p[0].body).toBe(body());
+    expect(p[0].after?.body).toBe(body());
+  });
+
+  it("lists the waitlist invitation and the join acknowledgement, which has no short-link version", () => {
+    const p = previews({ intake: intakeUrl, manage: manageUrl }, "https://hone.care/i/example-link-22-chars0");
+    expect(p.map((x) => x.title)).toEqual([...CASES.map((c) => c.title), "Waitlist invitation to book", "Waitlist: acknowledgement when someone joins"]);
+    expect(p.at(-1)!.after).toBeNull();
   });
 
   it("previewStartsAt lands on a half hour two days out", () => {
@@ -127,10 +153,12 @@ describe("the owner's preview is the exact text the sender sends", () => {
     expect(at.toISOString()).toBe("2026-09-30T10:30:00.000Z");
   });
 
-  it("the settings page renders the studio's real name and timezone through the shared preview", () => {
+  it("the settings page renders the studio's real name and timezone through the shared preview, now and after", () => {
     const page = readFileSync("app/(app)/settings/studio/text-messages/page.tsx", "utf8");
     expect(page).toContain("studioName: studio.name");
     expect(page).toContain("timezone: studio.timezone");
-    expect(page).toContain("shortUrl: smsPreviewShortUrl(getRequiredAppOrigin())");
+    expect(page).toContain("links: smsPreviewLinks(getRequiredAppOrigin(), smsManageUrlFor(studio, \"manage\") !== null)");
+    expect(page).toContain('label={p.after ? "Now" : "Now and after the short-link update"}');
+    expect(page).toContain('label="After the short-link update"');
   });
 });

@@ -7,6 +7,7 @@ import {
 import { invitationSmsDeadlineLabel } from "@/lib/waitlist/invitation-deadline";
 import { invitationExpiryLabel } from "@/lib/waitlist/delivery/policy";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { studioSmsPreviews } from "@/lib/sms/preview";
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -118,6 +119,31 @@ afterEach(() => {
 });
 const settled = () => h.rpcs.filter((c) => c.fn === "settle_sms_message").map((c) => c.args);
 const form = (i = 0) => new URLSearchParams(String(fetchMock.mock.calls[i]![1]!.body));
+describe("the owner's preview of the invitation equals the text the sender sends", () => {
+  const preview = (expiresAt: string, shortUrl: string) =>
+    studioSmsPreviews({
+      studioName: "Willow",
+      timezone: "America/Toronto",
+      startsAt: new Date(),
+      invitationExpiresAt: new Date(expiresAt),
+      links: { intakeUrl: "https://hone.care/intake/x", manageUrl: null, invitationUrl: URL_, shortUrl },
+    }).find((p) => p.title === "Waitlist invitation to book")!;
+
+  it("now (0448 not applied, or issuing fails): today's text with the long link", async () => {
+    await send();
+    expect(preview(EXPIRES, "https://hone.care/i/unused-short-link-0000").now.body).toBe(form().get("Body"));
+  });
+
+  it("after the short-link update: the short-link text", async () => {
+    const later = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    h.claim = { data: [target({ expires_at: later })], error: null };
+    h.issue = { data: true, error: null };
+    await send();
+    const body = form().get("Body")!;
+    const shortUrl = body.match(/https:\/\/hone\.care\/i\/[A-Za-z0-9_-]{22}/)![0];
+    expect(preview(later, shortUrl).after?.body).toBe(body);
+  });
+});
 describe("an eligible prospect is texted once, with the secure link and the email's deadline", () => {
   it("sends one SMS and records it accepted", async () => {
     expect(await send()).toEqual({ state: "accepted" });
