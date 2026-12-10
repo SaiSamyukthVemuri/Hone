@@ -30,3 +30,10 @@ export function studioMaySendSms(
   const list = currentAllowlist(env);
   return list.ok && list.studioIds.has(studioId.trim().toLowerCase());
 }
+
+export function studioUsesSharedSender(
+  studioId: unknown,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return studioMaySendSms(studioId, env);
+}
