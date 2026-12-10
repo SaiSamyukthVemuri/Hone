@@ -25,6 +25,7 @@ export type SenderKeywordFacts = {
   lastStartAt: string | null;
   stopStands?: boolean;
   startAfterRowStamp?: boolean;
+  stopWroteRowStamp?: boolean;
 };
 
 export type SmsPermissionFacts = {
@@ -93,6 +94,8 @@ export function rowStopStands(
 ): boolean {
   if (rowStopAt === null) return false;
   if (stampExplained) return false;
+  // Security: a stamp no ledger STOP wrote stands like an unknown-sender STOP.
+  if (!keywords.some((k) => k.sender !== null && k.stopWroteRowStamp === true)) return true;
   const stamped = ms(rowStopAt);
   return !keywords.some((k) => {
     if (!(sender === null || k.sender === sender)) return false;
@@ -172,12 +175,14 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     if (!okStr(e.sender) || !okStr(e.last_stop_at) || !okStr(e.last_start_at)) return null;
     if (e.stop_stands !== undefined && typeof e.stop_stands !== "boolean") return null;
     if (e.start_after_row_stamp !== undefined && typeof e.start_after_row_stamp !== "boolean") return null;
+    if (e.stop_wrote_row_stamp !== undefined && typeof e.stop_wrote_row_stamp !== "boolean") return null;
     keywords.push({
       sender: e.sender as string | null,
       lastStopAt: e.last_stop_at as string | null,
       lastStartAt: e.last_start_at as string | null,
       ...(typeof e.stop_stands === "boolean" ? { stopStands: e.stop_stands } : {}),
       ...(typeof e.start_after_row_stamp === "boolean" ? { startAfterRowStamp: e.start_after_row_stamp } : {}),
+      ...(typeof e.stop_wrote_row_stamp === "boolean" ? { stopWroteRowStamp: e.stop_wrote_row_stamp } : {}),
     });
   }
   return {

@@ -73,11 +73,11 @@ describe("a practitioner's withdrawal offers no consent request", () => {
   });
   it("a Twilio-STOP stamp is unchanged: still read, and a START after it leaves the renewal state", async () => {
     const stamp = "2026-11-01T00:00:00Z";
-    const started = { ...renewal, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: "2026-11-02T00:00:00Z" }] };
+    const started = { ...renewal, stampExplained: true, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: "2026-11-02T00:00:00Z" }] };
     const r = read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, started);
     expect(await r.run()).toBe("needs_renewed_consent");
     expect(r.factsSpy).toHaveBeenCalledOnce();
-    const stopped = { ...renewal, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: null }] };
+    const stopped = { ...renewal, stampExplained: true, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: null }] };
     expect(await read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, stopped).run()).toBeNull();
   });
 });

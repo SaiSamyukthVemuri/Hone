@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 import {
   FREE_TEXT_STOP_EMAIL_REPLY,
   FREE_TEXT_STOP_REPLY,
@@ -14,7 +15,8 @@ const h = vi.hoisted(() => ({
   keywordArgs: [] as Array<Record<string, unknown>>,
   alerts: [] as Array<Record<string, unknown>>,
   alertThrows: false,
-  clients: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
+  clients: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null; sms_opt_out_source?: string }>,
+  clientsScanFails: false,
   stamps: [] as Array<Record<string, unknown>>,
   prospects: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
   suppressArgs: [] as Array<Record<string, unknown>>,
@@ -50,7 +52,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       b.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(r);
       return b;
     };
-    const clientSource = pagedSource(() => h.clients);
+    const clientSource = pagedSource(() => h.clients, { fail: () => h.clientsScanFails });
     const prospectSource = pagedSource(() => h.prospects);
     return {
       from(table: string) {
@@ -100,7 +102,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
               purposes: studio ? (h.purposesByStudio[studio] ?? []) : [],
               consents: [],
               unworded_consent: false,
-              keywords: h.keywords,
+              keywords: withRowStampFacts(h.keywords, args.p_row_stop_at),
             },
             error: null,
           });
@@ -137,6 +139,7 @@ beforeEach(() => {
   h.alerts = [];
   h.alertThrows = false;
   h.clients = [];
+  h.clientsScanFails = false;
   h.stamps = [];
   h.prospects = [];
   h.suppressArgs = [];
@@ -403,6 +406,25 @@ describe("START", () => {
     h.purposesByStudio = { s1: ["appointment_reminders"] };
     const xml = await (await say("START")).text();
     expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+  });
+  it("restored, but a practitioner-recorded withdrawal at ANOTHER studio blocks every appointment send: the email line, never 'back on'", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.clients = [{ id: "c-b", studio_id: "s2", phone: FROM, sms_opted_out_at: "2026-11-01T00:00:00Z", sms_opt_out_source: "practitioner" }];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+  });
+  it("restored, and the phone-wide suppression read fails: no 'back on' claim", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.clientsScanFails = true;
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
     expect(xml).not.toContain(START_RESUMED_REPLY);
   });
   it("restored but no previously agreed (worded) purpose anywhere: the email line", async () => {

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const SENDER = "+15550001111";
@@ -22,7 +23,7 @@ function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ mess
       }
       if (fn === "sms_send_permission_facts") {
         if (facts === "error") return Promise.resolve({ data: null, error: { code: "08006" } });
-        return Promise.resolve({ data: { phone: "+16475550123", ...facts }, error: null });
+        return Promise.resolve({ data: { phone: "+16475550123", ...facts, keywords: withRowStampFacts(facts.keywords as never[], args?.p_row_stop_at) }, error: null });
       }
       void args;
       return Promise.resolve({ data: true, error: null });
@@ -115,7 +116,7 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     const none = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(none.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
     expect(none.rpcs).toEqual(["sms_send_permission_facts"]);
-    const later = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: "2026-10-01T23:59:00Z", last_start_at: "2026-10-03T00:00:00Z" }] });
+    const later = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: "2026-10-02T00:00:00Z", last_start_at: "2026-10-03T00:00:00Z" }] });
     expect(await sendBookingConfirmationSmsToClient(input(later.client, stamp))).toEqual({ ok: true, messageSid: SID });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

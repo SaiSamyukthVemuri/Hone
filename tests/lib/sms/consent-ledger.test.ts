@@ -129,7 +129,20 @@ describe("a Twilio-STOP row stamp stands until a later START from the sender che
     expect(v([])).toEqual({ ok: false, reason: "stopped" });
   });
   it("a stamp written by the NEW route beside a ledger STOP is lifted by a later START to the same sender", () => {
-    expect(v([{ sender: A, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: "2026-12-05T10:00:01.000Z" }])).toEqual({ ok: true });
+    expect(v([{ sender: A, lastStopAt: STAMP, lastStartAt: "2026-12-05T10:00:01.000Z", stopWroteRowStamp: true }])).toEqual({ ok: true });
+  });
+  it("a stamp whose ledger STOP was lost (a shared-number STOP) stands: a later STOP and START to a studio's own number never lift it", () => {
+    const later = { sender: B, lastStopAt: "2026-12-05T11:00:00.000Z", lastStartAt: "2026-12-05T11:00:01.000Z", stopWroteRowStamp: false };
+    expect(v([later], B)).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ ...later, startAfterRowStamp: true }], B)).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ ...later, stopWroteRowStamp: true }], B)).toEqual({ ok: true });
+  });
+  it("a stamp no ledger STOP on a known sender wrote stands, even when SQL leaves the field out", () => {
+    expect(v([{ sender: A, lastStopAt: STAMP, lastStartAt: "2026-12-05T10:00:01.000Z" }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: null, lastStopAt: STAMP, lastStartAt: null, stopWroteRowStamp: true }, { sender: A, lastStopAt: null, lastStartAt: "2026-12-05T10:00:01.000Z" }])).toEqual({
+      ok: false,
+      reason: "stopped",
+    });
   });
   it("a ROW-ONLY stamp (old route, deploy window) is a legacy shared-number STOP: START is a no-op on it and no consent lifts it", () => {
     expect(decideStart({ messageSid: "SM8", senderPhone: P, studioNumber: A, recordedMessageSids: new Set(), agreedPurposes: [...BOTH], keywords: [] }))
@@ -144,13 +157,13 @@ describe("a Twilio-STOP row stamp stands until a later START from the sender che
     }
   });
   it("a START before the stamp, at the same instant, or from another sender does not lift it", () => {
-    expect(v([{ sender: A, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: "2026-12-05T09:59:59.000Z" }])).toEqual({ ok: false, reason: "stopped" });
-    expect(v([{ sender: A, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: STAMP }])).toEqual({ ok: false, reason: "stopped" });
-    expect(v([{ sender: B, lastStopAt: null, lastStartAt: "2026-12-05T11:00:00.000Z" }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: A, lastStopAt: STAMP, lastStartAt: "2026-12-05T09:59:59.000Z", stopWroteRowStamp: true }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: A, lastStopAt: STAMP, lastStartAt: STAMP, stopWroteRowStamp: true }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: B, lastStopAt: STAMP, lastStartAt: "2026-12-05T11:00:00.000Z", stopWroteRowStamp: true }])).toEqual({ ok: false, reason: "stopped" });
   });
   it("with an unknown outbound sender, any later START lifts the stamp (a standing ledger STOP still blocks)", () => {
-    expect(v([{ sender: B, lastStopAt: "2026-12-05T09:59:58.000Z", lastStartAt: "2026-12-05T11:00:00.000Z" }], null)).toEqual({ ok: true });
-    expect(v([{ sender: B, lastStopAt: "2026-12-05T12:00:00.000Z", lastStartAt: "2026-12-05T11:00:00.000Z" }], null)).toEqual({
+    expect(v([{ sender: B, lastStopAt: STAMP, lastStartAt: "2026-12-05T11:00:00.000Z", stopWroteRowStamp: true }], null)).toEqual({ ok: true });
+    expect(v([{ sender: B, lastStopAt: "2026-12-05T12:00:00.000Z", lastStartAt: "2026-12-05T11:00:00.000Z", stopWroteRowStamp: true }], null)).toEqual({
       ok: false,
       reason: "stopped",
     });
@@ -332,9 +345,9 @@ describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake 
         { purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: true, last_version: "appointment_sms_consent_v3" },
       ],
       unworded_consent: false,
-      keywords: [{ sender: A, last_stop_at: SAME, last_start_at: SAME, stop_stands: false, start_after_row_stamp: true }],
+      keywords: [{ sender: A, last_stop_at: SAME, last_start_at: SAME, stop_stands: false, start_after_row_stamp: true, stop_wrote_row_stamp: true }],
     })!;
-    expect(parsed.keywords[0]).toMatchObject({ stopStands: false, startAfterRowStamp: true });
+    expect(parsed.keywords[0]).toMatchObject({ stopStands: false, startAfterRowStamp: true, stopWroteRowStamp: true });
     expect(parsed.verifiedAfterUnknownStop).toEqual({ appointment_reminders: true });
     expect(smsSendVerdict(parsed, { purpose: "appointment_reminders", sender: A })).toEqual({ ok: true });
     expect(smsSendVerdict(parsed, { purpose: "appointment_reminders", sender: A, rowStopAt: SAME })).toEqual({ ok: true });
@@ -399,9 +412,11 @@ describe("two studio numbers: a STOP is scoped to the number texted (HON-93)", (
     const lifted: SenderKeywordFacts[] = [{ sender: B, lastStopAt: T0, lastStartAt: T1 }];
     expect(sendVerdict(lifted, A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
   });
-  it("an unexplained stamp is still lifted by a later START from the sender checked, as before", () => {
-    const kw: SenderKeywordFacts[] = [{ sender: A, lastStopAt: T0, lastStartAt: "2026-12-05T11:00:00.000Z" }];
-    expect(sendVerdict(kw, A, STAMP, false)).toEqual({ ok: true });
+  it("an unexplained stamp (a STOP whose ledger write was lost, say to the shared number) stands: a later STOP and START to a studio's own number never lift it", () => {
+    const kw: SenderKeywordFacts[] = [{ sender: A, lastStopAt: "2026-12-05T10:30:00.000Z", lastStartAt: "2026-12-05T11:00:00.000Z" }];
+    expect(sendVerdict(kw, A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([{ ...kw[0]!, startAfterRowStamp: true }], A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict(kw, A, STAMP, true)).toEqual({ ok: true });
   });
   it("an unnameable outbound sender is never 'a different sender': it still blocks", () => {
     expect(sendVerdict([stop(A)], null, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
