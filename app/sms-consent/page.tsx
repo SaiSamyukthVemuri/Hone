@@ -14,6 +14,10 @@ import {
   APPOINTMENT_SMS_HELP_REPLY,
   APPOINTMENT_SMS_PROGRAM_NAME,
   APPOINTMENT_SMS_SUPPORT_EMAIL,
+  FREE_TEXT_STOP_EMAIL_REPLY,
+  FREE_TEXT_STOP_REPLY,
+  START_RESUMED_REPLY,
+  START_STILL_BLOCKED_REPLY,
 } from "@/lib/sms/appointment-sms-copy";
 import {
   build24hReminderSms,
@@ -177,12 +181,10 @@ export default function SmsConsentPage() {
 
       <H3 id="studio-recorded">Waitlist consent recorded by the studio</H3>
       <P>
-        A person can also tell a studio, outside Hone, that they agree to waitlist texts. A studio owner can then record that in Hone on the
-        person&rsquo;s waitlist entry. The owner states that the person agreed to texts about this waitlist and any appointment offered from it,
-        gives a short reference to where that agreement is recorded, and gives the day they agreed or says the day is not known. Hone stores
-        that consent on that entry only, marked as recorded by the practitioner and limited to that purpose, so it covers that studio&rsquo;s
-        waitlist only. Only an owner of that studio can record it, and a number that has already replied STOP is refused. The person can reply
-        STOP at any time, which ends it.
+        A person can also tell a studio, outside Hone, that they agree to waitlist texts, and a studio owner can note that on the person&rsquo;s
+        waitlist entry. Such a note is <strong>not</strong> a basis for texts: it carries no record of the wording the person agreed to, so Hone
+        does not text on it. Hone texts a waitlist entry only after the person answers Yes on the studio&rsquo;s waitlist form themselves;
+        until then, the waitlist reaches them by email.
       </P>
 
       <H2 id="screenshots">Screenshots of the real screens</H2>
@@ -235,15 +237,47 @@ export default function SmsConsentPage() {
       </P>
       <H3 id="reply-stop">A person replies STOP (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT)</H3>
       <P>
-        The confirmation a person receives after STOP is the standard reply from their carrier and Twilio; Hone does not send its own. Hone records
-        the opt-out against every matching client and waitlist record at that time, across studios.
+        The confirmation a person receives after one of these keywords is the standard reply from their carrier and Twilio; Hone does not add its
+        own. A clear opt-out written in words (for example &ldquo;stop texting me&rdquo; or &ldquo;no more texts&rdquo;) also counts as STOP.
+        Twilio does not act on those, so Hone replies itself:
       </P>
       <P>
-        After STOP, no further texts are sent to that number. Questions can also be sent to{" "}
+        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
+          {FREE_TEXT_STOP_REPLY}
+        </span>
+      </P>
+      <P>
+        or, where a START to that number could not turn texts back on,
+      </P>
+      <P>
+        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
+          {FREE_TEXT_STOP_EMAIL_REPLY}
+        </span>
+      </P>
+      <P>
+        A STOP is phone-wide: after it, Hone sends no texts to that phone from any of its numbers, for any studio. Hone also records the opt-out
+        against every matching client and waitlist record at that time, across studios. Questions can be sent to{" "}
         <a className="underline" href={`mailto:${APPOINTMENT_SMS_SUPPORT_EMAIL}`}>
           {APPOINTMENT_SMS_SUPPORT_EMAIL}
         </a>
         .
+      </P>
+      <H3 id="reply-start">A person replies START (or UNSTOP)</H3>
+      <P>
+        START turns texts back on only from the number it was sent to, and only for the kinds of text the person had already agreed to. A STOP
+        sent to another of Hone&rsquo;s numbers keeps blocking that number until the person replies START to it too. YES does not count as START.
+        Once Hone has checked that texts can go out again, it replies:
+      </P>
+      <P>
+        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
+          {START_RESUMED_REPLY}
+        </span>
+      </P>
+      <P>If another block still applies, it replies instead:</P>
+      <P>
+        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
+          {START_STILL_BLOCKED_REPLY}
+        </span>
       </P>
 
       <H2 id="policies">Policies</H2>
