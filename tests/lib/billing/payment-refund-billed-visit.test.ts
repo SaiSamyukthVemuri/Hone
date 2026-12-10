@@ -30,8 +30,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     from(table: string) {
       let op: "select" | "update" = "select";
+      let columns: string[] | null = null;
       const q: Record<string, unknown> = {};
-      q.select = () => q;
+      q.select = (cols?: string) => {
+        if (op === "select" && typeof cols === "string") columns = cols.split(",").map((c) => c.trim());
+        return q;
+      };
       q.update = (p: Record<string, unknown>) => {
         op = "update";
         db.updates.push(p);
@@ -43,7 +47,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.or = () => q;
       q.maybeSingle = async () =>
         table === "payment_charge_attempts"
-          ? { data: { ...db.row }, error: null }
+          ? { data: Object.fromEntries((columns ?? Object.keys(db.row)).map((c) => [c, db.row[c]])), error: null }
           : { data: { role: "owner" }, error: null };
       q.then = (resolve: (v: unknown) => unknown) =>
         resolve({ data: op === "update" ? [{ id: db.row.id }] : [], error: null });
