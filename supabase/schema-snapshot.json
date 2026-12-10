@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 312,
-    "last": "0447_pending_invitations_per_studio_expiry.sql",
-    "sha256": "8be8db878eb3c170aa35e96b711652aa213e0e935caf91b1c63f8f91f387574d"
+    "count": 313,
+    "last": "0452_client_rebooking_reminders.sql",
+    "sha256": "71e3503aa1da18996ebf43c8c174e618ddd437a98a344cfebac0e9178116fdfb"
   },
   "public": {
     "tables": [
@@ -403,6 +403,7 @@
       "guard_onboarding_flag_activation",
       "guard_onboarding_lifecycle_fields",
       "guard_practitioner_finalized_refs",
+      "guard_rebooking_reminder_activation",
       "guard_retired_finalization_transition",
       "guard_retired_signed_ledger_insert",
       "guard_scoped_recurring_rule_capacity",
@@ -434,6 +435,7 @@
       "link_invited_membership",
       "link_waitlist_followup_appointment",
       "list_dismissed_attention",
+      "list_due_rebooking_reminders",
       "list_platform_rollout",
       "list_waitlist_times_feedback",
       "lock_appointment_for_command",
@@ -512,6 +514,7 @@
       "read_waitlist_followup_status",
       "read_waitlist_followups",
       "reading_write_share_lock_block",
+      "rebooking_reminder_is_due",
       "rebuild_blockout_reservations_for_studio_tz",
       "rebuild_recurring_break_occurrences_for_studio_tz",
       "receptionist_actor_id",
@@ -547,6 +550,7 @@
       "record_calendar_sync_result",
       "record_client_archive_audit_governed",
       "record_client_id_photo_consent",
+      "record_client_optional_email_opt_out",
       "record_clinical_records_audit",
       "record_email_attempt",
       "record_email_provider_event",

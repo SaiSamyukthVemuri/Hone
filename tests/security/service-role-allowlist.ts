@@ -126,6 +126,24 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "recipient_practitioner_id",
   },
   {
+    path: "app/api/cron/rebooking-reminders/route.ts",
+    purpose: "HON-223: daily rebooking reminder run, inert until an operator switches a studio on.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. The run reads only " +
+      "studios with send_rebooking_reminders on (operator-only, 0452 guard trigger), lists candidates and claims each one through " +
+      "service_role-only commands that re-check eligibility per studio, and reads one client email scoped by id AND studio_id. Counts only.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/email/optional-email-opt-out-link.ts",
+    purpose: "HON-223: the unsubscribe link in a rebooking reminder; reads one studio's name and records one client's opt-out.",
+    why:
+      "The link is public (no session). The HMAC token names the studio and client; the studio row is read by the token's id and must " +
+      "carry the slug in the path. The opt-out goes through record_client_optional_email_opt_out (service_role only), which matches the " +
+      "client by id AND studio_id and only ever stamps the opt-out.",
+    scopeGuard: "verifyOptionalEmailOptOutToken",
+  },
+  {
     path: "app/api/cron/waitlist-decline-owner-email/route.ts",
     purpose: "HON-7 item 4: cron backstop for the owner decline email.",
     why:

@@ -1,0 +1,132 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  claimEmailSendOutcome,
+  recordEmailResult,
+  sendEmailSafely,
+  type EmailSendResult,
+} from "@/lib/email/send-appointment";
+import { studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
+import { buildRebookingReminderEmail } from "@/lib/email/templates/rebooking-reminder";
+import { generateOptionalEmailOptOutToken } from "@/lib/email/optional-email-opt-out-token";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
+
+
+export const REBOOKING_REMINDERS_ROUTE_MAX_DURATION_SECONDS = 60;
+export const REBOOKING_REMINDERS_RUN_BUDGET_MS = 25_000;
+export const REBOOKING_REMINDERS_MAX_SENDS_PER_RUN = 100;
+const MAX_STUDIOS_PER_RUN = 200;
+
+type SendInput = {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  studioIdentity: StudioEmailIdentity;
+};
+
+export type RebookingReminderDeps = {
+  admin: SupabaseClient;
+  send?: (input: SendInput) => Promise<EmailSendResult>;
+  appOrigin?: () => string;
+  now?: () => number;
+};
+
+export type RebookingReminderSummary = {
+  ok: boolean;
+  studios: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+};
+
+type StudioRow = {
+  id: string;
+  name: string | null;
+  slug: string | null;
+  owner_email: string | null;
+  postcare_contact_email: string | null;
+};
+
+type Candidate = { appointment_id: string; client_id: string };
+
+export async function runRebookingReminders(deps: RebookingReminderDeps): Promise<RebookingReminderSummary> {
+  const { admin } = deps;
+  const send = deps.send ?? ((input: SendInput) => sendEmailSafely(input));
+  const origin = (deps.appOrigin ?? getRequiredAppOrigin)();
+  const clock = deps.now ?? Date.now;
+  const deadline = clock() + REBOOKING_REMINDERS_RUN_BUDGET_MS;
+  const summary: RebookingReminderSummary = { ok: true, studios: 0, sent: 0, failed: 0, skipped: 0 };
+
+  const { data: studios, error } = await admin
+    .from("studios")
+    .select("id, name, slug, owner_email, postcare_contact_email")
+    .eq("send_rebooking_reminders", true)
+    .order("id")
+    .limit(MAX_STUDIOS_PER_RUN);
+  if (error) return { ...summary, ok: false };
+
+  for (const studio of (studios ?? []) as StudioRow[]) {
+    const remaining = REBOOKING_REMINDERS_MAX_SENDS_PER_RUN - summary.sent - summary.failed;
+    if (remaining <= 0 || clock() >= deadline) break;
+    const slug = studio.slug?.trim();
+    const studioName = studio.name?.trim();
+    if (!slug || !studioName) continue;
+    summary.studios += 1;
+
+    const { data: due, error: listError } = await admin.rpc("list_due_rebooking_reminders", {
+      p_studio_id: studio.id,
+      p_limit: remaining,
+    });
+    if (listError) {
+      summary.ok = false;
+      continue;
+    }
+
+    for (const c of (due ?? []) as Candidate[]) {
+      if (clock() >= deadline) break;
+      const claim = await claimEmailSendOutcome(admin, c.appointment_id, "rebooking_reminder");
+      if (claim !== "claimed") {
+        if (claim === "unavailable") summary.ok = false;
+        summary.skipped += 1;
+        continue;
+      }
+
+      const { data: client, error: clientError } = await admin
+        .from("clients")
+        .select("email")
+        .eq("id", c.client_id)
+        .eq("studio_id", studio.id)
+        .maybeSingle();
+      if (clientError) {
+        await recordEmailResult(admin, c.appointment_id, "rebooking_reminder", false);
+        summary.ok = false;
+        summary.failed += 1;
+        continue;
+      }
+      const to = (client as { email: string | null } | null)?.email?.trim() ?? "";
+      const token = generateOptionalEmailOptOutToken(studio.id, c.client_id);
+      if (!to || !token) {
+        await recordEmailResult(admin, c.appointment_id, "rebooking_reminder", false);
+        summary.failed += 1;
+        continue;
+      }
+
+      const email = buildRebookingReminderEmail({
+        studioName,
+        bookingUrl: `${origin}/book/${encodeURIComponent(slug)}`,
+        optOutUrl: `${origin}/email-opt-out/${encodeURIComponent(token)}`,
+      });
+      let result: EmailSendResult;
+      try {
+        result = await send({ to, ...email, studioIdentity: studioEmailIdentity(studio) });
+      } catch {
+        result = { ok: false, error: "unknown", retryable: true };
+      }
+      await recordEmailResult(admin, c.appointment_id, "rebooking_reminder", result.ok);
+      if (result.ok) summary.sent += 1;
+      else summary.failed += 1;
+    }
+  }
+  return summary;
+}

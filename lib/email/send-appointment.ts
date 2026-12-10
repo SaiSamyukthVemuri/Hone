@@ -214,7 +214,7 @@ export async function sendEmailSafely(opts: {
 
 const EMAIL_LOG_TYPES = new Set([
   "confirmation", "reminder_24h", "reminder_2h", "no_show",
-  "intake_reminder_7d", "intake_reminder_3d",
+  "intake_reminder_7d", "intake_reminder_3d", "rebooking_reminder",
 ]);
 function emailTypeForLog(value: unknown): string {
   return typeof value === "string" && EMAIL_LOG_TYPES.has(value) ? value : "unknown";
@@ -261,7 +261,8 @@ export type ClaimableEmailType =
   | "reminder_24h"
   | "reminder_2h"
   | "intake_reminder_7d"
-  | "intake_reminder_3d";
+  | "intake_reminder_3d"
+  | "rebooking_reminder";
 
 export async function claimEmailSend(
   admin: SupabaseClient,
