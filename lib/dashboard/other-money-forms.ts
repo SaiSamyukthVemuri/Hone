@@ -19,6 +19,7 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "visit_external_payments", form: "cash (confirmed) or transfer (confirmed)", handling: "counted", note: "HON-123: confirmed money; a pending transfer is reserved and still owed; a voided one is nothing" },
   { table: "payment_refund_reviews", form: "a refund made in the Stripe dashboard on a billed visit, not yet confirmed by the owner", handling: "counted", note: "HON-122: while one is open the visit is unresolved (a refund in flight): the figure is unavailable, never paid" },
   { table: "payment_refunds", form: "refund or price reduction on a billed visit", handling: "counted", note: "HON-123: a succeeded refund is handed back; one pending at Stripe makes the figure unavailable" },
+  { table: "payment_refund_failure_reviews", form: "an owner's mark that a failed refund was reviewed (0443)", handling: "not_money", note: "holds the refund's Stripe refund and event ids, who marked it and when; no amount, and a failed refund returned nothing" },
   { table: "appointment_settlements", form: "paid_cash, paid_e_transfer, paid_other_external", handling: "counted", note: "the amount collected; another currency is never summed" },
   { table: "appointment_settlements", form: "waived", handling: "counted", note: "owner-attested as owing nothing: the visit drops out" },
   { table: "appointment_settlements", form: "still_owes (a note)", handling: "not_money", note: "never creates or changes an amount" },
