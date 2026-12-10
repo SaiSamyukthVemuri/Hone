@@ -4,7 +4,8 @@ import { join } from "node:path";
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 const SURFACES = [
-  "components/client-search.tsx",
+  "app/(app)/global-search-actions.ts",
+  "lib/clients/drawer-matches.ts",
 ];
 describe("client search surfaces share one matcher", () => {
   it.each(SURFACES)("%s imports and calls matchesClientSearch", (rel) => {

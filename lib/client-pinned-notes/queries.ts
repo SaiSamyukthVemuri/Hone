@@ -2,7 +2,6 @@ import { createClient } from "@/lib/supabase/server";
 import {
   assertDeterministicOrder,
   fetchAllRows,
-  EXPORT_PAGE_SIZE,
 } from "@/lib/export/paginate";
 import type { ClientPinnedNote } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -51,5 +50,3 @@ export async function getPinnedNotesByClient(
   }
   return out;
 }
-
-export const PINNED_NOTES_PAGE_SIZE = EXPORT_PAGE_SIZE;

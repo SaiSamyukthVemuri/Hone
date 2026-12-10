@@ -9,15 +9,8 @@ import { join } from "node:path";
 
 const ROOT = join(__dirname, "..", "..");
 
-// ---------------------------------------------------------------------------
-// CHAIN-WIDE CENSUS GUARD.
-//
-// The reason this class of bug survived from 0167 to a production P1 is that
-// nothing asserted its absence. This walks EVERY migration and fails if any
-// actor resolution keyed on auth.uid() reaches a LIMIT 1 without a studio
-// predicate first — with an explicit allow-list of the historical files whose
-// later migrations already superseded them.
-// ---------------------------------------------------------------------------
+// Chain-wide census: no migration may resolve an actor from auth.uid() to a LIMIT 1 without a studio predicate first.
+// Historical files a later migration superseded are allow-listed below.
 describe("chain census — no unconstrained actor LIMIT 1 survives", () => {
   // Files whose unsafe text is SUPERSEDED by a later migration. Applied
   // migrations are frozen, so the historical bytes stay; the LIVE function is

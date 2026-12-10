@@ -1,0 +1,117 @@
+{
+  "about": "hone-migrate perms fingerprint (perms.sql), keyed by the migration history (rows|max|version-list md5). Values are the practice measurement with the one documented hosted-drift entry swapped to production's: fn|snapshot_appointment_buffer() has EXECUTE only for postgres and service_role on production (docs/09_DATABASE_AND_RLS.md, 'Chain versus hosted drift'), where a chain replay also grants it to public, anon and authenticated. They were measured on an owned local stack built production-identical at 305|0408, with exactly that one revoke applied, then each sealed stage file (0389-0432, then 0433, 0436, 0440, 0441, and 0435 last with --include-all) pushed in order with the pinned CLI 2.102.0. No stage touches that function or default privileges, and every state's entry list differs from the unswapped chain replay in that one entry only. The start state 305|0408 equals a read-only production read of 2026-12-08. The apply parity gate needs the value for the first stage's history before; the batch 24-hour read needs the value for the last applied stage's history after. The lookup is by the exact final history, so later batches only add states.",
+  "states": [
+    {
+      "history": "305|0408|717ac599fa7071b426ca7f9705f953fa",
+      "catalog": "ALL|5103|634eaf9696bcbf26e7541ced0a0c2f8f",
+      "perms": {
+        "md5": "24aceb280540840adeeae502ad63e2b5",
+        "entries": 1497
+      }
+    },
+    {
+      "history": "306|0408|b533ec0468ae6b03b99fa6609e1472be",
+      "catalog": "ALL|5127|6ff4439808e4b2cde8c78c7e70ef5ffa",
+      "perms": {
+        "md5": "a17ce16025affdbf7556b85418ddf8db",
+        "entries": 1510
+      }
+    },
+    {
+      "history": "307|0408|a94d6860c8dd32c1ced04b5756941059",
+      "catalog": "ALL|5127|9ce3f986266a4d633a587ba00ca39324",
+      "perms": {
+        "md5": "a17ce16025affdbf7556b85418ddf8db",
+        "entries": 1510
+      }
+    },
+    {
+      "history": "308|0408|c705f41e50c2c670d5758b2890257e1f",
+      "catalog": "ALL|5128|d69fd31d733c4b1f52872b8cf3029e0c",
+      "perms": {
+        "md5": "3d7a37e37faf848bd71d8d0f1dce1a68",
+        "entries": 1511
+      }
+    },
+    {
+      "history": "309|0413|b78ca30283e78e2639527cfc7468530f",
+      "catalog": "ALL|5149|8516d3fc079cb07eaec6696a110ba82f",
+      "perms": {
+        "md5": "895249716703e45ed057406fcbf847bf",
+        "entries": 1518
+      }
+    },
+    {
+      "history": "310|0416|5c17ca6d25b8cb7661059915aa3378d9",
+      "catalog": "ALL|5151|642d9042a936a141efaf99d0edcea263",
+      "perms": {
+        "md5": "ab21031d4b3a82363a1e003a7697f162",
+        "entries": 1519
+      }
+    },
+    {
+      "history": "311|0424|69aacf3de84f06d70787e54346826ab0",
+      "catalog": "ALL|5166|c25095e1611d487f305588232e5cf513",
+      "perms": {
+        "md5": "969466464f9be788666de6ebcd51f881",
+        "entries": 1524
+      }
+    },
+    {
+      "history": "312|0430|686eca6aa3a35378acb0e98f8fa9dcb7",
+      "catalog": "ALL|5213|662ae2be3a27b344297fdcf8f98eaf4c",
+      "perms": {
+        "md5": "6fe2cb57833edc4abd95e69a04bf8e52",
+        "entries": 1539
+      }
+    },
+    {
+      "history": "313|0432|49f64920267e37de7ea05e91823a5f07",
+      "catalog": "ALL|5308|933c6fd86a7a77851aa7ce9af9f0639a",
+      "perms": {
+        "md5": "f77a598748412ea12cd3d82f33644c64",
+        "entries": 1557
+      }
+    },
+    {
+      "history": "314|0433|6fe24f4849f9b710bfccbffb4f404d89",
+      "catalog": "ALL|5318|d32ec59665dc854d22fb044c732485b3",
+      "perms": {
+        "md5": "7673e2a5e4b1958a382d9c8a1d0f27ea",
+        "entries": 1561
+      }
+    },
+    {
+      "history": "315|0436|3650f71cc23e92ca46978123557d96e4",
+      "catalog": "ALL|5323|f9db64790d697198909a02b3d3c3c4e2",
+      "perms": {
+        "md5": "ad1ad3b0af3f6af91f53a727652d2728",
+        "entries": 1564
+      }
+    },
+    {
+      "history": "316|0440|5d566ff83c51482626dbd8bdd190c636",
+      "catalog": "ALL|5325|c36ac3482dfd583f0a67943f813f5861",
+      "perms": {
+        "md5": "0d7dcf92e07623a139079a96538e27df",
+        "entries": 1565
+      }
+    },
+    {
+      "history": "317|0441|389e2ea10a979d08c4a857fdae49538b",
+      "catalog": "ALL|5327|60b581e761c4ff02ff9b4eb098a2e904",
+      "perms": {
+        "md5": "22acb99df68cba5ee05dd75fd4f53feb",
+        "entries": 1566
+      }
+    },
+    {
+      "history": "318|0441|979f21590c9cdcbbe304060e03cace4f",
+      "catalog": "ALL|5384|672556058f57f923b2614c7bfa07fd22",
+      "perms": {
+        "md5": "f8e18099d278329c45da159532f8c1fa",
+        "entries": 1585
+      }
+    }
+  ]
+}

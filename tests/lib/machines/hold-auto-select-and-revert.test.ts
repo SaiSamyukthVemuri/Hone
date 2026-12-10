@@ -25,14 +25,16 @@ describe("auto-resolution is held while legacy values are entered", () => {
     expect(fields, "a new ctx field must be classified (automatic / button-only / no unit) before it is added").toEqual(
       [
         "clientLastMachine", "remembered", "rememberedUnavailable", "restoredSelection",
+        "defaultMachine",
         "suggestedMachine", "multiplexRoute",
         "canManageMachines", "catalogue", "devices", "inventoryReason", "legacyMachine", "persistence", "priorSetup", "rolloutNotice",
         "priorSetupUnavailable", "recordedSetup", "recordedSetupUnavailable", "scope", "unitNames",
       ].sort(),
     );
-    for (const f of ["clientLastMachine", "remembered", "rememberedUnavailable", "restoredSelection"]) {
+    for (const f of ["clientLastMachine", "remembered", "rememberedUnavailable", "restoredSelection", "defaultMachine"]) {
       expect((conn.match(new RegExp(`ctx\\.${f}\\b`, "g")) ?? []).length, `ctx.${f} is read exactly once`).toBe(1);
     }
+    expect(conn).toContain("const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered;");
     expect(conn.match(/ctx\.suggestedMachine\b/g)?.length, "suggested is offered, never selected: the panel renders a button").toBe(1);
   });
   it("autoSelectHeld: entered work holds; a prefilled default does not; a PERSISTED frequency always does", async () => {

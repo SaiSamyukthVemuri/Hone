@@ -28,7 +28,7 @@ describe("0394 is shaped like a sealed migration", () => {
   it("revokes every command from public, anon, authenticated AND service_role by name before any grant", () => {
     const c = code(UP);
     for (const sig of COMMANDS) {
-      const esc = sig.replace(/[()]/g, "\\$&");
+      const esc = sig.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       expect(c, sig).toMatch(new RegExp(`revoke all privileges on function public\\.${esc} from public, anon, authenticated, service_role;`));
       expect(c.indexOf(`revoke all privileges on function public.${sig}`), sig).toBeLessThan(c.indexOf(`grant execute on function public.${sig}`));
     }

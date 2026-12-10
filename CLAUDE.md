@@ -269,6 +269,16 @@ Read it before any DB reset or DB test run, and only ever against your own isola
     pstack adaptation in `docs/engineering/pstack.md`, the CI workflows,
     branch protection, permission settings or credentials.
 
+### Findings and follow-ups go to Linear, never GitHub issues
+
+(Operator rule, 2026-12-07.) Never open a GitHub issue. Every bug, finding or
+follow-up goes into Linear, team Hone, written with the template in the Linear
+document "How Hone uses Linear (start here)". Link the Linear issue from the PR
+that found it or fixes it. Search Linear for an existing issue first and add to
+it rather than filing a duplicate. Linear issues follow the same public-text
+rules as a PR body: no secrets, project references, private hosts, tenant
+names or client data.
+
 ### Review threads
 
 `npm run eng -- status <pr>` reads CI and Codex review state for one PR at its

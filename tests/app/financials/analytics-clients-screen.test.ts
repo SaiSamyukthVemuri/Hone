@@ -267,7 +267,7 @@ describe("the Clients tab: nothing personal leaves it", () => {
     expect(csv).not.toMatch(/client-done|client-noshow/);
     expect(csv).toContain("Clients seen in this period,3");
     expect(csv).toContain("No client is named in this file.");
-    expect(csv).toContain("Paid in period across every client seen,305.00".replace("305.00", "215.00") + ",cad".toUpperCase().replace(",CAD", ",CAD"));
+    expect(csv).toContain("Paid in period across every client seen,215.00,CAD");
   });
 });
 describe("the Clients tab: money on a visit with no client recorded", () => {

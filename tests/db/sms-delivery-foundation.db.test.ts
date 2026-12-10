@@ -535,20 +535,33 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
     expireWhileWaiting: boolean;
   }): Promise<{ second: string; rows: number }> {
     await setWaitlistSms(A, true);
-    const { invitationId } = await seedInvitation(A, {
-      expiresInSeconds: opts.expireWhileWaiting ? 3 : 120,
-    });
+    // Both connections open BEFORE the expiry is stamped, so connection setup
+    // never eats into the window the two claims must start inside (#2095).
     const one = await connect();
     const two = await connect();
     try {
+      const pid = (await two.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
+      const { invitationId } = await seedInvitation(A, {
+        expiresInSeconds: opts.expireWhileWaiting ? 3 : 120,
+      });
       await one.query("begin");
       const first = (await one.query(`select * from public.${opts.fn}($1,$2)`, [A.studioId, invitationId]))
         .rows[0] as ClaimRow;
       expect(first.result, "the first claim must take the live invitation").toBe("claimed");
-      const pid = (await two.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
       const pending = two.query(`select * from public.${opts.fn}($1,$2)`, [A.studioId, invitationId]);
       expect(await waitUntilBlocked(pid), "the second claim did not wait for the first").not.toBeNull();
-      if (opts.expireWhileWaiting) await waitUntilExpired(invitationId);
+      if (opts.expireWhileWaiting) {
+        // The second claim parked while the invitation was still live. Without
+        // this a slow runner could start it after expiry, where the live race
+        // passes vacuously and the 0206 control proves nothing.
+        const [live] = await q<{ live: boolean }>(
+          `select clock_timestamp() < expires_at as live
+             from public.new_client_waitlist_invitations where id = $1`,
+          [invitationId],
+        );
+        expect(live!.live, "the second claim parked only after expiry, so this run proves nothing").toBe(true);
+        await waitUntilExpired(invitationId);
+      }
       await one.query(opts.first);
       const second = (await pending).rows[0] as ClaimRow;
       const [n] = await q<{ n: number }>(

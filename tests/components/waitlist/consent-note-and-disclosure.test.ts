@@ -31,8 +31,8 @@ function visibleText(html: string): string {
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;|&#39;/g, "'")
     .replace(/&rsquo;/g, "'")
-    .replace(/&amp;/g, "&")
     .replace(/&mdash;|—/g, "—")
+    .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
 }

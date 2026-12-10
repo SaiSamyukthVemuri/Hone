@@ -18,6 +18,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     refundCardPaymentAction: "owner?(owner)",
     recheckCardRefundAction: "owner?(owner)",
     resolveRefundReviewAction: "owner?(owner)",
+    markRefundReviewedAction: "owner?(owner)",
     sendSplitCardReceiptAction: "owner?(owner)+admin",
   },
   "app/(app)/calendar/[id]/manual-fee-actions.ts": {
@@ -144,6 +145,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     areaPhotoCountAction: "staff",
     finishMultiplexSwitchAction: "staff",
   },
+  "app/(app)/settings/machines/switch-actions.ts": {
+    saveStudioMachinesAction: "owner(self)",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
     rememberMachineSelectionAction: "staff",
@@ -162,6 +166,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     executeSessionPaymentChargeAction: "owner(self)+admin",
     sendPaymentChargeReceiptAction: "owner(self)",
     refundPaymentChargeAttemptAction: "owner(self)+admin",
+    cancelReadySessionPaymentAction: "owner(self)+admin",
   },
   "app/(app)/clients/[id]/sessions/[sessionId]/whole-session-copy-actions.ts": {
     getWholeSessionCopySourceAction: "staff",
@@ -218,6 +223,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   // memberships and the record must be in that studio (RLS-scoped read); only then is the selection changed. It writes nothing but that cookie.
   "app/(app)/open-record-in-studio-action.ts": {
     openRecordInStudioAction: "staff",
+  },
+  // HON-185: reads only whether the session still selects the studio the tab was rendered for; writes nothing.
+  "app/(app)/page-studio-actions.ts": {
+    pageStudioStatusAction: "staff",
   },
   "app/(app)/global-search-actions.ts": {
     globalSearchAction: "staff",
@@ -285,6 +294,14 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/payments/cancellation-fee-actions.ts": {
     saveCancellationFeeRulesAction: "staff",
     setCancellationFeeRulesEnabledAction: "staff",
+  },
+  // HON-137 slice B. ownerStudio() returns a refusal unless the signed-in practitioner is the owner AND the studio_taxes rollout is on
+  // for that studio (the rollout read is the allowlisted service-role boolean); both run before any command is called.
+  "app/(app)/settings/payments/tax-actions.ts": {
+    createStudioTaxAction: "owner?(ownerStudio)",
+    endStudioTaxAction: "owner?(ownerStudio)",
+    withdrawStudioTaxAction: "owner?(ownerStudio)",
+    setServiceTaxAction: "owner?(ownerStudio)",
   },
   "app/(app)/settings/payments/fee-amounts-actions.ts": {
     updateStudioFeeAmountsAction: "owner(self)",
@@ -392,6 +409,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(auth)/accept-invitation/actions.ts": {
     acceptInvitationAction: "not_staff(auth)+admin",
+    acceptChosenInvitationAction: "not_staff(auth)+admin",
   },
   "app/(auth)/auth/callback/route.ts": {
     GET: "not_staff(auth)",
@@ -412,6 +430,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/admin/actions.ts": {
     markDemoContactedAction: "not_staff(platform_admin)+admin",
+    retryLeadAlertAction: "not_staff(platform_admin)+admin",
   },
   "app/admin/ops-alerts/actions.ts": {
     sendTestCriticalAlertAction: "not_staff(platform_admin)",
@@ -473,6 +492,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/google-calendar/oauth/callback/route.ts": {
     GET: "not_staff(oauth)+admin",
   },
+  // HON-108: read-only GET. Returns only whether the signed-in owner's own studio has finished the Getting started
+  // checklist; a non-owner gets 403 before any read. Writes nothing; no-store.
+  "app/api/getting-started/status/route.ts": {
+    GET: "owner(self)",
+  },
   "app/api/notifications/summary/route.ts": {
     GET: "staff",
   },
@@ -484,6 +508,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(desk)/desk/contact-actions.ts": {
     getDeskAppointmentContactAction: "receptionist(selected_studio)",
+  },
+  "app/(desk)/desk/page-studio-actions.ts": {
+    deskPageStudioStatusAction: "receptionist(selected_studio)",
   },
   "lib/desk/choose-actions.ts": {
     chooseDeskStudioAction: "not_staff(desk)",
@@ -574,6 +601,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
 };
 export const RPC_NAMES: readonly string[] = [
+  "create_studio_tax",
+  "end_studio_tax",
+  "withdraw_studio_tax",
+  "set_studio_tax_service_choice",
   "edit_studio_portal_presentation",
   "acknowledge_waitlist_times_feedback",
   "add_client_clinical_note",
@@ -661,6 +692,7 @@ export const RPC_NAMES: readonly string[] = [
   "materialize_recurring_break_rule",
   "move_or_reassign_appointment",
   "my_pending_invitation",
+  "my_pending_invitations",
   "observe_appointment_email_operation",
   "open_new_client_waitlist_admission_round",
   "platform_rollout_enabled_for",
@@ -717,9 +749,12 @@ export const RPC_NAMES: readonly string[] = [
   "replace_waitlist_invitation",
   "record_refund_sent",
   "request_payment_refund",
+  "requeue_platform_lead_alert",
   "request_waitlist_withdrawal",
   "reschedule_appointment_v2",
   "resolve_payment_refund_review",
+  "mark_payment_refund_reviewed",
+  "get_payment_refund_failure_reviews",
   "resolve_active_studio_sms_sender",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
@@ -784,15 +819,18 @@ export const RPC_NAMES: readonly string[] = [
   "write_intake_revision",
 ];
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
   add_client_clinical_note: "-u-I",
   discard_client_note_draft: "-u-D",
+  end_studio_tax: "-u-D",
   save_client_note_draft: "-u-D",
+  set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",
-  admin_accept_pending_invitation: "--sD",
+  admin_accept_pending_invitation: "--sD,--sD",
   admin_complete_onboarding: "--sD",
   admin_mark_onboarding_celebrated: "--sD",
   admit_new_client_waitlist_entry: "--sD",
@@ -874,16 +912,18 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   materialize_recurring_break_rule: "--sD",
   move_or_reassign_appointment: "--sD",
   my_pending_invitation: "-usD",
+  my_pending_invitations: "-u-D",
   observe_appointment_email_operation: "ABSENT",
   open_new_client_waitlist_admission_round: "--sD",
   platform_rollout_enabled_for: "--sD",
   practitioner_cancel_appointment: "--sD",
   preview_waitlist_over_invite: "--sD",
+  withdraw_studio_tax: "-u-D",
   public_cancel_appointment_with_token: "--sD,--sD",
   read_waitlist_followup_status: "--sD",
   read_waitlist_followups: "--sD",
   reconcile_bound_payment_event: "--sD",
-  reconcile_my_pending_invitation: "-usD",
+  reconcile_my_pending_invitation: "-usD,-u-D",
   record_adjusted_appointment_settlement: "-u-D",
   record_appointment_settlement: "-u-D",
   record_block_machine_identity: "-u-D",
@@ -930,9 +970,12 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   replace_waitlist_invitation: "--sD",
   record_refund_sent: "--sD",
   request_payment_refund: "-u-D",
+  requeue_platform_lead_alert: "--sD",
   request_waitlist_withdrawal: "--sD",
   reschedule_appointment_v2: "--sD",
   resolve_payment_refund_review: "-u-D",
+  mark_payment_refund_reviewed: "-u-D",
+  get_payment_refund_failure_reviews: "-u-D",
   resolve_active_studio_sms_sender: "--sD",
   resolve_new_client_waitlist_invitation: "--sD",
   resolve_waitlist_invitation_followup: "--sD",
@@ -997,6 +1040,8 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
   "lib/email/send-appointment.ts",
+  // Read: runs as the SIGNED-IN user; the machine switches settings code (lib/machines/studio-machine-settings.ts) names get_studio_machine_choices / set_studio_machine_model / set_studio_machine_default through it, and the database re-checks an active owner (or practitioner for the read).
+  "lib/machines/studio-machine-rpc.ts",
   "lib/platform-leads/alert-delivery.ts",
   "lib/rollouts/admin-commands.ts",
   "lib/rollouts/charting-rollout.ts",

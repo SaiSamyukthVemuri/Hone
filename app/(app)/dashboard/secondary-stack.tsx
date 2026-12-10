@@ -35,6 +35,7 @@ import { loadUnpaidAttention, UNPAID_DEFAULT_WINDOW_DAYS } from "@/lib/dashboard
 import type { IntakeAwaitingReview } from "@/lib/dashboard/intakes-awaiting-review";
 import {
   buildGettingStarted,
+  isGettingStartedComplete,
   getGettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -151,9 +152,7 @@ export async function SecondaryStack({
   const gettingStarted = buildGettingStarted(gettingStartedSignals);
   const setupCard = buildSetupCardState({ isOwner, readiness, studio });
 
-  const setupComplete =
-    gettingStarted.autoTotal > 0 &&
-    gettingStarted.autoDone === gettingStarted.autoTotal;
+  const setupComplete = isGettingStartedComplete(gettingStarted);
 
   const capacityLink = (
     <PendingContainerLink

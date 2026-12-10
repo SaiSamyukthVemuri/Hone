@@ -75,11 +75,29 @@ describe("the commands classify what came back", () => {
   ];
   for (const [label, rpc, kind] of cases) {
     it(`${label} is ${kind} for set, add and remove alike`, async () => {
-      for (const out of [await real.setRolloutMode("pilot", ACTOR, rpc), await real.addPilotStudio(STUDIO, ACTOR, rpc), await real.removePilotStudio(STUDIO, ACTOR, rpc)]) {
+      for (const out of [await real.setRolloutMode("charting_new_view_xcell", "pilot", ACTOR, rpc), await real.addPilotStudio("charting_new_view_xcell", STUDIO, ACTOR, rpc), await real.removePilotStudio("charting_new_view_xcell", STUDIO, ACTOR, rpc)]) {
         expect(out.kind).toBe(kind);
       }
     });
   }
+  it("each command sends the key it was given, with the same arguments the charting rollout always sent", async () => {
+    const seen: Array<[string, Record<string, unknown>]> = [];
+    const rpc: RolloutRpc = async (fn, args) => { seen.push([fn, args]); return { data: "changed", error: null }; };
+    for (const key of ["charting_new_view_xcell", "machine_switches"] as const) {
+      await real.setRolloutMode(key, "pilot", ACTOR, rpc);
+      await real.addPilotStudio(key, STUDIO, ACTOR, rpc);
+      await real.removePilotStudio(key, STUDIO, ACTOR, rpc);
+    }
+    const actor = { p_actor_user_id: ACTOR.userId, p_actor_email: ACTOR.email };
+    expect(seen).toEqual([
+      ["set_platform_rollout_mode", { p_key: "charting_new_view_xcell", p_mode: "pilot", ...actor }],
+      ["add_platform_rollout_studio", { p_key: "charting_new_view_xcell", p_studio: STUDIO, ...actor }],
+      ["remove_platform_rollout_studio", { p_key: "charting_new_view_xcell", p_studio: STUDIO, ...actor }],
+      ["set_platform_rollout_mode", { p_key: "machine_switches", p_mode: "pilot", ...actor }],
+      ["add_platform_rollout_studio", { p_key: "machine_switches", p_studio: STUDIO, ...actor }],
+      ["remove_platform_rollout_studio", { p_key: "machine_switches", p_studio: STUDIO, ...actor }],
+    ]);
+  });
   it("the mocked module is not the one under test (guard against testing the mock)", () => {
     expect(setRolloutMode).not.toBe(real.setRolloutMode);
     expect(addPilotStudio).not.toBe(real.addPilotStudio);
