@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 311,
-    "last": "0447_pending_invitations_per_studio_expiry.sql",
-    "sha256": "7daad41b09864a0a78679ada5736c7e1dffdc457df832a815aa94d2cc884e769"
+    "count": 312,
+    "last": "0449_sms_destination_blocks.sql",
+    "sha256": "8c7eee3513749faeae090e39a63edcae2ed7b6d21c5690168a4d1f93da2fe8e0"
   },
   "public": {
     "tables": [
@@ -101,6 +101,7 @@
       "session_blocks",
       "session_copy_operations",
       "sessions",
+      "sms_destination_blocks",
       "sms_outbound_messages",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
@@ -564,6 +565,7 @@
       "record_setup_group_in_scope",
       "record_setup_submission_with_identity",
       "record_sms_delivery_status",
+      "record_sms_destination_block",
       "record_sms_result",
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",
@@ -684,6 +686,8 @@
       "setup_capture_history_for_block",
       "setup_readings_for_block",
       "show_studio_service",
+      "sms_destination_blocked",
+      "sms_destination_digest",
       "sms_normalized_phone",
       "sms_outbound_messages_identity_guard",
       "sms_outbound_messages_open_incident",

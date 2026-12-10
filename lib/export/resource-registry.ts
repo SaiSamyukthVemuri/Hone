@@ -873,6 +873,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Transient autosaved text on its way to a note or budget record. Author-private, expires after the retention period and is swept; the saved record is exported from its own table. A draft is never the record and is not exported, searched or shared.",
   },
 
+  sms_destination_blocks: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Delivery mechanics (0449): a sender and a one-way digest of a destination that a US carrier refused (Twilio 30034), so Hone stops paying for texts that cannot arrive. Holds no phone number and nothing a studio wrote; the digest is meaningless outside Hone.",
+  },
+
   calendar_connection_secrets: {
     kind: "excluded",
     category: "security",

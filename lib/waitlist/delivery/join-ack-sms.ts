@@ -9,6 +9,7 @@ import {
   smsStatusCallbackUrl,
   type SmsSkipReason,
 } from "@/lib/sms/delivery-ledger";
+import { isSmsDestinationBlocked } from "@/lib/sms/destination-block";
 import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
 import {
   lookupPhoneWideSuppression,
@@ -89,6 +90,12 @@ export async function sendWaitlistJoinAckSms(args: {
   }
 
   const to = normalizePhoneForSms(phone) as string;
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to })) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "destination_blocked" });
+    log({ outcome: "skipped", reason: "destination_blocked" });
+    return { state: "skipped", reason: "destination_blocked" };
+  }
+
   const body = buildWaitlistJoinAckSms({ studioName: args.studio.name ?? "" });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 

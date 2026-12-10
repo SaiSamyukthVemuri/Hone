@@ -151,7 +151,7 @@ describe("the reminder cron counts provider requests, not database misses", () =
     h.state.claim = "error";
     const response = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
     expect(response.status).toBe(500);
-    expect(h.state.rpcs).toEqual(["claim_reminder_sms_send"]);
+    expect(h.state.rpcs).toEqual(["sms_destination_blocked", "claim_reminder_sms_send"]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.heartbeat).toEqual([]);
     expect(h.state.alerts).toEqual([expect.objectContaining({ event: "cron_route_failed" })]);
