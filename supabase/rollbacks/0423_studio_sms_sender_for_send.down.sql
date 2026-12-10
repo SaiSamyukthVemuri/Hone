@@ -100,13 +100,17 @@ as $$
                -- the pair's latest STOP has no later START, by SEQUENCE
                'stop_stands', k.stop_seq is not null and (k.start_seq is null or k.start_seq < k.stop_seq),
                -- a START on this sender later than the client row's stamp (microseconds; a tie is not later)
-               'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false)))
+               'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false),
+               -- one of this sender's STOPs wrote the row stamp: the route stamps the STOP's own time, cut to milliseconds
+               'stop_wrote_row_stamp', coalesce(k.wrote_row_stamp, false)))
         from (
           select s.sender_e164,
                  max(s.seq) filter (where s.kind = 'stop')          as stop_seq,
                  max(s.seq) filter (where s.kind = 'start')         as start_seq,
                  max(s.occurred_at) filter (where s.kind = 'stop')  as last_stop_at,
-                 max(s.occurred_at) filter (where s.kind = 'start') as last_start_at
+                 max(s.occurred_at) filter (where s.kind = 'start') as last_start_at,
+                 bool_or(s.kind = 'stop'
+                         and date_trunc('milliseconds', s.occurred_at) = date_trunc('milliseconds', p_row_stop_at)) as wrote_row_stamp
             from public.sms_keyword_events s
            where v.phone is not null and s.phone_e164 = v.phone
            group by s.sender_e164
@@ -159,16 +163,19 @@ begin
     if v_sender is null then
       return 'noop';
     end if;
-    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_sender || ':' || v_phone, 0));
-    select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
+    -- STOP is phone-wide and START restores only this sender (Sam, 7 Dec 2026): the START lifts something when ANY known-sender STOP for
+    -- the phone is later, by sequence, than this sender's latest START. An unknown-sender STOP is never lifted by START, so it is not counted.
+    select max(k.seq) filter (where k.kind = 'stop' and k.sender_e164 is not null),
+           max(k.seq) filter (where k.kind = 'start' and k.sender_e164 = v_sender)
       into v_stop_seq, v_start_seq
       from public.sms_keyword_events k
-     where k.phone_e164 = v_phone and k.sender_e164 = v_sender;
+     where k.phone_e164 = v_phone;
     if v_stop_seq is null or (v_start_seq is not null and v_start_seq > v_stop_seq) then
       return 'noop';
     end if;
-  elsif v_sender is not null then
-    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_sender || ':' || v_phone, 0));
+  else
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
   end if;
   insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid)
   values (v_sender, v_phone, p_kind, 'twilio_inbound', v_sid)
@@ -194,25 +201,20 @@ as $$
 declare
   v_phone  text := public.sms_normalized_phone(coalesce(p_phone, ''));
   v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
-  v_stop      timestamptz;
   v_stop_seq  bigint;
   v_start_seq bigint;
-  v_consent   timestamptz;
 begin
   if v_phone is null then
     return 'nothing_to_stop';
   end if;
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || coalesce(v_sender, '-') || ':' || v_phone, 0));
-  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start'),
-         max(k.occurred_at) filter (where k.kind = 'stop')
-    into v_stop_seq, v_start_seq, v_stop
+  -- The same phone-wide lock as record_sms_keyword, so a provider STOP and an inbound STOP or START for this phone never interleave.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
+  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+    into v_stop_seq, v_start_seq
     from public.sms_keyword_events k
    where k.phone_e164 = v_phone and k.sender_e164 is not distinct from v_sender;
-  -- Only a VERIFIED consent lifts an unknown-sender STOP, so only one can make a standing provider STOP stale.
-  select max(e.created_at) into v_consent from public.sms_consent_events e where e.phone_e164 = v_phone and e.phone_verified_at is not null;
-  -- Standing: by sequence within the pair. Stale: a verified consent later than the STOP (a cross-table comparison, microseconds, a tie is
-  -- not later).
-  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) and (v_consent is null or v_consent <= v_stop) then
+  -- Standing: by sequence within the pair.
+  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) then
     return 'already_stopped';
   end if;
   insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid)

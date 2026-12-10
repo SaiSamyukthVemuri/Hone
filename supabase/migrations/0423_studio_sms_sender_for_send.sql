@@ -389,10 +389,8 @@ declare
   v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
   v_hashed boolean := p_phone_hashes is not null;
   v_hash   bytea;
-  v_stop      timestamptz;
   v_stop_seq  bigint;
   v_start_seq bigint;
-  v_consent   timestamptz;
 begin
   if v_phone is null then
     return 'nothing_to_stop';
@@ -414,18 +412,14 @@ begin
   end if;
   -- The same phone-wide lock as record_sms_keyword, so a provider STOP and an inbound STOP or START for this phone never interleave.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
-  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start'),
-         max(k.occurred_at) filter (where k.kind = 'stop')
-    into v_stop_seq, v_start_seq, v_stop
+  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+    into v_stop_seq, v_start_seq
     from public.sms_keyword_events k
    where k.sender_e164 is not distinct from v_sender
      and (k.phone_e164 = v_phone
           or exists (select 1 from public.sms_phone_hash_set(p_phone_hashes) h where h.h_key_id = k.hash_key_id and h.h_hash = k.phone_hash));
-  -- Only a VERIFIED consent lifts an unknown-sender STOP, so only one can make a standing provider STOP stale.
-  select max(e.created_at) into v_consent from public.sms_consent_events e where e.phone_e164 = v_phone and e.phone_verified_at is not null;
-  -- Standing: by sequence within the pair. Stale: a verified consent later than the STOP (a cross-table comparison, microseconds, a tie is
-  -- not later).
-  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) and (v_consent is null or v_consent <= v_stop) then
+  -- Standing: by sequence within the pair. No consent lifts any STOP, so none makes a standing provider STOP stale.
+  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) then
     return 'already_stopped';
   end if;
   if v_hashed then
