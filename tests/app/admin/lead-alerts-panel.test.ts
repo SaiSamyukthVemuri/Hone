@@ -172,6 +172,16 @@ describe("loadLeadAlerts", () => {
     expect(seen.find((s) => s.some((o) => o.startsWith("range:")))).toContain(`range:${FAILED_PAGE_SIZE}-${2 * FAILED_PAGE_SIZE - 1}`);
   });
 
+  it("a failed lead-name lookup is a load error too, never a nameless failed list", async () => {
+    const admin = fakeAdmin((table, ops) => {
+      if (table === "demo_requests") return { data: null, error: { code: "57014" } };
+      if (ops.some((o) => o.startsWith("range:"))) return { data: [row(1)], error: null };
+      if (ops.includes("select:head")) return { count: 1, error: null };
+      return { data: [], error: null };
+    });
+    expect((await loadLeadAlerts(() => admin as never, [], [])).loadError).toBe(true);
+  });
+
   it("any query error, or a client that cannot be built, is a load error, never all-clear", async () => {
     const broken = fakeAdmin(() => ({ data: null, error: { code: "42501" } }));
     expect((await loadLeadAlerts(() => broken as never, ["x"], ["y"])).loadError).toBe(true);
