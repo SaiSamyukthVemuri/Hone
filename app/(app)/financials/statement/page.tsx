@@ -49,6 +49,7 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
         tabs={<StatementsTabs active="studio" month={month} />}
         studioName={studio.name}
         finder={finder}
+        studioId={studio.id}
       />
     </div>
   );
