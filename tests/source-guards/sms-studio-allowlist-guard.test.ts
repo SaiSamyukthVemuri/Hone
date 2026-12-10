@@ -47,7 +47,12 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
       [...walk("app"), ...walk("lib"), ...walk("components")].filter((f) => pattern.test(read(f))).sort();
     expect(readers(/\bcurrentSmsSender\s*\(/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts")]);
     expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts")]);
-    for (const f of [...CALLERS, "lib/sms/consent-gate.ts"]) expect(read(f), f).not.toContain("studioMaySendSms");
+    for (const f of [...CALLERS, "lib/sms/consent-gate.ts"]) {
+      expect(read(f), f).not.toContain("studioMaySendSms");
+      expect(read(f), f).not.toContain("studioUsesSharedSender");
+    }
+    expect(readers(/\bstudioUsesSharedSender\s*\(/)).toEqual([path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts")]);
+    expect(read("tests/setup/sms-studio-allowlist-open.ts")).not.toContain("studioUsesSharedSender");
     const resolver = read("lib/sms/studio-sender.ts");
     expect(resolver).toContain("if (data.length === 0) return sharedSenderFor(admin, studioId, env);");
     expect(resolver).toMatch(/if \(pause === "paused"\) return \{ ok: false, reason: "no_active_sender" \};/);

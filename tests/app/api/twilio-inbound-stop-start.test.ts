@@ -28,7 +28,8 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
-  return { ...real, studioMaySendSms: (id: unknown) => typeof id === "string" && !h.notAllowlisted.has(id) };
+  const listed = (id: unknown) => typeof id === "string" && !h.notAllowlisted.has(id);
+  return { ...real, studioMaySendSms: listed, studioUsesSharedSender: listed };
 });
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();

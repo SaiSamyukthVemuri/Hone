@@ -8,7 +8,7 @@ const STUDIO = "11111111-1111-4111-8111-111111111111";
 const allow = vi.hoisted(() => ({ listed: true }));
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
-  return { ...real, studioMaySendSms: () => allow.listed };
+  return { ...real, studioMaySendSms: () => allow.listed, studioUsesSharedSender: () => allow.listed };
 });
 const PHONE = "+16475551234";
 const SENDER = "+16045550100";

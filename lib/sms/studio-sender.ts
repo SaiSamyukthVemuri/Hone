@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { currentSmsSender } from "./consent-ledger";
-import { studioMaySendSms } from "./studio-allowlist";
+import { studioUsesSharedSender } from "./studio-allowlist";
 import { readStudioSmsPauseState } from "./studio-pause";
 
 export type StudioSenderRefusal =
@@ -58,7 +58,7 @@ async function sharedSenderFor(
   studioId: string,
   env: Record<string, string | undefined>,
 ): Promise<StudioSenderResolution> {
-  if (!studioMaySendSms(studioId, env)) return { ok: false, reason: "no_active_sender" };
+  if (!studioUsesSharedSender(studioId, env)) return { ok: false, reason: "no_active_sender" };
   const from = currentSmsSender(env);
   if (from === null || !E164.test(from)) return { ok: false, reason: "no_active_sender" };
   const pause = await readStudioSmsPauseState(admin, studioId);
