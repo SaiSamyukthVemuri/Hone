@@ -68,6 +68,21 @@ describe("a studio name longer than the budget is cut cleanly, never dropped", (
     checkCut(name, r24.slice("Reminder: ".length, r24.indexOf(", ", "Reminder: ".length)), null);
   });
 
+  it("a cut never ends on a dangling connector word or an unmatched open bracket", () => {
+    expect(smsStudioLabel("Physiotherapy and Massage Therapy Clinic", BUDGET, "Your clinic")).toBe("Physiotherapy");
+    expect(smsStudioLabel("Yoga (Downtown Toronto Waterfront) Studio", BUDGET, "Your clinic")).toBe("Yoga");
+    expect(smsStudioLabel("Yoga (Downtown Toronto) Studio", BUDGET, "Your clinic")).toBe("Yoga (Downtown Toronto)");
+    expect(smsStudioLabel("Skin Clinic of the Greater Toronto Area", BUDGET, "Your clinic")).toBe("Skin Clinic");
+    expect(smsStudioLabel("Laser & Skin & Massage Centre Ltd", BUDGET, "Your clinic")).toBe("Laser & Skin & Massage");
+    expect(smsStudioLabel("Yoga [Downtown] Studio and Spa Centre", BUDGET, "Your clinic")).toBe("Yoga [Downtown] Studio");
+    expect(smsStudioLabel("Physiotherapy and Spa", BUDGET, "Your clinic")).toBe("Physiotherapy and Spa");
+  });
+
+  it("trimming a connector never empties a name", () => {
+    expect(smsStudioLabel("The Electrolysisandlaserhairremovalstudio", BUDGET, "Your clinic")).toBe("The");
+    expect(smsStudioLabel("(Electrolysisandlaserhairremovalstudio)", BUDGET, "Your clinic")).toBe("(Electrolysisandlaserhai");
+  });
+
   it("only a name with no letter or digit GSM-7 can carry falls back to the studio-neutral label", () => {
     expect(smsStudioLabel("Студия Анна", BUDGET, "Your clinic")).toBe("Your clinic");
     expect(smsStudioLabel("Студия Anna", BUDGET, "Your clinic")).toBe("Anna");
