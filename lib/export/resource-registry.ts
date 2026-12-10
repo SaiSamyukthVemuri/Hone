@@ -928,6 +928,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Hone operator rollout switch (one row per platform feature: off, pilot or all). Hone's own release configuration; it holds no studio data.",
   },
+  auth_signup_policy: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "A single global row (migration 0433) saying whether paid self-serve signup may create accounts, read by the auth before-user-created hook. Hone's own signup configuration; no studio_id, no studio data.",
+  },
   platform_rollout_studios: {
     kind: "excluded",
     category: "platform",
@@ -1280,7 +1286,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "The studio's tax settings history (migration 0432), one append-only version per change: tax name and rate, registration number, start date, pricing mode, the accountant-confirmed rules with who confirmed them and a reference, and whether collection was on. Customer-owned tax record. NOT included in this CSV export yet: field review first, together with the tax columns on the sale and refund tables, so a studio's taxes are exported as one coherent set.",
+      "The studio's tax settings history (migrations 0432 and 0442), one append-only version per change: registration number, start date, the accountant-confirmed rules with who confirmed them and a reference, and whether collection was on. Customer-owned tax record. NOT included in this CSV export yet: field review first, together with the tax columns on the sale and refund tables, so a studio's taxes are exported as one coherent set.",
   },
   studio_tax_services: {
     kind: "pending",
@@ -1288,7 +1294,15 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Which of the studio's services are taxed (migration 0432), with who decided and when. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+      "Each service's tax choice (migrations 0432 and 0442): exempt, or one of the studio's named taxes added to or included in the price, with who decided and when. A service with no row has no tax configured. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+  },
+  studio_taxes: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The studio's own named taxes (migration 0442): the label and rate the studio entered, the period each applies, who confirmed the rate, and who created and ended it. Insert-only apart from a one-time end date. Customer-owned tax record. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
   },
   studios: {
     kind: "pending",
@@ -1968,6 +1982,28 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Introduced by migration 0223 (MPX-03, #829) when a Save of machine settings became ONE atomic fact rather than several independent calls. One row per press of Save, recording the setup identity it was made under - which physical unit, which catalogue profile version, which mode - plus a caller-supplied retry key and a digest of the payload, so a repeat after a lost response returns the original instead of appending a second capture. It is CLINICAL and studio-owned: the captures in treatment_setup_captures carry its id, and a submission without them says only that a save happened, while captures without it lose which groups were entered together in one act. Its disposition must therefore follow whatever treatment_setup_captures and treatment_setup_readings are given, and this lane was not asked to make that product decision. PROVENANCE: it carries recorded_by_practitioner_id, so it names a practitioner but no client directly - the client is reachable only through session_blocks -> sessions. The retry key is caller-supplied and opaque, and payload_digest is an md5 over the settings payload, not the readings themselves, so neither carries clinical values of its own; both are nonetheless studio-scoped operational metadata rather than anything a client would recognise, which is a reason to think an exported archive wants the captures and readings and not these two columns.",
+  },
+  studio_machine_models: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0435 (machine switches). One row per studio and supported machine model: whether the OWNER has switched that model on for the studio's charting. It is studio-owned configuration, not a treatment record, and nothing in a client's record depends on it (a treatment keeps the machine it was charted with whatever this says). Not exported yet; a studio leaving would want its machine choices listed with the registered machines, which is a later field review.",
+  },
+  studio_machine_default: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0435 (machine switches). One row per studio: which switched-on model a new treatment area starts on (always one, always switched on). Studio-owned configuration, a starting point rather than a record of what was used (what was used is on the treatment). Not exported yet; it belongs with the machine choices in the same later field review.",
+  },
+  studio_machine_setting_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Introduced by migration 0435 (machine switches). An append-only audit log of changes to a studio's machine choices: which model or default changed, the new value, the practitioner account that did it and when, and the creation of a Senior 3G or Junior 3G unit when the owner switches that model on. It carries a user id and a free-form value object, so it must be reviewed field by field before it is dumped raw, which is why it is not exported yet.",
   },
 };
 

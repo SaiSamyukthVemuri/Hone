@@ -45,3 +45,20 @@
 - The amount Stripe is asked to charge is the attempt's `amount_cents`, which cannot change once prepared.
 - The existing idempotency key `hone:<reason>:<attemptId>:v1` is reused on every retry.
 - A retry therefore never recalculates the tax and cannot apply it twice.
+
+## 7 December 2026: the fixed HST 13% default is superseded (HON-137)
+
+Sam decided on 7 December 2026 (HON-137) that Hone never picks a tax or a rate for a studio. The Ontario release's fixed default is superseded: migration `0432` stored every studio's tax as `HST` at `13000` and set one pricing mode for the whole studio. The record above is kept as written.
+
+What replaces it (migration `0442`):
+
+- Each studio enters its own named taxes in `studio_taxes`: a label, a rate in thousandths of a percent (1 to 30000) and an effective-from date. Hone seeds none.
+- The owner must confirm a rate before it is stored. `create_studio_tax` refuses with `not_confirmed` unless the confirmation is given, and every tax records who confirmed its rate and when (`rate_confirmed_by_practitioner_id`, `rate_confirmed_at`). Hone never applies an unconfirmed rate (Sam, 7 December 2026).
+- A tax is never edited in place. Ending it sets its effective-to date once. A rate change or a rename is a new tax.
+- A tax whose start date is today or later in the studio's timezone can be withdrawn by the owner (`withdraw_studio_tax`), which deletes it. A tax that started before today, or that a service is pointed at, cannot be withdrawn. Nothing writes the sale tax columns yet, so no sale can reference a withdrawn tax.
+- Each service has one choice: no tax configured (no row), exempt, or one named tax added on top of the price (`exclusive`). Tax is always added on top (Sam, 7 December 2026): `0442` refuses an included (`inclusive`) mode in the table and in `set_studio_tax_service_choice`. The engine's inclusive arithmetic below is not reachable from a service choice. Taxes on one service never compound or stack.
+- `studio_tax_settings` keeps the registration number, the accountant-confirmed rules and collection on or off. It no longer holds a tax name, a rate or a pricing mode.
+- The registration number depends on the studio's payment country (Sam, 7 December 2026). A Canadian studio gives its GST/HST business number (nine digits, `RT`, four digits). A US studio may give a free-text state sales-tax permit of 1 to 50 characters, or nothing. A studio with no payment country cannot save tax settings. A Canadian studio needs its number before collection can be turned on; a US studio does not. If a studio's payment country changes from US to CA after it saved a US permit, turning collection off and recording rules still work and carry the old permit forward with collection off; turning collection on is refused (`settings_missing`) until the owner saves a valid business number.
+- Turning collection on stays an operator step for the pilot. There is no owner screen for it.
+- Collection can be turned on only when at least one service has a named tax.
+- Everything stays behind the `studio_taxes` per-studio rollout, which is off by default.

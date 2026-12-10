@@ -86,14 +86,27 @@ const DERIVED = JSON.parse(
 // teaches people to disable it; one that reports "could not check" keeps the
 // rest of the suite meaningful. The rules that depend on these skip explicitly
 // and say so, so a permanently-skipping rule is visible rather than silent.
+//
+// Answers are memoized by argv, null included. Every call reads this checkout
+// at ROOT, which nothing in this file writes to, and A3, A5 and A7 walk the
+// same production range with the same commands: A7 repeats A5's whole
+// coveredSince walk. The throwaway repositories in the controls below use
+// their own `g`, which is never memoized, because those tests change their
+// repository between reads.
 // ---------------------------------------------------------------------------
 
+const gitAnswers = new Map<string, string | null>();
 function git(...args: string[]): string | null {
+  const key = args.join("\0");
+  if (gitAnswers.has(key)) return gitAnswers.get(key) as string | null;
+  let out: string | null;
   try {
-    return execFileSync("git", args, { encoding: "utf8", cwd: ROOT, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    out = execFileSync("git", args, { encoding: "utf8", cwd: ROOT, stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
-    return null;
+    out = null;
   }
+  gitAnswers.set(key, out);
+  return out;
 }
 
 const GIT_AVAILABLE = git("rev-parse", "--git-dir") !== null;
@@ -1953,9 +1966,9 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
   });
 });
 
-const APPLY_HISTORY_ENTRIES = 56;
+const APPLY_HISTORY_ENTRIES = 60;
 const APPLY_HISTORY_DIGEST =
-  "5b9a6594789b47d66832fba7fc6e7b07e73baa6d24d0934af409df6d4253a9ea";
+  "06b651e2d3217943206255a2e8be56a7433a6c55e50649a4d6b93f15dad85b44";
 
 describe("canonical production docs: the apply history is append-only", () => {
   /**
@@ -4327,8 +4340,15 @@ describe("freshness policy controls (#825 6215529089)", () => {
   });
 
   // ---- Renames (Codex P1 4297335910): a move lists BOTH endpoints ----------
-  /** Run ci.yml's REAL PR changed-files command in a repo, then its real record grep. */
-  function ciChangedFiles(dir: string, base: string, head: string) {
+  /**
+   * Run ci.yml's REAL PR changed-files command in a repo, then its real record
+   * grep. The resulting changed.txt is classified in-process by the same
+   * classify() the CLI wraps, read the way its --files-from does: a CLI process
+   * would repeat the 1.5-3.5 s dependency scan A3 has already paid. The CLI
+   * entry itself, with CI's exact flags, is pinned by
+   * tests/ci/push-changed-files.test.ts.
+   */
+  async function ciChangedFiles(dir: string, base: string, head: string) {
     const ci = read(".github/workflows/ci.yml");
     const diffLine = ci.split("\n").find((l) => /git diff --name-only[^\n]*> changed\.txt/.test(l));
     expect(diffLine, "ci.yml's PR changed-files command").toBeTruthy();
@@ -4349,14 +4369,12 @@ describe("freshness policy controls (#825 6215529089)", () => {
       stdio: "ignore",
     });
     const productionRecord = /production_record=true/.test(readFileSync(out, "utf8"));
-    const classified = execFileSync("node", [path.join(ROOT, "scripts/classify-changes.mjs"), "--files-from", path.join(dir, "changed.txt")], {
-      encoding: "utf8",
-    });
-    const flag = (k: string) => new RegExp(`^${k}=true$`, "m").test(classified);
-    return { changed, productionRecord, docsOnly: flag("docs_only"), database: flag("database") };
+    const classify = (await loadClassifier()) as (files: string[]) => { docs_only: boolean; database: boolean };
+    const classified = classify(readFileSync(path.join(dir, "changed.txt"), "utf8").split("\n"));
+    return { changed, productionRecord, docsOnly: classified.docs_only, database: classified.database };
   }
 
-  it("R1. moving docs/production/x.md to docs/x.md is a production-record change; the record job runs", () => {
+  it("R1. moving docs/production/x.md to docs/x.md is a production-record change; the record job runs", async () => {
     const r = throwaway();
     r.write("docs/production/x.md", "l1\nl2\nl3\nl4\n");
     r.run("add", "-A");
@@ -4364,14 +4382,14 @@ describe("freshness policy controls (#825 6215529089)", () => {
     const base = r.head();
     r.run("mv", "docs/production/x.md", "docs/x.md");
     r.run("commit", "-qm", "move");
-    const ci = ciChangedFiles(r.dir, base, r.head());
+    const ci = await ciChangedFiles(r.dir, base, r.head());
     expect(ci.changed).toEqual(expect.arrayContaining(["docs/production/x.md", "docs/x.md"]));
     expect(ci.productionRecord).toBe(true);
     // docs-only AND production_record: exactly the canonical-record job's condition.
     expect(ci.docsOnly).toBe(true);
   });
 
-  it("R2. moving a migration into docs/ is NOT docs-only: the database lane is selected", () => {
+  it("R2. moving a migration into docs/ is NOT docs-only: the database lane is selected", async () => {
     const r = throwaway();
     r.write("supabase/migrations/0300_x.sql", "create table t();\n-- a\n-- b\n");
     r.run("add", "-A");
@@ -4379,7 +4397,7 @@ describe("freshness policy controls (#825 6215529089)", () => {
     const base = r.head();
     r.run("mv", "supabase/migrations/0300_x.sql", "docs/0300_x.sql");
     r.run("commit", "-qm", "move");
-    const ci = ciChangedFiles(r.dir, base, r.head());
+    const ci = await ciChangedFiles(r.dir, base, r.head());
     expect(ci.changed).toContain("supabase/migrations/0300_x.sql");
     expect(ci.docsOnly).toBe(false);
     expect(ci.database).toBe(true);
