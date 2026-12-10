@@ -227,13 +227,14 @@ describe("the cron route refuses without the secret", () => {
     vi.resetModules();
     const sweep = vi.fn();
     vi.doMock("@/lib/billing/stuck-fee-sweep", () => ({ sweepStuckFeeAttempts: sweep }));
+    vi.doMock("@/lib/billing/stuck-refund-sweep", () => ({ sweepStuckPaymentRefunds: async () => ({ scanned: 0, stuck: 0, alerted: 0, already_alerted: 0, alert_failed: 0, read_failed: false, truncated: false }) }));
     vi.doMock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
     process.env.CRON_SECRET = "synthetic-secret";
     const { GET } = await import("@/app/api/cron/stuck-fee-sweep/route");
     expect((await GET(new Request("https://x.test/a"))).status).toBe(401);
     expect((await GET(new Request("https://x.test/a", { headers: { authorization: "Bearer wrong" } }))).status).toBe(401);
     expect(sweep).not.toHaveBeenCalled();
-    sweep.mockResolvedValue({ scanned: 0, stuck: 0, alerted: 0, already_alerted: 0, alert_failed: 0, read_failed: false });
+    sweep.mockResolvedValue({ scanned: 0, stuck: 0, alerted: 0, already_alerted: 0, alert_failed: 0, read_failed: false, truncated: false });
     expect((await GET(new Request("https://x.test/a", { headers: { authorization: "Bearer synthetic-secret" } }))).status).toBe(200);
     delete process.env.CRON_SECRET;
   });

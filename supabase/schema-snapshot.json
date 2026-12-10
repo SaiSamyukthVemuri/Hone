@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 313,
-    "last": "0451_ops_alerts_operator_only.sql",
-    "sha256": "e9fb9dd6ba51ade81e84e9346f39c85ee79beb53f8869cb4a71cc2b0bf8f7d6b"
+    "count": 314,
+    "last": "0456_stuck_payment_refunds_read.sql",
+    "sha256": "07eb24c58af700a2d6d920a5cb30f7204314b34ac5e9ba4da095d255e34ffe62"
   },
   "public": {
     "tables": [
@@ -435,6 +435,7 @@
       "link_waitlist_followup_appointment",
       "list_dismissed_attention",
       "list_platform_rollout",
+      "list_stuck_payment_refunds",
       "list_waitlist_times_feedback",
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",
