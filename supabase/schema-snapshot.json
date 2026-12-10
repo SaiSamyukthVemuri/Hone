@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 313,
+    "count": 314,
     "last": "0452_client_rebooking_reminders.sql",
-    "sha256": "71e3503aa1da18996ebf43c8c174e618ddd437a98a344cfebac0e9178116fdfb"
+    "sha256": "13e45c9fd8d213cf72e0c21f9784e4f9e72f1b11691c2101481cf2f538f0288d"
   },
   "public": {
     "tables": [
