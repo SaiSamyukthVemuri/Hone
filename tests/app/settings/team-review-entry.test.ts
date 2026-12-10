@@ -46,7 +46,7 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
         from: () => {
           const chain: Record<string, unknown> = {};
           const done = { data: [], error: null };
-          for (const k of ["select", "eq", "order"]) chain[k] = () => chain;
+          for (const k of ["select", "eq", "neq", "gte", "order", "limit"]) chain[k] = () => chain;
           chain.then = (resolve: (v: typeof done) => unknown) => resolve(done);
           return chain;
         },

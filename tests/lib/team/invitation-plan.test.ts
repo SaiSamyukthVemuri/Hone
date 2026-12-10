@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listTeamInvitations, planInvitation } from "@/lib/team/invitation-plan";
+import { ilikeExact, listTeamInvitations, planInvitation } from "@/lib/team/invitation-plan";
 import type { PendingInvitation } from "@/lib/types/database";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
@@ -22,7 +22,8 @@ describe("planInvitation: what an owner's invite does to the studio's open invit
   });
 
   it("a live invitation for the same role is refreshed in place, so no second pending row is created", () => {
-    expect(planInvitation({ id: "a", role: "practitioner", expires_at: LATER }, "practitioner", NOW)).toEqual({ kind: "refresh", id: "a" });
+    expect(planInvitation({ id: "a", role: "practitioner", expires_at: LATER }, "practitioner", NOW)).toEqual({ kind: "refresh", id: "a", displayName: null });
+    expect(planInvitation({ id: "a", role: "practitioner", expires_at: LATER, display_name: "Invited" }, "practitioner", NOW)).toEqual({ kind: "refresh", id: "a", displayName: "Invited" });
   });
 
   it("a live invitation for another role is refused; the owner revokes it to change the role", () => {
@@ -75,5 +76,12 @@ describe("listTeamInvitations: the team page shows an expired invitation as expi
       const next = row({ email: "a@example.test", status, expires_at: LATER });
       expect(shown([next, swept]), status).toEqual(status === "pending" ? [[next.id, false]] : []);
     }
+  });
+});
+
+describe("ilikeExact", () => {
+  it("escapes the LIKE wildcards and the escape character, and nothing else", () => {
+    expect(ilikeExact("a_b%c\\d@Example.test")).toBe("a\\_b\\%c\\\\d@Example.test");
+    expect(ilikeExact("plain@example.test")).toBe("plain@example.test");
   });
 });

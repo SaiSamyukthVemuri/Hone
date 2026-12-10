@@ -126,6 +126,21 @@ describe("team settings re-invite as the owner, through PostgREST and RLS", () =
     expect(new Map(listed.map((l) => [l.invitation.id, l.expired]))).toEqual(new Map([[overdue, true], [live, false]]));
   });
 
+  it("an address with LIKE wildcards matches only itself: inviting a_b while axb is open inserts for a_b and leaves axb alone", async () => {
+    const s = await seedStudio("reinv210like");
+    const tag = randomUUID().slice(0, 8);
+    const axb = `axb-${tag}@harness.local`;
+    const aUnderscoreB = `a_b-${tag}@harness.local`;
+    const live = has0447 ? await seedInvite(s.studioId, axb, "3 days") : await seedInvite(s.studioId, axb);
+    const before = await rowsFor(s.studioId, axb);
+    const { plan, write } = await reinvite(s, aUnderscoreB, "practitioner");
+    expect(plan).toEqual({ kind: "new" });
+    expect(write).toEqual({ ok: true });
+    expect(await rowsFor(s.studioId, axb)).toEqual(before);
+    expect(before.map((r) => r.id)).toEqual([live]);
+    expect((await rowsFor(s.studioId, aUnderscoreB)).map((r) => r.status)).toEqual(["pending"]);
+  });
+
   it("without 0447: an open invitation is refused and nothing is written; the team list reads and shows it waiting", async (t) => {
     t.skip(has0447, "this stack has 0447");
     const s = await seedStudio("reinv210pre");

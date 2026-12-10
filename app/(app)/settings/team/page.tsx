@@ -14,7 +14,12 @@ import {
   resendInvitationAction,
   revokeInvitationAction,
 } from "./actions";
-import { listTeamInvitations, type ListedInvitation } from "@/lib/team/invitation-plan";
+import {
+  RECENT_INVITATION_HISTORY_MS,
+  RECENT_INVITATION_HISTORY_ROWS,
+  listTeamInvitations,
+  type ListedInvitation,
+} from "@/lib/team/invitation-plan";
 import { ReceptionistActiveForm } from "./ReceptionistActiveForm";
 import { ConfirmActionForm } from "@/components/confirm-action-form";
 import { setReceptionistActiveAction } from "./receptionist-actions";
@@ -58,14 +63,30 @@ async function getPendingInvitations(
   studioId: string,
 ): Promise<ListedInvitation[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("pending_invitations")
-    .select("*")
-    .eq("studio_id", studioId)
-    .order("created_at", { ascending: false });
+  const now = new Date();
+  const [pending, recent] = await Promise.all([
+    supabase
+      .from("pending_invitations")
+      .select("*")
+      .eq("studio_id", studioId)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("pending_invitations")
+      .select("*")
+      .eq("studio_id", studioId)
+      .neq("status", "pending")
+      .gte("created_at", new Date(now.getTime() - RECENT_INVITATION_HISTORY_MS).toISOString())
+      .order("created_at", { ascending: false })
+      .limit(RECENT_INVITATION_HISTORY_ROWS),
+  ]);
+  const error = pending.error ?? recent.error;
   if (error)
     throw new Error(`Failed to load invitations: ${dbErrorCode(error)}`);
-  return listTeamInvitations((data ?? []) as PendingInvitation[], new Date());
+  return listTeamInvitations(
+    [...(pending.data ?? []), ...(recent.data ?? [])] as PendingInvitation[],
+    now,
+  );
 }
 
 export default async function TeamSettingsPage() {

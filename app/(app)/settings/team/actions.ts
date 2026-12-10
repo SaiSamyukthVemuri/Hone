@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import type { InvitationRole, PendingInvitation } from "@/lib/types/database";
-import { planInvitation, readOpenInvitation, writeInvitation } from "@/lib/team/invitation-plan";
+import { ilikeExact, planInvitation, readOpenInvitation, writeInvitation } from "@/lib/team/invitation-plan";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -141,7 +141,7 @@ async function issueInvitation(
     .from("practitioners")
     .select("id")
     .eq("studio_id", studioId)
-    .ilike("email", email)
+    .ilike("email", ilikeExact(email))
     .eq("active", true)
     .maybeSingle();
   if (existingErr) {
@@ -196,10 +196,11 @@ async function issueInvitation(
     };
   }
 
+  const inviteeName = plan.kind === "refresh" ? (displayName ?? plan.displayName) : displayName;
   const write = await writeInvitation(
     supabase,
     plan,
-    { studioId, email, invitedBy: practitionerId, role, displayName },
+    { studioId, email, invitedBy: practitionerId, role, displayName: inviteeName },
     now,
   );
 
@@ -207,7 +208,10 @@ async function issueInvitation(
     if (write.reason === "changed") {
       return { ok: false, error: "That invitation changed while you were sending it. Reload the page and try again." };
     }
-    if (write.reason === "duplicate") {
+    if (write.reason === "duplicate_here") {
+      return { ok: false, error: `Someone at this studio just invited ${email}. Reload the page to see that invitation.` };
+    }
+    if (write.reason === "duplicate_elsewhere") {
       return {
         ok: false,
         error: `${email} can't be invited right now because an earlier invitation to this address is still open. Contact Hone support to clear it, then invite them again.`,
@@ -218,7 +222,7 @@ async function issueInvitation(
 
   await sendInvitationEmail({
     inviteeEmail: email,
-    inviteeDisplayName: displayName,
+    inviteeDisplayName: inviteeName,
     studioName,
     inviterName,
   });
