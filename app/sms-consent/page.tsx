@@ -22,6 +22,7 @@ import {
   buildWaitlistInvitationSms,
   buildWaitlistJoinAckSms,
 } from "@/lib/sms/templates";
+import { invitationSmsDeadlineLabel } from "@/lib/waitlist/invitation-deadline";
 import { SMS_JOIN_CONSENT_TEXT_VERSION, SMS_OPERATIONAL_CONSENT_TEXT_VERSION } from "@/lib/waitlist/prospect-sms-consent";
 
 export const metadata: Metadata = marketingMetadata("/sms-consent");
@@ -29,7 +30,7 @@ export const metadata: Metadata = marketingMetadata("/sms-consent");
 const SYNTHETIC_STUDIO = "Example Studio";
 const SYNTHETIC_START = new Date("2030-06-04T18:30:00Z");
 const TZ = "America/Toronto";
-const EXAMPLE_LINK = "https://hone.care/example";
+const EXAMPLE_LINK = "https://hone.care/i/Example0Link1Sample2xy";
 
 const samples: ReadonlyArray<{ title: string; body: string }> = [
   {
@@ -68,8 +69,8 @@ const waitlistSamples: ReadonlyArray<{ title: string; body: string }> = [
     title: "Waitlist: invitation to book, sent beside the invitation email",
     body: buildWaitlistInvitationSms({
       studioName: SYNTHETIC_STUDIO,
-      invitationUrl: "https://hone.care/invitation/example",
-      expiresAtLabel: "Friday, June 7 at 5:00 PM",
+      invitationUrl: EXAMPLE_LINK,
+      expiresAtLabel: invitationSmsDeadlineLabel(new Date("2030-06-07T21:00:00Z"), TZ),
     }),
   },
 ];

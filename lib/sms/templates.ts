@@ -1,4 +1,3 @@
-import { localLongDate, localTimeString12h } from "@/lib/booking/tz";
 import { GSM7_SEGMENT_UNITS, gsm7CharUnits, gsm7Units } from "./gsm7";
 
 export type BookingConfirmationSmsInput = {
@@ -17,54 +16,66 @@ export type ReminderSmsInput = {
   intakeUrl?: string | null;
 };
 
-function appointmentMoment(startsAt: Date, timezone: string): string {
-  const long = localLongDate(startsAt, timezone);
-  const withoutYear = long.replace(/,\s*\d{4}$/, "");
-  const time = localTimeString12h(startsAt, timezone);
-  return `${withoutYear} at ${time}`;
+const REPLY_DISCLOSURE = "Reply STOP to opt out.";
+const STUDIO_FALLBACK = "Your clinic";
+const SHORT_LINK_URL = /^https?:\/\/([^/\s]+\/i\/[A-Za-z0-9_-]{22})$/;
+
+// Constraint: a short link drops its scheme so two fit one segment; a long fallback link keeps it.
+export function smsLinkText(url: string): string {
+  const m = url.match(SHORT_LINK_URL);
+  return m ? m[1] : url;
 }
 
-function joinParts(parts: ReadonlyArray<string | null>): string {
-  const filtered = parts.filter(
-    (p): p is string => typeof p === "string" && p.length > 0,
+function smsMoment(startsAt: Date, timezone: string): string {
+  return toGsm7(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(startsAt),
   );
-  return filtered.join(". ");
 }
 
-const REPLY_DISCLOSURE = "Do not reply here except STOP to opt out.";
+function smsTime(startsAt: Date, timezone: string): string {
+  return toGsm7(
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit", hour12: true }).format(startsAt),
+  );
+}
 
-export function buildBookingConfirmationSms(
-  p: BookingConfirmationSmsInput,
-): string {
-  const moment = appointmentMoment(p.startsAt, p.timezone);
-  const head = `${p.studioName}: confirmed for ${moment}`;
-  const intake = p.intakeUrl ? `Intake: ${p.intakeUrl}` : null;
-  const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
-  const body = joinParts([head, intake, manage]);
-  return `${body}. ${REPLY_DISCLOSURE}`;
+function linkParts(intakeUrl: string | null | undefined, manageUrl: string | null | undefined): string {
+  const intake = intakeUrl ? ` Intake: ${smsLinkText(intakeUrl)}` : "";
+  const manage = manageUrl ? ` Manage: ${smsLinkText(manageUrl)}` : "";
+  return `${intake}${manage}`;
+}
+
+// Constraint: only the studio name gives way (GSM-7, cut to fit one segment); a link is never cut.
+function fitStudio(studioName: string, render: (studio: string) => string): string {
+  const fixed = gsm7Units(render("")) ?? GSM7_SEGMENT_UNITS;
+  return render(smsStudioLabel(studioName, Math.max(GSM7_SEGMENT_UNITS - fixed, MIN_STUDIO_LABEL_UNITS), STUDIO_FALLBACK));
+}
+
+const MIN_STUDIO_LABEL_UNITS = 8;
+
+export function buildBookingConfirmationSms(p: BookingConfirmationSmsInput): string {
+  const moment = smsMoment(p.startsAt, p.timezone);
+  const links = linkParts(p.intakeUrl, p.manageUrl);
+  return fitStudio(p.studioName, (studio) => `${studio}: booked ${moment}.${links} ${REPLY_DISCLOSURE}`);
 }
 
 export function build24hReminderSms(p: ReminderSmsInput): string {
-  const moment = appointmentMoment(p.startsAt, p.timezone);
-  const head = `Reminder from ${p.studioName}: appointment ${moment}`;
-  const intake = p.intakeUrl
-    ? `Please complete your intake form before your visit: ${p.intakeUrl}`
-    : null;
-  const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
-  const body = joinParts([head, intake, manage]);
-  return `${body}. ${REPLY_DISCLOSURE}`;
+  const moment = smsMoment(p.startsAt, p.timezone);
+  const links = linkParts(p.intakeUrl, p.manageUrl);
+  return fitStudio(p.studioName, (studio) => `Reminder: ${studio}, ${moment}.${links} ${REPLY_DISCLOSURE}`);
 }
 
 export function build2hReminderSms(p: ReminderSmsInput): string {
-  const head = `Today's appointment with ${p.studioName} is at ${
-    localTimeString12h(p.startsAt, p.timezone)
-  }`;
-  const intake = p.intakeUrl
-    ? `If you haven't already, please complete your intake form: ${p.intakeUrl}`
-    : null;
-  const manage = p.manageUrl ? `Manage appointment: ${p.manageUrl}` : null;
-  const body = joinParts([head, intake, manage]);
-  return `${body}. ${REPLY_DISCLOSURE}`;
+  const time = smsTime(p.startsAt, p.timezone);
+  const links = linkParts(p.intakeUrl, p.manageUrl);
+  return fitStudio(p.studioName, (studio) => `${studio}: today at ${time}.${links} ${REPLY_DISCLOSURE}`);
 }
 
 export type WaitlistInvitationSmsInput = {
@@ -74,10 +85,12 @@ export type WaitlistInvitationSmsInput = {
 };
 
 export function buildWaitlistInvitationSms(p: WaitlistInvitationSmsInput): string {
-  const studio = p.studioName.trim() || "Your clinic";
-  const head = `${studio}: you're invited to book a consultation from the waitlist`;
-  const action = `Choose a time by ${p.expiresAtLabel}: ${p.invitationUrl}`;
-  return `${joinParts([head, action])} ${REPLY_DISCLOSURE}`;
+  const deadline = toGsm7(p.expiresAtLabel);
+  const link = smsLinkText(p.invitationUrl);
+  return fitStudio(
+    p.studioName,
+    (studio) => `${studio} waitlist: you're invited to book. Choose a time by ${deadline}: ${link} ${REPLY_DISCLOSURE}`,
+  );
 }
 
 export type WaitlistJoinAckSmsInput = {
@@ -140,14 +153,18 @@ function withinUnits(label: string, budget: number): string {
   return prefix.replace(TRAILING_SEPARATORS, "");
 }
 
-function joinAckSenderLabel(studioName: string | null | undefined): string {
+function toGsm7(text: string): string {
+  let out = "";
+  for (const c of text.normalize("NFC")) out += gsm7LabelChar(c);
+  return out.replace(/ {2,}/g, " ").trim();
+}
+
+export function smsStudioLabel(studioName: string | null | undefined, budget: number, fallback: string): string {
   const raw = typeof studioName === "string" ? studioName : "";
-  let label = "";
-  for (const c of raw.normalize("NFC")) label += gsm7LabelChar(c);
-  label = withinUnits(label.replace(/ {2,}/g, " ").trim(), JOIN_ACK_LABEL_BUDGET);
-  return LETTER_OR_DIGIT.test(label) ? label : JOIN_ACK_LABEL_FALLBACK;
+  const label = withinUnits(toGsm7(raw), budget);
+  return LETTER_OR_DIGIT.test(label) ? label : fallback;
 }
 
 export function buildWaitlistJoinAckSms(p: WaitlistJoinAckSmsInput): string {
-  return `${joinAckSenderLabel(p.studioName)}${JOIN_ACK_COPY}`;
+  return `${smsStudioLabel(p.studioName, JOIN_ACK_LABEL_BUDGET, JOIN_ACK_LABEL_FALLBACK)}${JOIN_ACK_COPY}`;
 }

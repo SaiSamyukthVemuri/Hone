@@ -193,12 +193,12 @@ describe("the join text's sender label (one GSM-7 segment, the approved copy int
 });
 
 describe("only the join text is governed by this policy", () => {
-  it("I6: the invitation text still names the studio exactly as before (unchanged by this repair)", () => {
+  it("I6: the invitation text now uses the same GSM-7 studio label, so a curly apostrophe cannot make it UCS-2", () => {
     const body = buildWaitlistInvitationSms({
       studioName: "Ava’s Studio",
       invitationUrl: "https://hone.care/invitation/t",
       expiresAtLabel: "Mon, Oct 12 at 5:00 PM EDT",
     });
-    expect(body.startsWith("Ava’s Studio: you're invited to book a consultation")).toBe(true);
+    expect(body.startsWith("Ava's Studio waitlist: you're invited to book.")).toBe(true);
   });
 });

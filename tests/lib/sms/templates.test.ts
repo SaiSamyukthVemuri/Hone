@@ -58,9 +58,8 @@ describe("timezone behavior is preserved (only the display format changed)", () 
   it("the displayed DATE follows the timezone, not naive UTC", () => {
     const lateNight = new Date("2026-06-04T01:00:00Z");
     const body = conf(TORONTO, lateNight);
-    expect(body).toContain("June 3");
-    expect(body).toContain("9:00 PM");
-    expect(body).not.toContain("June 4");
+    expect(body).toContain("Wed, Jun 3, 9:00 PM");
+    expect(body).not.toContain("Jun 4");
   });
   it("the year is omitted from the moment phrase", () => {
     expect(conf(TORONTO)).not.toContain("2026");

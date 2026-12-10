@@ -153,3 +153,30 @@ async function lookup(admin: SupabaseClient, shortId: unknown): Promise<string |
     return null;
   }
 }
+
+// Security: read from the token's own payload so the short link never outlives it; the page verifies the token.
+export function signedTokenExpiry(longUrl: string): Date | null {
+  try {
+    const token = new URL(longUrl).pathname.split("/").pop() ?? "";
+    const [payload] = token.split(".");
+    const parsed: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const raw = parsed && typeof parsed === "object" ? (parsed as { expires_at?: unknown }).expires_at : null;
+    if (typeof raw !== "string") return null;
+    const at = new Date(raw);
+    return Number.isNaN(at.getTime()) ? null : at;
+  } catch {
+    return null;
+  }
+}
+
+export async function shortenSignedSmsLink(args: {
+  admin: SupabaseClient;
+  studioId: string;
+  purpose: "intake" | "manage";
+  longUrl: string | null;
+}): Promise<string | null> {
+  if (!args.longUrl) return null;
+  const expiresAt = signedTokenExpiry(args.longUrl);
+  if (!expiresAt) return args.longUrl;
+  return shortenSmsLink({ admin: args.admin, studioId: args.studioId, purpose: args.purpose, longUrl: args.longUrl, expiresAt });
+}

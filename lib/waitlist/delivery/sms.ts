@@ -14,7 +14,8 @@ import {
   lookupPhoneWideSuppression,
   type PhoneSuppressionAnswer,
 } from "@/lib/sms/phone-suppression-lookup";
-import { invitationExpiryLabel } from "./policy";
+import { invitationSmsDeadlineLabel } from "@/lib/waitlist/invitation-deadline";
+import { shortenSmsLink } from "@/lib/sms/short-links";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 
 export type WaitlistInvitationSmsOutcome =
@@ -91,10 +92,18 @@ export async function sendWaitlistInvitationSms(args: {
   }
 
   const to = normalizePhoneForSms(phone) as string;
+  const expiresAt = new Date(claim.target.expiresAt);
+  const invitationUrl = await shortenSmsLink({
+    admin: args.admin,
+    studioId: args.studio.id,
+    purpose: "waitlist_invitation",
+    longUrl: args.invitationUrl,
+    expiresAt,
+  });
   const body = buildWaitlistInvitationSms({
     studioName: args.studio.name ?? "",
-    invitationUrl: args.invitationUrl,
-    expiresAtLabel: invitationExpiryLabel(new Date(claim.target.expiresAt), args.studio.timezone),
+    invitationUrl,
+    expiresAtLabel: invitationSmsDeadlineLabel(expiresAt, args.studio.timezone),
   });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 
