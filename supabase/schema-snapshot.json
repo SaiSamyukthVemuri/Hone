@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 312,
+    "count": 313,
     "last": "0451_ops_alerts_operator_only.sql",
-    "sha256": "4652c8b4e09ecff2872c90a71bf5e3eff14a9b69d9d1d45b5a9b26c8e4ddd5f4"
+    "sha256": "e9fb9dd6ba51ade81e84e9346f39c85ee79beb53f8869cb4a71cc2b0bf8f7d6b"
   },
   "public": {
     "tables": [
@@ -478,6 +478,7 @@
       "payment_charge_attempts_claimed_at_guard",
       "payment_charge_attempts_jurisdiction_guard",
       "payment_charge_attempts_money_immutable",
+      "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
       "payment_refund_money",

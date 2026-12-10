@@ -106,12 +106,14 @@ describe("only a failed or cancelled attempt frees the appointment", () => {
     await insert(a, "no_show_fee");
     expect(await holders(a)).toBe(1);
   });
-  it("a status transition INTO the set is also refused while another fee holds the appointment", async () => {
+  it("a status transition INTO the set is also refused while another fee holds the appointment (since 0438 by the transition guard, before the index)", async () => {
     const a = await seedAppointment();
     const dead = randomUUID();
     await insert(a, "no_show_fee", "cancelled", false, dead);
     await insert(a, "late_cancellation_fee", "ready");
-    await expectDuplicate(adminQuery(`update public.payment_charge_attempts set status = 'ready' where id = $1`, [dead]));
+    await expect(adminQuery(`update public.payment_charge_attempts set status = 'ready' where id = $1`, [dead]))
+      .rejects.toMatchObject({ code: "23514", message: expect.stringMatching(/status cannot move from cancelled to ready/) });
+    expect(await holders(a)).toBe(1);
   });
 });
 describe("concurrency: two prepares of DIFFERENT types, real parallel connections, both orders", () => {
