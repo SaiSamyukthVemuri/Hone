@@ -524,7 +524,7 @@ describe("approved, not merely active", () => {
     expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
     expect(reader).toContain("readStudioSmsPauseState(admin, studioId)");
     expect(reader).toContain('senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber), pause === "paused")');
-    expect(reader).toContain("texting: senderTexting(resolution)");
+    expect(reader).toContain('texting: senderTexting(resolution, pause === "paused")');
   });
 });
 describe("what the owner is told matches what actually sends: shared versus none versus approved", () => {
@@ -565,6 +565,17 @@ describe("what the owner is told matches what actually sends: shared versus none
       expect(view.detail, view.headline).not.toMatch(SHARED_WORDING);
     }
     expect(presentSenderStatus(active, "pending", "none").detail).toMatch(NO_TEXTS);
+  });
+  it("paused: a studio with no number of its own that Hone paused is told about the pause, not about waiting for a number", () => {
+    expect(senderTexting(NONE, true)).toBe("paused");
+    expect(senderTexting(SHARED, true)).toBe("paused");
+    expect(senderTexting(NONE, false)).toBe("none");
+    for (const v of views) {
+      const view = presentSenderStatus(v, "unknown", "paused");
+      expect(view.detail, view.headline).toMatch(/Hone has paused this studio's texts/);
+      expect(view.detail, view.headline).not.toMatch(/until it has an approved number/);
+      expect(view.detail, view.headline).not.toMatch(SHARED_WORDING);
+    }
   });
   it("approved: shows approved, whatever the shared answer would have been", () => {
     const view = presentSenderStatus(active, senderApproval(STUDIO, "+15555550123"), senderTexting(STUDIO));

@@ -14,6 +14,11 @@ describe("the picker's success message says what sends today: shared versus none
       expect(m).toMatch(/no texts are sent/i);
       expect(m).not.toMatch(/shared number/);
     });
+    it(`${result}, paused: says Hone paused the studio's texts, not that approval restarts them`, () => {
+      const m = pickerMessage({ ok: true, result }, "paused");
+      expect(m).toMatch(/Hone has paused this studio's texts/);
+      expect(m).not.toMatch(/start once the carrier approves|shared number/);
+    });
   }
   it("the setup actions read the lookup's answer after a successful setup and pass it to the message", () => {
     const src = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");

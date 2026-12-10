@@ -17,6 +17,6 @@ export async function readOwnSenderReading(admin: SupabaseClient, studioId: stri
   ]);
   return {
     approval: senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber), pause === "paused"),
-    texting: senderTexting(resolution),
+    texting: senderTexting(resolution, pause === "paused"),
   };
 }

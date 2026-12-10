@@ -59,7 +59,7 @@ const identity = (form: FormData) => ({
   confirmed: text(form, "confirmIdentity") === "yes",
 });
 
-async function textingNow(out: { ok: boolean }, studioId: string): Promise<"shared" | "none"> {
+async function textingNow(out: { ok: boolean }, studioId: string): Promise<"shared" | "none" | "paused"> {
   if (!out.ok) return "none";
   try {
     return (await readOwnSenderReading(createAdminClient(), studioId, null)).texting;

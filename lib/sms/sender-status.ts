@@ -91,9 +91,10 @@ export type SenderStatusView = {
 
 export type SenderApproval = "approved" | "pending" | "rejected" | "suspended" | "paused" | "unknown";
 
-export type SenderTexting = "shared" | "none";
+export type SenderTexting = "shared" | "none" | "paused";
 
-export function senderTexting(resolution: StudioSenderResolution): SenderTexting {
+export function senderTexting(resolution: StudioSenderResolution, paused = false): SenderTexting {
+  if (paused) return "paused";
   return resolution.ok && resolution.source === "shared" ? "shared" : "none";
 }
 
@@ -128,7 +129,9 @@ export function campaignStatusForSender(state: unknown, phoneNumber: string | nu
 
 const SHARED_UNTIL_APPROVED = "Until it has an approved number of its own, its texts to clients leave from Hone's shared number.";
 const NONE_UNTIL_APPROVED = "This studio sends no texts until it has an approved number.";
-const untilApproved = (texting: SenderTexting) => (texting === "shared" ? SHARED_UNTIL_APPROVED : NONE_UNTIL_APPROVED);
+const PAUSED_BY_HONE = "Hone has paused this studio's texts, so it sends none until Hone resumes them. Contact Hone support to have it reviewed.";
+const untilApproved = (texting: SenderTexting) =>
+  texting === "shared" ? SHARED_UNTIL_APPROVED : texting === "paused" ? PAUSED_BY_HONE : NONE_UNTIL_APPROVED;
 
 function activeCopy(approval: SenderApproval, texting: SenderTexting): { headline: string; detail: string } {
   const shared = texting === "shared";

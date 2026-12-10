@@ -24,11 +24,12 @@ export const PICKER_IDLE: PickerActionState = { ok: true, message: null };
 const WAITING_FOR_APPROVAL = {
   none: "Your studio's texts will start once the carrier approves this number. Until then no texts are sent to clients.",
   shared: "Your studio's texts move to this number once the carrier approves it. Until then they keep leaving from Hone's shared number.",
+  paused: "Hone has paused this studio's texts, so none are sent, even after the carrier approves this number, until Hone resumes them.",
 } as const;
 
 type AnyOutcome = { ok: boolean; result?: string; reason?: string };
 
-export function pickerMessage(outcome: AnyOutcome, texting: "shared" | "none" = "none"): string {
+export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING_FOR_APPROVAL = "none"): string {
   if (outcome.ok) {
     if (outcome.result === "already_active") return `This studio already has a sending number. ${WAITING_FOR_APPROVAL[texting]}`;
     return `Number set up and test text sent. ${WAITING_FOR_APPROVAL[texting]}`;
