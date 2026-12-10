@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 313,
-    "last": "0448_sms_short_links.sql",
-    "sha256": "df6b5585f259e5cd290eff267fd33bef3d0f7796ee15bf4521ddbb053a80a34c"
+    "count": 314,
+    "last": "0451_ops_alerts_operator_only.sql",
+    "sha256": "79fe5be8869bcb884a3036140175525cdaa15e9ffc061a24b50b3265e975f0ff"
   },
   "public": {
     "tables": [
