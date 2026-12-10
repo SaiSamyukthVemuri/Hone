@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 312,
-    "last": "0447_pending_invitations_per_studio_expiry.sql",
-    "sha256": "8be8db878eb3c170aa35e96b711652aa213e0e935caf91b1c63f8f91f387574d"
+    "count": 313,
+    "last": "0451_ops_alerts_operator_only.sql",
+    "sha256": "e9fb9dd6ba51ade81e84e9346f39c85ee79beb53f8869cb4a71cc2b0bf8f7d6b"
   },
   "public": {
     "tables": [
