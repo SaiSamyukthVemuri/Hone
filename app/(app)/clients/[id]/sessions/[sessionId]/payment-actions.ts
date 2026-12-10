@@ -246,6 +246,100 @@ export async function prepareSessionPaymentChargeAction(
   return { ok: true, attemptId: inserted.id };
 }
 
+export type CancelReadySessionPaymentResult =
+  | { ok: true; previousAmountCents: number }
+  | { ok: false; error: string };
+
+const CHANGE_AMOUNT_CANCEL_REASON =
+  "Cancelled before charging so the owner could change the amount.";
+const CHANGE_AMOUNT_ALREADY_CANCELLED_ERROR =
+  "This prepared payment was already cancelled, so nothing was charged. Refresh to prepare it again.";
+const CHANGE_AMOUNT_CHARGE_STARTED_ERROR =
+  "This payment's charge has already started, so its amount can no longer be changed. Refresh to see its current state.";
+const CHANGE_AMOUNT_UNAVAILABLE_ERROR =
+  "This prepared payment can no longer be changed here. Refresh to see its current state.";
+
+// Constraint: only ready -> cancelled, like the settlement retire and fee cancel; never a money column.
+export async function cancelReadySessionPaymentAction(
+  formData: FormData,
+): Promise<CancelReadySessionPaymentResult> {
+  let practitionerId: string;
+  let studioId: string;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    if (practitioner.role !== "owner") {
+      logInternal("session_payment_amount_change_denied_not_owner", {
+        studioId: studio.id,
+        practitionerId: practitioner.id,
+      });
+      return { ok: false, error: OWNER_ONLY_AMOUNT_ERROR };
+    }
+    practitionerId = practitioner.id;
+    studioId = studio.id;
+  } catch (err) {
+    logInternal("session_payment_cancel_ready_auth_failed", { errorClass: thrownErrorClass(err) });
+    return { ok: false, error: NOT_AUTHORIZED_ERROR };
+  }
+
+  const attemptId = strOrEmpty(formData.get("attempt_id"));
+  const clientId = strOrEmpty(formData.get("client_id"));
+  const sessionId = strOrEmpty(formData.get("session_id"));
+  if (!attemptId) {
+    return { ok: false, error: GENERIC_PRACTITIONER_ERROR };
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("payment_charge_attempts")
+    .update({
+      status: "cancelled",
+      cancelled_at: new Date().toISOString(),
+      cancelled_by_practitioner_id: practitionerId,
+      cancelled_reason: CHANGE_AMOUNT_CANCEL_REASON,
+    })
+    .eq("id", attemptId)
+    .eq("studio_id", studioId)
+    .eq("charge_reason", "session_payment")
+    .eq("status", "ready")
+    .is("stripe_payment_intent_id", null)
+    .is("charged_at", null)
+    .is("visit_bill_id", null)
+    .select("id, amount_cents")
+    .maybeSingle();
+  if (error) {
+    logInternal("session_payment_cancel_ready_update_failed", {
+      code: dbErrorCode(error),
+      attemptId,
+    });
+    return { ok: false, error: GENERIC_PRACTITIONER_ERROR };
+  }
+  if (!data) {
+    const { data: current, error: currentErr } = await admin
+      .from("payment_charge_attempts")
+      .select("status, stripe_payment_intent_id, charged_at")
+      .eq("id", attemptId)
+      .eq("studio_id", studioId)
+      .maybeSingle();
+    if (currentErr) return { ok: false, error: CHANGE_AMOUNT_UNAVAILABLE_ERROR };
+    const row = current as { status?: string; stripe_payment_intent_id?: string | null; charged_at?: string | null } | null;
+    if (row && (row.stripe_payment_intent_id || row.charged_at || row.status === "pending_stripe" || row.status === "succeeded")) {
+      return { ok: false, error: CHANGE_AMOUNT_CHARGE_STARTED_ERROR };
+    }
+    if (row?.status === "cancelled") return { ok: false, error: CHANGE_AMOUNT_ALREADY_CANCELLED_ERROR };
+    return { ok: false, error: CHANGE_AMOUNT_UNAVAILABLE_ERROR };
+  }
+
+  if (clientId && sessionId) {
+    revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
+  } else {
+    revalidatePath("/clients");
+  }
+  return {
+    ok: true,
+    previousAmountCents: (data as { amount_cents: number }).amount_cents,
+  };
+}
+
 export type ExecuteSessionPaymentResult =
   | {
       ok: true;

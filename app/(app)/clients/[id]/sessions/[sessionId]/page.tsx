@@ -33,6 +33,7 @@ import {
   executeSessionPaymentChargeAction,
   prepareSessionPaymentChargeAction,
   refundPaymentChargeAttemptAction,
+  cancelReadySessionPaymentAction,
   sendPaymentChargeReceiptAction,
 } from "./payment-actions";
 import { getClientTags } from "@/lib/client-tags/queries";
@@ -894,6 +895,7 @@ export default async function SessionDetailPage({
           executeAction={executeSessionPaymentChargeAction}
           sendReceiptAction={sendPaymentChargeReceiptAction}
           refundAction={refundPaymentChargeAttemptAction}
+          cancelReadyAction={cancelReadySessionPaymentAction}
         />
       </div>
       )}

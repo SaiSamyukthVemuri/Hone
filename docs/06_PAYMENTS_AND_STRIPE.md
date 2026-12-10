@@ -198,6 +198,25 @@ What the row carries vs leaves null:
 
 The prepare card explicitly does NOT render any "Pay now" or "Charge card" affordance. The disclaimer reads `"This prepares a test-mode payment record. It does not charge the client."` Three structural dormancy guards remained intact at that time (key gate / code gate / DB CHECK) plus a fourth from PR #171 (`payment_charge_attempts_livemode_false_check`). *(Historical: 0101 later dropped that CHECK; live session payments are now enabled — see §3.)* The legacy `manual_fee_charge_attempts` runtime is byte-for-byte untouched.
 
+### The charge step and Change amount (HON-206)
+
+Once a session payment is prepared, the ready panel shows **Booked $X · Charging $Y** before anything is charged (only "Charging $Y" when the booked price did not resolve). **Run charge** arms the confirmation and then stays in place, disabled. **Confirm Stripe charge · $Y** is a separate, differently styled button in a confirmation box below it, so a double click on Run charge cannot run the charge. Arming does not clear an earlier error or blocking reasons above the button (they clear when Confirm is pressed), so Run charge never moves, and Confirm ignores clicks for 500 ms after it appears. It stays in the tab order during that time (`aria-disabled`, not `disabled`). Arming moves focus to **Cancel** inside the box, a group labelled by its question. **Cancel** disarms it and returns focus to Run charge. A refused charge that leaves the attempt `ready` returns focus to Run charge; a declined charge replaces the ready panel with the failure message, which takes focus, and a charge that ends in manual review moves focus to the pending panel.
+
+An owner can press **Change amount** on a `ready` attempt that has no PaymentIntent id. `cancelReadySessionPaymentAction` (owner only) makes one conditional update: `status='ready'`, `charge_reason='session_payment'`, `stripe_payment_intent_id is null`, `charged_at is null` and `visit_bill_id is null` become `status='cancelled'` with `cancelled_at`, `cancelled_by_practitioner_id` and a fixed `cancelled_reason`. It writes no money column. A row the charge claim already moved to `pending_stripe` matches nothing and is refused. The prepare form then reopens with the old amount filled in, and the usual owner-only amount rule and adjustment reason apply to the new attempt, which is a new row. On main today the schema enforces no status transitions on `payment_charge_attempts`: 0073's CHECK only limits `status` to its six values, so `ready -> cancelled` is allowed. It is the same move the settlement retire (0187) and the manual-fee cancel already make. It stays in the allowed set of #2128's pending 0438 forward-only guard once that lands. Until the refresh lands, the old panel shows "Opening the amount..." and accepts no second press. A refused press says whether the attempt was already cancelled (nothing was charged) or its charge has started.
+
+The prepare form's amount and reason come from one pure function, `resolvePrepareFormAmount` in `lib/billing/prepare-form-amount.ts`. Highest precedence first:
+
+1. What the owner has typed since the form last opened, or submitted in a prepare. It is kept in the card's own state, so it survives the prepare, the refresh and a decline, on both the owner's fee-draft path and the local form.
+2. The Change amount reopen (`{ cancelledAttemptId, amount, reason }`, with an empty reason), only while the cancelled attempt is still the session's latest attempt. It wins over a recorded still-owes balance.
+3. The existing default: the owner's fee draft, or the still-owes balance, or the booked fee.
+
+Change amount never copies the abandoned amount into the shared checkout fee draft (which the settlement controls and quick checkout also read). It resets that draft to the booked default and clears what was typed. No effect writes a fee amount. So once another attempt is the latest, whether it is first seen `ready` or arrives already `failed`, the form offers the booked default, or what the owner typed. It never offers the abandoned amount. Typed values are tied to the booked amount and any still-owes balance they were typed against, and are dropped when either changes.
+
+
+Record only: the catalog comment on 0187's settlement retire function says it is the only cancellation path for a session-payment attempt. That is no longer true; `cancelReadySessionPaymentAction` is a second `ready -> cancelled` writer, and it does not take the appointment settlement advisory lock. Both writers only move `ready` to `cancelled`, so the race is harmless. 0187 is applied and frozen, so its comment is not edited.
+
+On the dashboard, the card handoff reads **Finish visit and review card charge · $Z**, where $Z is the Final fee entered in the dialog.
+
 ```
 client opens /portal -> "Add card" entry
   -> portal verifies a signed card_authorization signature exists

@@ -8,6 +8,7 @@ export type SessionPaymentPresentation = {
 
   runChargeVisible: boolean;
   prepareFormAmount: ResolvedSessionPaymentAmount | null;
+  bookedAmountCents: number | null;
   freeNoticeServiceName: string | null;
   unavailableExplanationVisible: boolean;
   unresolvedExplanation: string | null;
@@ -43,6 +44,7 @@ export function decideSessionPaymentPresentation(input: {
   return {
     runChargeVisible,
     prepareFormAmount,
+    bookedAmountCents: amountResult?.kind === "resolved" ? amountResult.amountCents : null,
     freeNoticeServiceName:
       amountResult?.kind === "free" && !settledOrInFlight && !input.hasSettlement
         ? amountResult.serviceName
