@@ -164,12 +164,14 @@ describe("no usable phone-hash key (fails closed)", () => {
       process.env.SMS_PHONE_HASH_ACTIVE_KEY = active;
     }
   };
-  it("a STOP answers 500 (the provider retries it), reads and writes no row, and calls no ledger command", async () => {
+  it("a STOP answers 500 (the provider retries it) and calls no ledger command, but still stamps the matching rows", async () => {
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
     await withoutKey(async () => {
       const res = await say("STOP");
       expect(res.status).toBe(500);
       expect(h.keywordArgs).toEqual([]);
-      expect(h.calls.filter((c) => c.startsWith("update:") || c.startsWith("insert:") || c === "from:clients")).toEqual([]);
+      expect(h.calls).not.toContain("rpc:record_sms_keyword");
+      expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
     });
   });
   it("a free-text opt-out is the same: 500, nothing recorded", async () => {

@@ -258,24 +258,6 @@ export default function SmsConsentPage() {
         </a>
         .
       </P>
-      <H3 id="reply-start">A person replies START (or UNSTOP)</H3>
-      <P>
-        START turns texts back on only from the number it was sent to, and only for the kinds of text the person had already agreed to. A STOP
-        sent to another of Hone&rsquo;s numbers keeps blocking that number until the person replies START to it too. YES does not count as START.
-        Once Hone has checked that texts can go out again, it replies:
-      </P>
-      <P>
-        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          {START_RESUMED_REPLY}
-        </span>
-      </P>
-      <P>If another block still applies, it replies instead:</P>
-      <P>
-        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          {START_STILL_BLOCKED_REPLY}
-        </span>
-      </P>
-
       <H2 id="policies">Policies</H2>
       <P>
         <a className="underline" href="/privacy#appointment-text-messages">

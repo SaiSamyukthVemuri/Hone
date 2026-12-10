@@ -15,6 +15,12 @@ import {
   WAITLIST_SMS_AUDIENCE,
   APPOINTMENT_SMS_AUDIENCE,
   appointmentSmsConsentLabel,
+  FREE_TEXT_STOP_EMAIL_REPLY,
+  FREE_TEXT_STOP_REPLY,
+  PUBLIC_SMS_OPT_OUT_REPLY_LINES,
+  PUBLIC_SMS_START_LINES,
+  START_RESUMED_REPLY,
+  START_STILL_BLOCKED_REPLY,
 } from "@/lib/sms/appointment-sms-copy";
 import { GSM7_SEGMENT_UNITS, gsm7Units } from "@/lib/sms/gsm7";
 import { isHelpKeyword, isStopKeyword } from "@/lib/sms/twilio";
@@ -221,16 +227,18 @@ describe("preview renders carry no function-valued prop on any host element (the
 });
 describe("the public opt-in page describes the STOP and START replies this branch sends", () => {
   const page = readFileSync("app/sms-consent/page.tsx", "utf8");
-  it("free-text opt-outs get Hone's own reply, by the exported constants", () => {
-    expect(page).toContain("{FREE_TEXT_STOP_REPLY}");
-    expect(page).toContain("{FREE_TEXT_STOP_EMAIL_REPLY}");
+  it("free-text opt-outs get the studio number's own reply, through the shared reply lines", () => {
+    expect(page).toContain("...PUBLIC_SMS_OPT_OUT_REPLY_LINES");
+    expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(FREE_TEXT_STOP_REPLY);
+    expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(FREE_TEXT_STOP_EMAIL_REPLY);
     expect(page).not.toMatch(/Hone does not send its own\./);
   });
-  it("START is documented: only the number it was sent to, with both replies", () => {
-    expect(page).toContain('<H3 id="reply-start">');
-    expect(page).toContain("START turns texts back on only from the number it was sent to");
-    expect(page).toContain("{START_RESUMED_REPLY}");
-    expect(page).toContain("{START_STILL_BLOCKED_REPLY}");
+  it("START is documented once: only the number it was sent to, with both replies", () => {
+    expect(page.match(/<H3 id="reply-start">/g)).toHaveLength(1);
+    expect(page).toContain("PUBLIC_SMS_START_LINES.map");
+    const start = PUBLIC_SMS_START_LINES.join(" ");
+    expect(start).toContain(START_RESUMED_REPLY);
+    expect(start).toContain(START_STILL_BLOCKED_REPLY);
     expect(page).not.toMatch(/After STOP, no further texts are sent to that number\./);
   });
 });
