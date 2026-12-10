@@ -31,12 +31,12 @@ describe("the new-notification toast", () => {
 describe("the provider hosts exactly one toast region", () => {
   it("one live region even though the bell renders twice", () => {
     const html = renderToStaticMarkup(
-      createElement(
-        NotificationsProvider,
-        { initialPersistedUnread: 1, computedUnread: 0, renderRevision: 1 },
-        createElement(NotificationsBell, { unread: 0 }),
-        createElement(NotificationsBell, { unread: 0 }),
-      ),
+      createElement(NotificationsProvider, {
+        initialPersistedUnread: 1,
+        computedUnread: 0,
+        renderRevision: 1,
+        children: [createElement(NotificationsBell, { key: "a", unread: 0 }), createElement(NotificationsBell, { key: "b", unread: 0 })],
+      }),
     );
     expect(html.match(/data-testid="notification-toast-region"/g)).toHaveLength(1);
   });
