@@ -152,7 +152,7 @@ echo '{"rows":[${opts.applied === undefined ? '{"version":"0454"}' : opts.applie
   it("post: a signature that verifies against the base branch key is posted with its target_url, read back, and never touches production", () => {
     const c = checkout(REF);
     const r = runMain(c, POST);
-    expect(r).toEqual({ ok: true, out: `posted hone/production-apply success on ${SHA}: applied: 0454 read: 2026-12-11T20:00:00Z. Re-run the "production apply evidence" check.`, error: "" });
+    expect(r).toEqual({ ok: true, out: `posted hone/production-apply success on ${SHA}: applied: 0454 read: 2026-12-11T20:00:00Z. Edit the PR description to start a fresh "production apply evidence" run (a re-run reuses the old base and its old gate).`, error: "" });
     const all = calls(c.log);
     expect(all.some(([cmd]) => cmd === "supabase")).toBe(false);
     expect(all.find(([, , a]) => a.includes("--method POST"))?.[2]).toBe(

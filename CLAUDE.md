@@ -169,8 +169,10 @@ apply-first migration and a later app-only PR is safe whenever it merges:
    that does not verify against the public key on the base branch, then posts a
    `hone/production-apply` status on the head SHA: description
    `applied: <versions> read: <ISO time>`, target_url ending `#sig=<signature>`.
-6. Re-run the `production apply evidence` check
-   (`.github/workflows/production-apply-evidence.yml`). It runs on
+6. Start a fresh `production apply evidence` run by editing the PR description
+   (a re-run keeps the original base commit, so it reuses that commit's gate and
+   key, including an empty one). The check
+   (`.github/workflows/production-apply-evidence.yml`) runs on
    `pull_request_target`, so its definition is the base branch's and a PR cannot
    change the gate that judges it; it checks out nothing and runs no PR code. It
    holds the PR when the receipt says `"requires_apply_first"` or a changed

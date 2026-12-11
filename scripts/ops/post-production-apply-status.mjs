@@ -134,8 +134,8 @@ export function main(argv, env, { root = REPO_ROOT, run = runnerIn(root), now = 
   if (head().headRefOid !== args.sha) throw new Error(`#${args.pr} head moved while checking; refusing`);
   run("gh", ["api", "--method", "POST", `repos/${repo}/statuses/${args.sha}`, "-f", "state=success", "-f", `context=${CONTEXT}`, "-f", `description=${description}`, "-f", `target_url=${targetUrl}`]);
   const back = JSON.parse(run("gh", ["api", `repos/${repo}/commits/${args.sha}/statuses?per_page=100`])).find((s) => s && s.context === CONTEXT);
-  if (!back || back.description !== description || back.target_url !== targetUrl) throw new Error(`posted, but GitHub returned ${CONTEXT} differently; check the status before re-running the gate`);
-  log(`posted ${CONTEXT} success on ${args.sha}: ${description}. Re-run the "production apply evidence" check.`);
+  if (!back || back.description !== description || back.target_url !== targetUrl) throw new Error(`posted, but GitHub returned ${CONTEXT} differently; check the status before starting the gate`);
+  log(`posted ${CONTEXT} success on ${args.sha}: ${description}. Edit the PR description to start a fresh "production apply evidence" run (a re-run reuses the old base and its old gate).`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

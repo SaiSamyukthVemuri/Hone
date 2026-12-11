@@ -21,8 +21,10 @@
 # workflow's own token with exactly contents, pull-requests and statuses READ,
 # and hands it to its ONE step through ONE env entry. No secret, no action, no
 # checkout. Pinned in tests/ci/ci-config.test.ts; behaviour in
-# tests/ci/production-apply-evidence.test.ts. After OPS posts the status, re-run
-# this job; a new push is a new SHA with no status.
+# tests/ci/production-apply-evidence.test.ts. After OPS posts the status, start a
+# FRESH run by editing the PR description: a re-run keeps the original event's base
+# commit, so it reuses that commit's gate and key. A new push is a new SHA with no
+# status.
 
 name: production-apply-evidence
 
@@ -172,7 +174,7 @@ jobs:
           const untrusted = ours.filter((s) => !TRUSTED_CREATORS.includes(String(s.creator && s.creator.login)));
           if (untrusted.length) fail(`${CONTEXT} on ${HEAD} was posted by an account that is not trusted for it`);
           const latest = ours[0];
-          if (!latest) fail(`no ${CONTEXT} status on ${HEAD}: ${versions.join(", ")} must be applied to production from this head, then the signed status is posted, then re-run this job`);
+          if (!latest) fail(`no ${CONTEXT} status on ${HEAD}: ${versions.join(", ")} must be applied to production from this head, then the signed status is posted, then edit the PR description to start a fresh run`);
           if (latest.state !== "success") fail(`${CONTEXT} on ${HEAD} is ${latest.state}, not success`);
           const parsed = DESCRIPTION.exec(String(latest.description || ""));
           if (!parsed) fail(`${CONTEXT} on ${HEAD} has a description that is not "applied: <versions> read: <ISO time>"`);

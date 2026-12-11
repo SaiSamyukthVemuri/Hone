@@ -62,6 +62,16 @@ SIGN_JS
 node ~/hone-signing/setup.mjs
 ```
 
+If the setup reports that it could not store the key, or that the stored key
+does not match, stop and tell OPS; do not work around it. The `security -i` step
+and the zsh block were tested on Linux against a stand-in for `security`, not on
+macOS, so the first run is their first real test.
+
+Optional hardening: by default any process running as you can read the key
+without a prompt. If an agent ever runs on this Mac, set the keychain item to ask
+for confirmation on each access (Keychain Access, item `hone-production-apply`,
+Access Control).
+
 Keep `~/hone-signing/` as installed. Never re-install it from a checkout without
 reading the diff first: these two files are the only code that touches the key.
 
@@ -82,7 +92,8 @@ apply-first PR. The public key is not secret.
    the versions and the read time, asks before signing, and prints the signature.
    Sign only after the apply you approved, for exactly those versions.
 3. OPS posts it: `node scripts/ops/post-production-apply-status.mjs --pr N --sha HEAD --payload '<payload>' --signature <signature>`,
-   then re-runs the `production apply evidence` check.
+   then edits the PR description, which starts a fresh `production apply evidence`
+   run. A re-run would reuse the gate and key of the run's original base commit.
 
 ## Losing or replacing the key
 
