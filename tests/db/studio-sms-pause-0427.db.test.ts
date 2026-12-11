@@ -481,3 +481,145 @@ describe("Sam 11 Dec 2026 (decision 2b): pre-stack STOPs belong to the shared nu
     });
   });
 });
+describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shared number to its own", () => {
+  const ROLLBACK = new Error("rollback");
+  const inTx = async (fn: (q: UserQuery) => Promise<void>) => {
+    await expect(
+      adminTx(async (q) => {
+        await fn(q);
+        throw ROLLBACK;
+      }),
+    ).rejects.toBe(ROLLBACK);
+  };
+  const SID = () => `SM${randomUUID().replace(/-/g, "")}`;
+  let C: SeededStudio, D: SeededStudio, N: SeededStudio;
+  beforeAll(async () => {
+    C = await seedStudio("hon93-carry-c");
+    D = await seedStudio("hon93-carry-d");
+    N = await seedStudio("hon93-carry-never");
+    studios.push(C, D, N);
+  });
+  // A text the studio sent before its own number was approved (so from the shared number); the subject row is not needed here.
+  const textedBefore = async (q: UserQuery, s: SeededStudio) => {
+    await q(`set local session_replication_role = replica`);
+    await q(
+      `insert into public.sms_outbound_messages (studio_id, purpose, waitlist_entry_id, status, provider_message_sid)
+       values ($1, 'waitlist_join_acknowledgement', gen_random_uuid(), 'delivered', $2)`,
+      [s.studioId, SID()],
+    );
+    await q(`set local session_replication_role = origin`);
+  };
+  const approve = async (q: UserQuery, s: SeededStudio, status = "verified") => {
+    const e = ev(randomNanpTestNumber("555"));
+    const id = (
+      await q(
+        `insert into public.studio_sms_senders
+           (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+            messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+            provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+         values ($1,'twilio','active','US',$2,$2,$3,$4,$5,now(),$6,1, now(), now()) returning id`,
+        [s.studioId, e.phone, e.pnSid, e.msgSid, e.claimKey, s.practitionerId],
+      )
+    ).rows[0]!.id as string;
+    await q(
+      `insert into public.studio_sms_sender_campaign_bindings
+         (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
+       values ($1,$2,$3,$4,$5,$6,'evidence', now(), case when $6 = 'verified' then now() end)`,
+      [s.studioId, id, e.phone, e.msgSid, "QE" + "9".repeat(32), status],
+    );
+    return { id, phone: e.phone };
+  };
+  const setStatus = (q: UserQuery, senderId: string, status: string) =>
+    q(
+      `update public.studio_sms_sender_campaign_bindings set campaign_status = $2, verified_at = case when $2 = 'verified' then now() end where sender_id = $1`,
+      [senderId, status],
+    );
+  const keyword = async (q: UserQuery, sender: string, phone: string, kind: "stop" | "start") =>
+    String((await q(`select public.record_sms_keyword($1, $2, $3, $4) as r`, [sender, phone, kind, SID()])).rows[0]!.r);
+  const blocked = async (q: UserQuery, s: SeededStudio, phone: string, sender: string) => {
+    const f = (await q(`select public.sms_send_permission_facts($1, $2) as f`, [s.studioId, phone])).rows[0]!.f as {
+      keywords: Array<{ sender: string | null; stop_stands: boolean }>;
+    };
+    return f.keywords.some((k) => (k.sender === null || k.sender === sender) && k.stop_stands);
+  };
+  const shared = async (q: UserQuery) => {
+    const n = randomNanpTestNumber("555");
+    await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [n]);
+    return n;
+  };
+  it("a STOP standing on the shared number blocks the studio's new number from the moment it is approved", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      await textedBefore(q, C);
+      expect(await keyword(q, sh, client, "stop")).toBe("recorded");
+      const own = await approve(q, C);
+      expect(await blocked(q, C, client, own.phone)).toBe(true);
+      expect(await blocked(q, C, client, sh)).toBe(true);
+    });
+  });
+  it("a START to the new number lifts the carried STOP for that number only; a re-approval never re-blocks", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      await textedBefore(q, C);
+      await keyword(q, sh, client, "stop");
+      const own = await approve(q, C);
+      expect(await keyword(q, own.phone, client, "start")).toBe("restored");
+      expect(await blocked(q, C, client, own.phone)).toBe(false);
+      expect(await blocked(q, C, client, sh)).toBe(true);
+      await setStatus(q, own.id, "pending");
+      await setStatus(q, own.id, "verified");
+      expect(await blocked(q, C, client, own.phone)).toBe(false);
+    });
+  });
+  it("a STOP the client lifted on the shared number before the move does not carry", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      await textedBefore(q, C);
+      await keyword(q, sh, client, "stop");
+      expect(await keyword(q, sh, client, "start")).toBe("restored");
+      const own = await approve(q, C);
+      expect(await blocked(q, C, client, own.phone)).toBe(false);
+    });
+  });
+  it("cross-studio: studio C's move never touches studio D's number, and a studio that never texted carries nothing", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      await textedBefore(q, C);
+      await textedBefore(q, D);
+      const ownD = await approve(q, D);
+      await keyword(q, sh, client, "stop");
+      const ownC = await approve(q, C);
+      expect(await blocked(q, C, client, ownC.phone)).toBe(true);
+      expect(await blocked(q, D, client, ownD.phone)).toBe(false);
+      const ownN = await approve(q, N);
+      expect(await blocked(q, N, client, ownN.phone)).toBe(false);
+    });
+  });
+  it("an approval whose carry cannot be written fails, so the studio has no sender and sends nothing (fail closed)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const held = new Promise<void>((r) => (locked = r));
+    const holder = adminTx(async (q) => {
+      await q(`lock table public.sms_keyword_events in share mode`);
+      locked();
+      await gate;
+    });
+    await held;
+    try {
+      await inTx(async (q) => {
+        await textedBefore(q, C);
+        await q(`set local lock_timeout = '200ms'`);
+        await expect(approve(q, C)).rejects.toMatchObject({ code: "55P03" });
+      });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await resolve(C)).toEqual([]);
+  });
+});

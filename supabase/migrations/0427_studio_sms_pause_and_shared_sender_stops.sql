@@ -453,6 +453,92 @@ comment on function public.sms_legacy_stop_sender() is
   'HON-93 (0427). {sender}: the shared number the pre-stack STOPs were attributed to, or null before the operator names it. service_role only.';
 
 -- ---------------------------------------------------------------------------
+-- 5. A STOP carries over when a studio moves from the shared number to its own (Sam, 11 Dec 2026)
+-- ---------------------------------------------------------------------------
+-- Changing senders must not get around an opt-out. When a studio's own number becomes its approved sender (the 0423 resolver's
+-- condition: the sender row active, its campaign binding verified for that number and service), every STOP standing on a Hone
+-- platform number is copied to the new number: same phone, same time, source carried_from_shared. It then blocks the new number like
+-- a STOP sent to it, and only a START to the new number lifts it; a separate consent withdrawal is untouched. The copy is written in
+-- the same transaction as the approval, so if it fails the approval fails and the studio sends nothing (fail closed).
+-- Only a studio that texted before this approval carries: before its own number is approved every text it sent left from the shared
+-- number. A studio that never texted never used the shared number, and a STOP sent to Hone's number never reaches its sender. Another
+-- studio's sender is never touched. A STOP to the shared number already lifted by a START to it is not standing, so nothing carries;
+-- a STOP to the shared number after the move stays the shared number's. Each (number, phone) carries once: a later re-approval never
+-- re-blocks a client who has since sent START to the new number.
+alter table public.sms_keyword_events drop constraint if exists sms_keyword_events_source_check;
+alter table public.sms_keyword_events add constraint sms_keyword_events_source_check
+  check (source in ('twilio_inbound', 'legacy_row_opt_out', 'provider_21610', 'carried_from_shared'));
+
+create or replace function public.sms_carry_shared_stops(p_sender_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_studio uuid;
+  v_phone  text;
+  v_rows   integer;
+begin
+  select s.studio_id, s.phone_number into v_studio, v_phone
+    from public.studio_sms_senders s
+    join public.studio_sms_sender_campaign_bindings b on b.sender_id = s.id and b.studio_id = s.studio_id
+   where s.id = p_sender_id
+     and s.status = 'active' and s.phone_number is not null and s.messaging_service_sid is not null
+     and b.campaign_status = 'verified' and b.phone_number = s.phone_number and b.messaging_service_sid = s.messaging_service_sid;
+  if v_phone is null then
+    return 0;
+  end if;
+  if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
+    return 0;
+  end if;
+  -- Keyword writers wait, so no STOP or START on the shared number lands between the read and the copy.
+  lock table public.sms_keyword_events in share row exclusive mode;
+  insert into public.sms_keyword_events (sender_e164, phone_e164, phone_hash, hash_key_id, kind, source, message_sid, occurred_at)
+  select v_phone, st.phone_e164, st.phone_hash, st.hash_key_id, 'stop', 'carried_from_shared', null, st.occurred_at
+    from (
+      -- One phone is one identity: its hash under a key when it has one (a backfilled row keeps its plaintext too), else the plaintext.
+      -- A plaintext row and a hash-only row of the same phone cannot be matched here, so each is read on its own: at worst a STOP its
+      -- START lifted under the other spelling is carried, which blocks (fail closed), never sends.
+      select distinct on (k.sender_e164, ident)
+             k.sender_e164, k.phone_e164, k.hash_key_id, k.phone_hash, k.kind, k.occurred_at,
+             coalesce(k.hash_key_id || ':' || pg_catalog.encode(k.phone_hash, 'hex'), k.phone_e164) as ident
+        from public.sms_keyword_events k
+       where k.sender_e164 in (select x.phone_e164 from public.sms_platform_numbers x where x.phone_e164 is not null)
+       order by k.sender_e164, ident, k.seq desc
+    ) st
+   where st.kind = 'stop'
+     and not exists (
+       select 1 from public.sms_keyword_events c
+        where c.sender_e164 = v_phone and c.source = 'carried_from_shared'
+          and coalesce(c.hash_key_id || ':' || pg_catalog.encode(c.phone_hash, 'hex'), c.phone_e164) = st.ident)
+   order by st.occurred_at;
+  get diagnostics v_rows = row_count;
+  return v_rows;
+end;
+$$;
+revoke all privileges on function public.sms_carry_shared_stops(uuid) from public, anon, authenticated, service_role;
+
+create or replace function public.sms_carry_shared_stops_on_approval()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  perform public.sms_carry_shared_stops(case when tg_table_name = 'studio_sms_senders' then new.id else new.sender_id end);
+  return null;
+end;
+$$;
+revoke all privileges on function public.sms_carry_shared_stops_on_approval() from public, anon, authenticated, service_role;
+create trigger studio_sms_senders_carry_shared_stops
+  after insert or update of status, phone_number, messaging_service_sid on public.studio_sms_senders
+  for each row execute function public.sms_carry_shared_stops_on_approval();
+create trigger studio_sms_sender_campaign_bindings_carry_shared_stops
+  after insert or update of campaign_status, phone_number, messaging_service_sid on public.studio_sms_sender_campaign_bindings
+  for each row execute function public.sms_carry_shared_stops_on_approval();
+
+-- ---------------------------------------------------------------------------
 -- In-file self-check
 -- ---------------------------------------------------------------------------
 do $$
@@ -481,7 +567,9 @@ begin
     'public.studio_sms_paused(uuid)',
     'public.studio_sms_pause_events_guard()',
     'public.sms_platform_numbers_guard()',
-    'public.studio_sms_senders_refuse_platform_number()'] loop
+    'public.studio_sms_senders_refuse_platform_number()',
+    'public.sms_carry_shared_stops(uuid)',
+    'public.sms_carry_shared_stops_on_approval()'] loop
     foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0427 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';

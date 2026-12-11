@@ -68,6 +68,20 @@ drop table if exists public.studio_sms_pause_events;
 drop function if exists public.studio_sms_pause_events_guard();
 
 -- The platform-number list. Nothing else uses it.
+drop trigger if exists studio_sms_senders_carry_shared_stops on public.studio_sms_senders;
+drop trigger if exists studio_sms_sender_campaign_bindings_carry_shared_stops on public.studio_sms_sender_campaign_bindings;
+drop function if exists public.sms_carry_shared_stops_on_approval();
+drop function if exists public.sms_carry_shared_stops(uuid);
+-- A carried STOP already written stays (the ledger is append-only), so the source it needs stays allowed; with none, 0410's list returns.
+do $src$
+begin
+  if not exists (select 1 from public.sms_keyword_events where source = 'carried_from_shared') then
+    alter table public.sms_keyword_events drop constraint if exists sms_keyword_events_source_check;
+    alter table public.sms_keyword_events add constraint sms_keyword_events_source_check
+      check (source in ('twilio_inbound', 'legacy_row_opt_out', 'provider_21610'));
+  end if;
+end;
+$src$;
 drop function if exists public.sms_legacy_stop_sender();
 drop function if exists public.attribute_legacy_sms_stops(text, text);
 drop table if exists public.sms_legacy_stop_attribution;
