@@ -2,5 +2,7 @@
   "pr": 2206,
   "runtime": true,
   "migrations": ["supabase/migrations/0454_export_client_intake_forms.sql"],
-  "release_receipt": "01-ops/2206-release-receipt.json"
+  "release_receipt": "01-ops/2206-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The export writes client_intake_forms.csv, which the audit command refuses until 0454 adds it to the file map."
 }

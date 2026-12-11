@@ -37,6 +37,15 @@ Every release PR whose merge will not be record-only adds **one** file,
 - `release_receipt`: the operator's release receipt (READY deployment, alias,
   smoke), written at release time exactly as before. CI cannot check Vercel, so
   the guard only checks that this pointer has the conventional shape.
+- `deploy_before_apply` and `deploy_before_apply_reason`: required when
+  `migrations` is not empty, absent otherwise. `"safe"` means the application the
+  merge deploys works before the migration is applied; `"requires_apply_first"`
+  means it does not. The reason is one sentence. At PR time
+  `tests/ci/pr-release-receipt.test.ts` refuses `"safe"` when a migration's
+  leading comment block has an `-- ORDER: apply ... BEFORE` line, refuses
+  `"requires_apply_first"` when none does, and refuses `"requires_apply_first"`
+  until the base branch's `migration-state.json` declares every listed migration
+  hosted. Receipts merged before this field (2026-12-11) may lack it.
 
 A merge that has **already landed** without a receipt is covered by a *late*
 receipt, which must also name the exact merge commit in `merge` (40 characters).

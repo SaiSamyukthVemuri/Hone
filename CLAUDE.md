@@ -140,6 +140,19 @@ Everything else — `docs/09_DATABASE_AND_RLS.md`, `README.md`, the roadmap,
 `current-state.md` — should reference the canonical record rather than repeating
 a number that changes. Historical apply records are **not** rewritten.
 
+### Deploy before apply
+
+A PR that changes a migration sets `deploy_before_apply` in its pending-release
+receipt: `"safe"` (the app it ships works before the apply) or
+`"requires_apply_first"`, with a one-sentence `deploy_before_apply_reason`. A
+migration whose header has `-- ORDER: apply ... BEFORE ...` needs
+`"requires_apply_first"`, and that value needs such a header. A
+`"requires_apply_first"` PR fails `records pre-flight` until the base branch's
+`migration-state.json` declares every migration it changes hosted: apply from the
+PR head, land the record, then merge the base into the PR and push (a re-run
+reuses the old base). Its heavy lanes wait on pre-flight, so they run only after
+the apply. Operator rule after #2206 (2026-12-11).
+
 ---
 
 ## 3. CI is risk-based — expect only the lanes your diff can affect
