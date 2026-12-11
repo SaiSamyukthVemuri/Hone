@@ -149,7 +149,7 @@ import { ContactSidebar } from "./_profile/ContactSidebar";
 import { PendingButton } from "@/components/pending-button";
 import { buttonClasses } from "@/components/ui/button";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
-import { readClientSmsDeliveryFailure } from "@/lib/sms/owner-delivery-notice";
+import { readClientSmsDeliveryFailure, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
@@ -759,7 +759,10 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "overview" && (
         <>
-          <SmsDeliveryNotice failure={smsFailure} clientHasEmail={Boolean(client.email)} />
+          <SmsDeliveryNotice
+            failure={smsFailure ?? usNumberSmsNotice({ client, isOwner })}
+            clientHasEmail={Boolean(client.email)}
+          />
 
           {pinnedNotesCard}
 

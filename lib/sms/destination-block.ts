@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isUsSmsNumber } from "./phone";
 import { normalizePhoneForSms } from "./twilio";
 
 export const US_CARRIER_BLOCK_ERROR_CODE = 30034;
@@ -20,6 +21,19 @@ function senderKeyFrom(messagingServiceSid: unknown, fromNumber: unknown): strin
 // Constraint: same sender precedence as sendSmsSafely, or a block would never match the sender that was used.
 export function currentSmsSenderKey(env: NodeJS.ProcessEnv = process.env): string | null {
   return senderKeyFrom(env.TWILIO_MESSAGING_SERVICE_SID, env.TWILIO_FROM_NUMBER);
+}
+
+// Constraint: a Messaging Service counts as Canadian, because its numbers are not in config.
+function smsSenderIsUs(env: NodeJS.ProcessEnv): boolean {
+  if (env.TWILIO_MESSAGING_SERVICE_SID) return false;
+  const from = normalizePhoneForSms(env.TWILIO_FROM_NUMBER ?? null);
+  return from !== null && isUsSmsNumber(from);
+}
+
+// Constraint: US carriers block a Canadian sender's text to a US number (30034), and it is still billed.
+export function isUsDestinationFromCanadianSender(to: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const destination = normalizePhoneForSms(to);
+  return destination !== null && isUsSmsNumber(destination) && !smsSenderIsUs(env);
 }
 
 function isMissingObject(error: { code?: unknown } | null | undefined): boolean {
@@ -59,6 +73,7 @@ export async function isSmsDestinationBlocked(
   input: { studioId: string; to: string },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
+  if (isUsDestinationFromCanadianSender(input.to, env)) return true;
   const senderKey = currentSmsSenderKey(env);
   if (!senderKey) return false;
   const answer = await boundedRpc(() =>

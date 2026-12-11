@@ -105,7 +105,9 @@ const { sendWaitlistInvitationSms } = await import("@/lib/waitlist/delivery/sms"
 const TOKEN = "test-auth-token";
 const BASE = "https://hone.care";
 const STUDIO = "4f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b";
-const SENDER = "+15550001111";
+const SENDER = "+12025550111";
+const OTHER_US_SENDER = "+13125550222";
+const CA_SENDER = "+14165550111";
 const US_TO = "+12125550123";
 const CA_TO = "+16045550199";
 const WINDOW = { startIso: "2026-12-20T16:00:00.000Z", endIso: "2026-12-20T18:00:00.000Z" };
@@ -221,6 +223,66 @@ async function blockUsDestination(): Promise<void> {
   providerCalls = [];
 }
 
+describe("no text to a US number while the sender is Canadian", () => {
+  it("a Canadian from-number never texts a US number: skipped before the claim, with zero provider calls", async () => {
+    process.env.TWILIO_FROM_NUMBER = CA_SENDER;
+    const res = await send24hReminderSmsToClient(reminder(US_TO));
+    expect(res).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(providerCalls).toEqual([]);
+    expect(db.rpcs).toEqual([]);
+  });
+
+  it("a Messaging Service counts as the Canadian sender", async () => {
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"b".repeat(32)}`;
+    const res = await send2hReminderSmsToClient(reminder("(212) 555-0123"));
+    expect(res).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(providerCalls).toEqual([]);
+  });
+
+  it("a booking confirmation to a US number claims nothing and calls no provider", async () => {
+    process.env.TWILIO_FROM_NUMBER = CA_SENDER;
+    const res = await sendBookingConfirmationSmsToClient({
+      admin: fakeAdmin(),
+      appointmentId: "appt-2",
+      startsAt: new Date("2026-12-21T17:00:00.000Z"),
+      timezone: "America/Toronto",
+      studio,
+      client: { phone: US_TO, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+      intakeUrl: null,
+      manageUrl: null,
+    });
+    expect(res).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(db.rpcs).toEqual([]);
+    expect(providerCalls).toEqual([]);
+  });
+
+  it("a waitlist send to a US number reads as blocked without asking the database", async () => {
+    process.env.TWILIO_FROM_NUMBER = CA_SENDER;
+    const { isSmsDestinationBlocked } = await import("@/lib/sms/destination-block");
+    expect(await isSmsDestinationBlocked(fakeAdmin(), { studioId: STUDIO, to: US_TO })).toBe(true);
+    expect(db.rpcs).toEqual([]);
+  });
+
+  it.each([
+    ["a Canadian from-number", { TWILIO_FROM_NUMBER: CA_SENDER }],
+    ["a US from-number", { TWILIO_FROM_NUMBER: SENDER }],
+    ["a Messaging Service", { TWILIO_MESSAGING_SERVICE_SID: `MG${"c".repeat(32)}` }],
+    ["a from-number outside both countries", { TWILIO_FROM_NUMBER: "+15550001111" }],
+  ])("a Canadian number still gets its text from %s", async (_label, env) => {
+    Object.assign(process.env, env);
+    const res = await send24hReminderSmsToClient(reminder(CA_TO));
+    expect(res.ok).toBe(true);
+    expect(providerCalls).toEqual([CA_TO]);
+  });
+
+  it("a US from-number still texts a US number", async () => {
+    process.env.TWILIO_FROM_NUMBER = SENDER;
+    const res = await send24hReminderSmsToClient(reminder(US_TO));
+    expect(res.ok).toBe(true);
+    expect(providerCalls).toEqual([US_TO]);
+  });
+});
+
 describe("a 30034 on the status callback stops every later text to that destination from that sender", () => {
   it("after a 30034, a second reminder makes zero provider calls and records the skip reason", async () => {
     await blockUsDestination();
@@ -264,7 +326,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
 
   it("the block belongs to the sender: the same destination from another sender sends", async () => {
     await blockUsDestination();
-    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"b".repeat(32)}`;
+    process.env.TWILIO_FROM_NUMBER = OTHER_US_SENDER;
     const other = await send2hReminderSmsToClient(reminder(US_TO));
     expect(other.ok).toBe(true);
     expect(providerCalls).toEqual([US_TO]);
@@ -315,8 +377,8 @@ describe("a 30034 on the status callback stops every later text to that destinat
   it("the number that was texted is blocked, even when the callback names another number and the sender has changed", async () => {
     const OTHER = "+12125550188";
     await send24hReminderSmsToClient(reminder(US_TO));
-    process.env.TWILIO_FROM_NUMBER = "+15550002222";
-    await statusCallback(lastRow(), OTHER, "undelivered", "30034", "+15550002222");
+    process.env.TWILIO_FROM_NUMBER = OTHER_US_SENDER;
+    await statusCallback(lastRow(), OTHER, "undelivered", "30034", OTHER_US_SENDER);
     process.env.TWILIO_FROM_NUMBER = SENDER;
     providerCalls = [];
     const old = await send2hReminderSmsToClient(reminder(US_TO));

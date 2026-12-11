@@ -41,6 +41,13 @@ export function isSupportedSmsDestination(e164: string): boolean {
   return match !== null && CA_US_AREA_CODES.has(match[1]);
 }
 
+const US_AREA_CODES: ReadonlySet<string> = new Set(caUsAreaCodes.unitedStates);
+
+export function isUsSmsNumber(e164: string): boolean {
+  const match = NANP_E164.exec(e164);
+  return match !== null && US_AREA_CODES.has(match[1]);
+}
+
 export function isTextablePhone(raw: string | null): boolean {
   const e164 = normalizePhoneForSms(raw);
   return e164 !== null && isSupportedSmsDestination(e164);

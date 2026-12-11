@@ -15,6 +15,7 @@ import {
   readClientSmsDeliveryFailure,
   readOwnerSmsDeliveryFailures,
   smsDeliveryNoticeText,
+  usNumberSmsNotice,
 } from "@/lib/sms/owner-delivery-notice";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
@@ -121,6 +122,39 @@ describe("notice wording", () => {
     expect(html).toContain("Text not delivered: US carrier blocked. This client gets email.");
     expect(html).not.toMatch(/\bsent\b/i);
     expect(renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: null, clientHasEmail: true }))).toBe("");
+  });
+});
+
+describe("a US number while the sender is Canadian", () => {
+  const consented = { phone: "(212) 555-0123", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null };
+  const sender = (from: string) => ({ TWILIO_FROM_NUMBER: from }) as unknown as NodeJS.ProcessEnv;
+  const CA_SENDER = sender("+14165550111");
+
+  it("an owner sees that texts do not go to a consented US number, before any text is tried", () => {
+    expect(usNumberSmsNotice({ client: consented, isOwner: true }, CA_SENDER)).toBe("us_number_canadian_sender");
+    expect(smsDeliveryNoticeText("us_number_canadian_sender", true)).toBe(
+      "Texts don't go to US numbers from this studio's Canadian number. This client gets email.",
+    );
+  });
+
+  it("no notice for a Canadian number, a US sender, a client without SMS consent, an opted-out client or a non-owner", () => {
+    expect(usNumberSmsNotice({ client: { ...consented, phone: "+16045550199" }, isOwner: true }, CA_SENDER)).toBeNull();
+    expect(
+      usNumberSmsNotice({ client: consented, isOwner: true }, sender("+12025550111")),
+    ).toBeNull();
+    expect(usNumberSmsNotice({ client: { ...consented, sms_consent_at: null }, isOwner: true }, CA_SENDER)).toBeNull();
+    expect(
+      usNumberSmsNotice({ client: { ...consented, sms_opted_out_at: "2026-10-01T00:00:00Z" }, isOwner: true }, CA_SENDER),
+    ).toBeNull();
+    expect(usNumberSmsNotice({ client: consented, isOwner: false }, CA_SENDER)).toBeNull();
+    expect(usNumberSmsNotice({ client: null, isOwner: true }, CA_SENDER)).toBeNull();
+  });
+
+  it("both pages fall back to the US-number notice when no delivery failure is recorded", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const page of ["app/(app)/calendar/[id]/page.tsx", "app/(app)/clients/[id]/page.tsx"]) {
+      expect(readFileSync(page, "utf8")).toMatch(/\?\? usNumberSmsNotice\(\{ client(: [^,}]+)?, isOwner \}\)/);
+    }
   });
 });
 

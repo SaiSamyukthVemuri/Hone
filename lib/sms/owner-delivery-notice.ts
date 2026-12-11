@@ -1,8 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { isUsDestinationFromCanadianSender } from "./destination-block";
 
-export type SmsDeliveryFailure = "us_carrier_blocked" | "not_delivered";
+export type SmsDeliveryFailure = "us_carrier_blocked" | "not_delivered" | "us_number_canadian_sender";
 
 export const US_CARRIER_BLOCK_REASON = "twilio_30034";
 
@@ -52,10 +53,27 @@ export async function readOwnerSmsDeliveryFailures(
   }
 }
 
+const NOTICE_LEAD: Record<SmsDeliveryFailure, string> = {
+  us_carrier_blocked: "Text not delivered: US carrier blocked.",
+  not_delivered: "Text not delivered.",
+  us_number_canadian_sender: "Texts don't go to US numbers from this studio's Canadian number.",
+};
+
 export function smsDeliveryNoticeText(kind: SmsDeliveryFailure, clientHasEmail: boolean): string {
-  const lead = kind === "us_carrier_blocked" ? "Text not delivered: US carrier blocked." : "Text not delivered.";
+  const lead = NOTICE_LEAD[kind];
   const email = clientHasEmail ? "This client gets email." : "Add an email so this client gets reminders.";
   return `${lead} ${email}`;
+}
+
+type SmsClient = { phone: string | null; sms_consent_at: string | null; sms_opted_out_at: string | null };
+
+export function usNumberSmsNotice(
+  input: { client: SmsClient | null; isOwner: boolean },
+  env: NodeJS.ProcessEnv = process.env,
+): SmsDeliveryFailure | null {
+  const client = input.client;
+  if (!input.isOwner || !client?.phone || !client.sms_consent_at || client.sms_opted_out_at) return null;
+  return isUsDestinationFromCanadianSender(client.phone, env) ? "us_number_canadian_sender" : null;
 }
 
 export function worstSmsDeliveryFailure(
