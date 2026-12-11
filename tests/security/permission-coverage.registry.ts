@@ -507,6 +507,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/materialize-recurring-breaks/route.ts": {
     GET: "not_staff(cron)+admin",
   },
+  "app/api/cron/expire-invitations/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
   "app/api/cron/lead-alerts/route.ts": {
     GET: "not_staff(cron)",
   },
@@ -810,6 +813,7 @@ export const RPC_NAMES: readonly string[] = [
   "save_client_note_draft",
   "upsert_client_budget_context",
   "sweep_client_note_drafts",
+  "expire_pending_invitations",
   "save_weekly_availability",
   "set_appointment_notes",
   "set_client_portrait",
@@ -881,6 +885,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_note_draft: "-u-D",
   set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
+  expire_pending_invitations: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",
   admin_accept_pending_invitation: "--sD,--sD",
