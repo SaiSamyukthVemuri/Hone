@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 // @ts-expect-error plain .mjs utility without type declarations
-import { declaresApplyFirst } from "../../scripts/deploy-before-apply.mjs";
+import { declaresApplyFirst, declaresAppIndependent } from "../../scripts/deploy-before-apply.mjs";
 const ROOT = path.resolve(__dirname, "../..");
 const parse = (createRequire(path.join(ROOT, "package.json"))("js-yaml") as { load(src: string): unknown }).load;
 const WORKFLOW_FILE = ".github/workflows/production-apply-evidence.yml";
@@ -30,10 +30,11 @@ const M454 = "supabase/migrations/0454_export_client_intake_forms.sql";
 const M453 = "supabase/migrations/0453_refund_review_per_failure.sql";
 const APPLY_FIRST = "-- Export map.\n-- ORDER: apply this BEFORE the application change ships\n\nbegin;\n";
 const PLAIN = "-- Additive column.\n\nbegin;\n";
+const INDEPENDENT = "-- Additive column.\n-- ORDER: app-independent (the deployed app works with or without it)\n\nbegin;\n";
 const DIR = mkdtempSync(path.join(tmpdir(), "apply-evidence-"));
 const STUB = path.join(DIR, "stub.mjs");
-writeFileSync(STUB, `import { appendFileSync } from "node:fs";
-const fx = JSON.parse(process.env.APPLY_FIXTURE);
+writeFileSync(STUB, `import { appendFileSync, readFileSync } from "node:fs";
+const fx = JSON.parse(readFileSync(process.env.APPLY_FIXTURE, "utf8"));
 globalThis.fetch = async (url) => {
   const u = new URL(url);
   const key = u.pathname.replace(/^\\/repos\\/o\\/r/, "") + u.search;
@@ -46,7 +47,12 @@ globalThis.fetch = async (url) => {
 `);
 type Fixture = Record<string, { status?: number; body: unknown } | boolean>;
 const b64 = (t: string) => ({ body: { content: Buffer.from(t).toString("base64") } });
-const at = (p: string) => `/contents/${p}?ref=${HEAD}`;
+const BLOB_OF: Record<string, string> = {
+  "docs/production/pending-releases/7.json": "receipt-7",
+  "supabase/migrations/0454_export_client_intake_forms.sql": "blob-new-0454_export_client_intake_forms.sql",
+  "supabase/migrations/0453_refund_review_per_failure.sql": "blob-0453",
+};
+const at = (p: string) => `/git/blobs/${BLOB_OF[p] ?? `blob-new-${path.basename(p)}`}`;
 const receipt = (over: Record<string, unknown> = {}) =>
   b64(JSON.stringify({ pr: 7, runtime: true, migrations: [M454], release_receipt: "01-ops/7-release-receipt.json", ...over }));
 const signFor = (payload: string, key = KEYS.privateKey) => sign(null, Buffer.from(payload), key).toString("base64url");
@@ -63,7 +69,10 @@ const MB = "d".repeat(40);
 const BASE_MIGRATIONS: Record<string, string> = { "0453_refund_review_per_failure.sql": "blob-0453" };
 function trees(commit: string, names: Record<string, string>): Fixture {
   return {
-    [`/git/trees/${commit}`]: { body: { tree: [{ path: "app", type: "tree", sha: `${commit}-app` }, { path: "supabase", type: "tree", sha: `${commit}-sb` }] } },
+    [`/git/trees/${commit}`]: { body: { tree: [{ path: "app", type: "tree", sha: `${commit}-app` }, { path: "docs", type: "tree", sha: `${commit}-docs` }, { path: "supabase", type: "tree", sha: `${commit}-sb` }] } },
+    [`/git/trees/${commit}-docs`]: { body: { tree: [{ path: "production", type: "tree", sha: `${commit}-prod` }] } },
+    [`/git/trees/${commit}-prod`]: { body: { tree: [{ path: "pending-releases", type: "tree", sha: `${commit}-pr` }] } },
+    [`/git/trees/${commit}-pr`]: { body: { tree: commit === HEAD ? [{ path: "7.json", type: "blob", sha: "receipt-7" }] : [] } },
     [`/git/trees/${commit}-sb`]: { body: { tree: [{ path: "migrations", type: "tree", sha: `${commit}-m` }, { path: "config.toml", type: "blob", sha: "cfg" }] } },
     [`/git/trees/${commit}-m`]: { body: { tree: Object.entries(names).map(([p, sha]) => ({ path: p, type: "blob", sha })) } },
   };
@@ -82,14 +91,18 @@ function pr(files: string[], over: Fixture = {}, migrationText = APPLY_FIRST, ba
   };
 }
 let n = 0;
-function gate(fx: Fixture, env: Record<string, string> = {}, script = SCRIPT) {
-  const log = path.join(DIR, `log-${n++}`);
+function gate(input: Fixture, env: Record<string, string> = {}, script = SCRIPT) {
+  const fx: Fixture = { ...input };
+  if (!(at("docs/production/pending-releases/7.json") in fx) && `/git/trees/${HEAD}-pr` in fx) fx[`/git/trees/${HEAD}-pr`] = { body: { tree: [] } };
+  const log = path.join(DIR, `log-${n}`);
+  const fixture = path.join(DIR, `fixture-${n++}.json`);
   writeFileSync(log, "");
+  writeFileSync(fixture, JSON.stringify(fx));
   try {
     const out = execFileSync("bash", ["-c", script], {
       env: {
-        NODE_ENV: "test", PATH: process.env.PATH ?? "", NODE_OPTIONS: `--import=${pathToFileURL(STUB).href}`, APPLY_FIXTURE: JSON.stringify(fx), APPLY_LOG: log,
-        APPLY_API: "https://api.example", APPLY_REPO: "o/r", APPLY_PR: "7", APPLY_BASE: BASE, APPLY_HEAD: HEAD, APPLY_READ_TOKEN: "t", ...env,
+        NODE_ENV: "test", PATH: process.env.PATH ?? "", NODE_OPTIONS: `--import=${pathToFileURL(STUB).href}`, APPLY_FIXTURE: fixture, APPLY_LOG: log,
+        APPLY_EVENT: "pull_request_target", APPLY_API: "https://api.example", APPLY_REPO: "o/r", APPLY_PR: "7", APPLY_BASE: BASE, APPLY_HEAD: HEAD, APPLY_READ_TOKEN: "t", ...env,
       },
       encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
     });
@@ -126,11 +139,11 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/adds or changes no migration/);
   });
-  it("a backward-compatible migration without an apply-first header may be safe and merge before any apply", () => {
-    expect(gate({ ...pr(MIGRATION_ONLY, SAFE, PLAIN), ...statusesAt(HEAD, []) }).code).toBe(0);
+  it("an app-independent migration may be safe and merge before any apply", () => {
+    expect(gate({ ...pr(MIGRATION_ONLY, SAFE, INDEPENDENT), ...statusesAt(HEAD, []) }).code).toBe(0);
   });
-  it("safe with shipped code passes when no header orders apply-first", () => {
-    const fx = pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN);
+  it("safe with shipped code passes when the new migration says app-independent", () => {
+    const fx = pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, INDEPENDENT);
     expect(gate(fx).code).toBe(0);
   });
   it("a PR without migrations passes, with or without a receipt", () => {
@@ -200,7 +213,7 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.read).not.toMatch(/migration-ledger|migration-state/);
   });
   it("lists migrations from the trees with no file-count limit: an edited migration counts, a deleted one does not", () => {
-    const edited = { ...pr([]), ...trees(HEAD, { "0453_refund_review_per_failure.sql": "blob-edited" }), ...statusesAt(HEAD, []) };
+    const edited = { ...pr([]), ...trees(HEAD, { "0453_refund_review_per_failure.sql": "blob-edited" }), "/git/blobs/blob-edited": b64(APPLY_FIRST), ...statusesAt(HEAD, []) };
     expect(gate(edited).out).toMatch(/0453 must be applied/);
     const deleted = { ...pr([]), ...trees(HEAD, {}), ...statusesAt(HEAD, []) };
     expect(gate(deleted).out).toMatch(/adds or changes no migration/);
@@ -209,7 +222,7 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(gate(big).out).toMatch(/0454 must be applied/);
   });
   it.each([
-    ["a truncated migrations tree", { [`/git/trees/${HEAD}-m`]: { body: { tree: [], truncated: true } } }, /the migrations tree .* is unreadable/],
+    ["a truncated migrations tree", { [`/git/trees/${HEAD}-m`]: { body: { tree: [], truncated: true } } }, /the tree a{40}-m is unreadable/],
     ["a truncated root tree", { [`/git/trees/${HEAD}`]: { body: { tree: [{ path: "app", type: "tree", sha: "x" }], truncated: true } } }, /the tree a{40} is unreadable/],
     ["no merge base", { [`/compare/${BASE}...${HEAD}`]: { body: { files: [] } } }, /no merge base/],
     ["a tree API error", { [`/git/trees/${MB}`]: { status: 500, body: {} } }, /returned HTTP 500/],
@@ -230,6 +243,15 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     });
     expect(disagree).toEqual([]);
     expect(files.filter((f) => inline(readFileSync(path.join(dir, f), "utf8"))).length).toBeGreaterThanOrEqual(4);
+  });
+  it("the inline app-independent rule agrees with scripts/deploy-before-apply.mjs", () => {
+    const src = /function declaresApplyFirst\(sql\) \{[\s\S]*?\n\}\nfunction declaresAppIndependent\(sql\) \{[\s\S]*?\n\}\n/.exec(SCRIPT)?.[0];
+    expect(src).toBeTruthy();
+    const inline = new Function(`${src}; return declaresAppIndependent;`)() as (s: string) => boolean;
+    const corpus = [INDEPENDENT, PLAIN, APPLY_FIRST, "-- ORDER: application-independent\nbegin;", "-- ORDER : App Independent, additive\nbegin;", "-- app-independent, no label\nbegin;",
+      "-- ORDER: app-independent\n-- ORDER: apply this BEFORE the application change ships\nbegin;", "begin;\n-- ORDER: app-independent\n", "-- ORDER: not app-independent\nbegin;"];
+    expect(corpus.map((t) => inline(t))).toEqual(corpus.map((t) => declaresAppIndependent(t)));
+    expect(corpus.map((t) => inline(t))).toEqual([true, false, false, true, true, false, false, false, false]);
   });
   const FORGED = (target_url: unknown, description = GOOD, login = "SaiSamyukthVemuri") => [{ ...status("success", description, login), target_url }];
   it.each([
@@ -255,7 +277,7 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.out).toMatch(/lists 0454 \(read 2026-12-11T20:00:00Z\), signed/);
   });
   it("versions must already be sorted and unique in the description, so the signed text is the text checked", () => {
-    const two = pr([...SHIPS, "supabase/migrations/0455_more.sql"], { [at("supabase/migrations/0455_more.sql")]: b64(PLAIN) });
+    const two = pr([...SHIPS, "supabase/migrations/0455_more.sql"], { [at("supabase/migrations/0455_more.sql")]: b64(INDEPENDENT) });
     expect(gate({ ...two, ...statusesAt(HEAD, [status("success", "applied: 0454,0455 read: 2026-12-11T20:00:00Z")]) }).code).toBe(0);
     const r = gate({ ...two, ...statusesAt(HEAD, [status("success", "applied: 0455,0454 read: 2026-12-11T20:00:00Z")]) });
     expect(r.code).toBe(1);
@@ -268,8 +290,9 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.out).toMatch(/no production-apply public key is pinned/);
     expect(gate(pr(["app/page.tsx"]), {}, shipped).code).toBe(0);
   });
-  it("its definition comes from the base branch: pull_request_target only, every PR event including a retarget, no path filter", () => {
-    expect(Object.keys(DOC.on)).toEqual(["pull_request_target"]);
+  it("its definition comes from the base branch on every PR event including a retarget, and from main's own file after a merge", () => {
+    expect(Object.keys(DOC.on)).toEqual(["pull_request_target", "push"]);
+    expect(DOC.on.push).toEqual({ branches: ["main"] });
     expect(DOC.on.pull_request_target.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review", "edited"]);
     expect(DOC.on.pull_request_target.paths).toBeUndefined();
     expect(DOC.on.pull_request_target.branches).toBeUndefined();
@@ -287,5 +310,124 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     const dir = path.join(ROOT, ".github/workflows");
     const carriers = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f) && JSON.stringify(parse(readFileSync(path.join(dir, f), "utf8"))).includes("hone/production-apply"));
     expect(carriers).toEqual(["production-apply-evidence.yml"]);
+  });
+  it("reads files by blob SHA, so a migration over 1 MB is still read and still holds the PR", () => {
+    const big = APPLY_FIRST + "-- filler\n".repeat(130_000);
+    expect(big.length).toBeGreaterThan(1_100_000);
+    const r = gate({ ...pr(SHIPS, { [at(M454)]: b64(big) }), ...statusesAt(HEAD, []) });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/0454 must be applied/);
+    expect(r.read).not.toMatch(/\/contents\//);
+  });
+  it("a NEW migration without an ORDER header fails; an edited, already-merged one is not asked", () => {
+    const r = gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN), ...statusesAt(HEAD, []) });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/"0454_export_client_intake_forms\.sql" has no ORDER header/);
+    const edited = { ...pr([]), ...trees(HEAD, { "0453_refund_review_per_failure.sql": "blob-edited" }), "/git/blobs/blob-edited": b64(PLAIN), [at("docs/production/pending-releases/7.json")]: receipt({ migrations: ["supabase/migrations/0453_refund_review_per_failure.sql"], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+    expect(gate(edited).code).toBe(0);
+  });
+  it("migration names reach the log JSON-escaped, so a newline in a name cannot start a workflow command", () => {
+    const evil = "0455_x\n::warning::injected.sql";
+    const fx: Fixture = { ...pr([]), ...trees(HEAD, { ...BASE_MIGRATIONS, [evil]: "blob-evil" }), "/git/blobs/blob-evil": b64(INDEPENDENT) };
+    delete fx[at("docs/production/pending-releases/7.json")];
+    const r = gate(fx);
+    expect(r.code).toBe(1);
+    expect(r.out.split("\n").some((l) => l.startsWith("::warning::"))).toBe(false);
+  });
+});
+
+const BEFORE = "e".repeat(40);
+const AFTER = "f".repeat(40);
+const C1 = "1".repeat(40);
+function push(prFixture: Fixture, over: Fixture = {}, pulls: unknown[] = [{ number: 7, merged_at: "2026-12-12T01:00:00Z", base: { ref: "main", sha: BASE }, head: { sha: HEAD } }]): Fixture {
+  const after: Record<string, string> = { ...BASE_MIGRATIONS, "0454_export_client_intake_forms.sql": "blob-new-0454_export_client_intake_forms.sql" };
+  return {
+    ...prFixture,
+    [`/compare/${BEFORE}...${AFTER}`]: { body: { merge_base_commit: { sha: BEFORE }, total_commits: 1, commits: [{ sha: C1 }] } },
+    ...trees(BEFORE, BASE_MIGRATIONS),
+    ...trees(AFTER, after),
+    [`/commits/${C1}/pulls`]: { body: pulls },
+    ...over,
+  };
+}
+const PUSH_ENV = { APPLY_EVENT: "push", APPLY_BEFORE: BEFORE, APPLY_AFTER: AFTER, APPLY_PR: "", APPLY_BASE: "", APPLY_HEAD: "" };
+describe("deploy before apply: the post-merge detector on push to main", () => {
+  it("a merged apply-first PR whose head carries a valid signed status passes", () => {
+    const r = gate(push({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }), PUSH_ENV);
+    expect(r.out).toMatch(/post-merge: #7 .*signed/);
+    expect(r.code).toBe(0);
+  });
+  it.each([
+    ["no status", []],
+    ["an unsigned status", [{ ...status("success", GOOD), target_url: `https://github.com/o/r/commit/${HEAD}` }]],
+    ["a status signed by another key", [{ ...status("success", GOOD), target_url: urlWith(signFor(payloadOf(HEAD, GOOD), STRANGER.privateKey)) }]],
+  ])("a merged apply-first PR with %s fails the production run loudly", (_n, list) => {
+    const r = gate(push({ ...pr(SHIPS), ...statusesAt(HEAD, list) }), PUSH_ENV);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/::error title=hone\/production-apply::post-merge: #7/);
+  });
+  it("a push without migrations passes without reading any PR", () => {
+    const r = gate(push({}, { ...trees(AFTER, BASE_MIGRATIONS) }), PUSH_ENV);
+    expect(r.code).toBe(0);
+    expect(r.read).not.toMatch(/\/pulls/);
+  });
+  it("an apply-first migration pushed without a merged PR fails", () => {
+    const r = gate(push({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }, {}, []), PUSH_ENV);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/"0454_export_client_intake_forms\.sql" reached main without a verified PR/);
+  });
+  it.each([
+    ["a new branch (no before commit)", { APPLY_BEFORE: "0".repeat(40) }, {}],
+    ["more commits than one compare page", {}, { [`/compare/${BEFORE}...${AFTER}`]: { body: { merge_base_commit: { sha: BEFORE }, total_commits: 300, commits: [{ sha: C1 }] } } }],
+    ["a PR lookup error", {}, { [`/commits/${C1}/pulls`]: { status: 500, body: {} } }],
+  ])("fails closed on %s", (_n, env, over) => {
+    const r = gate(push({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }, over as Fixture), { ...PUSH_ENV, ...env });
+    expect(r.code).toBe(1);
+  });
+  it("an unknown event fails closed", () => {
+    expect(gate({ __throw: true }, { APPLY_EVENT: "workflow_dispatch" }).code).toBe(1);
+  });
+});
+
+describe("deploy before apply: no other workflow can answer to the check's name", () => {
+  const NAME = "production apply evidence";
+  const norm = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  function impostors(docs: Array<[string, unknown]>): string[] {
+    const out: string[] = [];
+    for (const [file, doc] of docs) {
+      if (file === "production-apply-evidence.yml") continue;
+      const jobs = (doc as { jobs?: Record<string, { name?: unknown }> })?.jobs ?? {};
+      for (const [key, job] of Object.entries(jobs)) {
+        if (norm(key).includes(NAME) || norm(job?.name).includes(NAME) || norm(key.replace(/[-_]/g, " ")).includes(NAME)) out.push(`${file}: ${key}`);
+      }
+    }
+    return out;
+  }
+  const dir = path.join(ROOT, ".github/workflows");
+  const real = (): Array<[string, unknown]> => readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, parse(readFileSync(path.join(dir, f), "utf8"))]);
+  it("the real workflow directory has the name only in the evidence workflow", () => {
+    expect(impostors(real())).toEqual([]);
+    expect(real().filter(([f]) => f === "production-apply-evidence.yml")).toHaveLength(1);
+  });
+  it.each([
+    ["a job named like the check", { jobs: { fake: { name: "Production  Apply Evidence", "runs-on": "x", steps: [] } } }],
+    ["a job keyed like the check", { jobs: { "production-apply-evidence": { "runs-on": "x", steps: [] } } }],
+  ])("RED control: %s in a pull_request workflow is refused", (_n, doc) => {
+    expect(impostors([...real(), ["ci.yml", doc]])).toEqual(["ci.yml: " + Object.keys(doc.jobs)[0]]);
+  });
+});
+
+describe("deploy before apply: the signing setup requires confirmation on every key access", () => {
+  const doc = readFileSync(path.join(ROOT, "docs/engineering/production-apply-signing.md"), "utf8");
+  it("the key is stored with an empty trusted-application list, and setup tells the owner to stop without a prompt", () => {
+    expect(doc).toMatch(/add-generic-password -a \$\{ACCOUNT\} -s \$\{SERVICE\} -T "" -w \$\{der\}/);
+    expect(doc).not.toMatch(/Optional hardening/);
+    expect(doc).toMatch(/UNVERIFIED-ON-MAC/);
+    expect(doc).toMatch(/no dialog appears.*stop/is);
+  });
+  it("the doc no longer claims a PR cannot replace the gate, or that old signatures stop verifying", () => {
+    const sources = [doc, readFileSync(path.join(ROOT, "CLAUDE.md"), "utf8"), readFileSync(path.join(ROOT, ".github/workflows/production-apply-evidence.yml"), "utf8"), readFileSync(path.join(ROOT, "docs/engineering/proposals/production-apply-evidence-rulesets.md"), "utf8")].join("\n");
+    expect(sources).not.toMatch(/cannot (?:edit|change), weaken or delete the gate|a PR cannot change the gate|stop verifying once/i);
+    expect(sources).toMatch(/retarget/i);
   });
 });

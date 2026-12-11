@@ -63,7 +63,7 @@ describe("post-production-apply-status (operator side only)", () => {
     const pattern = /const DESCRIPTION = (\/.*\/);/.exec(wf)?.[1];
     expect(pattern).toBeTruthy();
     expect(new Function(`return ${pattern};`)().test(statusDescription(["0454", "0455"], "2026-12-11T20:00:00Z"))).toBe(true);
-    expect(wf).toContain("const payload = `${HEAD}|${parsed[1]}|${parsed[2]}`;");
+    expect(wf).toContain("const payload = `${head}|${parsed[1]}|${parsed[2]}`;");
     expect(payloadFor(SHA, ["0454", "0455"], "2026-12-11T20:00:00Z")).toBe(`${SHA}|0454,0455|2026-12-11T20:00:00Z`);
     expect(() => pinnedPublicKey(wf.replace(/const PUBLIC_KEY = "[^"]*";/, 'const PUBLIC_KEY = "";'))).toThrow(/pins no production-apply public key/);
     expect(pinnedPublicKey('          const PUBLIC_KEY = "abc";\n')).toBe("abc");

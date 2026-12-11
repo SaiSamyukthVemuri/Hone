@@ -8,6 +8,16 @@ Sam's Mac. No agent host, CI job, secret store or repository file ever holds it,
 so an agent acting with Sam's GitHub identity can post a status but cannot sign
 one.
 
+The signature closes forgery, not replacement. Each PR run uses the gate from
+the PR's base branch, so anyone acting with Sam's GitHub identity can retarget a
+PR to a branch with a weaker copy, let it pass, retarget back and re-run the
+passing run (a re-run keeps its original base). Two things catch that: the same
+workflow re-verifies every merged PR's signed status on each push to main, from
+main's own file and key, and fails loudly; and Sam's exact-head sign-off on any
+workflow or ruleset change. The ruleset proposal
+(`docs/engineering/proposals/production-apply-evidence-rulesets.md`) narrows the
+gap further but cannot close it, because the same identity can edit rulesets.
+
 ## One-time setup
 
 Needs Node 18 or later on the Mac (`node --version`). Save the block below as
@@ -17,7 +27,11 @@ Node's crypto (the same library the check verifies with), stores the private key
 in the login keychain (service `hone-production-apply`, account `hone`) through
 `security -i` on stdin, so the key never appears in a process argument or a
 file, reads it back, proves it matches, and prints the public key. It refuses
-to replace an existing key.
+to replace an existing key. The key is stored with an EMPTY trusted-application
+list (`-T ""`), so macOS asks for confirmation on EVERY read, including the
+read-back during setup. That confirmation is part of setup, not optional: it is
+what stops another process running as you (an agent included) from reading the
+key silently.
 
 ```zsh
 set -eu
@@ -32,8 +46,9 @@ if (spawnSync("security", ["find-generic-password", "-a", ACCOUNT, "-s", SERVICE
 }
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
 const der = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
-const put = spawnSync("security", ["-i"], { input: `add-generic-password -a ${ACCOUNT} -s ${SERVICE} -w ${der}\n`, stdio: ["pipe", "inherit", "inherit"] });
+const put = spawnSync("security", ["-i"], { input: `add-generic-password -a ${ACCOUNT} -s ${SERVICE} -T "" -w ${der}\n`, stdio: ["pipe", "inherit", "inherit"] });
 if (put.status !== 0) { console.error("Could not store the key in the login keychain."); process.exit(1); }
+console.log("macOS should now ask to allow access to hone-production-apply. Click Allow (never Always Allow).");
 const back = execFileSync("security", ["find-generic-password", "-a", ACCOUNT, "-s", SERVICE, "-w"], { encoding: "utf8" }).trim();
 const key = createPrivateKey({ key: Buffer.from(back, "base64"), format: "der", type: "pkcs8" });
 const spki = publicKey.export({ format: "der", type: "spki" }).toString("base64");
@@ -63,14 +78,24 @@ node ~/hone-signing/setup.mjs
 ```
 
 If the setup reports that it could not store the key, or that the stored key
-does not match, stop and tell OPS; do not work around it. The `security -i` step
-and the zsh block were tested on Linux against a stand-in for `security`, not on
-macOS, so the first run is their first real test.
+does not match, stop and tell OPS; do not work around it.
 
-Optional hardening: by default any process running as you can read the key
-without a prompt. If an agent ever runs on this Mac, set the keychain item to ask
-for confirmation on each access (Keychain Access, item `hone-production-apply`,
-Access Control).
+**UNVERIFIED-ON-MAC.** The `security -i` step, the `-T ""` flag and the zsh
+block were tested on Linux against a stand-in for `security`, not on macOS, so
+the first run is their first real test. Confirm the prompt twice:
+
+1. During setup, a dialog must ask to allow access to `hone-production-apply`
+   before "Stored." prints.
+2. After setup, run `security find-generic-password -a hone -s hone-production-apply -w >/dev/null`
+   in Terminal. A dialog must appear again; click Deny.
+
+If no dialog appears at either step, stop: run
+`security delete-generic-password -a hone -s hone-production-apply`, do not pin
+the public key, and tell OPS. A key that any process can read without a prompt
+must not be used. Always answer the dialog with Allow or Deny, never "Always
+Allow": that adds `security` to the trusted list and every later read is silent
+again. The dialog names `security`, not the program that called it, so allow it
+only right after you started `sign.mjs` yourself.
 
 Keep `~/hone-signing/` as installed. Never re-install it from a checkout without
 reading the diff first: these two files are the only code that touches the key.
@@ -98,5 +123,8 @@ apply-first PR. The public key is not secret.
 ## Losing or replacing the key
 
 `security delete-generic-password -a hone -s hone-production-apply` removes it.
-Run the setup again and pin the new public key in a new PR. Statuses signed by
-the old key stop verifying once the new key is on the base branch.
+Run the setup again and pin the new public key in a new PR. Fresh PR runs whose
+base has the new key reject statuses signed by the old key. A re-run of an older
+run still uses the key from that run's original base, so it can still accept an
+old signature; the post-merge check on main always verifies against main's
+current key, so a merge that relied on the old key fails there.

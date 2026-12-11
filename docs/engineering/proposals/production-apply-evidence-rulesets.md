@@ -3,23 +3,45 @@
 Status: PROPOSAL for Sam. Nothing here is applied. Changing a ruleset or branch
 protection is Sam's decision (`CLAUDE.md` §4).
 
-The `production apply evidence` check (#2215) runs from the base branch on
-`pull_request_target`, so a PR cannot edit the gate that judges it, and it
-accepts only a status signed by the key on Sam's Mac. Three gaps remain that
-only repository settings can close.
+The `production apply evidence` check (#2215) runs from the PR's base branch on
+`pull_request_target` and accepts only a status signed by the key on Sam's Mac.
+Running from the base stops a PR's own diff from changing the gate. It does not
+stop someone acting with Sam's GitHub identity from replacing the gate's result:
+retarget the PR to a branch carrying a weaker copy, let it pass, retarget back,
+and re-run the passing run (a re-run keeps its original base). The same workflow
+therefore also runs on every push to `main`, from main's own file and key, and
+fails loudly when a merged PR's head lacks a valid signed status. That detects
+the bypass after the merge; it does not prevent it.
 
-## 1. Make `production apply evidence` a required check
+**The real boundary.** Every agent uses Sam's GitHub identity, and that identity
+can edit rulesets, so no setting below is a hard wall against it. The boundary is
+Sam's exact-head sign-off on any change to workflows, rulesets or this gate, plus
+the detectors: the push-to-main re-verification and the ruleset change history.
+The settings below raise the cost of a bypass and make it visible.
 
-Until it is required, a red result does not block a merge.
+## 1. Require the workflow from `main`, not a check by name
 
-- Add the status check `production apply evidence` (source: GitHub Actions) to
-  the `main` ruleset's required checks, after #2215 has merged and after the
-  check has reported on at least one PR. It does not run on #2215 itself,
-  because the workflow is not yet on the base branch.
-- The check reports on every PR (no path filter), so requiring it blocks
-  nothing that has no migration: those PRs pass in seconds.
-- PRs opened before the merge have no run; a push or an edit of the PR
-  description starts one.
+A required status check is matched by name (and the GitHub Actions app), so any
+job in any workflow called `production apply evidence` would satisfy it, and a
+retargeted run of a weaker copy would too. Instead:
+
+- In the `main` ruleset, add a **"Require workflows to pass before merging"**
+  rule for `.github/workflows/production-apply-evidence.yml`, pinned to the
+  `main` branch (or a reviewed commit of it) in this repository. GitHub then runs
+  that file as pinned, whatever the PR's base copy says. Do this after #2215 has
+  merged and the workflow has reported on at least one PR.
+- Do not also list `production apply evidence` as a required status check by
+  name; the workflow rule replaces it.
+- `tests/ci/production-apply-evidence.test.ts` refuses any other workflow with a
+  job named or keyed like `production apply evidence`, as a second line against a
+  same-named check. That test runs in CI the PR controls, so it is a tripwire,
+  not a control.
+- The workflow reports on every PR (no path filter), so it blocks nothing that
+  has no migration: those PRs pass in seconds. PRs opened before the merge have
+  no run; a push or an edit of the PR description starts one.
+- Check first that the "require workflows" rule is available for this
+  repository's plan and visibility. If it is not, fall back to a required check
+  by name and record that the name gap stays open.
 
 ## 2. Code-owner review for the gate, once a second identity exists
 

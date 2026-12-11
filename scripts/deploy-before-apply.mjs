@@ -17,18 +17,29 @@ const SAYS_APP_AFTER = [
   /\bmigration\s+first\b[^.;]*?\b(?:app|application)\b/i,
 ];
 
-export function declaresApplyFirst(sql) {
+const SAYS_APP_INDEPENDENT = /^\s*app(?:lication)?[- ]independent\b/i;
+export const APPLY_FIRST_HEADER = "-- ORDER: apply this BEFORE the application change ships";
+export const APP_INDEPENDENT_HEADER = "-- ORDER: app-independent (the deployed app works with or without it)";
+
+function orderSegments(sql) {
   const text = leadingComment(sql);
   const labels = [...text.matchAll(ORDER_LABEL)];
-  return labels.some((m, i) => {
+  return labels.map((m, i) => {
     const start = m.index + m[0].length;
     const end = i + 1 < labels.length ? labels[i + 1].index : text.length;
-    const segment = text.slice(start, Math.min(end, start + 400));
-    return SAYS_APP_AFTER.some((re) => re.test(segment));
+    return text.slice(start, Math.min(end, start + 400));
   });
 }
 
-export function checkDeployFields(file, receipt, declared, { migrationText }) {
+export function declaresApplyFirst(sql) {
+  return orderSegments(sql).some((segment) => SAYS_APP_AFTER.some((re) => re.test(segment)));
+}
+
+export function declaresAppIndependent(sql) {
+  return !declaresApplyFirst(sql) && orderSegments(sql).some((segment) => SAYS_APP_INDEPENDENT.test(segment));
+}
+
+export function checkDeployFields(file, receipt, declared, { migrationText, isNew = () => false }) {
   const mode = receipt.deploy_before_apply;
   if (!declared.length) {
     if (mode !== undefined || receipt.deploy_before_apply_reason !== undefined) {
@@ -43,6 +54,13 @@ export function checkDeployFields(file, receipt, declared, { migrationText }) {
       reason: `${file}: a receipt with migrations needs deploy_before_apply ("safe" or "requires_apply_first") and deploy_before_apply_reason (one sentence); see ${RECEIPT_DOCS}`,
     };
   }
+  const unordered = declared.filter((m) => isNew(m) && !declaresApplyFirst(migrationText(m) ?? "") && !declaresAppIndependent(migrationText(m) ?? ""));
+  if (unordered.length) {
+    return {
+      ok: false,
+      reason: `${file}: ${unordered.join(", ")} has no ORDER header; a new migration states its order in its leading comment, either "${APPLY_FIRST_HEADER}" or "${APP_INDEPENDENT_HEADER}"; see ${RECEIPT_DOCS}`,
+    };
+  }
   const applyFirst = declared.filter((m) => declaresApplyFirst(migrationText(m) ?? ""));
   if (mode === "safe" && applyFirst.length) {
     return {
@@ -53,7 +71,7 @@ export function checkDeployFields(file, receipt, declared, { migrationText }) {
   if (mode === "requires_apply_first" && !applyFirst.length) {
     return {
       ok: false,
-      reason: `${file}: deploy_before_apply is "requires_apply_first", so one of its migrations must say so in its header: "-- ORDER: apply this BEFORE the application change ships"; see ${RECEIPT_DOCS}`,
+      reason: `${file}: deploy_before_apply is "requires_apply_first", so one of its migrations must say so in its header: "${APPLY_FIRST_HEADER}"; see ${RECEIPT_DOCS}`,
     };
   }
   return { ok: true };

@@ -2244,14 +2244,15 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(found, "the evidence workflow exists").toBeDefined();
     type EvidenceJob = { name?: string; permissions?: unknown; steps: Array<{ name?: string; uses?: string; env?: Record<string, string>; run?: string }> };
     const doc = found!.doc as { on: Record<string, unknown>; permissions: unknown; jobs: Record<string, EvidenceJob> };
-    expect(Object.keys(doc.on), "triggered only by pull_request_target, so the definition is the base branch's").toEqual(["pull_request_target"]);
+    expect(Object.keys(doc.on), "pull_request_target (base definition) plus the post-merge detector on push to main").toEqual(["pull_request_target", "push"]);
+    expect(doc.on.push, "the detector runs only on main, from main's own definition").toEqual({ branches: ["main"] });
     expect(doc.permissions).toEqual({ contents: "read" });
     expect(Object.keys(doc.jobs)).toEqual(["evidence"]);
     const job = doc.jobs.evidence;
     expect(job.permissions).toEqual({ contents: "read", "pull-requests": "read", statuses: "read" });
     expect(job.steps.map((s) => s.uses ?? null), "no action, so no checkout and no fetched code").toEqual([null]);
     const step = job.steps[0];
-    expect(Object.keys(step.env ?? {})).toEqual(["APPLY_READ_TOKEN", "APPLY_API", "APPLY_REPO", "APPLY_PR", "APPLY_BASE", "APPLY_HEAD"]);
+    expect(Object.keys(step.env ?? {})).toEqual(["APPLY_READ_TOKEN", "APPLY_API", "APPLY_REPO", "APPLY_EVENT", "APPLY_PR", "APPLY_BASE", "APPLY_HEAD", "APPLY_BEFORE", "APPLY_AFTER"]);
     expect(Object.values(step.env ?? {}).filter((v) => /head\.ref|title|body|label/.test(v)), "no attacker-chosen text in env").toEqual([]);
     const run = String(step.run);
     expect(run.startsWith("node --input-type=module <<'APPLY_JS'\n"), "the step is one quoted heredoc").toBe(true);

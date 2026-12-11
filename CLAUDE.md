@@ -149,12 +149,16 @@ migration that must be in production before any app change that needs it says so
 in its leading comment block, spelled exactly
 `-- ORDER: apply this BEFORE the application change ships`. Such a header always
 means `"requires_apply_first"`, even in a migration-only PR: `records pre-flight`
-refuses `"safe"` beside it, and refuses `"requires_apply_first"` without one. A
-backward-compatible migration with no such header may be `"safe"` and merge before
-its apply.
+refuses `"safe"` beside it, and refuses `"requires_apply_first"` without one.
+Every NEW migration must state its order in that block: the apply-first line
+above, or `-- ORDER: app-independent (the deployed app works with or without it)`.
+A new migration with neither fails `records pre-flight` and the evidence check;
+migrations merged before this rule are frozen and are not asked. Only an
+app-independent migration may be `"safe"` and merge before its apply.
 
 An apply-first PR merges in this order, so main never holds an unapplied
-apply-first migration and a later app-only PR is safe whenever it merges:
+apply-first migration. A later app-only PR is safe whenever it merges only
+because every new migration had to declare its order:
 
 1. Every lane runs green on the PR head. Nothing waits on the apply.
 2. Sam approves the apply and applies the migration.
@@ -173,8 +177,12 @@ apply-first migration and a later app-only PR is safe whenever it merges:
    (a re-run keeps the original base commit, so it reuses that commit's gate and
    key, including an empty one). The check
    (`.github/workflows/production-apply-evidence.yml`) runs on
-   `pull_request_target`, so its definition is the base branch's and a PR cannot
-   change the gate that judges it; it checks out nothing and runs no PR code. It
+   `pull_request_target`, so its definition is the base branch's and the PR's own
+   diff does not change the gate; it checks out nothing and runs no PR code.
+   Someone acting with Sam's identity can still retarget the PR to a branch with
+   a weaker copy and re-run that passing run, so the same job also runs on every
+   push to main, re-verifies each merged PR's signed status against main's key,
+   and fails loudly. It
    holds the PR when the receipt says `"requires_apply_first"` or a changed
    migration's header orders apply-first, and then fails unless the head's newest
    `hone/production-apply` status is a success from the trusted creator, lists
@@ -484,11 +492,11 @@ never a blanket reset or email-domain deletion.
 - **Third sanctioned credential: production-apply evidence (#2215, Sam,
   2026-12-11).** The `production apply evidence` job of
   `.github/workflows/production-apply-evidence.yml` runs on `pull_request_target`
-  and holds that workflow's own read-only token at job level with exactly
+  and on push to main (the post-merge detector), and holds that workflow's own read-only token at job level with exactly
   `contents`, `pull-requests` and `statuses: read`. It passes the token to its one
   step only, through one env entry (`APPLY_READ_TOKEN`). That step reads, GET-only,
-  the merge base and head `supabase/migrations` trees, the head's receipt and
-  changed migration files, and the head's `hone/production-apply` statuses. It
+  compares, git trees, blobs by SHA, the PRs merged by a push, and each head's
+  `hone/production-apply` statuses. It
   trusts only the pinned creator and an ed25519 signature that verifies against the
   pinned public key. It uses no secret and no action, checks out nothing, and runs
   no repository or PR code. Its shape is pinned in `tests/ci/ci-config.test.ts`;

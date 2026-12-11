@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
-import { checkDeployFields, declaresApplyFirst } from "../../scripts/deploy-before-apply.mjs";
+import { checkDeployFields, declaresApplyFirst, declaresAppIndependent } from "../../scripts/deploy-before-apply.mjs";
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_ONLY = /^docs\/production\//;
 const MIGRATION = /^supabase\/migrations\//;
@@ -13,7 +13,7 @@ type MigrationText = (p: string) => string | null;
 export function isRecordOnly(changed: string[]): boolean {
   return changed.length > 0 && changed.every((f) => RECORD_ONLY.test(f));
 }
-export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null): Verdict {
+export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null, isNew: (p: string) => boolean = () => false): Verdict {
   if (isRecordOnly(changed)) return { ok: true };
   const file = `docs/production/pending-releases/${pr}.json`;
   if (text === null) {
@@ -45,7 +45,7 @@ export function checkPrReceipt(pr: number, changed: string[], text: string | nul
       reason: `${file}: migrations ${JSON.stringify(declared)} must equal the migration paths this PR changes ${JSON.stringify(actual)}`,
     };
   }
-  return checkDeployFields(file, o, declared, { migrationText }) as Verdict;
+  return checkDeployFields(file, o, declared, { migrationText, isNew }) as Verdict;
 }
 const good = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ pr: 7, runtime: true, migrations: [], release_receipt: "01-ops/7-release-receipt.json", ...over });
@@ -115,6 +115,23 @@ describe("G1: PR-time pending-release receipt", () => {
     });
     it("safe passes with shipping code when no header orders apply-first", () => {
       expect(checkPrReceipt(7, SHIPS, r454({ deploy_before_apply: "safe", ...why }), text(PLAIN))).toEqual({ ok: true });
+    });
+    const INDEPENDENT = "-- Additive column.\n-- ORDER: app-independent (the deployed app works with or without it)\n\nbegin;\n";
+    it("a NEW migration must state its order: a header-less one fails, naming both canonical spellings", () => {
+      const v = checkPrReceipt(7, [M454, "tests/db/x.db.test.ts"], r454({ deploy_before_apply: "safe", ...why }), text(PLAIN), () => true);
+      expect(v.ok === false && v.reason).toMatch(/0454_export_client_intake_forms\.sql has no ORDER header.*-- ORDER: apply this BEFORE the application change ships.*-- ORDER: app-independent/);
+      expect(checkPrReceipt(7, [M454], r454({ deploy_before_apply: "safe", ...why }), text(INDEPENDENT), () => true)).toEqual({ ok: true });
+      expect(checkPrReceipt(7, [M454], r454({ deploy_before_apply: "requires_apply_first", ...why }), text(APPLY_FIRST), () => true)).toEqual({ ok: true });
+    });
+    it("an existing, already-merged migration edited by a PR is frozen history and is not asked for a header", () => {
+      expect(checkPrReceipt(7, [M454], r454({ deploy_before_apply: "safe", ...why }), text(PLAIN), () => false)).toEqual({ ok: true });
+    });
+    it("app-independent is its own label: it never reads as apply-first, and apply-first wins when both appear", () => {
+      expect([declaresApplyFirst(INDEPENDENT), declaresAppIndependent(INDEPENDENT)]).toEqual([false, true]);
+      const both = "-- ORDER: app-independent\n-- ORDER: apply this BEFORE the application change ships\nbegin;";
+      expect([declaresApplyFirst(both), declaresAppIndependent(both)]).toEqual([true, false]);
+      expect(declaresAppIndependent(PLAIN)).toBe(false);
+      expect(declaresAppIndependent("-- app-independent, no label\nbegin;")).toBe(false);
     });
     it("requires_apply_first needs a migration whose header orders apply-first", () => {
       const v = checkPrReceipt(7, SHIPS, r454({ deploy_before_apply: "requires_apply_first", ...why }), text(PLAIN));
@@ -188,7 +205,7 @@ describe("G1: PR-time pending-release receipt", () => {
         return null;
       }
     };
-    const v = checkPrReceipt(pr.number, changed, text, (p) => show(`${pr.head.sha}:${p}`));
+    const v = checkPrReceipt(pr.number, changed, text, (p) => show(`${pr.head.sha}:${p}`), (p) => show(`${mb}:${p}`) === null);
     expect(v.ok ? "ok" : v.reason).toBe("ok");
   });
 });

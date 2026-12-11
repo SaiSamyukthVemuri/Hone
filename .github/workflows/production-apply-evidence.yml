@@ -1,21 +1,30 @@
 # Deploy before apply (#2206; Sam, 2026-12-11). The production-apply evidence gate.
 #
-# pull_request_target, so GitHub runs the definition from the BASE branch: a PR
-# cannot edit, weaken or delete the gate that judges it. The job checks out
-# nothing and runs no code from the PR. It reads the PR only through the API, as
-# data: the compare of base and head, the git trees of the merge base and the
-# head, the head's receipt and changed migrations, and the head's statuses.
+# pull_request_target, so each run uses the definition from the PR's BASE
+# branch: the PR's own diff cannot edit the gate that judges it. That is NOT a
+# guarantee that only main's gate ever judges a head. Anyone acting with the
+# owner's GitHub identity can retarget the PR to a branch carrying a weaker copy,
+# let that copy pass, retarget back and re-run the passing run (a re-run keeps
+# its original base). So this job ALSO runs on every push to main, from main's
+# own file, as a post-merge detector: for each PR merged by the push it
+# re-verifies the signed status on that PR's head against main's current key,
+# and fails the production run loudly when it is missing or invalid. An
+# apply-first migration that reaches main without a merged PR also fails. The
+# job checks out nothing and runs no code from any PR. It reads only through the
+# API, as data: compares, git trees, blobs by SHA, merged-PR lookups and statuses.
 #
-# It holds the PR when the receipt says "requires_apply_first" OR a changed
+# It holds a PR when the receipt says "requires_apply_first" OR a changed
 # migration's header orders its apply before the application. Then the head SHA
 # must carry a `hone/production-apply` status, every one from a trusted creator,
 # the newest success, with the description "applied: <versions> read: <ISO time>"
 # naming exactly the changed migrations, and a target_url ending in
 # "#sig=<ed25519 signature>". The signature covers "<head sha>|<versions>|<read
 # time>" and must verify against PUBLIC_KEY below. Only Sam's Mac holds the
-# private key (docs/engineering/production-apply-signing.md), so neither an agent
-# acting with Sam's GitHub identity nor a PR can forge the evidence. Anything
-# missing, unreadable, unsigned or untrusted fails closed.
+# private key (docs/engineering/production-apply-signing.md), so the signature
+# cannot be forged without it; the gate can still be bypassed as described
+# above, which the push detector reports. Every NEW migration must state its
+# order in its header (apply-first or app-independent); a missing header fails.
+# Anything missing, unreadable, unsigned or untrusted fails closed.
 #
 # Credential: the THIRD sanctioned one (CLAUDE.md section 5). The job holds the
 # workflow's own token with exactly contents, pull-requests and statuses READ,
@@ -31,12 +40,14 @@ name: production-apply-evidence
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review, edited]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: hone-production-apply-evidence-${{ github.event.pull_request.number }}
+  group: hone-production-apply-evidence-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -55,9 +66,12 @@ jobs:
           APPLY_READ_TOKEN: ${{ github.token }}
           APPLY_API: ${{ github.api_url }}
           APPLY_REPO: ${{ github.repository }}
+          APPLY_EVENT: ${{ github.event_name }}
           APPLY_PR: ${{ github.event.pull_request.number }}
           APPLY_BASE: ${{ github.event.pull_request.base.sha }}
           APPLY_HEAD: ${{ github.event.pull_request.head.sha }}
+          APPLY_BEFORE: ${{ github.event.before }}
+          APPLY_AFTER: ${{ github.event.after }}
         run: |
           node --input-type=module <<'APPLY_JS'
           import { createPublicKey, verify } from "node:crypto";
@@ -65,22 +79,18 @@ jobs:
           const CONTEXT = "hone/production-apply";
           const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];
           const PUBLIC_KEY = "";
-          const MIGRATION = /^supabase\/migrations\/([0-9]{4})_[^/]*\.sql$/;
-          const MIGRATION_FILE = /^[0-9]{4}_[^/]*\.sql$/;
+          const MIGRATION_FILE = /^([0-9]{4})_[^/]*\.sql$/;
           const DESCRIPTION = /^applied: ([0-9]{4}(?:,[0-9]{4})*) read: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z)$/;
           const SIGNATURE = /^#sig=([A-Za-z0-9_-]{86})$/;
+          const SHA = /^[0-9a-f]{40}$/;
+          const q = (names) => names.map((n) => JSON.stringify(n)).join(", ");
+          class Refusal extends Error {}
+          let prefix = "";
           const fail = (m) => {
-            console.log(`::error title=${CONTEXT}::${m}`);
-            process.exit(1);
+            throw new Refusal(m);
           };
           const API = (E.APPLY_API || "https://api.github.com").replace(/\/+$/, "");
           const REPO = E.APPLY_REPO || "";
-          const PR = E.APPLY_PR || "";
-          const BASE = E.APPLY_BASE || "";
-          const HEAD = E.APPLY_HEAD || "";
-          if (!/^[1-9][0-9]*$/.test(PR) || !/^[0-9a-f]{40}$/.test(BASE) || !/^[0-9a-f]{40}$/.test(HEAD) || !/^[\w.-]+\/[\w.-]+$/.test(REPO)) {
-            fail("cannot identify the pull request, so the apply evidence cannot be checked");
-          }
           async function get(path, { allow404 = false } = {}) {
             let r;
             try {
@@ -96,13 +106,31 @@ jobs:
               fail(`GET ${path} returned unreadable JSON`);
             }
           }
-          async function textAt(path) {
-            const blob = await get(`/contents/${path}?ref=${HEAD}`);
+          async function blobText(sha, what) {
+            const blob = await get(`/git/blobs/${encodeURIComponent(sha)}`);
             try {
               return Buffer.from(String(blob.content), "base64").toString("utf8");
             } catch {
-              fail(`${path} at ${HEAD} is unreadable`);
+              fail(`${what} is unreadable`);
             }
+          }
+          async function treeOf(sha) {
+            const listing = await get(`/git/trees/${encodeURIComponent(sha)}`);
+            if (!listing || !Array.isArray(listing.tree) || listing.truncated) fail(`the tree ${sha} is unreadable`);
+            return listing.tree;
+          }
+          async function dirAt(commit, parts) {
+            let sha = commit;
+            for (const part of parts) {
+              const entry = (await treeOf(sha)).find((t) => t && t.path === part && t.type === "tree");
+              if (!entry) return null;
+              sha = String(entry.sha);
+            }
+            return treeOf(sha);
+          }
+          async function migrationBlobs(commit) {
+            const tree = (await dirAt(commit, ["supabase", "migrations"])) || [];
+            return new Map(tree.filter((t) => t && t.type === "blob" && MIGRATION_FILE.test(String(t.path))).map((t) => [String(t.path), String(t.sha)]));
           }
           function declaresApplyFirst(sql) {
             const out = [];
@@ -125,76 +153,129 @@ jobs:
               return says.some((re) => re.test(segment));
             });
           }
-          const compare = await get(`/compare/${BASE}...${HEAD}`);
-          const mergeBase = String(compare && compare.merge_base_commit && compare.merge_base_commit.sha);
-          if (!/^[0-9a-f]{40}$/.test(mergeBase)) fail("the compare API gave no merge base");
-          async function migrationBlobs(commit) {
-            let sha = commit;
-            for (const part of ["supabase", "migrations"]) {
-              const listing = await get(`/git/trees/${sha}`);
-              if (!listing || !Array.isArray(listing.tree) || listing.truncated) fail(`the tree ${sha} is unreadable`);
-              const entry = listing.tree.find((t) => t && t.path === part && t.type === "tree");
-              if (!entry) return new Map();
-              sha = entry.sha;
+          function declaresAppIndependent(sql) {
+            if (declaresApplyFirst(sql)) return false;
+            const out = [];
+            for (const line of sql.split("\n")) {
+              if (!/^\s*(--|$)/.test(line)) break;
+              out.push(line.replace(/^\s*-*\s*/, ""));
             }
-            const listing = await get(`/git/trees/${sha}`);
-            if (!listing || !Array.isArray(listing.tree) || listing.truncated) fail(`the migrations tree ${sha} is unreadable`);
-            return new Map(listing.tree.filter((t) => t && t.type === "blob" && MIGRATION_FILE.test(String(t.path))).map((t) => [String(t.path), String(t.sha)]));
+            const text = out.join(" ").replace(/\s+/g, " ").trim();
+            return [...text.matchAll(/\b(?:(?:deploy(?:ment)?|apply)\s+)?order\s*:/gi)].some((m) => /^\s*app(?:lication)?[- ]independent\b/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 400)));
           }
-          const before = await migrationBlobs(mergeBase);
-          const after = await migrationBlobs(HEAD);
-          const migrations = [...after].filter(([name, sha]) => before.get(name) !== sha).map(([name]) => `supabase/migrations/${name}`).sort();
-          if (!migrations.length) {
-            console.log("production apply evidence: this PR adds or changes no migration, nothing to hold");
-            process.exit(0);
+          async function checkPr(pr, base, head) {
+            if (!/^[1-9][0-9]*$/.test(String(pr)) || !SHA.test(base) || !SHA.test(head) || !/^[\w.-]+\/[\w.-]+$/.test(REPO)) {
+              fail("cannot identify the pull request, so the apply evidence cannot be checked");
+            }
+            const compare = await get(`/compare/${base}...${head}`);
+            const mergeBase = String(compare && compare.merge_base_commit && compare.merge_base_commit.sha);
+            if (!SHA.test(mergeBase)) fail("the compare API gave no merge base");
+            const before = await migrationBlobs(mergeBase);
+            const after = await migrationBlobs(head);
+            const changed = [...after].filter(([name, sha]) => before.get(name) !== sha).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+            const names = changed.map(([name]) => name);
+            if (!names.length) return { names, message: "adds or changes no migration, nothing to hold" };
+            const receiptFile = `docs/production/pending-releases/${pr}.json`;
+            const receiptEntry = ((await dirAt(head, ["docs", "production", "pending-releases"])) || []).find((t) => t && t.path === `${pr}.json` && t.type === "blob");
+            if (!receiptEntry) fail(`${receiptFile} is missing at ${head} while this PR changes ${q(names)}`);
+            let receipt = null;
+            try {
+              receipt = JSON.parse(await blobText(String(receiptEntry.sha), `${receiptFile} at ${head}`));
+            } catch (e) {
+              if (e instanceof Refusal) throw e;
+              fail(`${receiptFile} at ${head} is unreadable`);
+            }
+            if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) fail(`${receiptFile} at ${head} is not a JSON object`);
+            let headerFirst = false;
+            const unordered = [];
+            for (const [name, sha] of changed) {
+              const sql = await blobText(sha, `${JSON.stringify(name)} at ${head}`);
+              const first = declaresApplyFirst(sql);
+              if (first) headerFirst = true;
+              if (!before.has(name) && !first && !declaresAppIndependent(sql)) unordered.push(name);
+            }
+            if (unordered.length) fail(`${q(unordered)} has no ORDER header: a new migration states "-- ORDER: apply this BEFORE the application change ships" or "-- ORDER: app-independent (the deployed app works with or without it)"`);
+            const byReceipt = receipt.deploy_before_apply === "requires_apply_first";
+            if (!byReceipt && !headerFirst) {
+              return { names, message: `deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no changed migration orders its apply first, nothing to hold` };
+            }
+            const versions = [...new Set(names.map((m) => MIGRATION_FILE.exec(m)[1]))].sort();
+            if (!PUBLIC_KEY) fail(`no production-apply public key is pinned in this workflow, so ${versions.join(", ")} cannot be confirmed`);
+            const statuses = await get(`/commits/${head}/statuses?per_page=100`);
+            if (!Array.isArray(statuses)) fail(`the statuses of ${head} are unreadable`);
+            if (statuses.length >= 100) fail(`${head} has too many statuses to read in one page`);
+            const ours = statuses.filter((s) => s && s.context === CONTEXT);
+            const untrusted = ours.filter((s) => !TRUSTED_CREATORS.includes(String(s.creator && s.creator.login)));
+            if (untrusted.length) fail(`${CONTEXT} on ${head} was posted by an account that is not trusted for it`);
+            const latest = ours[0];
+            if (!latest) fail(`no ${CONTEXT} status on ${head}: ${versions.join(", ")} must be applied to production from this head, then the signed status is posted, then edit the PR description to start a fresh run`);
+            if (latest.state !== "success") fail(`${CONTEXT} on ${head} is ${latest.state}, not success`);
+            const parsed = DESCRIPTION.exec(String(latest.description || ""));
+            if (!parsed) fail(`${CONTEXT} on ${head} has a description that is not "applied: <versions> read: <ISO time>"`);
+            if (parsed[1] !== versions.join(",")) fail(`${CONTEXT} on ${head} lists ${parsed[1]}, but this PR needs exactly ${versions.join(",")}`);
+            let signature = null;
+            try {
+              const url = new URL(String(latest.target_url || ""));
+              const m = url.protocol === "https:" ? SIGNATURE.exec(url.hash) : null;
+              signature = m ? Buffer.from(m[1], "base64url") : null;
+            } catch {
+              signature = null;
+            }
+            if (!signature || signature.length !== 64) fail(`${CONTEXT} on ${head} carries no signature in its target_url`);
+            const payload = `${head}|${parsed[1]}|${parsed[2]}`;
+            let valid = false;
+            try {
+              valid = verify(null, Buffer.from(payload), createPublicKey({ key: Buffer.from(PUBLIC_KEY, "base64"), format: "der", type: "spki" }), signature);
+            } catch {
+              valid = false;
+            }
+            if (!valid) fail(`${CONTEXT} on ${head} has a signature that does not verify for "${payload}"`);
+            return { names, message: `${CONTEXT} on ${head} lists ${versions.join(",")} (read ${parsed[2]}), signed` };
           }
-          const receiptFile = `docs/production/pending-releases/${PR}.json`;
-          const blob = await get(`/contents/${receiptFile}?ref=${HEAD}`, { allow404: true });
-          if (blob === null) fail(`${receiptFile} is missing at ${HEAD} while this PR changes ${migrations.join(", ")}`);
-          let receipt = null;
+          async function postMerge(beforeSha, afterSha) {
+            if (!SHA.test(beforeSha) || !SHA.test(afterSha) || /^0+$/.test(beforeSha) || !/^[\w.-]+\/[\w.-]+$/.test(REPO)) {
+              fail("post-merge: cannot identify the pushed range, so the merged PRs cannot be re-verified");
+            }
+            const compare = await get(`/compare/${beforeSha}...${afterSha}`);
+            const commits = compare && Array.isArray(compare.commits) ? compare.commits : null;
+            if (!commits || commits.length >= 250 || Number(compare.total_commits) !== commits.length) fail("post-merge: the pushed range is unreadable or too long to re-verify in one page");
+            const before = await migrationBlobs(beforeSha);
+            const after = await migrationBlobs(afterSha);
+            const changed = [...after].filter(([name, sha]) => before.get(name) !== sha);
+            if (!changed.length) return console.log("post-merge: this push adds or changes no migration, nothing to re-verify");
+            const applyFirst = [];
+            for (const [name, sha] of changed) if (declaresApplyFirst(await blobText(sha, `${JSON.stringify(name)} at ${afterSha}`))) applyFirst.push(name);
+            const prs = new Map();
+            for (const c of commits) {
+              const sha = String(c && c.sha);
+              if (!SHA.test(sha)) fail("post-merge: the pushed range lists a malformed commit");
+              const pulls = await get(`/commits/${sha}/pulls`);
+              if (!Array.isArray(pulls)) fail(`post-merge: the PRs of ${sha} are unreadable`);
+              for (const p of pulls) if (p && p.merged_at && p.base && p.base.ref === "main") prs.set(p.number, p);
+            }
+            const covered = new Set();
+            for (const p of prs.values()) {
+              prefix = `post-merge: #${p.number} `;
+              const r = await checkPr(p.number, String(p.base && p.base.sha), String(p.head && p.head.sha));
+              for (const n of r.names) covered.add(n);
+              console.log(`${prefix}${r.message}`);
+            }
+            prefix = "post-merge: ";
+            const orphans = applyFirst.filter((n) => !covered.has(n));
+            if (orphans.length) fail(`${q(orphans)} reached main without a verified PR: its apply-first order cannot be confirmed`);
+          }
           try {
-            receipt = JSON.parse(Buffer.from(String(blob.content), "base64").toString("utf8"));
-          } catch {
-            fail(`${receiptFile} at ${HEAD} is unreadable`);
+            if (E.APPLY_EVENT === "pull_request_target") {
+              const r = await checkPr(E.APPLY_PR || "", E.APPLY_BASE || "", E.APPLY_HEAD || "");
+              console.log(`production apply evidence: ${r.message}`);
+            } else if (E.APPLY_EVENT === "push") {
+              await postMerge(E.APPLY_BEFORE || "", E.APPLY_AFTER || "");
+            } else {
+              fail(`unexpected event ${JSON.stringify(E.APPLY_EVENT || "")}, so the apply evidence cannot be checked`);
+            }
+          } catch (e) {
+            const m = e instanceof Refusal ? e.message : `unexpected error: ${e && e.message ? e.message : e}`;
+            console.log(`::error title=${CONTEXT}::${prefix}${m}`);
+            process.exit(1);
           }
-          if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) fail(`${receiptFile} at ${HEAD} is not a JSON object`);
-          let headerFirst = false;
-          for (const m of migrations) if (declaresApplyFirst(await textAt(m))) headerFirst = true;
-          const byReceipt = receipt.deploy_before_apply === "requires_apply_first";
-          if (!byReceipt && !headerFirst) {
-            console.log(`production apply evidence: deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no changed migration orders its apply first, nothing to hold`);
-            process.exit(0);
-          }
-          const versions = [...new Set(migrations.map((m) => MIGRATION.exec(m)[1]))].sort();
-          if (!PUBLIC_KEY) fail(`no production-apply public key is pinned in this workflow, so ${versions.join(", ")} cannot be confirmed`);
-          const statuses = await get(`/commits/${HEAD}/statuses?per_page=100`);
-          if (!Array.isArray(statuses)) fail(`the statuses of ${HEAD} are unreadable`);
-          if (statuses.length >= 100) fail(`${HEAD} has too many statuses to read in one page`);
-          const ours = statuses.filter((s) => s && s.context === CONTEXT);
-          const untrusted = ours.filter((s) => !TRUSTED_CREATORS.includes(String(s.creator && s.creator.login)));
-          if (untrusted.length) fail(`${CONTEXT} on ${HEAD} was posted by an account that is not trusted for it`);
-          const latest = ours[0];
-          if (!latest) fail(`no ${CONTEXT} status on ${HEAD}: ${versions.join(", ")} must be applied to production from this head, then the signed status is posted, then edit the PR description to start a fresh run`);
-          if (latest.state !== "success") fail(`${CONTEXT} on ${HEAD} is ${latest.state}, not success`);
-          const parsed = DESCRIPTION.exec(String(latest.description || ""));
-          if (!parsed) fail(`${CONTEXT} on ${HEAD} has a description that is not "applied: <versions> read: <ISO time>"`);
-          if (parsed[1] !== versions.join(",")) fail(`${CONTEXT} on ${HEAD} lists ${parsed[1]}, but this PR needs exactly ${versions.join(",")}`);
-          let signature = null;
-          try {
-            const url = new URL(String(latest.target_url || ""));
-            const m = url.protocol === "https:" ? SIGNATURE.exec(url.hash) : null;
-            signature = m ? Buffer.from(m[1], "base64url") : null;
-          } catch {
-            signature = null;
-          }
-          if (!signature || signature.length !== 64) fail(`${CONTEXT} on ${HEAD} carries no signature in its target_url`);
-          const payload = `${HEAD}|${parsed[1]}|${parsed[2]}`;
-          let valid = false;
-          try {
-            valid = verify(null, Buffer.from(payload), createPublicKey({ key: Buffer.from(PUBLIC_KEY, "base64"), format: "der", type: "spki" }), signature);
-          } catch {
-            valid = false;
-          }
-          if (!valid) fail(`${CONTEXT} on ${HEAD} has a signature that does not verify for "${payload}"`);
-          console.log(`production apply evidence: ${CONTEXT} on ${HEAD} lists ${versions.join(",")} (read ${parsed[2]}), signed`);
           APPLY_JS
