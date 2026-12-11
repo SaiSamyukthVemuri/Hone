@@ -144,14 +144,28 @@ a number that changes. Historical apply records are **not** rewritten.
 
 A PR that changes a migration sets `deploy_before_apply` in its pending-release
 receipt: `"safe"` (the app it ships works before the apply) or
-`"requires_apply_first"`, with a one-sentence `deploy_before_apply_reason`. A
-migration whose header has `-- ORDER: apply ... BEFORE ...` needs
-`"requires_apply_first"`, and that value needs such a header. A
-`"requires_apply_first"` PR fails `records pre-flight` until the base branch's
-`migration-state.json` declares every migration it changes hosted: apply from the
-PR head, land the record, then merge the base into the PR and push (a re-run
-reuses the old base). Its heavy lanes wait on pre-flight, so they run only after
-the apply. Operator rule after #2206 (2026-12-11).
+`"requires_apply_first"`, plus a one-sentence `deploy_before_apply_reason`. A
+migration that must be in production before its app change ships says so in its
+leading comment block, spelled exactly
+`-- ORDER: apply this BEFORE the application change ships`. `records pre-flight`
+refuses `"safe"` when such a header ships with application code (a migration-only,
+backward-compatible PR may be `"safe"` and merge first), and refuses
+`"requires_apply_first"` without one.
+
+An apply-first PR merges in this order:
+
+1. Every lane runs green on the PR head. Nothing waits on the apply.
+2. Sam approves the apply and applies it from that exact head.
+3. OPS runs `scripts/ops/post-production-apply-status.mjs` (operator side, never in
+   CI). It reads `schema_migrations` read-only and posts a `hone/production-apply`
+   status on the head SHA: `applied: <versions> read: <ISO time>`.
+4. Re-run the `browser e2e (local stack)` job. It fails while the head lacks a
+   trusted success status listing exactly the changed migrations. A new push
+   needs a new status. The PR's own ledger edits never count as evidence.
+5. Merge.
+
+A PR whose last green run predates #2215 still holds an old green; the OPS merge
+gate's production read covers it. Operator rule after #2206 (2026-12-11).
 
 ---
 
@@ -443,6 +457,15 @@ never a blanket reset or email-domain deletion.
   and every job still runs. `github.token` anywhere else is refused by
   `tests/ci/ci-config.test.ts`; its shape is pinned there and in
   `tests/ci/postmerge-proof.test.ts`.
+- **Third sanctioned credential: production-apply evidence (#2215, Sam,
+  2026-12-11).** The `browser e2e (local stack)` aggregator job holds the
+  workflow's own token at job level with exactly `contents` and `statuses: read`.
+  It passes the token to its `Production apply evidence` step only, through one env
+  entry (`APPLY_READ_TOKEN`). That step reads the PR head's receipt, the diff and
+  the head's `hone/production-apply` status, GET-only, and trusts only the pinned
+  creator. The job checks out nothing and runs no repository code. Its shape is
+  pinned in `tests/ci/ci-config.test.ts`; its behaviour in
+  `tests/ci/production-apply-evidence.test.ts`.
 - Codex exact-head review (`npm run eng -- status <pr>`) is **operator-side**. Do
   not wire it into a workflow: it needs a GitHub API credential, which is exactly
   what the posture above removes.

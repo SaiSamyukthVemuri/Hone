@@ -40,12 +40,15 @@ Every release PR whose merge will not be record-only adds **one** file,
 - `deploy_before_apply` and `deploy_before_apply_reason`: required when
   `migrations` is not empty, absent otherwise. `"safe"` means the application the
   merge deploys works before the migration is applied; `"requires_apply_first"`
-  means it does not. The reason is one sentence. At PR time
-  `tests/ci/pr-release-receipt.test.ts` refuses `"safe"` when a migration's
-  leading comment block has an `-- ORDER: apply ... BEFORE` line, refuses
-  `"requires_apply_first"` when none does, and refuses `"requires_apply_first"`
-  until the base branch's `migration-state.json` declares every listed migration
-  hosted. Receipts merged before this field (2026-12-11) may lack it.
+  means it does not. The reason is one sentence. `records pre-flight`
+  (`tests/ci/pr-release-receipt.test.ts`) refuses `"safe"` when a migration's
+  leading comment block orders its apply before the application and the PR also
+  ships application code, and refuses `"requires_apply_first"` when no header
+  says so. The canonical header is
+  `-- ORDER: apply this BEFORE the application change ships`. An apply-first PR then
+  needs a `hone/production-apply` status on its head SHA before the required
+  `browser e2e (local stack)` check passes (see `CLAUDE.md` §2, *Deploy before
+  apply*). Receipts merged before this field (2026-12-11) may lack it.
 
 A merge that has **already landed** without a receipt is covered by a *late*
 receipt, which must also name the exact merge commit in `merge` (40 characters).

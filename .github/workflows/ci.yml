@@ -1698,9 +1698,14 @@ jobs:
     needs: [changes, browser-e2e-shard, canonical-record]
     if: always()
     runs-on: ubuntu-24.04
+    # Deploy before apply: the token of the "Production apply evidence" step only.
+    permissions:
+      contents: read
+      statuses: read
     timeout-minutes: 2
     steps:
-      # CI-DRAFT-01 follow-up (SHEP-LATEST-01 PR1). One job, three steps, so a draft deferral
+      # CI-DRAFT-01 follow-up (SHEP-LATEST-01 PR1). One job, three steps (plus the separate
+      # Production apply evidence step at the end, with its own env), so a draft deferral
       # is a step of its own: a step named exactly `DRAFT-DEFERRED` that FAILED is the
       # only thing the merge-status tooling accepts as "this failure is a deferral, not a defect".
       # Every step carries the same env block and recomputes what it needs from it; NO shell
@@ -1933,6 +1938,153 @@ jobs:
               echo "::error::browser shard(s) did not pass (result: $SHARD_RESULT)"
               exit 1 ;;
           esac
+
+      # Deploy before apply (#2206; Sam, 2026-12-11). The gate is required through
+      # this always-running aggregator, so no new check name. It decides that a PR
+      # needs its migrations in production before it merges when the receipt says
+      # "requires_apply_first", or when a changed migration's header orders its
+      # apply before the application AND the diff touches a path outside a short
+      # non-shipping list (stricter than classify-changes: unknown paths ship).
+      # Then the SAME head SHA must carry a `hone/production-apply` status from a
+      # trusted creator, newest one success, with the exact description
+      # "applied: <versions> read: <ISO time>" naming exactly the changed
+      # migrations. OPS posts it operator-side with
+      # scripts/ops/post-production-apply-status.mjs after a read-only production
+      # read; a new push is a new SHA with no status. The PR's own ledger and
+      # migration-state.json are never read. Anything missing, unreadable or
+      # untrusted fails closed. The THIRD sanctioned credential (CLAUDE.md §5):
+      # the job holds the workflow's own token with exactly contents and statuses
+      # READ, hands it to this ONE step through ONE env entry, checks out nothing
+      # and runs no repository code. Pinned in tests/ci/ci-config.test.ts; the
+      # behaviour in tests/ci/production-apply-evidence.test.ts. No heavy lane
+      # needs this job.
+      - name: Production apply evidence
+        env:
+          APPLY_READ_TOKEN: ${{ github.token }}
+          APPLY_API: ${{ github.api_url }}
+          APPLY_REPO: ${{ github.repository }}
+          APPLY_EVENT: ${{ github.event_name }}
+          APPLY_PR: ${{ github.event.pull_request.number }}
+          APPLY_BASE: ${{ github.event.pull_request.base.sha }}
+          APPLY_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node --input-type=module <<'APPLY_JS'
+          const E = process.env;
+          const CONTEXT = "hone/production-apply";
+          const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];
+          const MIGRATION = /^supabase\/migrations\/([0-9]{4})_[^/]*\.sql$/;
+          const NON_SHIPPING = [/^supabase\/(migrations|rollbacks)\//, /^supabase\/schema-snapshot\.json$/, /^tests\//, /^e2e[a-z-]*\//, /^docs\//, /^[^/]+\.md$/, /^\.github\//, /^scripts\//, /^(playwright|vitest)(\.[\w.-]+)?\.config\./, /^eslint\.config\./];
+          const DESCRIPTION = /^applied: ([0-9]{4}(?:,[0-9]{4})*) read: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z)$/;
+          const fail = (m) => {
+            console.log(`::error title=${CONTEXT}::${m}`);
+            process.exit(1);
+          };
+          if (E.APPLY_EVENT !== "pull_request") {
+            console.log("production apply evidence: not a pull request, nothing to check");
+            process.exit(0);
+          }
+          const API = (E.APPLY_API || "https://api.github.com").replace(/\/+$/, "");
+          const REPO = E.APPLY_REPO || "";
+          const PR = E.APPLY_PR || "";
+          const BASE = E.APPLY_BASE || "";
+          const HEAD = E.APPLY_HEAD || "";
+          if (!/^[1-9][0-9]*$/.test(PR) || !/^[0-9a-f]{40}$/.test(BASE) || !/^[0-9a-f]{40}$/.test(HEAD) || !/^[\w.-]+\/[\w.-]+$/.test(REPO)) {
+            fail("cannot identify the pull request, so the apply evidence cannot be checked");
+          }
+          async function get(path, { allow404 = false } = {}) {
+            let r;
+            try {
+              r = await fetch(`${API}/repos/${REPO}${path}`, { headers: { authorization: `Bearer ${E.APPLY_READ_TOKEN || ""}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" } });
+            } catch (e) {
+              fail(`GET ${path} failed: ${e && e.message ? e.message : e}`);
+            }
+            if (allow404 && r.status === 404) return null;
+            if (!r.ok) fail(`GET ${path} returned HTTP ${r.status}`);
+            try {
+              return await r.json();
+            } catch {
+              fail(`GET ${path} returned unreadable JSON`);
+            }
+          }
+          async function textAt(path) {
+            const blob = await get(`/contents/${path}?ref=${HEAD}`);
+            try {
+              return Buffer.from(String(blob.content), "base64").toString("utf8");
+            } catch {
+              fail(`${path} at ${HEAD} is unreadable`);
+            }
+          }
+          function declaresApplyFirst(sql) {
+            const out = [];
+            for (const line of sql.split("\n")) {
+              if (!/^\s*(--|$)/.test(line)) break;
+              out.push(line.replace(/^\s*-*\s*/, ""));
+            }
+            const text = out.join(" ").replace(/\s+/g, " ").trim();
+            const labels = [...text.matchAll(/\b(?:(?:deploy(?:ment)?|apply)\s+)?order\s*:/gi)];
+            const says = [
+              /\bappl(?:y|ied|ies)\b[^.;]*?\bbefore\b[^.;]*?\b(?:app|application)\b/i,
+              /\b(?:app|application)\b[^.;]*?\b(?:ships?|shipp\w*|deploy\w*)\b[^.;]*?\bafter\b/i,
+              /\b(?:ship\w*|deploy\w*)\b[^.;]*?\b(?:app|application)\b[^.;]*?\bafter\b[^.;]*?\bappl(?:y|ied|ies)\b/i,
+              /\bmigration\s+first\b[^.;]*?\b(?:app|application)\b/i,
+            ];
+            return labels.some((m, i) => {
+              const start = m.index + m[0].length;
+              const end = i + 1 < labels.length ? labels[i + 1].index : text.length;
+              const segment = text.slice(start, Math.min(end, start + 400));
+              return says.some((re) => re.test(segment));
+            });
+          }
+          const compare = await get(`/compare/${BASE}...${HEAD}`);
+          const files = compare && Array.isArray(compare.files) ? compare.files : null;
+          const truncated = files === null || files.length >= 300;
+          const receiptFile = `docs/production/pending-releases/${PR}.json`;
+          const blob = await get(`/contents/${receiptFile}?ref=${HEAD}`, { allow404: true });
+          let receipt = null;
+          if (blob !== null) {
+            try {
+              receipt = JSON.parse(Buffer.from(String(blob.content), "base64").toString("utf8"));
+            } catch {
+              fail(`${receiptFile} at ${HEAD} is unreadable`);
+            }
+            if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) fail(`${receiptFile} at ${HEAD} is not a JSON object`);
+          }
+          let migrations;
+          if (!truncated) {
+            migrations = files.filter((f) => MIGRATION.test(String(f.filename)) && f.status !== "removed").map((f) => String(f.filename));
+          } else {
+            if (receipt === null || !Array.isArray(receipt.migrations)) fail(`the diff is too large to list and ${receiptFile} names no migrations`);
+            migrations = receipt.migrations.map(String).filter((m) => MIGRATION.test(m));
+          }
+          if (!migrations.length) {
+            console.log("production apply evidence: this PR adds or changes no migration, nothing to hold");
+            process.exit(0);
+          }
+          if (receipt === null) fail(`${receiptFile} is missing at ${HEAD} while this PR changes ${migrations.join(", ")}`);
+          const shipping = truncated || files.some((f) => [f.filename, f.previous_filename].filter(Boolean).some((p) => !NON_SHIPPING.some((re) => re.test(String(p)))));
+          let headerFirst = false;
+          for (const m of migrations) if (declaresApplyFirst(await textAt(m))) headerFirst = true;
+          const byReceipt = receipt.deploy_before_apply === "requires_apply_first";
+          if (!byReceipt && !(headerFirst && shipping)) {
+            console.log(`production apply evidence: deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no apply-first header ships with application code, nothing to hold`);
+            process.exit(0);
+          }
+          const versions = [...new Set(migrations.map((m) => MIGRATION.exec(m)[1]))].sort();
+          const statuses = await get(`/commits/${HEAD}/statuses?per_page=100`);
+          if (!Array.isArray(statuses)) fail(`the statuses of ${HEAD} are unreadable`);
+          if (statuses.length >= 100) fail(`${HEAD} has too many statuses to read in one page`);
+          const ours = statuses.filter((s) => s && s.context === CONTEXT);
+          const untrusted = ours.filter((s) => !TRUSTED_CREATORS.includes(String(s.creator && s.creator.login)));
+          if (untrusted.length) fail(`${CONTEXT} on ${HEAD} was posted by an account that is not trusted for it`);
+          const latest = ours[0];
+          if (!latest) fail(`no ${CONTEXT} status on ${HEAD}: ${versions.join(", ")} must be applied to production from this head, then OPS posts the status, then re-run this job`);
+          if (latest.state !== "success") fail(`${CONTEXT} on ${HEAD} is ${latest.state}, not success`);
+          const parsed = DESCRIPTION.exec(String(latest.description || ""));
+          if (!parsed) fail(`${CONTEXT} on ${HEAD} has a description that is not "applied: <versions> read: <ISO time>"`);
+          const listed = parsed[1].split(",").sort();
+          if (listed.join(",") !== versions.join(",")) fail(`${CONTEXT} on ${HEAD} lists ${listed.join(",")}, but this PR needs exactly ${versions.join(",")}`);
+          console.log(`production apply evidence: ${CONTEXT} on ${HEAD} lists ${versions.join(",")} (read ${parsed[2]})`);
+          APPLY_JS
 
   # PR #419. Dedicated payment browser E2E lane. Same LOCAL-only posture as
   # browser-e2e (local Next production build + local Supabase, no secrets, no

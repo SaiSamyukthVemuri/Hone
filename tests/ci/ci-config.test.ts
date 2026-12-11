@@ -2052,6 +2052,27 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     const run = typeof step.run === "string" ? step.run : "";
     return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
   }
+  // Deploy before apply (#2206; Sam, 2026-12-11): the THIRD sanctioned
+  // credential. The required `browser e2e (local stack)` aggregator reads, GET-only,
+  // the PR head's receipt and its `hone/production-apply` commit status. The job
+  // holds the workflow's own token with exactly contents and statuses READ, uses
+  // no action, checks out nothing, and hands the token to ONE step through ONE env
+  // entry; that step names no write verb. Any other shape is still refused below.
+  function isSanctionedApplyEvidenceStep(job: unknown, step: unknown): boolean {
+    if (!isRecord(job) || !isRecord(step) || !isRecord(step.env)) return false;
+    const perms = job.permissions;
+    if (!isRecord(perms) || Object.keys(perms).sort().join(",") !== "contents,statuses") return false;
+    if (perms.contents !== "read" || perms.statuses !== "read") return false;
+    if (job.name !== "browser e2e (local stack)") return false;
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    if (steps.some((s) => isRecord(s) && s.uses !== undefined)) return false;
+    if (Object.keys(step).some((k) => !["name", "env", "run"].includes(k))) return false;
+    if (step.env.APPLY_READ_TOKEN !== "${{ github.token }}") return false;
+    const others = Object.entries(step.env).filter(([k]) => k !== "APPLY_READ_TOKEN").map(([, v]) => String(v)).join("\n");
+    if (/token/i.test(others)) return false;
+    const run = typeof step.run === "string" ? step.run : "";
+    return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
+  }
   function withoutSanctionedLogins(doc: unknown): unknown {
     if (!isRecord(doc) || !isRecord(doc.jobs)) return doc;
     const jobs: Record<string, unknown> = {};
@@ -2064,7 +2085,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
             ? { ...s, with: { ...s.with, password: "<sanctioned ghcr.io token>" } }
             : isSanctionedProofStep(job, s) && isRecord(s) && isRecord(s.env)
               ? { ...s, env: { ...s.env, PROOF_READ_TOKEN: "<sanctioned post-merge proof token>" } }
-              : s) }
+              : isSanctionedApplyEvidenceStep(job, s) && isRecord(s) && isRecord(s.env)
+                ? { ...s, env: { ...s.env, APPLY_READ_TOKEN: "<sanctioned production-apply evidence token>" } }
+                : s) }
         : job;
     }
     return { ...doc, jobs };
@@ -2186,6 +2209,39 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP.map((l) => l.replace("PROOF_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
     expect(writeCredentialViolations([wf([...IF, ...PERMS], [...STEP, "      - name: second", "        env:", "          T: ${{ github.token }}", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
     expect(writeCredentialViolations([wf([], ["      - run: echo ${{ github['token'] }}"])]).join("\n"), "index spelling").toMatch(/github\.token/);
+  });
+
+  it("deploy before apply: the production-apply evidence token is exempt only in its exact shape", () => {
+    const STEP = [
+      "      - name: evidence",
+      "        env:",
+      "          APPLY_READ_TOKEN: ${{ github.token }}",
+      "          APPLY_HEAD: ${{ github.event.pull_request.head.sha }}",
+      "        run: node --input-type=module -e 1",
+    ];
+    const PERMS = ["    permissions:", "      contents: read", "      statuses: read"];
+    const NAME = ["    name: browser e2e (local stack)"];
+    const wf = (head: string[], steps: string[]): Workflow => [
+      "probe.yml",
+      ["permissions:", "  contents: read", "jobs:", "  j:", "    runs-on: ubuntu-latest", ...head, "    steps:", ...steps].join("\n"),
+    ];
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP)])).toEqual([]);
+    const job = (parseAll(WORKFLOWS).find((w) => w.file.endsWith("ci.yml"))!.doc as { jobs: Record<string, { permissions?: unknown; steps: Array<{ name?: string; env?: Record<string, string> }> }> }).jobs["browser-e2e"];
+    expect(job.permissions).toEqual({ contents: "read", statuses: "read" });
+    expect(job.steps.filter((x) => JSON.stringify(x).includes("github.token")).map((x) => [x.name, Object.keys(x.env ?? {})])).toEqual([
+      ["Production apply evidence", ["APPLY_READ_TOKEN", "APPLY_API", "APPLY_REPO", "APPLY_EVENT", "APPLY_PR", "APPLY_BASE", "APPLY_HEAD"]],
+    ]);
+    const run = String((job.steps.find((x) => x.name === "Production apply evidence") as { run?: string }).run);
+    expect(run.match(/const TRUSTED_CREATORS = .*;/g), "the pinned trusted creators of hone/production-apply").toEqual(['const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];']);
+    expect(writeCredentialViolations([wf(PERMS, STEP)]).join("\n"), "another job name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf(NAME, STEP)]).join("\n"), "no job-level scopes").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS, "      pull-requests: read"], STEP)]).join("\n"), "a third scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS.map((l) => l.replace("statuses: read", "checks: read"))], STEP)]).join("\n"), "another scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP.map((l) => l.replace("node --input-type=module -e 1", "curl -X POST https://api.github.com/x")))]).join("\n"), "a write verb").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], [...STEP, "        if: always()"])]).join("\n"), "an extra step key").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], ["      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "        with:", "          persist-credentials: false", ...STEP])]).join("\n"), "a checkout in the job").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP.map((l) => l.replace("APPLY_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], [...STEP, "      - name: second", "        env:", "          T: ${{ github.token }}", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
   });
 
   // 6. The Supabase CLI pin is a DB-SAFETY invariant, not a preference: a newer
