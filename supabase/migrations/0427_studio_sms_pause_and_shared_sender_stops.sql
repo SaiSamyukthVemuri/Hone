@@ -526,7 +526,11 @@ security definer
 set search_path = pg_catalog, pg_temp
 as $$
 begin
-  perform public.sms_carry_shared_stops(case when tg_table_name = 'studio_sms_senders' then new.id else new.sender_id end);
+  if tg_table_name = 'studio_sms_senders' then
+    perform public.sms_carry_shared_stops(new.id);
+  else
+    perform public.sms_carry_shared_stops(new.sender_id);
+  end if;
   return null;
 end;
 $$;
