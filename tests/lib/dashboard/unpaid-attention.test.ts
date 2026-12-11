@@ -60,7 +60,7 @@ beforeEach(() => {
 describe("0446: a taxed settlement is short of the quote plus its tax", () => {
   it("$75.00 cash on an $80.00 visit at 10% lists $13.00 owed, read through the settlement's tax line", async () => {
     db.rows.services = [{ id: "svc", name: "Facial", price_cents: 8000 }];
-    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 7500, quoted_amount_cents: 8000, tax_cents: 682 }];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 7500, quoted_amount_cents: 8000, tax_settings_id: "ts1", tax_cents: 682 }];
     db.rows.sale_tax_lines = [{ sale_id: "st1", rate_milli_pct: 10000 }];
     const r = await loadUnpaidAttention(base);
     expect(r.ok).toBe(true);
@@ -69,9 +69,31 @@ describe("0446: a taxed settlement is short of the quote plus its tax", () => {
   });
   it("exactly $88.00 collected is not listed", async () => {
     db.rows.services = [{ id: "svc", name: "Facial", price_cents: 8000 }];
-    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 8800, quoted_amount_cents: 8000, tax_cents: 800 }];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 8800, quoted_amount_cents: 8000, tax_settings_id: "ts1", tax_cents: 800 }];
     db.rows.sale_tax_lines = [{ sale_id: "st1", rate_milli_pct: 10000 }];
     expect(await loadUnpaidAttention(base)).toMatchObject({ ok: true, items: [] });
+  });
+  it("a taxed settlement whose own tax rounds to $0 (4 cents collected) still owes the quote's tax: $87.96", async () => {
+    db.rows.services = [{ id: "svc", name: "Facial", price_cents: 8000 }];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 4, quoted_amount_cents: 8000, tax_settings_id: "ts1", tax_cents: 0 }];
+    db.rows.sale_tax_lines = [{ sale_id: "st1", rate_milli_pct: 10000 }];
+    const r = await loadUnpaidAttention(base);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.items[0].balance).toEqual({ kind: "owed", outstandingCents: 8796, currency: "cad" });
+  });
+  it("before 0446 (tax columns empty) sale_tax_lines is never read, and the balance is the pre-tax quote as today", async () => {
+    db.rows.services = [{ id: "svc", name: "Facial", price_cents: 8000 }];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 7500, quoted_amount_cents: 8000, tax_settings_id: null, tax_cents: null }];
+    db.errors.add("sale_tax_lines");
+    const r = await loadUnpaidAttention(base);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.items[0].balance).toEqual({ kind: "owed", outstandingCents: 500, currency: "cad" });
+    expect(db.queried).not.toContain("sale_tax_lines");
+  });
+  it("a failed tax line read makes the list unavailable rather than guessing", async () => {
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 4, quoted_amount_cents: 8000, tax_settings_id: "ts1", tax_cents: 0 }];
+    db.errors.add("sale_tax_lines");
+    expect(await loadUnpaidAttention(base)).toEqual({ ok: false });
   });
 });
 

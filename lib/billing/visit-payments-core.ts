@@ -1,5 +1,5 @@
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
-import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_REDUCTION_UNSUPPORTED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
 export type VisitCurrency = "cad" | "usd";
@@ -211,6 +211,7 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "invalid_input": return { tone: "blocked", message: "Check the amount and the details, then try again." };
     case "tax_timezone_missing": return { tone: "blocked", message: TAX_TIMEZONE_MISSING_MESSAGE };
     case "tax_unavailable": return { tone: "blocked", message: TAX_UNAVAILABLE_MESSAGE };
+    case "tax_reduction_unsupported": return { tone: "blocked", message: TAX_REDUCTION_UNSUPPORTED_MESSAGE };
     default: return { tone: "blocked", message: "That did not go through and nothing was changed. Reload the page and check before trying again." };
   }
 }
@@ -284,7 +285,7 @@ export const KEEP_CODES = [
   "unavailable", "not_owner", "not_found", "split_payments_off", "invalid_input", "no_bill", "method_unavailable", "reserved_for_pending_transfer", "PY001",
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
   "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity", "not_failed",
-  "tax_timezone_missing", "tax_unavailable",
+  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);
@@ -302,7 +303,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
     case "payment_not_refundable": case "not_completed": case "already_settled": case "card_attempt_prepared": case "not_cancellable": case "card_payment_exists":
     case "price_missing": case "fee_changed": case "payment_mode_mismatch": case "review_open": case "not_settled": case "refund_pending": case "over_capacity":
     case "not_failed":
-    case "tax_timezone_missing": case "tax_unavailable":
+    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported":
       return "keep";
     default: { const unlisted: never = code; void unlisted; return "keep"; }
   }

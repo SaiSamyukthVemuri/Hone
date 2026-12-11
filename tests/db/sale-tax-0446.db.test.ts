@@ -266,6 +266,59 @@ describe("0446 the owner's adjusted price is the pre-tax subtotal", () => {
     expect(["recorded", "requested", "succeeded"]).toContain(refund.result);
     expect(await lines("visit_bill", b.id)).toHaveLength(1);
   });
+  const cashPaid = (s: Visit, cents: number) =>
+    asOwner(s, (q) => q(`select * from public.record_visit_external_payment($1,$2,'paid_cash',$3,$4,null)`, [s.studioId, s.appointmentId, cents, randomUUID()]))
+      .then((r) => r.rows[0]);
+  const reduce = (s: Visit, paymentId: string, cents: number) =>
+    asOwner(s, (q) => q(`select * from public.request_payment_refund($1,$2,null,$3,$4,'price_reduction','synthetic reduction',$5)`,
+      [s.studioId, s.appointmentId, paymentId, cents, randomUUID()])).then((r) => r.rows[0]);
+  const footprint = (s: Visit) =>
+    adminQuery(
+      `select (select json_agg(json_build_object('id', b.id, 'total', b.total_cents, 'superseded', b.superseded_at is not null) order by b.created_at, b.id)
+                 from public.visit_bills b where b.studio_id = $1) as bills,
+              (select count(*)::int from public.payment_refunds r where r.studio_id = $1) as refunds,
+              (select count(*)::int from public.sale_tax_lines l where l.studio_id = $1) as lines`,
+      [s.studioId]).then((r) => r.rows[0]);
+  it("a price reduction on a bill with tax recorded is refused, and nothing changes", async () => {
+    const s = await visit();
+    await collecting(s, { from: "2020-01-01" });
+    const b = await billed(s);
+    expect(b.tax_cents).toBe(800);
+    const pay = await cashPaid(s, 8800);
+    expect(pay.result).toBe("recorded");
+    const before = await footprint(s);
+    const r = await reduce(s, pay.payment_id, 1100);
+    expect(r.result).toBe("tax_reduction_unsupported");
+    expect(r.refund_id).toBeNull();
+    expect(await footprint(s)).toEqual(before);
+    const live = await bill(b.id);
+    expect(live.superseded_at).toBeNull();
+    expect(live.total_cents).toBe(8800);
+  });
+  it("a price reduction on an untaxed bill still writes a reduced bill version, as before", async () => {
+    const s = await visit({ taxes: false });
+    const b = await billed(s);
+    expect(taxCols(b)).toEqual(UNTAXED);
+    const pay = await cashPaid(s, 8000);
+    const r = await reduce(s, pay.payment_id, 1000);
+    expect(r.result).toBe("requested");
+    expect(r.bill_id).not.toBeNull();
+    const reduced = await bill(r.bill_id);
+    expect(reduced.total_cents).toBe(7000);
+    expect(reduced.supersedes_id).toBe(b.id);
+    expect(taxCols(reduced)).toEqual(UNTAXED);
+    expect((await bill(b.id)).superseded_at).not.toBeNull();
+  });
+  it("visit_bill_supersede refuses a bill with tax recorded (the failed-reduction restore can never retax or untax one)", async () => {
+    const s = await visit();
+    await collecting(s, { from: "2020-01-01" });
+    const b = await billed(s);
+    const before = await footprint(s);
+    await expect(adminQuery(`select public.visit_bill_supersede($1,$2,9000,'synthetic restore',$3)`, [s.studioId, s.appointmentId, s.practitionerId]))
+      .rejects.toThrow(/tax recorded/);
+    expect(await footprint(s)).toEqual(before);
+    expect((await bill(b.id)).superseded_at).toBeNull();
+  });
 });
 
 describe("0446 rounding is half-up and matches the engine", () => {

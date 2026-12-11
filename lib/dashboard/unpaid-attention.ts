@@ -126,11 +126,11 @@ export async function loadUnpaidAttention(opts: {
     }
   }
 
-  const settleRead = await readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number; quoted_amount_cents: number | null; currency: string | null; tax_cents: number | null }>(ids, (chunk) =>
-    supabase.from("appointment_settlements").select("id, appointment_id, method, amount_cents, quoted_amount_cents, currency, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
+  const settleRead = await readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number; quoted_amount_cents: number | null; currency: string | null; tax_settings_id: string | null; tax_cents: number | null }>(ids, (chunk) =>
+    supabase.from("appointment_settlements").select("id, appointment_id, method, amount_cents, quoted_amount_cents, currency, tax_settings_id, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
   );
   if (!settleRead.ok) return { ok: false };
-  const taxedIds = settleRead.rows.filter((r) => (r.tax_cents ?? 0) > 0).map((r) => r.id);
+  const taxedIds = settleRead.rows.filter((r) => r.tax_settings_id != null).map((r) => r.id);
   const taxRate = new Map<string, number>();
   if (taxedIds.length > 0) {
     const lineRead = await readInChunks<{ sale_id: string; rate_milli_pct: number }>(taxedIds, (chunk) =>

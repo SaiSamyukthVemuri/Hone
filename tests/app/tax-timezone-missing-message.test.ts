@@ -10,7 +10,7 @@ import {
   recordAppointmentSettlementAction,
   supersedeAppointmentSettlementAction,
 } from "@/app/(app)/appointment-settlement-actions";
-import { startSplitBillAction } from "@/app/(app)/visit-payment-actions";
+import { refundExternalPaymentAction, startSplitBillAction } from "@/app/(app)/visit-payment-actions";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -92,5 +92,25 @@ describe("other tax refusals", () => {
     expect(r).toMatchObject({ ok: false, code: "tax_unavailable" });
     expect(r.message).not.toMatch(TIMEZONE);
     expect(GENERIC).not.toContain(r.message);
+  });
+});
+
+describe("a price reduction on a bill with tax recorded", () => {
+  it("tells the owner the price can't be reduced yet and that a payment refund still works, never a generic error", async () => {
+    rpc.mockImplementation(async (fn: string) =>
+      fn === "request_payment_refund"
+        ? { data: [{ result: "tax_reduction_unsupported" }], error: null }
+        : { data: null, error: { code: "PGRST116", message: "no rows" } });
+    const r = await refundExternalPaymentAction(form({
+      appointment_id: APPT, payment_id: SETTLEMENT, kind: "price_reduction", submission_id: STUDIO, amount_dollars: "10.00", reason: "Synthetic reduction",
+    }));
+    expect(rpc).toHaveBeenCalledWith("request_payment_refund", expect.objectContaining({ p_kind: "price_reduction" }));
+    expect(r).toMatchObject({ ok: false, code: "tax_reduction_unsupported" });
+    if (!r.ok) {
+      expect(r.note.tone).toBe("blocked");
+      expect(r.note.message).toMatch(/tax recorded, so its price can't be reduced yet\. Nothing was changed\./);
+      expect(r.note.message).toMatch(/refund of the payment instead/);
+      expect(GENERIC).not.toContain(r.note.message);
+    }
   });
 });
