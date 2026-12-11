@@ -11,7 +11,6 @@ import {
 const BASE_CSV_HEADERS: Readonly<Record<string, readonly string[]>> = {
   "waitlist-decline-answers.csv": ["answer_id", "followup_id", "entry_id", "invitation_id", "client_id", "kind", "why_not_work", "better_times", "submitted_at", "answers_erased_at"],
   "client_consent_signatures.csv": ["id", "client_id", "template_id", "template_title_snapshot", "template_body_snapshot", "template_version", "template_hash", "signature_name", "signed_at", "response", "response_label_snapshot", "created_at"],
-  "client_intake_forms.csv": ["id", "client_id", "status", "current_step", "questionnaire_version", "responses", "started_at", "submitted_at", "reviewed_at", "practitioner_notes", "requested_at", "revision", "created_at", "updated_at", "practitioner_assisted"],
   "probe_lots.csv": ["id", "probe_size", "lot_number", "expiry_date", "active", "notes", "created_at"],
   "service_practitioners.csv": ["id", "service_id", "practitioner_id", "created_at"],
   "treatment_setup_readings.csv": ["id", "session_block_id", "studio_machine_id", "machine_profile_id", "machine_profile_version", "mode_key", "group_key", "channels", "stage_key", "field_key", "value_numeric", "value_text", "absence_reason", "native_unit", "decimals", "observation_source", "revision", "recorded_by_practitioner_id", "recorded_at", "capture_id"],

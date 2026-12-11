@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion } from "./helpers/migration-state";
+import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0453")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0453_refund_review_per_failure.down.sql", "utf8");
@@ -15,7 +15,8 @@ const FUNCTIONS: Array<[string, string, string[]]> = [
 ];
 
 describe("0453 a refund review mark counts for one failure only", () => {
-  it("is one file, and opens its own transaction with lock_timeout inside it, up and down", () => {
+  it("is the repository maximum, one file, and opens its own transaction with lock_timeout inside it, up and down", () => {
+    expect(isRepoMax("0453")).toBe(true);
     expect(countVersion("0453")).toBe(1);
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);

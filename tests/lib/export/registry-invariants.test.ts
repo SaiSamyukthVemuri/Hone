@@ -38,13 +38,9 @@ describe("the real registry satisfies every invariant", () => {
       exportedResources().length,
     );
   });
-  it("the only declared renames are the two laser flattenings, the decline answers' two function names and the intake questionnaire version, and they are documented", () => {
+  it("the only declared renames are the two laser flattenings and the decline answers' two function names, and they are documented", () => {
     const mapped = exportedResources().filter((e) => e.disposition.emittedAs);
-    expect(mapped.map((e) => e.resource).sort()).toEqual(["client_intake_forms", "laser_entries", "waitlist_decline_answers"]);
-    const intake = mapped.find((e) => e.resource === "client_intake_forms")!.disposition.emittedAs!;
-    expect(Object.keys(intake)).toEqual(["questionnaire_snapshot"]);
-    expect(intake.questionnaire_snapshot.headers).toEqual(["questionnaire_version"]);
-    expect(intake.questionnaire_snapshot.note.trim().length).toBeGreaterThan(20);
+    expect(mapped.map((e) => e.resource).sort()).toEqual(["laser_entries", "waitlist_decline_answers"]);
     const answers = mapped.find((e) => e.resource === "waitlist_decline_answers")!.disposition;
     expect(answers.rpcSource).toBeDefined();
     expect(answers.emittedAs!.followup_id.headers).toEqual(["answer_id", "followup_id"]);

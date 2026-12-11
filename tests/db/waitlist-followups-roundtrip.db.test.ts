@@ -2,13 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
-// Re-applying 0325 up reinstalls 0325's export audit command body, so the later bodies are restored in order (each one's guard
-// refuses anything but its predecessor's body); without them every later export test in this database cannot record its audit.
-const REAPPLY_AFTER_ROUNDTRIP = [
-  "0363_waitlist_batch_and_replace.sql",
-  "0386_export_treatment_setup_readings.sql",
-  "0454_export_client_intake_forms.sql",
-];
+const REAPPLY_AFTER_ROUNDTRIP = ["0363_waitlist_batch_and_replace.sql"];
 afterAll(async () => {
   for (const f of REAPPLY_AFTER_ROUNDTRIP) {
     await adminQuery(readFileSync(join(__dirname, "..", "..", "supabase", "migrations", f), "utf8"), []);

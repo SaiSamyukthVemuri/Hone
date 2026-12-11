@@ -23,8 +23,7 @@ const CODE = codeOnly(ACTIONS);
 function clinicalNotesQuery(): string {
   const start = CODE.indexOf('.from("client_clinical_notes")');
   expect(start, "the export must read client_clinical_notes").toBeGreaterThan(-1);
-  const ends = [CODE.indexOf("]);", start), CODE.indexOf("fetchExportRows(", start)].filter((i) => i > -1);
-  return CODE.slice(start, Math.min(...ends));
+  return CODE.slice(start, CODE.indexOf("]);", start));
 }
 describe("export wiring: client_clinical_notes reaches the ZIP", () => {
   it("(7) the read is scoped to the acting studio", () => {
