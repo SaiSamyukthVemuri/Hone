@@ -117,6 +117,12 @@ const DESK_DIRECTORY_SHA_VALUE = deskDirectorySha() ?? "absent";
 const DESK_DIRECTORY_SHA = `'${DESK_DIRECTORY_SHA_VALUE}'`;
 // The reviewed hashes of the directory body, by the migration that installed it. 0374's was 21d94010...; 0380's replaces it.
 const DIRECTORY_BODY_SHA_0380 = "d1258e9d819de7c9152bd339b9f7ce808e1ff0ea2cbac2f1664291c7a083e42b";
+// 0454 (HON-224): the studio export audit command names client_intake_forms only as a KEY in its archive file map (resource ->
+// file name); it reads no intake row. It is a reviewed definer pinned here by exact signature, owner, language, search_path,
+// lock_timeout, SOURCE HASH (written out, so any further body edit fails here until reviewed) and a service_role-only ACL.
+const EXPORT_AUDIT_SIGNATURE =
+  "'public.record_studio_export_audit_governed(pg_catalog.uuid,pg_catalog.uuid,pg_catalog.uuid,pg_catalog.text,pg_catalog.text[],pg_catalog.jsonb)'";
+const EXPORT_AUDIT_BODY_SHA_0454 = "b47e924064c7bf2d8f682d11d3ac8e2aadf5acc1a016f36dc32cc1e9ecdfe1d2";
 const DESK_DIRECTORY_SIGNATURE =
   "'public.receptionist_client_directory(pg_catalog.uuid,pg_catalog.text,pg_catalog.text[],pg_catalog.text,pg_catalog.int4,pg_catalog.int4)'";
 
@@ -541,6 +547,23 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
             or (a.grantee <> p.proowner and a.is_grantable))
         )
        )
+       or (
+        -- 0454: the export audit command (see EXPORT_AUDIT_SIGNATURE). service_role only, no grant option, no other grantee.
+        p.oid = pg_catalog.to_regprocedure(${EXPORT_AUDIT_SIGNATURE})
+        and p.proowner = (select w.proowner from pg_catalog.pg_proc w where w.oid='public.write_intake_revision(uuid,uuid,uuid,bigint,jsonb,integer,text,jsonb)'::regprocedure) and p.provolatile = 'v' and p.prokind = 'f'
+        and p.prolang = (select l.oid from pg_catalog.pg_language l where l.lanname = 'plpgsql')
+        and p.proconfig = array['search_path=""', 'lock_timeout=5s']::text[]
+        and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex') = '${EXPORT_AUDIT_BODY_SHA_0454}'
+        and pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
+        and not pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+        and not pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+        and not exists (
+          select 1 from pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+          where a.privilege_type = 'EXECUTE' and (a.grantee not in
+            (p.proowner, (select r.oid from pg_catalog.pg_roles r where r.rolname = 'service_role'))
+            or (a.grantee <> p.proowner and a.is_grantable))
+        )
+       )
       ) is not true
         and (pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE')
           or pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE')
@@ -617,6 +640,12 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
       await q(`do $$ begin
         if to_regprocedure(${DESK_DIRECTORY_SIGNATURE}) is not null then
           execute 'revoke execute on function public.receptionist_client_directory(uuid,text,text[],text,integer,integer) from authenticated';
+        end if; end $$`);
+      // The reviewed 0454 export audit command (pinned above) also postdates the frozen 0248 block, which predates it naming
+      // client_intake_forms as a file-map key; close it inside the same savepoint so the block is replayed in its historical context.
+      await q(`do $$ begin
+        if position('client_intake_forms' in (select p.prosrc from pg_catalog.pg_proc p where p.oid = to_regprocedure(${EXPORT_AUDIT_SIGNATURE}))) > 0 then
+          execute 'revoke execute on function public.record_studio_export_audit_governed(uuid,uuid,uuid,text,text[],jsonb) from service_role';
         end if; end $$`);
       await q(preflight);
       await q("savepoint delegate_negative");
