@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 316,
+    "count": 317,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "3f6a9ebff21ca8bc5b9a61c885e0fdb2cd19f26d062f9a45193bdde326b03ff7"
+    "sha256": "e90dc3590c0022f2967ec116efa26d4d44e25706ac5e8b0523637af77f0ed8d0"
   },
   "public": {
     "tables": [
@@ -103,6 +103,7 @@
       "session_copy_operations",
       "sessions",
       "sms_outbound_messages",
+      "sms_short_links",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
@@ -425,6 +426,7 @@
       "is_studio_owner",
       "issue_new_client_waitlist_invitation",
       "issue_scoped_new_client_waitlist_invitation",
+      "issue_sms_short_link",
       "issue_waitlist_preference_grant",
       "join_new_client_waitlist",
       "join_new_client_waitlist_guarded",
@@ -624,6 +626,7 @@
       "resolve_new_client_waitlist_invitation",
       "resolve_payment_refund_review",
       "resolve_public_any_available_practitioner",
+      "resolve_sms_short_link",
       "resolve_studio_by_sms_messaging_service",
       "resolve_waitlist_invitation_followup",
       "resolve_waitlist_invitation_recipient_identity",

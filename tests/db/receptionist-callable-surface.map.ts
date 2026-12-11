@@ -279,6 +279,7 @@ export const GLOBAL_REFERENCE: Record<string, string> = {
 
 // Tables with no row on a fresh stack: their zero-read, update and delete checks are vacuous. Kept as small as possible; each needs a reason. Separate from INSERT_UNPROVEN.
 export const NO_ROW: Record<string, string> = {
+  sms_short_links: "No row on a fresh stack (rows are written only by issue_sms_short_link when a text is sent); closure is shown from the catalog (row-level security on and forced, no policy, every API role revoked). Refused reads by anon and authenticated are proven in tests/db/sms-short-links.db.test.ts.",
   studio_tax_settings: "No row on a fresh stack (no studio has tax settings until its owner saves them); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads are proven with real rows in tests/db/studio-taxes.db.test.ts.",
   studio_taxes: "No row on a fresh stack (no studio has a named tax until its owner creates one, and Hone seeds none); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads and refused direct writes are proven with real rows in tests/db/studio-taxes-0442.db.test.ts.",
   studio_tax_services: "No row on a fresh stack (no service is decided until the owner sets it); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Writes by every client role are refused in tests/db/studio-taxes.db.test.ts.",

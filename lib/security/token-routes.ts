@@ -7,6 +7,7 @@ export const TOKEN_ROUTE_PREFIXES = [
   "/intake",
   "/calendar-feed",
   "/invitation",
+  "/i",
 ] as const;
 
 export type TokenRoutePrefix = (typeof TOKEN_ROUTE_PREFIXES)[number];

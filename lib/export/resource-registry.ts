@@ -873,6 +873,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Transient autosaved text on its way to a note or budget record. Author-private, expires after the retention period and is swept; the saved record is exported from its own table. A draft is never the record and is not exported, searched or shared.",
   },
 
+  sms_short_links: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Short links in texts (0448). Each row is a hash of a bearer credential and a destination sealed under it, with an expiry; exporting it would hand over nothing readable and nothing a studio wrote. Rows expire with their link and are swept by issue_sms_short_link.",
+  },
+
   calendar_connection_secrets: {
     kind: "excluded",
     category: "security",
