@@ -5,6 +5,7 @@ import {
   sendWaitlistJoinAckSms,
 } from "@/lib/waitlist/delivery/join-ack-sms";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
+import { smsPreviewLinks, studioSmsPreviews } from "@/lib/sms/preview";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -117,6 +118,16 @@ describe("the text itself", () => {
   it("carries no link: there is nothing to do yet, and a link could read as a way to rejoin", () => {
     const body = buildWaitlistJoinAckSms({ studioName: "Willow" });
     expect(body).not.toMatch(/https?:|\/invitation\/|\/book\//i);
+  });
+});
+describe("the owner's preview of the join acknowledgement", () => {
+  it("equals the text the sender sends, with no short-link version", async () => {
+    await send();
+    const preview = studioSmsPreviews({
+      studioName: "Willow", timezone: "America/Toronto", startsAt: new Date(), invitationExpiresAt: new Date(), links: smsPreviewLinks("https://hone.care", true),
+    }).find((p) => p.title === "Waitlist: acknowledgement when someone joins")!;
+    expect(preview.now.body).toBe(form().get("Body"));
+    expect(preview.after).toBeNull();
   });
 });
 describe("a claimed join is texted once", () => {
