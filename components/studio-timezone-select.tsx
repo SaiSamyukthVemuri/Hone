@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { describeTimezoneChange } from "@/lib/studios/studio-timezone";
+import { browserTimezone as readBrowserTimezone } from "@/lib/studios/browser-timezone";
+import { describeTimezoneChange, matchListedTimezone } from "@/lib/studios/studio-timezone";
 
 type Props = {
   id: string;
@@ -15,13 +16,22 @@ type Props = {
 
 export function StudioTimezoneSelect({ id, name, options, current, suggestBrowserTimezone, className }: Props) {
   const [value, setValue] = useState(current ?? "");
-  const [browserTimezone, setBrowserTimezone] = useState<string | null>(null);
+  const [suggestion, setSuggestion] = useState<{ browser: string; listed: string } | null>(null);
+  const select = useRef<HTMLSelectElement>(null);
+  const announce = useRef(false);
 
   useEffect(() => {
     if (!suggestBrowserTimezone) return;
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (tz && options.includes(tz)) setBrowserTimezone(tz);
+    const browser = readBrowserTimezone();
+    const listed = browser ? matchListedTimezone(browser, options) : null;
+    if (browser && listed) setSuggestion({ browser, listed });
   }, [options, suggestBrowserTimezone]);
+
+  useEffect(() => {
+    if (!announce.current) return;
+    announce.current = false;
+    select.current?.dispatchEvent(new Event("change", { bubbles: true }));
+  }, [value]);
 
   const changeNotice = useMemo(
     () => (current && value && value !== current ? describeTimezoneChange(current, value, new Date()) : null),
@@ -31,6 +41,7 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
   return (
     <div className="flex flex-col gap-1.5">
       <select
+        ref={select}
         id={id}
         name={name}
         required
@@ -49,9 +60,19 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
           </option>
         ))}
       </select>
-      {browserTimezone && browserTimezone !== value ? (
-        <Button type="button" variant="quiet" size="sm" className="self-start" onClick={() => setValue(browserTimezone)}>
-          Use this browser&rsquo;s timezone: {browserTimezone}
+      {suggestion && suggestion.listed !== value ? (
+        <Button
+          type="button"
+          variant="quiet"
+          size="sm"
+          className="self-start"
+          onClick={() => {
+            announce.current = true;
+            setValue(suggestion.listed);
+          }}
+        >
+          Use this browser&rsquo;s timezone: {suggestion.browser}
+          {suggestion.listed !== suggestion.browser ? ` (listed as ${suggestion.listed})` : null}
         </Button>
       ) : null}
       {changeNotice ? (

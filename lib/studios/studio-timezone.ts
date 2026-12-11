@@ -1,4 +1,4 @@
-import { localDateString, localTimeString12h, utcInstantFromLocal } from "@/lib/booking/tz";
+import { localDateString, localTimeString12h, tzOffsetMinutes, utcInstantFromLocal } from "@/lib/booking/tz";
 
 let canonical: ReadonlySet<string> | null = null;
 
@@ -45,13 +45,45 @@ export function parseStudioTimezone(raw: unknown, current?: string | null): Stud
   return { ok: false, reason: "invalid" };
 }
 
+export function matchListedTimezone(candidate: string, options: readonly string[]): string | null {
+  if (options.includes(candidate)) return candidate;
+  const target = resolvedZone(candidate);
+  if (!target) return null;
+  return options.find((tz) => resolvedZone(tz) === target) ?? null;
+}
+
+function resolvedZone(value: string): string | null {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: value }).resolvedOptions().timeZone;
+  } catch {
+    return null;
+  }
+}
+
+function observesClockChanges(tz: string, year: number): boolean {
+  return tzOffsetMinutes(new Date(Date.UTC(year, 0, 1)), tz) !== tzOffsetMinutes(new Date(Date.UTC(year, 6, 1)), tz);
+}
+
+function dateLabel(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).format(
+    new Date(Date.UTC(y, m - 1, d)),
+  );
+}
+
 export function describeTimezoneChange(from: string, to: string, now: Date): string {
   const fromDay = localDateString(now, from);
   const sample = utcInstantFromLocal(fromDay, "10:00", from);
   const toDay = localDateString(sample, to);
   const dayNote = toDay > fromDay ? " the next day" : toDay < fromDay ? " the previous day" : "";
+  const year = Number(fromDay.slice(0, 4));
+  const caveat =
+    observesClockChanges(from, year) || observesClockChanges(to, year)
+      ? " The difference can change when either place changes its clocks."
+      : "";
   return (
     "Existing appointments keep their exact moment in time. " +
-    `An appointment at 10:00 AM in ${from} will show as ${localTimeString12h(sample, to)}${dayNote} in ${to}.`
+    `On ${dateLabel(fromDay)}, an appointment at 10:00 AM in ${from} shows as ${localTimeString12h(sample, to)}${dayNote} in ${to}.` +
+    caveat
   );
 }
