@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
 type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
@@ -374,4 +374,110 @@ describe("0423 approval: every non-verified campaign status resolves no sender",
       expect(await resolve(s)).toEqual([]);
     });
   }
+});
+describe("Sam 11 Dec 2026 (decision 2b): pre-stack STOPs belong to the shared number once the operator names it", () => {
+  const ROLLBACK = new Error("rollback");
+  // Each case runs in one transaction that is rolled back: naming the shared number is a one-time, stack-wide act.
+  const inTx = async (fn: (q: UserQuery) => Promise<void>) => {
+    await expect(
+      adminTx(async (q) => {
+        await fn(q);
+        throw ROLLBACK;
+      }),
+    ).rejects.toBe(ROLLBACK);
+  };
+  const SID = () => `SM${randomUUID().replace(/-/g, "")}`;
+  const setUp = async (q: UserQuery) => {
+    const shared = randomNanpTestNumber("555");
+    const client = randomNanpTestNumber("555");
+    const stamp = "2026-11-02T09:00:00.123Z";
+    await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [shared]);
+    await q(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, occurred_at) values (null, $1, 'stop', 'legacy_row_opt_out', $2)`, [client, stamp]);
+    return { shared, client, stamp };
+  };
+  const attribute = async (q: UserQuery, phone: string) =>
+    (await q(`select public.attribute_legacy_sms_stops($1, 'ops-handle') as r`, [phone])).rows[0]!.r as { result: string; rows: number };
+  const keywordsOf = async (q: UserQuery, phone: string, rowStopAt: string | null = null) =>
+    (await q(`select public.sms_send_permission_facts($1, $2, $3) as f`, [A.studioId, phone, rowStopAt])).rows[0]!.f as {
+      keywords: Array<{ sender: string | null; stop_stands: boolean }>;
+      stamp_explained: boolean;
+    };
+  const blocks = (f: { keywords: Array<{ sender: string | null; stop_stands: boolean }> }, sender: string) =>
+    f.keywords.some((k) => (k.sender === null || k.sender === sender) && k.stop_stands);
+  it("a backfilled STOP becomes a STOP on the shared number, and a START to the shared number lifts it, row stamp included", async () => {
+    await inTx(async (q) => {
+      const { shared, client, stamp } = await setUp(q);
+      expect(blocks(await keywordsOf(q, client), shared)).toBe(true);
+      expect(String((await q(`select public.record_sms_keyword($1, $2, 'start', $3) as r`, [shared, client, SID()])).rows[0]!.r)).toBe("noop");
+      expect(await attribute(q, shared)).toEqual({ result: "attributed", rows: expect.any(Number) });
+      expect((await keywordsOf(q, client)).keywords).toEqual([expect.objectContaining({ sender: shared, stop_stands: true })]);
+      expect(String((await q(`select public.record_sms_keyword($1, $2, 'start', $3) as r`, [shared, client, SID()])).rows[0]!.r)).toBe("restored");
+      const after = await keywordsOf(q, client, stamp);
+      expect(blocks(after, shared)).toBe(false);
+      expect(after.stamp_explained).toBe(true);
+    });
+  });
+  it("an attributed STOP does not block a studio's own number", async () => {
+    await inTx(async (q) => {
+      const { shared, client } = await setUp(q);
+      expect(blocks(await keywordsOf(q, client), EV_A.phone)).toBe(true);
+      await attribute(q, shared);
+      const f = await keywordsOf(q, client);
+      expect(blocks(f, shared)).toBe(true);
+      expect(blocks(f, EV_A.phone)).toBe(false);
+    });
+  });
+  it("a STOP the backfill cannot attribute (an inbound STOP whose To was unusable) still blocks every number, and no START lifts it", async () => {
+    await inTx(async (q) => {
+      const { shared } = await setUp(q);
+      const other = randomNanpTestNumber("555");
+      expect(String((await q(`select public.record_sms_keyword(null, $1, 'stop', $2) as r`, [other, SID()])).rows[0]!.r)).toBe("recorded");
+      await attribute(q, shared);
+      expect((await keywordsOf(q, other)).keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+      expect(String((await q(`select public.record_sms_keyword($1, $2, 'start', $3) as r`, [shared, other, SID()])).rows[0]!.r)).toBe("noop");
+      expect(blocks(await keywordsOf(q, other), EV_A.phone)).toBe(true);
+    });
+  });
+  it("only a listed platform number no studio holds; once named, another number is refused; a repeat is idempotent", async () => {
+    await inTx(async (q) => {
+      const { shared } = await setUp(q);
+      expect((await attribute(q, randomNanpTestNumber("555"))).result).toBe("not_a_platform_number");
+      await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [EV_A.phone]);
+      expect((await attribute(q, EV_A.phone)).result).toBe("held_by_studio");
+      expect((await attribute(q, "not-a-number")).result).toBe("invalid_input");
+      expect((await attribute(q, shared)).result).toBe("attributed");
+      expect(await attribute(q, shared)).toEqual({ result: "already_attributed", rows: 0 });
+      const second = randomNanpTestNumber("555");
+      await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [second]);
+      expect((await attribute(q, second)).result).toBe("attributed_to_another_number");
+      expect((await q(`select public.sms_legacy_stop_sender() as s`)).rows[0]!.s).toEqual({ sender: shared });
+    });
+  });
+  it("the ledger stays append-only: with the attribution flag on, no other column and no other kind of row can change", async () => {
+    await inTx(async (q) => {
+      const { client } = await setUp(q);
+      const other = randomNanpTestNumber("555");
+      await q(`select public.record_sms_keyword(null, $1, 'stop', $2)`, [other, SID()]);
+      await q(`select set_config('hone.sms_legacy_attribution', 'on', true)`);
+      await q(`savepoint s`);
+      await expect(q(`update public.sms_keyword_events set occurred_at = now() where phone_e164 = $1`, [client])).rejects.toMatchObject({ code: "23514" });
+      await q(`rollback to savepoint s`);
+      await expect(q(`update public.sms_keyword_events set sender_e164 = '+15555550100' where phone_e164 = $1`, [other])).rejects.toMatchObject({ code: "23514" });
+    });
+  });
+  it("the attribution commands are service_role only", async () => {
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select public.attribute_legacy_sms_stops('+15555550100', 'x')`))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select public.sms_legacy_stop_sender()`))).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+  it("a practitioner withdrawal's stamp is never explained by a STOP and START to the studio's number, so it stands", async () => {
+    await inTx(async (q) => {
+      const client = randomNanpTestNumber("555");
+      const withdrawnAt = "2026-11-03T09:00:00.456Z";
+      await q(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [EV_A.phone, client, SID()]);
+      await q(`select public.record_sms_keyword($1, $2, 'start', $3)`, [EV_A.phone, client, SID()]);
+      expect((await keywordsOf(q, client, withdrawnAt)).stamp_explained).toBe(false);
+    });
+  });
 });

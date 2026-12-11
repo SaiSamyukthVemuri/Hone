@@ -43,7 +43,7 @@ describe("0427 up", () => {
 describe("0427 up: Privacy addendum D fixes", () => {
   it("records the session user, not the definer owner", () => {
     expect(code(UP)).not.toMatch(/default current_user/);
-    expect((code(UP).match(/db_user\s+text\s+not null default session_user/g) ?? []).length).toBe(2);
+    expect((code(UP).match(/db_user\s+text\s+not null default session_user/g) ?? []).length).toBe(3);
   });
   it("carries an in-file privilege self-check over the new table, the platform list and every function", () => {
     const check = UP.slice(UP.indexOf("-- In-file self-check"));
@@ -54,6 +54,9 @@ describe("0427 up: Privacy addendum D fixes", () => {
       "public.studio_sms_paused(uuid)",
       "public.studio_sms_pause_events",
       "public.sms_platform_numbers",
+      "public.attribute_legacy_sms_stops(text, text)",
+      "public.sms_legacy_stop_sender()",
+      "public.sms_legacy_stop_attribution",
     ]) {
       expect(check, name).toContain(name);
     }
@@ -67,6 +70,16 @@ describe("0427 up: Privacy addendum D fixes", () => {
       expect(UP).toContain(`revoke execute on function public.register_sms_platform_number(text, text, text) from ${role};`);
     }
     expect(UP).toContain("revoke all on public.sms_platform_numbers from public, anon, authenticated, service_role;");
+  });
+  it("Sam 11 Dec 2026 (decision 2b): the legacy-STOP attribution is service_role only, and its record is closed and append-only", () => {
+    for (const fn of ["public.attribute_legacy_sms_stops(text, text)", "public.sms_legacy_stop_sender()"]) {
+      for (const role of ["public", "anon", "authenticated", "service_role"]) expect(UP).toContain(`revoke execute on function ${fn} from ${role};`);
+      expect(UP).toContain(`grant execute on function ${fn} to service_role;`);
+    }
+    expect(UP).toContain("revoke all on public.sms_legacy_stop_attribution from public, anon, authenticated, service_role;");
+    expect(UP).toMatch(/create trigger sms_legacy_stop_attribution_row_guard before update or delete on public\.sms_legacy_stop_attribution/);
+    expect(DOWN).toContain("drop function if exists public.attribute_legacy_sms_stops(text, text);");
+    expect(DOWN).toContain("drop table if exists public.sms_legacy_stop_attribution;");
   });
   it("the rollback removes the platform list and its refusal", () => {
     expect(DOWN).toContain("drop trigger if exists studio_sms_senders_refuse_platform_number on public.studio_sms_senders;");
@@ -122,7 +135,7 @@ describe("register_sms_platform_number appends each missing identity", () => {
   });
   it("the launch gate fails on registered_held_by_studio (script exit code and runbook)", () => {
     const script = readFileSync(path.join(ROOT, "scripts/sms-platform-number.mjs"), "utf8");
-    expect(script).toContain('return result === "registered" || result === "already_registered" ? 0 : 1;');
+    expect(script).toContain('return ["registered", "already_registered", "attributed", "already_attributed"].includes(result) ? 0 : 1;');
     const runbook = readFileSync(path.join(ROOT, "docs/runbooks/sms-p0-activation.md"), "utf8");
     expect(runbook).toMatch(/Anything else, including `registered_held_by_studio`, stops here/);
     expect(runbook).toMatch(/on a repeat the command also returns\s+`registered_held_by_studio` while a studio still holds/);

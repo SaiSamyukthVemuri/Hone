@@ -456,3 +456,34 @@ describe("old consent is not sendable (Sam, 4 Dec 2026), and its rows are left a
     expect(untouched.rows[0]!.n).toBe(3);
   });
 });
+describe("0410's one-time backfill: one STOP per stamp time, so a later START can explain every stamp", () => {
+  const UP = readFileSync("supabase/migrations/0410_sms_stop_start_ledger.sql", "utf8");
+  const start = UP.indexOf("insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid, occurred_at)\nselect null");
+  const BACKFILL = UP.slice(start, UP.indexOf(";\n", start) + 1);
+  it("two rows with the same number stamped at different times get two backfilled STOPs, oldest first, and a rerun adds none", async () => {
+    expect(start).toBeGreaterThan(0);
+    const ROLLBACK = new Error("rollback");
+    await expect(
+      adminTx(async (q) => {
+        const tail = String(Math.floor(Math.random() * 1e7)).padStart(7, "0");
+        const phone = `(604) ${tail.slice(0, 3)}-${tail.slice(3)}`;
+        const e164 = `+1604${tail}`;
+        const older = "2026-10-01T09:00:00.111Z";
+        const newer = "2026-10-05T09:00:00.222Z";
+        for (const [studio, at] of [[S, newer], [T, older]] as const) {
+          await q(
+            `insert into public.clients (id, studio_id, name, phone, sms_opted_out_at, sms_opt_out_source) values ($1, $2, 'Backfill client', $3, $4, 'twilio_stop')`,
+            [randomUUID(), studio.studioId, phone, at],
+          );
+        }
+        await q(BACKFILL);
+        await q(BACKFILL);
+        const rows = (
+          await q(`select occurred_at from public.sms_keyword_events where phone_e164 = $1 and source = 'legacy_row_opt_out' order by seq`, [e164])
+        ).rows.map((r) => new Date(r.occurred_at as string).toISOString());
+        expect(rows).toEqual([older, newer]);
+        throw ROLLBACK;
+      }),
+    ).rejects.toBe(ROLLBACK);
+  });
+});
