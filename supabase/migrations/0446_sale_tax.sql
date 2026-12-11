@@ -305,7 +305,8 @@ $$;
 -- price reduction on a bill with tax recorded is refused ('tax_reduction_unsupported'); a payment reversal is still
 -- allowed. Only ensure_visit_bill writes a taxed bill, and only as a chain's first version, so a failed price
 -- reduction's restore (finish_payment_refund) only ever meets an untaxed bill. visit_bill_supersede also refuses a
--- taxed bill, as a second defence. Both bodies are 0394's otherwise.
+-- taxed bill, as a second defence. Both bodies are 0394's otherwise. Tax reversal on refunds is tracked in Linear
+-- (HON-236); it is not implemented here.
 create or replace function public.visit_bill_supersede(p_studio uuid, p_appointment uuid, p_new_total integer, p_reason text, p_actor uuid)
 returns uuid
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
