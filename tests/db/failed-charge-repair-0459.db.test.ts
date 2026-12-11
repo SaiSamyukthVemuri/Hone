@@ -293,9 +293,11 @@ describe("0459 a billed visit (split payments): the repair must fit the balance"
 
   it("control: with the balance still open the repair lands and the visit is paid", async () => {
     const f = await billed();
+    const before = await asUser(f.practitionerUserId, (u) => u(`select * from public.get_visit_payment_position($1,$2)`, [f.studioId, f.appointmentId]));
+    expect(Number(before.rows[0].test_card_room_cents)).toBe(22500);
     expect((await repair(f)).result).toBe("repaired");
     const pos = await asUser(f.practitionerUserId, (u) => u(`select * from public.get_visit_payment_position($1,$2)`, [f.studioId, f.appointmentId]));
-    expect(Number(pos.rows[0].outstanding_cents)).toBe(0);
+    expect(Number(pos.rows[0].test_card_room_cents), "a TEST card counts toward its own room; outstanding_cents counts real money only (0394)").toBe(0);
   });
 });
 
