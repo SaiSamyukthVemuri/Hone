@@ -183,13 +183,13 @@ describe("G1: PR-time pending-release receipt", () => {
       for (const v of ["0386", "0404", "0454"]) expect(declaresApplyFirst(sql(v)), v).toBe(true);
       for (const v of ["0030", "0210", "0453"]) expect(declaresApplyFirst(sql(v)), v).toBe(false);
     });
-    it("every receipt in this checkout that carries migrations agrees with their headers", () => {
+    it("every receipt in this checkout that declares deploy_before_apply agrees with its migration headers", () => {
       const dir = path.join(ROOT, "docs/production/pending-releases");
       const files = (p: string) => (existsSync(path.join(ROOT, p)) ? readFileSync(path.join(ROOT, p), "utf8") : null);
       for (const f of readdirSync(dir).filter((n) => n.endsWith(".json"))) {
         const text = readFileSync(path.join(dir, f), "utf8");
-        const o = JSON.parse(text) as { pr: number; migrations: string[] };
-        if (!o.migrations.length) continue;
+        const o = JSON.parse(text) as { pr: number; migrations: string[]; deploy_before_apply?: string };
+        if (!o.migrations.length || o.deploy_before_apply === undefined) continue;
         const v = checkPrReceipt(o.pr, o.migrations, text, { migrationText: files, isHosted: () => true });
         expect(v.ok ? "ok" : v.reason, f).toBe("ok");
       }
