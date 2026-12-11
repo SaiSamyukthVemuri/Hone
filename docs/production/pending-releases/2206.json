@@ -1,0 +1,6 @@
+{
+  "pr": 2206,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0454_export_client_intake_forms.sql"],
+  "release_receipt": "01-ops/2206-release-receipt.json"
+}
