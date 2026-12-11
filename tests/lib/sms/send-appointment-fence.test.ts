@@ -15,6 +15,7 @@ function admin() {
   const client = {
     rpc(fn: string) {
       rpcs.push(fn);
+      if (fn === "sms_destination_blocked") return Promise.resolve({ data: false, error: null });
       return Promise.resolve({ data: true, error: null });
     },
   } as unknown as SupabaseClient;
@@ -76,7 +77,7 @@ describe("the fence is checked before the claim", () => {
     const { client, rpcs } = admin();
     const r = await sendBookingConfirmationSmsToClient(input(client));
     expect(r).toEqual({ ok: true, messageSid: SID });
-    expect(rpcs[0]).toBe("claim_sms_send");
+    expect(rpcs.slice(0, 2)).toEqual(["sms_destination_blocked", "claim_sms_send"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

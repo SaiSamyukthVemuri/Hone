@@ -1,0 +1,414 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import crypto from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+// One in-memory stand-in for the database, shared by the send path and the status callback, so a 30034 reported on the
+// callback is what the next send reads. It mirrors 0449: a block is keyed by (studio, sender, canonical destination) and is
+// written only for a ledger row that already records 30034 as undelivered or failed, for the sender and destination the
+// send path noted on that row before the provider call.
+type Row = { studio: string; status: string; code: number | null; noted?: { sender: string; to: string } };
+const db: {
+  ledger: Map<string, Row>;
+  blocks: Set<string>;
+  nextRow: number;
+  rpcs: string[];
+  missing: boolean;
+  blockReadError: boolean;
+  blockWriteError: boolean;
+  blockWriteHangs: boolean;
+} = {
+  ledger: new Map(),
+  blocks: new Set(),
+  nextRow: 0,
+  rpcs: [],
+  missing: false,
+  blockReadError: false,
+  blockWriteError: false,
+  blockWriteHangs: false,
+};
+
+const canon = (to: unknown) => (typeof to === "string" ? `+${to.replace(/\D/g, "").replace(/^(?=\d{10}$)/, "1")}` : "");
+const MISSING = { data: null, error: { code: "PGRST202", message: "Could not find the function" } };
+
+function fakeAdmin(): SupabaseClient {
+  return {
+    rpc(fn: string, args: Record<string, unknown>) {
+      db.rpcs.push(fn);
+      switch (fn) {
+        case "claim_reminder_sms_send":
+          return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-12-20T17:00:00.000Z" }], error: null });
+        case "claim_sms_send":
+          return Promise.resolve({ data: true, error: null });
+        case "begin_appointment_sms_message": {
+          const id = `00000000-0000-4000-8000-${String(++db.nextRow).padStart(12, "0")}`;
+          db.ledger.set(id, { studio: String(args.p_studio_id), status: "claimed", code: null });
+          return Promise.resolve({ data: id, error: null });
+        }
+        case "settle_sms_message":
+          return Promise.resolve({ data: "settled", error: null });
+        case "record_sms_delivery_status": {
+          const row = db.ledger.get(String(args.p_message_id));
+          if (!row) return Promise.resolve({ data: [{ result: "unknown_message" }], error: null });
+          const result = row.status === "undelivered" ? "stale" : "updated";
+          row.status = String(args.p_status);
+          row.code = (args.p_provider_error_code as number | null) ?? row.code;
+          return Promise.resolve({ data: [{ result, studio_id: row.studio, purpose: "appointment_reminder_24h", status: row.status, appointment_id: null }], error: null });
+        }
+        case "note_sms_send_destination": {
+          if (db.missing) return Promise.resolve(MISSING);
+          const row = db.ledger.get(String(args.p_message_id));
+          if (row && !row.noted) row.noted = { sender: String(args.p_sender_key), to: String(args.p_destination) };
+          return Promise.resolve({ data: Boolean(row), error: null });
+        }
+        case "record_sms_destination_block": {
+          if (db.missing) return Promise.resolve(MISSING);
+          if (db.blockWriteHangs) return new Promise(() => {});
+          if (db.blockWriteError) return Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } });
+          if (args.p_destination !== undefined || args.p_sender_key !== undefined) {
+            throw new Error("the callback must pass only the ledger row");
+          }
+          const row = db.ledger.get(String(args.p_message_id));
+          if (!row) return Promise.resolve({ data: "unknown_message", error: null });
+          if (row.code !== 30034 || !["undelivered", "failed"].includes(row.status)) {
+            return Promise.resolve({ data: "not_blocking", error: null });
+          }
+          if (!row.noted) return Promise.resolve({ data: "no_destination", error: null });
+          db.blocks.add(`${row.studio}|${row.noted.sender}|${canon(row.noted.to)}`);
+          return Promise.resolve({ data: "blocked", error: null });
+        }
+        case "sms_destination_blocked":
+          if (db.missing) return Promise.resolve(MISSING);
+          if (db.blockReadError) return Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } });
+          return Promise.resolve({
+            data: db.blocks.has(`${String(args.p_studio_id)}|${String(args.p_sender_key)}|${canon(args.p_destination)}`),
+            error: null,
+          });
+        default:
+          return Promise.resolve({ data: null, error: null });
+      }
+    },
+  } as unknown as SupabaseClient;
+}
+
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => fakeAdmin() }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
+  lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }),
+}));
+
+const { POST } = await import("@/app/api/twilio/message-status/route");
+const { send24hReminderSmsToClient, send2hReminderSmsToClient, sendBookingConfirmationSmsToClient } = await import(
+  "@/lib/sms/send-appointment"
+);
+const { sendWaitlistInvitationSms } = await import("@/lib/waitlist/delivery/sms");
+
+const TOKEN = "test-auth-token";
+const BASE = "https://hone.care";
+const STUDIO = "4f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b";
+const SENDER = "+15550001111";
+const US_TO = "+12125550123";
+const CA_TO = "+16045550199";
+const WINDOW = { startIso: "2026-12-20T16:00:00.000Z", endIso: "2026-12-20T18:00:00.000Z" };
+
+const studio = {
+  id: STUDIO,
+  name: "Test Studio",
+  send_confirmation_sms: true,
+  send_24h_sms_reminders: true,
+  send_2h_sms_reminders: true,
+};
+const reminder = (phone: string) => ({
+  admin: fakeAdmin(),
+  appointmentId: "appt-1",
+  window: WINDOW,
+  timezone: "America/Toronto",
+  studio,
+  client: { phone, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+  manageUrlFor: () => null,
+  intakeUrl: null,
+});
+
+let providerCalls: string[] = [];
+let rpcsAtProviderCall: string[][] = [];
+let sid = 0;
+let logs: string[] = [];
+
+function lastRow(): string {
+  return [...db.ledger.keys()].at(-1) as string;
+}
+
+function sign(url: string, params: Record<string, string>): string {
+  let payload = url;
+  for (const key of Object.keys(params).sort()) payload += key + params[key];
+  return crypto.createHmac("sha1", TOKEN).update(payload).digest("base64");
+}
+
+async function statusCallback(row: string, to: string, status: string, errorCode?: string, from = SENDER) {
+  const params: Record<string, string> = {
+    MessageSid: `SM${"a1".repeat(16)}`,
+    MessageStatus: status,
+    From: from,
+    To: to,
+    ...(errorCode ? { ErrorCode: errorCode } : {}),
+  };
+  const url = `${BASE}/api/twilio/message-status?m=${row}`;
+  return POST(
+    new Request(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": sign(url, params) },
+      body: new URLSearchParams(params).toString(),
+    }),
+  );
+}
+
+const ENV_KEYS = [
+  "VERCEL_ENV",
+  "TWILIO_ACCOUNT_SID",
+  "TWILIO_AUTH_TOKEN",
+  "TWILIO_FROM_NUMBER",
+  "TWILIO_MESSAGING_SERVICE_SID",
+  "TWILIO_WEBHOOK_BASE_URL",
+] as const;
+const saved: Partial<Record<string, string | undefined>> = {};
+
+beforeEach(() => {
+  for (const k of ENV_KEYS) saved[k] = process.env[k];
+  delete process.env.VERCEL_ENV;
+  delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+  process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
+  process.env.TWILIO_AUTH_TOKEN = TOKEN;
+  process.env.TWILIO_FROM_NUMBER = SENDER;
+  process.env.TWILIO_WEBHOOK_BASE_URL = BASE;
+  db.ledger.clear();
+  db.blocks.clear();
+  db.rpcs = [];
+  db.missing = false;
+  db.blockReadError = false;
+  db.blockWriteError = false;
+  db.blockWriteHangs = false;
+  providerCalls = [];
+  rpcsAtProviderCall = [];
+  logs = [];
+  vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
+  vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: string, init: RequestInit) => {
+      const form = new URLSearchParams(String(init.body));
+      const to = form.get("To") ?? "";
+      providerCalls.push(to);
+      rpcsAtProviderCall.push([...db.rpcs]);
+      return new Response(JSON.stringify({ sid: `SM${String(++sid).padStart(32, "0")}`, status: "queued" }), { status: 201 });
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const k of ENV_KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
+
+async function blockUsDestination(): Promise<void> {
+  const first = await send24hReminderSmsToClient(reminder(US_TO));
+  expect(first.ok).toBe(true);
+  expect(providerCalls).toEqual([US_TO]);
+  const res = await statusCallback(lastRow(), US_TO, "undelivered", "30034");
+  expect(res.status).toBe(200);
+  providerCalls = [];
+}
+
+describe("a 30034 on the status callback stops every later text to that destination from that sender", () => {
+  it("after a 30034, a second reminder makes zero provider calls and records the skip reason", async () => {
+    await blockUsDestination();
+    const second = await send2hReminderSmsToClient(reminder(US_TO));
+    expect(second).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(providerCalls).toEqual([]);
+    expect(db.rpcs.slice(-1)).toEqual(["sms_destination_blocked"]);
+  });
+
+  it("the block is checked before the claim: a blocked confirmation claims nothing and calls no provider", async () => {
+    await blockUsDestination();
+    db.rpcs = [];
+    const res = await sendBookingConfirmationSmsToClient({
+      admin: fakeAdmin(),
+      appointmentId: "appt-2",
+      startsAt: new Date("2026-12-21T17:00:00.000Z"),
+      timezone: "America/Toronto",
+      studio,
+      client: { phone: US_TO, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+      intakeUrl: null,
+      manageUrl: null,
+    });
+    expect(res).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(db.rpcs).toEqual(["sms_destination_blocked"]);
+    expect(providerCalls).toEqual([]);
+  });
+
+  it("the same number written another way is the same destination", async () => {
+    await blockUsDestination();
+    const second = await send2hReminderSmsToClient(reminder("(212) 555-0123"));
+    expect(second).toMatchObject({ skipped: true, reason: "destination_blocked" });
+    expect(providerCalls).toEqual([]);
+  });
+
+  it("a Canadian destination of the same studio and sender still sends", async () => {
+    await blockUsDestination();
+    const ca = await send2hReminderSmsToClient(reminder(CA_TO));
+    expect(ca.ok).toBe(true);
+    expect(providerCalls).toEqual([CA_TO]);
+  });
+
+  it("the block belongs to the sender: the same destination from another sender sends", async () => {
+    await blockUsDestination();
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"b".repeat(32)}`;
+    const other = await send2hReminderSmsToClient(reminder(US_TO));
+    expect(other.ok).toBe(true);
+    expect(providerCalls).toEqual([US_TO]);
+  });
+
+  it("a blocked destination is never reported as opted out", async () => {
+    await blockUsDestination();
+    const second = await send2hReminderSmsToClient(reminder(US_TO));
+    expect(second).not.toMatchObject({ reason: "phone_opted_out" });
+    expect(db.rpcs.some((fn) => /opt|consent/.test(fn))).toBe(false);
+  });
+
+  it("only 30034 blocks: another undelivered code leaves the destination sendable", async () => {
+    await send24hReminderSmsToClient(reminder(US_TO));
+    await statusCallback(lastRow(), US_TO, "undelivered", "30003");
+    providerCalls = [];
+    const second = await send2hReminderSmsToClient(reminder(US_TO));
+    expect(second.ok).toBe(true);
+    expect(providerCalls).toEqual([US_TO]);
+    expect(db.rpcs).not.toContain("record_sms_destination_block");
+  });
+
+  it("a delivered callback writes no block", async () => {
+    await send24hReminderSmsToClient(reminder(CA_TO));
+    await statusCallback(lastRow(), CA_TO, "delivered");
+    expect(db.rpcs).not.toContain("record_sms_destination_block");
+    expect(db.blocks.size).toBe(0);
+  });
+
+  it("a retried 30034 callback (stale) still writes the block", async () => {
+    await send24hReminderSmsToClient(reminder(US_TO));
+    db.blockWriteError = true;
+    await statusCallback(lastRow(), US_TO, "undelivered", "30034");
+    expect(db.blocks.size).toBe(0);
+    db.blockWriteError = false;
+    const retry = await statusCallback(lastRow(), US_TO, "undelivered", "30034");
+    expect(retry.status).toBe(200);
+    expect(db.blocks.size).toBe(1);
+  });
+
+  it("the sender and destination are noted on the ledger row before the provider is called", async () => {
+    await send24hReminderSmsToClient(reminder(US_TO));
+    expect(rpcsAtProviderCall).toHaveLength(1);
+    expect(rpcsAtProviderCall[0].slice(-2)).toEqual(["begin_appointment_sms_message", "note_sms_send_destination"]);
+    expect(db.ledger.get(lastRow())?.noted).toEqual({ sender: SENDER, to: US_TO });
+  });
+
+  it("the number that was texted is blocked, even when the callback names another number and the sender has changed", async () => {
+    const OTHER = "+12125550188";
+    await send24hReminderSmsToClient(reminder(US_TO));
+    process.env.TWILIO_FROM_NUMBER = "+15550002222";
+    await statusCallback(lastRow(), OTHER, "undelivered", "30034", "+15550002222");
+    process.env.TWILIO_FROM_NUMBER = SENDER;
+    providerCalls = [];
+    const old = await send2hReminderSmsToClient(reminder(US_TO));
+    expect(old).toMatchObject({ skipped: true, reason: "destination_blocked" });
+    const fresh = await send2hReminderSmsToClient(reminder(OTHER));
+    expect(fresh.ok).toBe(true);
+    expect(providerCalls).toEqual([OTHER]);
+  });
+
+  it("a ledger row with no send note writes no block", async () => {
+    db.ledger.set("00000000-0000-4000-8000-0000000000aa", { studio: STUDIO, status: "claimed", code: null });
+    const res = await statusCallback("00000000-0000-4000-8000-0000000000aa", US_TO, "undelivered", "30034");
+    expect(res.status).toBe(200);
+    expect(db.blocks.size).toBe(0);
+    expect(logs.join("\n")).toMatch(/"result":"no_destination"/);
+  });
+
+  it("a hung block write is cut off after about a second and the callback still answers 200", async () => {
+    await send24hReminderSmsToClient(reminder(US_TO));
+    db.blockWriteHangs = true;
+    const started = Date.now();
+    const res = await statusCallback(lastRow(), US_TO, "undelivered", "30034");
+    const took = Date.now() - started;
+    expect(res.status).toBe(200);
+    expect(took).toBeGreaterThanOrEqual(900);
+    expect(took).toBeLessThan(3_000);
+    expect(logs.join("\n")).toMatch(/sms_destination_block_record_failed[^\n]*"shape":"timeout"/);
+  });
+
+  it("a waitlist invitation to a blocked destination is settled skipped with zero provider calls", async () => {
+    await blockUsDestination();
+    const settles: Array<Record<string, unknown>> = [];
+    const base = fakeAdmin();
+    const admin = {
+      rpc(fn: string, args: Record<string, unknown>) {
+        if (fn === "claim_waitlist_invitation_sms") {
+          return Promise.resolve({
+            data: [{
+              result: "claimed",
+              message_id: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10",
+              phone: US_TO,
+              sms_consent_at: "2026-09-01T00:00:00Z",
+              sms_opted_out_at: null,
+              mobile_verified_at: "2026-09-01T00:05:00Z",
+              expires_at: "2026-12-21T17:00:00.000Z",
+            }],
+            error: null,
+          });
+        }
+        if (fn === "settle_sms_message") settles.push(args);
+        return base.rpc(fn, args);
+      },
+    } as unknown as SupabaseClient;
+    const out = await sendWaitlistInvitationSms({
+      admin,
+      studio: { id: STUDIO, name: "Test Studio", timezone: "America/Toronto" },
+      invitationId: "inv-1",
+      invitationUrl: "https://hone.care/invitation/x",
+      phoneSuppression: async () => ({ ok: true, suppressed: false }),
+    });
+    expect(out).toEqual({ state: "skipped", reason: "destination_blocked" });
+    expect(settles).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "destination_blocked" })]);
+    expect(providerCalls).toEqual([]);
+  });
+});
+
+describe("before 0449 is applied, everything behaves as today", () => {
+  it("a missing block command: the reminder sends, the 30034 callback is acknowledged, nothing is logged as failed", async () => {
+    db.missing = true;
+    const first = await send24hReminderSmsToClient(reminder(US_TO));
+    expect(first.ok).toBe(true);
+    const res = await statusCallback(lastRow(), US_TO, "undelivered", "30034");
+    expect(res.status).toBe(200);
+    const second = await send2hReminderSmsToClient(reminder(US_TO));
+    expect(second.ok).toBe(true);
+    expect(providerCalls).toEqual([US_TO, US_TO]);
+    expect(logs.join("\n")).not.toMatch(/sms_(destination_block_(check|record)|send_destination_note)_failed/);
+  });
+
+  it("a failing block read sends anyway (cost control, not consent) and logs the failure", async () => {
+    await blockUsDestination();
+    db.blockReadError = true;
+    const second = await send2hReminderSmsToClient(reminder(US_TO));
+    expect(second.ok).toBe(true);
+    expect(providerCalls).toEqual([US_TO]);
+    expect(logs.join("\n")).toMatch(/sms_destination_block_check_failed/);
+  });
+
+  it("a failing block write never fails the callback", async () => {
+    await send24hReminderSmsToClient(reminder(US_TO));
+    db.blockWriteError = true;
+    const res = await statusCallback(lastRow(), US_TO, "undelivered", "30034");
+    expect(res.status).toBe(200);
+  });
+});

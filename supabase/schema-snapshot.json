@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 316,
+    "count": 317,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "3f6a9ebff21ca8bc5b9a61c885e0fdb2cd19f26d062f9a45193bdde326b03ff7"
+    "sha256": "69ad7a2170ba939d21f6ff3e2e49ab36dbe600aecc9f5a4cf79729b8d6854f1d"
   },
   "public": {
     "tables": [
@@ -102,7 +102,9 @@
       "session_blocks",
       "session_copy_operations",
       "sessions",
+      "sms_destination_blocks",
       "sms_outbound_messages",
+      "sms_send_destinations",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
@@ -290,6 +292,7 @@
       "client_note_drafts_guard",
       "client_note_drafts_set_studio_id",
       "client_personal_notes_set_studio_id",
+      "clients_erase_sms_destination",
       "clients_erase_waitlist_decline_answers",
       "clients_identity_guard",
       "clients_portrait_integrity",
@@ -463,6 +466,7 @@
       "my_pending_invitation",
       "my_pending_invitations",
       "new_client_waitlist_entries_erase_on_remove",
+      "new_client_waitlist_entries_erase_sms_destination",
       "new_client_waitlist_entries_record_event",
       "new_client_waitlist_entries_server_timestamps",
       "new_client_waitlist_entries_transition_guard",
@@ -471,6 +475,7 @@
       "new_client_waitlist_invitations_no_delete",
       "new_client_waitlist_invitations_server_timestamps",
       "new_client_waitlist_resolve_owner",
+      "note_sms_send_destination",
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
@@ -570,6 +575,7 @@
       "record_setup_group_in_scope",
       "record_setup_submission_with_identity",
       "record_sms_delivery_status",
+      "record_sms_destination_block",
       "record_sms_result",
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",
@@ -690,6 +696,9 @@
       "setup_capture_history_for_block",
       "setup_readings_for_block",
       "show_studio_service",
+      "sms_destination_blocked",
+      "sms_destination_digest",
+      "sms_destination_erase_for_number",
       "sms_normalized_phone",
       "sms_outbound_messages_identity_guard",
       "sms_outbound_messages_open_incident",
