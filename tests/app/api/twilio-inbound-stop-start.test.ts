@@ -407,6 +407,8 @@ describe("deploy before apply: 0410 not applied yet (review P1 / P3)", () => {
     expect(await res.text()).not.toContain("<Message>");
     expect(h.stamps).toEqual([]);
     expect(h.alerts).toEqual([]);
+    const events = vi.mocked(console.log).mock.calls.map((c) => JSON.parse(String(c[0])).event);
+    expect(events.at(-1)).toBe("twilio_inbound_start_not_applied");
   });
   it("control: any other ledger error on STOP still answers 500 after stamping (fails closed, Twilio retries)", async () => {
     h.keywordError = true;
