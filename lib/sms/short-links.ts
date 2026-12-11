@@ -231,19 +231,26 @@ async function lookup(admin: SupabaseClient, shortId: unknown): Promise<SmsShort
   }
 }
 
-// Constraint: one short link for the appointment's intake and manage links; null keeps both long links.
+// Constraint: a manage short link expires at the appointment start, or earlier if its signed token does.
 export async function issueAppointmentSmsLink(args: {
   admin: SupabaseClient;
   studioId: string;
   intakeUrl: string | null;
   manageUrl: string | null;
+  appointmentStartsAt: Date;
 }): Promise<string | null> {
   const targets: SmsShortLinkTarget[] = [];
-  for (const [kind, longUrl] of [["intake", args.intakeUrl], ["manage", args.manageUrl]] as const) {
-    if (!longUrl) continue;
-    const expiresAt = signedTokenExpiry(longUrl);
+  if (args.intakeUrl) {
+    const expiresAt = signedTokenExpiry(args.intakeUrl);
     if (!expiresAt) return null;
-    targets.push({ kind, longUrl, expiresAt });
+    targets.push({ kind: "intake", longUrl: args.intakeUrl, expiresAt });
+  }
+  if (args.manageUrl) {
+    const startsAt = args.appointmentStartsAt;
+    if (Number.isNaN(startsAt.getTime())) return null;
+    const signed = signedTokenExpiry(args.manageUrl);
+    const expiresAt = signed && signed.getTime() < startsAt.getTime() ? signed : startsAt;
+    targets.push({ kind: "manage", longUrl: args.manageUrl, expiresAt });
   }
   if (targets.length === 0) return null;
   const purpose: SmsShortLinkPurpose = targets.length === 2 ? "appointment" : targets[0].kind === "intake" ? "intake" : "manage";

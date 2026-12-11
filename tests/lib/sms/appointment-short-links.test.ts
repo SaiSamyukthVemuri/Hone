@@ -5,6 +5,7 @@ vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppressio
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 import { sendBookingConfirmationSmsToClient, send24hReminderSmsToClient } from "@/lib/sms/send-appointment";
 import { generateCancellationToken } from "@/lib/booking/tokens";
+import { generateAppointmentToken } from "@/lib/booking/appointment-token";
 import { generateIntakeToken } from "@/lib/intake/tokens";
 import { openSmsShortLink } from "@/lib/sms/short-links";
 import { buildBookingConfirmationSms } from "@/lib/sms/templates";
@@ -92,6 +93,34 @@ describe("appointment texts carry short links once 0448 exists", () => {
     expect(openSmsShortLink(found[0][1], row, startsAt.getTime() + 1)?.destinations).toEqual([{ kind: "intake", path: new URL(intakeUrl).pathname }]);
     const order = h.rpcs.map((c) => c.fn);
     expect(order.indexOf("issue_sms_short_link")).toBeGreaterThan(order.indexOf("claim_sms_send"));
+  });
+
+  it("an online booking, portal rebook or reschedule confirmation, whose manage link carries a random unsigned token, also goes out with ONE short link that expires at the appointment's start", async () => {
+    const randomManage = `https://hone.care/manage/${generateAppointmentToken()}`;
+    expect(await confirm({ manageUrl: randomManage })).toEqual({ ok: true, messageSid: SID });
+    const found = [...body().matchAll(SHORT)];
+    expect(found).toHaveLength(1);
+    expect(body()).not.toContain("/manage/");
+    expect(body()).not.toContain("/intake/");
+    expect(issues()).toEqual([expect.objectContaining({ p_purpose: "appointment", p_expires_at: intakeExpires.toISOString() })]);
+    const row = { purpose: "appointment", nonce: issues()[0].p_nonce, ciphertext: issues()[0].p_ciphertext };
+    expect(openSmsShortLink(found[0][1], row)?.destinations).toEqual([
+      { kind: "intake", path: new URL(intakeUrl).pathname },
+      { kind: "manage", path: new URL(randomManage).pathname },
+    ]);
+    expect(openSmsShortLink(found[0][1], row, startsAt.getTime() + 1)?.destinations).toEqual([{ kind: "intake", path: new URL(intakeUrl).pathname }]);
+  });
+
+  it("a manage-only confirmation with a random unsigned token gets a manage short link that expires at the appointment's start", async () => {
+    await confirm({ intakeUrl: null, manageUrl: `https://hone.care/manage/${generateAppointmentToken()}` });
+    expect([...body().matchAll(SHORT)]).toHaveLength(1);
+    expect(issues()).toEqual([expect.objectContaining({ p_purpose: "manage", p_expires_at: startsAt.toISOString() })]);
+  });
+
+  it("a signed manage token that expires before the appointment caps the short link at the token's own expiry", async () => {
+    const earlier = new Date(startsAt.getTime() - 3_600_000);
+    await confirm({ intakeUrl: null, manageUrl: `https://hone.care/manage/${generateCancellationToken("3f2b9c1e-8a7d-4c6b-9e5f-1a2b3c4d5e6f", earlier)}` });
+    expect(issues()).toEqual([expect.objectContaining({ p_purpose: "manage", p_expires_at: earlier.toISOString() })]);
   });
 
   it("issues nothing for a text the consent gate skips", async () => {

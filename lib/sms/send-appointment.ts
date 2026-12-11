@@ -269,6 +269,7 @@ export async function sendBookingConfirmationSmsToClient(
         studioId: input.studio.id,
         intakeUrl: input.intakeUrl,
         manageUrl,
+        appointmentStartsAt: input.startsAt,
       });
       return buildBookingConfirmationSms({
         studioName: input.studio.name,
@@ -409,7 +410,13 @@ async function sendReminder(
     const build = smsType === "reminder_24h" ? build24hReminderSms : build2hReminderSms;
     const manageUrl = smsManageUrlFor(args.studio, args.manageUrlFor(startsAt));
     const intakeUrl = args.intakeUrl ?? null;
-    const shortUrl = await issueAppointmentSmsLink({ admin: args.admin, studioId: args.studio.id, intakeUrl, manageUrl });
+    const shortUrl = await issueAppointmentSmsLink({
+      admin: args.admin,
+      studioId: args.studio.id,
+      intakeUrl,
+      manageUrl,
+      appointmentStartsAt: startsAt,
+    });
     const body = build({
       studioName: args.studio.name,
       startsAt,
