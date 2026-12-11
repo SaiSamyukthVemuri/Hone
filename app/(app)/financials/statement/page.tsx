@@ -2,6 +2,7 @@ import { type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { localDateString } from "@/lib/booking/tz";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
+import { quickbooksDateFormat } from "@/lib/finance/quickbooks-export";
 import { parsePageParam } from "@/lib/finance/statement-paging";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { resolveStatementMonth, yearMonthOf } from "@/lib/finance/statement-period";
@@ -49,6 +50,8 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
         tabs={<StatementsTabs active="studio" month={month} />}
         studioName={studio.name}
         finder={finder}
+        studioId={studio.id}
+        quickbooksDateFormat={quickbooksDateFormat(jurisdiction.ok ? jurisdiction.jurisdiction.country : null)}
       />
     </div>
   );

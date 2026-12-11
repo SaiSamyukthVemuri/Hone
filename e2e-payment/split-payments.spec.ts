@@ -318,3 +318,62 @@ test("click order 2: a transfer and a card for the same $75 submitted at the sam
   if (pending.length === 1) expect(pis()).toHaveLength(piBefore); // the transfer won: ZERO new Stripe attempts for the reserved amount
   await other.close();
 });
+
+// HON-206 slice 2: a $225 card charge refunded in full, then a new $60 charge on the same visit. The new charge is a NEW attempt on the bill; the
+// refunded row is never moved back, and the visit history reads charged, refunded, charged again.
+test("charge again after a full refund: a new $60 attempt, the refunded $225 row untouched, history in order", async ({ page }, testInfo) => {
+  await loginAsOwner(page, seed);
+  await page.goto("/dashboard");
+  let modal = await openCheckout(page);
+  await expect(modal.getByTestId("charge-again-offer")).toHaveCount(0);
+  await modal.getByPlaceholder(/note explaining the session payment/i).fill("E2E charge-again first payment");
+  await modal.getByRole("button", { name: /checkout with stripe/i }).click();
+  await modal.getByRole("button", { name: /^run charge$/i }).click();
+  await modal.getByRole("button", { name: `Confirm Stripe charge · ${money(22500)}`, exact: true }).click();
+  await expect.poll(async () => (await attempts()).map((a) => a.status), { timeout: 30_000 }).toEqual(["succeeded"]);
+  const [first] = await attempts();
+  // The fake lane cannot answer a legacy full refund with the charge's currency, so Hone's own refund outcome is written as 0240's action_response branch writes it.
+  await adminQuery(
+    `update public.payment_charge_attempts set stripe_refund_id = $2, stripe_refund_status = 'succeeded', refund_status = 'succeeded',
+       refund_amount_cents = amount_cents, refunded_at = now() where id = $1`,
+    [first.id, `re_test_charge_again_${seed.scenario.runId}`],
+  );
+  const firstRow = async () => (await adminQuery(`select to_jsonb(a) - 'updated_at' as r from public.payment_charge_attempts a where id = $1`, [first.id])).rows[0].r;
+  await expect.poll(async () => (await firstRow()).receipt_status, { timeout: 30_000 }).toBe("sent");
+  const before = await firstRow();
+  expect(before).toMatchObject({ status: "succeeded", refund_status: "succeeded", refund_amount_cents: 22500, visit_bill_id: null });
+
+  await page.goto("/dashboard");
+  modal = await openCheckout(page);
+  const offer = modal.getByTestId("charge-again-offer");
+  await expect(offer).toBeVisible();
+  await expect(modal.getByTestId("split-offer")).toHaveCount(0);
+  await offer.getByTestId("checkout-final-fee").fill("60.00");
+  await offer.getByTestId("checkout-fee-reason").fill("Session ran short");
+  await offer.getByRole("button", { name: "Charge again", exact: true }).click();
+  const panel = modal.getByTestId("split-visit-payments");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("split-balance")).toContainText(`Bill total${money(6000)}`);
+  await amount(panel, "60.00");
+  await panel.getByRole("button", { name: `Charge card ${money(6000)}`, exact: true }).click();
+  await expect.poll(async () => (await attempts()).map((a) => [a.amount_cents, a.status]), { timeout: 30_000 }).toEqual([[22500, "succeeded"], [6000, "succeeded"]]);
+
+  const rows = (await adminQuery(`select id, visit_bill_id, stripe_idempotency_key from public.payment_charge_attempts where appointment_id = $1 and charge_reason = 'session_payment' order by created_at`, [seed.appointmentId])).rows;
+  expect(rows[1].visit_bill_id).not.toBeNull();
+  expect(rows[1].stripe_idempotency_key).not.toBe(rows[0].stripe_idempotency_key);
+  expect(await firstRow()).toEqual(before);
+  expect(pis()).toHaveLength(2);
+  expect(refundsAtStripe()).toHaveLength(0);
+
+  await page.reload();
+  modal = await openCheckout(page);
+  const history = modal.getByTestId("split-history").getByRole("listitem");
+  await expect(history).toHaveCount(3);
+  await expect(history.nth(0)).toContainText("Earlier card payment (outside this bill)");
+  await expect(history.nth(0)).toContainText(money(22500));
+  await expect(history.nth(1)).toContainText("Earlier card payment refunded (outside this bill)");
+  await expect(history.nth(1)).toContainText(`−${money(22500)}`);
+  await expect(history.nth(2)).toContainText(/Card|Test payment/);
+  await expect(history.nth(2)).toContainText(money(6000));
+  await shot(page, testInfo, "charge-again-history");
+});

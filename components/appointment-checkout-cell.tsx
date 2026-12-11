@@ -27,10 +27,17 @@ type AppointmentCheckoutProps = {
   dashboardCardOnFile?: CardOnFileStatus | null;
   buttonClassName?: string;
   billed?: boolean;
+  refundReviewedNote?: string | null;
 };
 
-export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, buttonClassName, ...visit }: AppointmentCheckoutProps) {
-  const outcome = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} />;
+export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, buttonClassName, refundReviewedNote, ...visit }: AppointmentCheckoutProps) {
+  const decided = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} />;
+  const outcome = refundReviewedNote && visit.paymentState !== "refund_needs_review" ? (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {decided}
+      <span data-testid="appointment-payment-refund-reviewed" className="text-xs text-neutral-600 dark:text-neutral-400">{refundReviewedNote}</span>
+    </span>
+  ) : decided;
   if (dashboardStartsAt && (visit.status === "confirmed" || visit.status === "completed")) {
     return (
       <DashboardCheckoutEntry

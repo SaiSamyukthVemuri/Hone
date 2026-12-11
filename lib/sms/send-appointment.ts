@@ -72,7 +72,7 @@ function smsAttemptForLog(value: unknown): number | null {
 const SMS_LOG_FAILURES = new Set([
   "twilio_timeout", "twilio_network", "twilio_unreachable", "twilio_unreadable_success",
   "twilio_not_configured", "twilio_missing_sender", "twilio_invalid_sender",
-  "sms_fenced_non_production", "sms_render_failed", "reminder_claim_unavailable",
+  "sms_fenced_non_production", "sms_destination_unsupported", "sms_render_failed", "reminder_claim_unavailable",
   "sms_send_unknown", "sms_send_exception",
 ]);
 function smsFailureForLog(value: unknown): string {
