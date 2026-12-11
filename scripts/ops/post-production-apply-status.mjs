@@ -61,15 +61,16 @@ export function versionQuery(versions) {
   return `select version from supabase_migrations.schema_migrations where version in (${versions.map((v) => `'${v}'`).join(", ")});`;
 }
 
-function run(cmd, args) {
-  return execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 << 20 });
+export const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+export function runnerIn(root) {
+  return (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 << 20 });
 }
 
-function main(argv, env) {
+export function main(argv, env, { root = REPO_ROOT, run = runnerIn(root), now = () => new Date(), log = console.log } = {}) {
   const ci = refuseInCi(env);
   if (ci) throw new Error(ci);
   const args = parseArgs(argv);
-  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const head = () => JSON.parse(run("gh", ["pr", "view", args.pr, "--json", "headRefOid,state"]));
   const pr = head();
   if (pr.state !== "OPEN") throw new Error(`#${args.pr} is ${pr.state}, not OPEN`);
@@ -79,18 +80,18 @@ function main(argv, env) {
   const versions = versionsFromReceipt(Buffer.from(String(blob.content), "base64").toString("utf8"));
   const linked = readFileSync(path.join(root, "supabase/.temp/project-ref"), "utf8").trim();
   if (linked !== args.projectRef) throw new Error("the linked project is not the expected one; refusing");
-  const readAt = new Date().toISOString().replace(/\.[0-9]{3}Z$/, "Z");
-  const rows = rowsFromQueryOutput(run("supabase", ["db", "query", "--linked", versionQuery(versions)]));
+  const readAt = now().toISOString().replace(/\.[0-9]{3}Z$/, "Z");
+  const rows = rowsFromQueryOutput(run("supabase", ["db", "query", "--linked", "--workdir", root, versionQuery(versions)]));
   const missing = missingVersions(versions, rows);
   if (missing.length) throw new Error(`production does not list ${missing.join(", ")} in schema_migrations; refusing to post`);
   const description = statusDescription(versions, readAt);
   if (head().headRefOid !== args.sha) throw new Error(`#${args.pr} head moved while checking; refusing`);
   if (args.dryRun) {
-    console.log(`dry run: would post ${CONTEXT} success on ${args.sha}: ${description}`);
+    log(`dry run: would post ${CONTEXT} success on ${args.sha}: ${description}`);
     return;
   }
   run("gh", ["api", "--method", "POST", `repos/${repo}/statuses/${args.sha}`, "-f", "state=success", "-f", `context=${CONTEXT}`, "-f", `description=${description}`]);
-  console.log(`posted ${CONTEXT} success on ${args.sha}: ${description}`);
+  log(`posted ${CONTEXT} success on ${args.sha}: ${description}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

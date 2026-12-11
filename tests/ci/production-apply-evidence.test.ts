@@ -42,9 +42,22 @@ const receipt = (over: Record<string, unknown> = {}) =>
 const status = (state: string, description: string, login = "SaiSamyukthVemuri") => ({ context: "hone/production-apply", state, description, creator: { login } });
 const statusesAt = (sha: string, list: unknown[]) => ({ [`/commits/${sha}/statuses?per_page=100`]: { body: list } });
 const GOOD = "applied: 0454 read: 2026-12-11T20:00:00Z";
-function pr(files: string[], over: Fixture = {}, migrationText = APPLY_FIRST): Fixture {
+const MB = "d".repeat(40);
+const BASE_MIGRATIONS: Record<string, string> = { "0453_refund_review_per_failure.sql": "blob-0453" };
+function trees(commit: string, names: Record<string, string>): Fixture {
   return {
-    [`/compare/${BASE}...${HEAD}`]: { body: { files: files.map((filename) => ({ filename, status: "added" })) } },
+    [`/git/trees/${commit}`]: { body: { tree: [{ path: "app", type: "tree", sha: `${commit}-app` }, { path: "supabase", type: "tree", sha: `${commit}-sb` }] } },
+    [`/git/trees/${commit}-sb`]: { body: { tree: [{ path: "migrations", type: "tree", sha: `${commit}-m` }, { path: "config.toml", type: "blob", sha: "cfg" }] } },
+    [`/git/trees/${commit}-m`]: { body: { tree: Object.entries(names).map(([p, sha]) => ({ path: p, type: "blob", sha })) } },
+  };
+}
+function pr(files: string[], over: Fixture = {}, migrationText = APPLY_FIRST, base: Record<string, string> = BASE_MIGRATIONS): Fixture {
+  const head = { ...base };
+  for (const f of files) if (/^supabase\/migrations\/[^/]+\.sql$/.test(f)) head[path.basename(f)] = `blob-new-${path.basename(f)}`;
+  return {
+    [`/compare/${BASE}...${HEAD}`]: { body: { merge_base_commit: { sha: MB }, files: files.map((filename) => ({ filename, status: "added" })) } },
+    ...trees(MB, base),
+    ...trees(HEAD, head),
     [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "requires_apply_first", deploy_before_apply_reason: "x" }),
     [at(M454)]: b64(migrationText),
     [at(M453)]: b64(PLAIN),
@@ -71,7 +84,7 @@ function gate(fx: Fixture, env: Record<string, string> = {}) {
 }
 const SHIPS = ["lib/export/studio-export.ts", M454, "docs/production/pending-releases/7.json"];
 describe("deploy before apply: the production-apply evidence gate", () => {
-  it("#2206 reproduced: its receipt had no field, yet the header plus shipped code holds it until the status exists", () => {
+  it("#2206 reproduced: its receipt had no field, yet its apply-first header holds it until the status exists", () => {
     const original = pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt(), ...statusesAt(HEAD, []) });
     const r = gate(original);
     expect(r.code).toBe(1);
@@ -82,11 +95,22 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(gate({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }).code).toBe(0);
     expect(gate({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", "applied: 0454 read: 2026-12-11T20:00:00.123Z")]) }).code).toBe(0);
   });
-  it("a migration-only PR marked safe merges without a status, even with an apply-first header", () => {
-    const fx = pr([M454, "supabase/rollbacks/0454_x.down.sql", "tests/db/x.db.test.ts", "supabase/schema-snapshot.json", "docs/production/pending-releases/7.json"], {
-      [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }),
-    });
-    expect(gate(fx).code).toBe(0);
+  const SAFE = { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+  const MIGRATION_ONLY = [M454, "supabase/rollbacks/0454_x.down.sql", "tests/db/x.db.test.ts", "supabase/schema-snapshot.json", "docs/production/pending-releases/7.json"];
+  it("split PR A: a migration-only PR whose header orders apply-first is held without the status, even when marked safe", () => {
+    const r = gate({ ...pr(MIGRATION_ONLY, SAFE), ...statusesAt(HEAD, []) });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/no hone\/production-apply status on a{40}: 0454 must be applied/);
+    expect(gate({ ...pr(MIGRATION_ONLY, SAFE), ...statusesAt(HEAD, [status("success", GOOD)]) }).code).toBe(0);
+  });
+  it("split PR B: an app PR with no migration passes, because its base can only hold 0454 after A's apply", () => {
+    const merged = { ...BASE_MIGRATIONS, "0454_export_client_intake_forms.sql": "blob-new-0454_export_client_intake_forms.sql" };
+    const r = gate({ ...pr(["lib/export/studio-export.ts"], { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [] }) }, APPLY_FIRST, merged), ...statusesAt(HEAD, []) });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/adds or changes no migration/);
+  });
+  it("a backward-compatible migration without an apply-first header may be safe and merge before any apply", () => {
+    expect(gate({ ...pr(MIGRATION_ONLY, SAFE, PLAIN), ...statusesAt(HEAD, []) }).code).toBe(0);
   });
   it("safe with shipped code passes when no header orders apply-first", () => {
     const fx = pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN);
@@ -95,6 +119,7 @@ describe("deploy before apply: the production-apply evidence gate", () => {
   it("a PR without migrations passes, with or without a receipt", () => {
     expect(gate(pr(["app/page.tsx"])).code).toBe(0);
     expect(gate(pr(["docs/production/current-state.md"], { [at("docs/production/pending-releases/7.json")]: false })).code).toBe(0);
+    expect(gate(pr(["app/page.tsx"])).out).toMatch(/adds or changes no migration/);
   });
   it("not a pull request: nothing to check", () => {
     expect(gate({ __throw: true }, { APPLY_EVENT: "push" }).code).toBe(0);
@@ -155,11 +180,23 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.out).toMatch(/no hone\/production-apply status/);
     expect(r.read).not.toMatch(/migration-ledger|migration-state/);
   });
-  it("a diff too large to list falls back to the receipt's migrations and treats the diff as shipping", () => {
-    const many = Array.from({ length: 300 }, (_, i) => `lib/f${i}.ts`);
-    const fx = pr(many, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) });
-    expect(gate({ ...fx, ...statusesAt(HEAD, []) }).out).toMatch(/no hone\/production-apply status/);
-    expect(gate({ ...fx, ...statusesAt(HEAD, [status("success", GOOD)]) }).code).toBe(0);
+  it("lists migrations from the trees with no file-count limit: an edited migration counts, a deleted one does not", () => {
+    const edited = { ...pr([]), ...trees(HEAD, { "0453_refund_review_per_failure.sql": "blob-edited" }), ...statusesAt(HEAD, []) };
+    expect(gate(edited).out).toMatch(/0453 must be applied/);
+    const deleted = { ...pr([]), ...trees(HEAD, {}), ...statusesAt(HEAD, []) };
+    expect(gate(deleted).out).toMatch(/adds or changes no migration/);
+    const many = Array.from({ length: 400 }, (_, i) => `lib/f${i}.ts`);
+    const big = { ...pr([...many, M454], { [`/compare/${BASE}...${HEAD}`]: { body: { merge_base_commit: { sha: MB } } } }), ...statusesAt(HEAD, []) };
+    expect(gate(big).out).toMatch(/0454 must be applied/);
+  });
+  it.each([
+    ["a truncated tree", { [`/git/trees/${HEAD}-m`]: { body: { tree: [], truncated: true } } }, /tree .* is unreadable/],
+    ["no merge base", { [`/compare/${BASE}...${HEAD}`]: { body: { files: [] } } }, /no merge base/],
+    ["a tree API error", { [`/git/trees/${MB}`]: { status: 500, body: {} } }, /returned HTTP 500/],
+  ])("fails closed on %s", (_n, over, why) => {
+    const r = gate({ ...pr([M454], over as Fixture), ...statusesAt(HEAD, [status("success", GOOD)]) });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(why as RegExp);
   });
   it("the inline header rule agrees with scripts/deploy-before-apply.mjs on every repository migration", () => {
     const src = /function declaresApplyFirst\(sql\) \{[\s\S]*?\n\}\n/.exec(STEP!.script)?.[0];

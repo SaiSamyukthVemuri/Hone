@@ -1,7 +1,4 @@
-import { classify, dependenciesFor } from "./classify-changes.mjs";
-
 export const RECEIPT_DOCS = "docs/production/pending-releases/README.md and CLAUDE.md §2 (Deploy before apply)";
-const NON_SHIPPING = [/^tests\//, /^e2e[a-z-]*\//, /^\.github\//, /^scripts\//, /^playwright(\.[\w.-]+)?\.config\./, /^vitest(\.[\w.-]+)?\.config\./, /^eslint\.config\./];
 
 export function leadingComment(sql) {
   const out = [];
@@ -31,15 +28,7 @@ export function declaresApplyFirst(sql) {
   });
 }
 
-let cachedDeps = null;
-export function shippingPaths(changed, deps) {
-  const candidates = changed.filter((f) => !NON_SHIPPING.some((re) => re.test(f)));
-  if (!candidates.length) return [];
-  const d = deps ?? (cachedDeps ??= dependenciesFor());
-  return candidates.filter((f) => classify([f], d).application);
-}
-
-export function checkDeployFields(file, receipt, declared, { migrationText, shipping }) {
+export function checkDeployFields(file, receipt, declared, { migrationText }) {
   const mode = receipt.deploy_before_apply;
   if (!declared.length) {
     if (mode !== undefined || receipt.deploy_before_apply_reason !== undefined) {
@@ -55,11 +44,10 @@ export function checkDeployFields(file, receipt, declared, { migrationText, ship
     };
   }
   const applyFirst = declared.filter((m) => declaresApplyFirst(migrationText(m) ?? ""));
-  const ships = mode === "safe" && applyFirst.length ? shipping() : [];
-  if (ships.length) {
+  if (mode === "safe" && applyFirst.length) {
     return {
       ok: false,
-      reason: `${file}: ${applyFirst.join(", ")} orders its apply BEFORE the application ships, and this PR ships ${ships.slice(0, 3).join(", ")}${ships.length > 3 ? ", ..." : ""}, so deploy_before_apply must be "requires_apply_first" (or split the migration into its own PR); see ${RECEIPT_DOCS}`,
+      reason: `${file}: ${applyFirst.join(", ")} orders its apply BEFORE the application ships, so deploy_before_apply must be "requires_apply_first" and the PR merges only after the apply; see ${RECEIPT_DOCS}`,
     };
   }
   if (mode === "requires_apply_first" && !applyFirst.length) {

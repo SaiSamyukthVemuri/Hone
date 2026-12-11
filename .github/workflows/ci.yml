@@ -1940,24 +1940,24 @@ jobs:
           esac
 
       # Deploy before apply (#2206; Sam, 2026-12-11). The gate is required through
-      # this always-running aggregator, so no new check name. It decides that a PR
-      # needs its migrations in production before it merges when the receipt says
-      # "requires_apply_first", or when a changed migration's header orders its
-      # apply before the application AND the diff touches a path outside a short
-      # non-shipping list (stricter than classify-changes: unknown paths ship).
-      # Then the SAME head SHA must carry a `hone/production-apply` status from a
-      # trusted creator, newest one success, with the exact description
-      # "applied: <versions> read: <ISO time>" naming exactly the changed
-      # migrations. OPS posts it operator-side with
-      # scripts/ops/post-production-apply-status.mjs after a read-only production
-      # read; a new push is a new SHA with no status. The PR's own ledger and
-      # migration-state.json are never read. Anything missing, unreadable or
-      # untrusted fails closed. The THIRD sanctioned credential (CLAUDE.md §5):
-      # the job holds the workflow's own token with exactly contents and statuses
-      # READ, hands it to this ONE step through ONE env entry, checks out nothing
-      # and runs no repository code. Pinned in tests/ci/ci-config.test.ts; the
-      # behaviour in tests/ci/production-apply-evidence.test.ts. No heavy lane
-      # needs this job.
+      # this always-running aggregator, so no new check name. It lists the
+      # migrations the PR adds or changes from the git trees of the merge base and
+      # the head (no file-count limit). It holds the PR when the receipt says
+      # "requires_apply_first" OR any of those migrations' headers orders its apply
+      # before the application, whether or not the PR also ships code, so main
+      # never holds an unapplied apply-first migration. Then the SAME head SHA
+      # must carry a `hone/production-apply` status, every one from a trusted
+      # creator, the newest success, with the exact description
+      # "applied: <versions> read: <ISO time>" naming exactly those migrations.
+      # OPS posts it operator-side with scripts/ops/post-production-apply-status.mjs
+      # after a read-only production read; a new push is a new SHA with no status.
+      # The PR's own ledger and migration-state.json are never read. Anything
+      # missing, unreadable or untrusted fails closed. The THIRD sanctioned
+      # credential (CLAUDE.md §5): the job holds the workflow's own token with
+      # exactly contents and statuses READ, hands it to this ONE step through ONE
+      # env entry, checks out nothing and runs no repository code. Pinned in
+      # tests/ci/ci-config.test.ts; the behaviour in
+      # tests/ci/production-apply-evidence.test.ts. No heavy lane needs this job.
       - name: Production apply evidence
         env:
           APPLY_READ_TOKEN: ${{ github.token }}
@@ -1973,7 +1973,7 @@ jobs:
           const CONTEXT = "hone/production-apply";
           const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];
           const MIGRATION = /^supabase\/migrations\/([0-9]{4})_[^/]*\.sql$/;
-          const NON_SHIPPING = [/^supabase\/(migrations|rollbacks)\//, /^supabase\/schema-snapshot\.json$/, /^tests\//, /^e2e[a-z-]*\//, /^docs\//, /^[^/]+\.md$/, /^\.github\//, /^scripts\//, /^(playwright|vitest)(\.[\w.-]+)?\.config\./, /^eslint\.config\./];
+          const MIGRATION_FILE = /^[0-9]{4}_[^/]*\.sql$/;
           const DESCRIPTION = /^applied: ([0-9]{4}(?:,[0-9]{4})*) read: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z)$/;
           const fail = (m) => {
             console.log(`::error title=${CONTEXT}::${m}`);
@@ -2036,37 +2036,43 @@ jobs:
             });
           }
           const compare = await get(`/compare/${BASE}...${HEAD}`);
-          const files = compare && Array.isArray(compare.files) ? compare.files : null;
-          const truncated = files === null || files.length >= 300;
-          const receiptFile = `docs/production/pending-releases/${PR}.json`;
-          const blob = await get(`/contents/${receiptFile}?ref=${HEAD}`, { allow404: true });
-          let receipt = null;
-          if (blob !== null) {
-            try {
-              receipt = JSON.parse(Buffer.from(String(blob.content), "base64").toString("utf8"));
-            } catch {
-              fail(`${receiptFile} at ${HEAD} is unreadable`);
+          const mergeBase = String(compare && compare.merge_base_commit && compare.merge_base_commit.sha);
+          if (!/^[0-9a-f]{40}$/.test(mergeBase)) fail("the compare API gave no merge base");
+          async function migrationBlobs(commit) {
+            let sha = commit;
+            for (const part of ["supabase", "migrations"]) {
+              const listing = await get(`/git/trees/${sha}`);
+              if (!listing || !Array.isArray(listing.tree) || listing.truncated) fail(`the tree ${sha} is unreadable`);
+              const entry = listing.tree.find((t) => t && t.path === part && t.type === "tree");
+              if (!entry) return new Map();
+              sha = entry.sha;
             }
-            if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) fail(`${receiptFile} at ${HEAD} is not a JSON object`);
+            const listing = await get(`/git/trees/${sha}`);
+            if (!listing || !Array.isArray(listing.tree) || listing.truncated) fail(`the migrations tree ${sha} is unreadable`);
+            return new Map(listing.tree.filter((t) => t && t.type === "blob" && MIGRATION_FILE.test(String(t.path))).map((t) => [String(t.path), String(t.sha)]));
           }
-          let migrations;
-          if (!truncated) {
-            migrations = files.filter((f) => MIGRATION.test(String(f.filename)) && f.status !== "removed").map((f) => String(f.filename));
-          } else {
-            if (receipt === null || !Array.isArray(receipt.migrations)) fail(`the diff is too large to list and ${receiptFile} names no migrations`);
-            migrations = receipt.migrations.map(String).filter((m) => MIGRATION.test(m));
-          }
+          const before = await migrationBlobs(mergeBase);
+          const after = await migrationBlobs(HEAD);
+          const migrations = [...after].filter(([name, sha]) => before.get(name) !== sha).map(([name]) => `supabase/migrations/${name}`).sort();
           if (!migrations.length) {
             console.log("production apply evidence: this PR adds or changes no migration, nothing to hold");
             process.exit(0);
           }
-          if (receipt === null) fail(`${receiptFile} is missing at ${HEAD} while this PR changes ${migrations.join(", ")}`);
-          const shipping = truncated || files.some((f) => [f.filename, f.previous_filename].filter(Boolean).some((p) => !NON_SHIPPING.some((re) => re.test(String(p)))));
+          const receiptFile = `docs/production/pending-releases/${PR}.json`;
+          const blob = await get(`/contents/${receiptFile}?ref=${HEAD}`, { allow404: true });
+          if (blob === null) fail(`${receiptFile} is missing at ${HEAD} while this PR changes ${migrations.join(", ")}`);
+          let receipt = null;
+          try {
+            receipt = JSON.parse(Buffer.from(String(blob.content), "base64").toString("utf8"));
+          } catch {
+            fail(`${receiptFile} at ${HEAD} is unreadable`);
+          }
+          if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) fail(`${receiptFile} at ${HEAD} is not a JSON object`);
           let headerFirst = false;
           for (const m of migrations) if (declaresApplyFirst(await textAt(m))) headerFirst = true;
           const byReceipt = receipt.deploy_before_apply === "requires_apply_first";
-          if (!byReceipt && !(headerFirst && shipping)) {
-            console.log(`production apply evidence: deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no apply-first header ships with application code, nothing to hold`);
+          if (!byReceipt && !headerFirst) {
+            console.log(`production apply evidence: deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no changed migration orders its apply first, nothing to hold`);
             process.exit(0);
           }
           const versions = [...new Set(migrations.map((m) => MIGRATION.exec(m)[1]))].sort();

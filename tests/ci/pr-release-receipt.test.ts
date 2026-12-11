@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
-import { checkDeployFields, declaresApplyFirst, shippingPaths } from "../../scripts/deploy-before-apply.mjs";
+import { checkDeployFields, declaresApplyFirst } from "../../scripts/deploy-before-apply.mjs";
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_ONLY = /^docs\/production\//;
 const MIGRATION = /^supabase\/migrations\//;
@@ -45,7 +45,7 @@ export function checkPrReceipt(pr: number, changed: string[], text: string | nul
       reason: `${file}: migrations ${JSON.stringify(declared)} must equal the migration paths this PR changes ${JSON.stringify(actual)}`,
     };
   }
-  return checkDeployFields(file, o, declared, { migrationText, shipping: () => shippingPaths(changed) }) as Verdict;
+  return checkDeployFields(file, o, declared, { migrationText }) as Verdict;
 }
 const good = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ pr: 7, runtime: true, migrations: [], release_receipt: "01-ops/7-release-receipt.json", ...over });
@@ -104,8 +104,14 @@ describe("G1: PR-time pending-release receipt", () => {
     it("requires_apply_first passes pre-flight before the apply, so every lane runs before it", () => {
       expect(checkPrReceipt(7, SHIPS, r454({ deploy_before_apply: "requires_apply_first", ...why }), text(APPLY_FIRST))).toEqual({ ok: true });
     });
-    it("a migration-only PR may be safe even with an ORDER header (the split path)", () => {
-      expect(checkPrReceipt(7, [M454, "tests/db/x.db.test.ts", "supabase/rollbacks/0454_x.down.sql"], r454({ deploy_before_apply: "safe", ...why }), text(APPLY_FIRST))).toEqual({ ok: true });
+    it("split PRs: a migration-only PR with an apply-first header may not be safe, so it cannot merge before its apply", () => {
+      const v = checkPrReceipt(7, [M454, "tests/db/x.db.test.ts", "supabase/rollbacks/0454_x.down.sql"], r454({ deploy_before_apply: "safe", ...why }), text(APPLY_FIRST));
+      expect(v.ok === false && v.reason).toMatch(/must be "requires_apply_first"/);
+      expect(v.ok === false && v.reason).not.toMatch(/split/);
+      expect(checkPrReceipt(7, [M454, "tests/db/x.db.test.ts"], r454({ deploy_before_apply: "requires_apply_first", ...why }), text(APPLY_FIRST))).toEqual({ ok: true });
+    });
+    it("a backward-compatible migration without an apply-first header may be safe and merge first", () => {
+      expect(checkPrReceipt(7, [M454, "tests/db/x.db.test.ts"], r454({ deploy_before_apply: "safe", ...why }), text(PLAIN))).toEqual({ ok: true });
     });
     it("safe passes with shipping code when no header orders apply-first", () => {
       expect(checkPrReceipt(7, SHIPS, r454({ deploy_before_apply: "safe", ...why }), text(PLAIN))).toEqual({ ok: true });

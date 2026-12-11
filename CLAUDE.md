@@ -142,30 +142,34 @@ a number that changes. Historical apply records are **not** rewritten.
 
 ### Deploy before apply
 
-A PR that changes a migration sets `deploy_before_apply` in its pending-release
-receipt: `"safe"` (the app it ships works before the apply) or
+A PR that adds or changes a migration sets `deploy_before_apply` in its
+pending-release receipt: `"safe"` (the deployed app works before the apply) or
 `"requires_apply_first"`, plus a one-sentence `deploy_before_apply_reason`. A
-migration that must be in production before its app change ships says so in its
-leading comment block, spelled exactly
-`-- ORDER: apply this BEFORE the application change ships`. `records pre-flight`
-refuses `"safe"` when such a header ships with application code (a migration-only,
-backward-compatible PR may be `"safe"` and merge first), and refuses
-`"requires_apply_first"` without one.
+migration that must be in production before any app change that needs it says so
+in its leading comment block, spelled exactly
+`-- ORDER: apply this BEFORE the application change ships`. Such a header always
+means `"requires_apply_first"`, even in a migration-only PR: `records pre-flight`
+refuses `"safe"` beside it, and refuses `"requires_apply_first"` without one. A
+backward-compatible migration with no such header may be `"safe"` and merge before
+its apply.
 
-An apply-first PR merges in this order:
+An apply-first PR merges in this order, so main never holds an unapplied
+apply-first migration and a later app-only PR is safe whenever it merges:
 
 1. Every lane runs green on the PR head. Nothing waits on the apply.
-2. Sam approves the apply and applies it from that exact head.
+2. Sam approves the apply and applies the migration.
 3. OPS runs `scripts/ops/post-production-apply-status.mjs` (operator side, never in
    CI). It reads `schema_migrations` read-only and posts a `hone/production-apply`
-   status on the head SHA: `applied: <versions> read: <ISO time>`.
-4. Re-run the `browser e2e (local stack)` job. It fails while the head lacks a
-   trusted success status listing exactly the changed migrations. A new push
-   needs a new status. The PR's own ledger edits never count as evidence.
+   status on the head SHA: `applied: <versions> read: <ISO time>`. It proves the
+   versions are in production, not which bytes were applied.
+4. Re-run the `browser e2e (local stack)` job. It fails unless that head has a
+   status from the trusted creator, newest one success, listing exactly the
+   migrations the PR adds or changes. A new push needs a new status. The PR's own
+   ledger and migration-state.json are never read as evidence.
 5. Merge.
 
-A PR whose last green run predates #2215 still holds an old green; the OPS merge
-gate's production read covers it. Operator rule after #2206 (2026-12-11).
+A PR whose last green run predates #2215 was not checked by this gate; re-run it
+before merging. Operator rule after #2206 (2026-12-11).
 
 ---
 
@@ -461,9 +465,9 @@ never a blanket reset or email-domain deletion.
   2026-12-11).** The `browser e2e (local stack)` aggregator job holds the
   workflow's own token at job level with exactly `contents` and `statuses: read`.
   It passes the token to its `Production apply evidence` step only, through one env
-  entry (`APPLY_READ_TOKEN`). That step reads the PR head's receipt, the diff and
-  the head's `hone/production-apply` status, GET-only, and trusts only the pinned
-  creator. The job checks out nothing and runs no repository code. Its shape is
+  entry (`APPLY_READ_TOKEN`). That step reads, GET-only, the merge base and head
+  `supabase/migrations` trees, the head's receipt and changed migration files, and
+  the head's `hone/production-apply` statuses, and trusts only the pinned creator. The job checks out nothing and runs no repository code. Its shape is
   pinned in `tests/ci/ci-config.test.ts`; its behaviour in
   `tests/ci/production-apply-evidence.test.ts`.
 - Codex exact-head review (`npm run eng -- status <pr>`) is **operator-side**. Do
