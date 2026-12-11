@@ -1,0 +1,6 @@
+{
+  "pr": 2221,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0459_failed_charge_repair.sql"],
+  "release_receipt": "01-ops/2221-release-receipt.json"
+}
