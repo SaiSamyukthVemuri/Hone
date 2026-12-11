@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
+import { isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
 
 export { normalizePhoneForMatch, normalizePhoneForSms };
 
@@ -66,6 +66,15 @@ export async function sendSmsSafely(
       error: "sms_fenced_non_production",
       retryable: false,
       attempt: "none",
+    };
+  }
+
+  if (!isSupportedSmsDestination(params.to)) {
+    return {
+      ok: false,
+      error: "sms_destination_unsupported",
+      retryable: false,
+      attempt: "refused",
     };
   }
 

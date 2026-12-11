@@ -149,6 +149,13 @@ describe("the card-truth states are unchanged", () => {
     expect(html).not.toContain("Refunded");
     expect(hasCheckout(html)).toBe(false);
   });
+  it("a refund still in flight at Stripe reads Refund pending and offers nothing (HON-159)", () => {
+    const html = render("refund_pending");
+    expect(html).toContain("appointment-payment-refund_pending");
+    expect(html).toContain("Refund pending");
+    expect(html).not.toContain("Refunded");
+    expect(hasCheckout(html)).toBe(false);
+  });
   it("a FULL refund keeps its badge plus the Record outcome route", () => {
     const html = render("refunded_full");
     expect(html).toContain("appointment-payment-refunded_full");

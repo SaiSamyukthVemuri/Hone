@@ -190,7 +190,7 @@ describe("HON-185: every staff resolver refuses a save from a tab rendered for a
     const routes = files(path.join(REPO_ROOT, APP_SHELL))
       .map((f) => path.relative(REPO_ROOT, f).split(path.sep).join("/"))
       .filter((rel) => rel.endsWith("/export.csv/route.ts"));
-    expect(routes).toHaveLength(3);
+    expect(routes).toHaveLength(5);
     for (const rel of routes) {
       const src = read(rel);
       expect(src, rel).toMatch(/getCurrentPractitionerWithStudio\(\{ pageStudioId: new URL\(request\.url\)\.searchParams\.get\(PAGE_STUDIO_PARAM\) \}\)/);
