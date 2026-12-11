@@ -45,9 +45,9 @@ Every release PR whose merge will not be record-only adds **one** file,
   leading comment block orders its apply before the application, even in a
   migration-only PR, and refuses `"requires_apply_first"` when no header says so.
   The canonical header is `-- ORDER: apply this BEFORE the application change ships`.
-  An apply-first PR then needs a `hone/production-apply` status on its head SHA
-  before the required `browser e2e (local stack)` check passes (see `CLAUDE.md`
-  §2, *Deploy before apply*). Receipts merged before this field (2026-12-11) may
+  An apply-first PR then needs a signed `hone/production-apply` status on its head
+  SHA before the `production apply evidence` check passes (see `CLAUDE.md` §2,
+  *Deploy before apply*). Receipts merged before this field (2026-12-11) may
   lack it.
 
 A merge that has **already landed** without a receipt is covered by a *late*

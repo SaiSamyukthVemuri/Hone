@@ -185,18 +185,17 @@ describe("CI-DRAFT-01 aggregator on ready PRs and production pushes", () => {
 });
 describe("CI-DRAFT-01 aggregator step structure", () => {
   const exec = (over: Record<string, string>) => runAggregatorSteps(STEPS, { ...GREEN, ...over });
-  it("one job, four steps, in this order, and the job keeps its required-check name", () => {
+  it("one job, three steps, in this order, and the job keeps its required-check name", () => {
     expect(STEPS.map((s) => s.name)).toEqual([
       "Fail closed on prerequisites",
       "DRAFT-DEFERRED",
       "Aggregate browser shard results",
-      "Production apply evidence",
     ]);
     expect(jobBlock(CI, "browser-e2e")).toMatch(/^ {4}name: browser e2e \(local stack\)$/m);
     expect((jobBlock(CI, "browser-e2e").match(/^ {4}if: always\(\)$/gm) ?? []).length).toBe(1);
   });
   it("only the DRAFT-DEFERRED step is conditional, and only on a draft", () => {
-    expect(STEPS.map((s) => s.ifExpr)).toEqual([null, "${{ github.event.pull_request.draft == true }}", null, null]);
+    expect(STEPS.map((s) => s.ifExpr)).toEqual([null, "${{ github.event.pull_request.draft == true }}", null]);
   });
   it("every step declares the identical env block", () => {
     expect(STEPS[0].env.length).toBeGreaterThan(200);
@@ -206,7 +205,6 @@ describe("CI-DRAFT-01 aggregator step structure", () => {
   it("only the DRAFT-DEFERRED step can emit the deferral error", () => {
     expect(STEPS[0].script).not.toContain("DRAFT-DEFERRED");
     expect(STEPS[2].script).not.toContain("DRAFT-DEFERRED");
-    expect(STEPS[3].script).not.toContain("DRAFT-DEFERRED");
     expect(STEPS[1].script).toContain(DEFERRED_LINE);
   });
   it("no shell state crosses a step: each step runs alone from the env", () => {
@@ -234,11 +232,11 @@ describe("CI-DRAFT-01 aggregator step structure", () => {
   });
   it("ready PRs and pushes never run the DRAFT-DEFERRED step", () => {
     const r = exec({ IS_DRAFT: "false", DATABASE: "true", SHARD_RESULT: "skipped" });
-    expect(r.ran).toEqual(["Fail closed on prerequisites", "Aggregate browser shard results", "Production apply evidence"]);
+    expect(r.ran).toEqual(["Fail closed on prerequisites", "Aggregate browser shard results"]);
   });
-  it("a draft that needs nothing runs all four and passes", () => {
+  it("a draft that needs nothing runs all three and passes", () => {
     const r = exec({ DOCS_ONLY: "true" });
     expect(r.code).toBe(0);
-    expect(r.ran).toHaveLength(4);
+    expect(r.ran).toHaveLength(3);
   });
 });

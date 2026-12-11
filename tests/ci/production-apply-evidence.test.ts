@@ -1,18 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { aggregatorSteps } from "./helpers/aggregator-steps";
 // @ts-expect-error plain .mjs utility without type declarations
 import { declaresApplyFirst } from "../../scripts/deploy-before-apply.mjs";
 const ROOT = path.resolve(__dirname, "../..");
 const parse = (createRequire(path.join(ROOT, "package.json"))("js-yaml") as { load(src: string): unknown }).load;
-const CI = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
-const STEP = aggregatorSteps(CI).find((s) => s.name === "Production apply evidence");
-if (!STEP || !STEP.script.includes("hone/production-apply")) throw new Error("Production apply evidence step not found");
+const WORKFLOW_FILE = ".github/workflows/production-apply-evidence.yml";
+const WORKFLOW = readFileSync(path.join(ROOT, WORKFLOW_FILE), "utf8");
+type Step = { name?: string; if?: string; uses?: string; env?: Record<string, string>; run?: string };
+type Job = { name?: string; if?: string; needs?: unknown; permissions?: unknown; steps: Step[] };
+const DOC = parse(WORKFLOW) as { on: Record<string, { types?: string[]; paths?: unknown; branches?: unknown }>; jobs: Record<string, Job> };
+const STEP = DOC.jobs.evidence.steps.find((s) => s.name === "Production apply evidence");
+if (!STEP?.run || !STEP.run.includes("hone/production-apply")) throw new Error("Production apply evidence step not found");
+const PINNED_KEY_LINE = 'const PUBLIC_KEY = "";';
+const KEYS = generateKeyPairSync("ed25519");
+const STRANGER = generateKeyPairSync("ed25519");
+const TEST_KEY_LINE = `const PUBLIC_KEY = "${KEYS.publicKey.export({ format: "der", type: "spki" }).toString("base64")}";`;
+if (STEP.run.split(PINNED_KEY_LINE).length !== 2) throw new Error("the pinned PUBLIC_KEY line must appear exactly once");
+const SCRIPT = STEP.run.replace(PINNED_KEY_LINE, TEST_KEY_LINE);
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 const OTHER = "c".repeat(40);
@@ -39,7 +49,14 @@ const b64 = (t: string) => ({ body: { content: Buffer.from(t).toString("base64")
 const at = (p: string) => `/contents/${p}?ref=${HEAD}`;
 const receipt = (over: Record<string, unknown> = {}) =>
   b64(JSON.stringify({ pr: 7, runtime: true, migrations: [M454], release_receipt: "01-ops/7-release-receipt.json", ...over }));
-const status = (state: string, description: string, login = "SaiSamyukthVemuri") => ({ context: "hone/production-apply", state, description, creator: { login } });
+const signFor = (payload: string, key = KEYS.privateKey) => sign(null, Buffer.from(payload), key).toString("base64url");
+const payloadOf = (sha: string, description: string) => {
+  const m = /^applied: (\S+) read: (\S+)$/.exec(description);
+  return m ? `${sha}|${m[1]}|${m[2]}` : `${sha}|${description}`;
+};
+const urlWith = (sig: string) => `https://github.com/o/r/commit/${"a".repeat(40)}#sig=${sig}`;
+const status = (state: string, description: string, login = "SaiSamyukthVemuri", target_url = urlWith(signFor(payloadOf("a".repeat(40), description)))) =>
+  ({ context: "hone/production-apply", state, description, creator: { login }, target_url });
 const statusesAt = (sha: string, list: unknown[]) => ({ [`/commits/${sha}/statuses?per_page=100`]: { body: list } });
 const GOOD = "applied: 0454 read: 2026-12-11T20:00:00Z";
 const MB = "d".repeat(40);
@@ -65,14 +82,14 @@ function pr(files: string[], over: Fixture = {}, migrationText = APPLY_FIRST, ba
   };
 }
 let n = 0;
-function gate(fx: Fixture, env: Record<string, string> = {}) {
+function gate(fx: Fixture, env: Record<string, string> = {}, script = SCRIPT) {
   const log = path.join(DIR, `log-${n++}`);
   writeFileSync(log, "");
   try {
-    const out = execFileSync("bash", ["-c", STEP!.script], {
+    const out = execFileSync("bash", ["-c", script], {
       env: {
         NODE_ENV: "test", PATH: process.env.PATH ?? "", NODE_OPTIONS: `--import=${pathToFileURL(STUB).href}`, APPLY_FIXTURE: JSON.stringify(fx), APPLY_LOG: log,
-        APPLY_EVENT: "pull_request", APPLY_API: "https://api.example", APPLY_REPO: "o/r", APPLY_PR: "7", APPLY_BASE: BASE, APPLY_HEAD: HEAD, APPLY_READ_TOKEN: "t", ...env,
+        APPLY_API: "https://api.example", APPLY_REPO: "o/r", APPLY_PR: "7", APPLY_BASE: BASE, APPLY_HEAD: HEAD, APPLY_READ_TOKEN: "t", ...env,
       },
       encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
     });
@@ -121,8 +138,10 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(gate(pr(["docs/production/current-state.md"], { [at("docs/production/pending-releases/7.json")]: false })).code).toBe(0);
     expect(gate(pr(["app/page.tsx"])).out).toMatch(/adds or changes no migration/);
   });
-  it("not a pull request: nothing to check", () => {
-    expect(gate({ __throw: true }, { APPLY_EVENT: "push" }).code).toBe(0);
+  it.each([["no PR number", { APPLY_PR: "" }], ["no head", { APPLY_HEAD: "" }], ["no base", { APPLY_BASE: "x" }]])("fails closed with %s", (_n, env) => {
+    const r = gate({ __throw: true }, env);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/cannot identify the pull request/);
   });
   it.each([
     ["no status", [], /no hone\/production-apply status/],
@@ -200,7 +219,7 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.out).toMatch(why as RegExp);
   });
   it("the inline header rule agrees with scripts/deploy-before-apply.mjs on every repository migration", () => {
-    const src = /function declaresApplyFirst\(sql\) \{[\s\S]*?\n\}\n/.exec(STEP!.script)?.[0];
+    const src = /function declaresApplyFirst\(sql\) \{[\s\S]*?\n\}\n/.exec(SCRIPT)?.[0];
     expect(src).toBeTruthy();
     const inline = new Function(`${src}; return declaresApplyFirst;`)() as (s: string) => boolean;
     const dir = path.join(ROOT, "supabase/migrations");
@@ -212,12 +231,60 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(disagree).toEqual([]);
     expect(files.filter((f) => inline(readFileSync(path.join(dir, f), "utf8"))).length).toBeGreaterThanOrEqual(4);
   });
-  it("cannot be skipped: the aggregator always runs, the gate step has no condition, and no job needs the aggregator", () => {
-    const doc = parse(CI) as { jobs: Record<string, { if?: string; needs?: string | string[]; steps?: Array<{ name?: string; if?: string }> }> };
-    expect(doc.jobs["browser-e2e"].if).toBe("always()");
-    const step = doc.jobs["browser-e2e"].steps!.find((s) => s.name === "Production apply evidence")!;
-    expect(step.if).toBeUndefined();
-    const needers = Object.entries(doc.jobs).filter(([, j]) => [j.needs ?? []].flat().includes("browser-e2e")).map(([k]) => k);
-    expect(needers).toEqual([]);
+  const FORGED = (target_url: unknown, description = GOOD, login = "SaiSamyukthVemuri") => [{ ...status("success", description, login), target_url }];
+  it.each([
+    ["no target_url", FORGED(undefined), /carries no signature/],
+    ["a target_url without a signature", FORGED(`https://github.com/o/r/commit/${HEAD}`), /carries no signature/],
+    ["a malformed signature", FORGED(urlWith("x".repeat(20))), /carries no signature/],
+    ["a signature outside the fragment", FORGED(`https://github.com/o/r/commit/${HEAD}?sig=${signFor(payloadOf(HEAD, GOOD))}`), /carries no signature/],
+    ["a non-https target_url", FORGED(`http://github.com/o/r/commit/${HEAD}#sig=${signFor(payloadOf(HEAD, GOOD))}`), /carries no signature/],
+    ["a signature by another key", FORGED(urlWith(signFor(payloadOf(HEAD, GOOD), STRANGER.privateKey))), /does not verify/],
+    ["a signature for another SHA", FORGED(urlWith(signFor(payloadOf(OTHER, GOOD)))), /does not verify/],
+    ["a signature for another version set", FORGED(urlWith(signFor(`${HEAD}|0453,0454|2026-12-11T20:00:00Z`))), /does not verify/],
+    ["a tampered read time", FORGED(urlWith(signFor(payloadOf(HEAD, GOOD))), "applied: 0454 read: 2026-12-12T20:00:00Z"), /does not verify/],
+    ["a signature of random bytes", FORGED(urlWith(Buffer.alloc(64, 7).toString("base64url"))), /does not verify/],
+  ])("forgery: a trusted creator's success status with %s is refused", (_n, list, why) => {
+    const r = gate({ ...pr(SHIPS), ...statusesAt(HEAD, list) });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(why);
+  });
+  it("forgery: a valid signature over the exact head, versions and read time passes", () => {
+    const r = gate({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/lists 0454 \(read 2026-12-11T20:00:00Z\), signed/);
+  });
+  it("versions must already be sorted and unique in the description, so the signed text is the text checked", () => {
+    const two = pr([...SHIPS, "supabase/migrations/0455_more.sql"], { [at("supabase/migrations/0455_more.sql")]: b64(PLAIN) });
+    expect(gate({ ...two, ...statusesAt(HEAD, [status("success", "applied: 0454,0455 read: 2026-12-11T20:00:00Z")]) }).code).toBe(0);
+    const r = gate({ ...two, ...statusesAt(HEAD, [status("success", "applied: 0455,0454 read: 2026-12-11T20:00:00Z")]) });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/lists 0455,0454, but this PR needs exactly 0454,0455/);
+  });
+  it("the shipped placeholder key holds every apply-first PR and still passes a PR with nothing to hold", () => {
+    const shipped = STEP!.run!;
+    const r = gate({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }, {}, shipped);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/no production-apply public key is pinned/);
+    expect(gate(pr(["app/page.tsx"]), {}, shipped).code).toBe(0);
+  });
+  it("its definition comes from the base branch: pull_request_target only, every PR event including a retarget, no path filter", () => {
+    expect(Object.keys(DOC.on)).toEqual(["pull_request_target"]);
+    expect(DOC.on.pull_request_target.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review", "edited"]);
+    expect(DOC.on.pull_request_target.paths).toBeUndefined();
+    expect(DOC.on.pull_request_target.branches).toBeUndefined();
+  });
+  it("cannot be skipped: one unconditional job with one unconditional step, and nothing else", () => {
+    expect(Object.keys(DOC.jobs)).toEqual(["evidence"]);
+    const job = DOC.jobs.evidence;
+    expect(job.name).toBe("production apply evidence");
+    expect(job.if).toBeUndefined();
+    expect(job.needs).toBeUndefined();
+    expect(job.steps).toHaveLength(1);
+    expect(STEP!.if).toBeUndefined();
+  });
+  it("no pull_request workflow carries the gate, so no PR-controlled copy decides it", () => {
+    const dir = path.join(ROOT, ".github/workflows");
+    const carriers = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f) && JSON.stringify(parse(readFileSync(path.join(dir, f), "utf8"))).includes("hone/production-apply"));
+    expect(carriers).toEqual(["production-apply-evidence.yml"]);
   });
 });

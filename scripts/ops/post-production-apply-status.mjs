@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Security: operator-side only, never in CI; posts the status only when production lists every version.
+// Security: operator-side only, never in CI; never holds the signing key.
 import { execFileSync } from "node:child_process";
+import { createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,18 +14,49 @@ export function refuseInCi(env) {
   return null;
 }
 
+const FLAGS = { "--pr": "pr", "--sha": "sha", "--project-ref": "projectRef", "--payload": "payload", "--signature": "signature" };
+const PAYLOAD = /^([0-9a-f]{40})\|([0-9]{4}(?:,[0-9]{4})*)\|([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$/;
+
 export function parseArgs(argv) {
-  const out = { dryRun: false };
+  const out = {};
   for (let i = 0; i < argv.length; i += 1) {
-    const a = argv[i];
-    if (a === "--dry-run") out.dryRun = true;
-    else if (a === "--pr" || a === "--sha" || a === "--project-ref") out[a.slice(2).replace("-r", "R")] = argv[++i];
-    else throw new Error(`unknown argument ${a}`);
+    const key = FLAGS[argv[i]];
+    if (!key) throw new Error(`unknown argument ${argv[i]}`);
+    out[key] = argv[++i];
   }
   if (!/^[1-9][0-9]*$/.test(out.pr ?? "")) throw new Error("--pr must be a PR number");
   if (!/^[0-9a-f]{40}$/.test(out.sha ?? "")) throw new Error("--sha must be the full 40-character head SHA");
-  if (!/^[a-z0-9]{8,40}$/.test(out.projectRef ?? "")) throw new Error("--project-ref must name the expected linked project");
+  if ((out.payload === undefined) !== (out.signature === undefined)) throw new Error("--payload and --signature go together");
+  if (out.payload === undefined) {
+    if (!/^[a-z0-9]{8,40}$/.test(out.projectRef ?? "")) throw new Error("--project-ref must name the expected linked project");
+    out.mode = "prepare";
+  } else {
+    if (out.projectRef !== undefined) throw new Error("posting reads no production; drop --project-ref");
+    if (!PAYLOAD.test(out.payload)) throw new Error("--payload must be <head sha>|<versions>|<ISO time>");
+    if (!/^[A-Za-z0-9_-]{86}$/.test(out.signature)) throw new Error("--signature must be the 86-character base64url signature");
+    out.mode = "post";
+  }
   return out;
+}
+
+export function payloadFor(sha, versions, readAt) {
+  const payload = `${sha}|${versions.join(",")}|${readAt}`;
+  if (!PAYLOAD.test(payload)) throw new Error("cannot build a payload from those values");
+  return payload;
+}
+
+export function pinnedPublicKey(workflowText) {
+  const found = [...workflowText.matchAll(/^\s*const PUBLIC_KEY = "([^"]*)";$/gm)];
+  if (found.length !== 1 || !found[0][1]) throw new Error("the base branch pins no production-apply public key; nothing can verify a signature yet");
+  return found[0][1];
+}
+
+export function signatureVerifies(payload, signature, publicKeyBase64) {
+  try {
+    return verify(null, Buffer.from(payload), createPublicKey({ key: Buffer.from(publicKeyBase64, "base64"), format: "der", type: "spki" }), Buffer.from(signature, "base64url"));
+  } catch {
+    return false;
+  }
 }
 
 export function versionsFromReceipt(text) {
@@ -67,31 +99,43 @@ export function runnerIn(root) {
   return (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 << 20 });
 }
 
+export const WORKFLOW = ".github/workflows/production-apply-evidence.yml";
+
 export function main(argv, env, { root = REPO_ROOT, run = runnerIn(root), now = () => new Date(), log = console.log } = {}) {
   const ci = refuseInCi(env);
   if (ci) throw new Error(ci);
   const args = parseArgs(argv);
-  const head = () => JSON.parse(run("gh", ["pr", "view", args.pr, "--json", "headRefOid,state"]));
+  const head = () => JSON.parse(run("gh", ["pr", "view", args.pr, "--json", "headRefOid,baseRefName,state"]));
   const pr = head();
   if (pr.state !== "OPEN") throw new Error(`#${args.pr} is ${pr.state}, not OPEN`);
   if (pr.headRefOid !== args.sha) throw new Error(`#${args.pr} head is ${pr.headRefOid}, not ${args.sha}`);
   const repo = JSON.parse(run("gh", ["repo", "view", "--json", "nameWithOwner"])).nameWithOwner;
-  const blob = JSON.parse(run("gh", ["api", `repos/${repo}/contents/docs/production/pending-releases/${args.pr}.json?ref=${args.sha}`]));
-  const versions = versionsFromReceipt(Buffer.from(String(blob.content), "base64").toString("utf8"));
-  const linked = readFileSync(path.join(root, "supabase/.temp/project-ref"), "utf8").trim();
-  if (linked !== args.projectRef) throw new Error("the linked project is not the expected one; refusing");
-  const readAt = now().toISOString().replace(/\.[0-9]{3}Z$/, "Z");
-  const rows = rowsFromQueryOutput(run("supabase", ["db", "query", "--linked", "--workdir", root, versionQuery(versions)]));
-  const missing = missingVersions(versions, rows);
-  if (missing.length) throw new Error(`production does not list ${missing.join(", ")} in schema_migrations; refusing to post`);
-  const description = statusDescription(versions, readAt);
-  if (head().headRefOid !== args.sha) throw new Error(`#${args.pr} head moved while checking; refusing`);
-  if (args.dryRun) {
-    log(`dry run: would post ${CONTEXT} success on ${args.sha}: ${description}`);
+  const fileAt = (file, ref) => Buffer.from(String(JSON.parse(run("gh", ["api", `repos/${repo}/contents/${file}?ref=${ref}`])).content), "base64").toString("utf8");
+  const versions = versionsFromReceipt(fileAt(`docs/production/pending-releases/${args.pr}.json`, args.sha));
+  if (args.mode === "prepare") {
+    const linked = readFileSync(path.join(root, "supabase/.temp/project-ref"), "utf8").trim();
+    if (linked !== args.projectRef) throw new Error("the linked project is not the expected one; refusing");
+    const readAt = now().toISOString().replace(/\.[0-9]{3}Z$/, "Z");
+    const rows = rowsFromQueryOutput(run("supabase", ["db", "query", "--linked", "--workdir", root, versionQuery(versions)]));
+    const missing = missingVersions(versions, rows);
+    if (missing.length) throw new Error(`production does not list ${missing.join(", ")} in schema_migrations; nothing to sign`);
+    statusDescription(versions, readAt);
+    if (head().headRefOid !== args.sha) throw new Error(`#${args.pr} head moved while checking; refusing`);
+    log(`production lists ${versions.join(",")}. Sign this payload on the Mac, then post it with --payload and --signature:\n${payloadFor(args.sha, versions, readAt)}`);
     return;
   }
-  run("gh", ["api", "--method", "POST", `repos/${repo}/statuses/${args.sha}`, "-f", "state=success", "-f", `context=${CONTEXT}`, "-f", `description=${description}`]);
-  log(`posted ${CONTEXT} success on ${args.sha}: ${description}`);
+  const [, sha, listed, readAt] = PAYLOAD.exec(args.payload);
+  if (sha !== args.sha) throw new Error(`the payload is for ${sha}, not ${args.sha}`);
+  if (listed !== versions.join(",")) throw new Error(`the payload lists ${listed}, but the receipt at ${args.sha} needs exactly ${versions.join(",")}`);
+  const key = pinnedPublicKey(fileAt(WORKFLOW, pr.baseRefName));
+  if (!signatureVerifies(args.payload, args.signature, key)) throw new Error("the signature does not verify against the public key on the base branch; refusing to post");
+  const description = statusDescription(versions, readAt);
+  const targetUrl = `https://github.com/${repo}/commit/${args.sha}#sig=${args.signature}`;
+  if (head().headRefOid !== args.sha) throw new Error(`#${args.pr} head moved while checking; refusing`);
+  run("gh", ["api", "--method", "POST", `repos/${repo}/statuses/${args.sha}`, "-f", "state=success", "-f", `context=${CONTEXT}`, "-f", `description=${description}`, "-f", `target_url=${targetUrl}`]);
+  const back = JSON.parse(run("gh", ["api", `repos/${repo}/commits/${args.sha}/statuses?per_page=100`])).find((s) => s && s.context === CONTEXT);
+  if (!back || back.description !== description || back.target_url !== targetUrl) throw new Error(`posted, but GitHub returned ${CONTEXT} differently; check the status before re-running the gate`);
+  log(`posted ${CONTEXT} success on ${args.sha}: ${description}. Re-run the "production apply evidence" check.`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
