@@ -1674,7 +1674,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     kind: "excluded",
     category: "platform",
     reason:
-      "Platform-owned, append-only list (0427) of Hone's own sending identities: its shared number and Messaging Service, who listed them and when. No studio_id and no client data. It keeps Hone's own number from ever becoming a studio sender and makes a STOP sent to it block every studio.",
+      "Platform-owned, append-only list (0427) of Hone's own sending identities: its shared number and Messaging Service, who listed them and when. No studio_id and no client data. It keeps Hone's own number from ever becoming a studio sender; a STOP sent to it blocks that number only.",
+  },
+  sms_legacy_stop_attribution: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only, single-row record (0427) of the shared number an operator named for the STOPs received before per-studio senders existed: that number, how many ledger rows took it, who named it and when. No studio_id and no client data.",
   },
   sms_keyword_backfill_runs: {
     kind: "excluded",
