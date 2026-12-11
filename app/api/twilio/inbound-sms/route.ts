@@ -144,6 +144,11 @@ export async function POST(req: Request): Promise<Response> {
   if (isStartKeyword(body)) {
     const startAdmin = createAdminClient();
     const recorded = await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
+    // Constraint: before 0410 is applied START changes nothing, as in production today.
+    if (recorded === "not_applied") {
+      logEvent("twilio_inbound_start_not_applied", { messageSid });
+      return twimlResponse(EMPTY_TWIML);
+    }
     if (recorded === "error") {
       logError("twilio_inbound_start_record_failed", { messageSid });
       try {
@@ -193,7 +198,9 @@ export async function POST(req: Request): Promise<Response> {
   const admin = createAdminClient();
 
   const stopRecorded = await recordSmsKeyword(admin, { sender: to, phone: from, kind: "stop", messageSid });
-  if (freeText && stopRecorded !== "error") {
+  if (freeText && stopRecorded === "not_applied") {
+    stopDoneTwiml = messageTwiml(FREE_TEXT_STOP_EMAIL_REPLY);
+  } else if (freeText && stopRecorded !== "error") {
     const stopOnKnownSender =
       (stopRecorded === "recorded" || stopRecorded === "duplicate") && normalizePhoneForSms(to) !== null;
     const keywords = await readSmsPermissionFacts(admin, null, from);
@@ -206,6 +213,7 @@ export async function POST(req: Request): Promise<Response> {
   // Constraint: a ledger failure still stamps the client and waitlist rows below, then answers 500 so Twilio retries.
   const stopLedgerFailed = stopRecorded === "error";
   if (stopLedgerFailed) logError("twilio_inbound_stop_record_failed", { messageSid });
+  if (stopRecorded === "not_applied") logEvent("twilio_inbound_stop_ledger_not_applied", { messageSid });
 
   let matchedClients: Array<{ id: string; studio_id: string }> = [];
   let alreadyOptedOutCount = 0;
