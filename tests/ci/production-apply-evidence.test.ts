@@ -123,22 +123,26 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.out).toMatch(/no hone\/production-apply status on a{40}/);
   });
   it.each([
-    ["the compare API fails", { [`/compare/${BASE}...${HEAD}`]: { status: 500, body: {} } }],
-    ["the statuses API fails", { [`/commits/${HEAD}/statuses?per_page=100`]: { status: 500, body: {} } }],
-    ["the statuses are not a list", statusesAt(HEAD, { nope: 1 } as unknown as unknown[])],
-    ["the receipt is unreadable", { [at("docs/production/pending-releases/7.json")]: { body: { content: Buffer.from("{").toString("base64") } } }],
-    ["the receipt is missing while migrations change", { [at("docs/production/pending-releases/7.json")]: false }],
-    ["the migration text cannot be read", { [at(M454)]: { status: 500, body: {} } }],
-  ])("fails closed when %s", (_n, over) => {
+    ["the compare API fails", { [`/compare/${BASE}...${HEAD}`]: { status: 500, body: {} } }, /returned HTTP 500/],
+    ["the statuses API fails", { [`/commits/${HEAD}/statuses?per_page=100`]: { status: 500, body: {} } }, /returned HTTP 500/],
+    ["the statuses are not a list", statusesAt(HEAD, { nope: 1 } as unknown as unknown[]), /statuses of a{40} are unreadable/],
+    ["the receipt is unreadable", { [at("docs/production/pending-releases/7.json")]: { body: { content: Buffer.from("{").toString("base64") } } }, /7\.json at a{40} is unreadable/],
+    ["the receipt is missing while migrations change", { [at("docs/production/pending-releases/7.json")]: false }, /7\.json is missing at a{40}/],
+    ["the migration text cannot be read", { [at(M454)]: { status: 500, body: {} } }, /returned HTTP 500/],
+  ])("fails closed when %s", (_n, over, why) => {
     const fx: Fixture = { ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }), ...statusesAt(HEAD, [status("success", GOOD)]) };
     for (const [k, v] of Object.entries(over)) {
       if (v === false) delete fx[k];
       else fx[k] = v as Fixture[string];
     }
-    expect(gate(fx).code).toBe(1);
+    const r = gate(fx);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(why as RegExp);
   });
   it("fails closed when the network is down", () => {
-    expect(gate({ __throw: true }).code).toBe(1);
+    const r = gate({ __throw: true });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/failed: network down/);
   });
   it("a PR that edits its own ledger and migration-state.json still fails without the status, and they are never read", () => {
     const fx = pr([...SHIPS, "docs/production/migration-ledger.md", "docs/production/migration-state.json"], {
