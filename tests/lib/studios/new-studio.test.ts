@@ -31,9 +31,18 @@ describe("parseNewStudioInput — happy path + normalization", () => {
     const r = parseNewStudioInput({ ...VALID, slug: "LauraStudio" });
     expect(r.ok && r.value.slug).toBe("laurastudio");
   });
-  it("defaults the timezone to America/Toronto when blank", () => {
-    const r = parseNewStudioInput({ ...VALID, timezone: "   " });
-    expect(r.ok && r.value.timezone).toBe("America/Toronto");
+  it("refuses a blank timezone instead of defaulting one", () => {
+    for (const timezone of ["   ", "", undefined, null]) {
+      const r = parseNewStudioInput({ ...VALID, timezone });
+      expect(r.ok).toBe(false);
+      expect(!r.ok && r.error).toBe("Choose the studio timezone.");
+    }
+  });
+  it("refuses a zone name outside the IANA picker list", () => {
+    for (const timezone of ["america/toronto", "EST", "US/Eastern"]) {
+      const r = parseNewStudioInput({ ...VALID, timezone });
+      expect(!r.ok && r.error).toMatch(/not a valid IANA/i);
+    }
   });
   it("keeps optional booking description and address when provided", () => {
     const r = parseNewStudioInput({
