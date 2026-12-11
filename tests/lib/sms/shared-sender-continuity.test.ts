@@ -42,6 +42,7 @@ type SenderRead = { data: unknown; error: unknown };
 let senderRead: SenderRead;
 let pauseRead: SenderRead;
 let legacyRead: SenderRead;
+let ledgerKeywords: unknown[] = [];
 const rpcs: string[] = [];
 const posts: URLSearchParams[] = [];
 
@@ -61,6 +62,9 @@ const admin = {
     if (fn === "studio_sms_pause_state") return Promise.resolve(pauseRead);
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
     const permission = permissionRpc(fn, args);
+    if (permission && fn === "sms_send_permission_facts") {
+      return Promise.resolve({ ...permission, data: { ...(permission.data as object), keywords: ledgerKeywords } });
+    }
     if (permission) return Promise.resolve(permission);
     if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
     if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
@@ -77,6 +81,7 @@ beforeEach(() => {
   senderRead = { data: [], error: null };
   pauseRead = { data: { paused: false }, error: null };
   legacyRead = { data: { sender: null }, error: null };
+  ledgerKeywords = [];
   for (const k of ENV_KEYS) delete process.env[k];
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = LISTED;
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
@@ -276,6 +281,18 @@ describe("Sam 11 Dec 2026 (decision 1): an own approved number texts without the
   });
   it("no client consent: skipped, nothing posted", async () => {
     expect(await remind(UNLISTED, { client: { sms_consent_at: null } })).toEqual({ ok: false, skipped: true, reason: "client_no_consent" });
+    expect(posts).toEqual([]);
+  });
+  it("Sam 11 Dec 2026: a STOP carried to the new number blocks it until a START to it, and that START never overrides a studio withdrawal", async () => {
+    const carried = { sender: STUDIO_ROW.phone_number, last_stop_at: "2026-09-02T00:00:00Z", last_start_at: null };
+    ledgerKeywords = [carried];
+    expect(await remind(UNLISTED)).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    ledgerKeywords = [{ ...carried, last_start_at: "2026-09-03T00:00:00Z" }];
+    expect(await remind(UNLISTED)).toMatchObject({ ok: true });
+    posts.length = 0;
+    expect(
+      await remind(UNLISTED, { client: { sms_opted_out_at: "2026-09-04T00:00:00Z", sms_opt_out_source: "practitioner" } }),
+    ).toEqual({ ok: false, skipped: true, reason: "client_opted_out" });
     expect(posts).toEqual([]);
   });
   it("a studio-recorded withdrawal on the client row: skipped, nothing posted", async () => {

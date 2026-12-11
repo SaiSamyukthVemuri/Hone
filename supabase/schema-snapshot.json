@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0458_studio_sms_toll_free_approval.sql",
-    "sha256": "c676f50b19e00d08234e9ab3d77e10fcb9cf043bdf2bdafbc39e2166b6242bdf"
+    "sha256": "944e9164c2b5353944f47aad3207e186dea75f9d46a4a0f3c277684e834d6c97"
   },
   "public": {
     "tables": [
@@ -713,6 +713,8 @@
       "setup_capture_history_for_block",
       "setup_readings_for_block",
       "show_studio_service",
+      "sms_carry_shared_stops",
+      "sms_carry_shared_stops_on_approval",
       "sms_consent_events_guard",
       "sms_help_studio_for_number",
       "sms_keyword_backfill_counts",
