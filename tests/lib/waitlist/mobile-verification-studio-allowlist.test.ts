@@ -3,10 +3,11 @@ import { runStartMobileVerification, type VerificationContextResolver } from "@/
 import { FakeMobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 vi.unmock("@/lib/sms/studio-allowlist");
 let ownSenderRows: unknown = [];
+let ownSenderError: unknown = null;
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string) =>
-      fn === "resolve_approved_studio_sms_sender" ? { data: ownSenderRows, error: null } : { data: "verified", error: null },
+      fn === "resolve_approved_studio_sms_sender" ? { data: ownSenderRows, error: ownSenderError } : { data: "verified", error: null },
   }),
 }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
@@ -29,6 +30,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   fake.reset();
   ownSenderRows = [];
+  ownSenderError = null;
 });
 afterEach(() => vi.unstubAllEnvs());
 async function startWith(allowlist: string | undefined) {
@@ -80,5 +82,12 @@ describe("Sam 11 Dec 2026 (decision 1): a studio with its own approved number st
       expect(out.ok).toBe(false);
       expect(spy).not.toHaveBeenCalled();
     }
+  });
+  it("a sender read that errors fails closed, even when it also returns one row", async () => {
+    ownSenderRows = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+16045550111" }];
+    ownSenderError = { message: "read failed" };
+    const { out, spy } = await startWith(undefined);
+    expect(out.ok).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
   });
 });
