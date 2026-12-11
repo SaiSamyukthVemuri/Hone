@@ -1123,11 +1123,38 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Introduced by migration 0281. Append-only record of which concept of a client's name changed (name, preferred name or legal name), when, by which practitioner and at which revision. It stores NO name value. Studio-owned audit history with no representation in any exported file yet.",
   },
   client_intake_forms: {
-    kind: "pending",
-    ticket: "TRUTH-01B",
-    tier: 1,
-    reason:
-      "Client-completed intake responses. Studio-owned clinical intake content with no representation in any exported file.",
+    kind: "exported",
+    file: "client_intake_forms.csv",
+    csvHeaders: [
+      "id","client_id","status","current_step","questionnaire_version","responses","started_at","submitted_at",
+      "reviewed_at","practitioner_notes","requested_at","revision","created_at","updated_at","practitioner_assisted",
+    ],
+    includedColumns: [
+      "id","client_id","status","current_step","questionnaire_snapshot","responses","started_at","submitted_at",
+      "reviewed_at","practitioner_notes","requested_at","revision","created_at","updated_at",
+    ],
+    excludedColumns: [
+      { column: "studio_id", reason: "tenant_key" },
+      { column: "reviewed_by", reason: "pending_review", note: "Reviewer attribution; belongs with the wider actor-attribution export decision." },
+      { column: "requested_by", reason: "pending_review", note: "Requester attribution; see reviewed_by." },
+      { column: "intake_link_last_sent_at", reason: "delivery_mechanics" },
+      { column: "intake_link_expires_at", reason: "delivery_mechanics" },
+      { column: "intake_link_send_count", reason: "delivery_mechanics" },
+      { column: "deleted_at", reason: "internal_state", note: "Constant NULL for every exported row: the read filters deleted_at IS NULL. Soft-deleted intakes are a ROW-scope gap, recorded in rowScope." },
+    ],
+    emittedAs: {
+      questionnaire_snapshot: {
+        headers: ["questionnaire_version"],
+        note: "The questionnaire is pinned to the intake when it is issued (migration 0246); until the issuing code pins it, every intake is legacy. The CSV carries its catalogue_version, or `legacy` for an intake issued before pinning; manifest.json carries each referenced questionnaire once, under intake_questionnaires, so a row is never repeated with the whole form.",
+      },
+    },
+    derivedHeaders: {
+      practitioner_assisted: "true when responses carries the practitioner_assisted_entry provenance record (a practitioner entered the answers with the client). That record is REMOVED from the exported responses: it holds practitioner ids and display names, actor attribution held with reviewed_by and requested_by.",
+    },
+    sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database." },
+    rowScope: "Every intake this studio holds that has not been deleted, in every status (in progress, submitted, reviewed). Soft-deleted intakes are not exported.",
+    description:
+      "Client intake forms: each client's answers (responses, as JSON keyed by question), the practitioner's review notes, status and timestamps. questionnaire_version names the exact questionnaire the client answered; read the answers against the matching entry under intake_questionnaires in manifest.json. Contains clinical history the client disclosed.",
   },
   client_consent_signatures: {
     kind: "exported",
