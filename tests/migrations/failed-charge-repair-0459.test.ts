@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { isRepoMax } from "./helpers/migration-state";
 
 // 0459 (HON-196): SOURCE contract for the migration and its down file. Behaviour is proved on a real database by
 // tests/db/failed-charge-repair-0459.db.test.ts; this file pins what a database run cannot see in a diff.
@@ -15,6 +16,10 @@ const D = code(DOWN);
 const GUARD_0438 = readFileSync("supabase/migrations/0438_charge_attempt_status_transitions.sql", "utf8");
 
 describe("0459 is shaped like a sealed migration", () => {
+  // The current maximum's own test may pin this; it is the one place, and it moves on with the next migration (CLAUDE.md section 2).
+  it("is the repository maximum while nothing sits above it", () => {
+    expect(isRepoMax("0459")).toBe(true);
+  });
   it("both files exist", () => {
     expect(existsSync(UP_PATH), UP_PATH).toBe(true);
     expect(existsSync(DOWN_PATH), DOWN_PATH).toBe(true);

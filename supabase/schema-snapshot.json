@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 316,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "3f6a9ebff21ca8bc5b9a61c885e0fdb2cd19f26d062f9a45193bdde326b03ff7"
+    "count": 317,
+    "last": "0459_failed_charge_repair.sql",
+    "sha256": "ac03e62efa52b77eafdaed41425aed9b3b57017af5a50b661949bccdcf77bfc6"
   },
   "public": {
     "tables": [
@@ -77,6 +77,7 @@
       "new_client_waitlist_preference_grants",
       "ops_alerts",
       "payment_charge_attempts",
+      "payment_charge_repairs",
       "payment_consents",
       "payment_recovery_tokens",
       "payment_refund_failure_reviews",
@@ -484,6 +485,7 @@
       "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
+      "payment_charge_repairs_append_only",
       "payment_refund_failure_reviews_guard",
       "payment_refund_money",
       "payment_refund_reviews_cover",
@@ -609,6 +611,7 @@
       "reorder_studio_service",
       "repair_bump_appointment_sync_version",
       "repair_enqueue_orphan_link_delete",
+      "repair_failed_charge_as_paid",
       "replace_waitlist_invitation",
       "report_delivery_concern",
       "request_payment_refund",

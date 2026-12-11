@@ -207,6 +207,7 @@ describe("selectPaymentReviewAlerts: critical + unresolved + payment-event only"
         "createdAt",
         "event",
         "message",
+        "repairableAttemptId",
         "route",
         "severity",
         "stripePaymentIntentId",
@@ -246,9 +247,13 @@ describe("manual-review page: READ-ONLY (no payment mutation, no Stripe write)",
     expect(code).not.toMatch(/\.delete\(/);
     expect(code).not.toMatch(/\.upsert\(/);
   });
-  it("imports no server action and calls no resolve/retry/refund action", () => {
+  // HON-196 added exactly one operator action to this page: Record as paid (repairFailedChargeAction, which re-checks Stripe and calls the
+  // service-role-only 0459 command). It is the only action the page may import; it never refunds, retries or resolves anything else.
+  it("imports no server action but the HON-196 repair, and calls no resolve/retry/refund action", () => {
     expect(code).not.toMatch(/from "\.\/actions"/);
-    expect(code).not.toMatch(/resolveOpsAlertAction|retry|refund/i);
+    expect([...code.matchAll(/import \{([^}]*)\} from "@\/app\/admin\/payments\/manual-review\/actions"/g)].map((m) => m[1].trim())).toEqual(["repairFailedChargeAction"]);
+    expect([...code.matchAll(/from "[^"]*actions"/g)].length).toBe(1);
+    expect(code).not.toMatch(/resolveOpsAlertAction|retry\w*Action|refund\w*Action|\.refunds\./i);
     expect(code).not.toMatch(/"use server"/);
   });
   it("calls no Stripe API (read or write) and no payment-moving SDK", () => {

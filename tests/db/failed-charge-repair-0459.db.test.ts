@@ -88,9 +88,8 @@ describe("0459 the guard: failed -> succeeded only together with an audit row wr
     const f = await scenario();
     await adminQuery(
       `begin; set local session_replication_role = replica;
-       insert into public.payment_charge_repairs (attempt_id, studio_id, repaired_by, reason, stripe_payment_intent_id, stripe_charge_id, stripe_account_id,
-         stripe_customer_id, stripe_livemode, amount_received_cents, currency, stripe_charged_at)
-       values ('${f.attemptId}', '${f.studioId}', '${OPERATOR}', 'planted', '${f.pi}', 'ch_planted', '${f.account}', '${f.customer}', false, ${f.expectedAmountMinor}, 'cad', now());
+       insert into public.payment_charge_repairs (attempt_id, studio_id, repaired_by, reason, stripe_payment_intent_id, stripe_charge_id, stripe_charged_at, stripe_evidence)
+       values ('${f.attemptId}', '${f.studioId}', '${OPERATOR}', 'planted', '${f.pi}', 'ch_planted', now(), '{}'::jsonb);
        commit;`,
     );
     await refused(adminQuery(`update public.payment_charge_attempts set status = 'succeeded', charged_at = now() where id = $1`, [f.attemptId]), /status cannot move from failed to succeeded/);
@@ -137,9 +136,9 @@ describe("0459 privileges", () => {
     await expect(
       asRole("service_role", (u) =>
         u(
-          `insert into public.payment_charge_repairs (attempt_id, studio_id, repaired_by, reason, stripe_payment_intent_id, stripe_charge_id, stripe_account_id, stripe_customer_id, stripe_livemode, amount_received_cents, currency, stripe_charged_at)
-           values ($1, $2, $3, 'x', $4, 'ch_x', $5, $6, false, 1, 'cad', now())`,
-          [f.attemptId, f.studioId, OPERATOR, f.pi, f.account, f.customer],
+          `insert into public.payment_charge_repairs (attempt_id, studio_id, repaired_by, reason, stripe_payment_intent_id, stripe_charge_id, stripe_charged_at, stripe_evidence)
+           values ($1, $2, $3, 'x', $4, 'ch_x', now(), '{}'::jsonb)`,
+          [f.attemptId, f.studioId, OPERATOR, f.pi],
         ),
       ),
     ).rejects.toMatchObject({ code: "42501" });
@@ -165,8 +164,7 @@ describe("0459 repair_failed_charge_as_paid: the repair", () => {
     expect(a).toMatchObject({ stripe_charge_id: ev.charge_id, failure_code: null, failure_message_safe: null, failed_at: null });
     const [r] = await repairs(f.attemptId);
     expect(r).toMatchObject({
-      studio_id: f.studioId, repaired_by: OPERATOR, stripe_payment_intent_id: f.pi, stripe_charge_id: ev.charge_id, stripe_account_id: f.account,
-      stripe_customer_id: f.customer, stripe_livemode: false, amount_received_cents: f.expectedAmountMinor, currency: "cad", prior_failure_code: "card_declined",
+      studio_id: f.studioId, repaired_by: OPERATOR, stripe_payment_intent_id: f.pi, stripe_charge_id: ev.charge_id, stripe_evidence: ev, prior_failure_code: "card_declined",
     });
     expect((r.stripe_charged_at as Date).toISOString()).toBe(CHARGED_AT);
     expect(r.prior_failed_at).not.toBeNull();

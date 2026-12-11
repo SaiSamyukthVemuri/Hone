@@ -471,6 +471,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     markDemoContactedAction: "not_staff(platform_admin)+admin",
     retryLeadAlertAction: "not_staff(platform_admin)+admin",
   },
+  "app/admin/payments/manual-review/actions.ts": {
+    repairFailedChargeAction: "not_staff(platform_admin)+admin",
+  },
   "app/admin/ops-alerts/actions.ts": {
     sendTestCriticalAlertAction: "not_staff(platform_admin)",
     resolveOpsAlertAction: "not_staff(platform_admin)+admin",
@@ -788,6 +791,7 @@ export const RPC_NAMES: readonly string[] = [
   "reorder_studio_service",
   "repair_bump_appointment_sync_version",
   "repair_enqueue_orphan_link_delete",
+  "repair_failed_charge_as_paid",
   "replace_waitlist_invitation",
   "record_refund_sent",
   "request_payment_refund",
@@ -1019,6 +1023,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   reorder_studio_service: "-usD",
   repair_bump_appointment_sync_version: "--sD",
   repair_enqueue_orphan_link_delete: "--sD",
+  // 0459 (HON-196): service_role only, security definer; the operator-gated Record as paid action calls it through the service-role client.
+  repair_failed_charge_as_paid: "--sD",
   replace_waitlist_invitation: "--sD",
   record_refund_sent: "--sD",
   request_payment_refund: "-u-D",

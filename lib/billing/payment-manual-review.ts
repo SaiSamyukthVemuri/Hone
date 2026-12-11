@@ -117,7 +117,44 @@ export type ReviewAlertView = {
   appointmentId: string | null;
   stripePaymentIntentId: string | null;
   route: string | null;
+  repairableAttemptId: string | null;
 };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// Constraint: only a FAILED row may be recorded as paid; cancelled or blocked means refund (HON-196).
+function repairableAttemptId(row: ReviewAlertRow): string | null {
+  if (row.event !== "payment_intent_succeeded_local_terminal_mismatch") return null;
+  const d = row.safe_details ?? {};
+  const id = d.attempt_id;
+  return d.local_status === "failed" && typeof id === "string" && UUID_RE.test(id) ? id : null;
+}
+
+export type ChargeRepairNotice = { code: string; text: string; ok: boolean };
+
+const CHARGE_REPAIR_NOTICES: Record<string, ChargeRepairNotice> = Object.fromEntries(
+  (
+    [
+      ["repaired", true, "Recorded as paid. The client was sent the normal receipt and the alert is resolved."],
+      ["already_repaired", true, "This charge was already recorded as paid. Nothing changed."],
+      ["collected_elsewhere", false, "Not recorded: this visit was collected another way. Refund the Stripe charge instead."],
+      ["exceeds_balance", false, "Not recorded: the charge is more than the visit's balance. Refund the Stripe charge instead."],
+      ["stripe_not_paid", false, "Not recorded: Stripe does not show this charge as succeeded."],
+      ["stripe_refunded", false, "Not recorded: the Stripe charge was refunded in part or in full. Handle it by hand."],
+      ["identity_mismatch", false, "Not recorded: what Stripe shows does not match this charge (amount, currency, customer, account or mode)."],
+      ["not_failed", false, "Not recorded: this charge is no longer failed."],
+      ["stripe_unreadable", false, "Not recorded: Stripe could not be read. Try again later."],
+      ["not_found", false, "Not recorded: the charge was not found."],
+      ["invalid_input", false, "Not recorded: give a reason for the repair."],
+      ["refused", false, "Not recorded: the database refused the repair."],
+    ] as const
+  ).map(([code, ok, text]) => [code, { code, ok, text }]),
+);
+
+export function chargeRepairNoticeFrom(raw: string | string[] | undefined): ChargeRepairNotice | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return value !== undefined && Object.hasOwn(CHARGE_REPAIR_NOTICES, value) ? CHARGE_REPAIR_NOTICES[value] : null;
+}
 
 export function toReviewAlertView(row: ReviewAlertRow): ReviewAlertView {
   return {
@@ -131,6 +168,7 @@ export function toReviewAlertView(row: ReviewAlertRow): ReviewAlertView {
     appointmentId: row.appointment_id ?? null,
     stripePaymentIntentId: row.stripe_payment_intent_id ?? null,
     route: row.route ?? null,
+    repairableAttemptId: repairableAttemptId(row),
   };
 }
 
