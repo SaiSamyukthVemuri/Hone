@@ -149,6 +149,8 @@ import { ContactSidebar } from "./_profile/ContactSidebar";
 import { PendingButton } from "@/components/pending-button";
 import { buttonClasses } from "@/components/ui/button";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { readClientSmsDeliveryFailure, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
   const parts = yyyymmdd.split("-");
@@ -233,6 +235,10 @@ export default async function ClientCheatSheetPage({
   const today = todayInTz(studio.timezone);
 
   const isOverview = activeTab === "overview";
+  const smsFailureRead =
+    isOverview && isOwner
+      ? readClientSmsDeliveryFailure({ studioId: studio.id, clientId: client.id, isOwner })
+      : Promise.resolve(null);
   const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
   const isMessages = activeTab === "messages";
   const needsPortalMessages = isMessages;
@@ -272,6 +278,7 @@ export default async function ClientCheatSheetPage({
     overviewVisitAppointments,
     cardSetupKeyOk,
     noteDraftLoad,
+    smsFailure,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -334,6 +341,7 @@ export default async function ClientCheatSheetPage({
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
+    smsFailureRead,
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -751,6 +759,11 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "overview" && (
         <>
+          <SmsDeliveryNotice
+            failure={smsFailure ?? usNumberSmsNotice({ client, isOwner })}
+            clientHasEmail={Boolean(client.email)}
+          />
+
           {pinnedNotesCard}
 
           {client.allergies && (

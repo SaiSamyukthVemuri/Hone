@@ -64,6 +64,8 @@ import type {
   TreatmentPlan,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { readOwnerSmsDeliveryFailures, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 type ClientBriefing = Pick<
   Client,
@@ -71,6 +73,8 @@ type ClientBriefing = Pick<
   | "name"
   | "email"
   | "phone"
+  | "sms_consent_at"
+  | "sms_opted_out_at"
   | "pronouns"
   | "allergies"
   | "fitzpatrick_type"
@@ -116,7 +120,7 @@ export default async function AppointmentDetailPage({
     supabase
       .from("appointments")
       .select(
-        `*, client:clients(id, name, ${preferredNameColumn(includePreferred)}email, phone, pronouns, allergies, fitzpatrick_type, skin_notes), service:services(id, name, default_duration_minutes, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(id, display_name, color)`,
+        `*, client:clients(id, name, ${preferredNameColumn(includePreferred)}email, phone, sms_consent_at, sms_opted_out_at, pronouns, allergies, fitzpatrick_type, skin_notes), service:services(id, name, default_duration_minutes, modality), practitioner:practitioners!appointments_practitioner_same_studio_fk(id, display_name, color)`,
       )
       .eq("id", id)
       .eq("studio_id", studio.id)
@@ -129,6 +133,8 @@ export default async function AppointmentDetailPage({
     const { preferred_name: preferredName, ...rest } = data.client as typeof data.client & { preferred_name?: string | null };
     data.client = { ...rest, name: clientDisplayName({ name: rest.name, preferred_name: preferredName }) };
   }
+
+  const smsFailuresRead = readOwnerSmsDeliveryFailures(supabase, { studioId: studio.id, isOwner });
 
   const clientWave = data.client
     ? (() => {
@@ -298,6 +304,7 @@ export default async function AppointmentDetailPage({
   }
 
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
+  const smsFailure = (await smsFailuresRead).get(id) ?? usNumberSmsNotice({ client: data.client ?? null, isOwner });
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
   return (
@@ -325,6 +332,8 @@ export default async function AppointmentDetailPage({
         practitioner={data.practitioner}
         displayStatus={displayStatus}
       />
+
+      <SmsDeliveryNotice failure={smsFailure} clientHasEmail={Boolean(data.client?.email)} />
 
       {data.client && data.service && (
         <div>

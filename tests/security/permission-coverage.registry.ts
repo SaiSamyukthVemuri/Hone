@@ -647,6 +647,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
   "note_sms_send_destination",
+  "owner_delivery_incidents",
   "record_sms_destination_block",
   "sms_destination_blocked",
   "create_studio_tax",
@@ -998,6 +999,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   note_sms_send_destination: "--sD",
   record_sms_destination_block: "--sD",
   sms_destination_blocked: "--sD",
+  // 0215/0236: authenticated, security definer, refuses anyone but the studio owner. HON-214 renders it on the appointment and client pages.
+  owner_delivery_incidents: "-u-D",
   record_email_result: "--sD",
   record_new_client_waitlist_conversion: "--sD",
   // 0213: service_role only, security definer. The two public lead forms call these through the service-role client; no signed-in or anonymous role can run them.
