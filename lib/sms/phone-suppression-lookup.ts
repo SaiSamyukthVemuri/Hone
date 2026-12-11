@@ -11,14 +11,15 @@ import {
 
 export type PhoneSuppressionAnswer = { ok: true; suppressed: boolean } | { ok: false };
 
-export type PhoneSuppressionScope = "waitlist" | "appointment";
+export type PhoneSuppressionScope = "waitlist" | "appointment" | "waitlist_send";
 
 export async function lookupPhoneWideSuppression(
   admin: SupabaseClient,
   phone: string,
-  opts: { scope?: PhoneSuppressionScope; sender?: string | null } = {},
+  opts: { scope?: PhoneSuppressionScope; sender?: string | null; entryStamp?: string | null } = {},
 ): Promise<PhoneSuppressionAnswer> {
-  if (opts.scope === "appointment") return lookupAppointmentPhoneWideStop(admin, phone, opts.sender ?? null);
+  if (opts.scope === "appointment") return lookupPerSenderStop(admin, phone, opts.sender ?? null, null);
+  if (opts.scope === "waitlist_send") return lookupPerSenderStop(admin, phone, opts.sender ?? null, opts.entryStamp ?? null);
   const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -36,7 +37,12 @@ export async function lookupPhoneWideSuppression(
   };
 }
 
-async function lookupAppointmentPhoneWideStop(admin: SupabaseClient, phone: string, sender: string | null): Promise<PhoneSuppressionAnswer> {
+async function lookupPerSenderStop(
+  admin: SupabaseClient,
+  phone: string,
+  sender: string | null,
+  entryStamp: string | null,
+): Promise<PhoneSuppressionAnswer> {
   const [clients, prospects, facts] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -45,10 +51,12 @@ async function lookupAppointmentPhoneWideStop(admin: SupabaseClient, phone: stri
   if (!clients.ok || !prospects.ok || !facts.ok) return { ok: false };
   const keywords = facts.facts.phone ? facts.facts.keywords : [];
   if (stopBlocks(keywords, sender)) return { ok: true, suppressed: true };
-  const stamped = optedOutRowsForPhone({ candidates: clients.candidates, phone }).map((r) => ({ ...r, liftable: r.sms_opt_out_source === "twilio_stop" }));
-  for (const r of optedOutRowsForPhone({ candidates: prospects.candidates, phone })) stamped.push({ ...r, liftable: true });
-  if (stamped.some((r) => !r.liftable || !r.sms_opted_out_at)) return { ok: true, suppressed: true };
-  const stamps = [...new Set(stamped.map((r) => r.sms_opted_out_at as string))];
+  const clientRows = optedOutRowsForPhone({ candidates: clients.candidates, phone });
+  if (clientRows.some((r) => r.sms_opt_out_source !== "twilio_stop")) return { ok: true, suppressed: true };
+  const times = [...clientRows, ...optedOutRowsForPhone({ candidates: prospects.candidates, phone })].map((r) => r.sms_opted_out_at);
+  if (entryStamp !== null) times.push(entryStamp);
+  if (times.some((t) => !t)) return { ok: true, suppressed: true };
+  const stamps = [...new Set(times as string[])];
   const reads = await Promise.all(stamps.map((at) => readSmsPermissionFacts(admin, null, phone, at)));
   if (reads.some((r) => !r.ok)) return { ok: false };
   const suppressed = reads.some((r, i) => r.ok && rowStopStands(r.facts.keywords, sender, stamps[i]!, r.facts.stampExplained === true));

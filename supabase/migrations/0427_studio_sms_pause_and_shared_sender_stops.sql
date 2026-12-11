@@ -356,6 +356,103 @@ create trigger studio_sms_senders_refuse_platform_number
   for each row execute function public.studio_sms_senders_refuse_platform_number();
 
 -- ---------------------------------------------------------------------------
+-- 4. Legacy STOPs belong to the shared number (Sam, 11 Dec 2026, decision 2)
+-- ---------------------------------------------------------------------------
+-- Before this stack Hone had ONE sender, the shared number, so every STOP 0410 backfilled from a client or waitlist row stamp
+-- (source legacy_row_opt_out, sender NULL) was a STOP to the shared number. No migration knows that number, so the operator names it
+-- once, after listing it as a platform number. The backfilled rows then carry it as their sender: a STOP to the shared number blocks
+-- the shared number only, and a START to it lifts them. Until then, and for every other row with no sender (an inbound STOP whose To
+-- was unusable), the STOP blocks every number and no START lifts it. The number is recorded once; naming another number is refused,
+-- and the shared fallback refuses to send from any number other than this one, so a wrong number fails closed, never open.
+create table public.sms_legacy_stop_attribution (
+  id            bigint      generated always as identity primary key,
+  one_row       boolean     not null default true unique check (one_row),
+  sender_e164   text        not null check (sender_e164 ~ '^\+[1-9][0-9]{7,14}$'),
+  rows_updated  integer     not null check (rows_updated >= 0),
+  actor         text        not null check (char_length(btrim(actor)) between 1 and 80),
+  db_user       text        not null default session_user,
+  created_at    timestamptz not null default pg_catalog.clock_timestamp()
+);
+alter table public.sms_legacy_stop_attribution enable row level security;
+alter table public.sms_legacy_stop_attribution force row level security;
+revoke all on public.sms_legacy_stop_attribution from public, anon, authenticated, service_role;
+create trigger sms_legacy_stop_attribution_row_guard before update or delete on public.sms_legacy_stop_attribution
+  for each row execute function public.sms_platform_numbers_guard();
+create trigger sms_legacy_stop_attribution_truncate_guard before truncate on public.sms_legacy_stop_attribution
+  for each statement execute function public.sms_platform_numbers_guard();
+
+create or replace function public.attribute_legacy_sms_stops(p_phone_e164 text, p_actor text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '5s'
+as $$
+declare
+  v_named text;
+  v_rows  integer;
+begin
+  if p_phone_e164 is null or p_phone_e164 !~ '^\+[1-9][0-9]{7,14}$'
+     or p_actor is null or char_length(btrim(p_actor)) not between 1 and 80 then
+    return jsonb_build_object('result', 'invalid_input', 'rows', 0);
+  end if;
+  lock table public.sms_platform_numbers in share mode;
+  if not exists (select 1 from public.sms_platform_numbers x where x.phone_e164 = p_phone_e164) then
+    return jsonb_build_object('result', 'not_a_platform_number', 'rows', 0);
+  end if;
+  if exists (
+    select 1 from public.studio_sms_senders ss
+     where ss.status <> 'released' and p_phone_e164 in (ss.phone_number, ss.claimed_phone_number)) then
+    return jsonb_build_object('result', 'held_by_studio', 'rows', 0);
+  end if;
+  lock table public.sms_legacy_stop_attribution in share row exclusive mode;
+  select a.sender_e164 into v_named from public.sms_legacy_stop_attribution a;
+  if v_named is not null and v_named <> p_phone_e164 then
+    return jsonb_build_object('result', 'attributed_to_another_number', 'rows', 0);
+  end if;
+  -- Writers wait while the rows change. A START read before this commits saw no STOP on the shared number and lifted nothing, so the
+  -- client stays stopped until they send START again: fail closed.
+  lock table public.sms_keyword_events in share row exclusive mode;
+  perform pg_catalog.set_config('hone.sms_legacy_attribution', 'on', true);
+  update public.sms_keyword_events k
+     set sender_e164 = p_phone_e164
+   where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out';
+  get diagnostics v_rows = row_count;
+  perform pg_catalog.set_config('hone.sms_legacy_attribution', 'off', true);
+  if v_named is null then
+    insert into public.sms_legacy_stop_attribution (sender_e164, rows_updated, actor) values (p_phone_e164, v_rows, btrim(p_actor));
+    return jsonb_build_object('result', 'attributed', 'rows', v_rows);
+  end if;
+  return jsonb_build_object('result', 'already_attributed', 'rows', v_rows);
+end;
+$$;
+revoke execute on function public.attribute_legacy_sms_stops(text, text) from public;
+revoke execute on function public.attribute_legacy_sms_stops(text, text) from anon;
+revoke execute on function public.attribute_legacy_sms_stops(text, text) from authenticated;
+revoke execute on function public.attribute_legacy_sms_stops(text, text) from service_role;
+grant execute on function public.attribute_legacy_sms_stops(text, text) to service_role;
+comment on function public.attribute_legacy_sms_stops(text, text) is
+  'HON-93 (0427). Names the shared number that received every pre-stack STOP: the 0410 backfilled STOPs with no sender take it as their sender, so a START to it lifts them. Only a listed platform number no studio holds; once named, another number is refused. Returns {result: attributed | already_attributed | not_a_platform_number | held_by_studio | attributed_to_another_number | invalid_input, rows}. service_role only.';
+
+-- The shared fallback reads this before it sends: a shared number other than the one named above never sends (fail closed).
+create or replace function public.sms_legacy_stop_sender()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select jsonb_build_object('sender', (select a.sender_e164 from public.sms_legacy_stop_attribution a));
+$$;
+revoke execute on function public.sms_legacy_stop_sender() from public;
+revoke execute on function public.sms_legacy_stop_sender() from anon;
+revoke execute on function public.sms_legacy_stop_sender() from authenticated;
+revoke execute on function public.sms_legacy_stop_sender() from service_role;
+grant execute on function public.sms_legacy_stop_sender() to service_role;
+comment on function public.sms_legacy_stop_sender() is
+  'HON-93 (0427). {sender}: the shared number the pre-stack STOPs were attributed to, or null before the operator names it. service_role only.';
+
+-- ---------------------------------------------------------------------------
 -- In-file self-check
 -- ---------------------------------------------------------------------------
 do $$
@@ -368,6 +465,8 @@ begin
     'public.set_studio_sms_pause(uuid, boolean, text, text)',
     'public.studio_sms_pause_state(uuid)',
     'public.register_sms_platform_number(text, text, text)',
+    'public.attribute_legacy_sms_stops(text, text)',
+    'public.sms_legacy_stop_sender()',
     'public.resolve_approved_studio_sms_sender(uuid)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
@@ -389,7 +488,7 @@ begin
       end if;
     end loop;
   end loop;
-  foreach v_tbl in array array['public.studio_sms_pause_events', 'public.sms_platform_numbers'] loop
+  foreach v_tbl in array array['public.studio_sms_pause_events', 'public.sms_platform_numbers', 'public.sms_legacy_stop_attribution'] loop
     foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
       if has_table_privilege(v_role, v_tbl, 'select, insert, update, delete, truncate, references, trigger') then
         raise exception '0427 self-check: % holds a privilege on %', v_role, v_tbl using errcode = 'check_violation';

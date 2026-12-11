@@ -5,7 +5,9 @@
 -- (set_studio_sms_pause(..., false, ...)), with a reason, so the history records who lifted it.
 --
 -- AFTER THIS ROLLBACK the platform-number list (and its refusal) is gone, so a studio could claim Hone's shared number, and a STOP or
--- START to that number would then act on the studio's sender too. Roll back only with that understood.
+-- START to that number would then act on the studio's sender too. Roll back only with that understood. Backfilled STOPs already
+-- attributed to the shared number stay attributed (the ledger is append-only); the record of which number was named is dropped, and
+-- an application that reads it refuses the shared fallback until it is rolled back too.
 begin;
 set local lock_timeout = '5s';
 
@@ -66,6 +68,9 @@ drop table if exists public.studio_sms_pause_events;
 drop function if exists public.studio_sms_pause_events_guard();
 
 -- The platform-number list. Nothing else uses it.
+drop function if exists public.sms_legacy_stop_sender();
+drop function if exists public.attribute_legacy_sms_stops(text, text);
+drop table if exists public.sms_legacy_stop_attribution;
 drop table if exists public.sms_platform_numbers;
 drop function if exists public.sms_platform_numbers_guard();
 

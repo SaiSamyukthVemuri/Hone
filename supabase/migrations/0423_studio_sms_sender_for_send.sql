@@ -58,7 +58,7 @@ alter table public.sms_keyword_events add constraint sms_keyword_events_phone_id
 
 create index if not exists sms_keyword_events_hash_idx on public.sms_keyword_events (hash_key_id, phone_hash, sender_e164, seq);
 
--- The append-only guard stays, with ONE narrow exception for the one-time backfill (a flag only the backfill function sets, transaction-local):
+-- The append-only guard stays, with two narrow exceptions. First, the one-time hash backfill (a flag only the backfill function sets, transaction-local):
 -- an UPDATE that fills a NULL hash and NULL key id on a row, and changes nothing else. An existing hash can never be overwritten, and no other
 -- column can change. The guard is never disabled.
 create or replace function public.sms_keyword_events_guard()
@@ -73,6 +73,15 @@ begin
        and old.phone_hash is null and old.hash_key_id is null
        and new.phone_hash is not null and new.hash_key_id is not null
        and (pg_catalog.to_jsonb(new) - 'phone_hash' - 'hash_key_id') = (pg_catalog.to_jsonb(old) - 'phone_hash' - 'hash_key_id')
+    then
+      return new;
+    end if;
+    -- 0427's legacy attribution (a flag only attribute_legacy_sms_stops sets, transaction-local): a pre-stack backfilled STOP with no
+    -- sender gets the sender the operator named, and nothing else changes. A row with a sender, or any other source, never changes.
+    if pg_catalog.current_setting('hone.sms_legacy_attribution', true) = 'on'
+       and old.sender_e164 is null and old.kind = 'stop' and old.source = 'legacy_row_opt_out'
+       and new.sender_e164 is not null and new.sender_e164 ~ '^\+[1-9][0-9]{7,14}$'
+       and (pg_catalog.to_jsonb(new) - 'sender_e164') = (pg_catalog.to_jsonb(old) - 'sender_e164')
     then
       return new;
     end if;

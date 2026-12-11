@@ -3,7 +3,7 @@
   "migrations": {
     "count": 321,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "cfdb95a7088033ce174bfaa8580570f3714a8270d74a02e0e5121cf212369b17"
+    "sha256": "a8c97d7ab372718a423bbde8e302100d7e0f87072b665ae2048f976151237c4a"
   },
   "public": {
     "tables": [
@@ -106,6 +106,7 @@
       "sms_inbound_receipts",
       "sms_keyword_backfill_runs",
       "sms_keyword_events",
+      "sms_legacy_stop_attribution",
       "sms_outbound_messages",
       "sms_platform_numbers",
       "stripe_account_provisioning_attempts",
@@ -226,6 +227,7 @@
       "assert_session_studio_for_actor",
       "assert_session_writable",
       "assert_setup_scope",
+      "attribute_legacy_sms_stops",
       "audit_actor_is_caller",
       "audit_client_pricing_change",
       "audit_pinned_note_delete",
@@ -708,6 +710,7 @@
       "sms_keyword_backfill_hashes",
       "sms_keyword_backfill_runs_guard",
       "sms_keyword_events_guard",
+      "sms_legacy_stop_sender",
       "sms_normalized_phone",
       "sms_outbound_messages_identity_guard",
       "sms_outbound_messages_open_incident",

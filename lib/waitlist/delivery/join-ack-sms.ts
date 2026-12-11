@@ -38,6 +38,7 @@ function eligibilitySkip(target: {
     mobile_verified_at: target.mobileVerifiedAt,
     sms_consent_at: target.smsConsentAt,
   };
+  if (record.sms_consent_at && record.sms_opted_out_at) return null;
   if (prospectMayReceiveSms(record)) return null;
   if (record.sms_opted_out_at) return "opted_out";
   return "no_consent";
@@ -85,7 +86,12 @@ export async function sendWaitlistJoinAckSms(args: {
 
   const phone = claim.target.phone as string;
   const suppression = await (args.phoneSuppression ??
-    ((p: string) => lookupPhoneWideSuppression(args.admin, p)))(phone);
+    ((p: string) =>
+      lookupPhoneWideSuppression(args.admin, p, {
+        scope: "waitlist_send",
+        sender: sender.senderE164,
+        entryStamp: claim.target.smsOptedOutAt,
+      })))(phone);
   const suppressionSkip: SmsSkipReason | null = !suppression.ok
     ? "suppression_check_failed"
     : suppression.suppressed

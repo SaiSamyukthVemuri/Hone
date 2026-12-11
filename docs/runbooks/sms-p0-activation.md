@@ -192,6 +192,19 @@ Twilio Console, never typed from memory. This is a production write: it needs Sa
 
    The number must equal the Twilio Console's shared number exactly, and the Messaging Service id must equal its `MG…` id exactly.
    **If either is missing or differs, do not provision any studio.** The list is append-only: a wrong entry is reported, not edited.
+4. Name the shared number as the sender of every pre-stack STOP (Sam, 11 Dec 2026, decision 2b). Before this stack the shared number
+   was Hone's only sender, so 0410's backfilled STOPs (sender unknown) were all sent to it. Until this step they block every number and
+   no START lifts them; after it they block the shared number only, and a START to it restores those clients. Use exactly the value of
+   `TWILIO_FROM_NUMBER`: the shared fallback refuses to send from any other number once one is named, and the name cannot be changed.
+
+   ```bash
+   read -rs HONE_OPS_DB_URL && export HONE_OPS_DB_URL
+   node scripts/sms-platform-number.mjs --attribute-legacy-stops --actor <your handle> --phone <TWILIO_FROM_NUMBER, exactly>
+   unset HONE_OPS_DB_URL
+   ```
+
+   Expect `{"result":"attributed","rows":<n>}` the first time and `already_attributed` on a repeat. Anything else stops here.
+   Read it back with `select public.sms_legacy_stop_sender();` through `db query --linked`.
 
 ## 3. Controlled live test (operator's own phone, explicit approval)
 
