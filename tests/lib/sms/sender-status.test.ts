@@ -475,11 +475,11 @@ describe("approved, not merely active", () => {
   });
   it("rejected and suspended: say texts are not going out, route to support, and offer no second number", () => {
     const rejected = presentSenderStatus(active, "rejected");
-    expect(rejected.headline).toBe("Carrier registration not approved");
+    expect(rejected.headline).toBe("Action required");
     expect(rejected.detail).toMatch(/sends no texts/i);
     expect(rejected.recovery).toBe("support");
     const suspended = presentSenderStatus(active, "suspended");
-    expect(suspended.headline).toBe("Texting suspended by the carrier");
+    expect(suspended.headline).toBe("Action required");
     expect(suspended.detail).toMatch(/sends no texts/i);
     expect(suspended.recovery).toBe("support");
     for (const v of [rejected, suspended]) expect(v.tone).toBe("live");
@@ -497,12 +497,12 @@ describe("approved, not merely active", () => {
   it("approved: says so", () => {
     const view = presentSenderStatus(active, "approved");
     expect(view.tone).toBe("live");
-    expect(view.headline).toBe("Sender approved");
+    expect(view.headline).toBe("Verified \u2014 texting active");
   });
   it("campaign pending: 'waiting for carrier approval', and says no texts go out yet", () => {
     const view = presentSenderStatus(active, "pending");
     expect(view.tone).toBe("live");
-    expect(view.headline).toBe("Waiting for carrier approval");
+    expect(view.headline).toBe("Waiting for approval");
     expect(view.detail).toMatch(/sends none/i);
   });
   it("approval unread, or not passed at all: claims neither active nor approved", () => {
@@ -579,7 +579,7 @@ describe("what the owner is told matches what actually sends: shared versus none
   });
   it("approved: shows approved, whatever the shared answer would have been", () => {
     const view = presentSenderStatus(active, senderApproval(STUDIO, "+15555550123"), senderTexting(STUDIO));
-    expect(view.headline).toBe("Sender approved");
+    expect(view.headline).toBe("Verified \u2014 texting active");
     expect(view.detail).not.toMatch(SHARED_WORDING);
   });
 });

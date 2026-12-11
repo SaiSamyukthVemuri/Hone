@@ -133,31 +133,38 @@ const PAUSED_BY_HONE = "Hone has paused this studio's texts, so it sends none un
 const untilApproved = (texting: SenderTexting) =>
   texting === "shared" ? SHARED_UNTIL_APPROVED : texting === "paused" ? PAUSED_BY_HONE : NONE_UNTIL_APPROVED;
 
+export const SENDER_VERIFICATION_LABEL = {
+  required: "Verification required",
+  waiting: "Waiting for approval",
+  active: "Verified \u2014 texting active",
+  action: "Action required",
+} as const;
+
 function activeCopy(approval: SenderApproval, texting: SenderTexting): { headline: string; detail: string } {
   const shared = texting === "shared";
   switch (approval) {
     case "approved":
       return {
-        headline: "Sender approved",
+        headline: SENDER_VERIFICATION_LABEL.active,
         detail: "This studio has its own number. It passed a send test and the carrier has approved it, so texts to clients leave from it.",
       };
     case "pending":
       return {
-        headline: "Waiting for carrier approval",
+        headline: SENDER_VERIFICATION_LABEL.waiting,
         detail: shared
           ? "This number passed a send test. Texts to clients move to it once the carrier approves it; until then they leave from Hone's shared number."
           : "This number passed a send test. Texts to clients start once the carrier approves it; until then this studio sends none.",
       };
     case "rejected":
       return {
-        headline: "Carrier registration not approved",
+        headline: SENDER_VERIFICATION_LABEL.action,
         detail: shared
           ? "The carrier did not approve this number's texting registration, so texts to clients keep leaving from Hone's shared number. Contact Hone support to correct the registration."
           : "The carrier did not approve this number's texting registration, so this studio sends no texts. Contact Hone support to correct the registration.",
       };
     case "suspended":
       return {
-        headline: "Texting suspended by the carrier",
+        headline: SENDER_VERIFICATION_LABEL.action,
         detail: shared
           ? "The carrier suspended this number's texting registration, so texts to clients leave from Hone's shared number. Contact Hone support to have it reviewed."
           : "The carrier suspended this number's texting registration, so this studio sends no texts. Contact Hone support to have it reviewed.",
