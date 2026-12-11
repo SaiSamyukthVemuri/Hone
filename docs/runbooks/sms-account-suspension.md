@@ -101,8 +101,9 @@ What the list decides depends on the kind of studio:
 - **A studio with no approved row** texts only if it is on the list. It then texts from Hone's shared number
   (`TWILIO_FROM_NUMBER`). Removing it from the list, or emptying the list, stops those texts after a redeploy. Its emails are
   unaffected. A pause (2a) also stops them, without a deploy.
-- **Every studio**: the list still gates Twilio Verify starts (`runStartMobileVerification`) and provisioning test texts
-  (`adoptExistingStudioSmsSender`, `provisionStudioSmsSender`).
+- **Every studio**: the list still gates provisioning test texts (`adoptExistingStudioSmsSender`, `provisionStudioSmsSender`), and
+  Twilio Verify starts (`runStartMobileVerification`) for a studio without its own approved number. A studio with its own approved
+  number starts Verify without being listed (Sam, 11 Dec 2026); pause it (2a) to stop that.
 
 To use it:
 
@@ -150,15 +151,16 @@ This does two things (0427):
 
 - A listed number or Messaging Service can never become a studio's sender. Every claim, adoption or activation that tries is
   refused by the database.
-- A STOP sent to a listed number always blocks texts from every studio, even if the number were later held by a studio.
+- So a STOP or START sent to Hone's shared number acts on the shared number only, never on a studio's own number.
 
 The list is append-only.
 
-### 2e. Deleting a studio widens its STOPs
+### 2e. STOP and START are per number
 
-When a studio is deleted, its sender rows go with it. A STOP that a client sent to that studio's former number then belongs to no
-studio, so it is treated as an unknown-sender STOP: it blocks texts from **every** studio, and no START lifts it. This
-over-suppresses, which is the safe direction. Expect it when a deleted studio's former clients book with another studio.
+A STOP blocks texts to that phone from the number it was sent to, and a START to the same number lifts it (Sam, 11 Dec 2026). A STOP
+to Hone's shared number does not block a studio's own number, and a STOP to one studio's number does not block another studio.
+Waitlist texts are the exception: any STOP still stops them from every studio. A STOP whose number is unknown blocks every number and
+no START lifts it. When a studio is deleted, a STOP sent to its former number stays keyed to that number and blocks nothing else.
 
 ## 3. What clients and studios experience
 

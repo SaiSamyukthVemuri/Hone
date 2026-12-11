@@ -15,7 +15,6 @@ describe("0427 up", () => {
       "public.set_studio_sms_pause(uuid, boolean, text, text)",
       "public.studio_sms_pause_state(uuid)",
       "public.resolve_approved_studio_sms_sender(uuid)",
-      "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])",
     ];
     for (const fn of fns) {
       for (const role of ["public", "anon", "authenticated", "service_role"]) {
@@ -34,11 +33,11 @@ describe("0427 up", () => {
     const body = UP.slice(UP.indexOf("create or replace function public.resolve_approved_studio_sms_sender("));
     expect(body.slice(0, body.indexOf("$$;"))).toContain("and not public.studio_sms_paused(p_studio_id);");
   });
-  it("facts report a sender only when it is some studio's own number", () => {
-    expect(UP).toContain("'sender', case when k.studio_sender then k.sender_e164 end,");
-    expect(UP).toContain("'stop_stands', k.stop_seq is not null and (not k.studio_sender or k.start_seq is null or k.start_seq < k.stop_seq),");
-    expect(UP).toContain("'last_version', c.last_version))");
-    expect(UP).toContain("u as (select max(s.occurred_at) as unknown_stop_at from evk s where not s.studio_sender and s.kind = 'stop')");
+  it("Sam 11 Dec: does not redefine the facts, so 0426's per-number STOP and START (by sequence, per sender) stand", () => {
+    expect(code(UP)).not.toContain("function public.sms_send_permission_facts(");
+    const v0426 = readFileSync(path.join(ROOT, "supabase/migrations/0426_sms_consent_renewal.sql"), "utf8");
+    expect(v0426).toContain("'stop_stands', k.stop_seq is not null and (k.start_seq is null or k.start_seq < k.stop_seq),");
+    expect(v0426).toContain("u as (select max(s.occurred_at) as unknown_stop_at from ev s where s.sender_e164 is null and s.kind = 'stop')");
   });
 });
 describe("0427 up: Privacy addendum D fixes", () => {
@@ -69,29 +68,21 @@ describe("0427 up: Privacy addendum D fixes", () => {
     }
     expect(UP).toContain("revoke all on public.sms_platform_numbers from public, anon, authenticated, service_role;");
   });
-  it("a listed platform number is never a studio sender in the facts", () => {
-    expect(UP).toContain("and not exists (select 1 from public.sms_platform_numbers x where x.phone_e164 = s.sender_e164) as studio_sender");
-  });
   it("the rollback removes the platform list and its refusal", () => {
     expect(DOWN).toContain("drop trigger if exists studio_sms_senders_refuse_platform_number on public.studio_sms_senders;");
     expect(DOWN).toContain("drop table if exists public.sms_platform_numbers;");
   });
 });
 describe("0427 down", () => {
-  it("refuses while a studio is paused, and restores 0423's resolver and 0426's facts", () => {
+  it("refuses while a studio is paused, restores 0423's resolver, and leaves 0426's facts alone (0427 never changed them)", () => {
     expect(DOWN).toContain("0427 down refused: a studio is paused");
     const v0423 = readFileSync(path.join(ROOT, "supabase/migrations/0423_studio_sms_sender_for_send.sql"), "utf8");
     const resolver = (s: string) => {
       const i = s.indexOf("create or replace function public.resolve_approved_studio_sms_sender(");
       return s.slice(i, s.indexOf("$$;", i));
     };
-    const facts = (s: string) => {
-      const i = s.indexOf("create or replace function public.sms_send_permission_facts(");
-      return s.slice(i, s.indexOf("\n$$;", i));
-    };
     expect(resolver(DOWN)).toBe(resolver(v0423));
-    const v0426 = readFileSync(path.join(ROOT, "supabase/migrations/0426_sms_consent_renewal.sql"), "utf8");
-    expect(facts(DOWN)).toBe(facts(v0426));
+    expect(code(DOWN)).not.toContain("sms_send_permission_facts");
     expect(DOWN).toContain("drop table if exists public.studio_sms_pause_events;");
   });
 });
