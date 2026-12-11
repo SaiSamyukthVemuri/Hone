@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
+import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
 import { aggregateRefundGaps, billedOutstanding, keepsRefundForBilledVisit, type BilledOutstanding, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
 
 export async function readBilledVisits(
@@ -19,14 +20,16 @@ export async function readBilledVisits(
   const [ext, refs, attempts, reviews] = await Promise.all([
     readInChunks<{ appointment_id: string; amount_cents: number; state: string }>(ids, (chunk) =>
       supabase.from("visit_external_payments").select("appointment_id, amount_cents, state").eq("studio_id", studioId).in("appointment_id", chunk)),
-    readInChunks<{ appointment_id: string; attempt_id: string | null; external_payment_id?: string | null; amount_cents: number; status: string; legacy: boolean; kind: string }>(ids, (chunk) =>
-      supabase.from("payment_refunds").select("appointment_id, attempt_id, external_payment_id, amount_cents, status, legacy, kind").order("requested_at").eq("studio_id", studioId).in("appointment_id", chunk)),
+    readInChunks<{ id: string; appointment_id: string; attempt_id: string | null; external_payment_id?: string | null; amount_cents: number; status: string; legacy: boolean; kind: string }>(ids, (chunk) =>
+      supabase.from("payment_refunds").select("id, appointment_id, attempt_id, external_payment_id, amount_cents, status, legacy, kind").order("requested_at").eq("studio_id", studioId).in("appointment_id", chunk)),
     readInChunks<{ id: string; appointment_id: string; status: string | null; amount_cents: number | null; refund_status: string | null; refund_amount_cents: number | null; stripe_livemode: boolean | null; currency: string | null }>(ids, (chunk) =>
       supabase.from("payment_charge_attempts").select("id, appointment_id, status, amount_cents, currency, refund_status, refund_amount_cents, stripe_livemode").eq("studio_id", studioId).eq("charge_reason", "session_payment").not("visit_bill_id", "is", null).in("appointment_id", chunk)),
     readInChunks<{ appointment_id: string | null; amount_cents: number }>(ids, (chunk) =>
       supabase.from("payment_refund_reviews").select("appointment_id, amount_cents").eq("studio_id", studioId).is("resolved_at", null).in("appointment_id", chunk)),
   ]);
   if (!ext.ok || !refs.ok || !attempts.ok || !reviews.ok) return { ok: false };
+  const marks = await readRefundFailureReviews(supabase, studioId, [...new Set(refs.rows.filter((r) => r.status === "failed").map((r) => r.appointment_id))]);
+  if (!marks.ok) return { ok: false };
   const testAttempts = new Set(attempts.rows.filter((a) => a.stripe_livemode !== true).map((a) => a.id));
   const billedAttempts = new Set(attempts.rows.map((a) => a.id));
   for (const b of bills.rows) {
@@ -37,7 +40,7 @@ export async function readBilledVisits(
       cards: attempts.rows.filter((a) => a.appointment_id === b.appointment_id && a.stripe_livemode === true).map((a) => ({ status: a.status, amountCents: a.amount_cents, currency: a.currency })),
       externals: ext.rows.filter((r) => r.appointment_id === b.appointment_id).map((r) => ({ amountCents: r.amount_cents, state: r.state })),
       refunds: [
-        ...refs.rows.filter((r) => r.appointment_id === b.appointment_id && keepsRefundForBilledVisit({ legacy: r.legacy, attemptId: r.attempt_id }, billedAttempts)).map((r) => ({ amountCents: r.amount_cents, status: r.status, kind: r.kind, attemptId: r.attempt_id, ...(r.external_payment_id ? { externalPaymentId: r.external_payment_id } : {}), ...(r.attempt_id && testAttempts.has(r.attempt_id) ? { uncounted: true } : {}) })),
+        ...refs.rows.filter((r) => r.appointment_id === b.appointment_id && keepsRefundForBilledVisit({ legacy: r.legacy, attemptId: r.attempt_id }, billedAttempts)).map((r) => ({ amountCents: r.amount_cents, status: r.status, kind: r.kind, attemptId: r.attempt_id, ...(r.external_payment_id ? { externalPaymentId: r.external_payment_id } : {}), ...(r.attempt_id && testAttempts.has(r.attempt_id) ? { uncounted: true } : {}), ...(marks.byRefund.has(r.id) ? { reviewed: marks.byRefund.get(r.id) } : {}) })),
         ...attempts.rows.filter((a) => a.appointment_id === b.appointment_id && a.status === "succeeded" && typeof a.amount_cents === "number").flatMap((a) => {
           const mine = refs.rows.filter((r) => r.attempt_id === a.id);
           const gap = aggregateRefundGaps({ id: a.id, amountCents: a.amount_cents as number, refundStatus: a.refund_status, refundAmountCents: a.refund_amount_cents },

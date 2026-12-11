@@ -1270,6 +1270,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "A refund Stripe reports on a card payment that Hone did not make (migration 0393): Stripe refund and event identifiers, amount, a closed reason and closed outcome code. No free text. NOT included in this CSV export yet: field review first, with payment_refunds and the same provider-identifier review.",
   },
+  payment_refund_failure_reviews: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "An owner's mark that a failed refund was reviewed (migration 0443): the refund, its Stripe refund and event identifiers at the time, who marked it and when. No free text. NOT included in this CSV export yet: field review first, with payment_refunds and the same provider-identifier review.",
+  },
   payment_refunds: {
     kind: "pending",
     ticket: "TRUTH-01B",

@@ -2,15 +2,14 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0449")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0449_sms_destination_blocks.down.sql", "utf8");
 
 describe("0449 SMS destination blocks", () => {
-  it("is the repository max and one file", () => {
+  it("is one file", () => {
     expect(countVersion("0449")).toBe(1);
-    expect(isRepoMax("0449")).toBe(true);
   });
 
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {

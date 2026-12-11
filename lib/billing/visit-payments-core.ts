@@ -27,10 +27,16 @@ export type LedgerRefund = {
   attemptId: string | null; externalPaymentId: string | null; reason: string; at: string; platformFeeReturnedCents: number | null;
   observed?: boolean;
   test?: boolean;
+  reviewed?: RefundReviewMark;
 };
+export type RefundReviewMark = { by: string; on: string };
+export const refundReviewedLabel = (m: RefundReviewMark) => `Refund reviewed by ${m.by} on ${m.on}`;
 export type LedgerReview = { id: string; amountCents: number; settled: boolean };
 export const OBSERVED_REFUND_LABEL = "Refunded in the Stripe dashboard";
-export type VisitLedger = { studioLive?: boolean; cardAssumesLive?: boolean; bill: LedgerBill | null; cards: LedgerCard[]; externals: LedgerExternal[]; refunds: LedgerRefund[]; reviewOpen?: boolean; reviews?: LedgerReview[] };
+export type EarlierCardPayment = { id: string; amountCents: number; chargedAt: string; refundStatus: string | null; refundAmountCents: number | null; refundedAt: string | null; test?: boolean };
+export type VisitLedger = { studioLive?: boolean; cardAssumesLive?: boolean; bill: LedgerBill | null; cards: LedgerCard[]; externals: LedgerExternal[]; refunds: LedgerRefund[]; reviewOpen?: boolean; reviews?: LedgerReview[]; earlier?: EarlierCardPayment[] };
+export const EARLIER_CARD_LABEL = "Earlier card payment (outside this bill)";
+export const EARLIER_REFUND_LABEL = "Earlier card payment refunded (outside this bill)";
 
 export function aggregateRefundGaps(
   attempt: { id: string; amountCents: number; refundStatus: string | null; refundAmountCents: number | null },
@@ -78,9 +84,10 @@ export type HistoryLine = {
   label: string;
   amountCents: number;
   direction: "in" | "out";
-  status: "received" | "pending" | "voided" | "failed" | "in_progress" | "refund_in_progress" | "refund_needs_review" | "not_sent" | "cancelled";
+  status: "received" | "pending" | "voided" | "failed" | "in_progress" | "refund_in_progress" | "refund_needs_review" | "refund_reviewed" | "not_sent" | "cancelled";
   at: string;
   test?: boolean;
+  reviewed?: RefundReviewMark;
 };
 export const TEST_PAYMENT_LABEL = "Test payment";
 export const TEST_REFUND_LABEL = "Test refund";
@@ -89,20 +96,35 @@ export const TEST_EXCLUDED_NOTE = "Excluded from statements and analytics.";
 const METHOD_LABEL: Record<ExternalMethod, string> = { paid_cash: "Cash", paid_e_transfer: "E-transfer", paid_other_external: "Transfer or other" };
 export const methodLabel = (m: ExternalMethod) => METHOD_LABEL[m];
 
-type RefundEntry = { status: string; attemptId?: string | null; externalPaymentId?: string | null };
+type RefundEntry = { status: string; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark };
 
-// Constraint: Sam 7 Dec; a failed refund needs review until another refund follows it on the same payment.
-export function refundsNeedingReview<T extends RefundEntry>(refunds: readonly T[], counts: (r: T) => boolean): Set<T> {
+function latestFailedPerPayment<T extends RefundEntry>(refunds: readonly T[], counts: (r: T) => boolean): T[] {
   const latest = new Map<string, T>();
   refunds.forEach((r, i) => {
     if (!counts(r)) return;
     latest.set(r.attemptId ? `card:${r.attemptId}` : r.externalPaymentId ? `ext:${r.externalPaymentId}` : `own:${i}`, r);
   });
-  return new Set([...latest.values()].filter((r) => r.status === "failed"));
+  return [...latest.values()].filter((r) => r.status === "failed");
+}
+
+// Constraint: Sam 7 Dec; a failed refund needs review until the owner marks it or another refund follows it.
+export function refundsNeedingReview<T extends RefundEntry>(refunds: readonly T[], counts: (r: T) => boolean): Set<T> {
+  return new Set(latestFailedPerPayment(refunds, counts).filter((r) => !r.reviewed));
+}
+
+export function refundsReviewed<T extends RefundEntry>(refunds: readonly T[], counts: (r: T) => boolean): Set<T> {
+  return new Set(latestFailedPerPayment(refunds, counts).filter((r) => r.reviewed));
 }
 
 export function historyLines(l: VisitLedger): HistoryLine[] {
   const lines: HistoryLine[] = [];
+  for (const e of l.earlier ?? []) {
+    const test = e.test === true ? { test: true } : {};
+    lines.push({ key: `earlier-card:${e.id}`, label: EARLIER_CARD_LABEL, amountCents: e.amountCents, direction: "in", at: e.chargedAt, status: "received", ...test });
+    if (e.refundStatus === "succeeded" && typeof e.refundAmountCents === "number" && e.refundAmountCents > 0) {
+      lines.push({ key: `earlier-refund:${e.id}`, label: EARLIER_REFUND_LABEL, amountCents: e.refundAmountCents, direction: "out", at: e.refundedAt ?? e.chargedAt, status: "received", ...test });
+    }
+  }
   for (const c of l.cards) {
     lines.push({
       key: `card:${c.id}`, label: c.test ? TEST_PAYMENT_LABEL : "Card", test: c.test === true, amountCents: c.amountCents, direction: "in", at: c.at,
@@ -116,20 +138,24 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
     });
   }
   const needsReview = refundsNeedingReview(l.refunds, (r) => r.test !== true);
+  const reviewed = refundsReviewed(l.refunds, (r) => r.test !== true);
   for (const r of l.refunds) {
     const what = r.observed ? OBSERVED_REFUND_LABEL : r.kind === "price_reduction" ? "Price reduced, money returned" : "Payment returned";
     const from = r.attemptId ? "card" : "cash or transfer";
     lines.push({
       key: `refund:${r.id}`, label: r.test ? TEST_REFUND_LABEL : r.observed ? `${what} (card)` : `${what} (${from})`, test: r.test === true, amountCents: r.amountCents, direction: "out", at: r.at,
-      status: r.status === "succeeded" ? "received" : r.status === "pending_stripe" ? "refund_in_progress" : needsReview.has(r) ? "refund_needs_review" : "failed",
+      status: r.status === "succeeded" ? "received" : r.status === "pending_stripe" ? "refund_in_progress" : needsReview.has(r) ? "refund_needs_review" : reviewed.has(r) ? "refund_reviewed" : "failed",
+      ...(reviewed.has(r) && r.reviewed ? { reviewed: r.reviewed } : {}),
     });
   }
   return lines.sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key));
 }
 
 export const STATUS_LABEL: Record<HistoryLine["status"], string> = {
-  received: "Received", pending: "Waiting for confirmation", voided: "Voided", failed: "Failed", refund_needs_review: REFUND_REVIEW_HEADING, in_progress: "Checking payment status", refund_in_progress: "Checking refund status", not_sent: "Prepared, not charged (holds this amount)", cancelled: "Cancelled",
+  received: "Received", pending: "Waiting for confirmation", voided: "Voided", failed: "Failed", refund_needs_review: REFUND_REVIEW_HEADING, refund_reviewed: "Refund reviewed", in_progress: "Checking payment status", refund_in_progress: "Checking refund status", not_sent: "Prepared, not charged (holds this amount)", cancelled: "Cancelled",
 };
+
+export const historyStatusText = (l: HistoryLine) => (l.reviewed ? refundReviewedLabel(l.reviewed) : STATUS_LABEL[l.status]);
 
 export type CommandNote = { tone: "ok" | "info" | "blocked"; message: string };
 
@@ -172,6 +198,9 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "submission_reused": return { tone: "blocked", message: "That form was already used for a different amount. Reload the page and enter it again." };
     case "review_open": return { tone: "blocked", message: "A refund made in your Stripe dashboard is waiting for you to confirm it. Confirm it first, then refund again." };
     case "resolved": return { tone: "ok", message: "Recorded. This refund now counts on the visit." };
+    case "reviewed": return { tone: "ok", message: "Marked reviewed." };
+    case "already_reviewed": return { tone: "info", message: "That refund was already marked reviewed." };
+    case "not_failed": return { tone: "blocked", message: "That refund has not failed, so there is nothing to mark. Reload the page." };
     case "already_resolved": case "already_covered": return { tone: "info", message: "That refund was already recorded." };
     case "not_settled": return { tone: "info", message: "Stripe has not finished this refund yet. Check back shortly." };
     case "refund_pending": return { tone: "blocked", message: "A refund started here is still being completed by Stripe. Wait for it to finish, then confirm this one." };
@@ -245,13 +274,13 @@ export function settleSubmission(subs: Submissions, fingerprint: string): Submis
 
 export const SUCCESS_CODES = [
   "created", "exists", "recorded", "already_recorded", "confirmed", "already_confirmed", "voided", "already_voided",
-  "requested", "already_requested", "cancelled", "already_cancelled", "resolved", "already_resolved", "already_covered",
+  "requested", "already_requested", "cancelled", "already_cancelled", "resolved", "already_resolved", "already_covered", "reviewed", "already_reviewed",
 ] as const;
 export const RELEASE_ANY_CODES = ["refund_failed", "submission_reused"] as const;
 export const KEEP_CODES = [
   "unavailable", "not_owner", "not_found", "split_payments_off", "invalid_input", "no_bill", "method_unavailable", "reserved_for_pending_transfer", "PY001",
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
-  "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity",
+  "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity", "not_failed",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);
@@ -260,6 +289,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
   switch (code) {
     case "created": case "exists": case "recorded": case "already_recorded": case "confirmed": case "already_confirmed": case "voided": case "already_voided":
     case "requested": case "already_requested": case "cancelled": case "already_cancelled": case "resolved": case "already_resolved": case "already_covered":
+    case "reviewed": case "already_reviewed":
       return ok ? "release" : "keep";
     case "refund_failed": case "submission_reused":
       return "release";
@@ -267,6 +297,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
     case "reserved_for_pending_transfer": case "PY001": case "exceeds_balance": case "PY002": case "exceeds_refundable": case "exceeds_bill": case "confirmed_is_final":
     case "payment_not_refundable": case "not_completed": case "already_settled": case "card_attempt_prepared": case "not_cancellable": case "card_payment_exists":
     case "price_missing": case "fee_changed": case "payment_mode_mismatch": case "review_open": case "not_settled": case "refund_pending": case "over_capacity":
+    case "not_failed":
       return "keep";
     default: { const unlisted: never = code; void unlisted; return "keep"; }
   }
@@ -325,7 +356,7 @@ export type BilledVisitRows = {
   totalCents: number;
   currency: string;
   externals: ReadonlyArray<{ amountCents: number; state: string }>;
-  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null }>;
+  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;
   cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
   reviewOpen?: boolean;
 };
@@ -338,6 +369,13 @@ export function billedRefundAnswer(refunds: BilledVisitRows["refunds"]): BilledR
   if (refundsNeedingReview(refunds, counts).size > 0) return "refund_needs_review";
   if (refunds.some((r) => counts(r) && r.status === "pending_stripe")) return "refund_pending";
   return null;
+}
+
+export function billedRefundReviewedLabel(refunds: BilledVisitRows["refunds"]): string | null {
+  const counts = (r: BilledVisitRows["refunds"][number]) => r.uncounted !== true;
+  if (refundsNeedingReview(refunds, counts).size > 0) return null;
+  const mark = [...refundsReviewed(refunds, counts)].at(-1)?.reviewed;
+  return mark ? refundReviewedLabel(mark) : null;
 }
 
 export type BilledOutstanding =
