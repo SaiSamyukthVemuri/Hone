@@ -190,7 +190,8 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(gate(big).out).toMatch(/0454 must be applied/);
   });
   it.each([
-    ["a truncated tree", { [`/git/trees/${HEAD}-m`]: { body: { tree: [], truncated: true } } }, /tree .* is unreadable/],
+    ["a truncated migrations tree", { [`/git/trees/${HEAD}-m`]: { body: { tree: [], truncated: true } } }, /the migrations tree .* is unreadable/],
+    ["a truncated root tree", { [`/git/trees/${HEAD}`]: { body: { tree: [{ path: "app", type: "tree", sha: "x" }], truncated: true } } }, /the tree a{40} is unreadable/],
     ["no merge base", { [`/compare/${BASE}...${HEAD}`]: { body: { files: [] } } }, /no merge base/],
     ["a tree API error", { [`/git/trees/${MB}`]: { status: 500, body: {} } }, /returned HTTP 500/],
   ])("fails closed on %s", (_n, over, why) => {
