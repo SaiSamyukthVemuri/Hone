@@ -274,7 +274,7 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
       expect(waitlist, `waitlist copy must not expose "${internal}"`).not.toContain(internal);
     }
     // ...and the pre-existing subprocessor disclosure is still there.
-    expect(PRIVACY).toContain("Resend (transactional email delivery)");
+    expect(PRIVACY).toMatch(/Email delivery: Resend/);
   });
 
   it("NEGATIVE CONTROL: 'not accepted' may never be reported as definite failure", () => {
