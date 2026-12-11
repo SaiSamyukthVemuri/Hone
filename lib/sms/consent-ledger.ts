@@ -62,26 +62,12 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
   return start === null || start <= stop;
 }
 
-function startOn(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string): number | null {
-  const own = keywords.find((k) => k.sender === sender);
-  if (!own || own.lastStartAt === null) return null;
-  return ms(own.lastStartAt) ?? Number.NaN;
-}
-
+// Constraint: a STOP blocks only its own number; an unknown-number STOP, or an unknown sender, blocks every send.
 export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null): boolean {
   for (const k of keywords) {
-    if (k.sender === null) {
+    if (k.sender === null || sender === null || k.sender === sender) {
       if (senderStopStands(k)) return true;
-      continue;
     }
-    if (sender === null || k.sender === sender) {
-      if (senderStopStands(k)) return true;
-      continue;
-    }
-    if (k.lastStopAt === null) continue;
-    const stop = ms(k.lastStopAt);
-    const start = startOn(keywords, sender);
-    if (stop === null || start === null || Number.isNaN(start) || start <= stop) return true;
   }
   return false;
 }
@@ -95,15 +81,7 @@ export function rowStopStands(
   if (rowStopAt === null) return false;
   if (stampExplained) return false;
   // Security: a stamp no ledger STOP wrote stands like an unknown-sender STOP.
-  if (!keywords.some((k) => k.sender !== null && k.stopWroteRowStamp === true)) return true;
-  const stamped = ms(rowStopAt);
-  return !keywords.some((k) => {
-    if (!(sender === null || k.sender === sender)) return false;
-    if (k.startAfterRowStamp !== undefined) return k.startAfterRowStamp;
-    if (stamped === null) return false;
-    const start = ms(k.lastStartAt);
-    return start !== null && start > stamped;
-  });
+  return !keywords.some((k) => k.sender !== null && k.stopWroteRowStamp === true);
 }
 
 export function smsSendVerdict(
@@ -218,14 +196,7 @@ export function decideStop(input: KeywordInput): StopDecision {
 }
 
 function startLifts(keywords: ReadonlyArray<SenderKeywordFacts>, number: string): boolean {
-  const own = keywords.find((k) => k.sender === number);
-  if (own && senderStopStands(own)) return true;
-  const start = startOn(keywords, number);
-  return keywords.some((k) => {
-    if (k.sender === null || k.sender === number || k.lastStopAt === null) return false;
-    const stop = ms(k.lastStopAt);
-    return stop === null || start === null || Number.isNaN(start) || start <= stop;
-  });
+  return keywords.some((k) => k.sender === number && senderStopStands(k));
 }
 
 export function decideStart(

@@ -159,6 +159,13 @@ const PAUSED_BY_HONE = "Hone has paused this studio's texts, so it sends none un
 const untilApproved = (texting: SenderTexting) =>
   texting === "shared" ? SHARED_UNTIL_APPROVED : texting === "paused" ? PAUSED_BY_HONE : NONE_UNTIL_APPROVED;
 
+export const SENDER_VERIFICATION_LABEL = {
+  required: "Verification required",
+  waiting: "Waiting for approval",
+  active: "Verified \u2014 texting active",
+  action: "Action required",
+} as const;
+
 function tollFreeCopy(approval: SenderApproval, texting: SenderTexting): { headline: string; detail: string } | null {
   const until =
     texting === "shared"
@@ -167,27 +174,27 @@ function tollFreeCopy(approval: SenderApproval, texting: SenderTexting): { headl
   switch (approval) {
     case "pending":
       return {
-        headline: "Waiting for toll-free verification",
+        headline: SENDER_VERIFICATION_LABEL.waiting,
         detail: `This number passed a send test. Texts to clients move to it once the carrier verifies it; ${until}`,
       };
     case "not_filed":
       return {
-        headline: "No toll-free verification on file",
+        headline: SENDER_VERIFICATION_LABEL.required,
         detail: `This number passed a send test, but no toll-free verification is on file for it, so it cannot text clients yet; ${until}`,
       };
     case "needs_changes":
       return {
-        headline: "Verification needs changes",
+        headline: SENDER_VERIFICATION_LABEL.action,
         detail: `The carrier asked for changes to this number's toll-free verification before it can text clients; ${until}`,
       };
     case "rejected":
       return {
-        headline: "Toll-free verification not approved",
+        headline: SENDER_VERIFICATION_LABEL.action,
         detail: `The carrier did not approve this number's toll-free verification; ${until}`,
       };
     case "suspended":
       return {
-        headline: "Texting suspended by the carrier",
+        headline: SENDER_VERIFICATION_LABEL.action,
         detail: `The carrier suspended this number's toll-free verification; ${until} Contact Hone support to have it reviewed.`,
       };
     default:
@@ -200,34 +207,40 @@ function activeCopy(approval: SenderApproval, texting: SenderTexting): { headlin
   switch (approval) {
     case "approved":
       return {
-        headline: "Sender approved",
+        headline: SENDER_VERIFICATION_LABEL.active,
         detail: "This studio has its own number. It passed a send test and the carrier has approved it, so texts to clients leave from it.",
       };
     case "pending":
-    case "not_filed":
       return {
-        headline: "Waiting for carrier approval",
+        headline: SENDER_VERIFICATION_LABEL.waiting,
         detail: shared
           ? "This number passed a send test. Texts to clients move to it once the carrier approves it; until then they leave from Hone's shared number."
           : "This number passed a send test. Texts to clients start once the carrier approves it; until then this studio sends none, and email reminders still go out as usual.",
       };
+    case "not_filed":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.required,
+        detail: shared
+          ? "This number passed a send test, but its carrier registration has not been submitted, so it cannot text clients yet; until then texts leave from Hone's shared number."
+          : "This number passed a send test, but its carrier registration has not been submitted, so it cannot text clients yet; until then this studio sends none, and email reminders still go out as usual.",
+      };
     case "needs_changes":
       return {
-        headline: "Carrier registration needs changes",
+        headline: SENDER_VERIFICATION_LABEL.action,
         detail: shared
           ? "The carrier asked for changes to this number's texting registration, so texts to clients keep leaving from Hone's shared number. Contact Hone support to correct the registration."
           : "The carrier asked for changes to this number's texting registration, so this studio sends no texts. Contact Hone support to correct the registration.",
       };
     case "rejected":
       return {
-        headline: "Carrier registration not approved",
+        headline: SENDER_VERIFICATION_LABEL.action,
         detail: shared
           ? "The carrier did not approve this number's texting registration, so texts to clients keep leaving from Hone's shared number. Contact Hone support to correct the registration."
           : "The carrier did not approve this number's texting registration, so this studio sends no texts. Contact Hone support to correct the registration.",
       };
     case "suspended":
       return {
-        headline: "Texting suspended by the carrier",
+        headline: SENDER_VERIFICATION_LABEL.action,
         detail: shared
           ? "The carrier suspended this number's texting registration, so texts to clients leave from Hone's shared number. Contact Hone support to have it reviewed."
           : "The carrier suspended this number's texting registration, so this studio sends no texts. Contact Hone support to have it reviewed.",

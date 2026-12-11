@@ -263,12 +263,12 @@ describe("start", () => {
       .join("\n");
     expect(code).not.toMatch(/\binterval\b|\bminutes?\b/i);
   });
-  row("T4", "START with nothing to restore is a noop: never stopped, already restored, or only an unknown-sender STOP", () => {
+  row("T4", "START with nothing to restore is a noop: never stopped, already restored, only an unknown-sender STOP, or only another number's STOP", () => {
     expect(decideStart(startInput([]))).toEqual({ outcome: "noop", restoredPurposes: [] });
     expect(decideStart(startInput(RESTORED_A))).toEqual({ outcome: "noop", restoredPurposes: [] });
     expect(decideStart(startInput([stoppedAt(null)]))).toEqual({ outcome: "noop", restoredPurposes: [] });
-    expect(decideStart(startInput([stoppedAt(B)]))).toEqual({ outcome: "restored", restoredPurposes: [...BOTH] });
-    expect(decideStart(startInput([stoppedAt(B), { sender: A, lastStopAt: null, lastStartAt: at(1000) }]))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(decideStart(startInput([stoppedAt(B)]))).toEqual({ outcome: "noop", restoredPurposes: [] });
+    expect(decideStart(startInput([stoppedAt(B), stoppedAt(A)]))).toEqual({ outcome: "restored", restoredPurposes: [...BOTH] });
   });
   row("T5", "consent follows the number: P2 has none before or after START; an old row-only consent asks again; an unusable phone is invalid", () => {
     for (const keywords of [[], [stoppedAt(A, T0, at(1000))]]) {
@@ -279,14 +279,14 @@ describe("start", () => {
   });
 });
 describe("wrong-studio", () => {
-  row("W1", "STOP to A refuses A and B for every purpose (phone-wide); the ledger holds only (A, P)", () => {
+  row("W1", "STOP to A refuses A for every purpose and leaves B texting (per number, Sam 11 Dec); the ledger holds only (A, P)", () => {
     const f = facts({ keywords: [stoppedAt(A)] });
     for (const purpose of BOTH) {
       expect(verdict(f, purpose, A)).toEqual({ ok: false, reason: "stopped" });
-      expect(verdict(f, purpose, B)).toEqual({ ok: false, reason: "stopped" });
+      expect(verdict(f, purpose, B)).toEqual({ ok: true });
     }
     expect(f.keywords.map((k) => k.sender)).toEqual([A]);
-    expect(stopBlocks(f.keywords, B)).toBe(true);
+    expect(stopBlocks(f.keywords, B)).toBe(false);
   });
   row("W1-record", "the row record stays phone-wide, but B's appointment send is decided by the ledger, not the stamp", () => {
     const rows = [cand({ id: "a", studio_id: "studio-a" }), cand({ id: "b", studio_id: "studio-b" })];
@@ -294,16 +294,16 @@ describe("wrong-studio", () => {
     const stamped = { phone: P, sms_consent_at: "2026-11-01T12:00:00Z", sms_opted_out_at: T0 };
     const studioB = { ...ALL_ON, id: "studio-b" };
     expect(passesConsentGate({ studio: studioB, client: { ...stamped, sms_opt_out_source: "twilio_stop" }, smsType: "reminder_24h" }).ok).toBe(true);
-    expect(verdict(facts({ keywords: [stoppedAt(A)] }), "appointment_reminders", B)).toEqual({ ok: false, reason: "stopped" });
-    expect(verdict(facts({ keywords: [stoppedAt(A), { sender: B, lastStopAt: null, lastStartAt: at(1000) }] }), "appointment_reminders", B)).toEqual({ ok: true });
+    expect(verdict(facts({ keywords: [stoppedAt(A)], stampExplained: true }), "appointment_reminders", B, T0)).toEqual({ ok: true });
+    expect(verdict(facts({ keywords: [stoppedAt(A)], stampExplained: true }), "appointment_reminders", A, T0)).toEqual({ ok: false, reason: "stopped" });
     expect(passesConsentGate({ studio: studioB, client: { ...stamped, sms_opt_out_source: "practitioner" }, smsType: "reminder_24h" })).toEqual({
       ok: false,
       reason: "client_opted_out",
     });
   });
-  row("W2", "START to B's number restores B only and A stays stopped", () => {
+  row("W2", "START to B's number lifts nothing (B was never stopped) and A stays stopped", () => {
     const keywords = [stoppedAt(A)];
-    expect(decideStart(startInput(keywords, BOTH, { studioNumber: B }))).toEqual({ outcome: "restored", restoredPurposes: [...BOTH] });
+    expect(decideStart(startInput(keywords, BOTH, { studioNumber: B }))).toEqual({ outcome: "noop", restoredPurposes: [] });
     const after = [...keywords, { sender: B, lastStopAt: null, lastStartAt: at(1000) }];
     for (const purpose of BOTH) {
       expect(verdict(facts({ keywords: after }), purpose, A)).toEqual({ ok: false, reason: "stopped" });
@@ -317,8 +317,8 @@ describe("wrong-studio", () => {
     expect(verdict(facts({ keywords: keywordsOfP }), "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
   });
   row("W5", "a START to the wrong number returns no consent and restores no purpose", () => {
-    const result = decideStart(startInput([stoppedAt(A)], [], { studioNumber: B }));
-    expect(result).toEqual({ outcome: "restored", restoredPurposes: [] });
+    const result = decideStart(startInput([stoppedAt(A)], BOTH, { studioNumber: B }));
+    expect(result).toEqual({ outcome: "noop", restoredPurposes: [] });
     expect(Object.keys(result).sort()).toEqual(["outcome", "restoredPurposes"]);
   });
   row("W7", "TODAY: with an unknown outbound sender any standing STOP blocks; a START to the stopped number lifts it; a named sender scopes", () => {
@@ -326,8 +326,8 @@ describe("wrong-studio", () => {
     expect(currentSmsSender({ TWILIO_FROM_NUMBER: A })).toBe(A);
     expect(stopBlocks([stoppedAt(B)], null)).toBe(true);
     expect(stopBlocks([stoppedAt(B, T0, at(1000))], null)).toBe(false);
-    expect(stopBlocks([stoppedAt(B)], A)).toBe(true);
-    expect(stopBlocks([stoppedAt(B), { sender: A, lastStopAt: null, lastStartAt: at(1000) }], A)).toBe(false);
+    expect(stopBlocks([stoppedAt(B)], A)).toBe(false);
+    expect(stopBlocks([stoppedAt(B)], B)).toBe(true);
   });
 });
 describe("legacy and carrier STOPs", () => {
@@ -357,7 +357,7 @@ describe("legacy and carrier STOPs", () => {
         else process.env[k] = v;
       }
     });
-    row("L2", "a 21610 refusal records one sender-level STOP for (sender, phone); nothing else does; a failed write never throws", async () => {
+    row("L2", "a 21610 refusal records one sender-level STOP for (sender, phone) that blocks that sender only; nothing else does; a failed write never throws", async () => {
       process.env.TWILIO_FROM_NUMBER = A;
       delete process.env.TWILIO_MESSAGING_SERVICE_SID;
       const rpc = vi.fn(async () => ({ data: "recorded", error: null }));
@@ -381,7 +381,7 @@ describe("legacy and carrier STOPs", () => {
       expect(rpc).toHaveBeenCalledWith("record_sms_provider_stop", expect.objectContaining({ p_sender: null, p_phone: P }));
       const recorded = facts({ keywords: [stoppedAt(A)] });
       expect(verdict(recorded, "appointment_reminders", A)).toEqual({ ok: false, reason: "stopped" });
-      expect(verdict(recorded, "appointment_reminders", B)).toEqual({ ok: false, reason: "stopped" });
+      expect(verdict(recorded, "appointment_reminders", B)).toEqual({ ok: true });
       expect(decideStart(startInput([stoppedAt(A)]))).toMatchObject({ outcome: "restored" });
       expect(verdict(facts({ keywords: [stoppedAt(A, T0, at(1000))] }), "appointment_reminders", A)).toEqual({ ok: true });
     });
@@ -395,7 +395,7 @@ describe("legacy and carrier STOPs", () => {
     expect(verdict(again, "appointment_reminders", B)).toEqual(blocked);
     expect(verdict(facts({ keywords: [stoppedAt(null), stoppedAt(A, at(9000), at(9500))], verifiedConsentAt: { appointment_reminders: consent } }), "appointment_reminders", A)).toEqual(blocked);
   });
-  row("L3", "a row-only STOP stamp blocks every sender and no START lifts it; a stamp a known-sender STOP wrote is lifted by a later same-sender START", () => {
+  row("L3", "a row-only STOP stamp blocks every sender and no START lifts it; a stamp a known-sender STOP wrote follows that number's ledger", () => {
     const stamp = T0;
     const blocked = { ok: false, reason: "stopped" } as const;
     for (const sender of [A, B, null]) expect(verdict(facts(), "appointment_reminders", sender, stamp)).toEqual(blocked);
@@ -403,7 +403,8 @@ describe("legacy and carrier STOPs", () => {
     expect(verdict(facts({ keywords: [{ sender: A, lastStopAt: null, lastStartAt: at(1000) }] }), "appointment_reminders", A, stamp)).toEqual(blocked);
     const wroteA = facts({ keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: at(1000), stopWroteRowStamp: true }] });
     expect(verdict(wroteA, "appointment_reminders", A, stamp)).toEqual({ ok: true });
-    expect(verdict(wroteA, "appointment_reminders", B, stamp)).toEqual(blocked);
+    expect(verdict(facts({ keywords: [stoppedAt(A, stamp)].map((k) => ({ ...k, stopWroteRowStamp: true })) }), "appointment_reminders", B, stamp)).toEqual({ ok: true });
+    expect(verdict(facts({ keywords: [stoppedAt(A, stamp)].map((k) => ({ ...k, stopWroteRowStamp: true })) }), "appointment_reminders", A, stamp)).toEqual(blocked);
     expect(verdict(facts({ keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: at(-1000), stopWroteRowStamp: true }] }), "appointment_reminders", A, stamp)).toEqual(blocked);
     expect(verdict(facts({ verifiedConsentAt: { appointment_reminders: at(5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);
     expect(verdict(facts({ verifiedConsentAt: { appointment_reminders: at(-5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);

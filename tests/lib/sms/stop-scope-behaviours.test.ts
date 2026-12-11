@@ -31,8 +31,8 @@ describe("HON-93 STOP/START scope: the seven behaviours", () => {
     expect(verdict(both, A, STAMP)).toEqual({ ok: true });
     expect(verdict(both, B, STAMP)).toEqual({ ok: false, reason: "stopped" });
   });
-  it("2. a STOP to A blocks B too (Sam, 7 Dec 2026: STOP is phone-wide) until a START to B, which lifts B only", () => {
-    expect(verdict(facts([stop(A)], { stampExplained: true }), B, STAMP)).toEqual({ ok: false, reason: "stopped" });
+  it("2. a STOP to A does not block B (Sam, 11 Dec 2026: STOP is per number); a START to B lifts nothing on A", () => {
+    expect(verdict(facts([stop(A)], { stampExplained: true }), B, STAMP)).toEqual({ ok: true });
     const startedB = facts([stop(A), { sender: B, lastStopAt: null, lastStartAt: T1 }], { stampExplained: true });
     expect(verdict(startedB, B, STAMP)).toEqual({ ok: true });
     expect(verdict(startedB, A, STAMP)).toEqual({ ok: false, reason: "stopped" });

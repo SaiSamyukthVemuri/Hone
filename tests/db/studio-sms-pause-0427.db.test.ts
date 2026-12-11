@@ -133,49 +133,99 @@ describe("studio SMS pause: privileges", () => {
     }
   });
 });
-describe("a STOP on Hone's shared number blocks the studio's own number", () => {
-  const facts = async (studio: SeededStudio, phone: string) =>
-    (await adminQuery(`select public.sms_send_permission_facts($1, $2) as f`, [studio.studioId, phone])).rows[0]!.f;
-  const keyword = (sender: string, phone: string, kind: "stop" | "start") =>
-    adminQuery(`select public.record_sms_keyword($1, $2, $3, $4)`, [sender, phone, kind, `SM${randomUUID().replace(/-/g, "")}`]);
-  it("a STOP to the shared number reads as an unknown-sender STOP, and the verdict for the studio's own sender is stopped", async () => {
-    const phone = "+15555550481";
-    await keyword(SHARED, phone, "stop");
-    const raw = await facts(A, phone);
-    expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
-    const parsed = parseSmsPermissionFacts({ ...raw, purposes: ["appointment_reminders"] });
+describe("Sam 11 Dec 2026: STOP and START are per sending number (shared number, studio numbers, cross-studio)", () => {
+  const facts = async (studio: SeededStudio, phone: string, rowStopAt: string | null = null) =>
+    (await adminQuery(`select public.sms_send_permission_facts($1, $2, $3) as f`, [studio.studioId, phone, rowStopAt])).rows[0]!.f;
+  const keyword = async (sender: string, phone: string, kind: "stop" | "start") =>
+    String((await adminQuery(`select public.record_sms_keyword($1, $2, $3, $4) as r`, [sender, phone, kind, `SM${randomUUID().replace(/-/g, "")}`])).rows[0]!.r);
+  const verdictFor = async (studio: SeededStudio, phone: string, sender: string, rowStopAt: string | null = null) => {
+    const parsed = parseSmsPermissionFacts({ ...(await facts(studio, phone, rowStopAt)), purposes: ["appointment_reminders"] });
     expect(parsed).not.toBeNull();
-    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: false, reason: "stopped" });
+    return smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender, rowStopAt });
+  };
+  const OK = { ok: true };
+  const STOPPED = { ok: false, reason: "stopped" };
+  it("a STOP to the shared number blocks the shared number only, never a studio's own number", async () => {
+    const phone = "+15555550481";
+    expect(await keyword(SHARED, phone, "stop")).toBe("recorded");
+    expect((await facts(A, phone)).keywords).toEqual([expect.objectContaining({ sender: SHARED, stop_stands: true })]);
+    expect(await verdictFor(A, phone, SHARED)).toEqual(STOPPED);
+    expect(await verdictFor(A, phone, EV_A.phone)).toEqual(OK);
+    expect(await verdictFor(B, phone, EV_B.phone)).toEqual(OK);
   });
-  it("a START to the shared number does not lift it (an unknown-sender STOP is never lifted by a START)", async () => {
+  it("a START to the shared number restores the shared number's texts", async () => {
     const phone = "+15555550482";
     await keyword(SHARED, phone, "stop");
-    await keyword(SHARED, phone, "start");
-    const raw = await facts(A, phone);
-    expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
-    const parsed = parseSmsPermissionFacts({ ...raw, purposes: ["appointment_reminders"] });
-    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(SHARED, phone, "start")).toBe("restored");
+    expect((await facts(A, phone)).keywords).toEqual([expect.objectContaining({ sender: SHARED, stop_stands: false })]);
+    expect(await verdictFor(A, phone, SHARED)).toEqual(OK);
   });
-  it("a START to a studio's own number still lifts that number's STOP", async () => {
+  it("a STOP to a studio's own number blocks that number only: not the shared number, not another studio's number", async () => {
+    const phone = "+15555550483";
+    expect(await keyword(EV_B.phone, phone, "stop")).toBe("recorded");
+    expect(await verdictFor(B, phone, EV_B.phone)).toEqual(STOPPED);
+    expect(await verdictFor(A, phone, EV_A.phone)).toEqual(OK);
+    expect(await verdictFor(A, phone, SHARED)).toEqual(OK);
+  });
+  it("a START to a studio's own number lifts that number's STOP", async () => {
     const phone = "+15555550484";
     await keyword(EV_B.phone, phone, "stop");
-    await keyword(EV_B.phone, phone, "start");
-    const raw = await facts(B, phone);
-    expect(raw.keywords).toEqual([expect.objectContaining({ sender: EV_B.phone, stop_stands: false })]);
+    expect(await keyword(EV_B.phone, phone, "start")).toBe("restored");
+    expect((await facts(B, phone)).keywords).toEqual([expect.objectContaining({ sender: EV_B.phone, stop_stands: false })]);
+    expect(await verdictFor(B, phone, EV_B.phone)).toEqual(OK);
   });
-  it("Sam 7 Dec: a STOP to studio B's own number blocks A's number too, until a START to A's number, which lifts A only", async () => {
-    const phone = "+15555550483";
+  it("a START to another number (studio A's, or the shared one) lifts nothing: it is a noop and B's STOP stands", async () => {
+    const phone = "+15555550488";
     await keyword(EV_B.phone, phone, "stop");
+    expect(await keyword(EV_A.phone, phone, "start")).toBe("noop");
+    expect(await keyword(SHARED, phone, "start")).toBe("noop");
+    expect(await verdictFor(B, phone, EV_B.phone)).toEqual(STOPPED);
+    expect(await verdictFor(A, phone, EV_A.phone)).toEqual(OK);
+  });
+  it("a START to the shared number never lifts a STOP sent to a studio's own number, and the reverse", async () => {
+    const phone = "+15555550489";
+    await keyword(EV_A.phone, phone, "stop");
+    await keyword(SHARED, phone, "stop");
+    expect(await keyword(SHARED, phone, "start")).toBe("restored");
+    expect(await verdictFor(A, phone, SHARED)).toEqual(OK);
+    expect(await verdictFor(A, phone, EV_A.phone)).toEqual(STOPPED);
+    await keyword(SHARED, phone, "stop");
+    expect(await keyword(EV_A.phone, phone, "start")).toBe("restored");
+    expect(await verdictFor(A, phone, EV_A.phone)).toEqual(OK);
+    expect(await verdictFor(A, phone, SHARED)).toEqual(STOPPED);
+  });
+  it("cross-studio isolation with the row stamp: a STOP to A's number stamps B's client row, and B still texts (the ledger explains the stamp)", async () => {
+    const phone = "+15555550490";
+    await keyword(EV_A.phone, phone, "stop");
+    const occurred = (
+      await adminQuery(
+        `select occurred_at from public.sms_keyword_events where phone_e164 = $1 and kind = 'stop' order by seq desc limit 1`,
+        [phone],
+      )
+    ).rows[0]!.occurred_at as Date;
+    const stamp = occurred.toISOString();
+    expect((await facts(B, phone, stamp)).stamp_explained).toBe(true);
+    expect(await verdictFor(B, phone, EV_B.phone, stamp)).toEqual(OK);
+    expect(await verdictFor(A, phone, EV_A.phone, stamp)).toEqual(STOPPED);
+    const unexplained = new Date(occurred.getTime() + 5).toISOString();
+    expect(await verdictFor(B, phone, EV_B.phone, unexplained)).toEqual(STOPPED);
+  });
+  it("an unknown-sender STOP (a legacy row-only STOP) still blocks every number, and no START lifts it", async () => {
+    const phone = "+15555550491";
+    await adminQuery(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source) values (null, $1, 'stop', 'legacy_row_opt_out')`, [phone]);
+    for (const sender of [SHARED, EV_A.phone, EV_B.phone]) expect(await keyword(sender, phone, "start")).toBe("noop");
+    expect(await verdictFor(A, phone, EV_A.phone)).toEqual(STOPPED);
+    expect(await verdictFor(A, phone, SHARED)).toEqual(STOPPED);
+    expect(await verdictFor(B, phone, EV_B.phone)).toEqual(STOPPED);
+  });
+  it("START never grants consent: after STOP and START the studio's purposes are only the ones the client agreed to (none here)", async () => {
+    const phone = "+15555550492";
+    await keyword(EV_A.phone, phone, "stop");
+    expect(await keyword(EV_A.phone, phone, "start")).toBe("restored");
     const raw = await facts(A, phone);
-    expect(raw.keywords).toEqual([expect.objectContaining({ sender: EV_B.phone, stop_stands: true })]);
-    const parsed = parseSmsPermissionFacts({ ...raw, purposes: ["appointment_reminders"] });
-    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: false, reason: "stopped" });
-    expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender: EV_B.phone })).toEqual({ ok: false, reason: "stopped" });
-    const started = await adminQuery(`select public.record_sms_keyword($1, $2, 'start', $3) as r`, [EV_A.phone, phone, `SM${randomUUID().replace(/-/g, "")}`]);
-    expect(started.rows[0]!.r).toBe("restored");
-    const after = parseSmsPermissionFacts({ ...(await facts(A, phone)), purposes: ["appointment_reminders"] });
-    expect(smsSendVerdict(after!, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: true });
-    expect(smsSendVerdict(after!, { purpose: "appointment_reminders", sender: EV_B.phone })).toEqual({ ok: false, reason: "stopped" });
+    expect(raw.purposes).toEqual([]);
+    const parsed = parseSmsPermissionFacts(raw)!;
+    expect(smsSendVerdict(parsed, { purpose: "appointment_reminders", sender: EV_A.phone })).toEqual({ ok: false, reason: "no_consent_for_purpose" });
   });
 });
 describe("Hone's own sending identity can never become a studio sender (Privacy D.1 finding 1)", () => {
@@ -248,17 +298,17 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
       await expect(seedSender(s, { ...ev(fresh()), msgSid: "MG" + hex.toLowerCase() })).rejects.toMatchObject({ code: "23514" });
       await expect(adminQuery(`insert into public.sms_platform_numbers (messaging_service_sid, actor) values ($1, 'x')`, ["MG" + hex.toUpperCase().slice(0, 31) + "A"])).rejects.toMatchObject({ code: "23514" });
     });
-    it("a STOP to the newly added phone blocks every sender", async () => {
+    it("a STOP to the newly added phone is keyed to that phone (Sam, 11 Dec 2026: per number)", async () => {
       const m = freshMg();
       await registerFull(null, m);
       const p = fresh();
       await registerFull(p, m);
       const client = "+15555550487";
       await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [p, client, `SM${randomUUID().replace(/-/g, "")}`]);
-      expect((await facts(A, client)).keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+      expect((await facts(A, client)).keywords).toEqual([expect.objectContaining({ sender: p, stop_stands: true })]);
     });
   });
-  it("a STOP to the platform number keeps blocking every sender even after a studio tries to take the number", async () => {
+  it("a STOP to the platform number stays keyed to it, and no studio can take the number or its service", async () => {
     const phone = "+15555550485";
     await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [PLATFORM, phone, `SM${randomUUID().replace(/-/g, "")}`]);
     const s = await seedStudio("hon93-platform-taker");
@@ -266,9 +316,9 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
     await expect(seedSender(s, { ...ev(PLATFORM) })).rejects.toMatchObject({ code: "23514" });
     await expect(seedSender(s, { ...ev(fresh()), msgSid: PLATFORM_MG })).rejects.toMatchObject({ code: "23514" });
     const raw = await facts(A, phone);
-    expect(raw.keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+    expect(raw.keywords).toEqual([expect.objectContaining({ sender: PLATFORM, stop_stands: true })]);
   });
-  it("a number registered while a studio already holds it is treated as non-studio (the STOP only widens)", async () => {
+  it("a number registered while a studio already holds it is reported held; its STOPs stay keyed to the number", async () => {
     const phone = "+15555550486";
     const held = ev(fresh());
     const s = await seedStudio("hon93-platform-held");
@@ -277,7 +327,7 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
     await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [held.phone, phone, `SM${randomUUID().replace(/-/g, "")}`]);
     expect((await facts(A, phone)).keywords).toEqual([expect.objectContaining({ sender: held.phone })]);
     expect(await register(held.phone, null)).toBe("registered_held_by_studio");
-    expect((await facts(A, phone)).keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+    expect((await facts(A, phone)).keywords).toEqual([expect.objectContaining({ sender: held.phone, stop_stands: true })]);
   });
   it("a repeat registration still reports registered_held_by_studio while a studio holds the identity; once released it succeeds", async () => {
     const held = ev(fresh());

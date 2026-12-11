@@ -348,7 +348,7 @@ describe("the owner's status card for a toll-free number", () => {
     });
     it.each(["none", "shared"] as const)("texting %s: says nothing is on file, never that texts move once the carrier verifies, and routes to support once", (t) => {
       const v = presentSenderStatus(active, "not_filed", t);
-      expect(v.headline).toBe("No toll-free verification on file");
+      expect(v.headline).toBe("Verification required");
       expect(v.headline).not.toMatch(/waiting/i);
       expect(v.detail).not.toMatch(/once the carrier verifies|waiting|passed a send test\. Texts to clients move/i);
       expect(v.detail).not.toMatch(/Contact Hone support/i);
@@ -365,19 +365,19 @@ describe("the owner's status card for a toll-free number", () => {
   });
   it("pending with no shared sender: names the verification, says no texts go out and that email reminders still do", () => {
     const v = presentSenderStatus(active, "pending", "none");
-    expect(v.headline).toBe("Waiting for toll-free verification");
+    expect(v.headline).toBe("Waiting for approval");
     expect(v.detail).toMatch(/sends no texts/i);
     expect(v.detail).toMatch(/email reminders still go out/i);
   });
   it("pending for an allowlisted studio: texts keep leaving from Hone's shared number", () => {
     const v = presentSenderStatus(active, "pending", "shared");
-    expect(v.headline).toBe("Waiting for toll-free verification");
+    expect(v.headline).toBe("Waiting for approval");
     expect(v.detail).toMatch(/Hone's shared number/);
     expect(v.detail).not.toMatch(/sends no texts/i);
   });
   it("needs changes: shows the carrier's codes and routes to support", () => {
     const v = presentSenderStatus(active, "needs_changes", "none", "Carrier codes: 30485");
-    expect(v.headline).toBe("Verification needs changes");
+    expect(v.headline).toBe("Action required");
     expect(v.errorCode).toBe("Carrier codes: 30485");
     expect(v.recovery).toBe("support");
     expect(v.detail).toMatch(/email reminders still go out/i);
@@ -389,13 +389,13 @@ describe("the owner's status card for a toll-free number", () => {
   });
   it("rejected: shows the reason and routes to support", () => {
     const v = presentSenderStatus(active, "rejected", "none", "Carrier codes: 30485");
-    expect(v.headline).toBe("Toll-free verification not approved");
+    expect(v.headline).toBe("Action required");
     expect(v.errorCode).toBe("Carrier codes: 30485");
     expect(v.recovery).toBe("support");
   });
   it("approved: the number sends", () => {
     const v = presentSenderStatus(active, "approved", "none");
-    expect(v.headline).toBe("Sender approved");
+    expect(v.headline).toBe("Verified \u2014 texting active");
     expect(v.errorCode).toBeNull();
   });
   it("a reason is never shown on an approved or pending number", () => {

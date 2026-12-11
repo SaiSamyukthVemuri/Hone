@@ -236,3 +236,48 @@ describe("(d) a sender read that fails or is ambiguous never falls back to the s
     });
   }
 });
+
+describe("Sam 11 Dec 2026 (decision 1): an own approved number texts without the shared-number allowlist, within consent and the studio's switches", () => {
+  beforeEach(() => {
+    senderRead = { data: [STUDIO_ROW], error: null };
+  });
+  const remind = (studioId: string, over: { studio?: Record<string, unknown>; client?: Record<string, unknown> } = {}) =>
+    send24hReminderSmsToClient({
+      admin,
+      appointmentId: "00000000-0000-4000-8000-000000000001",
+      window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" },
+      timezone: "America/Vancouver",
+      studio: { ...studio(studioId), ...over.studio } as never,
+      client: { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null, ...over.client } as never,
+      manageUrlFor: () => null,
+      phoneSuppression: () => Promise.resolve({ ok: true, suppressed: false }),
+    });
+  it("not on the allowlist, own approved number, texting switched on, client consented: sends from its own number", async () => {
+    expect(await remind(UNLISTED)).toMatchObject({ ok: true });
+    expect(sentFrom()).toEqual([{ from: STUDIO_ROW.phone_number, service: STUDIO_ROW.messaging_service_sid }]);
+  });
+  it("the studio's texting switch off: skipped, nothing posted", async () => {
+    expect(await remind(UNLISTED, { studio: { send_24h_sms_reminders: false } })).toEqual({ ok: false, skipped: true, reason: "studio_toggle_off" });
+    expect(posts).toEqual([]);
+  });
+  it("no client consent: skipped, nothing posted", async () => {
+    expect(await remind(UNLISTED, { client: { sms_consent_at: null } })).toEqual({ ok: false, skipped: true, reason: "client_no_consent" });
+    expect(posts).toEqual([]);
+  });
+  it("a studio-recorded withdrawal on the client row: skipped, nothing posted", async () => {
+    expect(
+      await remind(UNLISTED, { client: { sms_opted_out_at: "2026-09-02T00:00:00Z", sms_opt_out_source: "practitioner" } }),
+    ).toEqual({ ok: false, skipped: true, reason: "client_opted_out" });
+    expect(posts).toEqual([]);
+  });
+  it("paused (the approved-sender command returns no row) and not allowlisted: no sender, nothing posted", async () => {
+    senderRead = { data: [], error: null };
+    expect(await remind(UNLISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(posts).toEqual([]);
+  });
+  it("the live shared-number studio keeps texting: allowlisted with no row of its own sends from the shared number", async () => {
+    senderRead = { data: [], error: null };
+    expect(await remind(LISTED)).toMatchObject({ ok: true });
+    expect(sentFrom()).toEqual([{ from: SHARED_FROM, service: null }]);
+  });
+});

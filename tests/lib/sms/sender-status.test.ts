@@ -475,11 +475,11 @@ describe("approved, not merely active", () => {
   });
   it("rejected and suspended: say texts are not going out, route to support, and offer no second number", () => {
     const rejected = presentSenderStatus(active, "rejected");
-    expect(rejected.headline).toBe("Carrier registration not approved");
+    expect(rejected.headline).toBe("Action required");
     expect(rejected.detail).toMatch(/sends no texts/i);
     expect(rejected.recovery).toBe("support");
     const suspended = presentSenderStatus(active, "suspended");
-    expect(suspended.headline).toBe("Texting suspended by the carrier");
+    expect(suspended.headline).toBe("Action required");
     expect(suspended.detail).toMatch(/sends no texts/i);
     expect(suspended.recovery).toBe("support");
     for (const v of [rejected, suspended]) expect(v.tone).toBe("live");
@@ -497,12 +497,12 @@ describe("approved, not merely active", () => {
   it("approved: says so", () => {
     const view = presentSenderStatus(active, "approved");
     expect(view.tone).toBe("live");
-    expect(view.headline).toBe("Sender approved");
+    expect(view.headline).toBe("Verified \u2014 texting active");
   });
   it("campaign pending: 'waiting for carrier approval', and says no texts go out yet", () => {
     const view = presentSenderStatus(active, "pending");
     expect(view.tone).toBe("live");
-    expect(view.headline).toBe("Waiting for carrier approval");
+    expect(view.headline).toBe("Waiting for approval");
     expect(view.detail).toMatch(/sends none/i);
   });
   it("approval unread, or not passed at all: claims neither active nor approved", () => {
@@ -581,7 +581,7 @@ describe("what the owner is told matches what actually sends: shared versus none
   });
   it("approved: shows approved, whatever the shared answer would have been", () => {
     const view = presentSenderStatus(active, senderApproval(STUDIO, "+15555550123"), senderTexting(STUDIO));
-    expect(view.headline).toBe("Sender approved");
+    expect(view.headline).toBe("Verified \u2014 texting active");
     expect(view.detail).not.toMatch(SHARED_WORDING);
   });
 });
@@ -600,5 +600,35 @@ describe("an operator pause is shown as a pause, not as waiting for the carrier"
   it("not paused: the recorded campaign state still decides", () => {
     expect(senderApproval(NONE, "+15555550123", "verified", false)).toBe("pending");
     expect(senderApproval(NONE, "+15555550123", "failed", false)).toBe("rejected");
+  });
+});
+describe("Sam 11 Dec 2026: the four verification labels, for a toll-free and a local number", () => {
+  const LABEL = {
+    not_filed: "Verification required",
+    pending: "Waiting for approval",
+    approved: "Verified — texting active",
+    rejected: "Action required",
+    needs_changes: "Action required",
+    suspended: "Action required",
+  } as const;
+  for (const phone of ["+18885550123", "+16045550123"]) {
+    for (const [approval, label] of Object.entries(LABEL)) {
+      for (const texting of ["shared", "none"] as const) {
+        it(`${phone.startsWith("+1888") ? "toll-free" : "local"} ${approval} (${texting}): ${label}`, () => {
+          const view = presentSenderStatus(
+            ok(row({ status: "active", phone_number: phone })),
+            approval as keyof typeof LABEL,
+            texting,
+          );
+          expect(view.headline).toBe(label);
+        });
+      }
+    }
+  }
+  it("paused and unreadable approvals keep their own wording, never a verification label", () => {
+    const active = ok(row({ status: "active", phone_number: "+16045550123" }));
+    for (const approval of ["paused", "unknown"] as const) {
+      expect(Object.values(LABEL)).not.toContain(presentSenderStatus(active, approval, "none").headline);
+    }
   });
 });

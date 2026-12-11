@@ -141,17 +141,18 @@ describe("STOP and START on the picked number", () => {
     expect(out).toEqual({ ok: true, messageSid: SID });
     expect(sentForm().get("From")).toBe(CHOSEN);
   });
-  it("Sam 7 Dec: a STOP on another studio's number blocks this studio's picked number too (STOP is phone-wide)", async () => {
+  it("Sam 11 Dec: a STOP on another studio's number does not block this studio's picked number (STOP is per number)", async () => {
     const out = await send(admin(approvedRows(true), [{ sender: OTHER_STUDIO_NUMBER, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null }]));
-    expect(out).toEqual({ ok: false, skipped: true, reason: "stopped" });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(out).toEqual({ ok: true, messageSid: SID });
   });
-  it("Sam 7 Dec: a later START to the picked number restores it; a START to the other number would not", async () => {
-    const stopElsewhere = { sender: OTHER_STUDIO_NUMBER, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null };
-    expect(await send(admin(approvedRows(true), [stopElsewhere, { sender: CHOSEN, last_stop_at: null, last_start_at: "2026-12-03T00:00:00Z" }]))).toEqual({ ok: true, messageSid: SID });
+  it("Sam 11 Dec: a STOP on the picked number blocks it until a later START to it; a START to the other number does not lift it", async () => {
+    const stopHere = { sender: CHOSEN, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null };
+    expect(await send(admin(approvedRows(true), [stopHere]))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await send(admin(approvedRows(true), [{ ...stopHere, last_start_at: "2026-12-03T00:00:00Z" }]))).toEqual({ ok: true, messageSid: SID });
     fetchMock.mockClear();
-    const startElsewhereOnly = { sender: OTHER_STUDIO_NUMBER, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: "2026-12-03T00:00:00Z" };
-    expect(await send(admin(approvedRows(true), [startElsewhereOnly, { sender: CHOSEN, last_stop_at: "2026-12-04T00:00:00Z", last_start_at: null }]))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    const startElsewhereOnly = { sender: OTHER_STUDIO_NUMBER, last_stop_at: null, last_start_at: "2026-12-03T00:00:00Z" };
+    expect(await send(admin(approvedRows(true), [startElsewhereOnly, stopHere]))).toEqual({ ok: false, skipped: true, reason: "stopped" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

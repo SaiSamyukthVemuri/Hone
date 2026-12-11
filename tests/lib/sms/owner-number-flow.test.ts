@@ -93,12 +93,12 @@ describe("search, choose, provision (fake provider), then the card through every
     expect(flow.provider.calls.purchase).toBe(1);
     expect(flow.provider.calls.testSend).toBe(1);
     const pending = card(row, senderApproval({ ok: false, reason: "no_active_sender" }, chosen, "pending"));
-    expect(pending.html).toContain("Waiting for carrier approval");
+    expect(pending.html).toContain("Waiting for approval");
     expect(pending.html).toContain(chosen);
     expect(pending.picker).toBe("already_has_sender");
     const approved = card(row, senderApproval({ ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen }, chosen, "verified"));
-    expect(approved.html).toContain("Sender approved");
-    for (const [campaign, headline] of [["failed", "Carrier registration not approved"], ["suspended", "Texting suspended by the carrier"]] as const) {
+    expect(approved.html).toContain("Verified \u2014 texting active");
+    for (const [campaign, headline] of [["failed", "Action required"], ["suspended", "Action required"]] as const) {
       const c = card(row, senderApproval({ ok: false, reason: "no_active_sender" }, chosen, campaign));
       expect(c.html).toContain(headline);
       expect(c.html).toContain('data-testid="sms-sender-support"');
@@ -129,8 +129,8 @@ describe("provider error states (fake provider scripted to fail)", () => {
     const row = store.live(STUDIO);
     expect(row?.status).not.toBe("active");
     const c = card(row);
-    expect(c.html).not.toContain("Sender approved");
-    expect(c.html).not.toContain("Waiting for carrier approval");
+    expect(c.html).not.toContain("Verified \u2014 texting active");
+    expect(c.html).not.toContain("Waiting for approval");
     expect(out).toMatchObject({ ok: false, result: "failed", reason: "provider_unavailable", retryable: true, parked: true });
     expect(row?.status).toBe("error");
     expect(row?.lastErrorCode).toBe("provider_unavailable");
