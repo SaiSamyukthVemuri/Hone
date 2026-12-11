@@ -8,9 +8,9 @@ const UP = readFileSync(`supabase/migrations/${fileForVersion("0448")}`, "utf8")
 const DOWN = readFileSync("supabase/rollbacks/0448_sms_short_links.down.sql", "utf8");
 
 describe("0448 SMS short links", () => {
-  it("is the repository max and one file", () => {
+  it("has one migration file and precedes the repository maximum", () => {
     expect(countVersion("0448")).toBe(1);
-    expect(isRepoMax("0448")).toBe(true);
+    expect(isRepoMax("0448")).toBe(false);
   });
 
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {

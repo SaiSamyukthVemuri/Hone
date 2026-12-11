@@ -14,12 +14,14 @@ import {
   type PollerEnv,
   type ProbeResult,
 } from "@/lib/notifications/live-poller";
+import { NotificationToast } from "./NotificationToast";
 
 const SEEN_KEY = "hone:notifications-seen";
 const SUMMARY_URL = "/api/notifications/summary";
 
 export type NotificationsLive = {
   unread: number;
+  persistedUnread: number;
   arrivals: readonly string[];
 };
 
@@ -168,6 +170,11 @@ export function NotificationsProvider({
     feedBaseline.current?.(initialPersistedUnread, renderRevision);
   }, [initialPersistedUnread, renderRevision]);
 
-  const value = useMemo<NotificationsLive>(() => ({ unread: persisted + computedUnread, arrivals }), [persisted, computedUnread, arrivals]);
-  return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
+  const value = useMemo<NotificationsLive>(() => ({ unread: persisted + computedUnread, persistedUnread: persisted, arrivals }), [persisted, computedUnread, arrivals]);
+  return (
+    <NotificationsContext.Provider value={value}>
+      {children}
+      <NotificationToast />
+    </NotificationsContext.Provider>
+  );
 }

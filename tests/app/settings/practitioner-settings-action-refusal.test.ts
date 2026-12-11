@@ -206,6 +206,7 @@ describe("HON-44: Analytics and statement exports refuse a practitioner", () => 
     "/financials/analytics/export.csv": () => import("@/app/(app)/financials/analytics/export.csv/route"),
     "/financials/analytics/clients/export.csv": () => import("@/app/(app)/financials/analytics/clients/export.csv/route"),
     "/financials/statements/[clientId]/export.csv": () => import("@/app/(app)/financials/statements/[clientId]/export.csv/route"),
+    "/financials/statement/export.csv": () => import("@/app/(app)/financials/statement/export.csv/route"),
   } as const;
   beforeEach(() => {
     h.writes.length = 0;
