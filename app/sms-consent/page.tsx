@@ -33,53 +33,72 @@ const TZ = "America/Toronto";
 const EXAMPLE_LINK = "https://hone.care/example";
 const EXAMPLE_SHORT_LINK = "https://hone.care/i/Example0Link1Sample2xy";
 
-const samples: ReadonlyArray<{ title: string; body: string }> = [
+type Sample = { title: string; today: string; short: string };
+
+const appointmentArgs = { studioName: SYNTHETIC_STUDIO, startsAt: SYNTHETIC_START, timezone: TZ, manageUrl: EXAMPLE_LINK };
+const invitationArgs = {
+  studioName: SYNTHETIC_STUDIO,
+  invitationUrl: "https://hone.care/invitation/example",
+  expiresAtLabel: "Friday, June 7 at 5:00 PM",
+};
+
+const samples: ReadonlyArray<Sample> = [
   {
     title: "Confirmation, sent after booking (a rescheduled booking starts again)",
-    body: buildBookingConfirmationSms({
-      studioName: SYNTHETIC_STUDIO,
-      startsAt: SYNTHETIC_START,
-      timezone: TZ,
-      intakeUrl: null,
-      manageUrl: EXAMPLE_LINK,
-      shortUrl: EXAMPLE_SHORT_LINK,
-    }),
+    today: buildBookingConfirmationSms({ ...appointmentArgs, intakeUrl: null }),
+    short: buildBookingConfirmationSms({ ...appointmentArgs, intakeUrl: null, shortUrl: EXAMPLE_SHORT_LINK }),
   },
   {
     title: "Reminder, about 24 hours before",
-    body: build24hReminderSms({
-      studioName: SYNTHETIC_STUDIO,
-      startsAt: SYNTHETIC_START,
-      timezone: TZ,
-      manageUrl: EXAMPLE_LINK,
-      shortUrl: EXAMPLE_SHORT_LINK,
-    }),
+    today: build24hReminderSms(appointmentArgs),
+    short: build24hReminderSms({ ...appointmentArgs, shortUrl: EXAMPLE_SHORT_LINK }),
   },
   {
     title: "Reminder, a few hours before (when a studio turns it on)",
-    body: build2hReminderSms({
-      studioName: SYNTHETIC_STUDIO,
-      startsAt: SYNTHETIC_START,
-      timezone: TZ,
-      manageUrl: EXAMPLE_LINK,
-      shortUrl: EXAMPLE_SHORT_LINK,
-    }),
+    today: build2hReminderSms(appointmentArgs),
+    short: build2hReminderSms({ ...appointmentArgs, shortUrl: EXAMPLE_SHORT_LINK }),
   },
 ];
 
-const waitlistSamples: ReadonlyArray<{ title: string; body: string }> = [
-  { title: "Waitlist: acknowledgement, sent when someone who said Yes joins", body: buildWaitlistJoinAckSms({ studioName: SYNTHETIC_STUDIO }) },
-  {
-    title: "Waitlist: invitation to book, sent beside the invitation email",
-    body: buildWaitlistInvitationSms({
-      studioName: SYNTHETIC_STUDIO,
-      invitationUrl: "https://hone.care/invitation/example",
-      expiresAtLabel: "Friday, June 7 at 5:00 PM",
-      shortUrl: EXAMPLE_SHORT_LINK,
-      shortExpiresAtLabel: invitationSmsDeadlineLabel(new Date("2030-06-07T21:00:00Z"), TZ),
-    }),
-  },
-];
+const waitlistInvitation: Sample = {
+  title: "Waitlist: invitation to book, sent beside the invitation email",
+  today: buildWaitlistInvitationSms(invitationArgs),
+  short: buildWaitlistInvitationSms({
+    ...invitationArgs,
+    shortUrl: EXAMPLE_SHORT_LINK,
+    shortExpiresAtLabel: invitationSmsDeadlineLabel(new Date("2030-06-07T21:00:00Z"), TZ),
+  }),
+};
+
+const waitlistJoinAck = {
+  title: "Waitlist: acknowledgement, sent when someone who said Yes joins",
+  body: buildWaitlistJoinAckSms({ studioName: SYNTHETIC_STUDIO }),
+};
+
+const anchorFor = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const SAMPLE_BOX = "block rounded-md border p-3 font-mono text-[0.9375rem]";
+
+function SampleText({ body }: { body: string }) {
+  return (
+    <P>
+      <span className={SAMPLE_BOX} style={{ borderColor: "var(--color-hairline-strong)" }}>
+        {body}
+      </span>
+    </P>
+  );
+}
+
+function TwoFormSample({ sample }: { sample: Sample }) {
+  return (
+    <div>
+      <H3 id={anchorFor(sample.title)}>{sample.title}</H3>
+      <P>Today:</P>
+      <SampleText body={sample.today} />
+      <P>Once short links are on:</P>
+      <SampleText body={sample.short} />
+    </div>
+  );
+}
 
 const SCREENSHOTS: ReadonlyArray<{ file: string; alt: string; caption: string; width: number; height: number }> = [
   { file: "booking-form-sms-optin-unticked.png", alt: "The public booking form with the appointment text-message box, not ticked", caption: "Booking form: the appointment text-message box, never pre-ticked, with its disclosure and links.", width: 980, height: 1799 },
@@ -207,27 +226,20 @@ export default function SmsConsentPage() {
 
       <H2 id="sample-messages">Sample messages</H2>
       <P>These are produced by the same code that sends the real messages, from made-up details.</P>
+      <P>
+        Texts with a link are shown in two forms. &ldquo;Today&rdquo; is what is sent now, with the full link. &ldquo;Once short links are
+        on&rdquo; is the same text with one short https link to a page on hone.care, which Hone will switch on later. Even then, a text keeps
+        the full link whenever a short link cannot be made.
+      </P>
       {samples.map((m) => (
-        <div key={m.title}>
-          <H3 id={m.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}>{m.title}</H3>
-          <P>
-            <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-              {m.body}
-            </span>
-          </P>
-        </div>
+        <TwoFormSample key={m.title} sample={m} />
       ))}
       <H3 id="waitlist-samples">Waitlist texts</H3>
-      {waitlistSamples.map((m) => (
-        <div key={m.title}>
-          <H3 id={m.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}>{m.title}</H3>
-          <P>
-            <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-              {m.body}
-            </span>
-          </P>
-        </div>
-      ))}
+      <div>
+        <H3 id={anchorFor(waitlistJoinAck.title)}>{waitlistJoinAck.title}</H3>
+        <SampleText body={waitlistJoinAck.body} />
+      </div>
+      <TwoFormSample sample={waitlistInvitation} />
 
       <H2 id="help-and-stop">Replying HELP and STOP</H2>
       <H3 id="reply-help">A person replies HELP (or INFO)</H3>
