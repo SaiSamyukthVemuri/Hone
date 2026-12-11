@@ -342,9 +342,10 @@ begin
       return 'noop';
     end if;
     perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
-    -- STOP is phone-wide and START restores only this sender (Sam, 7 Dec 2026): the START lifts something when ANY known-sender STOP for
-    -- the phone is later, by sequence, than this sender's latest START. An unknown-sender STOP is never lifted by START, so it is not counted.
-    select max(k.seq) filter (where k.kind = 'stop' and k.sender_e164 is not null),
+    -- STOP and START are per sending number (Sam, 11 Dec 2026, replacing the 7 Dec phone-wide rule): the START lifts something only
+    -- when THIS sender's latest STOP for the phone is later, by sequence, than this sender's latest START. A STOP to another number is that
+    -- number's to lift, and an unknown-sender STOP is never lifted by START, so neither is counted.
+    select max(k.seq) filter (where k.kind = 'stop' and k.sender_e164 = v_sender),
            max(k.seq) filter (where k.kind = 'start' and k.sender_e164 = v_sender)
       into v_stop_seq, v_start_seq
       from public.sms_keyword_events k

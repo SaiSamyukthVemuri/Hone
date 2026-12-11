@@ -164,66 +164,52 @@ const allSkipped = (reason: string) => ({
   reminder24: { ok: false, skipped: true, reason },
   reminder2: { ok: false, skipped: true, reason },
 });
-describe("phone-wide STOP with the keyword ledger: every sender blocked, and only an explicit START restores", () => {
-  it("a STOP sent to ANOTHER number blocks texts from this one, before any claim (STOP is phone-wide, not per sender)", async () => {
-    const { client, rpcs } = admin({ clients: [], keywords: [{ sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null }] });
-    expect(await sends(client)).toEqual(allSkipped("stopped"));
-    expect(claims(rpcs)).toEqual([]);
+describe("STOP with the keyword ledger is per number (Sam, 11 Dec 2026), and only an explicit START restores", () => {
+  it("a STOP sent to ANOTHER number does not block texts from this one; a STOP to THIS number does, before any claim", async () => {
+    const other = admin({ clients: [], keywords: [{ sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null }] });
+    expect((await sends(other.client)).confirmation).toEqual({ ok: true, messageSid: SID });
+    fetchMock.mockClear();
+    const own = admin({ clients: [], keywords: [{ sender: SENDER_A, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null }] });
+    expect(await sends(own.client)).toEqual(allSkipped("stopped"));
+    expect(claims(own.rpcs)).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("Sam 7 Dec: START on the number that received the STOP restores ONLY that number; this number stays blocked", async () => {
+  it("another number's STOP stamps every studio's rows, but the stamp it wrote does not block this number", async () => {
     const { client, rpcs } = admin({
       clients: [stopped],
-      prospects: [{ id: "p-1", studio_id: "studio-a", phone: PHONE, sms_opted_out_at: "2026-12-01T00:00:00Z" }],
-      keywords: [{ sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: "2026-12-02T00:00:00Z" }],
+      keywords: [{ sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null }],
     });
-    expect(await sends(client)).toEqual(allSkipped("stopped"));
-    expect(claims(rpcs)).toEqual([]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await sends(client)).confirmation).toEqual({ ok: true, messageSid: SID });
+    expect(claims(rpcs)).toContain("claim_sms_send");
   });
-  it("a START to THIS number after the STOP restores every appointment text from it, even with the old row stamps still in place", async () => {
+  it("a START to THIS number after its STOP restores every appointment text from it, even with the old row stamps still in place", async () => {
     const { client, rpcs } = admin({
-      clients: [stopped],
+      clients: [{ ...stopped, sms_opted_out_at: "2026-12-01T00:00:00Z" }],
       prospects: [{ id: "p-1", studio_id: "studio-a", phone: PHONE, sms_opted_out_at: "2026-12-01T00:00:00Z" }],
-      keywords: [
-        { sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: "2026-12-02T00:00:00Z" },
-        { sender: SENDER_A, last_stop_at: null, last_start_at: "2026-12-03T00:00:00Z" },
-      ],
+      keywords: [{ sender: SENDER_A, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: "2026-12-03T00:00:00Z" }],
     });
     const r = await sends(client);
     expect(r.confirmation).toEqual({ ok: true, messageSid: SID });
     expect(claims(rpcs)).toContain("claim_sms_send");
     expect(fetchMock).toHaveBeenCalled();
   });
-  it("START to ANOTHER number restores nothing here: the STOP to the first number still blocks this one", async () => {
+  it("a START to ANOTHER number restores nothing here: this number's own STOP still blocks it", async () => {
     const { client } = admin({
       clients: [stopped],
       keywords: [
-        { sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null },
-        { sender: "+15550003333", last_stop_at: null, last_start_at: "2026-12-02T00:00:00Z" },
+        { sender: SENDER_A, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null },
+        { sender: SENDER_B, last_stop_at: null, last_start_at: "2026-12-02T00:00:00Z" },
       ],
     });
     expect(await sends(client)).toEqual(allSkipped("stopped"));
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("a START to THIS number restores it even though the STOP went to another number; a START before that STOP does not", async () => {
-    const later = admin({
+  it("a START to THIS number before its STOP does not lift it", async () => {
+    const { client } = admin({
       clients: [stopped],
-      keywords: [
-        { sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null },
-        { sender: SENDER_A, last_stop_at: null, last_start_at: "2026-12-02T00:00:00Z" },
-      ],
+      keywords: [{ sender: SENDER_A, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: "2026-11-30T00:00:00Z" }],
     });
-    expect((await sends(later.client)).confirmation).toEqual({ ok: true, messageSid: SID });
-    fetchMock.mockClear();
-    const earlier = admin({
-      clients: [stopped],
-      keywords: [
-        { sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null },
-        { sender: SENDER_A, last_stop_at: null, last_start_at: "2026-11-30T00:00:00Z" },
-      ],
-    });
-    expect(await sends(earlier.client)).toEqual(allSkipped("stopped"));
+    expect(await sends(client)).toEqual(allSkipped("stopped"));
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it("a START EARLIER than the stamp lifts nothing (no implicit restore of a later STOP)", async () => {

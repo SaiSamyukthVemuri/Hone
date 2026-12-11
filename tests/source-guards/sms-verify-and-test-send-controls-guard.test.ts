@@ -27,10 +27,12 @@ describe("Twilio Verify challenges", () => {
     const callers = appCode().filter((f) => /\bstartMobileVerification\(/.test(read(f)) && !f.endsWith("mobile-verification-server.ts"));
     expect(callers).toEqual(["lib/waitlist/mobile-verification-flow.ts"]);
   });
-  it("the flow checks the RESOLVED studio against the allowlist before the provider", () => {
+  it("the flow checks the RESOLVED studio against the allowlist, or its own approved number (Sam, 11 Dec), before the provider", () => {
     const src = read("lib/waitlist/mobile-verification-flow.ts");
     const body = src.slice(src.indexOf("export async function runStartMobileVerification"));
-    const gate = body.indexOf("if (!studioMaySendSms(context.studioId)) return afterResolution(false);");
+    const gate = body.indexOf(
+      "if (!studioMaySendSms(context.studioId) && !(await studioHasApprovedOwnSender(context.studioId))) {\n    return afterResolution(false);",
+    );
     expect(gate).toBeGreaterThan(body.indexOf("const context = await resolve(authorization);"));
     expect(gate).toBeLessThan(body.indexOf("startMobileVerification("));
   });

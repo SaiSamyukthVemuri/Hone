@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runStartMobileVerification, type VerificationContextResolver } from "@/lib/waitlist/mobile-verification-flow";
 import { FakeMobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 vi.unmock("@/lib/sms/studio-allowlist");
+let ownSenderRows: unknown = [];
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: async () => ({ data: "verified", error: null }) }),
+  createAdminClient: () => ({
+    rpc: async (fn: string) =>
+      fn === "resolve_approved_studio_sms_sender" ? { data: ownSenderRows, error: null } : { data: "verified", error: null },
+  }),
 }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
   lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }),
@@ -24,6 +28,7 @@ const fake = new FakeMobileVerificationProvider();
 beforeEach(() => {
   vi.restoreAllMocks();
   fake.reset();
+  ownSenderRows = [];
 });
 afterEach(() => vi.unstubAllEnvs());
 async function startWith(allowlist: string | undefined) {
@@ -53,5 +58,27 @@ describe("Verify start is behind the SMS studio allowlist", () => {
     const { out } = await startWith(undefined);
     const unresolved = await runStartMobileVerification(AUTH, async () => null, new Headers(), fake);
     expect(out).toEqual(unresolved);
+  });
+});
+describe("Sam 11 Dec 2026 (decision 1): a studio with its own approved number starts Verify without the allowlist", () => {
+  it("not allowlisted, one approved unpaused sender: starts a challenge", async () => {
+    ownSenderRows = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+16045550111" }];
+    const { out, spy } = await startWith(undefined);
+    expect(out.ok).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+  it("not allowlisted and no approved sender (or a paused one, which resolves no row): sends nothing", async () => {
+    ownSenderRows = [];
+    const { out, spy } = await startWith(undefined);
+    expect(out.ok).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it("an unreadable or ambiguous sender answer fails closed", async () => {
+    for (const rows of [null, "x", [{}, {}]]) {
+      ownSenderRows = rows;
+      const { out, spy } = await startWith(undefined);
+      expect(out.ok).toBe(false);
+      expect(spy).not.toHaveBeenCalled();
+    }
   });
 });

@@ -170,13 +170,16 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(form.get("MessagingServiceSid")).toBe(`MG${"7".repeat(32)}`);
     expect(form.get("From")).toBe(SENDER);
   });
-  it("Sam 7 Dec: a STOP on ANOTHER studio's number blocks this studio's number until a START to this number; an unknown-sender STOP blocks whatever START", async () => {
+  it("Sam 11 Dec: a STOP on ANOTHER studio's number does not block this studio's number; this number's own STOP does until a START here; an unknown-sender STOP blocks whatever START", async () => {
     const other = { sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null };
     const stamp = { sms_opted_out_at: "2026-10-02T00:00:01Z", sms_opt_out_source: "twilio_stop" };
-    const stopped = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [other] });
+    const elsewhere = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [other] });
+    expect(await sendBookingConfirmationSmsToClient(input(elsewhere.client, stamp))).toEqual({ ok: true, messageSid: SID });
+    const own = { ...other, sender: SENDER };
+    const stopped = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [own] });
     expect(await sendBookingConfirmationSmsToClient(input(stopped.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
-    const startedHere = { sender: SENDER, last_stop_at: null, last_start_at: "2026-10-03T00:00:00Z" };
-    const { client } = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [other, startedHere] });
+    const startedHere = { ...own, last_start_at: "2026-10-03T00:00:00Z" };
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [startedHere] });
     expect(await sendBookingConfirmationSmsToClient(input(client, stamp))).toEqual({ ok: true, messageSid: SID });
     const blocked = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [{ ...other, sender: null as unknown as string }] });
     expect(await sendBookingConfirmationSmsToClient(input(blocked.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });

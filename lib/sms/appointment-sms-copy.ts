@@ -114,9 +114,10 @@ export const PUBLIC_SMS_CLAUSE_BREAKS = orList(FREE_TEXT_CLAUSE_BREAKS.map((b) =
 export const PUBLIC_SMS_PLAIN_OPT_OUTS = orList(FREE_TEXT_STOP_PHRASES.map((p) => `"${p}"`));
 
 export const PUBLIC_SMS_STOP_SCOPE =
-  "This stops texts to that phone from every studio that uses Hone, appointment and waitlist texts alike, including for client " +
-  "records added later and any reminder already queued. A START to a studio's own number turns that number's appointment texts " +
-  "back on. If the STOP went to a number that is not a studio's own, or we cannot tell which number it went to, START cannot undo it.";
+  "This stops appointment texts to that phone from the number it was sent to, including any reminder already queued; appointment " +
+  "texts from other numbers continue. It also stops waitlist texts from every studio that uses Hone. A START to the same number turns " +
+  "that number's appointment texts back on. If we cannot tell which number a STOP went to, it stops texts from every number and START " +
+  "cannot undo it.";
 
 export function studioLinkStopLine(studioName: string): string {
   return (

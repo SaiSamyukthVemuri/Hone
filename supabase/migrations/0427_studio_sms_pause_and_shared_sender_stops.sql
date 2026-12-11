@@ -1,5 +1,5 @@
 -- ===========================================================================
--- 0427: HON-93 studio SMS pause, and STOPs on Hone's shared number carried to every sender.
+-- 0427: HON-93 studio SMS pause, and Hone's own sending identities kept apart from studio senders.
 -- ===========================================================================
 --
 -- 1. STUDIO SMS PAUSE (operator control, audited).
@@ -14,29 +14,27 @@
 --    untouched. The 0229 campaign binding is NOT used for this: it records what the provider reported, has no actor, and a provider
 --    sync would overwrite a hand-written status.
 --
--- 2. SHARED-NUMBER STOPS BLOCK EVERY SENDER.
---    #1941 keys STOP and START per sender: a STOP to number X blocks every number, and a START to a number lifts that number only (Sam,
---    7 Dec 2026). Before per-studio senders, every text left from Hone's shared number, which is no studio's own sender. When a studio
---    moves to its own number, a START to that number would lift a STOP the client sent to the shared number. sms_send_permission_facts is redefined so a keyword event whose sender is NOT any studio's own number (any
---    studio_sms_senders row, live or released, by phone_number or claimed_phone_number) is reported with sender NULL: an
---    unknown-sender STOP, which blocks every sender (lib/sms/consent-ledger.ts stopBlocks). Sam's rule (4 Dec 2026) for those holds:
---    no START and no consent lifts an unknown-sender STOP, so for such a number stop_stands is
---    simply "a STOP exists"; a START to the shared number cannot restore texts from a studio's own number. Fail closed: a number Hone
---    does not know as a studio's own is never treated as "a different sender". Every other key and value is unchanged from 0426
---    (0423's body plus last_version).
+-- 2. STOP AND START ARE PER SENDING NUMBER (Sam, 11 Dec 2026, replacing the 7 Dec phone-wide rule).
+--    A STOP to Hone's shared number blocks texts from the shared number; a START to it restores the shared number's texts the client had
+--    agreed to. A STOP or START to a studio's own number affects that number only. So a STOP to one studio's number never blocks another
+--    studio, and a STOP to the shared number never blocks a studio's own number (or the reverse). This is Twilio's own scope: an opt-out
+--    applies to the number that received it, and, when the send names a Messaging Service, to that service; every studio sender has its
+--    own Messaging Service (0191 makes messaging_service_sid unique) holding its one approved number, so per number is per service here.
+--    0426's sms_send_permission_facts already reports each sender's STOP and START by sequence, so 0427 does NOT redefine it; the writer's
+--    "does this START lift anything" test is per number in 0423. Unchanged and still fail closed: a STOP whose sender is unknown (the
+--    legacy backfill, an unusable To) blocks every sender and no START lifts it; a START never creates consent and never lifts a
+--    practitioner-recorded withdrawal on a client row.
 --
--- 3. PLATFORM NUMBERS (Privacy addendum D.1, finding 1). The classification in 2 is computed at read time. If Hone's shared number
---    (or its Messaging Service) later became a studio's own sender, its earlier STOPs would flip from "blocks every sender" to "that
---    studio only". sms_platform_numbers lists Hone's own sending identities (no real number is seeded here: an operator registers them
---    with scripts/sms-platform-number.mjs). A trigger on studio_sms_senders refuses any claim, adoption or finalize that would give a
---    studio a listed number or Messaging Service, and the facts in 2 treat a listed number as non-studio whatever else holds it.
+-- 3. PLATFORM NUMBERS (Privacy addendum D.1, finding 1). sms_platform_numbers lists Hone's own sending identities (no real number is
+--    seeded here: an operator registers them with scripts/sms-platform-number.mjs). A trigger on studio_sms_senders refuses any claim,
+--    adoption or finalize that would give a studio a listed number or Messaging Service, so a STOP or START to Hone's shared number can
+--    never act on a studio's own sender.
 --
 -- STUDIO DELETION (finding 2). Sender rows are deleted with their studio (0191 cascade). A STOP sent to a deleted studio's former
--- number is then no studio's number, so it reads as an unknown-sender STOP and blocks every studio. Over-suppression, the safe
--- direction; documented in docs/runbooks/sms-account-suspension.md.
+-- number stays keyed to that number: it blocks that number if it is ever used again, and no other.
 --
 -- PRIVILEGES. The table and the helper are revoked from public, anon, authenticated AND service_role by name. EXECUTE on the writer
--- and the state reader, and on the two redefined functions, is revoked from all four by name and granted back to service_role only.
+-- and the state reader, and on the redefined resolver, is revoked from all four by name and granted back to service_role only.
 -- ===========================================================================
 
 begin;
@@ -267,7 +265,7 @@ create trigger sms_platform_numbers_truncate_guard before truncate on public.sms
   for each statement execute function public.sms_platform_numbers_guard();
 
 comment on table public.sms_platform_numbers is
-  'HON-93 (0427). Hone''s own sending identities (the shared number and its Messaging Service). Never a studio sender: a trigger on studio_sms_senders refuses them, and sms_send_permission_facts treats a STOP to a listed number as an unknown-sender STOP. Append-only; written only by register_sms_platform_number.';
+  'HON-93 (0427). Hone''s own sending identities (the shared number and its Messaging Service). Never a studio sender: a trigger on studio_sms_senders refuses them, so a STOP or START to one acts on Hone''s own number only. Append-only; written only by register_sms_platform_number.';
 
 create or replace function public.register_sms_platform_number(
   p_phone_e164            text,
@@ -296,8 +294,7 @@ begin
   v_mg := case when p_messaging_service_sid is null then null else 'MG' || lower(substr(p_messaging_service_sid, 3)) end;
   -- One registration at a time (an operator command): two concurrent calls cannot both see an identity as new.
   lock table public.sms_platform_numbers in share row exclusive mode;
-  -- EACH supplied identity is checked on its own: a known service never hides a new number, or the reverse, so every STOP to any of
-  -- Hone's own identities counts as a shared-sender STOP.
+  -- EACH supplied identity is checked on its own: a known service never hides a new number, or the reverse.
   v_phone_new := p_phone_e164 is not null and not exists (
     select 1 from public.sms_platform_numbers x where x.phone_e164 = p_phone_e164);
   v_service_new := p_messaging_service_sid is not null and not exists (
@@ -319,7 +316,7 @@ begin
   values (case when v_phone_new then p_phone_e164 end, case when v_service_new then v_mg end, btrim(p_actor));
   if v_phone_new then v_added := array_append(v_added, 'phone'::text); end if;
   if v_service_new then v_added := array_append(v_added, 'messaging_service'::text); end if;
-  -- Registered even when a studio sender already holds it: the facts then treat it as non-studio, which only widens a STOP.
+  -- Registered even when a studio sender already holds it, and reported, so the launch gate fails until that studio's sender is released.
   return jsonb_build_object(
     'result', case when v_held then 'registered_held_by_studio' else 'registered' end,
     'added', to_jsonb(v_added));
@@ -359,124 +356,6 @@ create trigger studio_sms_senders_refuse_platform_number
   for each row execute function public.studio_sms_senders_refuse_platform_number();
 
 -- ---------------------------------------------------------------------------
--- 2. 0426's facts, redefined: a keyword event on a number that is no studio's own sender is an unknown-sender event
--- ---------------------------------------------------------------------------
-create or replace function public.sms_send_permission_facts(
-  p_studio_id     uuid,
-  p_phone         text,
-  p_row_stop_at   timestamptz default null,
-  p_phone_hashes  jsonb default null,
-  p_key_ids       text[] default null
-) returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = pg_catalog, pg_temp
-as $$
-begin
-  -- DEPLOY SKEW (fail closed). A caller that passes no hashes (the pre-hash application, after a roll-back) would read a hash-only STOP as
-  -- "no STOP" and text someone who said STOP. Once the ledger holds a hashed row, a hash-less read RAISES; the old application turns a read
-  -- error into "do not send".
-  if p_phone_hashes is null and exists (select 1 from public.sms_keyword_events g where g.phone_hash is not null) then
-    raise exception 'sms_send_permission_facts: the ledger holds hashed rows; a read without hashes is refused' using errcode = '55000';
-  end if;
-  return (
-  with v as (select public.sms_normalized_phone(coalesce(p_phone, '')) as phone),
-       h as (select x.h_key_id, x.h_hash from public.sms_phone_hash_set(p_phone_hashes) x),
-       -- this phone's keyword events: a plaintext row, or a hashed row under any key the caller holds
-       ev as (select s.* from public.sms_keyword_events s, v
-               where v.phone is not null
-                 and (s.phone_e164 = v.phone
-                      or exists (select 1 from h where h.h_key_id = s.hash_key_id and h.h_hash = s.phone_hash))),
-       -- 0427: whether each event's sender is some studio's own number (any sender row, live or released). Hone's shared number is not,
-       -- so its STOPs become unknown-sender STOPs: they block every sender and no START lifts them.
-       evk as (select s.*,
-                      s.sender_e164 is not null and exists (
-                        select 1 from public.studio_sms_senders ss
-                         where ss.phone_number = s.sender_e164 or ss.claimed_phone_number = s.sender_e164)
-                      -- a listed platform number is never a studio's own, whoever holds a row for it
-                      and not exists (select 1 from public.sms_platform_numbers x where x.phone_e164 = s.sender_e164) as studio_sender
-                 from ev s),
-       u as (select max(s.occurred_at) as unknown_stop_at from evk s where not s.studio_sender and s.kind = 'stop')
-  select jsonb_build_object(
-    'phone', v.phone,
-    -- fail closed: hashes were asked for, and the table holds a row under a key the caller does not have (or no key list was passed)
-    'keyring_gap', coalesce(p_phone_hashes is not null and (
-      p_key_ids is null
-      or exists (select 1 from public.sms_keyword_events g where g.hash_key_id is not null and g.hash_key_id <> all (p_key_ids))), false),
-    -- HON-93: a ledger STOP for this phone carries exactly the row stamp's time (milliseconds: the STOP route stamps the event's own time,
-    -- which JavaScript holds to the millisecond). Decided HERE, never on JavaScript times. FALSE when no stamp was passed or no STOP matches:
-    -- an unexplained stamp then stands. A STOP with no MessageSid stamps the request time, so it is unexplained too.
-    'stamp_explained', coalesce(p_row_stop_at is not null and exists (
-      select 1 from ev s
-       where s.kind = 'stop'
-         and pg_catalog.date_trunc('milliseconds', s.occurred_at) = pg_catalog.date_trunc('milliseconds', p_row_stop_at)
-    ), false),
-    'purposes', coalesce((
-      select jsonb_agg(distinct e.purpose::text)
-        from public.sms_consent_events e
-       where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
-    ), '[]'::jsonb),
-    'consents', coalesce((
-      select jsonb_agg(jsonb_build_object(
-               'purpose', c.purpose, 'last_at', c.last_at, 'last_verified_at', c.last_verified_at,
-               -- a verified consent later than the latest unknown-sender STOP (microseconds; a tie is not later)
-               'verified_after_unknown_stop', coalesce(c.last_verified_at > (select u.unknown_stop_at from u), false),
-               -- a verified consent later than the client row's Twilio-STOP stamp
-               'verified_after_row_stamp', coalesce(c.last_verified_at > p_row_stop_at, false),
-               -- HON-93 0426: the wording version of this purpose's LATEST consent row (the application decides renewal)
-               'last_version', c.last_version))
-        from (
-          select e.purpose::text as purpose, max(e.created_at) as last_at,
-                 max(e.created_at) filter (where e.phone_verified_at is not null) as last_verified_at,
-                 (pg_catalog.array_agg(e.wording_version order by e.created_at desc, e.id desc))[1] as last_version
-            from public.sms_consent_events e
-           where v.phone is not null and e.studio_id = p_studio_id and e.phone_e164 = v.phone
-           group by e.purpose
-        ) c
-    ), '[]'::jsonb),
-    'unworded_consent', exists (
-      select 1 from public.clients c
-       where v.phone is not null and c.studio_id = p_studio_id and c.sms_consent_at is not null
-         and public.sms_normalized_phone(c.phone) = v.phone
-    ),
-    'keywords', coalesce((
-      select jsonb_agg(jsonb_build_object(
-               -- 0427: NULL unless the number is some studio's own sender
-               'sender', case when k.studio_sender then k.sender_e164 end,
-               'last_stop_at', k.last_stop_at, 'last_start_at', k.last_start_at,
-               -- the pair's latest STOP has no later START, by SEQUENCE. 0427: on a number that is no studio's own sender, any STOP stands
-               -- (an unknown-sender STOP is never lifted by a START).
-               'stop_stands', k.stop_seq is not null and (not k.studio_sender or k.start_seq is null or k.start_seq < k.stop_seq),
-               -- a START on this sender later than the client row's stamp (microseconds; a tie is not later)
-               'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false)))
-        from (
-          select s.sender_e164,
-                 bool_and(s.studio_sender)                         as studio_sender,
-                 max(s.seq) filter (where s.kind = 'stop')          as stop_seq,
-                 max(s.seq) filter (where s.kind = 'start')         as start_seq,
-                 max(s.occurred_at) filter (where s.kind = 'stop')  as last_stop_at,
-                 max(s.occurred_at) filter (where s.kind = 'start') as last_start_at
-            from evk s
-           group by s.sender_e164
-        ) k
-    ), '[]'::jsonb)
-  )
-  from v
-  );
-end;
-$$;
-
-revoke execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) from public;
-revoke execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) from anon;
-revoke execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) from authenticated;
-revoke execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) from service_role;
-grant execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) to service_role;
-
-comment on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) is
-  'The ONE reader of the consent and STOP/START ledgers for one (studio, phone). With hashes it matches the keyword ledger by plaintext or by (key id, hash) under any key in the keyring, reports keyring_gap (fail closed) when a row is hashed under a key the caller lacks, and stamp_explained. From 0427 a keyword event on a number that is no studio''s own sender (Hone''s shared number) is reported with sender null, so its STOP blocks every sender. service_role only.';
-
--- ---------------------------------------------------------------------------
 -- In-file self-check
 -- ---------------------------------------------------------------------------
 do $$
@@ -489,8 +368,7 @@ begin
     'public.set_studio_sms_pause(uuid, boolean, text, text)',
     'public.studio_sms_pause_state(uuid)',
     'public.register_sms_platform_number(text, text, text)',
-    'public.resolve_approved_studio_sms_sender(uuid)',
-    'public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])'] loop
+    'public.resolve_approved_studio_sms_sender(uuid)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0427 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';

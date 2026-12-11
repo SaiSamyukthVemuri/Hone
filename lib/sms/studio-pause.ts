@@ -13,6 +13,15 @@ export async function studioSmsPaused(studioId: string): Promise<boolean> {
   }
 }
 
+export async function studioHasApprovedOwnSender(studioId: string): Promise<boolean> {
+  try {
+    const { data, error } = await createAdminClient().rpc("resolve_approved_studio_sms_sender", { p_studio_id: studioId });
+    return !error && Array.isArray(data) && data.length === 1;
+  } catch {
+    return false;
+  }
+}
+
 export async function readStudioSmsPauseState(admin: SupabaseClient, studioId: string): Promise<"paused" | "not_paused" | "unknown"> {
   try {
     const { data, error } = await admin.rpc("studio_sms_pause_state", { p_studio_id: studioId });
