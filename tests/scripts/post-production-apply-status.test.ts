@@ -16,7 +16,7 @@ describe("post-production-apply-status (operator side only)", () => {
     expect(refuseInCi({})).toBeNull();
     let out = "";
     try {
-      execFileSync("node", [SCRIPT, "--pr", "7", "--sha", SHA, "--project-ref", "abcdefghijklmnopqrst"], { env: { PATH: process.env.PATH ?? "", CI: "true" }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      execFileSync("node", [SCRIPT, "--pr", "7", "--sha", SHA, "--project-ref", "abcdefghijklmnopqrst"], { env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", CI: "true" }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     } catch (e) {
       out = String((e as { stderr?: string }).stderr);
     }

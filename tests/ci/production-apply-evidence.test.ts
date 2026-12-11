@@ -58,7 +58,7 @@ function gate(fx: Fixture, env: Record<string, string> = {}) {
   try {
     const out = execFileSync("bash", ["-c", STEP!.script], {
       env: {
-        PATH: process.env.PATH ?? "", NODE_OPTIONS: `--import=${pathToFileURL(STUB).href}`, APPLY_FIXTURE: JSON.stringify(fx), APPLY_LOG: log,
+        NODE_ENV: "test", PATH: process.env.PATH ?? "", NODE_OPTIONS: `--import=${pathToFileURL(STUB).href}`, APPLY_FIXTURE: JSON.stringify(fx), APPLY_LOG: log,
         APPLY_EVENT: "pull_request", APPLY_API: "https://api.example", APPLY_REPO: "o/r", APPLY_PR: "7", APPLY_BASE: BASE, APPLY_HEAD: HEAD, APPLY_READ_TOKEN: "t", ...env,
       },
       encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
