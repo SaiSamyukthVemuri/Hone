@@ -303,13 +303,13 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
       await registerFull(null, m);
       const p = fresh();
       await registerFull(p, m);
-      const client = "+15555550487";
+      const client = fresh();
       await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [p, client, `SM${randomUUID().replace(/-/g, "")}`]);
       expect((await facts(A, client)).keywords).toEqual([expect.objectContaining({ sender: p, stop_stands: true })]);
     });
   });
   it("a STOP to the platform number stays keyed to it, and no studio can take the number or its service", async () => {
-    const phone = "+15555550485";
+    const phone = fresh();
     await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [PLATFORM, phone, `SM${randomUUID().replace(/-/g, "")}`]);
     const s = await seedStudio("hon93-platform-taker");
     studios.push(s);
@@ -319,7 +319,7 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
     expect(raw.keywords).toEqual([expect.objectContaining({ sender: PLATFORM, stop_stands: true })]);
   });
   it("a number registered while a studio already holds it is reported held; its STOPs stay keyed to the number", async () => {
-    const phone = "+15555550486";
+    const phone = fresh();
     const held = ev(fresh());
     const s = await seedStudio("hon93-platform-held");
     studios.push(s);
