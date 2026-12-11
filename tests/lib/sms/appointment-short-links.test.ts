@@ -117,6 +117,12 @@ describe("appointment texts carry short links once 0448 exists", () => {
     expect(issues()).toEqual([expect.objectContaining({ p_purpose: "manage", p_expires_at: startsAt.toISOString() })]);
   });
 
+  it("a signed manage token that expires before the appointment caps the short link at the token's own expiry", async () => {
+    const earlier = new Date(startsAt.getTime() - 3_600_000);
+    await confirm({ intakeUrl: null, manageUrl: `https://hone.care/manage/${generateCancellationToken("3f2b9c1e-8a7d-4c6b-9e5f-1a2b3c4d5e6f", earlier)}` });
+    expect(issues()).toEqual([expect.objectContaining({ p_purpose: "manage", p_expires_at: earlier.toISOString() })]);
+  });
+
   it("issues nothing for a text the consent gate skips", async () => {
     const r = await confirm({ client: { ...client, sms_consent_at: null } });
     expect(r).toMatchObject({ ok: false, skipped: true });
