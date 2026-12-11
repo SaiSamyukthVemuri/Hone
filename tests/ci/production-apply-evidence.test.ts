@@ -377,12 +377,13 @@ describe("deploy before apply: the post-merge detector on push to main", () => {
     expect(r.out).toMatch(/"0454_export_client_intake_forms\.sql" reached main without a verified PR/);
   });
   it.each([
-    ["a new branch (no before commit)", { APPLY_BEFORE: "0".repeat(40) }, {}],
-    ["more commits than one compare page", {}, { [`/compare/${BEFORE}...${AFTER}`]: { body: { merge_base_commit: { sha: BEFORE }, total_commits: 300, commits: [{ sha: C1 }] } } }],
-    ["a PR lookup error", {}, { [`/commits/${C1}/pulls`]: { status: 500, body: {} } }],
-  ])("fails closed on %s", (_n, env, over) => {
+    ["a new branch (no before commit)", { APPLY_BEFORE: "0".repeat(40) }, { [`/compare/${"0".repeat(40)}...${AFTER}`]: { body: { total_commits: 1, commits: [{ sha: C1 }] } }, ...trees("0".repeat(40), {}) }, /cannot identify the pushed range/],
+    ["more commits than one compare page", {}, { [`/compare/${BEFORE}...${AFTER}`]: { body: { merge_base_commit: { sha: BEFORE }, total_commits: 300, commits: [{ sha: C1 }] } } }, /too long to re-verify/],
+    ["a PR lookup error", {}, { [`/commits/${C1}/pulls`]: { status: 500, body: {} } }, /pulls returned HTTP 500/],
+  ])("fails closed on %s", (_n, env, over, why) => {
     const r = gate(push({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }, over as Fixture), { ...PUSH_ENV, ...env });
     expect(r.code).toBe(1);
+    expect(r.out).toMatch(why);
   });
   it("an unknown event fails closed", () => {
     expect(gate({ __throw: true }, { APPLY_EVENT: "workflow_dispatch" }).code).toBe(1);
