@@ -462,6 +462,10 @@ describe("Sam 11 Dec 2026 (decision 2b): pre-stack STOPs belong to the shared nu
       await q(`savepoint s`);
       await expect(q(`update public.sms_keyword_events set occurred_at = now() where phone_e164 = $1`, [client])).rejects.toMatchObject({ code: "23514" });
       await q(`rollback to savepoint s`);
+      await expect(
+        q(`update public.sms_keyword_events set sender_e164 = '+15555550100', occurred_at = now() where phone_e164 = $1 and source = 'legacy_row_opt_out'`, [client]),
+      ).rejects.toMatchObject({ code: "23514" });
+      await q(`rollback to savepoint s`);
       await expect(q(`update public.sms_keyword_events set sender_e164 = '+15555550100' where phone_e164 = $1`, [other])).rejects.toMatchObject({ code: "23514" });
     });
   });
