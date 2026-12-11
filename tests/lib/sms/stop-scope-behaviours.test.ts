@@ -44,10 +44,10 @@ describe("HON-93 STOP/START scope: the seven behaviours", () => {
     });
     for (const sender of [A, B]) expect(verdict(afterStart, sender, STAMP)).toEqual({ ok: false, reason: "stopped" });
   });
-  describe("4. any STOP blocks waitlist texts at every studio, and START does not lift it", () => {
+  describe("4. waitlist texts follow the per-number STOP (Sam, 11 Dec 2026); Verify and the consent screens stay phone-wide", () => {
     const admin = (keywords: unknown[], optedOutClient: boolean) => {
       const clients = pagedSource(() =>
-        optedOutClient ? [{ id: "c-1", studio_id: "studio-b", phone: P, sms_opted_out_at: T0 }] : [],
+        optedOutClient ? [{ id: "c-1", studio_id: "studio-b", phone: P, sms_opted_out_at: T0, sms_opt_out_source: "twilio_stop" }] : [],
       );
       const prospects = pagedSource(() => []);
       return {
@@ -55,41 +55,41 @@ describe("HON-93 STOP/START scope: the seven behaviours", () => {
         rpc(name: string, args?: Record<string, unknown>) {
           if (name === "sms_send_permission_facts") {
             return Promise.resolve({
-              data: { phone: P, purposes: [], unworded_consent: false, keywords },
+              data: { phone: P, purposes: [], unworded_consent: false, stamp_explained: args?.p_row_stop_at === T0, keywords },
               error: null,
             });
           }
-          void args;
           return prospects.query();
         },
       } as unknown as SupabaseClient;
     };
     const ledgerStopA = [{ sender: A, last_stop_at: T0, last_start_at: null, stop_stands: true }];
-    it("a STOP to A, read for the waitlist, suppresses a text from B's number", async () => {
-      expect(await lookupPhoneWideSuppression(admin(ledgerStopA, false), P)).toEqual({ ok: true, suppressed: true });
+    const waitlist = (a: SupabaseClient, sender: string) => lookupPhoneWideSuppression(a, P, { scope: "waitlist_send", sender });
+    it("a STOP to A does not suppress a waitlist text from B's number, and does suppress one from A's", async () => {
+      expect(await waitlist(admin(ledgerStopA, true), B)).toEqual({ ok: true, suppressed: false });
+      expect(await waitlist(admin(ledgerStopA, true), A)).toEqual({ ok: true, suppressed: true });
     });
-    it("the waitlist never narrows the read to its own number", () => {
+    it("both waitlist texts read with their own sender and the entry's own stamp", () => {
       for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
-        expect(readFileSync(f, "utf8")).toContain("lookupPhoneWideSuppression(args.admin, p)");
+        const src = readFileSync(f, "utf8");
+        expect(src).toContain('scope: "waitlist_send"');
+        expect(src).toContain("sender: sender.senderE164");
+        expect(src).toContain("entryStamp: claim.target.smsOptedOutAt");
       }
     });
-    it("a STOP to A that a START to A later lifted, with NO row stamp anywhere, still suppresses waitlist texts", async () => {
+    it("a START to A that lifted A's STOP restores waitlist texts from A, even over the row stamp A's STOP wrote", async () => {
       const lifted = [{ sender: A, last_stop_at: T0, last_start_at: T1, stop_stands: false }];
-      expect(await lookupPhoneWideSuppression(admin(lifted, false), P)).toEqual({ ok: true, suppressed: true });
+      expect(await waitlist(admin(lifted, true), A)).toEqual({ ok: true, suppressed: false });
     });
     it("no ledger STOP and no stamp: not suppressed", async () => {
-      expect(await lookupPhoneWideSuppression(admin([], false), P)).toEqual({ ok: true, suppressed: false });
-      expect(await lookupPhoneWideSuppression(admin([{ sender: A, last_stop_at: null, last_start_at: T1 }], false), P)).toEqual({ ok: true, suppressed: false });
+      expect(await waitlist(admin([], false), B)).toEqual({ ok: true, suppressed: false });
     });
-    it("the join acknowledgement, the invitation and the consent action all read it through this one function", () => {
-      for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts", "app/(app)/settings/waitlist/consent-actions.ts"]) {
-        expect(readFileSync(f, "utf8")).toMatch(/lookupPhoneWideSuppression\(/);
+    it("Verify and the consent action keep the phone-wide read: any STOP ever suppresses them", async () => {
+      const lifted = [{ sender: A, last_stop_at: T0, last_start_at: T1, stop_stands: false }];
+      expect(await lookupPhoneWideSuppression(admin(lifted, false), P)).toEqual({ ok: true, suppressed: true });
+      for (const f of ["lib/waitlist/mobile-verification-server.ts", "app/(app)/settings/waitlist/consent-actions.ts"]) {
+        expect(readFileSync(f, "utf8")).not.toContain("waitlist_send");
       }
-    });
-    it("a row stamp stays terminal: a START to A does not restore waitlist texts", async () => {
-      const lifted = [{ sender: A, last_stop_at: T0, last_start_at: T1, stop_stands: false, start_after_row_stamp: true }];
-      const answer = await lookupPhoneWideSuppression(admin(lifted, true), P);
-      expect(answer).toEqual({ ok: true, suppressed: true });
     });
   });
   it("5. START never creates consent", () => {

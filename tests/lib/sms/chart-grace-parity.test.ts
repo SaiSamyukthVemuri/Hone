@@ -42,7 +42,9 @@ function admin(opts: { keywords?: Kw[]; senderOk?: boolean; paused?: boolean } =
             ? { data: senderOk ? [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }] : [], error: null }
             : fn === "studio_sms_pause_state"
               ? { data: { paused: opts.paused === true }, error: null }
-              : { data: null, error: { message: fn } },
+              : fn === "sms_legacy_stop_sender"
+                ? { data: { sender: null }, error: null }
+                : { data: null, error: { message: fn } },
       ),
   } as unknown as SupabaseClient;
 }

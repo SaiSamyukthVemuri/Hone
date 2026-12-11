@@ -36,7 +36,9 @@ function legacyClientAfterStopStart(senderOk = true): SupabaseClient {
             ? { data: senderOk ? [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }] : [], error: null }
             : fn === "studio_sms_pause_state"
               ? { data: { paused: false }, error: null }
-              : { data: null, error: { message: fn } },
+              : fn === "sms_legacy_stop_sender"
+                ? { data: { sender: null }, error: null }
+                : { data: null, error: { message: fn } },
       ),
     from: () => {
       const chain: Record<string, unknown> = {};

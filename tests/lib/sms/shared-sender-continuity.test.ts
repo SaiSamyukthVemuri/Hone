@@ -41,6 +41,7 @@ const SID = `SM${"ab".repeat(16)}`;
 type SenderRead = { data: unknown; error: unknown };
 let senderRead: SenderRead;
 let pauseRead: SenderRead;
+let legacyRead: SenderRead;
 const rpcs: string[] = [];
 const posts: URLSearchParams[] = [];
 
@@ -58,6 +59,7 @@ const admin = {
     rpcs.push(fn);
     if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve(senderRead);
     if (fn === "studio_sms_pause_state") return Promise.resolve(pauseRead);
+    if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
     const permission = permissionRpc(fn, args);
     if (permission) return Promise.resolve(permission);
     if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
@@ -74,6 +76,7 @@ beforeEach(() => {
   posts.length = 0;
   senderRead = { data: [], error: null };
   pauseRead = { data: { paused: false }, error: null };
+  legacyRead = { data: { sender: null }, error: null };
   for (const k of ENV_KEYS) delete process.env[k];
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = LISTED;
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
@@ -171,6 +174,17 @@ describe("(b) a studio neither allowlisted nor holding an approved sender skips,
   });
   it("an allowlisted studio whose pause state cannot be read does not fall back either", async () => {
     pauseRead = { data: null, error: { message: "connection refused" } };
+    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
+    expect(posts).toEqual([]);
+  });
+  it("pre-stack STOPs named to the shared number: the same number keeps sending; another number, or an unreadable name, sends nothing", async () => {
+    legacyRead = { data: { sender: SHARED_FROM }, error: null };
+    expect(await reminder(LISTED)).toMatchObject({ ok: true });
+    expect(sentFrom()).toEqual([{ from: SHARED_FROM, service: null }]);
+    posts.length = 0;
+    legacyRead = { data: { sender: "+16045550199" }, error: null };
+    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    legacyRead = { data: null, error: { message: "connection refused" } };
     expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
     expect(posts).toEqual([]);
   });
