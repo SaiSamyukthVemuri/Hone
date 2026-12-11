@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
+    "count": 323,
     "last": "0458_studio_sms_toll_free_approval.sql",
-    "sha256": "fafc4b997009ee63333c02b65a31803ee1a16364eb0adefa55b0de1b7fb65267"
+    "sha256": "be1a2d9ce3cc1f2f7e6be57f9453de2ddebde4a475668d17e1da64ac95308b09"
   },
   "public": {
     "tables": [
