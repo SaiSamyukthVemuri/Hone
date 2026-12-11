@@ -99,7 +99,6 @@ export async function BookingView({
               name="timezone"
               options={studioTimezoneOptions(studio.timezone)}
               current={studio.timezone}
-              suggestBrowserTimezone
               className={fieldControlClass({ fullWidth: false })}
             />
           </div>

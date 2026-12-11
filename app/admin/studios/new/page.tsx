@@ -172,7 +172,6 @@ function WizardForm({ error }: { error: string | null }) {
             name="timezone"
             options={studioTimezoneOptions()}
             current={null}
-            suggestBrowserTimezone={false}
             className={FIELD}
           />
           <p className={HINT}>
