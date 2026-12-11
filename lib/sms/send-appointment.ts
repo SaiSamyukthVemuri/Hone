@@ -29,6 +29,7 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
+import { issueAppointmentSmsLink } from "./short-links";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
@@ -261,14 +262,24 @@ export async function sendBookingConfirmationSmsToClient(
     smsType: "confirmation",
     studio: input.studio,
     client: input.client,
-    buildBody: () =>
-      buildBookingConfirmationSms({
+    buildBody: async () => {
+      const manageUrl = smsManageUrlFor(input.studio, input.manageUrl);
+      const shortUrl = await issueAppointmentSmsLink({
+        admin: input.admin,
+        studioId: input.studio.id,
+        intakeUrl: input.intakeUrl,
+        manageUrl,
+        appointmentStartsAt: input.startsAt,
+      });
+      return buildBookingConfirmationSms({
         studioName: input.studio.name,
         startsAt: input.startsAt,
         timezone: input.timezone,
         intakeUrl: input.intakeUrl,
-        manageUrl: smsManageUrlFor(input.studio, input.manageUrl),
-      }),
+        manageUrl,
+        shortUrl,
+      });
+    },
     to: (normalizedPhone) => normalizedPhone,
     phoneSuppression: input.phoneSuppression,
   });
@@ -397,14 +408,24 @@ async function sendReminder(
   let intakeLinkIncluded = false;
   try {
     const build = smsType === "reminder_24h" ? build24hReminderSms : build2hReminderSms;
+    const manageUrl = smsManageUrlFor(args.studio, args.manageUrlFor(startsAt));
+    const intakeUrl = args.intakeUrl ?? null;
+    const shortUrl = await issueAppointmentSmsLink({
+      admin: args.admin,
+      studioId: args.studio.id,
+      intakeUrl,
+      manageUrl,
+      appointmentStartsAt: startsAt,
+    });
     const body = build({
       studioName: args.studio.name,
       startsAt,
       timezone: args.timezone,
-      manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt)),
-      intakeUrl: args.intakeUrl ?? null,
+      manageUrl,
+      intakeUrl,
+      shortUrl,
     });
-    intakeLinkIncluded = Boolean(args.intakeUrl) && body.includes(args.intakeUrl as string);
+    intakeLinkIncluded = Boolean(intakeUrl) && body.includes(shortUrl ?? (intakeUrl as string));
     attempt = await sendWithLedgerRow({
       admin: args.admin,
       studioId: args.studio.id,
@@ -572,7 +593,7 @@ type SendOneArgs = {
   smsType: SmsType;
   studio: ConsentGateInput["studio"];
   client: ConsentGateInput["client"];
-  buildBody: (normalizedPhone: string) => string;
+  buildBody: (normalizedPhone: string) => string | Promise<string>;
   to: (normalizedPhone: string) => string;
   phoneSuppression?: PhoneSuppressionRead;
 };
@@ -611,7 +632,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   let attempt: LedgeredAttempt | null = null;
 
   try {
-    const body = args.buildBody(gate.normalizedPhone);
+    const body = await args.buildBody(gate.normalizedPhone);
     const to = args.to(gate.normalizedPhone);
     attempt = await sendWithLedgerRow({
       admin: args.admin,

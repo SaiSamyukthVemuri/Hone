@@ -7,6 +7,7 @@ export type BookingConfirmationSmsInput = {
   timezone: string;
   intakeUrl: string | null;
   manageUrl: string | null;
+  shortUrl?: string | null;
 };
 
 export type ReminderSmsInput = {
@@ -15,6 +16,7 @@ export type ReminderSmsInput = {
   timezone: string;
   manageUrl: string | null;
   intakeUrl?: string | null;
+  shortUrl?: string | null;
 };
 
 function appointmentMoment(startsAt: Date, timezone: string): string {
@@ -32,10 +34,49 @@ function joinParts(parts: ReadonlyArray<string | null>): string {
 }
 
 const REPLY_DISCLOSURE = "Do not reply here except STOP to opt out.";
+const STUDIO_FALLBACK = "Your clinic";
+
+function smsMoment(startsAt: Date, timezone: string): string {
+  return toGsm7(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(startsAt),
+  );
+}
+
+function smsTime(startsAt: Date, timezone: string): string {
+  return toGsm7(
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit", hour12: true }).format(startsAt),
+  );
+}
+
+function shortLinkLabel(intakeUrl: string | null | undefined, manageUrl: string | null | undefined): string {
+  if (intakeUrl && manageUrl) return "Intake & manage";
+  return intakeUrl ? "Intake form" : "Manage";
+}
+
+// Constraint: only the studio name gives way (GSM-7, cut to fit one segment); the link is never cut.
+function fitStudio(studioName: string, render: (studio: string) => string): string {
+  const fixed = gsm7Units(render("")) ?? GSM7_SEGMENT_UNITS;
+  return render(smsStudioLabel(studioName, Math.max(GSM7_SEGMENT_UNITS - fixed, MIN_STUDIO_LABEL_UNITS), STUDIO_FALLBACK));
+}
+
+const MIN_STUDIO_LABEL_UNITS = 8;
 
 export function buildBookingConfirmationSms(
   p: BookingConfirmationSmsInput,
 ): string {
+  if (p.shortUrl) {
+    const moment = smsMoment(p.startsAt, p.timezone);
+    const label = shortLinkLabel(p.intakeUrl, p.manageUrl);
+    return fitStudio(p.studioName, (studio) => `${studio}: booked ${moment}. ${label}: ${p.shortUrl} ${REPLY_DISCLOSURE}`);
+  }
   const moment = appointmentMoment(p.startsAt, p.timezone);
   const head = `${p.studioName}: confirmed for ${moment}`;
   const intake = p.intakeUrl ? `Intake: ${p.intakeUrl}` : null;
@@ -45,6 +86,11 @@ export function buildBookingConfirmationSms(
 }
 
 export function build24hReminderSms(p: ReminderSmsInput): string {
+  if (p.shortUrl) {
+    const moment = smsMoment(p.startsAt, p.timezone);
+    const label = shortLinkLabel(p.intakeUrl, p.manageUrl);
+    return fitStudio(p.studioName, (studio) => `Reminder: ${studio}, ${moment}. ${label}: ${p.shortUrl} ${REPLY_DISCLOSURE}`);
+  }
   const moment = appointmentMoment(p.startsAt, p.timezone);
   const head = `Reminder from ${p.studioName}: appointment ${moment}`;
   const intake = p.intakeUrl
@@ -56,6 +102,11 @@ export function build24hReminderSms(p: ReminderSmsInput): string {
 }
 
 export function build2hReminderSms(p: ReminderSmsInput): string {
+  if (p.shortUrl) {
+    const time = smsTime(p.startsAt, p.timezone);
+    const label = shortLinkLabel(p.intakeUrl, p.manageUrl);
+    return fitStudio(p.studioName, (studio) => `${studio}: today at ${time}. ${label}: ${p.shortUrl} ${REPLY_DISCLOSURE}`);
+  }
   const head = `Today's appointment with ${p.studioName} is at ${
     localTimeString12h(p.startsAt, p.timezone)
   }`;
@@ -71,9 +122,15 @@ export type WaitlistInvitationSmsInput = {
   studioName: string;
   invitationUrl: string;
   expiresAtLabel: string;
+  shortUrl?: string | null;
+  shortExpiresAtLabel?: string;
 };
 
 export function buildWaitlistInvitationSms(p: WaitlistInvitationSmsInput): string {
+  if (p.shortUrl) {
+    const deadline = toGsm7(p.shortExpiresAtLabel ?? p.expiresAtLabel);
+    return fitStudio(p.studioName, (studio) => `${studio} waitlist: book by ${deadline}: ${p.shortUrl} ${REPLY_DISCLOSURE}`);
+  }
   const studio = p.studioName.trim() || "Your clinic";
   const head = `${studio}: you're invited to book a consultation from the waitlist`;
   const action = `Choose a time by ${p.expiresAtLabel}: ${p.invitationUrl}`;
@@ -110,6 +167,9 @@ const INVISIBLE_OR_MARK = /[\p{Cf}\p{M}]/u;
 const MARKS = /\p{M}/gu;
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 const TRAILING_SEPARATORS = /[ ,&+:;\/-]+$/;
+const SHORT_LINK_TRAILING_SEPARATORS = /[ ,&+:;\/\\|(\[{<_~*#=-]+$/;
+const FUNCTION_WORD = /^(?:\p{Ll}{1,3}|&)$/u;
+const TOKEN_BREAK = /[ -]/;
 
 function gsm7LabelChar(c: string): string {
   if (WHITESPACE_OR_CONTROL.test(c)) return " ";
@@ -146,6 +206,65 @@ function joinAckSenderLabel(studioName: string | null | undefined): string {
   for (const c of raw.normalize("NFC")) label += gsm7LabelChar(c);
   label = withinUnits(label.replace(/ {2,}/g, " ").trim(), JOIN_ACK_LABEL_BUDGET);
   return LETTER_OR_DIGIT.test(label) ? label : JOIN_ACK_LABEL_FALLBACK;
+}
+
+function hasUnmatchedOpener(label: string): boolean {
+  const open: string[] = [];
+  let quotes = 0;
+  for (const c of label) {
+    if (c === "(" || c === "[" || c === "{") open.push(c);
+    else if ((c === ")" && open.at(-1) === "(") || (c === "]" && open.at(-1) === "[") || (c === "}" && open.at(-1) === "{")) open.pop();
+    else if (c === '"') quotes += 1;
+  }
+  return open.length > 0 || quotes % 2 === 1;
+}
+
+function hardCutToUnits(label: string, budget: number): string {
+  let units = 0;
+  let out = "";
+  for (const c of label) {
+    const u = gsm7CharUnits(c) ?? Infinity;
+    if (units + u > budget) break;
+    units += u;
+    out += c;
+  }
+  return out.replace(SHORT_LINK_TRAILING_SEPARATORS, "");
+}
+
+function shortLinkWithinUnits(label: string, budget: number): string {
+  if ((gsm7Units(label) ?? Infinity) <= budget) return label;
+  const chars = [...label];
+  const tokenEnds = chars.flatMap((c, i) =>
+    !TOKEN_BREAK.test(c) && (i + 1 === chars.length || TOKEN_BREAK.test(chars[i + 1])) ? [i + 1] : [],
+  );
+  let kept = "";
+  for (const end of tokenEnds) {
+    const prefix = chars.slice(0, end).join("");
+    if ((gsm7Units(prefix) ?? Infinity) > budget) break;
+    kept = prefix;
+  }
+  for (;;) {
+    kept = kept.replace(SHORT_LINK_TRAILING_SEPARATORS, "");
+    const lastBreak = Math.max(kept.lastIndexOf(" "), kept.lastIndexOf("-"));
+    if (lastBreak < 0) break;
+    if (!FUNCTION_WORD.test(kept.slice(lastBreak + 1)) && !hasUnmatchedOpener(kept)) break;
+    kept = kept.slice(0, lastBreak);
+  }
+  if (LETTER_OR_DIGIT.test(kept)) return kept;
+  const first = chars.slice(0, tokenEnds[0] ?? chars.length).join("");
+  return LETTER_OR_DIGIT.test(first) && (gsm7Units(first) ?? Infinity) <= budget ? first : hardCutToUnits(label, budget);
+}
+
+function toGsm7(text: string): string {
+  let out = "";
+  for (const c of text.normalize("NFC")) out += gsm7LabelChar(c);
+  return out.replace(/ {2,}/g, " ").trim();
+}
+
+export function smsStudioLabel(studioName: string | null | undefined, budget: number, fallback: string): string {
+  const raw = typeof studioName === "string" ? studioName : "";
+  const label = shortLinkWithinUnits(toGsm7(raw), budget);
+  return LETTER_OR_DIGIT.test(label) ? label : fallback;
 }
 
 export function buildWaitlistJoinAckSms(p: WaitlistJoinAckSmsInput): string {
