@@ -237,6 +237,7 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     ["a target_url without a signature", FORGED(`https://github.com/o/r/commit/${HEAD}`), /carries no signature/],
     ["a malformed signature", FORGED(urlWith("x".repeat(20))), /carries no signature/],
     ["a signature outside the fragment", FORGED(`https://github.com/o/r/commit/${HEAD}?sig=${signFor(payloadOf(HEAD, GOOD))}`), /carries no signature/],
+    ["a signature after other fragment text", FORGED(`https://github.com/o/r/commit/${HEAD}#x&sig=${signFor(payloadOf(HEAD, GOOD))}`), /carries no signature/],
     ["a non-https target_url", FORGED(`http://github.com/o/r/commit/${HEAD}#sig=${signFor(payloadOf(HEAD, GOOD))}`), /carries no signature/],
     ["a signature by another key", FORGED(urlWith(signFor(payloadOf(HEAD, GOOD), STRANGER.privateKey))), /does not verify/],
     ["a signature for another SHA", FORGED(urlWith(signFor(payloadOf(OTHER, GOOD)))), /does not verify/],
