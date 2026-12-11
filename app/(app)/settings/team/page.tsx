@@ -4,15 +4,18 @@ import {
   requirePractitionerWithStudio,
   getPractitionersForStudio,
 } from "@/lib/supabase/queries";
-import type {
-  PendingInvitation,
-  Practitioner,
-} from "@/lib/types/database";
+import type { Practitioner } from "@/lib/types/database";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
+  resendInvitationAction,
   revokeInvitationAction,
 } from "./actions";
+import {
+  listTeamInvitations,
+  readTeamInvitations,
+  type ListedInvitation,
+} from "@/lib/team/invitation-plan";
 import { ReceptionistActiveForm } from "./ReceptionistActiveForm";
 import { ConfirmActionForm } from "@/components/confirm-action-form";
 import { setReceptionistActiveAction } from "./receptionist-actions";
@@ -54,17 +57,11 @@ function relativeTime(iso: string): string {
 
 async function getPendingInvitations(
   studioId: string,
-): Promise<PendingInvitation[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("pending_invitations")
-    .select("*")
-    .eq("studio_id", studioId)
-    .eq("status", "pending")
-    .order("created_at", { ascending: false });
-  if (error)
-    throw new Error(`Failed to load invitations: ${dbErrorCode(error)}`);
-  return (data ?? []) as PendingInvitation[];
+): Promise<ListedInvitation[]> {
+  const now = new Date();
+  const read = await readTeamInvitations(await createClient(), studioId, now);
+  if (!read.ok) throw new Error(`Failed to load invitations: ${read.code}`);
+  return listTeamInvitations(read.rows, now);
 }
 
 export default async function TeamSettingsPage() {
@@ -258,8 +255,10 @@ function CurrentPractitioners({
 function PendingInvitations({
   invitations,
 }: {
-  invitations: PendingInvitation[];
+  invitations: ListedInvitation[];
 }) {
+  const expiredCount = invitations.filter((i) => i.expired).length;
+  const waitingCount = invitations.length - expiredCount;
   return (
     <section className="flex flex-col gap-4">
       <div>
@@ -269,12 +268,14 @@ function PendingInvitations({
         <p className="mt-1 text-sm text-neutral-500">
           {invitations.length === 0
             ? "Nothing pending."
-            : `${invitations.length} waiting.`}
+            : expiredCount === 0
+              ? `${waitingCount} waiting.`
+              : `${waitingCount} waiting, ${expiredCount} expired.`}
         </p>
       </div>
       {invitations.length > 0 && (
         <ul className="divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {invitations.map((inv) => (
+          {invitations.map(({ invitation: inv, expired }) => (
             <li
               key={inv.id}
               className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
@@ -283,6 +284,7 @@ function PendingInvitations({
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="font-medium">{inv.email}</span>
                   <RoleBadge role={inv.role} />
+                  {expired && <ExpiredBadge />}
                 </div>
                 <div className="text-xs text-neutral-500">
                   {inv.display_name ? (
@@ -292,24 +294,48 @@ function PendingInvitations({
                   )}
                   {" · invited "}
                   {relativeTime(inv.created_at)}
+                  {expired && " · this invitation has expired, so it no longer works"}
                 </div>
               </div>
-              <ConfirmActionForm
-                action={revokeInvitationAction}
-                fields={{ id: inv.id }}
-                triggerLabel="Revoke"
-                triggerAriaLabel={`Revoke the invitation for ${inv.email}`}
-                title="Revoke this invitation?"
-                description={`The invitation sent to ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
-                confirmLabel="Revoke invitation"
-                busyLabel="Revoking…"
-                afterSuccess={{ focusId: "pending-invitations", announceId: "team-live", message: `The invitation for ${inv.email} was revoked.` }}
-              />
+              {inv.expires_at != null && (
+                <ConfirmActionForm
+                  action={resendInvitationAction}
+                  fields={{ id: inv.id }}
+                  triggerLabel={expired ? "Invite again" : "Resend"}
+                  triggerAriaLabel={expired ? `Invite ${inv.email} again` : `Resend the invitation to ${inv.email}`}
+                  title={expired ? "Invite them again?" : "Resend this invitation?"}
+                  description={`We email ${inv.email} again, and the invitation works for 14 days from now.`}
+                  confirmLabel={expired ? "Invite again" : "Resend invitation"}
+                  busyLabel="Sending…"
+                  afterSuccess={{ focusId: "pending-invitations", announceId: "team-live", message: `The invitation for ${inv.email} was sent again.` }}
+                />
+              )}
+              {inv.status === "pending" && (
+                <ConfirmActionForm
+                  action={revokeInvitationAction}
+                  fields={{ id: inv.id }}
+                  triggerLabel="Revoke"
+                  triggerAriaLabel={`Revoke the invitation for ${inv.email}`}
+                  title="Revoke this invitation?"
+                  description={`The invitation sent to ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
+                  confirmLabel="Revoke invitation"
+                  busyLabel="Revoking…"
+                  afterSuccess={{ focusId: "pending-invitations", announceId: "team-live", message: `The invitation for ${inv.email} was revoked.` }}
+                />
+              )}
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+function ExpiredBadge() {
+  return (
+    <span className="rounded-sm border border-amber-300 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-amber-800 dark:border-amber-700 dark:text-amber-300">
+      Expired
+    </span>
   );
 }
 

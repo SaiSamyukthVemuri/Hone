@@ -139,7 +139,7 @@ describe("source pins: every destructive control in scope asks first", () => {
     const src = read("app/(app)/settings/team/page.tsx");
     for (const id of ["front-desk", "practitioners", "pending-invitations"]) expect(src).toMatch(new RegExp(`<h2 id="${id}" tabIndex=\\{-1\\}`));
     expect(src.match(/id="team-live" role="status"/g)?.length).toBe(1);
-    expect(src.match(/afterSuccess=\{\{ focusId: "(front-desk|practitioners|pending-invitations)", announceId: "team-live"/g)?.length).toBe(3);
+    expect(src.match(/afterSuccess=\{\{ focusId: "(front-desk|practitioners|pending-invitations)", announceId: "team-live"/g)?.length).toBe(4);
   });
   it("the practitioner's Cancel appointment runs the action only from the dialog's Confirm", () => {
     const src = read("app/(app)/calendar/PractitionerCancelForm.tsx");
