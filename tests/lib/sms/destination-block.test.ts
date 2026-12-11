@@ -106,7 +106,7 @@ const TOKEN = "test-auth-token";
 const BASE = "https://hone.care";
 const STUDIO = "4f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b";
 const SENDER = "+15550001111";
-const US_TO = "+15555550123";
+const US_TO = "+12125550123";
 const CA_TO = "+16045550199";
 const WINDOW = { startIso: "2026-12-20T16:00:00.000Z", endIso: "2026-12-20T18:00:00.000Z" };
 
@@ -250,7 +250,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
 
   it("the same number written another way is the same destination", async () => {
     await blockUsDestination();
-    const second = await send2hReminderSmsToClient(reminder("(555) 555-0123"));
+    const second = await send2hReminderSmsToClient(reminder("(212) 555-0123"));
     expect(second).toMatchObject({ skipped: true, reason: "destination_blocked" });
     expect(providerCalls).toEqual([]);
   });
@@ -313,7 +313,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
   });
 
   it("the number that was texted is blocked, even when the callback names another number and the sender has changed", async () => {
-    const OTHER = "+15555550188";
+    const OTHER = "+12125550188";
     await send24hReminderSmsToClient(reminder(US_TO));
     process.env.TWILIO_FROM_NUMBER = "+15550002222";
     await statusCallback(lastRow(), OTHER, "undelivered", "30034", "+15550002222");
