@@ -171,30 +171,36 @@ describe("queue", () => {
         else process.env[k] = v;
       }
     });
+    const empty = () => {
+      const q = { not: () => q, gt: () => q, order: () => q, limit: async () => ({ data: [], error: null }) };
+      return q;
+    };
+    const facts = (keywords: SenderKeywordFacts[] | "error") =>
+      keywords === "error"
+        ? { data: null, error: { code: "XX000" } }
+        : {
+            data: {
+              phone: P,
+              purposes: [],
+              unworded_consent: false,
+              keywords: keywords.map((k) => ({ sender: k.sender, last_stop_at: k.lastStopAt, last_start_at: k.lastStartAt })),
+            },
+            error: null,
+          };
     const adminWith = (keywords: SenderKeywordFacts[] | "error") =>
       ({
-        rpc: async () =>
-          keywords === "error"
-            ? { data: null, error: { code: "XX000" } }
-            : {
-                data: {
-                  phone: P,
-                  purposes: [],
-                  unworded_consent: false,
-                  keywords: keywords.map((k) => ({ sender: k.sender, last_stop_at: k.lastStopAt, last_start_at: k.lastStartAt })),
-                },
-                error: null,
-              },
+        from: () => ({ select: empty }),
+        rpc: (name: string) => (name === "waitlist_prospect_suppression_candidates" ? empty() : Promise.resolve(facts(keywords))),
       }) as never;
     const ask = async (keywords: SenderKeywordFacts[] | "error") => {
       process.env.TWILIO_FROM_NUMBER = A;
       delete process.env.TWILIO_MESSAGING_SERVICE_SID;
-      return lookupPhoneWideSuppression(adminWith(keywords), P);
+      return lookupPhoneWideSuppression(adminWith(keywords), P, { scope: "waitlist_send", sender: A });
     };
-    row("Q3", "suppressed by a STOP at ANY number, even one a START lifted (waitlist is terminal), unknown when unreadable", async () => {
+    row("Q3", "suppressed by a STOP on its own number until a START to it; not by another number's STOP; unknown when unreadable", async () => {
       expect(await ask([stoppedAt(A)])).toEqual({ ok: true, suppressed: true });
-      expect(await ask([stoppedAt(A, T0, at(1000))])).toEqual({ ok: true, suppressed: true });
-      expect(await ask([stoppedAt(B)])).toEqual({ ok: true, suppressed: true });
+      expect(await ask([stoppedAt(A, T0, at(1000))])).toEqual({ ok: true, suppressed: false });
+      expect(await ask([stoppedAt(B)])).toEqual({ ok: true, suppressed: false });
       expect(await ask([])).toEqual({ ok: true, suppressed: false });
       expect(await ask("error")).toEqual({ ok: false });
     });

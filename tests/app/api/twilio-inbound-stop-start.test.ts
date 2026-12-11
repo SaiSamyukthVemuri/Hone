@@ -88,6 +88,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return Promise.resolve({ data: number ? [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: number }] : [], error: null });
         }
         if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
+        if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
         if (fn === "suppress_waitlist_prospects") {
           h.suppressArgs.push(args);

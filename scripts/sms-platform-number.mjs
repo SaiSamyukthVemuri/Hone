@@ -18,7 +18,29 @@ export function parsePlatformArgs(argv) {
   if (!phone && !service) return { error: "give --phone, --service, or both" };
   if (phone && !E164.test(phone)) return { error: "--phone must be E.164" };
   if (service && !MG.test(service)) return { error: "--service must be a Messaging Service id (MG + 32 hex)" };
+  if (argv.includes("--attribute-legacy-stops")) {
+    if (!phone || service) return { error: "--attribute-legacy-stops takes --phone (the shared number) and no --service" };
+    return { phone, service: null, actor, attribute: true };
+  }
   return { phone, service, actor };
+}
+
+const ATTRIBUTION_RESULTS = new Set([
+  "attributed",
+  "already_attributed",
+  "not_a_platform_number",
+  "held_by_studio",
+  "attributed_to_another_number",
+  "invalid_input",
+]);
+
+export async function runAttribution(client, req) {
+  const r = await client.query("select public.attribute_legacy_sms_stops($1, $2) as r", [req.phone, req.actor]);
+  const v = r.rows[0]?.r;
+  if (!v || typeof v !== "object" || !ATTRIBUTION_RESULTS.has(v.result) || !Number.isInteger(v.rows) || v.rows < 0) {
+    return { result: "error", rows: 0 };
+  }
+  return { result: v.result, rows: v.rows };
 }
 
 const RESULTS = new Set(["registered", "registered_held_by_studio", "already_registered", "invalid_input"]);
@@ -34,7 +56,7 @@ export async function runPlatform(client, req) {
 }
 
 export function exitCodeFor(result) {
-  return result === "registered" || result === "already_registered" ? 0 : 1;
+  return ["registered", "already_registered", "attributed", "already_attributed"].includes(result) ? 0 : 1;
 }
 
 const isMain = import.meta.url === `file://${process.argv[1]}`;
@@ -53,7 +75,7 @@ if (isMain) {
   const client = new pg.Client({ connectionString: dbUrl });
   await client.connect();
   try {
-    const out = await runPlatform(client, req);
+    const out = req.attribute ? await runAttribution(client, req) : await runPlatform(client, req);
     console.log(JSON.stringify(out));
     process.exitCode = exitCodeFor(out.result);
   } finally {

@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { currentSmsSender } from "./consent-ledger";
 import { studioUsesSharedSender } from "./studio-allowlist";
-import { readStudioSmsPauseState } from "./studio-pause";
+import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
 
 export type StudioSenderRefusal =
   | "no_active_sender"
@@ -64,6 +64,10 @@ async function sharedSenderFor(
   const pause = await readStudioSmsPauseState(admin, studioId);
   if (pause === "unknown") return { ok: false, reason: "read_failed" };
   if (pause === "paused") return { ok: false, reason: "no_active_sender" };
+  const legacy = await readLegacyStopSender(admin);
+  if (!legacy.ok) return { ok: false, reason: "read_failed" };
+  // Security: pre-stack STOPs are keyed to the number the operator named; any other shared number would skip them.
+  if (legacy.sender !== null && legacy.sender !== from) return { ok: false, reason: "no_active_sender" };
   return { ok: true, source: "shared", messagingServiceSid: null, senderE164: from };
 }
 

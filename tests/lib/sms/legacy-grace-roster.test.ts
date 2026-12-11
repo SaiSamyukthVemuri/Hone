@@ -243,6 +243,7 @@ describe("a studio whose sender does not resolve sends nothing, and the roster s
         calls.push(fn);
         if (fn === "resolve_approved_studio_sms_sender") return resolve === "throw" ? Promise.reject(new Error("x")) : Promise.resolve(resolve);
         if (fn === "studio_sms_pause_state") return Promise.resolve(pause);
+        if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
         return Promise.resolve({ data: legacy(args.p_phone), error: null });
       },
     } as unknown as SupabaseClient;

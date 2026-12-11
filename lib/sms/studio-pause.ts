@@ -32,3 +32,14 @@ export async function readStudioSmsPauseState(admin: SupabaseClient, studioId: s
     return "unknown";
   }
 }
+
+export async function readLegacyStopSender(admin: SupabaseClient): Promise<{ ok: true; sender: string | null } | { ok: false }> {
+  try {
+    const { data, error } = await admin.rpc("sms_legacy_stop_sender");
+    const sender = (data as { sender?: unknown } | null)?.sender;
+    if (error || (sender !== null && typeof sender !== "string")) return { ok: false };
+    return { ok: true, sender };
+  } catch {
+    return { ok: false };
+  }
+}

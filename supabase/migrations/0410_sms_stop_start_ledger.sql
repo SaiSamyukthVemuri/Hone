@@ -346,10 +346,11 @@ comment on function public.sms_send_permission_facts(uuid, text, timestamptz) is
   'The send-time facts for ONE studio and ONE phone: the consented purposes (0409) and, per sender, the latest STOP and START. The verdict is lib/sms/consent-ledger.ts. Server path (service_role) only; there is no listing function.';
 
 -- ---------------------------------------------------------------------------
--- 4. ONE-TIME BACKFILL: existing Twilio-STOP opt-outs, one STOP per number at its latest opt-out time, sender unknown.
+-- 4. ONE-TIME BACKFILL: existing Twilio-STOP opt-outs, one STOP per number and stamp time, oldest first, sender unknown. Every stamp
+-- then has the STOP that explains it, so a later START that lifts them lifts every stamp, not only the latest.
 -- ---------------------------------------------------------------------------
 insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid, occurred_at)
-select null, s.phone, 'stop', 'legacy_row_opt_out', null, max(s.t)
+select null, s.phone, 'stop', 'legacy_row_opt_out', null, s.t
   from (
     select public.sms_normalized_phone(c.phone) as phone, c.sms_opted_out_at as t
       from public.clients c
@@ -360,8 +361,10 @@ select null, s.phone, 'stop', 'legacy_row_opt_out', null, max(s.t)
      where w.sms_opted_out_at is not null and w.sms_opt_out_source = 'twilio_stop' and w.phone is not null
   ) s
  where s.phone is not null
-   and not exists (select 1 from public.sms_keyword_events k where k.phone_e164 = s.phone and k.source = 'legacy_row_opt_out')
- group by s.phone;
+   and not exists (select 1 from public.sms_keyword_events k
+                    where k.phone_e164 = s.phone and k.source = 'legacy_row_opt_out' and k.occurred_at = s.t)
+ group by s.phone, s.t
+ order by s.t, s.phone;
 
 -- ---------------------------------------------------------------------------
 -- 5. Waitlist invitation texts: an owner attestation without wording is not sendable.
