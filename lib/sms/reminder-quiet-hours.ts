@@ -1,0 +1,149 @@
+export type QuietHoursReminderKind = "24h" | "2h";
+export type DstResolution = "exact" | "gap" | "overlap";
+export type WallClock = { year: number; month: number; day: number; hour: number; minute: number };
+
+export const ALLOWED_FROM_MINUTE = 8 * 60;
+export const ALLOWED_UNTIL_MINUTE = 21 * 60;
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const SCAN_TICK = 15 * MIN;
+const SHIFTED_SLACK = HOUR;
+const IN_HOURS_SLACK: Record<QuietHoursReminderKind, number> = { "24h": HOUR, "2h": 15 * MIN };
+
+export const SMS_REMINDER_SCAN_MINUTES: Record<QuietHoursReminderKind, { start: number; end: number }> = {
+  "24h": { start: 16 * 60, end: 32 * 60 },
+  "2h": { start: 0, end: 15 * 60 },
+};
+
+export function smsReminderScanWindowIso(kind: QuietHoursReminderKind, nowMs: number): { startIso: string; endIso: string } {
+  const w = SMS_REMINDER_SCAN_MINUTES[kind];
+  return { startIso: new Date(nowMs + w.start * MIN).toISOString(), endIso: new Date(nowMs + w.end * MIN).toISOString() };
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat | null>();
+function formatter(timeZone: string): Intl.DateTimeFormat | null {
+  if (!formatters.has(timeZone)) {
+    let f: Intl.DateTimeFormat | null = null;
+    try {
+      f = timeZone
+        ? new Intl.DateTimeFormat("en-CA", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })
+        : null;
+    } catch {
+      f = null;
+    }
+    formatters.set(timeZone, f);
+  }
+  return formatters.get(timeZone) ?? null;
+}
+
+function wallAt(ms: number, f: Intl.DateTimeFormat): WallClock {
+  const p: Record<string, number> = {};
+  for (const part of f.formatToParts(new Date(ms))) if (part.type !== "literal") p[part.type] = Number(part.value);
+  return { year: p.year, month: p.month, day: p.day, hour: p.hour === 24 ? 0 : p.hour, minute: p.minute };
+}
+
+const asUtc = (w: WallClock) => Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute);
+const offsetAt = (ms: number, f: Intl.DateTimeFormat) => asUtc(wallAt(ms, f)) - Math.floor(ms / MIN) * MIN;
+
+export function wallClockToInstant(wall: WallClock, timeZone: string): { ms: number; resolution: DstResolution } | null {
+  const f = formatter(timeZone);
+  if (!f) return null;
+  const target = asUtc(wall);
+  const before = offsetAt(target - 12 * HOUR, f);
+  const after = offsetAt(target + 12 * HOUR, f);
+  const hits = [...new Set([before, after])].map((o) => target - o).filter((ms) => asUtc(wallAt(ms, f)) === target).sort((a, b) => a - b);
+  if (hits.length === 0) return { ms: target - before, resolution: "gap" };
+  return { ms: hits[0], resolution: hits.length > 1 ? "overlap" : "exact" };
+}
+
+function minuteOfDay(ms: number, f: Intl.DateTimeFormat): number {
+  const w = wallAt(ms, f);
+  return w.hour * 60 + w.minute;
+}
+
+function atLocal(dayOf: number, f: Intl.DateTimeFormat, timeZone: string, dayShift: number, minute: number): number {
+  const w = wallAt(dayOf, f);
+  const day = new Date(Date.UTC(w.year, w.month - 1, w.day + dayShift));
+  return wallClockToInstant(
+    { year: day.getUTCFullYear(), month: day.getUTCMonth() + 1, day: day.getUTCDate(), hour: Math.floor(minute / 60), minute: minute % 60 },
+    timeZone,
+  )!.ms;
+}
+
+export type ReminderPlan = {
+  kind: QuietHoursReminderKind;
+  timezone: string;
+  startsAtMs: number;
+  nominalMs: number;
+  plannedMs: number;
+  dueFromMs: number;
+  dueUntilMs: number;
+  reason: "in_hours" | "moved_later" | "moved_earlier";
+  dst: DstResolution;
+};
+
+export function planReminderSend(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string): ReminderPlan | null {
+  const f = formatter(timeZone);
+  if (!f || !Number.isFinite(startsAtMs)) return null;
+  let nominalMs = startsAtMs - 2 * HOUR;
+  let dst: DstResolution = "exact";
+  if (kind === "24h") {
+    const w = wallAt(startsAtMs, f);
+    const prev = new Date(Date.UTC(w.year, w.month - 1, w.day - 1));
+    const resolved = wallClockToInstant({ year: prev.getUTCFullYear(), month: prev.getUTCMonth() + 1, day: prev.getUTCDate(), hour: w.hour, minute: w.minute }, timeZone)!;
+    nominalMs = resolved.ms;
+    dst = resolved.resolution;
+  }
+  const base = { kind, timezone: timeZone, startsAtMs, nominalMs, dst };
+  const m = minuteOfDay(nominalMs, f);
+  if (m >= ALLOWED_FROM_MINUTE && m < ALLOWED_UNTIL_MINUTE) {
+    const dayFrom = atLocal(nominalMs, f, timeZone, 0, ALLOWED_FROM_MINUTE);
+    const dayUntil = atLocal(nominalMs, f, timeZone, 0, ALLOWED_UNTIL_MINUTE);
+    const slack = IN_HOURS_SLACK[kind];
+    return {
+      ...base,
+      plannedMs: nominalMs,
+      dueFromMs: Math.max(nominalMs - slack, dayFrom),
+      dueUntilMs: Math.min(nominalMs + slack + 1, dayUntil, startsAtMs),
+      reason: "in_hours",
+    };
+  }
+  const later = atLocal(nominalMs, f, timeZone, m >= ALLOWED_UNTIL_MINUTE ? 1 : 0, ALLOWED_FROM_MINUTE);
+  const earlier = atLocal(nominalMs, f, timeZone, m < ALLOWED_FROM_MINUTE ? -1 : 0, ALLOWED_UNTIL_MINUTE);
+  if (later < startsAtMs && later - nominalMs < nominalMs - earlier) {
+    return { ...base, plannedMs: later, dueFromMs: later, dueUntilMs: Math.min(later + SHIFTED_SLACK, startsAtMs), reason: "moved_later" };
+  }
+  return { ...base, plannedMs: earlier, dueFromMs: earlier - SHIFTED_SLACK, dueUntilMs: earlier, reason: "moved_earlier" };
+}
+
+export type ReminderSendDecision =
+  | { action: "send"; plan: ReminderPlan }
+  | { action: "wait"; plan: ReminderPlan }
+  | { action: "skip"; reason: "no_allowed_time_left"; log: boolean; plan: ReminderPlan }
+  | { action: "skip"; reason: "appointment_started"; log: false; plan: ReminderPlan }
+  | { action: "skip"; reason: "invalid_timezone"; log: true; plan: null };
+
+export function decideReminderSend(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string, nowMs: number): ReminderSendDecision {
+  const plan = planReminderSend(kind, startsAtMs, timeZone);
+  if (!plan) return { action: "skip", reason: "invalid_timezone", log: true, plan: null };
+  if (nowMs >= startsAtMs) return { action: "skip", reason: "appointment_started", log: false, plan };
+  const f = formatter(timeZone)!;
+  const m = minuteOfDay(nowMs, f);
+  const nowAllowed = m >= ALLOWED_FROM_MINUTE && m < ALLOWED_UNTIL_MINUTE;
+  if (nowMs >= plan.dueFromMs && nowMs < plan.dueUntilMs && nowAllowed) return { action: "send", plan };
+  if (nowMs < plan.dueUntilMs) return { action: "wait", plan };
+  const logAt = Math.max(plan.dueUntilMs, plan.nominalMs);
+  return { action: "skip", reason: "no_allowed_time_left", log: nowMs >= logAt && nowMs < logAt + SCAN_TICK, plan };
+}
+
+export function describeReminderPlan(plan: ReminderPlan) {
+  return {
+    reminder_kind: plan.kind,
+    timezone: plan.timezone,
+    starts_at: new Date(plan.startsAtMs).toISOString(),
+    nominal_send_at: new Date(plan.nominalMs).toISOString(),
+    planned_send_at: new Date(plan.plannedMs).toISOString(),
+    reason: plan.reason,
+    dst: plan.dst,
+  };
+}
