@@ -76,6 +76,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.maybeSingle = async () => ({ data: null, error: null });
       return q;
     },
+    rpc: async (name: string) =>
+      name === "studio_tax_active" ? { data: false, error: null } : { data: null, error: { code: "unexpected" } },
   }),
 }));
 

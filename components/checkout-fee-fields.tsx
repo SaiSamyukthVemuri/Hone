@@ -5,6 +5,7 @@ import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import { centsToAmountInputValue, parseCadAmountToCents } from "@/lib/billing/cad-amount";
 import { currencyLabel, formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH, SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
+import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
 export type CheckoutFeeDraft = {
   referenceCents: number;
@@ -36,6 +37,21 @@ export function checkoutDraftAmount(raw: string): number | null {
   return value.ok ? value.cents : null;
 }
 
+export function checkoutTaxedFinalCents(draft: CheckoutFeeDraft, saleTax?: AppointmentSaleTax | null): number | null {
+  const final = checkoutDraftAmount(draft.finalFee);
+  return final === null ? null : saleTax ? taxedTotalCents(final, saleTax) : final;
+}
+
+function receivedInput(draft: CheckoutFeeDraft, saleTax?: AppointmentSaleTax | null): string {
+  if (draft.received !== null) return draft.received;
+  const taxed = checkoutTaxedFinalCents(draft, saleTax);
+  return taxed === null ? draft.finalFee : centsToAmountInputValue(taxed);
+}
+
+export function checkoutReceivedCents(draft: CheckoutFeeDraft, saleTax?: AppointmentSaleTax | null): number | null {
+  return checkoutDraftAmount(receivedInput(draft, saleTax));
+}
+
 export function isReceivedMethod(method: CheckoutMethod | null | undefined) {
   return method === "paid_cash" || method === "paid_e_transfer" || method === "paid_other_external";
 }
@@ -63,15 +79,18 @@ export function waivedVisitData(appointmentId: string, draft: CheckoutFeeDraft, 
   return fd;
 }
 
-export function CheckoutFeeFields({draft, onChange, currency, showReceived, disabled = false}: {
+export function CheckoutFeeFields({draft, onChange, currency, showReceived, disabled = false, saleTax = null}: {
   draft: CheckoutFeeDraft;
   onChange: (next: CheckoutFeeDraft) => void;
   currency: PaymentCurrency | null;
   showReceived: boolean;
   disabled?: boolean;
+  saleTax?: AppointmentSaleTax | null;
 }) {
   const final = checkoutDraftAmount(draft.finalFee);
-  const received = checkoutDraftAmount(draft.received ?? draft.finalFee);
+  const due = checkoutTaxedFinalCents(draft, saleTax);
+  const received = checkoutReceivedCents(draft, saleTax);
+  const taxLine = final !== null && saleTax ? formatSaleTaxLine(saleTaxBreakdown(final, saleTax)) : null;
   const inputClass = "mt-1 block min-h-[44px] w-full rounded-md border border-neutral-300 px-3 py-2 text-sm tabular-nums dark:border-neutral-700 dark:bg-neutral-950";
   return (
     <fieldset disabled={disabled} className="grid gap-3 sm:grid-cols-2">
@@ -82,14 +101,19 @@ export function CheckoutFeeFields({draft, onChange, currency, showReceived, disa
         <span className="mt-1 block text-xs font-normal text-neutral-600 dark:text-neutral-400">
           Booked fee {formatMoney(draft.referenceCents, currency)}
         </span>
+        {taxLine && (
+          <span data-testid="checkout-tax-breakdown" className="mt-1 block text-xs font-normal text-neutral-600 dark:text-neutral-400">
+            {taxLine}
+          </span>
+        )}
       </label>
       {showReceived && final !== 0 && <label className="text-sm font-medium">
         Amount received{currency && ` (${currencyLabel(currency)})`}
         <input aria-label="Amount received" data-testid="settlement-amount" inputMode="decimal" maxLength={16} autoComplete="off"
-          className={inputClass} value={draft.received ?? draft.finalFee}
+          className={inputClass} value={receivedInput(draft, saleTax)}
           onChange={e => onChange({...draft, received: e.target.value})} />
-        {received !== null && final !== null && received > 0 && received < final && (
-          <span className="mt-1 block text-xs font-normal">Balance remaining {formatMoney(final - received, currency)}</span>
+        {received !== null && due !== null && received > 0 && received < due && (
+          <span className="mt-1 block text-xs font-normal">Balance remaining {formatMoney(due - received, currency)}</span>
         )}
       </label>}
       {final !== draft.referenceCents && <label className="text-sm font-medium sm:col-span-2">

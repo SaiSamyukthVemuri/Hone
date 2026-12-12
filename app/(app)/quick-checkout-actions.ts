@@ -6,6 +6,7 @@ import { getAppointmentPaymentStates, type AppointmentPaymentState } from "@/lib
 import { loadCardOnFileForStudio, resolveCardOnFileStatus, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import {
   resolveQuickCheckoutContext,
   type QuickCheckoutContext,
@@ -48,6 +49,7 @@ export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   return referenceCents === null ? null : {
     referenceCents,
     currency: jurisdiction.ok ? jurisdiction.jurisdiction.currency : null,
+    saleTax: await getAppointmentSaleTax(studio.id, appointmentId),
   };
 }
 

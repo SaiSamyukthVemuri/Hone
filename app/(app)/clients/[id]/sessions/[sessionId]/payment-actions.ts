@@ -41,6 +41,8 @@ import {
   type PaymentRefundResult,
 } from "@/lib/billing/payment-refund";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
+import { loadAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
+import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 export type PrepareSessionPaymentResult =
   | { ok: true; attemptId: string }
@@ -72,6 +74,8 @@ const CURRENCY_UNVERIFIED_ERROR =
   "The currency of this charge could not be verified, so it was not run. Refresh the page and try again.";
 const DUPLICATE_ATTEMPT_ERROR =
   "A session payment attempt is already prepared for this session.";
+const TAXED_TOTAL_TOO_LARGE_ERROR =
+  "With tax added, this total is above the supported session-payment limit. Nothing was prepared.";
 
 function logInternal(event: string, detail: unknown) {
   try {
@@ -206,6 +210,46 @@ export async function prepareSessionPaymentChargeAction(
   }
 
   const admin = createAdminClient();
+  const saleTax = await loadAppointmentSaleTax(admin, studioId, appointmentId);
+  if (saleTax.kind === "refused") {
+    return { ok: false, error: saleTax.message };
+  }
+  if (saleTax.kind === "taxed") {
+    const { data: taxedRows, error: taxedErr } = await admin.rpc("create_taxed_session_charge_attempt", {
+      p_studio_id: studioId,
+      p_client_id: clientId,
+      p_appointment_id: appointmentId,
+      p_session_id: sessionId,
+      p_practitioner_id: practitionerId,
+      p_subtotal_cents: decision.amountCents,
+      p_currency: eligibility.jurisdiction.currency,
+      p_client_payment_method_id: eligibility.card.id,
+      p_card_authorization_signature_id: eligibility.cardAuthorization.signatureId,
+      p_stripe_account_id: eligibility.stripeAccountId,
+      p_stripe_customer_id: eligibility.stripeCustomerId,
+      p_stripe_payment_method_id: eligibility.stripePaymentMethodId,
+      p_stripe_livemode: inferStripeLivemode(),
+      p_internal_note: decision.internalNote,
+    });
+    if (taxedErr) {
+      if ((taxedErr as { code?: string }).code === "23505") {
+        return { ok: false, error: DUPLICATE_ATTEMPT_ERROR };
+      }
+      logInternal("session_payment_prepare_taxed_failed", { code: dbErrorCode(taxedErr), sessionId });
+      return { ok: false, error: TAX_UNAVAILABLE_MESSAGE };
+    }
+    const taxed = (Array.isArray(taxedRows) ? taxedRows[0] : taxedRows) as
+      | { result?: string; attempt_id?: string | null }
+      | null
+      | undefined;
+    if (taxed?.result === "created" && taxed.attempt_id) {
+      revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
+      return { ok: true, attemptId: taxed.attempt_id };
+    }
+    if (taxed?.result === "tax_timezone_missing") return { ok: false, error: TAX_TIMEZONE_MISSING_MESSAGE };
+    if (taxed?.result === "amount_too_large") return { ok: false, error: TAXED_TOTAL_TOO_LARGE_ERROR };
+    return { ok: false, error: TAX_UNAVAILABLE_MESSAGE };
+  }
   const { data: inserted, error: insertErr } = await admin
     .from("payment_charge_attempts")
     .insert({
@@ -304,7 +348,7 @@ export async function cancelReadySessionPaymentAction(
     .is("stripe_payment_intent_id", null)
     .is("charged_at", null)
     .is("visit_bill_id", null)
-    .select("id, amount_cents")
+    .select("id, amount_cents, subtotal_cents")
     .maybeSingle();
   if (error) {
     logInternal("session_payment_cancel_ready_update_failed", {
@@ -336,7 +380,9 @@ export async function cancelReadySessionPaymentAction(
   }
   return {
     ok: true,
-    previousAmountCents: (data as { amount_cents: number }).amount_cents,
+    previousAmountCents:
+      (data as { amount_cents: number; subtotal_cents: number | null }).subtotal_cents ??
+      (data as { amount_cents: number }).amount_cents,
   };
 }
 

@@ -646,6 +646,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "appointment_sale_tax_rate",
+  "create_taxed_session_charge_attempt",
+  "studio_tax_active",
   "create_studio_tax",
   "end_studio_tax",
   "withdraw_studio_tax",
@@ -872,6 +875,9 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  appointment_sale_tax_rate: "--sD",
+  create_taxed_session_charge_attempt: "--sD",
+  studio_tax_active: "--sD",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
