@@ -22,8 +22,8 @@ function familyOf(chosenModel: string | null | undefined): Family | null {
 export function selectableApilusModalities(mode: string, chosenModel: string | null | undefined, stored: string | null | undefined, draft?: string | null): string[] {
   if (mode !== "thermo" && mode !== "blend") return [];
   const all = APILUS_MODALITIES_BY_MODE[mode];
-  const family = familyOf(chosenModel);
-  const offered = family ? all.filter((v) => OFFERED[family][mode].includes(v)) : [...all];
+  const family = familyOf(chosenModel) ?? "xcell";
+  const offered = all.filter((v) => OFFERED[family][mode].includes(v));
   for (const value of [stored, draft]) {
     const keep = value?.trim();
     if (keep && all.includes(keep) && !offered.includes(keep)) offered.push(keep);
