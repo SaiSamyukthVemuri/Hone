@@ -9,7 +9,7 @@ const S = {
   attempts: 0,
   lose: false,
   cash: new Map<string, string>(), refunds: new Map<string, string>(), prepared: new Map<string, string>(), sids: [] as string[],
-  refundForms: [] as Record<string, string>[], decisions: [] as Record<string, string>[],
+  refundForms: [] as Record<string, string>[], decisions: [] as Record<string, string>[], cardAnswer: null as null | Record<string, unknown>,
 };
 const answer = (code: string, ok: boolean) => ({ ok, code, note: { tone: ok ? "ok" : "blocked", message: code }, state: null, id: "row" });
 vi.mock("@/app/(app)/visit-payment-actions", () => ({
@@ -34,7 +34,7 @@ vi.mock("@/app/(app)/visit-payment-actions", () => ({
   }),
   runSplitCardPaymentAction: vi.fn(async () => ({ outcome: S.runOutcomes.shift() ?? "succeeded", state: null })),
   confirmTransferAction: vi.fn(), sendSplitCardReceiptAction: vi.fn(),
-  refundCardPaymentAction: vi.fn(async (fd: FormData) => { S.sids.push(String(fd.get("submission_id"))); return { ...answer("requested", false), refundId: "rf-1", checking: false }; }),
+  refundCardPaymentAction: vi.fn(async (fd: FormData) => { S.sids.push(String(fd.get("submission_id"))); return S.cardAnswer ?? { ...answer("requested", false), refundId: "rf-1", checking: false }; }),
   voidTransferAction: vi.fn(), cancelSplitCardAttemptAction: vi.fn(), recheckCardRefundAction: vi.fn(),
   resolveRefundReviewAction: vi.fn(),
   decideReversalAction: vi.fn(async (fd: FormData) => { S.decisions.push(Object.fromEntries([...fd.entries()].map(([k, v]) => [k, String(v)]))); return answer("decided", true); }),
@@ -74,7 +74,7 @@ async function chargeFifty() {
 }
 beforeEach(() => {
   vi.useFakeTimers();
-  S.prepareIds = []; S.runOutcomes = []; S.attempts = 0; S.lose = false; S.cash.clear(); S.refunds.clear(); S.prepared.clear(); S.sids = []; S.refundForms = []; S.decisions = [];
+  S.prepareIds = []; S.runOutcomes = []; S.attempts = 0; S.lose = false; S.cash.clear(); S.refunds.clear(); S.prepared.clear(); S.sids = []; S.refundForms = []; S.decisions = []; S.cardAnswer = null;
 });
 afterEach(() => {
   act(() => root?.unmount()); host?.remove(); root = null; host = null; setState = null;
@@ -216,6 +216,19 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     expect(S.refundForms).toHaveLength(1);
     expect(S.refundForms[0]).toMatchObject({ kind: "payment_reversal", payer: "unknown", confirm_reopen: "" });
   });
+  it("Codex P2: a card refund still being checked keeps the warning that the client-payer decision may not have saved", async () => {
+    const msg = "Checking refund status. Who owes it may not have been saved. Check Returned money to reconcile on this visit.";
+    S.cardAnswer = { ok: true, code: "reversal_undecided", note: { tone: "info", message: msg }, state: null, id: "rf-1", refundId: "rf-1", checking: true };
+    mount(stateOf(ledgerOf([card("att-1", "succeeded")])));
+    await click(button(/Refund or reduce a payment/));
+    await pick(/Return the payment/);
+    await pick(/^The client\./);
+    await pick(/client will owe/);
+    const [refundAmount, reason] = [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
+    type(refundAmount, "20.00"); type(reason, "Customer asked for it back");
+    await click(button(/Record \$20\.00/));
+    expect(host!.querySelector('[data-testid="split-note"]')?.textContent).toBe(msg);
+  });
   it("owner reconciliation: an open reversal shows under Returned money to reconcile; The client owes it needs the confirmation", async () => {
     const ext = { kind: "external" as const, id: "ex-1", method: "paid_cash" as const, amountCents: 10000, state: "confirmed" as const, at: "2026-11-27T00:00:00Z", note: null };
     const rev = (id: string, reversalDecision: string) => ({ id, amountCents: 4000, kind: "payment_reversal", status: "succeeded", attemptId: null, externalPaymentId: "ex-1", reason: "r", at: "t", platformFeeReturnedCents: null, reversalDecision });
@@ -233,6 +246,10 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
       expect.objectContaining({ refund_id: "rv-1", decision: "client_does_not_owe", confirm_reopen: "" }),
       expect.objectContaining({ refund_id: "rv-2", decision: "client_owes", confirm_reopen: "yes" }),
     ]);
+    expect(panels[0].querySelector('[data-testid="split-reconcile-insurer"]')?.textContent).toBe("An insurer paid it");
+    expect(panels[1].querySelector('[data-testid="split-reconcile-insurer"]')).toBeNull();
+    await click(panels[0].querySelector('[data-testid="split-reconcile-insurer"]')!);
+    expect(S.decisions.at(-1)).toEqual(expect.objectContaining({ refund_id: "rv-1", decision: "paid_by_insurer", confirm_reopen: "" }));
   });
   it("PRODUCT RULE (Sam, 12 Dec 2026): no kind is preselected, and a client-paid reversal is recorded only after the owner confirms the amount is owed again", async () => {
     const ext = { kind: "external" as const, id: "ex-1", method: "paid_cash" as const, amountCents: 5000, state: "confirmed" as const, at: "2026-11-27T00:00:00Z", note: null };

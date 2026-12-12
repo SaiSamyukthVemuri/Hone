@@ -100,10 +100,11 @@ describe("the owner's payer choice: unknown is the safe default, and only an exp
     for (const p of [null, undefined, "", "Client", "client_owes", "insurance"]) expect(refundChoice("payment_reversal", p, REOPEN_CONFIRMED)).toBeNull();
     for (const k of [null, "", "discount"]) expect(refundChoice(k, "client", REOPEN_CONFIRMED)).toBeNull();
   });
-  it("reconciling later: client_owes needs the confirmation; client_does_not_owe does not; nothing else is a decision", () => {
+  it("reconciling later: client_owes needs the confirmation; paid_by_insurer and client_does_not_owe do not; nothing else is a decision", () => {
     expect(reconcileChoice("client_owes", REOPEN_CONFIRMED)).toBe("client_owes");
     expect(reconcileChoice("client_owes", "")).toBeNull();
     expect(reconcileChoice("client_does_not_owe", null)).toBe("client_does_not_owe");
-    for (const d of ["paid_by_insurer", "payer_unknown", "", null]) expect(reconcileChoice(d, REOPEN_CONFIRMED)).toBeNull();
+    expect(reconcileChoice("paid_by_insurer", null)).toBe("paid_by_insurer");
+    for (const d of ["payer_unknown", "", null, "CLIENT_OWES"]) expect(reconcileChoice(d, REOPEN_CONFIRMED)).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { adminQuery, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
+import { adminQuery, asUser, closePool, resolveLocalDbUrl, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
 type Row = Record<string, unknown> & { result?: string; refund_id?: string; status?: string; outstanding_cents?: number; refunded_cents?: number };
@@ -146,6 +146,20 @@ describe("0462 LIABILITY RULE (Sam, 12 Dec 2026): insurer-owed money never becom
                                             has_function_privilege('service_role', 'public.decide_payment_reversal(uuid,uuid,text)', 'execute') sr,
                                             has_function_privilege('authenticated', 'public.decide_payment_reversal(uuid,uuid,text)', 'execute') au`);
     expect(grants.rows[0]).toEqual({ a: false, sr: false, au: true });
+  });
+  it("a same-studio colleague who is not the owner is refused: not_owner, and nothing is decided, written or reopened", async () => {
+    const s = await visit();
+    await ensure(s);
+    const cash = await pay(s, "paid_cash", 22500);
+    const r = await refund(s, { external: cash.payment_id as string }, 3000);
+    const mate = await seedMember({ studioId: s.studioId } as never, "reversal-colleague");
+    for (const d of ["client_owes", "paid_by_insurer", "client_does_not_owe"]) {
+      const out = await asUser(mate.userId, ((q: Q) => q(`select * from public.decide_payment_reversal($1,$2,$3)`, [s.studioId, r.refund_id, d])) as never) as { rows: Row[] };
+      expect(out.rows[0]).toMatchObject({ result: "not_owner", decision: null });
+    }
+    expect(await refundRow(r.refund_id!)).toMatchObject({ reversal_decision: "payer_unknown", reversal_decided_at: null, reversal_decided_by_practitioner_id: null });
+    expect((await adminQuery(`select count(*)::int n from public.appointment_audit where appointment_id = $1 and action = 'payment_reversal_decided'`, [s.appointmentId])).rows[0].n).toBe(0);
+    expect(await outstanding(s)).toBe(0);
   });
   it("a failed refund takes no decision; a decision on a pending card refund reopens only once it succeeds", async () => {
     const s = await visit();

@@ -318,7 +318,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
               if (v.card) {
                 const r = await refundCardPaymentAction(form({ attempt_id: v.paymentId, amount_dollars: v.amount, kind: v.kind, reason: v.reason, submission_id: sid, ...payerFields(v) }));
                 apply(r, fp); done = r.ok && idDisposition(r) === "release";
-                if (r.checking) setNote({ tone: "info", message: "Checking refund status" });
+                if (r.checking && r.code !== "reversal_undecided") setNote({ tone: "info", message: "Checking refund status" });
               } else {
                 const r = await refundExternalPaymentAction(form({ payment_id: v.paymentId, amount_dollars: v.amount, kind: v.kind, reason: v.reason, submission_id: sid, ...payerFields(v) }));
                 apply(r, fp); done = r.ok && idDisposition(r) === "release";
@@ -366,7 +366,7 @@ export const reconcileHeading = (amount: string, decision: string | undefined) =
 
 // Security: owner only; money returned to an insurer or unknown payer is never shown to the client.
 function ReturnedToReconcile(props: { refund: { id: string; amountCents: number; reversalDecision?: string }; fmt: (c: number) => string; busy: boolean;
-  onDecide: (decision: "client_owes" | "client_does_not_owe", confirmed: boolean) => void }) {
+  onDecide: (decision: "client_owes" | "client_does_not_owe" | "paid_by_insurer", confirmed: boolean) => void }) {
   const [confirmed, setConfirmed] = useState(false);
   const amount = props.fmt(props.refund.amountCents);
   return (
@@ -380,6 +380,9 @@ function ReturnedToReconcile(props: { refund: { id: string; amountCents: number;
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" className={secondary} disabled={props.busy || !confirmed} data-testid="split-reconcile-client-owes" onClick={() => props.onDecide("client_owes", confirmed)}>The client owes it</button>
         <button type="button" className={secondary} disabled={props.busy} data-testid="split-reconcile-not-client" onClick={() => props.onDecide("client_does_not_owe", false)}>The client does not owe it</button>
+        {props.refund.reversalDecision === "payer_unknown" && (
+          <button type="button" className={secondary} disabled={props.busy} data-testid="split-reconcile-insurer" onClick={() => props.onDecide("paid_by_insurer", false)}>An insurer paid it</button>
+        )}
       </div>
     </div>
   );

@@ -380,8 +380,8 @@ export function refundChoice(kind: string | null, payer: unknown, confirmReopen:
   if (payer === "unknown") return { kind, decision: null };
   return null;
 }
-export function reconcileChoice(decision: unknown, confirmReopen: unknown): "client_owes" | "client_does_not_owe" | null {
-  if (decision === "client_does_not_owe") return decision;
+export function reconcileChoice(decision: unknown, confirmReopen: unknown): "client_owes" | "client_does_not_owe" | "paid_by_insurer" | null {
+  if (decision === "client_does_not_owe" || decision === "paid_by_insurer") return decision;
   if (decision === "client_owes" && confirmReopen === REOPEN_CONFIRMED) return decision;
   return null;
 }

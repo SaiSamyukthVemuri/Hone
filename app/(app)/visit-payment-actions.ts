@@ -286,15 +286,17 @@ export async function refundCardPaymentAction(formData: FormData): Promise<CardR
     p_amount_cents: cents, p_kind: choice.kind, p_reason: reason, p_submission_id: submissionId,
   });
   if ((row.result !== "requested" && row.result !== "already_requested") || !row.id) return finish(who.studioId, appointmentId, row.result, row.id);
-  await recordPayer(who.studioId, row, choice.decision);
+  const payer = await recordPayer(who.studioId, row, choice.decision);
+  const undecided = payer === "reversal_undecided" ? ` ${commandNote(payer).message.replace(/^Refund recorded\. /, "")}` : "";
 
   const pending = await readRefundRow(who.studioId, row.id);
   if (!pending) return { ...(await finish(who.studioId, appointmentId, "unavailable", row.id)), ok: false, refundId: row.id, checking: true, note: { tone: "info", message: "Checking refund status" } };
   const sent = await refundCardPaymentPartial({ row: pending, feeReturnedCents: null });
   const out = await finish(who.studioId, appointmentId, sent.outcome === "failed" ? "refund_failed" : row.result, row.id);
-  if (sent.outcome === "unknown") return { ...out, ok: true, checking: true, refundId: row.id, note: { tone: "info", message: "Checking refund status" } };
+  const code = undecided ? { code: payer } : {};
+  if (sent.outcome === "unknown") return { ...out, ...code, ok: true, checking: true, refundId: row.id, note: { tone: "info", message: `Checking refund status${undecided ? "." : ""}${undecided}` } };
   if (sent.outcome === "failed" || sent.outcome === "blocked") return { ...out, ok: false, refundId: row.id, note: { tone: "blocked", message: sent.message } };
-  return { ...out, refundId: row.id, note: { tone: "ok", message: sent.message } };
+  return { ...out, ...code, refundId: row.id, note: { tone: undecided ? "info" : "ok", message: `${sent.message}${undecided}` } };
 }
 
 export async function recheckCardRefundAction(formData: FormData): Promise<CardRefundResult> {

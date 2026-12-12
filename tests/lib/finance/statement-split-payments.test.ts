@@ -187,6 +187,22 @@ describe("the client document judges a visit against its bill", () => {
       expect(v.owedCents).toBeNull();
     }
   });
+  it.each([["cash-linked", { external_payment_id: "ex-1", attempt_id: null }], ["card-linked", { attempt_id: "att-1", external_payment_id: null }]] as const)(
+    "a client_owes reversal linked to its %s payment: $100 card + $125 cash on $225, $40 returned, the statement shows exactly $40 owed; open decisions leave it paid",
+    async (_n, link) => {
+      const paid = {
+        payment_charge_attempts: [{ ...card(10000), id: "att-1" }], visit_bills: LEDGER.visit_bills, sessions: SESSIONS,
+        visit_external_payments: [{ id: "ex-1", appointment_id: A, method: "paid_cash", amount_cents: 12500, currency: "cad", state: "confirmed" }],
+      };
+      const at = (reversal_decision: string) => doc({ ...paid, payment_refunds: [{ id: "rf-1", appointment_id: A, amount_cents: 4000, currency: "cad", status: "succeeded", legacy: false, kind: "payment_reversal", reversal_decision, ...link }] });
+      const owes = await at("client_owes");
+      expect([owes.state, owes.owedCents]).toEqual(["confirmed_unpaid", 4000]);
+      for (const d of ["payer_unknown", "paid_by_insurer", "client_does_not_owe"]) {
+        const v = await at(d);
+        expect([v.state, v.owedCents]).toEqual(["paid", null]);
+      }
+    },
+  );
   it("LIABILITY RULE (Sam, 12 Dec 2026): the client's statement never shows an insurer or unknown reversal as owed, nor carries it on the bill line", async () => {
     const paid = {
       payment_charge_attempts: [card(10000)], visit_bills: LEDGER.visit_bills, sessions: SESSIONS,

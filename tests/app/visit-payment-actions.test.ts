@@ -182,8 +182,10 @@ describe("transfers and refunds", () => {
   it("reconciling later is owner only; client_owes needs the confirmation; nothing else is sent", async () => {
     const f = (o: Record<string, string>) => form({ appointment_id: APPT, refund_id: RID_RECONCILE, ...o });
     expect(await decideReversalAction(f({ decision: "client_owes" }))).toMatchObject({ ok: false, code: "invalid_input" });
-    expect(await decideReversalAction(f({ decision: "paid_by_insurer", confirm_reopen: "yes" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await decideReversalAction(f({ decision: "payer_unknown", confirm_reopen: "yes" }))).toMatchObject({ ok: false, code: "invalid_input" });
     expect(S.commandCalls).toEqual([]);
+    expect(await decideReversalAction(f({ decision: "paid_by_insurer" }))).toMatchObject({ ok: true, code: "decided" });
+    expect(S.commandCalls.pop()?.[1]).toMatchObject({ p_decision: "paid_by_insurer" });
     expect(await decideReversalAction(f({ decision: "client_does_not_owe" }))).toMatchObject({ ok: true, code: "decided" });
     expect(await decideReversalAction(f({ decision: "client_owes", confirm_reopen: "yes" }))).toMatchObject({ ok: true, code: "decided" });
     expect(S.commandCalls.map((c) => c[1].p_decision)).toEqual(["client_does_not_owe", "client_owes"]);
@@ -356,6 +358,18 @@ describe("partial card refund", () => {
     expect(await refundCardPaymentAction(f({ payer: "insurer" }))).toMatchObject({ ok: true, refundId: "refund-row-1" });
     expect(S.commandCalls.map((c) => [c[0], c[1].p_decision ?? null])).toEqual([["request_payment_refund", null], ["decide_payment_reversal", "paid_by_insurer"]]);
     expect(S.refundCalls).toHaveLength(1);
+  });
+  it("Codex P2: a card refund that succeeds while the client-payer decision did not save still warns the owner", async () => {
+    S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
+    S.decide = { result: "unavailable", id: null, state: null };
+    const out = await refundCardPaymentAction(f({ payer: "client", confirm_reopen: "yes" }));
+    expect(S.refundCalls).toHaveLength(1);
+    expect(out).toMatchObject({ ok: true, code: "reversal_undecided", refundId: "refund-row-1" });
+    expect(out.note.message).toMatch(/may not have been saved/);
+    S.refundOutcome = { outcome: "unknown", message: "Checking refund status" };
+    const lost = await refundCardPaymentAction(f({ payer: "client", confirm_reopen: "yes" }));
+    expect(lost).toMatchObject({ checking: true, code: "reversal_undecided" });
+    expect(lost.note.message).toMatch(/Checking refund status.*may not have been saved/);
   });
   it("a lost Stripe answer says Checking refund status, is not an error, and offers no second refund", async () => {
     S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
