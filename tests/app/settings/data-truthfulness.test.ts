@@ -129,7 +129,6 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
   it("activation tripwire: only the reviewed files outside lib/subscriptions/ import it (Insurance C-1b)", async () => {
     const REVIEWED_IMPORTERS = [
       "app/(app)/calendar/actions.ts",
-      "app/(app)/clients/[id]/sessions/new/actions.ts",
       "app/(app)/layout.tsx",
       "app/(app)/settings/subscription/actions.ts",
       "app/(app)/settings/subscription/invoice-history.tsx",
@@ -158,7 +157,6 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "lib/email/templates/studio-welcome.ts",
       "lib/platform-alerts/signup-alert-server.ts",
       "lib/sessions/session-command-errors.ts",
-      "lib/sessions/session-start-refusal.ts",
       "lib/settings/nav-registry.ts",
     ];
     const { execSync } = await import("node:child_process");
