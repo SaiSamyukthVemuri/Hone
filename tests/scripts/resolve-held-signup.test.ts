@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BILLING_STRIPE_API_VERSION } from "@/lib/subscriptions/billing-client";
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
-import { STRIPE_API_VERSION, parseArgs, resolveHeldSignup, scheduledEnd } from "../../scripts/billing/resolve-held-signup.mjs";
+import { STRIPE_API_VERSION, billingLivemodeFromKey, parseArgs, resolveHeldSignup, scheduledEnd } from "../../scripts/billing/resolve-held-signup.mjs";
 
 // D-S1. A cancellation scheduled or completed at Stripe while a purchase is HELD is refused by the recorders (the
 // attempt is not yet paid). Resolving the hold must replay the subscription's latest state, or Hone shows Active.
@@ -120,7 +120,7 @@ describe("nothing is replayed when the hold was not resolved to a studio", () =>
 describe("the subscription must belong to the attempt before anything is written", () => {
   it.each([
     ["another attempt's subscription", sub({ metadata: { hone_attempt_id: STUDIO, hone_user_id: USER } })],
-    ["a live-mode subscription", sub({ livemode: true })],
+    ["a live-mode subscription under a test key", sub({ livemode: true })],
     ["a subscription with no user", sub({ metadata: { hone_attempt_id: ATTEMPT } })],
     ["a different subscription id", sub({ id: "sub_other" })],
   ])("%s: refused before the RPC", async (_label, wrong) => {
@@ -174,5 +174,27 @@ describe("arguments and the Stripe end date", () => {
 
   it("pins the app's Stripe API version", () => {
     expect(STRIPE_API_VERSION).toBe(BILLING_STRIPE_API_VERSION);
+  });
+});
+
+describe("HON-249: the key decides the mode, and the subscription must be in it", () => {
+  it("sk_test_ is test, sk_live_ is live, and anything else fails closed", () => {
+    expect(billingLivemodeFromKey("sk_test_x")).toBe(false);
+    expect(billingLivemodeFromKey("sk_live_x")).toBe(true);
+    for (const bad of [undefined, "", "rk_live_x", "rk_test_x", "pk_live_x", "live"]) {
+      expect(() => billingLivemodeFromKey(bad)).toThrow(/sk_test_ or sk_live_/);
+    }
+  });
+  it("under a live key a live subscription is resolved and replayed", async () => {
+    const d = { ...deps(sub({ livemode: true, cancel_at_period_end: true }), "bound_existing"), live: true };
+    const r = await resolveHeldSignup(bind, d);
+    expect(d.resolve).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ reconcile: "schedule_recorded", exitCode: 0 });
+  });
+  it("under a live key a test subscription is refused before the RPC", async () => {
+    const d = { ...deps(sub({ livemode: false })), live: true };
+    const r = await resolveHeldSignup(bind, d);
+    expect(d.resolve).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ outcome: "subscription_mismatch", exitCode: 2 });
   });
 });

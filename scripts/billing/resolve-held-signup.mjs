@@ -11,7 +11,7 @@ const USAGE = [
   "       resolve-held-signup.mjs --attempt <uuid> --action new_studio --actor <name> [--subscription sub_...]",
   "       resolve-held-signup.mjs --attempt <uuid> --action release --actor <name>",
   "       resolve-held-signup.mjs --attempt <uuid> --reconcile-only [--subscription sub_...]",
-  "env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HONE_BILLING_STRIPE_SECRET_KEY (sk_test_ only)",
+  "env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HONE_BILLING_STRIPE_SECRET_KEY (sk_test_ for test mode, sk_live_ for live mode)",
   "exit: 0 resolved and replayed or released; 1 refused or replay not recorded (rerun --reconcile-only); 2 bad input or foreign subscription, nothing written",
 ].join("\n");
 
@@ -47,25 +47,32 @@ export function scheduledEnd(sub) {
   return end === null ? null : new Date(end * 1000).toISOString();
 }
 
-function belongs(sub, attempt, id) {
-  return !!sub && sub.id === id && !sub.livemode && sub.metadata?.hone_attempt_id === attempt &&
+// The same rule as lib/subscriptions/billing-mode.ts: the key decides the mode, anything else fails closed.
+export function billingLivemodeFromKey(key) {
+  if (typeof key === "string" && key.startsWith("sk_test_")) return false;
+  if (typeof key === "string" && key.startsWith("sk_live_")) return true;
+  throw new Error("HONE_BILLING_STRIPE_SECRET_KEY must be a Stripe secret key (sk_test_ or sk_live_).");
+}
+
+function belongs(sub, attempt, id, live) {
+  return !!sub && sub.id === id && sub.livemode === live && sub.metadata?.hone_attempt_id === attempt &&
     UUID.test(sub.metadata?.hone_user_id ?? "") && typeof sub.customer === "string" && sub.customer.length > 0;
 }
 
 async function findOwnSubscription(opts, deps) {
   if (opts.subscription) {
     const sub = await deps.retrieveSubscription(opts.subscription);
-    return belongs(sub, opts.attempt, opts.subscription) ? sub : null;
+    return belongs(sub, opts.attempt, opts.subscription, deps.live === true) ? sub : null;
   }
   const found = await deps.findSubscription(opts.attempt);
-  return found.length === 1 && belongs(found[0], opts.attempt, found[0].id) ? found[0] : null;
+  return found.length === 1 && belongs(found[0], opts.attempt, found[0].id, deps.live === true) ? found[0] : null;
 }
 
 async function replay(attempt, subscriptionId, deps) {
   const readAt = new Date(deps.now());
   readAt.setUTCMilliseconds(0);
   const sub = await deps.retrieveSubscription(subscriptionId);
-  if (!belongs(sub, attempt, subscriptionId)) return "subscription_mismatch";
+  if (!belongs(sub, attempt, subscriptionId, deps.live === true)) return "subscription_mismatch";
   const ids = { p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: sub.metadata.hone_user_id };
   if (sub.status === "canceled")
     return (await deps.recordCancellation(ids)) ? "canceled_recorded" : "unrecorded";
@@ -103,8 +110,7 @@ async function liveDeps(env) {
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
   const stripeKey = env.HONE_BILLING_STRIPE_SECRET_KEY ?? "";
   if (!url || !serviceKey) throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required");
-  if (!stripeKey.startsWith("sk_test_"))
-    throw new Error("HONE_BILLING_STRIPE_SECRET_KEY must be a Stripe test-mode key (sk_test_). Live subscription billing is not approved.");
+  const live = billingLivemodeFromKey(stripeKey);
   const { createClient } = await import("@supabase/supabase-js");
   const { default: Stripe } = await import("stripe");
   const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -115,6 +121,7 @@ async function liveDeps(env) {
     return data;
   };
   return {
+    live,
     resolve: (args) => rpc("resolve_held_hone_signup", args),
     recordCancellation: async (args) => (await rpc("record_hone_subscription_canceled", args)) === true,
     recordSchedule: async (args) => (await rpc("record_hone_cancel_schedule", args)) === true,
