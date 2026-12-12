@@ -30,7 +30,6 @@ vi.mock("next/headers", () => ({
     delete: (name: string) => S.jar.delete(name),
     set: () => undefined,
   }),
-  headers: async () => new Headers(),
 }));
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: vi.fn() }));
