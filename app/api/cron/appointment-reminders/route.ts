@@ -636,6 +636,7 @@ export async function GET(req: Request) {
         loaded.invalidStudioIds.forEach((id) => invalidZoneStudios.add(id));
       } catch { }
     }
+    if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
     const batch = await runReminderScanBatch({
       coordinator: createUpstashReminderScanCoordinator(),
       readPage: async (pass, page, signal) => {
@@ -670,7 +671,6 @@ export async function GET(req: Request) {
         };
       },
     });
-    if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
     if (batch.readRetry?.recovered && batch.kind === "complete" && !batch.coverageUnconfirmed) {
       try {
         await recordOpsAlert({
