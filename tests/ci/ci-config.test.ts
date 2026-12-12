@@ -2245,7 +2245,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     type EvidenceJob = { name?: string; permissions?: unknown; steps: Array<{ name?: string; uses?: string; env?: Record<string, string>; run?: string }> };
     const doc = found!.doc as { on: Record<string, unknown>; permissions: unknown; jobs: Record<string, EvidenceJob> };
     expect(Object.keys(doc.on), "pull_request_target (base definition) plus the post-merge detector on push to main").toEqual(["pull_request_target", "push"]);
-    expect(doc.on.push, "the detector runs only on main, from main's own definition").toEqual({ branches: ["main"] });
+    expect(doc.on.push, "the detector runs only on main, from the merged commit's definition").toEqual({ branches: ["main"] });
     expect(doc.permissions).toEqual({ contents: "read" });
     expect(Object.keys(doc.jobs)).toEqual(["evidence"]);
     const job = doc.jobs.evidence;

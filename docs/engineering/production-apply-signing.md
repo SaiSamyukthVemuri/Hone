@@ -12,9 +12,10 @@ The signature closes forgery, not replacement. Each PR run uses the gate from
 the PR's base branch, so anyone acting with Sam's GitHub identity can retarget a
 PR to a branch with a weaker copy, let it pass, retarget back and re-run the
 passing run (a re-run keeps its original base). Two things catch that: the same
-workflow re-verifies every merged PR's signed status on each push to main, from
-main's own file and key, and fails loudly; and Sam's exact-head sign-off on any
-workflow or ruleset change. The ruleset proposal
+workflow re-verifies every merged PR's signed status on each push to main and
+fails loudly; and Sam's exact-head sign-off on any workflow or ruleset change. A
+push run uses the merged commit's copy of the workflow, so a PR that edits the
+workflow is checked by its own copy: Sam's sign-off is the only guard there. The ruleset proposal
 (`docs/engineering/proposals/production-apply-evidence-rulesets.md`) narrows the
 gap further but cannot close it, because the same identity can edit rulesets.
 
@@ -126,5 +127,6 @@ apply-first PR. The public key is not secret.
 Run the setup again and pin the new public key in a new PR. Fresh PR runs whose
 base has the new key reject statuses signed by the old key. A re-run of an older
 run still uses the key from that run's original base, so it can still accept an
-old signature; the post-merge check on main always verifies against main's
-current key, so a merge that relied on the old key fails there.
+old signature; the post-merge check on main verifies against the key in the
+merged commit, which is the new key once its PR has merged, so a later merge that
+relied on the old key fails there.

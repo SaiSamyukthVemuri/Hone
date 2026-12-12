@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
-import { checkDeployFields, declaresApplyFirst, declaresAppIndependent } from "../../scripts/deploy-before-apply.mjs";
+import { checkDeployFields, declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } from "../../scripts/deploy-before-apply.mjs";
+import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_ONLY = /^docs\/production\//;
 const MIGRATION = /^supabase\/migrations\//;
@@ -13,7 +15,7 @@ type MigrationText = (p: string) => string | null;
 export function isRecordOnly(changed: string[]): boolean {
   return changed.length > 0 && changed.every((f) => RECORD_ONLY.test(f));
 }
-export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null, isNew: (p: string) => boolean = () => false): Verdict {
+export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null): Verdict {
   if (isRecordOnly(changed)) return { ok: true };
   const file = `docs/production/pending-releases/${pr}.json`;
   if (text === null) {
@@ -45,7 +47,7 @@ export function checkPrReceipt(pr: number, changed: string[], text: string | nul
       reason: `${file}: migrations ${JSON.stringify(declared)} must equal the migration paths this PR changes ${JSON.stringify(actual)}`,
     };
   }
-  return checkDeployFields(file, o, declared, { migrationText, isNew }) as Verdict;
+  return checkDeployFields(file, o, declared, { migrationText }) as Verdict;
 }
 const good = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ pr: 7, runtime: true, migrations: [], release_receipt: "01-ops/7-release-receipt.json", ...over });
@@ -116,15 +118,38 @@ describe("G1: PR-time pending-release receipt", () => {
     it("safe passes with shipping code when no header orders apply-first", () => {
       expect(checkPrReceipt(7, SHIPS, r454({ deploy_before_apply: "safe", ...why }), text(PLAIN))).toEqual({ ok: true });
     });
-    const INDEPENDENT = "-- Additive column.\n-- ORDER: app-independent (the deployed app works with or without it)\n\nbegin;\n";
-    it("a NEW migration must state its order: a header-less one fails, naming both canonical spellings", () => {
-      const v = checkPrReceipt(7, [M454, "tests/db/x.db.test.ts"], r454({ deploy_before_apply: "safe", ...why }), text(PLAIN), () => true);
-      expect(v.ok === false && v.reason).toMatch(/0454_export_client_intake_forms\.sql has no ORDER header.*-- ORDER: apply this BEFORE the application change ships.*-- ORDER: app-independent/);
-      expect(checkPrReceipt(7, [M454], r454({ deploy_before_apply: "safe", ...why }), text(INDEPENDENT), () => true)).toEqual({ ok: true });
-      expect(checkPrReceipt(7, [M454], r454({ deploy_before_apply: "requires_apply_first", ...why }), text(APPLY_FIRST), () => true)).toEqual({ ok: true });
+    const INDEPENDENT = "-- Backfill.\n-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)\n\nbegin;\n";
+    const M455 = "supabase/migrations/0455_backfill.sql";
+    const r455 = (over: Record<string, unknown> = {}) => good({ migrations: [M455], ...over });
+    it("the cutoff is pinned at the repository max when the rule landed", () => {
+      expect(ORDER_RULE_CUTOFF).toBe("0454");
     });
-    it("an existing, already-merged migration edited by a PR is frozen history and is not asked for a header", () => {
-      expect(checkPrReceipt(7, [M454], r454({ deploy_before_apply: "safe", ...why }), text(PLAIN), () => false)).toEqual({ ok: true });
+    it("a migration above the cutoff must state its order: a header-less one fails, naming both canonical spellings", () => {
+      const v = checkPrReceipt(7, [M455, "tests/db/x.db.test.ts"], r455({ deploy_before_apply: "safe", ...why }), text(PLAIN.split("begin;")[0]));
+      expect(v.ok === false && v.reason).toMatch(/0455_backfill\.sql has no ORDER header.*-- ORDER: apply this BEFORE the application change ships.*-- ORDER: app-independent \(only the database uses what it changes/);
+      expect(checkPrReceipt(7, [M455], r455({ deploy_before_apply: "safe", ...why }), text(INDEPENDENT))).toEqual({ ok: true });
+      expect(checkPrReceipt(7, [M455], r455({ deploy_before_apply: "requires_apply_first", ...why }), text(APPLY_FIRST))).toEqual({ ok: true });
+    });
+    it("an EDIT to a migration above the cutoff that strips its header is refused, even though the file is already on main", () => {
+      const v = checkPrReceipt(7, [M455, "lib/export/studio-export.ts"], r455({ deploy_before_apply: "safe", ...why }), text("-- Backfill.\n\nbegin;\nalter table x add column y text;\n"));
+      expect(v.ok === false && v.reason).toMatch(/0455_backfill\.sql has no ORDER header/);
+    });
+    it("migrations at or below the cutoff are frozen history and are not asked for a header", () => {
+      expect(checkPrReceipt(7, [M454], r454({ deploy_before_apply: "safe", ...why }), text("-- Additive column.\n\nbegin;\n"))).toEqual({ ok: true });
+    });
+    it("records pre-flight wiring: a header-less migration above the cutoff in a real git diff is refused", () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+      g("init", "-q"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+      const base = g("rev-parse", "HEAD").trim();
+      mkdirSync(path.join(dir, "supabase/migrations"), { recursive: true });
+      mkdirSync(path.join(dir, "docs/production/pending-releases"), { recursive: true });
+      writeFileSync(path.join(dir, M455), "-- Backfill.\n\nbegin;\n");
+      writeFileSync(path.join(dir, "docs/production/pending-releases/7.json"), r455({ deploy_before_apply: "safe", ...why }));
+      g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "head");
+      const head = g("rev-parse", "HEAD").trim();
+      const v = preflightFromGit((...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }), 7, base, head);
+      expect(v.ok === false && v.reason).toMatch(/0455_backfill\.sql has no ORDER header/);
     });
     it("app-independent is its own label: it never reads as apply-first, and apply-first wins when both appear", () => {
       expect([declaresApplyFirst(INDEPENDENT), declaresAppIndependent(INDEPENDENT)]).toEqual([false, true]);
@@ -190,22 +215,19 @@ describe("G1: PR-time pending-release receipt", () => {
       pull_request: { number: number; base: { sha: string }; head: { sha: string } };
     }).pull_request;
     const git = (...a: string[]) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
-    const mb = git("merge-base", pr.base.sha, pr.head.sha).trim();
-    const changed = git("diff", "--name-only", "--no-renames", mb, pr.head.sha).split("\n").filter(Boolean);
-    let text: string | null = null;
-    try {
-      text = git("show", `${pr.head.sha}:docs/production/pending-releases/${pr.number}.json`);
-    } catch {
-      text = null;
-    }
-    const show = (ref: string) => {
-      try {
-        return git("show", ref);
-      } catch {
-        return null;
-      }
-    };
-    const v = checkPrReceipt(pr.number, changed, text, (p) => show(`${pr.head.sha}:${p}`), (p) => show(`${mb}:${p}`) === null);
+    const v = preflightFromGit(git, pr.number, pr.base.sha, pr.head.sha);
     expect(v.ok ? "ok" : v.reason).toBe("ok");
   });
 });
+function preflightFromGit(git: (...a: string[]) => string, number: number, baseSha: string, headSha: string): Verdict {
+  const mb = git("merge-base", baseSha, headSha).trim();
+  const changed = git("diff", "--name-only", "--no-renames", mb, headSha).split("\n").filter(Boolean);
+  const show = (ref: string) => {
+    try {
+      return git("show", ref);
+    } catch {
+      return null;
+    }
+  };
+  return checkPrReceipt(number, changed, show(`${headSha}:docs/production/pending-releases/${number}.json`), (p) => show(`${headSha}:${p}`));
+}

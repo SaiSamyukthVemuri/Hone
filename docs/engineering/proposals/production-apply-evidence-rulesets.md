@@ -9,9 +9,11 @@ Running from the base stops a PR's own diff from changing the gate. It does not
 stop someone acting with Sam's GitHub identity from replacing the gate's result:
 retarget the PR to a branch carrying a weaker copy, let it pass, retarget back,
 and re-run the passing run (a re-run keeps its original base). The same workflow
-therefore also runs on every push to `main`, from main's own file and key, and
-fails loudly when a merged PR's head lacks a valid signed status. That detects
-the bypass after the merge; it does not prevent it.
+therefore also runs on every push to `main` and fails loudly when a merged PR's
+head lacks a valid signed status. That detects the bypass after the merge; it
+does not prevent it. A push run uses the merged commit's copy of the workflow,
+so a PR that edits the workflow is checked by its own copy; Sam's sign-off is the
+only guard there.
 
 **The real boundary.** Every agent uses Sam's GitHub identity, and that identity
 can edit rulesets, so no setting below is a hard wall against it. The boundary is

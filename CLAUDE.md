@@ -150,15 +150,23 @@ in its leading comment block, spelled exactly
 `-- ORDER: apply this BEFORE the application change ships`. Such a header always
 means `"requires_apply_first"`, even in a migration-only PR: `records pre-flight`
 refuses `"safe"` beside it, and refuses `"requires_apply_first"` without one.
-Every NEW migration must state its order in that block: the apply-first line
-above, or `-- ORDER: app-independent (the deployed app works with or without it)`.
-A new migration with neither fails `records pre-flight` and the evidence check;
-migrations merged before this rule are frozen and are not asked. Only an
-app-independent migration may be `"safe"` and merge before its apply.
+Every migration above version 0454 (the repository max when this rule landed,
+pinned as `ORDER_RULE_CUTOFF` in the workflow and `scripts/deploy-before-apply.mjs`)
+must state its order in that block, whenever a PR adds or edits it: the
+apply-first line above, or
+`-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)`.
+App-independent means only the database itself uses what the migration changes:
+a backfill, an index, a grant, a trigger or function the app never calls. Any
+schema that app code reads or writes, now or in a later PR (an additive column
+included), is apply-first. A migration with neither header fails `records
+pre-flight` and the evidence check; 0454 and below are frozen and not asked.
+Only an app-independent migration may be `"safe"` and merge before its apply.
+The label is self-declared, so a wrong one passes every mechanical check; review
+and the post-merge detector are the backstops.
 
 An apply-first PR merges in this order, so main never holds an unapplied
-apply-first migration. A later app-only PR is safe whenever it merges only
-because every new migration had to declare its order:
+apply-first migration. A later app-only PR is safe whenever it merges only if
+every migration it depends on was labelled honestly:
 
 1. Every lane runs green on the PR head. Nothing waits on the apply.
 2. Sam approves the apply and applies the migration.
@@ -181,8 +189,10 @@ because every new migration had to declare its order:
    diff does not change the gate; it checks out nothing and runs no PR code.
    Someone acting with Sam's identity can still retarget the PR to a branch with
    a weaker copy and re-run that passing run, so the same job also runs on every
-   push to main, re-verifies each merged PR's signed status against main's key,
-   and fails loudly. It
+   push to main, re-verifies each merged PR's signed status, and fails loudly.
+   A push run uses the merged commit's copy of the workflow, so a PR that edits
+   the workflow is checked by its own copy; Sam's sign-off is the only guard
+   there. It
    holds the PR when the receipt says `"requires_apply_first"` or a changed
    migration's header orders apply-first, and then fails unless the head's newest
    `hone/production-apply` status is a success from the trusted creator, lists

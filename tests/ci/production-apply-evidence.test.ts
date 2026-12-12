@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 // @ts-expect-error plain .mjs utility without type declarations
-import { declaresApplyFirst, declaresAppIndependent } from "../../scripts/deploy-before-apply.mjs";
+import { declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } from "../../scripts/deploy-before-apply.mjs";
 const ROOT = path.resolve(__dirname, "../..");
 const parse = (createRequire(path.join(ROOT, "package.json"))("js-yaml") as { load(src: string): unknown }).load;
 const WORKFLOW_FILE = ".github/workflows/production-apply-evidence.yml";
@@ -30,7 +30,7 @@ const M454 = "supabase/migrations/0454_export_client_intake_forms.sql";
 const M453 = "supabase/migrations/0453_refund_review_per_failure.sql";
 const APPLY_FIRST = "-- Export map.\n-- ORDER: apply this BEFORE the application change ships\n\nbegin;\n";
 const PLAIN = "-- Additive column.\n\nbegin;\n";
-const INDEPENDENT = "-- Additive column.\n-- ORDER: app-independent (the deployed app works with or without it)\n\nbegin;\n";
+const INDEPENDENT = "-- Backfill.\n-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)\n\nbegin;\n";
 const DIR = mkdtempSync(path.join(tmpdir(), "apply-evidence-"));
 const STUB = path.join(DIR, "stub.mjs");
 writeFileSync(STUB, `import { appendFileSync, readFileSync } from "node:fs";
@@ -319,12 +319,28 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.out).toMatch(/0454 must be applied/);
     expect(r.read).not.toMatch(/\/contents\//);
   });
-  it("a NEW migration without an ORDER header fails; an edited, already-merged one is not asked", () => {
-    const r = gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN), ...statusesAt(HEAD, []) });
+  const M455 = "supabase/migrations/0455_backfill.sql";
+  const SAFE455 = { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M455], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+  it("the cutoff is pinned once in the gate and equals the helper's", () => {
+    expect(SCRIPT.match(/^const ORDER_RULE_CUTOFF = "([0-9]{4})";$/gm)).toEqual([`const ORDER_RULE_CUTOFF = "${ORDER_RULE_CUTOFF}";`]);
+  });
+  it("a new migration above the cutoff without an ORDER header fails", () => {
+    const fx = { ...pr([M455], SAFE455), [at(M455)]: b64(PLAIN), ...statusesAt(HEAD, []) };
+    const r = gate(fx);
     expect(r.code).toBe(1);
-    expect(r.out).toMatch(/"0454_export_client_intake_forms\.sql" has no ORDER header/);
+    expect(r.out).toMatch(/"0455_backfill\.sql" has no ORDER header.*app-independent \(only the database uses what it changes/);
+  });
+  it("an edit to an unapplied migration above the cutoff that strips its header is refused, though the file is already on main", () => {
+    const base = { ...BASE_MIGRATIONS, "0455_backfill.sql": "blob-455-old" };
+    const fx = { ...pr([], SAFE455, APPLY_FIRST, base), ...trees(HEAD, { ...base, "0455_backfill.sql": "blob-455-stripped" }), "/git/blobs/blob-455-stripped": b64(PLAIN), ...statusesAt(HEAD, []) };
+    const r = gate(fx);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/"0455_backfill\.sql" has no ORDER header/);
+  });
+  it("an edit to a migration at or below the cutoff is frozen history and is not asked", () => {
     const edited = { ...pr([]), ...trees(HEAD, { "0453_refund_review_per_failure.sql": "blob-edited" }), "/git/blobs/blob-edited": b64(PLAIN), [at("docs/production/pending-releases/7.json")]: receipt({ migrations: ["supabase/migrations/0453_refund_review_per_failure.sql"], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
     expect(gate(edited).code).toBe(0);
+    expect(gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN), ...statusesAt(HEAD, []) }).code).toBe(0);
   });
   it("migration names reach the log JSON-escaped, so a newline in a name cannot start a workflow command", () => {
     const evil = "0455_x\n::warning::injected.sql";
@@ -393,13 +409,18 @@ describe("deploy before apply: the post-merge detector on push to main", () => {
 describe("deploy before apply: no other workflow can answer to the check's name", () => {
   const NAME = "production apply evidence";
   const norm = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  // Expression-built names are refused unless listed here byte for byte; each listed one starts with a fixed literal that cannot become the check's name.
+  const EXPRESSION_NAMES = new Set([
+    "browser shard ${{ matrix.shard }} (${{ needs.changes.outputs.browser_extended == 'true' && 'extended' || 'targeted' }})",
+    "full matrix (${{ matrix.lane }})",
+  ]);
   function impostors(docs: Array<[string, unknown]>): string[] {
     const out: string[] = [];
     for (const [file, doc] of docs) {
       if (file === "production-apply-evidence.yml") continue;
       const jobs = (doc as { jobs?: Record<string, { name?: unknown }> })?.jobs ?? {};
       for (const [key, job] of Object.entries(jobs)) {
-        if (norm(key).includes(NAME) || norm(job?.name).includes(NAME) || norm(key.replace(/[-_]/g, " ")).includes(NAME)) out.push(`${file}: ${key}`);
+        if (norm(key).includes(NAME) || norm(job?.name).includes(NAME) || norm(key.replace(/[-_]/g, " ")).includes(NAME) || (String(job?.name ?? "").includes("${{") && !EXPRESSION_NAMES.has(String(job?.name)))) out.push(`${file}: ${key}`);
       }
     }
     return out;
@@ -413,6 +434,8 @@ describe("deploy before apply: no other workflow can answer to the check's name"
   it.each([
     ["a job named like the check", { jobs: { fake: { name: "Production  Apply Evidence", "runs-on": "x", steps: [] } } }],
     ["a job keyed like the check", { jobs: { "production-apply-evidence": { "runs-on": "x", steps: [] } } }],
+    ["a job whose name is built by an expression", { jobs: { fake: { name: "production ${{ 'apply' }} evidence", "runs-on": "x", steps: [] } } }],
+    ["a matrix-named job", { jobs: { fake: { name: "${{ matrix.n }}", strategy: { matrix: { n: ["production apply evidence"] } }, "runs-on": "x", steps: [] } } }],
   ])("RED control: %s in a pull_request workflow is refused", (_n, doc) => {
     expect(impostors([...real(), ["ci.yml", doc]])).toEqual(["ci.yml: " + Object.keys(doc.jobs)[0]]);
   });
@@ -430,5 +453,7 @@ describe("deploy before apply: the signing setup requires confirmation on every 
     const sources = [doc, readFileSync(path.join(ROOT, "CLAUDE.md"), "utf8"), readFileSync(path.join(ROOT, ".github/workflows/production-apply-evidence.yml"), "utf8"), readFileSync(path.join(ROOT, "docs/engineering/proposals/production-apply-evidence-rulesets.md"), "utf8")].join("\n");
     expect(sources).not.toMatch(/cannot (?:edit|change), weaken or delete the gate|a PR cannot change the gate|stop verifying once/i);
     expect(sources).toMatch(/retarget/i);
+    expect(sources, "push runs use the merged commit's file, not main's").not.toMatch(/main's own (?:file|definition)/i);
+    expect(sources).toMatch(/merged commit's (?:copy of (?:this|the) )?(?:file|workflow)/i);
   });
 });

@@ -45,10 +45,10 @@ Every release PR whose merge will not be record-only adds **one** file,
   leading comment block orders its apply before the application, even in a
   migration-only PR, and refuses `"requires_apply_first"` when no header says so.
   The canonical header is `-- ORDER: apply this BEFORE the application change ships`.
-  Every new migration must carry it or
-  `-- ORDER: app-independent (the deployed app works with or without it)`; a new
-  migration with neither is refused. Migrations merged before this rule are not
-  asked.
+  Every migration above 0454 that a PR adds or edits must carry it or
+  `-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)`;
+  one with neither is refused. Any schema app code uses, now or later, is
+  apply-first. 0454 and below are frozen and not asked.
   An apply-first PR then needs a signed `hone/production-apply` status on its head
   SHA before the `production apply evidence` check passes (see `CLAUDE.md` §2,
   *Deploy before apply*). Receipts merged before this field (2026-12-11) may

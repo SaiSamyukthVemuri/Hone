@@ -5,9 +5,11 @@
 # guarantee that only main's gate ever judges a head. Anyone acting with the
 # owner's GitHub identity can retarget the PR to a branch carrying a weaker copy,
 # let that copy pass, retarget back and re-run the passing run (a re-run keeps
-# its original base). So this job ALSO runs on every push to main, from main's
-# own file, as a post-merge detector: for each PR merged by the push it
-# re-verifies the signed status on that PR's head against main's current key,
+# its original base). So this job ALSO runs on every push to main, as a
+# post-merge detector: for each PR merged by the push it re-verifies the signed
+# status on that PR's head against the key in the merged commit's file. A push
+# run uses the merged commit's copy of this workflow, so a PR that edits this
+# workflow is checked by its own copy; the owner's sign-off is the only guard there.
 # and fails the production run loudly when it is missing or invalid. An
 # apply-first migration that reaches main without a merged PR also fails. The
 # job checks out nothing and runs no code from any PR. It reads only through the
@@ -22,8 +24,10 @@
 # time>" and must verify against PUBLIC_KEY below. Only Sam's Mac holds the
 # private key (docs/engineering/production-apply-signing.md), so the signature
 # cannot be forged without it; the gate can still be bypassed as described
-# above, which the push detector reports. Every NEW migration must state its
-# order in its header (apply-first or app-independent); a missing header fails.
+# above, which the push detector reports. Every changed migration above
+# ORDER_RULE_CUTOFF (the repository max when the rule landed) must state its
+# order in its header, apply-first or app-independent; a missing header fails.
+# The label is self-declared: review and the push detector are its backstops.
 # Anything missing, unreadable, unsigned or untrusted fails closed.
 #
 # Credential: the THIRD sanctioned one (CLAUDE.md section 5). The job holds the
@@ -80,6 +84,7 @@ jobs:
           const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];
           const PUBLIC_KEY = "";
           const MIGRATION_FILE = /^([0-9]{4})_[^/]*\.sql$/;
+          const ORDER_RULE_CUTOFF = "0454";
           const DESCRIPTION = /^applied: ([0-9]{4}(?:,[0-9]{4})*) read: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z)$/;
           const SIGNATURE = /^#sig=([A-Za-z0-9_-]{86})$/;
           const SHA = /^[0-9a-f]{40}$/;
@@ -192,9 +197,9 @@ jobs:
               const sql = await blobText(sha, `${JSON.stringify(name)} at ${head}`);
               const first = declaresApplyFirst(sql);
               if (first) headerFirst = true;
-              if (!before.has(name) && !first && !declaresAppIndependent(sql)) unordered.push(name);
+              if (MIGRATION_FILE.exec(name)[1] > ORDER_RULE_CUTOFF && !first && !declaresAppIndependent(sql)) unordered.push(name);
             }
-            if (unordered.length) fail(`${q(unordered)} has no ORDER header: a new migration states "-- ORDER: apply this BEFORE the application change ships" or "-- ORDER: app-independent (the deployed app works with or without it)"`);
+            if (unordered.length) fail(`${q(unordered)} has no ORDER header: every migration above ${ORDER_RULE_CUTOFF} states "-- ORDER: apply this BEFORE the application change ships" or "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)"`);
             const byReceipt = receipt.deploy_before_apply === "requires_apply_first";
             if (!byReceipt && !headerFirst) {
               return { names, message: `deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no changed migration orders its apply first, nothing to hold` };
