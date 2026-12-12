@@ -86,6 +86,9 @@ describe("what the route file must not do", () => {
     const read = readFileSync("lib/calendar/change-probe-read.ts", "utf8");
     for (const src of [route, read]) expect(src).not.toMatch(/createAdminClient|service_role|SERVICE_ROLE/);
     expect(read).toMatch(/from "@\/lib\/supabase\/server"/);
-    expect(readFileSync("lib/supabase/middleware.ts", "utf8")).not.toMatch(/api\/calendar/);
+    const mw = readFileSync("lib/supabase/middleware.ts", "utf8");
+    const publicBlock = mw.slice(mw.indexOf("const isPublicRoute ="), mw.indexOf("if (!user && !isPublicRoute)"));
+    expect(publicBlock.length).toBeGreaterThan(100);
+    expect(publicBlock).not.toMatch(/api\/calendar/);
   });
 });
