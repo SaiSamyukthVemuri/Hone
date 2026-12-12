@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { classifySmsStackError } from "@/lib/sms/stack-objects";
-import { checkAppointmentSmsPermission, readSmsPermissionFacts } from "@/lib/sms/consent-ledger-store";
+import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { send24hReminderSmsToClient, sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pages";
@@ -56,6 +56,12 @@ function admin(facts: "absent" | "signature" | "other" | "timeout" | "throws", r
         return Promise.resolve({ data: null, error });
       }
       if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
+      if (["resolve_approved_studio_sms_sender", "studio_sms_pause_state", "sms_legacy_stop_sender", "studio_sms_shared_fallback_refused"].includes(fn)) {
+        if (facts === "absent") return Promise.resolve({ data: null, error: absentFn(fn) });
+        const data =
+          fn === "resolve_approved_studio_sms_sender" ? [] : fn === "studio_sms_pause_state" ? { paused: false } : fn === "studio_sms_shared_fallback_refused" ? false : { sender: null };
+        return Promise.resolve({ data, error: null });
+      }
       if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
       if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       if (fn === "settle_sms_message") return Promise.resolve({ data: "settled", error: null });
@@ -105,7 +111,7 @@ describe("suppression still runs, unchanged, when the ledger is not applied (wai
 
 describe("confirmation and reminder texts on a chain without 0409/0410", () => {
   const SENDER = "+15550001111";
-  const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID"] as const;
+  const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "HONE_SMS_STUDIO_ALLOWLIST"] as const;
   const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
   let fetchMock: ReturnType<typeof vi.fn>;
   beforeEach(() => {
@@ -115,6 +121,9 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
     process.env.TWILIO_AUTH_TOKEN = "token";
     process.env.TWILIO_FROM_NUMBER = SENDER;
     delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+    delete process.env.SMS_PHONE_HASH_KEYS;
+    delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+    delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
     fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: `SM${"0f".repeat(16)}` }), { status: 201 })));
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -144,7 +153,8 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
   const sentFrom = () => fetchMock.mock.calls.map((c) => new URLSearchParams(String((c[1] as RequestInit).body)).get("From"));
   for (const [name, send] of [["confirmation", confirm], ["24h reminder", remind]] as const) {
     it(`${name}: a consented client with no stamp is texted from today's sender`, async () => {
-      expect(await send(admin("absent"))).toMatchObject({ ok: true });
+      const sent = await send(admin("absent"));
+      expect(sent).toMatchObject({ ok: true });
       expect(sentFrom()).toEqual([SENDER]);
     });
     it(`${name}: the client's own Twilio-STOP stamp still refuses`, async () => {
@@ -162,4 +172,33 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
   }
+});
+
+describe("the consent write steps down to 0409's form only for a booking (0409 can only record source public_booking)", () => {
+  const SIX_ARG_HINT = "Perhaps you meant to call the function public.record_sms_consent(p_agreed_phone, p_client_id, p_purposes, p_studio_id, p_wording_text, p_wording_version)";
+  const between0409And0426 = () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const client = {
+      rpc(_fn: string, args: Record<string, unknown>) {
+        calls.push(args);
+        return Promise.resolve(
+          "p_source" in args
+            ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.record_sms_consent(p_agreed_phone, p_client_id, p_purposes, p_source, p_studio_id, p_wording_text, p_wording_version) in the schema cache", hint: SIX_ARG_HINT } }
+            : { data: 2, error: null },
+        );
+      },
+    } as unknown as SupabaseClient;
+    return { client, calls };
+  };
+  const input = { studioId: "s", clientId: "c", agreedPhone: "+16475550123", purposes: ["appointment_reminders"] as const, wordingText: "w", wordingVersion: "v" };
+  it("a booking steps down and is recorded", async () => {
+    const a = between0409And0426();
+    expect(await recordSmsConsent(a.client, { ...input, source: "public_booking" })).toEqual({ ok: true, rows: 2 });
+    expect(a.calls.map((c) => "p_source" in c)).toEqual([true, false]);
+  });
+  it("a practitioner-requested renewal never steps down, so it is never recorded as a booking: it fails closed", async () => {
+    const a = between0409And0426();
+    expect(await recordSmsConsent(a.client, { ...input, source: "practitioner_requested" })).toEqual({ ok: false, code: "PGRST202" });
+    expect(a.calls.map((c) => "p_source" in c)).toEqual([true]);
+  });
 });

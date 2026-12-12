@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   isHelpKeyword,
@@ -20,6 +21,7 @@ import {
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
 import {
   APPOINTMENT_SMS_HELP_REPLY,
+  appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
   FREE_TEXT_STOP_REPLY,
   START_RESUMED_REPLY,
@@ -45,7 +47,6 @@ function messageTwiml(text: string): string {
   return '<?xml version="1.0" encoding="UTF-8"?>' + "<Response><Message>" + escaped + "</Message></Response>";
 }
 
-const HELP_TWIML = messageTwiml(APPOINTMENT_SMS_HELP_REPLY);
 
 const EMPTY_TWIML =
   '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
@@ -138,7 +139,13 @@ export async function POST(req: Request): Promise<Response> {
 
   if (isHelpKeyword(body)) {
     logEvent("twilio_inbound_help", { messageSid });
-    return twimlResponse(HELP_TWIML);
+    let studio: Awaited<ReturnType<typeof resolveHelpReplyStudio>> = null;
+    try {
+      studio = await resolveHelpReplyStudio(createAdminClient(), to);
+    } catch {
+      studio = null;
+    }
+    return twimlResponse(messageTwiml(studio ? appointmentSmsHelpReply(studio) : APPOINTMENT_SMS_HELP_REPLY));
   }
 
   if (isStartKeyword(body)) {
@@ -164,7 +171,7 @@ export async function POST(req: Request): Promise<Response> {
       }
       return twimlResponse(EMPTY_TWIML);
     }
-    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, to) : null;
+    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, normalizePhoneForSms(to)) : null;
     const phoneWide =
       readBack && readBack.ok
         ? await lookupPhoneWideSuppression(startAdmin, from, { scope: "appointment", sender: normalizePhoneForSms(to) })
@@ -239,7 +246,7 @@ export async function POST(req: Request): Promise<Response> {
   let optedAt = new Date().toISOString();
   let stopLifted = false;
   if (messageSid && (stopRecorded === "recorded" || stopRecorded === "duplicate")) {
-    const event = await readStopEventState(admin, messageSid);
+    const event = await readStopEventState(admin, messageSid, from);
     if (!event.ok) {
       logError("twilio_inbound_stop_state_read_failed", { messageSid });
       return NextResponse.json({ ok: false }, { status: 500 });

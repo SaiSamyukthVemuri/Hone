@@ -2,16 +2,16 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
-import { smsStackObjectAbsent } from "./stack-objects";
+import { ledgerPhoneMode } from "./phone-hash";
+import { resolveStudioSmsSender } from "./studio-sender";
+import { rpcAcrossStackSignatures } from "./stack-objects";
 import {
   SMS_CONSENT_PURPOSES,
   rowStopStands,
   unknownSenderStopStands,
-  currentSmsSender,
   parseSmsPermissionFacts,
   purposeForSmsType,
   smsSendVerdict,
-  stopBlocks,
   type SmsConsentPurpose,
   type SmsPermissionFacts,
   type SmsVerdictReason,
@@ -26,18 +26,15 @@ export async function readSmsPermissionFacts(
   phone: string,
   rowStopAt: string | null = null,
 ): Promise<FactsRead> {
-  try {
-    const { data, error } = await admin.rpc("sms_send_permission_facts", {
-      p_studio_id: studioId,
-      p_phone: phone,
-      ...(rowStopAt ? { p_row_stop_at: rowStopAt } : {}),
-    });
-    if (error) return smsStackObjectAbsent(error, "sms_send_permission_facts") ? { ok: false, notApplied: true } : { ok: false };
-    const facts = parseSmsPermissionFacts(data);
-    return facts ? { ok: true, facts } : { ok: false };
-  } catch {
-    return { ok: false };
-  }
+  const mode = ledgerPhoneMode(phone);
+  if (!mode.ok) return { ok: false };
+  const base = { p_studio_id: studioId, p_phone: phone, ...(rowStopAt ? { p_row_stop_at: rowStopAt } : {}) };
+  const signatures = mode.hashed ? [{ ...base, p_phone_hashes: mode.hashed.p_phone_hashes, p_key_ids: mode.hashed.p_key_ids }, base] : [base];
+  const r = await rpcAcrossStackSignatures(admin, "sms_send_permission_facts", signatures);
+  if (!r.ok) return r.notApplied ? { ok: false, notApplied: true } : { ok: false };
+  const facts = parseSmsPermissionFacts(r.data);
+  if (!facts || facts.keyringGap === true) return { ok: false };
+  return { ok: true, facts };
 }
 
 export type AppointmentSmsPermission = { ok: true; notApplied?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
@@ -82,7 +79,7 @@ export async function checkAppointmentSmsPermission(
     : appointmentSendVerdict(read.facts, {
         studioId: input.studioId,
         purpose,
-        sender: input.sender === undefined ? currentSmsSender() : input.sender,
+        sender: input.sender === undefined ? null : input.sender,
         rowStopAt: input.rowStopAt ?? null,
       });
   const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
@@ -91,14 +88,14 @@ export async function checkAppointmentSmsPermission(
   return verdict;
 }
 
-export async function ledgerStopStands(
+export async function ledgerAnyStopExists(
   admin: SupabaseClient,
   phone: string,
 ): Promise<{ ok: true; stopped: boolean } | { ok: false }> {
   const read = await readSmsPermissionFacts(admin, null, phone);
   if (!read.ok) return read.notApplied ? { ok: true, stopped: false } : { ok: false };
   if (!read.facts.phone) return { ok: true, stopped: false };
-  return { ok: true, stopped: stopBlocks(read.facts.keywords, currentSmsSender()) };
+  return { ok: true, stopped: read.facts.keywords.some((k) => k.lastStopAt !== null) };
 }
 
 export type KeywordRecord = "recorded" | "restored" | "duplicate" | "nothing_to_stop" | "noop" | "not_applied" | "error";
@@ -108,18 +105,12 @@ export async function recordSmsKeyword(
   admin: SupabaseClient,
   input: { sender: string; phone: string; kind: "stop" | "start"; messageSid: string | null },
 ): Promise<KeywordRecord> {
-  try {
-    const { data, error } = await admin.rpc("record_sms_keyword", {
-      p_sender: input.sender,
-      p_phone: input.phone,
-      p_kind: input.kind,
-      p_message_sid: input.messageSid,
-    });
-    if (error) return smsStackObjectAbsent(error, "record_sms_keyword") ? "not_applied" : "error";
-    return typeof data === "string" && KEYWORD_RECORDS.has(data) ? (data as KeywordRecord) : "error";
-  } catch {
-    return "error";
-  }
+  const mode = ledgerPhoneMode(input.phone);
+  if (!mode.ok) return "error";
+  const base = { p_sender: input.sender, p_phone: input.phone, p_kind: input.kind, p_message_sid: input.messageSid };
+  const r = await rpcAcrossStackSignatures(admin, "record_sms_keyword", mode.hashed ? [{ ...base, ...mode.hashed }, base] : [base]);
+  if (!r.ok) return r.notApplied ? "not_applied" : "error";
+  return typeof r.data === "string" && KEYWORD_RECORDS.has(r.data) ? (r.data as KeywordRecord) : "error";
 }
 
 export async function recordSmsConsent(
@@ -131,33 +122,38 @@ export async function recordSmsConsent(
     purposes: ReadonlyArray<SmsConsentPurpose>;
     wordingText: string;
     wordingVersion: string;
+    source: "public_booking" | "practitioner_requested";
   },
 ): Promise<{ ok: true; rows: number } | { ok: false; code: string | null; notApplied?: true }> {
-  try {
-    const { data, error } = await admin.rpc("record_sms_consent", {
-      p_studio_id: input.studioId,
-      p_client_id: input.clientId,
-      p_agreed_phone: input.agreedPhone,
-      p_purposes: [...input.purposes],
-      p_wording_text: input.wordingText,
-      p_wording_version: input.wordingVersion,
-    });
-    if (error) {
-      return smsStackObjectAbsent(error, "record_sms_consent") ? { ok: false, code: error.code ?? null, notApplied: true } : { ok: false, code: error.code ?? null };
-    }
-    return { ok: true, rows: typeof data === "number" ? data : 0 };
-  } catch {
-    return { ok: false, code: null };
+  const before0426 = {
+    p_studio_id: input.studioId,
+    p_client_id: input.clientId,
+    p_agreed_phone: input.agreedPhone,
+    p_purposes: [...input.purposes],
+    p_wording_text: input.wordingText,
+    p_wording_version: input.wordingVersion,
+  };
+  // Security: only a booking may step down to 0409's form, which can only write source public_booking.
+  const signatures = input.source === "public_booking" ? [{ ...before0426, p_source: input.source }, before0426] : [{ ...before0426, p_source: input.source }];
+  const r = await rpcAcrossStackSignatures(admin, "record_sms_consent", signatures);
+  if (!r.ok) {
+    return r.notApplied && input.source === "public_booking" ? { ok: false, code: r.code, notApplied: true } : { ok: false, code: r.code };
   }
+  return { ok: true, rows: typeof r.data === "number" ? r.data : 0 };
 }
 
 export async function readStopEventState(
   admin: SupabaseClient,
   messageSid: string,
+  phone: string,
 ): Promise<{ ok: true; state: { occurredAt: string; lifted: boolean } | null } | { ok: false }> {
+  const mode = ledgerPhoneMode(phone);
+  if (!mode.ok) return { ok: false };
   try {
-    const { data, error } = await admin.rpc("sms_stop_event_state", { p_message_sid: messageSid });
-    if (error) return { ok: false };
+    const base = { p_message_sid: messageSid };
+    const r = await rpcAcrossStackSignatures(admin, "sms_stop_event_state", mode.hashed ? [{ ...base, p_phone_hashes: mode.hashed.p_phone_hashes, p_phone: phone }, base] : [base]);
+    if (!r.ok) return { ok: false };
+    const data = r.data;
     if (data === null || data === undefined) return { ok: true, state: null };
     const d = data as Record<string, unknown>;
     if (typeof d.occurred_at !== "string" || typeof d.lifted !== "boolean") return { ok: false };
@@ -173,22 +169,22 @@ export async function noteProviderOptOut(
   admin: SupabaseClient,
   to: string,
   result: { ok: boolean; providerErrorCode?: number },
+  sender: string | null,
 ): Promise<void> {
   if (result.ok || result.providerErrorCode !== PROVIDER_UNSUBSCRIBED_ERROR) return;
-  try {
-    await admin.rpc("record_sms_provider_stop", { p_sender: currentSmsSender(), p_phone: to });
-  } catch {
-  }
+  const mode = ledgerPhoneMode(to);
+  if (!mode.ok) return;
+  const base = { p_sender: sender, p_phone: to };
+  await rpcAcrossStackSignatures(admin, "record_sms_provider_stop", mode.hashed ? [{ ...base, ...mode.hashed }, base] : [base]);
 }
 
 export async function readTextingResumes(
   admin: SupabaseClient,
   phone: string,
-  startedNumber: string,
+  sender: string | null,
 ): Promise<{ ok: true; resumes: boolean; stillBlocked: boolean } | { ok: false }> {
   const e164 = normalizePhoneForSms(phone);
   if (!e164) return { ok: true, resumes: false, stillBlocked: false };
-  const sender = normalizePhoneForSms(startedNumber);
   try {
     const base = await readSmsPermissionFacts(admin, null, e164);
     if (!base.ok) return { ok: false };
@@ -207,13 +203,21 @@ export async function readTextingResumes(
     }>;
     let resumes = false;
     let rowStampStands = false;
+    const sendsFromThisNumber = new Map<string, boolean>();
     for (const row of rows) {
       if (row.archived_at || !row.sms_consent_at) continue;
       if (row.sms_opted_out_at && row.sms_opt_out_source !== "twilio_stop") continue;
       const rowStopAt = row.sms_opt_out_source === "twilio_stop" ? row.sms_opted_out_at : null;
       const facts = await readSmsPermissionFacts(admin, row.studio_id, e164, rowStopAt);
       if (!facts.ok) return { ok: false };
-      if (rowStopStands(facts.facts.keywords, sender, rowStopAt)) rowStampStands = true;
+      if (rowStopStands(facts.facts.keywords, sender, rowStopAt, facts.facts.stampExplained === true)) rowStampStands = true;
+      if (!sender) continue;
+      if (!sendsFromThisNumber.has(row.studio_id)) {
+        const resolved = await resolveStudioSmsSender(admin, row.studio_id);
+        if (!resolved.ok && resolved.reason !== "no_active_sender") return { ok: false };
+        sendsFromThisNumber.set(row.studio_id, resolved.ok && resolved.senderE164 === sender);
+      }
+      if (!sendsFromThisNumber.get(row.studio_id)) continue;
       for (const purpose of SMS_CONSENT_PURPOSES) {
         if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) {
           resumes = true;

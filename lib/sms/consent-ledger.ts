@@ -35,11 +35,17 @@ export type SmsPermissionFacts = {
   verifiedConsentAt?: Partial<Record<SmsConsentPurpose, string>>;
   verifiedAfterUnknownStop?: Partial<Record<SmsConsentPurpose, boolean>>;
   verifiedAfterRowStamp?: Partial<Record<SmsConsentPurpose, boolean>>;
+  consentVersion?: Partial<Record<SmsConsentPurpose, string | null>>;
   unwordedConsent: boolean;
+  stampExplained?: boolean;
+  keyringGap?: boolean;
   keywords: ReadonlyArray<SenderKeywordFacts>;
 };
 
-export type SmsVerdictReason = "invalid_phone" | "stopped" | "needs_fresh_consent" | "no_consent_for_purpose";
+export type SmsVerdictReason = "invalid_phone" | "stopped" | "needs_fresh_consent" | "needs_renewed_consent" | "no_consent_for_purpose";
+
+// Constraint: only #1941's booking form wrote v2; those consents stay valid (operator, 12 Dec).
+export const RENEWAL_REQUIRED_VERSIONS: ReadonlyArray<string> = [];
 export type SmsVerdict = { ok: true } | { ok: false; reason: SmsVerdictReason };
 
 function ms(iso: string | null): number | null {
@@ -57,42 +63,26 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
   return start === null || start <= stop;
 }
 
-function startOn(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string): number | null {
-  const own = keywords.find((k) => k.sender === sender);
-  if (!own || own.lastStartAt === null) return null;
-  return ms(own.lastStartAt) ?? Number.NaN;
-}
-
+// Constraint: a STOP blocks only its own number; an unknown-number STOP, or an unknown sender, blocks every send.
 export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null): boolean {
   for (const k of keywords) {
-    if (k.sender === null) {
+    if (k.sender === null || sender === null || k.sender === sender) {
       if (senderStopStands(k)) return true;
-      continue;
     }
-    if (sender === null || k.sender === sender) {
-      if (senderStopStands(k)) return true;
-      continue;
-    }
-    if (k.lastStopAt === null) continue;
-    const stop = ms(k.lastStopAt);
-    const start = startOn(keywords, sender);
-    if (stop === null || start === null || Number.isNaN(start) || start <= stop) return true;
   }
   return false;
 }
 
-export function rowStopStands(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null, rowStopAt: string | null): boolean {
+export function rowStopStands(
+  keywords: ReadonlyArray<SenderKeywordFacts>,
+  sender: string | null,
+  rowStopAt: string | null,
+  stampExplained = false,
+): boolean {
   if (rowStopAt === null) return false;
-  // Security: a stamp no known-sender ledger STOP wrote stands like an unknown-sender STOP.
-  if (!keywords.some((k) => k.sender !== null && k.stopWroteRowStamp === true)) return true;
-  const stamped = ms(rowStopAt);
-  return !keywords.some((k) => {
-    if (!(sender === null || k.sender === sender)) return false;
-    if (k.startAfterRowStamp !== undefined) return k.startAfterRowStamp;
-    if (stamped === null) return false;
-    const start = ms(k.lastStartAt);
-    return start !== null && start > stamped;
-  });
+  if (stampExplained) return false;
+  // Security: a stamp no ledger STOP wrote stands like an unknown-sender STOP.
+  return !keywords.some((k) => k.sender !== null && k.stopWroteRowStamp === true);
 }
 
 export function smsSendVerdict(
@@ -101,12 +91,23 @@ export function smsSendVerdict(
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
   if (stopBlocks(facts.keywords, input.sender)) return { ok: false, reason: "stopped" };
-  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null)) return { ok: false, reason: "stopped" };
-  if (facts.purposes.includes(input.purpose)) return { ok: true };
+  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, facts.stampExplained === true)) return { ok: false, reason: "stopped" };
+  if (facts.purposes.includes(input.purpose)) {
+    if (facts.consentVersion !== undefined) {
+      const v = facts.consentVersion[input.purpose] ?? null;
+      // Constraint: a reader older than 0426 reports no version; that is no renewal decision, not a pause.
+      if (v !== null && RENEWAL_REQUIRED_VERSIONS.includes(v)) return { ok: false, reason: "needs_renewed_consent" };
+    }
+    return { ok: true };
+  }
   if (facts.purposes.length === 0 && facts.unwordedConsent) {
     return { ok: false, reason: "needs_fresh_consent" };
   }
   return { ok: false, reason: "no_consent_for_purpose" };
+}
+
+export function currentMessagingServiceSid(env: Record<string, string | undefined> = process.env): string | null {
+  return env.TWILIO_MESSAGING_SERVICE_SID?.trim() || null;
 }
 
 export function currentSmsSender(env: Record<string, string | undefined> = process.env): string | null {
@@ -128,6 +129,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
   const verifiedConsentAt: Partial<Record<SmsConsentPurpose, string>> = {};
   let verifiedAfterUnknownStop: Partial<Record<SmsConsentPurpose, boolean>> | undefined;
   let verifiedAfterRowStamp: Partial<Record<SmsConsentPurpose, boolean>> | undefined;
+  let consentVersion: Partial<Record<SmsConsentPurpose, string | null>> | undefined;
   if (r.consents !== undefined) {
     if (!Array.isArray(r.consents)) return null;
     for (const c of r.consents) {
@@ -135,8 +137,10 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
       const e = c as Record<string, unknown>;
       if (typeof e.last_at !== "string") return null;
       if (e.last_verified_at !== undefined && e.last_verified_at !== null && typeof e.last_verified_at !== "string") return null;
+      if (e.last_version !== undefined && e.last_version !== null && typeof e.last_version !== "string") return null;
       if ((SMS_CONSENT_PURPOSES as ReadonlyArray<unknown>).includes(e.purpose)) {
         consentAt[e.purpose as SmsConsentPurpose] = e.last_at;
+        (consentVersion ??= {})[e.purpose as SmsConsentPurpose] = typeof e.last_version === "string" ? e.last_version : null;
         if (typeof e.last_verified_at === "string") verifiedConsentAt[e.purpose as SmsConsentPurpose] = e.last_verified_at;
         if (typeof e.verified_after_unknown_stop === "boolean") {
           (verifiedAfterUnknownStop ??= {})[e.purpose as SmsConsentPurpose] = e.verified_after_unknown_stop;
@@ -172,7 +176,10 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     verifiedConsentAt,
     ...(verifiedAfterUnknownStop ? { verifiedAfterUnknownStop } : {}),
     ...(verifiedAfterRowStamp ? { verifiedAfterRowStamp } : {}),
+    ...(consentVersion ? { consentVersion } : {}),
     unwordedConsent: r.unworded_consent,
+    ...(typeof r.stamp_explained === "boolean" ? { stampExplained: r.stamp_explained } : {}),
+    ...(r.keyring_gap === true ? { keyringGap: true } : {}),
     keywords,
   };
 }
@@ -195,14 +202,7 @@ export function decideStop(input: KeywordInput): StopDecision {
 }
 
 function startLifts(keywords: ReadonlyArray<SenderKeywordFacts>, number: string): boolean {
-  const own = keywords.find((k) => k.sender === number);
-  if (own && senderStopStands(own)) return true;
-  const start = startOn(keywords, number);
-  return keywords.some((k) => {
-    if (k.sender === null || k.sender === number || k.lastStopAt === null) return false;
-    const stop = ms(k.lastStopAt);
-    return stop === null || start === null || Number.isNaN(start) || start <= stop;
-  });
+  return keywords.some((k) => k.sender === number && senderStopStands(k));
 }
 
 export function decideStart(

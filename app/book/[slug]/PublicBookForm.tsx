@@ -41,6 +41,7 @@ type Slot = { start: string; end: string; startLabel: string };
 type Props = {
   slug: string;
   studioName: string;
+  smsStudioName?: string;
   studioAddress: string | null;
   services: Service[];
   defaultDate: string;
@@ -102,6 +103,7 @@ function formatLocalDate(localDate: string): string {
 export function PublicBookForm({
   slug,
   studioName,
+  smsStudioName,
   studioAddress,
   services,
   defaultDate,
@@ -758,7 +760,7 @@ export function PublicBookForm({
       </Field>
 
       <AppointmentSmsConsent
-        studioName={studioName}
+        studioName={smsStudioName ?? studioName}
         checked={smsConsent}
         onChange={setSmsConsent}
       />

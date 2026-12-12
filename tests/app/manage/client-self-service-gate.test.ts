@@ -1,3 +1,4 @@
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
@@ -19,6 +20,7 @@ const TREATMENT: ServiceShape = {
   modality: "electrolysis",
   price_cents: 9_000,
 };
+const projections: string[] = [];
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -49,6 +51,7 @@ function makeQuery(table: string) {
   const chain = {
     select(columns?: string) {
       projection = columns ?? "";
+      projections.push(projection);
       return chain;
     },
     eq() {
@@ -77,7 +80,11 @@ function makeQuery(table: string) {
       }
       if (table === "studios") {
         return {
-          data: { id: "22222222-2222-4222-8222-222222222222", name: "Test Studio", ...scenario.flags },
+          data: {
+            id: "22222222-2222-4222-8222-222222222222",
+            name: "Test Studio",
+            ...scenario.flags,
+          },
           error: null,
         };
       }
@@ -207,5 +214,36 @@ describe("all three off (the selected initial policy)", () => {
     const html = await render();
     expect(html).toContain("This manage link can't be used right now.");
     expect(html).not.toContain("Appointments are managed by the studio.");
+  });
+});
+describe("the studio header", () => {
+  const HEADER = 'data-testid="studio-link-header"';
+  it("a manageable appointment: the studio's name heads the page, then what the page is", async () => {
+    const html = await render();
+    expect(html).toContain(HEADER);
+    expect(html.indexOf(HEADER)).toBeLessThan(html.indexOf("Manage appointment"));
+    expect(html).toContain("Your appointment with Test Studio");
+  });
+  it("names the studio by studios.name and asks the database for no display-name column", async () => {
+    const html = await render();
+    expect(html).toContain("reply STOP to any text from Test Studio");
+    expect(projections.some((p) => p.includes("sms_display_name"))).toBe(false);
+  });
+  it("the studio-managed state still names the studio", async () => {
+    scenario.flags = { client_cancellation_enabled: false, client_reschedule_enabled: false, client_portal_enabled: false };
+    const html = await render();
+    expect(html).toContain(HEADER);
+    expect(html).toContain("Your appointment with Test Studio");
+  });
+  it("an unknown token or a past appointment names no studio", async () => {
+    scenario.tokenResolves = false;
+    let html = await render();
+    expect(html).not.toContain(HEADER);
+    expect(html).not.toContain("Test Studio");
+    scenario.tokenResolves = true;
+    scenario.startsAt = new Date(Date.now() - 86_400_000).toISOString();
+    html = await render();
+    expect(html).not.toContain(HEADER);
+    expect(html).not.toContain("Test Studio");
   });
 });

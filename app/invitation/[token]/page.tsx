@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
 import { loadInvitationAction } from "./actions";
 import { InvitationContainer } from "./InvitationContainer";
+import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
+import type { InvitationViewState } from "@/lib/waitlist/invitation-offer";
 import { waitlistTimesFeedbackEnabled } from "@/lib/waitlist/times-feedback";
 
 export const dynamic = "force-dynamic";
@@ -19,10 +21,19 @@ export default async function InvitationPage({
 }) {
   const { token } = await params;
   const initial = await loadInvitationAction(token);
-  return <InvitationContainer
+  const studio = studioDisplayNameOf(initial);
+  return <>
+    {studio && <div className="mx-auto max-w-[640px] px-6 pt-8"><StudioLinkHeader studioName={studio} purpose="invitation" /></div>}
+    <InvitationContainer
       token={token}
       initial={initial}
       timesFeedback={waitlistTimesFeedbackEnabled()}
       declineAnswers={waitlistDeclineAnswersEnabled()}
-    />;
+    />
+  </>;
+}
+
+function studioDisplayNameOf(state: InvitationViewState): string | null {
+  const p = (state as { presentation?: { studioDisplayName?: string } | null }).presentation;
+  return p?.studioDisplayName ?? null;
 }

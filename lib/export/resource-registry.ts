@@ -1670,13 +1670,31 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     kind: "excluded",
     category: "platform",
     reason:
-      "Platform-owned receipt log (0410): the provider MessageSid of every inbound STOP / START, kept only so a provider retry is recognised as a duplicate. No studio_id, no phone number, no studio meaning.",
+      "Platform-owned receipt log (0410): the provider MessageSid of every inbound STOP / START, kept only so a provider retry is recognised as a duplicate. It holds no studio_id, no phone number and no sender number, so a receipt alone says nothing about a studio.",
   },
   sms_keyword_events: {
     kind: "excluded",
     category: "platform",
     reason:
-      "Platform-owned STOP / START ledger, live since migration 0410: one append-only row per inbound keyword, keyed by the sender number and the client's phone, with the provider message id and the time. It has no studio_id and is not studio data: it is Hone's record of who asked not to be texted from which number, kept across client erasure and studio closure by design (deleting it would text someone who said STOP).",
+      "Platform-owned STOP / START ledger, live since migration 0410: one append-only row per inbound keyword, keyed by the sender number and the client's phone (from 0423 kept as a keyed hash, with the plaintext only on rows not yet backfilled), with the provider message id and the time. It has no studio_id column, but from 0423 the sender number is a studio's own number (one active sender per studio, 0191), so a row can identify the studio a person asked to stop hearing from, and the client phone is personal data. It is still not studio-owned data: it is Hone's record of who asked not to be texted from which number, kept across client erasure and studio closure by design (deleting it would text someone who said STOP).",
+  },
+  sms_platform_numbers: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only list (0427) of Hone's own sending identities: its shared number and Messaging Service, who listed them and when. No studio_id and no client data. It keeps Hone's own number from ever becoming a studio sender; a STOP sent to it blocks that number only.",
+  },
+  sms_legacy_stop_attribution: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only, single-row record (0427) of the shared number an operator named for the STOPs received before per-studio senders existed: that number, how many ledger rows took it, who named it and when. No studio_id and no client data.",
+  },
+  sms_keyword_backfill_runs: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only record (0423) of each run of the one-time keyed-hash backfill of sms_keyword_events: who ran it, when, the key id and a count. No studio_id, no phone number, no hash. It records the backfill; it is not an input to the send verdict.",
   },
   email_outbound_messages: {
     kind: "pending",
@@ -1977,6 +1995,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "The studio's front-desk team, live since migration 0216 (STUDIO-READY-02a): who holds receptionist access, under what display name, and whether that access is active. Studio-owned staffing records, so this is PENDING rather than EXCLUDED. It is tier 2 and field-review-required because the row also carries the Supabase auth user identifier — platform identity, which practitioners.csv already withholds — and the owner attribution created_by_practitioner_id, whose export shape has not been reviewed.",
+  },
+  studio_sms_pause_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Hone operations' append-only history of pausing and resuming one studio's SMS, live since migration 0427: action, time, the operator's handle, the database role and a free-text reason. Studio-scoped, so PENDING rather than EXCLUDED: whether and when the studio's texts were paused is studio-meaningful, while the operator handle, database role and reason are Hone's own operational notes whose export shape has not been reviewed. Revoked from every client role; written and read only through service-role commands. No export surface ships in 0427.",
   },
   studio_sms_sender_campaign_bindings: {
     kind: "pending",

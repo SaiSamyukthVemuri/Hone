@@ -1,34 +1,43 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { currentMessagingServiceSid, currentSmsSender } from "./consent-ledger";
+import { rpcAcrossStackSignatures } from "./stack-objects";
+import { SMS_STUDIO_ALLOWLIST_ENV, sharedSenderPermission } from "./studio-allowlist";
+import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
 
 export type StudioSenderRefusal =
   | "no_active_sender"
   | "ambiguous_active_sender"
   | "read_failed";
 
+// Constraint: an approved row wins; with none, the shared sender (allowlist unset: every studio, as today).
 export type StudioSenderResolution =
-  | { ok: true; messagingServiceSid: string }
+  | { ok: true; source: "studio"; messagingServiceSid: string; senderE164: string }
+  | { ok: true; source: "shared"; messagingServiceSid: null; senderE164: string }
+  | { ok: true; source: "shared"; messagingServiceSid: string; senderE164: null }
   | { ok: false; reason: StudioSenderRefusal };
 
-type SenderRow = { messaging_service_sid: string | null };
+type SenderRow = { messaging_service_sid: string | null; phone_number: string | null };
+
+const E164 = /^\+[1-9][0-9]{7,14}$/;
 
 export async function resolveStudioSmsSender(
   admin: SupabaseClient,
   studioId: string,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<StudioSenderResolution> {
   if (typeof studioId !== "string" || studioId.trim().length === 0) {
     return { ok: false, reason: "read_failed" };
   }
 
-  const { data, error } = await admin.rpc("resolve_active_studio_sms_sender", {
-    p_studio_id: studioId,
-  });
-
-  if (error) return { ok: false, reason: "read_failed" };
+  const approved = await rpcAcrossStackSignatures(admin, "resolve_approved_studio_sms_sender", [{ p_studio_id: studioId }]);
+  if (!approved.ok && approved.notApplied) return sharedSenderFor(admin, studioId, env);
+  if (!approved.ok) return { ok: false, reason: "read_failed" };
+  const data = approved.data;
 
   if (!Array.isArray(data)) return { ok: false, reason: "read_failed" };
 
-  if (data.length === 0) return { ok: false, reason: "no_active_sender" };
+  if (data.length === 0) return sharedSenderFor(admin, studioId, env);
   if (data.length > 1) return { ok: false, reason: "ambiguous_active_sender" };
 
   const sid = (data[0] as SenderRow | null)?.messaging_service_sid;
@@ -37,11 +46,67 @@ export async function resolveStudioSmsSender(
     return { ok: false, reason: "read_failed" };
   }
 
-  return { ok: true, messagingServiceSid: sid };
+  const number = (data[0] as SenderRow | null)?.phone_number;
+  if (typeof number !== "string" || !E164.test(number)) {
+    return { ok: false, reason: "read_failed" };
+  }
+
+  return { ok: true, source: "studio", messagingServiceSid: sid, senderE164: number };
+}
+
+async function sharedSenderFor(
+  admin: SupabaseClient,
+  studioId: string,
+  env: Record<string, string | undefined>,
+): Promise<StudioSenderResolution> {
+  const permission = sharedSenderPermission(studioId, env);
+  if (permission === "malformed") await alertMalformedAllowlist(env);
+  if (permission !== "allowed") return { ok: false, reason: "no_active_sender" };
+  const service = currentMessagingServiceSid(env);
+  const from = service ? null : currentSmsSender(env);
+  if (!service && (from === null || !E164.test(from))) return { ok: false, reason: "no_active_sender" };
+  const pause = await readStudioSmsPauseState(admin, studioId);
+  if (pause === "unknown") return { ok: false, reason: "read_failed" };
+  if (pause === "paused") return { ok: false, reason: "no_active_sender" };
+  // Security: STOP is per number; once its own number has a keyword row, no shared fallback.
+  const own = await rpcAcrossStackSignatures(admin, "studio_sms_shared_fallback_refused", [{ p_studio_id: studioId }]);
+  if (!own.ok && !own.notApplied) return { ok: false, reason: "read_failed" };
+  if (own.ok && own.data !== false) return own.data === true ? { ok: false, reason: "no_active_sender" } : { ok: false, reason: "read_failed" };
+  const legacy = await readLegacyStopSender(admin);
+  if (!legacy.ok) return { ok: false, reason: "read_failed" };
+  if (service) return { ok: true, source: "shared", messagingServiceSid: service, senderE164: null };
+  // Security: pre-stack STOPs are keyed to the number the operator named; any other shared number would skip them.
+  if (legacy.sender !== null && legacy.sender !== from) return { ok: false, reason: "no_active_sender" };
+  return { ok: true, source: "shared", messagingServiceSid: null, senderE164: from as string };
+}
+
+let alertedAllowlist: string | undefined;
+async function alertMalformedAllowlist(env: Record<string, string | undefined>): Promise<void> {
+  const raw = env[SMS_STUDIO_ALLOWLIST_ENV];
+  console.error(JSON.stringify({ event: "sms_studio_allowlist_malformed", timestamp: new Date().toISOString() }));
+  if (alertedAllowlist === raw) return;
+  alertedAllowlist = raw;
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "critical",
+      event: "sms_studio_allowlist_malformed",
+      message: "HONE_SMS_STUDIO_ALLOWLIST is set but malformed, so no studio texts from the shared sender. Fix it or unset it.",
+      route: "lib/sms/studio-sender",
+      safeDetails: {},
+    });
+  } catch {
+  }
+}
+
+export function skipReasonForSenderRefusal(
+  reason: StudioSenderRefusal,
+): "no_approved_sender" | "sender_read_failed" {
+  return reason === "no_active_sender" ? "no_approved_sender" : "sender_read_failed";
 }
 
 export function studioSenderAllowsSend(
   resolution: StudioSenderResolution,
-): resolution is { ok: true; messagingServiceSid: string } {
+): resolution is Extract<StudioSenderResolution, { ok: true }> {
   return resolution.ok === true;
 }

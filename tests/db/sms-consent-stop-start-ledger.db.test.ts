@@ -3,18 +3,19 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
+import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 const A_NUM = "+16045550100";
 const B_NUM = "+16045550200";
 const FNS = [
-  "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)",
-  "public.record_sms_keyword(text, text, text, text)",
-  "public.sms_send_permission_facts(uuid, text, timestamptz)",
-  "public.record_sms_provider_stop(text, text)",
-  "public.sms_stop_event_state(text)",
+  "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)",
+  "public.record_sms_keyword(text, text, text, text, jsonb, text, text[])",
+  "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])",
+  "public.record_sms_provider_stop(text, text, jsonb, text, text[])",
+  "public.sms_stop_event_state(text, jsonb, text)",
 ];
 const LEDGER_TABLES = ["public.sms_consent_events", "public.sms_keyword_events", "public.sms_inbound_receipts"];
-const WORDING = "Text me appointment confirmations and reminders from Hone on behalf of Harness.\nMsg & data rates may apply.";
-const VERSION = "appointment_sms_consent_v2";
+const WORDING = "Text me appointment confirmations and reminders from Harness.\nMsg & data rates may apply.";
+const VERSION = "appointment_sms_consent_v3";
 const BOTH = "{appointment_confirmations,appointment_reminders}";
 let S: SeededStudio;
 let T: SeededStudio;
@@ -23,6 +24,7 @@ beforeAll(async () => {
   S = await seedStudio("sms-ledger-s");
   T = await seedStudio("sms-ledger-t");
   member = await seedMember(S, "sms-ledger-member");
+  await registerStudioSenderNumbers("sms-ledger-num", [A_NUM, B_NUM]);
 });
 afterAll(async () => {
   await closePool();
@@ -42,7 +44,7 @@ const consent = async (studio: SeededStudio, clientId: string, purposes = BOTH, 
   const phone =
     agreedPhone ??
     String((await adminQuery(`select public.sms_normalized_phone(phone) p from public.clients where id = $1`, [clientId])).rows[0]!.p);
-  return adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6) as n`, [
+  return adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6, 'public_booking') as n`, [
     studio.studioId,
     clientId,
     phone,
@@ -118,7 +120,7 @@ describe("studio members cannot create consent or clear a STOP", () => {
   it("a member cannot call the writers or the reader", async () => {
     const c = await client(S);
     for (const sql of [
-      `select public.record_sms_consent('${S.studioId}', '${c.id}', '${c.e164}', '${BOTH}', 'x', 'v1')`,
+      `select public.record_sms_consent('${S.studioId}', '${c.id}', '${c.e164}', '${BOTH}', 'x', 'v1', 'public_booking')`,
       `select public.record_sms_keyword('${A_NUM}', '${c.e164}', 'start', null)`,
       `select public.sms_send_permission_facts('${S.studioId}', '${c.e164}')`,
     ]) {
@@ -173,7 +175,7 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
   });
   it("the booking path cannot claim a verified phone: record_sms_consent takes no verification argument and writes unverified rows", async () => {
     const args = await adminQuery(
-      `select pg_get_function_arguments('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)'::regprocedure) a`,
+      `select pg_get_function_arguments('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)'::regprocedure) a`,
     );
     expect(String(args.rows[0]!.a)).not.toMatch(/verif/i);
     const c = await client(S);
@@ -187,7 +189,7 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
   it("refuses: no wording or version, a client of another studio, an unsendable number, no purposes", async () => {
     const c = await client(S);
     const call = (studio: string, clientId: string, purposes: string, wording: string | null, version: string | null) =>
-      adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6)`, [
+      adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6, 'public_booking')`, [
         studio,
         clientId,
         c.e164,
@@ -215,13 +217,13 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
   });
 });
 describe("STOP and START keyed (sender number, client phone)", () => {
-  it("STOP to A blocks every purpose from A at once, even with consent, and from B too (Sam, 7 Dec 2026: STOP is phone-wide)", async () => {
+  it("STOP to A blocks every purpose from A at once, even with consent, and nothing from B (Sam, 11 Dec 2026: STOP is per number)", async () => {
     const c = await client(S);
     await consent(S, c.id);
     expect(await keyword(A_NUM, c.e164, "stop")).toBe("recorded");
     expect(await verdict(S, c.e164, "appointment_confirmations", A_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
-    expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: true });
   });
   it("START to the same number from the same phone restores, immediately (no time-based rule), only the agreed purposes", async () => {
     const c = await client(S);
@@ -233,23 +235,23 @@ describe("STOP and START keyed (sender number, client phone)", () => {
     const n = await adminQuery(`select count(*)::int n from public.sms_consent_events where client_id = $1`, [c.id]);
     expect(n.rows[0]!.n).toBe(1);
   });
-  it("Sam 7 Dec: START restores ONLY the number that received it: START to B restores B, A stays stopped; START to A then restores A", async () => {
+  it("Sam 11 Dec: START restores ONLY the number that received it: START to B after a STOP to A is a noop; START to A restores A", async () => {
     const c = await client(S);
     await consent(S, c.id);
     await keyword(A_NUM, c.e164, "stop");
-    expect(await keyword(B_NUM, c.e164, "start")).toBe("restored");
+    expect(await keyword(B_NUM, c.e164, "start")).toBe("noop");
     expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: true });
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
-    expect(await keyword(B_NUM, c.e164, "start")).toBe("noop");
     const n = await adminQuery(`select count(*)::int n from public.sms_keyword_events where phone_e164 = $1`, [c.e164]);
-    expect(n.rows[0]!.n).toBe(2);
+    expect(n.rows[0]!.n).toBe(1);
     expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
     await keyword(B_NUM, c.e164, "stop");
-    expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
-    expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
     expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("noop");
+    expect(await keyword(B_NUM, c.e164, "start")).toBe("restored");
+    expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: true });
   });
   it("START from a different phone restores nothing for the stopped one", async () => {
     const c = await client(S);
@@ -317,7 +319,7 @@ describe("STOP and START keyed (sender number, client phone)", () => {
 describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
   const providerStop = (sender: string | null, phone: string) =>
     adminQuery(`select public.record_sms_provider_stop($1, $2) as r`, [sender, phone]).then((r) => String(r.rows[0]!.r));
-  it("Twilio 21610 is a STOP on that sender, idempotently; it blocks every sender; a START to that sender lifts that sender only", async () => {
+  it("Twilio 21610 is a STOP on that sender, idempotently; it blocks that sender only; a START to that sender lifts it", async () => {
     const c = await client(S);
     await consent(S, c.id);
     expect(await providerStop(A_NUM, c.e164)).toBe("recorded");
@@ -325,10 +327,9 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     const n = await adminQuery(`select count(*)::int n from public.sms_keyword_events where phone_e164 = $1 and source = 'provider_21610'`, [c.e164]);
     expect(n.rows[0]!.n).toBe(1);
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
-    expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: true });
     expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
-    expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await providerStop(A_NUM, "abc")).toBe("nothing_to_stop");
   });
   it("21610 -> fresh (verified) consent -> 21610 again: no consent lifts the provider STOP, so the writer adds nothing", async () => {
@@ -344,7 +345,7 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     const n = await adminQuery(`select count(*)::int n from public.sms_keyword_events where phone_e164 = $1 and source = 'provider_21610'`, [c.e164]);
     expect(n.rows[0]!.n).toBe(1);
   });
-  it("a row stamp is the STOP's own time cut to milliseconds: only that STOP's sender reports it wrote the stamp, and START on it lifts it", async () => {
+  it("a row stamp is the STOP's own time cut to milliseconds: that STOP explains it, and a stamp no STOP explains stands after any START", async () => {
     const c = await client(S);
     await consent(S, c.id);
     const sid = `SM${randomUUID().replace(/-/g, "")}`;
@@ -354,11 +355,9 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     await keyword(B_NUM, c.e164, "stop");
     const read = async (rowStopAt: string) =>
       parseSmsPermissionFacts((await adminQuery(`select public.sms_send_permission_facts($1, $2, $3) as f`, [S.studioId, c.e164, rowStopAt])).rows[0]!.f)!;
-    const wrote = (f: ReturnType<typeof parseSmsPermissionFacts>) =>
-      Object.fromEntries(f!.keywords.map((k) => [k.sender, k.stopWroteRowStamp]));
-    expect(wrote(await read(stamp))).toEqual({ [A_NUM]: true, [B_NUM]: false });
+    expect((await read(stamp)).stampExplained).toBe(true);
     const lost = new Date(Date.parse(stamp) - 60_000).toISOString();
-    expect(wrote(await read(lost))).toEqual({ [A_NUM]: false, [B_NUM]: false });
+    expect((await read(lost)).stampExplained).toBe(false);
     await keyword(A_NUM, c.e164, "start");
     await keyword(B_NUM, c.e164, "start");
     expect(smsSendVerdict(await read(stamp), { purpose: "appointment_reminders", sender: A_NUM, rowStopAt: stamp })).toEqual({ ok: true });

@@ -1,3 +1,4 @@
+
 // Security: these routes carry a replayable bearer credential in the path; possession of the URL is access.
 export const TOKEN_ROUTE_PREFIXES = [
   "/portal/verify",
@@ -7,6 +8,7 @@ export const TOKEN_ROUTE_PREFIXES = [
   "/intake",
   "/calendar-feed",
   "/invitation",
+  "/text-consent",
 ] as const;
 
 export type TokenRoutePrefix = (typeof TOKEN_ROUTE_PREFIXES)[number];

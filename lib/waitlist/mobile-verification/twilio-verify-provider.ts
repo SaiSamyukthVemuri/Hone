@@ -1,4 +1,5 @@
 import "server-only";
+import { outboundSmsFence } from "@/lib/sms/twilio";
 import { liveMobileVerificationArmed } from "./arming";
 import { isSupportedSmsDestination } from "@/lib/sms/phone";
 import type {
@@ -7,6 +8,7 @@ import type {
   VerificationDestination,
   VerificationStartOutcome,
 } from "./types";
+
 
 const VERIFY_BASE = "https://verify.twilio.com/v2";
 
@@ -82,6 +84,7 @@ const CHECK_REJECTION_CODES = new Set<number>([60202]);
 
 export class TwilioVerifyProvider implements MobileVerificationProvider {
   async start(destination: VerificationDestination): Promise<VerificationStartOutcome> {
+    if (!outboundSmsFence().allowed) return "unavailable";
     const config = readConfig();
     if (!config) return "unavailable";
     if (!isSupportedSmsDestination(destination.e164)) return "refused";

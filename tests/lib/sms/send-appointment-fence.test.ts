@@ -40,7 +40,7 @@ const input = (client: SupabaseClient) => ({
   manageUrl: null,
 });
 let fetchMock: ReturnType<typeof vi.fn>;
-const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
+const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
@@ -76,6 +76,7 @@ describe("the fence is checked before the claim", () => {
   });
   it("production claims and sends (the control)", async () => {
     process.env.VERCEL_ENV = "production";
+    process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     const { client, rpcs } = admin();
     const r = await sendBookingConfirmationSmsToClient(input(client));
     expect(r).toEqual({ ok: true, messageSid: SID });

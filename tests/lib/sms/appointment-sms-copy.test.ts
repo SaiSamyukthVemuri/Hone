@@ -6,21 +6,34 @@ import {
   APPOINTMENT_SMS_CONSENT_VERSION,
   APPOINTMENT_SMS_CONSENT_VERSION_V1,
   APPOINTMENT_SMS_CONSENT_V1,
+  APPOINTMENT_SMS_CONSENT_VERSION_V2,
   APPOINTMENT_SMS_HELP_REPLY,
+  APPOINTMENT_SMS_SUPPORT_EMAIL,
+  appointmentSmsHelpReply,
+  appointmentSmsProgramName,
   WAITLIST_SMS_NOTICE_LINES,
   WAITLIST_SMS_AUDIENCE,
   APPOINTMENT_SMS_AUDIENCE,
   appointmentSmsConsentLabel,
+  FREE_TEXT_STOP_EMAIL_REPLY,
+  FREE_TEXT_STOP_REPLY,
+  PUBLIC_SMS_OPT_OUT_REPLY_LINES,
+  PUBLIC_SMS_START_LINES,
+  START_RESUMED_REPLY,
+  START_STILL_BLOCKED_REPLY,
 } from "@/lib/sms/appointment-sms-copy";
 import { GSM7_SEGMENT_UNITS, gsm7Units } from "@/lib/sms/gsm7";
 import { isHelpKeyword, isStopKeyword } from "@/lib/sms/twilio";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const disclosure = APPOINTMENT_SMS_CONSENT_DISCLOSURE.join(" ");
 describe("the opt-in disclosure carries every required element", () => {
-  it("names Hone and the studio (server-resolved name) in the label", () => {
-    expect(appointmentSmsConsentLabel("Glow Studio")).toBe(
-      "Text me appointment confirmations and reminders from Hone on behalf of Glow Studio.",
-    );
+  it("names the studio (server-resolved name) as the sender in the label, and not Hone", () => {
+    expect(appointmentSmsConsentLabel("Glow Studio")).toBe("Text me appointment confirmations and reminders from Glow Studio.");
+    expect(appointmentSmsConsentLabel("Glow Studio")).not.toContain("Hone");
+  });
+  it("names Hone only as the studio's booking software", () => {
+    expect(disclosure).toContain("Sent using Hone, the studio's booking software.");
+    expect(disclosure).not.toMatch(/from Hone|by Hone on behalf/);
   });
   it("states purpose, frequency, rates, HELP, STOP and that consent is not a condition", () => {
     expect(disclosure).toContain("confirmations and reminders only");
@@ -29,32 +42,61 @@ describe("the opt-in disclosure carries every required element", () => {
     expect(disclosure).toContain("Reply HELP for help, STOP to opt out");
     expect(disclosure).toContain("Consent isn't a condition of booking");
   });
-  it("has a new version and keeps the earlier wording as v1", () => {
-    expect(APPOINTMENT_SMS_CONSENT_VERSION).toBe("appointment_sms_consent_v2");
+  it("has a new version (v3) and keeps the earlier versions named", () => {
+    expect(APPOINTMENT_SMS_CONSENT_VERSION).toBe("appointment_sms_consent_v3");
+    expect(APPOINTMENT_SMS_CONSENT_VERSION_V2).toBe("appointment_sms_consent_v2");
     expect(APPOINTMENT_SMS_CONSENT_VERSION_V1).toBe("appointment_sms_consent_v1");
     expect(APPOINTMENT_SMS_CONSENT_V1.label).toBe("Text me appointment confirmations and reminders.");
   });
 });
 describe("the waitlist notice beside the stored v2 question", () => {
   const n = WAITLIST_SMS_NOTICE_LINES.join(" ");
-  it("names Hone and the studio, frequency, rates, HELP/STOP, per-studio scope and not-a-condition", () => {
-    expect(n).toContain("from Hone on behalf of the studio you are joining");
+  it("names the studio as sender, frequency, rates, HELP/STOP, consent scope, the broader STOP scope and not-a-condition", () => {
+    expect(n).toContain("Texts come from the studio you are joining, about this waitlist only");
+    expect(n).not.toMatch(/from Hone|Hone on behalf/);
+    expect(n).toContain("A STOP sent to any studio that uses Hone also stops waitlist texts from every studio that uses Hone.");
     expect(n).toContain("one text when you join and one for each invitation to book");
     expect(n).toContain("Msg & data rates may apply");
     expect(n).toContain("Reply HELP for help, STOP to opt out");
-    expect(n).toContain("STOP ends texts from Hone to this phone for every studio");
-    expect(n).toContain("waitlist texts included");
-    expect(n).toContain("START does not turn waitlist texts back on");
-    expect(n).not.toContain("turn them back on");
-    expect(n).not.toContain("this studio's waitlist only");
+    expect(n).toContain("Your Yes covers this studio's waitlist only.");
     expect(n).toContain("Consent isn't a condition of joining");
   });
 });
 describe("auto-replies", () => {
-  it("HELP reply is GSM-7 and one segment", () => {
-    const u = gsm7Units(APPOINTMENT_SMS_HELP_REPLY);
-    expect(u).not.toBeNull();
-    expect(u as number).toBeLessThanOrEqual(GSM7_SEGMENT_UNITS);
+  const oneSegment = (t: string) => {
+    const u = gsm7Units(t);
+    expect(u, t).not.toBeNull();
+    expect(u as number, t).toBeLessThanOrEqual(GSM7_SEGMENT_UNITS);
+  };
+  it("the unknown-sender HELP reply is GSM-7 and one segment, and names no studio", () => {
+    oneSegment(APPOINTMENT_SMS_HELP_REPLY);
+    expect(APPOINTMENT_SMS_HELP_REPLY).toBe(
+      "Appointment texts. Msg & data rates may apply. Reply STOP to opt out. Help: support@hone.care (Hone, booking software)",
+    );
+  });
+  it("a studio's HELP reply names the studio and its published contact, in one segment", () => {
+    const r = appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" });
+    expect(r).toBe("Glow Studio appointment texts. Msg & data rates may apply. Reply STOP to opt out. Help: hello@glow.example");
+    oneSegment(r);
+    expect(appointmentSmsProgramName("Glow Studio")).toBe("Glow Studio appointment texts");
+  });
+  it("with no published contact, a studio's HELP reply points to Hone support and says what Hone is", () => {
+    const r = appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: null });
+    expect(r).toBe(
+      `Glow Studio appointment texts. Msg & data rates may apply. Reply STOP to opt out. Help: ${APPOINTMENT_SMS_SUPPORT_EMAIL} (Hone, booking software)`,
+    );
+    oneSegment(r);
+  });
+  it("stays one GSM-7 segment for every name and contact: a long contact falls back to Hone support, a long or non-GSM name to no name", () => {
+    const longMail = `${"a".repeat(60)}@${"b".repeat(30)}.example`;
+    expect(appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: longMail })).toContain("Help: support@hone.care (Hone, booking software)");
+    expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contactEmail: longMail })).toContain("x".repeat(30));
+    expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contactEmail: longMail })).not.toContain(longMail);
+    expect(appointmentSmsHelpReply({ studioName: "Zoë’s Café Électrolyse", contactEmail: null })).toBe(APPOINTMENT_SMS_HELP_REPLY);
+    for (const studioName of ["", "A", "x".repeat(30), "x".repeat(80), "Zoë’s Café"]) {
+      for (const contactEmail of [null, "a@b.co", longMail, "bad address"]) oneSegment(appointmentSmsHelpReply({ studioName, contactEmail }));
+    }
+    expect(appointmentSmsHelpReply({ studioName: "Glow", contactEmail: "bad address" }), "an unusable contact is never printed").not.toContain("bad address");
   });
   it("HELP and INFO are help keywords; START, UNSTOP and STOP are not", () => {
     expect(isHelpKeyword("help")).toBe(true);
@@ -75,6 +117,14 @@ describe("one source: the form, the route and the evidence page use it", () => {
     const usage = form.slice(form.indexOf("<AppointmentSmsConsent"), form.indexOf("/>", form.indexOf("<AppointmentSmsConsent")));
     expect(usage).not.toMatch(/required|defaultChecked|checked=\{true\}/);
   });
+  it("the route sends the studio's HELP reply (resolved from the number texted) and the shared STOP replies", () => {
+    const route = read("app/api/twilio/inbound-sms/route.ts");
+    expect(route).toContain("appointmentSmsHelpReply(");
+    expect(route).toContain("resolveHelpReplyStudio(");
+    expect(route).not.toMatch(/APPOINTMENT_SMS_STOP_REPLY/);
+    expect(route).toContain("const freeText = !isOptOutKeyword(body);");
+    expect(route).toContain('messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY)');
+  });
   it("the page is public (exact middleware match) and the policies carry the anchored SMS section", () => {
     for (const r of ["/sms-consent", "/sms-terms"]) expect(read("lib/supabase/middleware.ts")).toContain(`pathname === "${r}"`);
     for (const p of ["app/privacy/page.tsx", "app/terms/page.tsx"]) {
@@ -88,14 +138,13 @@ describe("one source: the form, the route and the evidence page use it", () => {
 describe("public wording stays true (STOP scope, who is texted, who operates Hone)", () => {
   const files = ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx", "app/privacy/page.tsx", "app/terms/page.tsx"];
   const flat = (p: string) => read(p).replace(/&rsquo;/g, "'").replace(/\s+/g, " ").replace(/\{" "\}/g, " ");
-  const STOP_SCOPE = "opts that number out of every matching client and waitlist record at that time, across studios";
-  it("STOP is described as opting out the matching records at that time, never as 'every studio's texts'", () => {
+  it("STOP's scope is the one sentence on every page: appointment texts never claimed to stop at every studio", () => {
     for (const f of ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx", "app/terms/page.tsx", "app/privacy/page.tsx"]) {
       const t = read(f);
-      expect(t, f).not.toMatch(/(?:stops?|applies to)[^.]{0,40}texts from every studio/i);
+      expect(t, f).not.toMatch(/(?:stops?|applies to)[^.]{0,40}appointment texts from every studio/i);
       expect(t, f).not.toMatch(/honou?red across all studios/i);
     }
-    for (const f of files) expect(read(f).replace(/\s+/g, " "), f).toContain(STOP_SCOPE);
+    for (const f of files) expect(read(f), f).toMatch(/PUBLIC_SMS_STOP_SCOPE|PUBLIC_SMS_STOP_SUMMARY|PUBLIC_SMS_OPT_OUT_LINES/);
   });
   it("waitlist texts are described as sent only to people who answered Yes themselves, never on a studio-recorded consent", () => {
     expect(WAITLIST_SMS_AUDIENCE).toContain("only to people who answered Yes on the studio's waitlist form themselves");
@@ -155,7 +204,7 @@ describe("preview renders carry no function-valued prop on any host element (the
     if (!node || typeof node !== "object") return out;
     const { type, props = {} } = node as { type: unknown; props?: Record<string, unknown> };
     if (typeof type === "function") {
-      try { offenders((type as (p: unknown) => El)(props), out); } catch { }
+      try { offenders((type as (p: unknown) => El)(props), out); } catch {}
       return out;
     }
     if (typeof type === "string") {
@@ -178,17 +227,18 @@ describe("preview renders carry no function-valued prop on any host element (the
 });
 describe("the public opt-in page describes the STOP and START replies this branch sends", () => {
   const page = readFileSync("app/sms-consent/page.tsx", "utf8");
-  it("free-text opt-outs get Hone's own reply, by the exported constants", () => {
-    expect(page).toContain("{FREE_TEXT_STOP_REPLY}");
-    expect(page).toContain("{FREE_TEXT_STOP_EMAIL_REPLY}");
+  it("free-text opt-outs get the studio number's own reply, through the shared reply lines", () => {
+    expect(page).toContain("...PUBLIC_SMS_OPT_OUT_REPLY_LINES");
+    expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(FREE_TEXT_STOP_REPLY);
+    expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(FREE_TEXT_STOP_EMAIL_REPLY);
     expect(page).not.toMatch(/Hone does not send its own\./);
   });
-  it("START is documented: only the number it was sent to, with both replies", () => {
-    expect(page).toContain('<H3 id="reply-start">');
-    expect(page).toContain("START turns appointment texts back on only from the number it was sent to");
-    expect(page).toContain("It never turns waitlist texts back on.");
-    expect(page).toContain("{START_RESUMED_REPLY}");
-    expect(page).toContain("{START_STILL_BLOCKED_REPLY}");
+  it("START is documented once: only the number it was sent to, with both replies", () => {
+    expect(page.match(/<H3 id="reply-start">/g)).toHaveLength(1);
+    expect(page).toContain("PUBLIC_SMS_START_LINES.map");
+    const start = PUBLIC_SMS_START_LINES.join(" ");
+    expect(start).toContain(START_RESUMED_REPLY);
+    expect(start).toContain(START_STILL_BLOCKED_REPLY);
     expect(page).not.toMatch(/After STOP, no further texts are sent to that number\./);
   });
 });

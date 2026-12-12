@@ -12,6 +12,7 @@ import type {
   ResolveOutcome,
 } from "@/lib/booking/waitlist-invitation";
 
+
 export type OfferedSlot = {
   start: string;
   end: string;
@@ -28,6 +29,7 @@ export type OfferedDay = {
 
 export type OfferPresentation = {
   studioName: string;
+  studioDisplayName?: string;
   serviceName: string;
   serviceDurationMinutes: number;
   studioTimezone: string;

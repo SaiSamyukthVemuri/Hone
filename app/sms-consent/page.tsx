@@ -11,13 +11,16 @@ import {
   WAITLIST_SMS_AUDIENCE,
   APPOINTMENT_SMS_CONSENT_VERSION,
   APPOINTMENT_SMS_CONSENT_VERSION_V1,
-  APPOINTMENT_SMS_HELP_REPLY,
+  PUBLIC_SMS_HELP_LINE,
+  APPOINTMENT_SMS_CONSENT_VERSION_V2,
   APPOINTMENT_SMS_PROGRAM_NAME,
   APPOINTMENT_SMS_SUPPORT_EMAIL,
-  FREE_TEXT_STOP_EMAIL_REPLY,
-  FREE_TEXT_STOP_REPLY,
-  START_RESUMED_REPLY,
-  START_STILL_BLOCKED_REPLY,
+  PUBLIC_SMS_OPT_OUT_LINES,
+  PUBLIC_SMS_OPT_OUT_REPLY_LINES,
+  PUBLIC_SMS_OPT_OUT_WORDS,
+  PUBLIC_SMS_START_LINES,
+  PUBLIC_SMS_START_WORDS,
+  PUBLIC_SMS_STOP_SCOPE,
 } from "@/lib/sms/appointment-sms-copy";
 import {
   build24hReminderSms,
@@ -27,6 +30,7 @@ import {
   buildWaitlistJoinAckSms,
 } from "@/lib/sms/templates";
 import { SMS_JOIN_CONSENT_TEXT_VERSION, SMS_OPERATIONAL_CONSENT_TEXT_VERSION } from "@/lib/waitlist/prospect-sms-consent";
+
 
 export const metadata: Metadata = marketingMetadata("/sms-consent");
 
@@ -89,7 +93,7 @@ const SCREENSHOTS: ReadonlyArray<{ file: string; alt: string; caption: string; w
 export default function SmsConsentPage() {
   return (
     <PolicyLayout
-      title="Hone appointment text messages: how people opt in"
+      title="Studio appointment text messages sent using Hone: how people opt in"
       effectiveDate={`From the release of ${APPOINTMENT_SMS_CONSENT_VERSION}`}
       lastUpdated="November 22, 2026"
     >
@@ -102,8 +106,8 @@ export default function SmsConsentPage() {
       <H2 id="program">The program</H2>
       <UL>
         <li>
-          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Sent by Hone, a single Hone platform number, on behalf of the studio the
-          client booked with.
+          <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Each studio is the sender of its own texts: they leave from that
+          studio&rsquo;s own approved number and name the studio, using Hone, the studio&rsquo;s booking software.
         </li>
         <li>
           <strong>Purpose:</strong> appointment confirmations and reminders, and waitlist updates from a studio. No marketing or promotional texts.
@@ -119,7 +123,8 @@ export default function SmsConsentPage() {
           <strong>Rates:</strong> message and data rates may apply.
         </li>
         <li>
-          <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. STOP opts that number out of every matching client and waitlist record at that time, across studios.
+          <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. {PUBLIC_SMS_STOP_SCOPE} Reply START to the same
+          studio number to ask for appointment texts to resume.
         </li>
         <li>
           <strong>Studio-specific consent:</strong> saying Yes on one studio&rsquo;s waitlist covers that studio&rsquo;s waitlist only; it does
@@ -156,7 +161,9 @@ export default function SmsConsentPage() {
       <P>
         Consent given before this version was given under <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V1}</strong>, which read: &ldquo;
         {APPOINTMENT_SMS_CONSENT_V1.label}&rdquo; with the note &ldquo;{APPOINTMENT_SMS_CONSENT_V1.helper}&rdquo; That earlier consent is
-        not widened by the newer wording.
+        not widened by the newer wording. Consent given under <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V2}</strong> read &ldquo;Text me
+        appointment confirmations and reminders from Hone on behalf of [studio].&rdquo; It is kept exactly as given and stays valid for
+        the appointment texts it named.
       </P>
 
       <H2 id="waitlist-opt-in">Where and how a person opts in: waitlist texts</H2>
@@ -224,63 +231,32 @@ export default function SmsConsentPage() {
         </div>
       ))}
 
-      <H2 id="help-and-stop">Replying HELP and STOP</H2>
+      <H2 id="help-and-stop">Replying HELP, STOP and START</H2>
       <H3 id="reply-help">A person replies HELP (or INFO)</H3>
       <P>
         <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          {APPOINTMENT_SMS_HELP_REPLY}
+          {PUBLIC_SMS_HELP_LINE}
         </span>
       </P>
       <P>
         On the toll-free number, HELP is answered by Twilio&rsquo;s standard toll-free response; the reply shown here is Hone&rsquo;s own and is used
         where HELP reaches Hone.
       </P>
-      <H3 id="reply-stop">A person replies STOP (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT)</H3>
+      <H3 id="reply-stop">A person replies {PUBLIC_SMS_OPT_OUT_WORDS}, or a plain request to stop</H3>
+      {[...PUBLIC_SMS_OPT_OUT_LINES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES].map((line) => (
+        <P key={line}>{line}</P>
+      ))}
+      <H3 id="reply-start">A person replies {PUBLIC_SMS_START_WORDS}</H3>
+      {PUBLIC_SMS_START_LINES.map((line) => (
+        <P key={line}>{line}</P>
+      ))}
       <P>
-        The confirmation a person receives after one of these keywords is the standard reply from their carrier and Twilio; Hone does not add its
-        own. A clear opt-out written in words (for example &ldquo;stop texting me&rdquo; or &ldquo;no more texts&rdquo;) also counts as STOP.
-        Twilio does not act on those, so Hone replies itself:
-      </P>
-      <P>
-        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          {FREE_TEXT_STOP_REPLY}
-        </span>
-      </P>
-      <P>
-        or, where a START to that number could not turn texts back on,
-      </P>
-      <P>
-        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          {FREE_TEXT_STOP_EMAIL_REPLY}
-        </span>
-      </P>
-      <P>
-        A STOP is phone-wide: after it, Hone sends no texts to that phone from any of its numbers, for any studio. Hone also records the opt-out
-        against every matching client and waitlist record at that time, across studios. Questions can be sent to{" "}
+        Questions can also be sent to{" "}
         <a className="underline" href={`mailto:${APPOINTMENT_SMS_SUPPORT_EMAIL}`}>
           {APPOINTMENT_SMS_SUPPORT_EMAIL}
         </a>
         .
       </P>
-      <H3 id="reply-start">A person replies START (or UNSTOP)</H3>
-      <P>
-        START turns appointment texts back on only from the number it was sent to, and only for the kinds of text the person had already
-        agreed to. It never turns waitlist texts back on. A STOP sent to another of Hone&rsquo;s numbers keeps blocking that number until the
-        person replies START to it too. YES does not count as START.
-        Once Hone has checked that texts can go out again, it replies:
-      </P>
-      <P>
-        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          {START_RESUMED_REPLY}
-        </span>
-      </P>
-      <P>If another block still applies, it replies instead:</P>
-      <P>
-        <span className="block rounded-md border p-3 font-mono text-[0.9375rem]" style={{ borderColor: "var(--color-hairline-strong)" }}>
-          {START_STILL_BLOCKED_REPLY}
-        </span>
-      </P>
-
       <H2 id="policies">Policies</H2>
       <P>
         <a className="underline" href="/privacy#appointment-text-messages">

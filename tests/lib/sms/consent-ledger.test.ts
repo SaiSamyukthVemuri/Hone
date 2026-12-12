@@ -8,6 +8,7 @@ import {
   parseSmsPermissionFacts,
   purposeForSmsType,
   smsSendVerdict,
+  rowStopStands,
   stopBlocks,
   type SenderKeywordFacts,
   type SmsPermissionFacts,
@@ -59,19 +60,22 @@ describe("smsSendVerdict", () => {
     const f = facts({ keywords: [stop(A)] });
     for (const purpose of BOTH) expect(smsSendVerdict(f, { purpose, sender: A })).toEqual({ ok: false, reason: "stopped" });
   });
-  it("Sam 7 Dec: STOP to A blocks B's separate number too (STOP is phone-wide)", () => {
-    expect(smsSendVerdict(facts({ keywords: [stop(A)] }), { purpose: "appointment_reminders", sender: B })).toEqual({ ok: false, reason: "stopped" });
+  it("Sam 11 Dec: a STOP to A blocks A only; B's separate number keeps texting (STOP is per number)", () => {
+    expect(smsSendVerdict(facts({ keywords: [stop(A)] }), { purpose: "appointment_reminders", sender: B })).toEqual({ ok: true });
+    expect(smsSendVerdict(facts({ keywords: [stop(A)] }), { purpose: "appointment_reminders", sender: A })).toEqual({ ok: false, reason: "stopped" });
+    expect(stopBlocks([stop(A)], B)).toBe(false);
+    expect(stopBlocks([stop(A)], A)).toBe(true);
   });
-  it("Sam 7 Dec: START restores ONLY the number that received it", () => {
+  it("Sam 11 Dec: a START restores the number that received it, and a START elsewhere lifts nothing", () => {
     const startedA = facts({ keywords: [{ sender: A, lastStopAt: T0, lastStartAt: T1 }] });
     expect(smsSendVerdict(startedA, { purpose: "appointment_reminders", sender: A })).toEqual({ ok: true });
-    expect(smsSendVerdict(startedA, { purpose: "appointment_reminders", sender: B })).toEqual({ ok: false, reason: "stopped" });
+    expect(smsSendVerdict(startedA, { purpose: "appointment_reminders", sender: B })).toEqual({ ok: true });
     const startedB = facts({ keywords: [stop(A), { sender: B, lastStopAt: null, lastStartAt: T1 }] });
     expect(smsSendVerdict(startedB, { purpose: "appointment_reminders", sender: B })).toEqual({ ok: true });
     expect(smsSendVerdict(startedB, { purpose: "appointment_reminders", sender: A })).toEqual({ ok: false, reason: "stopped" });
-    expect(stopBlocks([stop(A, T1), { sender: B, lastStopAt: null, lastStartAt: T0 }], B)).toBe(true);
-    expect(stopBlocks([stop(A, T1), { sender: B, lastStopAt: null, lastStartAt: T1 }], B)).toBe(true);
-    expect(stopBlocks([stop(A), { sender: B, lastStopAt: null, lastStartAt: "garbage" }], B)).toBe(true);
+    expect(stopBlocks([stop(A), { sender: B, lastStopAt: null, lastStartAt: "garbage" }], A)).toBe(true);
+    expect(stopBlocks([{ sender: A, lastStopAt: "garbage", lastStartAt: null }], A)).toBe(true);
+    expect(stopBlocks([stop(A)], null)).toBe(true);
   });
   it("START to A after STOP to A restores A, for the agreed purposes only, and never one not agreed", () => {
     const f = facts({ purposes: ["appointment_confirmations"], keywords: [{ sender: A, lastStopAt: T0, lastStartAt: T1 }] });
@@ -155,10 +159,11 @@ describe("a Twilio-STOP row stamp stands until a later START from the sender che
       expect(smsSendVerdict(facts(over), { purpose: "appointment_reminders", sender: A, rowStopAt: STAMP })).toEqual({ ok: false, reason: "stopped" });
     }
   });
-  it("a START before the stamp, at the same instant, or from another sender does not lift it", () => {
+  it("a START before the stamp or at the same instant does not lift it; a stamp another number's STOP wrote does not block this number (Sam, 11 Dec)", () => {
     expect(v([{ sender: A, lastStopAt: STAMP, lastStartAt: "2026-12-05T09:59:59.000Z", stopWroteRowStamp: true }])).toEqual({ ok: false, reason: "stopped" });
     expect(v([{ sender: A, lastStopAt: STAMP, lastStartAt: STAMP, stopWroteRowStamp: true }])).toEqual({ ok: false, reason: "stopped" });
-    expect(v([{ sender: B, lastStopAt: STAMP, lastStartAt: "2026-12-05T11:00:00.000Z", stopWroteRowStamp: true }])).toEqual({ ok: false, reason: "stopped" });
+    expect(v([{ sender: B, lastStopAt: STAMP, lastStartAt: null, stopWroteRowStamp: true }])).toEqual({ ok: true });
+    expect(v([{ sender: B, lastStopAt: STAMP, lastStartAt: null, stopWroteRowStamp: true }], B)).toEqual({ ok: false, reason: "stopped" });
   });
   it("with an unknown outbound sender, any later START lifts the stamp (a standing ledger STOP still blocks)", () => {
     expect(v([{ sender: B, lastStopAt: STAMP, lastStartAt: "2026-12-05T11:00:00.000Z", stopWroteRowStamp: true }], null)).toEqual({ ok: true });
@@ -207,12 +212,14 @@ describe("decideStop / decideStart (no clock)", () => {
     expect(start({ keywords: [stop(null)] })).toEqual({ outcome: "noop", restoredPurposes: [] });
     expect(start({ studioNumber: B, keywords: [stop(A), { sender: B, lastStopAt: null, lastStartAt: T1 }] })).toEqual({ outcome: "noop", restoredPurposes: [] });
   });
-  it("Sam 7 Dec: a START to B after a STOP to A restores B (STOP is phone-wide; START restores the number that received it)", () => {
-    expect(start({ studioNumber: B })).toEqual({ outcome: "restored", restoredPurposes: [...BOTH] });
+  it("Sam 11 Dec: a START to B after a STOP to A lifts nothing (B was never stopped); a START to A lifts A", () => {
+    expect(start({ studioNumber: B })).toEqual({ outcome: "noop", restoredPurposes: [] });
     expect(start({ studioNumber: B, keywords: [stop(A, T2), { sender: B, lastStopAt: null, lastStartAt: T1 }] })).toEqual({
-      outcome: "restored",
-      restoredPurposes: [...BOTH],
+      outcome: "noop",
+      restoredPurposes: [],
     });
+    expect(start({ studioNumber: A })).toEqual({ outcome: "restored", restoredPurposes: [...BOTH] });
+    expect(start({ studioNumber: B, keywords: [stop(A), stop(B)] })).toEqual({ outcome: "restored", restoredPurposes: [...BOTH] });
   });
   it("START from an unusable phone or to an unknown number restores nothing; a repeated MessageSid is a duplicate", () => {
     expect(start({ senderPhone: "" })).toEqual({ outcome: "noop", restoredPurposes: [] });
@@ -341,7 +348,7 @@ describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake 
       phone: P,
       purposes: ["appointment_reminders"],
       consents: [
-        { purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: true },
+        { purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: true, last_version: "appointment_sms_consent_v3" },
       ],
       unworded_consent: false,
       keywords: [{ sender: A, last_stop_at: SAME, last_start_at: SAME, stop_stands: false, start_after_row_stamp: true, stop_wrote_row_stamp: true }],
@@ -353,7 +360,7 @@ describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake 
     const legacy = parseSmsPermissionFacts({
       phone: P,
       purposes: ["appointment_reminders"],
-      consents: [{ purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: false }],
+      consents: [{ purpose: "appointment_reminders", last_at: SAME, last_verified_at: SAME, verified_after_unknown_stop: true, verified_after_row_stamp: false, last_version: "appointment_sms_consent_v3" }],
       unworded_consent: false,
       keywords: [{ sender: null, last_stop_at: SAME, last_start_at: null, stop_stands: true, start_after_row_stamp: false }],
     })!;
@@ -367,5 +374,67 @@ describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake 
       keywords: [{ sender: A, last_stop_at: T0, last_start_at: T2, stop_stands: true, start_after_row_stamp: false }],
     })!;
     expect(smsSendVerdict(parsed, { purpose: "appointment_reminders", sender: A })).toEqual({ ok: false, reason: "stopped" });
+  });
+});
+describe("two studio numbers: a STOP is scoped to the number texted (HON-93)", () => {
+  const STAMP = "2026-12-05T10:00:02.000Z";
+  const sendVerdict = (kw: SenderKeywordFacts[], sender: string | null, rowStopAt: string | null, stampExplained?: boolean) =>
+    smsSendVerdict(facts({ keywords: kw, ...(stampExplained === undefined ? {} : { stampExplained }) }), {
+      purpose: "appointment_reminders",
+      sender,
+      rowStopAt,
+    });
+  it("Sam 11 Dec: a STOP on A (its row stamp on every studio's rows explained by that event) blocks A only, not B", () => {
+    expect(sendVerdict([stop(A)], B, STAMP, true)).toEqual({ ok: true });
+    expect(rowStopStands([stop(A)], B, STAMP, true)).toBe(false);
+    expect(sendVerdict([stop(A)], A, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([stop(A)], B, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+  });
+  it("an explained stamp defers to the ledger even for the sender's own STOP: a START on A lifts it", () => {
+    const kw: SenderKeywordFacts[] = [{ sender: A, lastStopAt: T0, lastStartAt: T1 }];
+    expect(sendVerdict(kw, A, STAMP, true)).toEqual({ ok: true });
+  });
+  it("a START on A lifts only A: a STOP on B still blocks B", () => {
+    const kw: SenderKeywordFacts[] = [{ sender: A, lastStopAt: T0, lastStartAt: T1 }, stop(B)];
+    expect(sendVerdict(kw, A, T0, true)).toEqual({ ok: true });
+    expect(sendVerdict(kw, B, T0, true)).toEqual({ ok: false, reason: "stopped" });
+  });
+  it("an unknown-sender STOP still blocks every number, stamp or not", () => {
+    expect(sendVerdict([stop(null)], A, null)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([stop(null)], B, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([stop(A), stop(null)], B, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
+  });
+  it("DEPLOY WINDOW: a stamp with no matching ledger event stands, even beside an unrelated STOP on another number", () => {
+    expect(sendVerdict([], B, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([stop(B)], A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+    expect(rowStopStands([stop(B)], A, STAMP, false)).toBe(true);
+  });
+  it("a facts payload that does not say (a fixture, an older read) is unexplained: the stamp stands", () => {
+    expect(sendVerdict([stop(B)], A, STAMP)).toEqual({ ok: false, reason: "stopped" });
+  });
+  it("a STOP on B that a START already lifted does not explain A's stamp", () => {
+    const lifted: SenderKeywordFacts[] = [{ sender: B, lastStopAt: T0, lastStartAt: T1 }];
+    expect(sendVerdict(lifted, A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+  });
+  it("an unexplained stamp (a STOP whose ledger write was lost, say to the shared number) stands: a later STOP and START to a studio's own number never lift it", () => {
+    const kw: SenderKeywordFacts[] = [{ sender: A, lastStopAt: "2026-12-05T10:30:00.000Z", lastStartAt: "2026-12-05T11:00:00.000Z" }];
+    expect(sendVerdict(kw, A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict([{ ...kw[0]!, startAfterRowStamp: true }], A, STAMP, false)).toEqual({ ok: false, reason: "stopped" });
+    expect(sendVerdict(kw, A, STAMP, true)).toEqual({ ok: true });
+  });
+  it("an unnameable outbound sender is never 'a different sender': it still blocks", () => {
+    expect(sendVerdict([stop(A)], null, STAMP, true)).toEqual({ ok: false, reason: "stopped" });
+  });
+});
+describe("the facts payload carries whether SQL matched the row stamp to a ledger STOP", () => {
+  const payload = (extra: Record<string, unknown>) => ({ phone: P, purposes: [], unworded_consent: false, keywords: [], ...extra });
+  it("reads stamp_explained true and false", () => {
+    expect(parseSmsPermissionFacts(payload({ stamp_explained: true }))?.stampExplained).toBe(true);
+    expect(parseSmsPermissionFacts(payload({ stamp_explained: false }))?.stampExplained).toBe(false);
+  });
+  it("anything else (absent, not a boolean) reads as unexplained, so the stamp stands", () => {
+    for (const v of [undefined, null, "true", 1]) {
+      expect(parseSmsPermissionFacts(payload({ stamp_explained: v }))?.stampExplained ?? false).toBe(false);
+    }
   });
 });

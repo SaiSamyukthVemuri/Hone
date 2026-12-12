@@ -5,6 +5,7 @@ import path from "node:path";
 // checking only the helper a particular file imports leaves a split target.
 // Reuse #879's guard instead of maintaining another URL/stack validator.
 import "./e2e/helpers/local-env";
+import { SMS_HASH_TEST_ENV } from "./tests/stubs/sms-hash-test-env";
 
 // DB/RLS integration lane (PR #220). Runs ONLY tests/db/**, against
 // the LOCAL Supabase Postgres started by `supabase db start` and
@@ -22,12 +23,16 @@ import "./e2e/helpers/local-env";
 export default defineConfig({
   test: {
     environment: "node",
+    // Synthetic keyed-hash keys for the SMS ledger (HON-93); the DB suites call the same store code the app does.
+    env: SMS_HASH_TEST_ENV,
     include: ["tests/db/**/*.db.test.ts"],
     exclude: ["node_modules/**", ".next/**"],
     pool: "forks",
     // The suites share one local database; run files serially so
     // seeded fixtures and pool teardown cannot interleave.
     fileParallelism: false,
+    // HON-93: opens the fail-closed SMS studio allowlist for DB suites that drive a send path (see the file).
+    setupFiles: ["./tests/setup/sms-studio-allowlist-open.ts"],
     testTimeout: 20_000,
     hookTimeout: 30_000,
     // CI also writes a JUnit report (per-test names and durations) for the timing record; which tests run is unchanged.

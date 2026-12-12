@@ -38,7 +38,7 @@ const h = vi.hoisted(() => {
     emailResults: [] as Array<{ id: string; ok: boolean }>,
     rpcs: [] as string[],
     keywords: null as null | Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>,
-    consents: null as null | Array<{ purpose: string; last_at: string; last_verified_at: string | null }>,
+    consents: null as null | Array<{ purpose: string; last_at: string; last_verified_at: string | null; last_version?: string }>,
     freshClient,
   };
   const APPT = {
@@ -174,7 +174,11 @@ const h = vi.hoisted(() => {
       if (fn === "sms_send_permission_facts" && (state.keywords || state.consents)) {
         const base = permissionRpc(fn, args)!.data as Record<string, unknown>;
         return Promise.resolve({
-          data: { ...base, keywords: withRowStampFacts(state.keywords ?? [], args?.p_row_stop_at), ...(state.consents ? { consents: state.consents } : {}) },
+          data: {
+            ...base,
+            keywords: withRowStampFacts(state.keywords ?? [], args?.p_row_stop_at),
+            ...(state.consents ? { consents: state.consents.map((c) => ({ last_version: "appointment_sms_consent_v3", ...c })) } : {}),
+          },
           error: null,
         }) as never;
       }

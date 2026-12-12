@@ -1,9 +1,17 @@
 import crypto from "node:crypto";
 import { isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
+import {
+  FREE_TEXT_CLAUSE_BREAKS,
+  FREE_TEXT_STOP_PHRASES,
+  SMS_HELP_KEYWORDS,
+  SMS_OPT_OUT_KEYWORDS,
+  SMS_START_KEYWORDS,
+} from "./keywords";
 
 
 
 export { normalizePhoneForMatch, normalizePhoneForSms };
+export { FREE_TEXT_STOP_PHRASES };
 
 
 export type SendSmsAttempt = "none" | "refused" | "ambiguous";
@@ -21,11 +29,14 @@ export type SendSmsResult =
 type SendSmsParams = {
   to: string;
   body: string;
+  messagingServiceSid: string | null;
+  from: string | null;
   statusCallbackUrl?: string | null;
 };
 
 const TWILIO_API_BASE = "https://api.twilio.com/2010-04-01";
 const TWILIO_SEND_TIMEOUT_MS = 15_000;
+const SENDER_E164 = /^\+[1-9][0-9]{7,14}$/;
 
 const MESSAGE_SID_RE = /^(SM|MM)[0-9a-fA-F]{32}$/;
 
@@ -92,9 +103,19 @@ export async function sendSmsSafely(
     };
   }
 
-  const messagingServiceSid = process.env.TWILIO_MESSAGING_SERVICE_SID;
-  const fromNumber = process.env.TWILIO_FROM_NUMBER;
-  if (!messagingServiceSid && !fromNumber) {
+  const messagingServiceSid = params.messagingServiceSid;
+  if (messagingServiceSid !== null && (typeof messagingServiceSid !== "string" || messagingServiceSid.trim() === "")) {
+    return {
+      ok: false,
+      error: "twilio_missing_sender",
+      retryable: false,
+      attempt: "none",
+    };
+  }
+
+  const from = params.from;
+  const fromUsable = typeof from === "string" && SENDER_E164.test(from);
+  if (messagingServiceSid === null ? !fromUsable : from !== null && !fromUsable) {
     return {
       ok: false,
       error: "twilio_missing_sender",
@@ -106,11 +127,8 @@ export async function sendSmsSafely(
   const formBody = new URLSearchParams();
   formBody.set("To", params.to);
   formBody.set("Body", params.body);
-  if (messagingServiceSid) {
-    formBody.set("MessagingServiceSid", messagingServiceSid);
-  } else if (fromNumber) {
-    formBody.set("From", fromNumber);
-  }
+  if (messagingServiceSid !== null) formBody.set("MessagingServiceSid", messagingServiceSid);
+  if (typeof from === "string") formBody.set("From", from);
   if (params.statusCallbackUrl) {
     formBody.set("StatusCallback", params.statusCallbackUrl);
   }
@@ -224,20 +242,9 @@ export function validateTwilioFormRequest(
 }
 
 
-const STOP_KEYWORDS = new Set<string>([
-  "STOP",
-  "STOPALL",
-  "UNSUBSCRIBE",
-  "CANCEL",
-  "END",
-  "QUIT",
-  "OPTOUT",
-  "REVOKE",
-]);
-
-const START_KEYWORDS = new Set<string>(["START", "UNSTOP"]);
-
-const HELP_KEYWORDS = new Set<string>(["HELP", "INFO"]);
+const STOP_KEYWORDS = new Set<string>(SMS_OPT_OUT_KEYWORDS);
+const START_KEYWORDS = new Set<string>(SMS_START_KEYWORDS);
+const HELP_KEYWORDS = new Set<string>(SMS_HELP_KEYWORDS);
 
 const TRAILING_PUNCTUATION = new Set([".", "!", "?", ",", ";", ":"]);
 
@@ -249,22 +256,10 @@ function keywordOf(body: string | null | undefined): string | null {
   return upper.slice(0, end).trim();
 }
 
-export const FREE_TEXT_STOP_PHRASES: ReadonlyArray<string> = [
-  "stop texting me",
-  "stop texting",
-  "do not text me again",
-  "no more texts please",
-  "please stop",
-  "stop please",
-  "unsubscribe me",
-  "remove me",
-  "opt me out",
-  "opt out",
-  "dont text me",
-  "do not text me",
-  "no more texts",
-];
 const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);
+const FREE_TEXT_CLAUSE_SPLIT = new RegExp(
+  `[${FREE_TEXT_CLAUSE_BREAKS.map((b) => b.char.replace(/[\\\]\[^-]/g, "\\$&")).join("")}]`,
+);
 
 function plainWords(text: string): string {
   return text
@@ -278,7 +273,7 @@ function plainWords(text: string): string {
 export function isFreeTextOptOut(body: string | null | undefined): boolean {
   if (typeof body !== "string") return false;
   const whole = plainWords(body);
-  const firstClause = plainWords(body.split(/[.!?,;\n]/, 1)[0] ?? "");
+  const firstClause = plainWords(body.split(FREE_TEXT_CLAUSE_SPLIT, 1)[0] ?? "");
   return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
 }
 

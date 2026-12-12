@@ -12,6 +12,7 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { resolveStudioSmsName, studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 
 const PUBLIC_MANAGE_GENERIC_ERROR =
   "This manage link can't be used right now.";
@@ -55,6 +56,7 @@ async function resolveAppointmentIdFromToken(
 
 export type ManageSummary = {
   studioName: string;
+  studioDisplayName: string;
   studioTimezone: string;
   serviceName: string;
   startsAt: string;
@@ -68,7 +70,7 @@ export type ManageSummary = {
 
 export type FetchManageResult =
   | { ok: true; summary: ManageSummary }
-  | { ok: false; code?: "manage_disabled"; error: string };
+  | { ok: false; code?: "manage_disabled"; error: string; studioDisplayName?: string };
 
 export async function fetchAppointmentForManageAction(
   token: string,
@@ -142,11 +144,13 @@ export async function fetchAppointmentForManageAction(
     return { ok: false, error: PUBLIC_MANAGE_GENERIC_ERROR };
   }
   const policy = policyRead.policy;
+  const studioDisplayName = studio ? await resolveStudioSmsName(admin, { id: studio.id, name: studio.name }) : studioSmsDisplayName(null);
   if (!clientManagePageAllowed(policy)) {
     return {
       ok: false,
       code: "manage_disabled",
       error: clientManageDisabledMessage(studio?.name ?? null),
+      studioDisplayName,
     };
   }
 
@@ -154,6 +158,7 @@ export async function fetchAppointmentForManageAction(
     ok: true,
     summary: {
       studioName: studio?.name ?? "studio",
+      studioDisplayName,
       studioTimezone: studio?.timezone ?? "UTC",
       serviceName: service?.name ?? "Appointment",
       startsAt: row.starts_at,

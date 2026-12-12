@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./helpers/twilio-egress";
 import { TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./helpers/twilio-egress-config";
+import { E2E_SMS_STUDIO_IDS } from "./helpers/local-env";
+import { randomNanpTestNumber } from "./helpers/nanp-test-number";
 async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promise<void> {
   await page.goto(`/book/${s.slug}`);
   await expect(page.getByText(s.studioName).first()).toBeVisible();
@@ -25,9 +28,55 @@ async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promis
     timeout: 20_000,
   });
 }
-async function seedSmsStudio(): Promise<E2eSeed> {
-  const seed = await seedE2eStudio();
+async function seedApprovedSender(studioId: string): Promise<void> {
+  const live = await sql<{ n: number }>(
+    `select count(*)::int as n from public.studio_sms_senders where studio_id = $1 and status = 'active'`,
+    [studioId],
+  );
+  if (live[0]!.n > 0) return;
+  const hex = (n: number) => randomUUID().replace(/-/g, "").slice(0, n);
+  const number = randomNanpTestNumber("604");
+  const messagingServiceSid = `MG${hex(32)}`;
+  const [{ id: practitionerId }] = await sql<{ id: string }>(
+    `select id::text as id from public.practitioners where studio_id = $1 and role = 'owner' and active limit 1`,
+    [studioId],
+  );
+  const [{ id: senderId }] = await sql<{ id: string }>(
+    `insert into public.studio_sms_senders
+       (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+        messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+     values ($1,'twilio','active','CA',$2,$2,$3,$4,$5,now(),$6,1, now(), now())
+     returning id::text as id`,
+    [studioId, number, `PN${hex(32)}`, messagingServiceSid, `hone-sms-${hex(32)}`, practitionerId],
+  );
+  await sql(
+    `insert into public.studio_sms_sender_campaign_bindings
+       (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
+     values ($1,$2,$3,$4,$5,'verified','evidence', now(), now())`,
+    [studioId, senderId, number, messagingServiceSid, `QE${"9".repeat(32)}`],
+  );
+}
+async function seedSmsStudio(studioId: string): Promise<E2eSeed> {
+  const existing = await sql<{ slug: string; name: string; owner_email: string }>(
+    `select slug, name, owner_email from public.studios where id = $1`,
+    [studioId],
+  );
+  const seed =
+    existing.length === 1
+      ? ({
+          studioId,
+          slug: existing[0].slug,
+          studioName: existing[0].name,
+          ownerEmail: existing[0].owner_email,
+          runId: "rerun",
+          serviceName: "",
+          clientName: `E2E SMS Client ${Math.random().toString(36).slice(2, 8)}`,
+          clientEmail: `e2e-sms-${Math.random().toString(36).slice(2, 8)}@harness.local`,
+        } as E2eSeed)
+      : await seedE2eStudio(studioId);
   await sql(`update public.studios set send_confirmation_sms = true where id = $1`, [seed.studioId]);
+  await seedApprovedSender(seed.studioId);
   return seed;
 }
 function messagesTo(records: TwilioEgressRecord[], last4: string): TwilioEgressRecord[] {
@@ -46,7 +95,7 @@ test.describe("TWILIO-EGRESS-FAKE: the lane's server never reaches Twilio", () =
   test("DEFAULT: the confirmation SMS is refused before connecting, and the app records a definite refusal", async ({
     page,
   }) => {
-    const seed = await seedSmsStudio();
+    const seed = await seedSmsStudio(E2E_SMS_STUDIO_IDS[0]);
     const mark = markTwilioEgress();
     await bookWithSmsConsent(page, seed, "+1 604 555 0199");
     await expect.poll(() => messagesTo(readTwilioEgress(mark), "0199").length, { timeout: 30_000 }).toBe(1);
@@ -63,7 +112,7 @@ test.describe("TWILIO-EGRESS-FAKE: the lane's server never reaches Twilio", () =
   test(`...${TWILIO_FAKE_AMBIGUOUS_503_LAST4}: a 503 is read as ambiguous (unknown), never as a refusal`, async ({
     page,
   }) => {
-    const seed = await seedSmsStudio();
+    const seed = await seedSmsStudio(E2E_SMS_STUDIO_IDS[1]);
     const mark = markTwilioEgress();
     await bookWithSmsConsent(page, seed, `+1 604 555 ${TWILIO_FAKE_AMBIGUOUS_503_LAST4}`);
     await expect
