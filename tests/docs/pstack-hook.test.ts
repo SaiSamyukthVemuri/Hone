@@ -43,8 +43,8 @@ describe("pstack-required hook", () => {
       const ctx = out.hookSpecificOutput.additionalContext;
       for (const p of ["skills/poteto-mode/SKILL.md", "docs/harness/claude-code.md", "skills/poteto-mode/playbooks/", "skills/poteto-mode/worker.md"]) expect(ctx).toContain(path.join(base, p));
       expect(ctx).toContain("for ALL work");
-      expect(ctx).toContain("once per session");
-      expect(ctx).toContain("after a compaction, only if you switch playbooks");
+      expect(ctx).toContain("unless you have already read them in this session and since the last compaction");
+      expect(ctx).not.toContain("cannot recall");
       expect(ctx).toContain("name that playbook");
       expect(ctx).toContain("docs/engineering/pstack.md");
     } finally { rmSync(home, { recursive: true, force: true }); }
@@ -55,16 +55,37 @@ describe("pstack-required hook", () => {
       (JSON.parse(execFileSync("bash", [HOOK, event], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: undefined, HONE_NOW_DIR: undefined, ...extra }, input: stdin, encoding: "utf8" })) as HookOut).hookSpecificOutput.additionalContext;
     try {
       const ctx = runWith("SessionStart", '{"session_id":"x","source":"compact"}');
-      const order = ["the authority and safety rules in CLAUDE.md (merge authority, test-stack isolation, production)", "the OPS NOW file, then your lane's NOW file", "re-read only the pstack playbook you named", "reconcile Linear, GitHub and release state", "continue from the next action"];
+      const order = ["the authority and safety rules in CLAUDE.md (merge authority, test-stack isolation, production)", "the OPS NOW file, then your lane's NOW file", "re-read the pstack entry point and adapter as step (1) above requires, then only the pstack playbook you named", "reconcile Linear, GitHub and release state", "continue from the next action"];
       const at = order.map((s) => ctx.indexOf(s));
       expect(at.every((i) => i >= 0)).toBe(true);
       expect([...at].sort((x, y) => x - y)).toEqual(at);
       expect(ctx).toContain("Never take merge authorization, production state or an exact-head review decision from the compaction summary");
       expect(ctx).toContain("Do not re-read the whole handoff history");
+      expect(ctx).toContain("re-read the pstack entry point and adapter as step (1) above requires");
+      expect(ctx).not.toMatch(/Do not re-read[^.]*(plugin|entry point|adapter|SKILL\.md)/);
       expect(ctx).toContain(`pstack ${docVersion()} for ALL work`);
       expect(runWith("SessionStart", '{"source":"compact"}', { HONE_NOW_DIR: "/x/NOW" })).toContain("/x/NOW/OPS.md, then your lane's file in /x/NOW/");
-      for (const [event, stdin] of [["SessionStart", '{"source":"startup"}'], ["SessionStart", '{"source":"resume"}'], ["UserPromptSubmit", '{"prompt":"source compact"}'], ["SessionStart", ""]]) {
+      for (const [event, stdin] of [["SessionStart", '{"source":"startup"}'], ["SessionStart", '{"source":"resume"}'], ["SessionStart", '{"source":"clear"}'], ["UserPromptSubmit", '{"prompt":"source compact"}'], ["SessionStart", ""]]) {
         expect(runWith(event, stdin)).not.toContain("After this compaction");
+      }
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+  it("a control character in HONE_NOW_DIR still yields valid JSON carrying the path verbatim", () => {
+    const home = fakeInstall(docVersion()!);
+    const dir = "/x/N\nO\tW\r\"q\\\u0001";
+    try {
+      const raw = execFileSync("bash", [HOOK, "SessionStart"], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: undefined, HONE_NOW_DIR: dir }, input: '{"source":"compact"}', encoding: "utf8" });
+      expect((JSON.parse(raw) as HookOut).hookSpecificOutput.additionalContext).toContain(`${dir}/OPS.md`);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+  it("without the pinned install, no source adds the recovery block that points into the missing plugin", () => {
+    const home = fakeInstall("9.9.9");
+    try {
+      for (const source of ["compact", "clear", "startup"]) {
+        const ctx = (JSON.parse(execFileSync("bash", [HOOK, "SessionStart"], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: undefined }, input: `{"source":"${source}"}`, encoding: "utf8" })) as HookOut).hookSpecificOutput.additionalContext;
+        expect(ctx).toContain("is not installed");
+        expect(ctx).not.toContain("After this compaction");
+        expect(ctx).not.toContain("playbook you named");
       }
     } finally { rmSync(home, { recursive: true, force: true }); }
   });

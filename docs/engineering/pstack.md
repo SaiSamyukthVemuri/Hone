@@ -48,7 +48,7 @@ days across several compactions. So `.claude/settings.json` runs
 session start, resume, clear and compaction (`SessionStart`). It restates this
 rule with the paths of the pinned `0.15.46` install, and tells the agent to
 name the playbook it follows. When that version is not installed, it says so
-and points to the setup below. After a compaction it adds a short recovery
+and points to the setup below. After a compaction, when installed, it adds a short recovery
 order (`HONE_NOW_DIR` names the NOW folder). It never blocks a prompt. The hook's
 `PSTACK_VERSION` must match the pin above; `tests/docs/pstack-hook.test.ts`
 fails when they drift.
