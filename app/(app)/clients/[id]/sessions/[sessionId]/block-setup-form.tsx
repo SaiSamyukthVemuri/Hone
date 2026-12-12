@@ -179,6 +179,7 @@ type Props = {
   defaultPrimaryArea?: string | null;
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
+  openMachineForNewArea?: boolean;
   multiplexConvertOffer?: { deviceId: string } | null;
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
@@ -345,6 +346,7 @@ export function BlockSetupForm({
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  openMachineForNewArea = false,
   multiplexConvertOffer = null,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
@@ -381,7 +383,10 @@ export function BlockSetupForm({
         firstEntry?.thermolysis_duration_seconds != null ||
         firstEntry?.galvanic_ma != null ||
         firstEntry?.galvanic_duration_seconds != null ||
-        firstEntry?.units_of_lye != null),
+        firstEntry?.units_of_lye != null ||
+        firstEntry?.intensity != null ||
+        firstEntry?.duration_seconds != null ||
+        firstEntry?.galvanic_intensity_percent != null),
   );
   const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
   const multiplexStateRef = useRef(multiplexState);
@@ -1311,6 +1316,7 @@ export function BlockSetupForm({
         holdAutoSelect={convertEligible || convertEntered || identityless || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
         convertFromLegacy={convertEligible}
         parkStore={convertParkStore}
+        openOnMount={!block && openMachineForNewArea}
         savedIdentity={
           block
             ? {

@@ -826,6 +826,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "The owner-only Clients tab of Analytics is reached from the Overview tab strip, never searched. It lists clients by name, so it must never become discoverable through Global Search.",
   },
   {
+    route: "/financials/analytics/sources",
+    reason: "The owner-only Sources tab of Analytics is reached from the Analytics tab strip, never searched. It reports bookings and money by referral source, so it must not become discoverable through Global Search.",
+  },
+  {
     route: "/financials/analytics/waitlist",
     reason: "The owner-only Waitlist tab of Analytics is reached from the Analytics tab strip, never searched. It reports invitation outcomes and the waiting list, so it must not become discoverable through Global Search.",
   },

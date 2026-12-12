@@ -17,6 +17,7 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 import {
   getAppointmentPaymentStates,
   isBilledVisit,
+  refundReviewedNote,
   type AppointmentPaymentState,
 } from "@/lib/billing/appointment-payment-state";
 import { timed } from "@/lib/observability/perf-timing";
@@ -715,6 +716,7 @@ export default async function DashboardPage({
                   linkedSession={sessionByAppointment.get(appt.id) ?? null}
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
                   billed={isBilledVisit(paymentStates, appt.id)}
+                  refundReviewedNote={refundReviewedNote(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
                   historyAsked={viewingToday}
@@ -833,6 +835,7 @@ function AppointmentRow({
   linkedSession,
   paymentState,
   billed,
+  refundReviewedNote,
   isOwner,
   portalEnabled,
   prepSummary,
@@ -854,6 +857,7 @@ function AppointmentRow({
   linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
   paymentState: AppointmentPaymentState;
   billed: boolean;
+  refundReviewedNote: string | null;
   isOwner: boolean;
   prepSummary: DashboardPrepSummary;
   historyAsked: boolean;
@@ -1023,6 +1027,7 @@ function AppointmentRow({
               status={appt.status}
               paymentState={paymentState}
               billed={billed}
+              refundReviewedNote={refundReviewedNote}
               dashboardStartsAt={appt.starts_at}
               dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
               dashboardCardOnFile={cardOnFile}

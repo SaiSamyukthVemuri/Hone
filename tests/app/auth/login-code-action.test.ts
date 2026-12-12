@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   }),
   jar: new Map<string, string>(),
   deleted: [] as string[],
+  set: [] as string[],
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { verifyOtp: h.verifyOtp }, rpc: h.reconcile, from: h.from }),
@@ -17,8 +18,13 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (h.jar.has(name) ? { name, value: h.jar.get(name) } : undefined),
+    set: (name: string, value: string) => {
+      h.set.push(name);
+      h.jar.set(name, value);
+    },
     delete: (name: string) => {
       h.deleted.push(name);
       h.jar.delete(name);
@@ -43,7 +49,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.jar.clear();
   h.deleted.length = 0;
+  h.set.length = 0;
   vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", "true");
+  vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", "test-cookie-secret-for-sign-in-browser-0123456789");
+  vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "test-appointment-signing-secret-0123456789abcdef");
   vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
   h.verifyOtp.mockResolvedValue({ data: { user: { id: USER }, session: {} }, error: null });
   h.reconcile.mockResolvedValue({ data: { status: "no_invitation" }, error: null });
@@ -72,6 +81,7 @@ describe("success lands where the emailed link would", () => {
   });
   it("owner (practitioner row) lands on /dashboard", async () => {
     expect(await landing()).toBe("/dashboard");
+    expect(h.set).toContain("hone_signin_browser");
   });
   it("practitioner lands on /dashboard", async () => {
     expect(await landing("twin-practitioner-1@twin.example.com")).toBe("/dashboard");

@@ -33,6 +33,7 @@ import {
   executeSessionPaymentChargeAction,
   prepareSessionPaymentChargeAction,
   refundPaymentChargeAttemptAction,
+  cancelReadySessionPaymentAction,
   sendPaymentChargeReceiptAction,
 } from "./payment-actions";
 import { getClientTags } from "@/lib/client-tags/queries";
@@ -58,6 +59,8 @@ import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { SessionBlocksView } from "./session-blocks-view";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
+import { readStudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { readingsForBlock, machinesByIds, type MachineDb, type RecordedReading } from "@/lib/machines/machine-queries";
 import {
   addLaserEntryAction,
@@ -191,12 +194,13 @@ export default async function SessionDetailPage({
         const earlier = claims.ok ? await readEarlierReadings(db, studio.id, session.id, claims.claims) : { ok: false, byNewId: {} };
         return { ...claims, earlier };
       }),
+      readStudioMachineSettings(studio.id, studioMachineRpc).catch(() => null),
       getProbeLotSuggestions(studio.id),
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, convertRead, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
-      blockChain, multiplexOffer, convertRead, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    ]).then(([blockChain, multiplexOffer, convertRead, machineSwitches, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, convertRead, machineSwitches, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
   const [
@@ -368,6 +372,7 @@ export default async function SessionDetailPage({
   const convertClaims = electrolysisContext?.convertRead?.claims ?? [];
   const convertClaimsOk = electrolysisContext?.convertRead?.ok ?? false;
   const earlierReadings = electrolysisContext?.convertRead?.earlier ?? { ok: false, byNewId: {} };
+  const machineSwitches = electrolysisContext?.machineSwitches ?? null;
   const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
   const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
   const runningTotal = electrolysisContext?.runningTotal ?? null;
@@ -676,6 +681,8 @@ export default async function SessionDetailPage({
           convertClaims={convertClaims}
           convertClaimsOk={convertClaimsOk}
           earlierReadings={earlierReadings}
+          openMachineForNewArea={machineSwitches !== null}
+          machineSwitches={machineSwitches}
         />
       ) : (
         <>
@@ -940,6 +947,7 @@ export default async function SessionDetailPage({
           settledId={liveSettlement?.id ?? null}
           settledAmountCents={liveSettlement?.amountCents ?? null}
           settledQuotedCents={liveSettlement?.quotedAmountCents ?? null}
+          settledSubtotalCents={liveSettlement?.subtotalCents ?? null}
           settlementQuotedAmountCents={settlementQuotedAmountCents}
           canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
           visitBilled={visitBilled}
@@ -952,6 +960,7 @@ export default async function SessionDetailPage({
           executeAction={executeSessionPaymentChargeAction}
           sendReceiptAction={sendPaymentChargeReceiptAction}
           refundAction={refundPaymentChargeAttemptAction}
+          cancelReadyAction={cancelReadySessionPaymentAction}
         />
       </div>
       )}

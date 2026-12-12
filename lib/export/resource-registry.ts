@@ -928,6 +928,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Hone operator rollout switch (one row per platform feature: off, pilot or all). Hone's own release configuration; it holds no studio data.",
   },
+  auth_signup_policy: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "A single global row (migration 0433) saying whether paid self-serve signup may create accounts, read by the auth before-user-created hook. Hone's own signup configuration; no studio_id, no studio data.",
+  },
   platform_rollout_studios: {
     kind: "excluded",
     category: "platform",
@@ -1110,11 +1116,38 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Introduced by migration 0281. Append-only record of which concept of a client's name changed (name, preferred name or legal name), when, by which practitioner and at which revision. It stores NO name value. Studio-owned audit history with no representation in any exported file yet.",
   },
   client_intake_forms: {
-    kind: "pending",
-    ticket: "TRUTH-01B",
-    tier: 1,
-    reason:
-      "Client-completed intake responses. Studio-owned clinical intake content with no representation in any exported file.",
+    kind: "exported",
+    file: "client_intake_forms.csv",
+    csvHeaders: [
+      "id","client_id","status","current_step","questionnaire_version","responses","started_at","submitted_at",
+      "reviewed_at","practitioner_notes","requested_at","revision","created_at","updated_at","practitioner_assisted",
+    ],
+    includedColumns: [
+      "id","client_id","status","current_step","questionnaire_snapshot","responses","started_at","submitted_at",
+      "reviewed_at","practitioner_notes","requested_at","revision","created_at","updated_at",
+    ],
+    excludedColumns: [
+      { column: "studio_id", reason: "tenant_key" },
+      { column: "reviewed_by", reason: "pending_review", note: "Reviewer attribution; belongs with the wider actor-attribution export decision." },
+      { column: "requested_by", reason: "pending_review", note: "Requester attribution; see reviewed_by." },
+      { column: "intake_link_last_sent_at", reason: "delivery_mechanics" },
+      { column: "intake_link_expires_at", reason: "delivery_mechanics" },
+      { column: "intake_link_send_count", reason: "delivery_mechanics" },
+      { column: "deleted_at", reason: "internal_state", note: "Constant NULL for every exported row: the read filters deleted_at IS NULL. Soft-deleted intakes are a ROW-scope gap, recorded in rowScope." },
+    ],
+    emittedAs: {
+      questionnaire_snapshot: {
+        headers: ["questionnaire_version"],
+        note: "The questionnaire is pinned to the intake when it is issued (migration 0246); until the issuing code pins it, every intake is legacy. The CSV carries its catalogue_version, or `legacy` for an intake issued before pinning; manifest.json carries each referenced questionnaire once, under intake_questionnaires, so a row is never repeated with the whole form.",
+      },
+    },
+    derivedHeaders: {
+      practitioner_assisted: "true when responses carries the practitioner_assisted_entry provenance record (a practitioner entered the answers with the client). That record is REMOVED from the exported responses: it holds practitioner ids and display names, actor attribution held with reviewed_by and requested_by.",
+    },
+    sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database." },
+    rowScope: "Every intake this studio holds that has not been deleted, in every status (in progress, submitted, reviewed). Soft-deleted intakes are not exported.",
+    description:
+      "Client intake forms: each client's answers (responses, as JSON keyed by question), the practitioner's review notes, status and timestamps. questionnaire_version names the exact questionnaire the client answered; read the answers against the matching entry under intake_questionnaires in manifest.json. Contains clinical history the client disclosed.",
   },
   client_consent_signatures: {
     kind: "exported",
@@ -1250,6 +1283,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "A refund Stripe reports on a card payment that Hone did not make (migration 0393): Stripe refund and event identifiers, amount, a closed reason and closed outcome code. No free text. NOT included in this CSV export yet: field review first, with payment_refunds and the same provider-identifier review.",
   },
+  payment_refund_failure_reviews: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "An owner's mark that a failed refund was reviewed (migration 0443): the refund, its Stripe refund and event identifiers at the time, who marked it and when. No free text. NOT included in this CSV export yet: field review first, with payment_refunds and the same provider-identifier review.",
+  },
   payment_refunds: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1272,7 +1313,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "The studio's tax settings history (migration 0432), one append-only version per change: tax name and rate, registration number, start date, pricing mode, the accountant-confirmed rules with who confirmed them and a reference, and whether collection was on. Customer-owned tax record. NOT included in this CSV export yet: field review first, together with the tax columns on the sale and refund tables, so a studio's taxes are exported as one coherent set.",
+      "The studio's tax settings history (migrations 0432 and 0442), one append-only version per change: registration number, start date, the accountant-confirmed rules with who confirmed them and a reference, and whether collection was on. Customer-owned tax record. NOT included in this CSV export yet: field review first, together with the tax columns on the sale and refund tables, so a studio's taxes are exported as one coherent set.",
   },
   studio_tax_services: {
     kind: "pending",
@@ -1280,7 +1321,23 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Which of the studio's services are taxed (migration 0432), with who decided and when. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+      "Each service's tax choice (migrations 0432 and 0442): exempt, or one of the studio's named taxes, always added on top of the price, with who decided and when. A service with no row has no tax configured. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+  },
+  sale_tax_lines: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The tax recorded on each sale (migration 0446): which named tax applied to a visit bill or settlement, with the label, rate, tax date, taxable amount and tax copied when the sale was recorded. Insert-only. Customer-owned tax record. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+  },
+  studio_taxes: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The studio's own named taxes (migration 0442): the label and rate the studio entered, the period each applies, who confirmed the rate, and who created and ended it. Insert-only apart from a one-time end date. Customer-owned tax record. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
   },
   studios: {
     kind: "pending",
@@ -1960,6 +2017,28 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Introduced by migration 0223 (MPX-03, #829) when a Save of machine settings became ONE atomic fact rather than several independent calls. One row per press of Save, recording the setup identity it was made under - which physical unit, which catalogue profile version, which mode - plus a caller-supplied retry key and a digest of the payload, so a repeat after a lost response returns the original instead of appending a second capture. It is CLINICAL and studio-owned: the captures in treatment_setup_captures carry its id, and a submission without them says only that a save happened, while captures without it lose which groups were entered together in one act. Its disposition must therefore follow whatever treatment_setup_captures and treatment_setup_readings are given, and this lane was not asked to make that product decision. PROVENANCE: it carries recorded_by_practitioner_id, so it names a practitioner but no client directly - the client is reachable only through session_blocks -> sessions. The retry key is caller-supplied and opaque, and payload_digest is an md5 over the settings payload, not the readings themselves, so neither carries clinical values of its own; both are nonetheless studio-scoped operational metadata rather than anything a client would recognise, which is a reason to think an exported archive wants the captures and readings and not these two columns.",
+  },
+  studio_machine_models: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0435 (machine switches). One row per studio and supported machine model: whether the OWNER has switched that model on for the studio's charting. It is studio-owned configuration, not a treatment record, and nothing in a client's record depends on it (a treatment keeps the machine it was charted with whatever this says). Not exported yet; a studio leaving would want its machine choices listed with the registered machines, which is a later field review.",
+  },
+  studio_machine_default: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0435 (machine switches). One row per studio: which switched-on model a new treatment area starts on (always one, always switched on). Studio-owned configuration, a starting point rather than a record of what was used (what was used is on the treatment). Not exported yet; it belongs with the machine choices in the same later field review.",
+  },
+  studio_machine_setting_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Introduced by migration 0435 (machine switches). An append-only audit log of changes to a studio's machine choices: which model or default changed, the new value, the practitioner account that did it and when, and the creation of a Senior 3G or Junior 3G unit when the owner switches that model on. It carries a user id and a free-form value object, so it must be reviewed field by field before it is dumped raw, which is why it is not exported yet.",
   },
 };
 

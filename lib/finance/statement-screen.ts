@@ -84,10 +84,6 @@ export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) =>
   return v.fee.state === "recorded" ? fmt(v.fee.cents) : "Fee not recorded";
 }
 
-export function visitFeeBasis(v: DocumentVisit | FeeItem): string | null {
-  return feeBasisLabel(v.fee);
-}
-
 export function visitFeeWithBasis(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {
   const basis = feeBasisLabel(v.fee);
   return basis ? `${visitFeeText(v, fmt)} · ${basis}` : visitFeeText(v, fmt);
