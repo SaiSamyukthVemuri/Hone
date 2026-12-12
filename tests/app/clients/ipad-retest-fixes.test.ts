@@ -62,15 +62,15 @@ describe("4. session header", () => {
 });
 describe("5. Client info card", () => {
   it("one card holds birthday + emergency + address with an Edit link", () => {
-    const card = PAGE.slice(PAGE.indexOf(">\n                Client info"), PAGE.indexOf("Pricing moved to the end"));
+    const card = PAGE.slice(PAGE.search(/>\s*Client info\s*</), PAGE.indexOf("Pricing moved to the end"));
     expect(card).toMatch(/ClientBirthdayCard/);
     expect(card).toMatch(/Emergency contact/);
     expect(card).toMatch(/Address/);
     expect(PAGE).toMatch(/Client info\s*<\/h2>[\s\S]{0,400}\/edit/);
   });
-  it("overview order: pinned, allergies, skin, client info", () => {
+  it("overview order: pinned, allergies, client info, skin", () => {
     const o = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
-    const idx = [o.indexOf("{pinnedNotesCard}"), o.indexOf("Allergies"), o.indexOf(">\n              Skin"), o.indexOf("Client info")];
+    const idx = [o.indexOf("{pinnedNotesCard}"), o.indexOf("Allergies"), o.search(/>\s*Client info\s*</), o.search(/>\s*Skin\s*<\/h2>/)];
     for (let i = 1; i < idx.length; i++) expect(idx[i]).toBeGreaterThan(idx[i - 1]);
   });
 });

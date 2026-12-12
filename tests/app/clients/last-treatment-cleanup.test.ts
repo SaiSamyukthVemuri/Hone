@@ -306,19 +306,19 @@ describe("Client info birthday row", () => {
     expect(BIRTHDAY).toMatch(/realYear/);
   });
 
-  it("overview order holds: pinned notes, allergies, skin, client info", () => {
+  it("overview order holds: pinned notes, allergies, client info, skin", () => {
     const overview = PAGE.slice(
       PAGE.indexOf('{activeTab === "overview"'),
       PAGE.indexOf('{activeTab === "messages"'),
     );
     const pinned = overview.indexOf("{pinnedNotesCard}");
     const allergies = overview.indexOf("Allergies");
-    const skin = overview.indexOf(">\n              Skin");
+    const skin = overview.search(/>\s*Skin\s*<\/h2>/);
     const info = overview.indexOf("Client info");
     expect(pinned).toBeGreaterThan(-1);
     expect(allergies).toBeGreaterThan(pinned);
-    expect(skin).toBeGreaterThan(allergies);
-    expect(info).toBeGreaterThan(skin);
+    expect(info).toBeGreaterThan(allergies);
+    expect(skin).toBeGreaterThan(info);
   });
 });
 
