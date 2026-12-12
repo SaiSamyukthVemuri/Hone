@@ -278,8 +278,7 @@ export async function convertAreaToMultiplexAction(input: {
       return adoptExistingReplacement({ supabase, studioId: studio.id, input, oldId: old.id, targetId: liveTwins[0].id as string, payload, withSetup });
     }
   }
-  // The earlier area is already retired and no live replacement pairs with it: the switch finished in
-  // another tab and its MultiPlex area was then removed. A Save from a stale tab must not recreate it.
+  // Constraint: a stale tab must not recreate a MultiPlex area that was switched and then removed.
   if (old.deleted_at !== null) return { ok: false, error: ALREADY_SWITCHED };
 
   const generation = claims.length > 0 ? Math.max(...claims.map((c) => c.generation ?? 0)) + 1 : 0;
