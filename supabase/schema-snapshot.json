@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 327,
+    "count": 328,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "0193a97bf6e7774b277a389db6f95ed9d3e8a97425c0f60ac6addf695a1713fd"
+    "sha256": "9859d4f8e1b635c5745f36aff808aa5507fa18e670e0a97b77263c6dc514e122"
   },
   "public": {
     "tables": [
@@ -464,6 +464,7 @@
       "hone_pending_invitation_origin_guard",
       "hone_revoke_team_invitations_on_purchase",
       "hone_set_cancel_schedule",
+      "hone_signup_currency",
       "hone_stamp_signup_consent",
       "hone_studio_name_is_reserved",
       "hone_studio_slug_is_reserved",
