@@ -630,7 +630,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/booking/page-review.ts",
     purpose: "Public booking page robots: is this self-serve studio's page still awaiting an operator review (0437, AUD1878-07)?",
-    why: "Session-less public page with no RLS identity; studio_booking_page_reviews is service-role only (0437). It reads one boolean-like column for the studio named by the page's own slug and returns only noindex or nothing.",
+    why: "Session-less public page with no RLS identity; studio_booking_page_reviews is service-role only (0437). It reads one boolean-like column for the studio named by the page's own slug and returns only noindex or nothing. When that studio has no review row, it checks only whether the same slug's studio has a source='paid' studio_welcome_emails row (service-role only, 0430), so a paid studio provisioned before 0437 stays noindex (Codex P2).",
     scopeGuard: ".eq(\"studios.slug\", slug)",
   },
   {
