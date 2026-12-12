@@ -44,7 +44,8 @@ export type SmsPermissionFacts = {
 
 export type SmsVerdictReason = "invalid_phone" | "stopped" | "needs_fresh_consent" | "needs_renewed_consent" | "no_consent_for_purpose";
 
-export const RENEWAL_REQUIRED_VERSIONS: ReadonlyArray<string> = ["appointment_sms_consent_v2"];
+// Constraint: only #1941's booking form wrote v2; those consents stay valid (operator, 12 Dec).
+export const RENEWAL_REQUIRED_VERSIONS: ReadonlyArray<string> = [];
 export type SmsVerdict = { ok: true } | { ok: false; reason: SmsVerdictReason };
 
 function ms(iso: string | null): number | null {
@@ -94,7 +95,8 @@ export function smsSendVerdict(
   if (facts.purposes.includes(input.purpose)) {
     if (facts.consentVersion !== undefined) {
       const v = facts.consentVersion[input.purpose] ?? null;
-      if (v === null || RENEWAL_REQUIRED_VERSIONS.includes(v)) return { ok: false, reason: "needs_renewed_consent" };
+      // Constraint: a reader older than 0426 reports no version; that is no renewal decision, not a pause.
+      if (v !== null && RENEWAL_REQUIRED_VERSIONS.includes(v)) return { ok: false, reason: "needs_renewed_consent" };
     }
     return { ok: true };
   }

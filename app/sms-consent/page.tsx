@@ -162,9 +162,8 @@ export default function SmsConsentPage() {
         Consent given before this version was given under <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V1}</strong>, which read: &ldquo;
         {APPOINTMENT_SMS_CONSENT_V1.label}&rdquo; with the note &ldquo;{APPOINTMENT_SMS_CONSENT_V1.helper}&rdquo; That earlier consent is
         not widened by the newer wording. Consent given under <strong>{APPOINTMENT_SMS_CONSENT_VERSION_V2}</strong> read &ldquo;Text me
-        appointment confirmations and reminders from Hone on behalf of [studio].&rdquo; It is kept exactly as given; because it named Hone
-        rather than the studio as the sender, those texts pause until the client agrees to the current wording themselves, on a booking
-        form or on a request their studio sends them.
+        appointment confirmations and reminders from Hone on behalf of [studio].&rdquo; It is kept exactly as given and stays valid for
+        the appointment texts it named.
       </P>
 
       <H2 id="waitlist-opt-in">Where and how a person opts in: waitlist texts</H2>
