@@ -199,11 +199,13 @@ $$;
 
 -- What an inbound START to this number did to waitlist texts (Sam, 7 Dec 2026: the START reply says exactly what happened). The studio
 -- is the one holding exactly one ACTIVE sender with this number (as sms_help_studio_for_number). One row per open entry with a number;
--- the application matches the number (one TypeScript law) and reads the STOP ledger itself. texts_agreed: consent given and the mobile
--- verified. email_only: the entry's latest choice. No STOP fact.
+-- the application matches the number (one TypeScript law) and reads the STOP ledger itself. The entry's consent, row opt-out and
+-- mobile-verified times go to the application, which judges them with the one rule waitlist delivery uses (review P2: a START reply
+-- must say what delivery will do). email_only: the entry's latest choice. No STOP fact.
 create or replace function public.waitlist_start_reply_entries(
   p_sender text
-) returns table (studio_id uuid, phone text, texts_agreed boolean, email_only boolean)
+) returns table (studio_id uuid, phone text, sms_consent_at timestamptz, sms_opted_out_at timestamptz, mobile_verified_at timestamptz,
+                  email_only boolean)
 language sql
 stable
 security definer
@@ -211,7 +213,9 @@ set search_path = pg_catalog, pg_temp
 as $$
   select e.studio_id,
          e.phone,
-         e.sms_consent_at is not null and e.mobile_verified_at is not null,
+         e.sms_consent_at,
+         e.sms_opted_out_at,
+         e.mobile_verified_at,
          coalesce((
            select r.choice = 'email_only'
              from public.waitlist_sms_reconsent_events r

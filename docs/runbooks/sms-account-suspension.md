@@ -87,9 +87,12 @@ For those, remove the studio from the allowlist (2b), which gates both for every
 
 ### 2b. Narrow the allowlist (needs a redeploy)
 
-`HONE_SMS_STUDIO_ALLOWLIST` (`lib/sms/studio-allowlist.ts`) is a strict, comma-separated list of studio UUIDs. It is fail-closed:
+`HONE_SMS_STUDIO_ALLOWLIST` (`lib/sms/studio-allowlist.ts`) is a strict, comma-separated list of studio UUIDs. What unset means
+depends on what it gates:
 
-- unset or malformed means no studio is on the list.
+- **Texts from Hone's shared number:** unset or empty keeps every studio on the shared number (production's rule until the
+  shared-sender change makes unset fail closed). A malformed value refuses every studio and raises a critical alert.
+- **Verify starts and provisioning test texts:** unset, empty or malformed means no studio is on the list.
 
 It ships with the studio allowlist change (#1998). Until that change is deployed, this lever does not exist.
 
@@ -164,7 +167,7 @@ The list is append-only.
 
 A STOP blocks texts to that phone from the number it was sent to, and a START to the same number lifts it (Sam, 11 Dec 2026). A STOP
 to Hone's shared number does not block a studio's own number, and a STOP to one studio's number does not block another studio.
-Waitlist texts are the exception: any STOP still stops them from every studio. A STOP whose number is unknown blocks every number and
+Waitlist texts follow the same rule: a STOP stops them from that number only, and a START to the same number turns them back on. A STOP whose number is unknown blocks every number and
 no START lifts it. When a studio is deleted, a STOP sent to its former number stays keyed to that number and blocks nothing else.
 
 ## 3. What clients and studios experience

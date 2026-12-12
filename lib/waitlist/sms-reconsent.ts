@@ -39,7 +39,8 @@ async function resolveLink(db: Db, readStudio: StudioReader, token: string, now:
   const studio = await readStudio(v.studioId);
   if (!studio) return null;
   const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], v.studioId);
-  const senderNumber = sender.ok && sender.senderE164 ? formatSmsSenderNumber(sender.senderE164) : null;
+  // Constraint: 0428 records a choice only for a studio's own number, so the shared sender offers no page.
+  const senderNumber = sender.ok && sender.source === "studio" && sender.senderE164 ? formatSmsSenderNumber(sender.senderE164) : null;
   if (!senderNumber) return null;
   return {
     studioId: v.studioId,
@@ -110,7 +111,7 @@ export async function offerWaitlistReconsentLink(
 ): Promise<string | null> {
   const work = (async (): Promise<string | null> => {
     const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], scope.studioId);
-    if (!sender.ok || !sender.senderE164) return null;
+    if (!sender.ok || sender.source !== "studio" || !sender.senderE164) return null;
     const entry = await readReconsentEntry(db, scope);
     const e164 = entry ? normalizePhoneForSms(entry.phone) : null;
     if (!entry || !e164) return null;
