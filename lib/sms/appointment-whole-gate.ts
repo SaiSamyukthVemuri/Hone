@@ -35,14 +35,5 @@ export function appointmentWholeGate(input: WholeGateInput & { smsType: SmsType 
     purpose: purposeForSmsType(input.smsType),
     sender: input.sender,
     rowStopAt,
-    rowConsentAt: input.client.sms_consent_at ?? null,
-    now: input.now,
-  });
-}
-
-export function graceSendsAppointmentText(input: WholeGateInput): boolean {
-  return APPOINTMENT_SMS_TYPES.some((smsType) => {
-    const v = appointmentWholeGate({ ...input, smsType });
-    return v.ok && "grace" in v && v.grace === true;
   });
 }

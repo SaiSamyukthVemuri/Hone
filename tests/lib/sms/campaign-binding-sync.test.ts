@@ -18,7 +18,7 @@ const QE = `QE${"b".repeat(32)}`;
 const T1 = "2026-12-01T00:00:00+00:00";
 type Binding = { sender_id: string; phone_number: string; messaging_service_sid: string; campaign_sid: string | null; campaign_status: string; checked_at: string };
 type Sender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
-function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: boolean; writeFails?: boolean } = {}) {
+function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: boolean; writeFails?: boolean; ownNumberKeyword?: boolean } = {}) {
   const senders: Sender[] = init.senders ?? [{ id: SENDER_ID, status: "active", phone_number: PHONE, messaging_service_sid: MG }];
   let binding: Binding | null = init.binding ?? null;
   const writes: Array<Record<string, unknown>> = [];
@@ -62,6 +62,9 @@ function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: b
         return Promise.resolve({ data: { phone: "+16475550123", purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] }, error: null });
       }
       if (fn === "waitlist_prospect_suppression_candidates") return noOptOuts();
+      if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
+      if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
+      if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: init.ownNumberKeyword === true, error: null });
       return Promise.resolve({ data: true, error: null });
     },
     from(table: string) {
@@ -220,8 +223,8 @@ describe("a downgrade stops sends through 0423", () => {
       intakeUrl: null,
       manageUrl: null,
     } as never);
-  it("verified sends; the carrier suspends the campaign; the next check records it and the next text is not sent", async () => {
-    const d = db();
+  it("verified sends; the carrier suspends the campaign; once a STOP stands on the studio's own number, the next text is not sent", async () => {
+    const d = db({ ownNumberKeyword: true });
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect((await send(d.admin)).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -229,7 +232,19 @@ describe("a downgrade stops sends through 0423", () => {
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
     expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });  it("verified sends; the carrier suspends the campaign; with no keyword on its own number the studio falls back to the shared sender, never its suspended number", async () => {
+    const d = db();
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
+    expect((await send(d.admin)).ok).toBe(true);
+    provider.script.campaigns = { [MG]: { campaignSid: QE, status: "SUSPENDED" } };
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
+    expect((await send(d.admin)).ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const second = new URLSearchParams(String((fetchMock.mock.calls[1]![1] as { body: unknown }).body));
+    expect(second.get("From")).toBe(process.env.TWILIO_FROM_NUMBER);
+    expect(second.get("MessagingServiceSid")).toBeNull();
   });
+
 });
 describe("the sweep", () => {
   it("checks each studio with an active sender and counts outcomes", async () => {

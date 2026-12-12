@@ -40,17 +40,7 @@ describe("the chart card", () => {
     expect(html(null)).toBe("");
     expect(html("needs_fresh_consent")).toContain('id="text-consent"');
   });
-  it("the Clients page's grace notice links each listed client to that card, on the Messages tab where it renders", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { resolveProfileTab } = await import("@/lib/clients/profile-tabs");
-    const href = /requestConsentHref=\{\(id\) => `\/clients\/\$\{id\}([^`]*)`\}/.exec(readFileSync("app/(app)/clients/page.tsx", "utf8"))?.[1];
-    expect(href).toBeDefined();
-    const url = new URL(`https://hone.test/clients/c1${href}`);
-    expect(url.hash).toBe("#text-consent");
-    expect(resolveProfileTab(url.searchParams.get("tab"), { isOwner: false })).toEqual({ tab: "messages", denied: false });
-    expect(readFileSync("app/(app)/clients/[id]/page.tsx", "utf8")).toMatch(/activeTab === "messages" && \(\s*<>\s*<TextConsentRequestCard/);
-  });
-  it("a client on the legacy grace still reads as needing fresh consent (the grace keeps texts going; it is not consent)", async () => {
+  it("a row-only consent that was not carried over reads as needing fresh consent", async () => {
     expect(await state({ ...base, purposes: [], unwordedConsent: true })).toBe("needs_fresh_consent");
   });
   it("without an email it explains instead of offering a button that cannot work", () => {
@@ -87,26 +77,11 @@ describe("a practitioner's withdrawal offers no consent request", () => {
     expect(await read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, stopped).run()).toBeNull();
   });
 });
-describe("the chart card during the legacy-consent grace", () => {
-  const html = (graceUntilLabel: string | null) =>
-    renderToStaticMarkup(createElement(TextConsentRequestCard, { clientId: "c1", state: "needs_fresh_consent", clientHasEmail: true, graceUntilLabel }));
-  it("on grace: says texts continue until the date, never 'paused', and still offers the request", () => {
-    const h = html("February 7, 2027");
-    expect(h).toContain("Appointment texts continue through February 7, 2027 under this client’s earlier consent.");
-    expect(h).toContain("After that, appointment messages go by email until the client agrees.");
-    expect(h).not.toContain("Texts paused");
-    expect(h).not.toContain("Appointment messages go by email until the client agrees.");
-    expect(h).toContain("Request text consent");
-  });
-  it("off grace: unchanged", () => {
-    const h = html(null);
+describe("the chart card (option A: no grace window)", () => {
+  it("says texts are paused and offers the request", () => {
+    const h = renderToStaticMarkup(createElement(TextConsentRequestCard, { clientId: "c1", state: "needs_fresh_consent", clientHasEmail: true }));
     expect(h).toContain("Texts paused: this client&#x27;s earlier text consent has no recorded wording");
     expect(h).toContain("Appointment messages go by email until the client agrees.");
-  });
-  it("the chart page passes the grace date it read through the send path's verdict", async () => {
-    const { readFileSync } = await import("node:fs");
-    const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
-    expect(page).toContain('graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone || "UTC") : null}');
-    expect(page).toContain('<LegacyGraceBadge until={graceUntil} timeZone={studio.timezone || "UTC"} />');
+    expect(h).not.toMatch(/continue through/);
   });
 });

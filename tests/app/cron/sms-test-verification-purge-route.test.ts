@@ -38,6 +38,19 @@ describe("sms-test-verification-purge cron", () => {
     expect(await res.json()).toEqual({ ok: true, purged: 3 });
     expect(h.calls).toEqual(["purge_expired_studio_sms_test_verifications"]);
   });
+  it("review P1 (deploy before apply): before 0429 is applied the run is skipped with 200, and logged", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    h.answer = { data: null, error: { code: "PGRST202", message: "Could not find the function public.purge_expired_studio_sms_test_verifications without parameters in the schema cache", hint: null } };
+    const res = await GET(req(`Bearer ${SECRET}`));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, skipped: "not_applied" });
+    expect(log.mock.calls.map((c) => JSON.parse(String(c[0])).event)).toContain("sms_test_verification_purge_not_applied");
+    log.mockRestore();
+  });
+  it("a missing-object error that names another function still fails (only this command may read as not applied)", async () => {
+    h.answer = { data: null, error: { code: "PGRST202", message: "Could not find the function public.some_other_command without parameters in the schema cache", hint: null } };
+    expect((await GET(req(`Bearer ${SECRET}`))).status).toBe(500);
+  });
   it("a failed or unrecognised answer is non-200 so the run shows as failed", async () => {
     h.answer = { data: null, error: { code: "42501" } };
     expect((await GET(req(`Bearer ${SECRET}`))).status).toBe(500);

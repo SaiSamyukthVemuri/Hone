@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 323,
+    "count": 324,
     "last": "0458_studio_sms_toll_free_approval.sql",
-    "sha256": "0a252c89ad67ada567fc42a1bcf83ec426e2f27ee7c91e5f9307e74b7329318a"
+    "sha256": "4a2224216f85b6666925f263059545577c7a34702bd3926e29ec026c18a3b455"
   },
   "public": {
     "tables": [
@@ -95,6 +95,7 @@
       "record_keeping_disinfectants",
       "record_keeping_exposure_incidents",
       "record_keeping_sterile_items",
+      "sale_tax_lines",
       "service_practitioners",
       "services",
       "session_audit",
@@ -658,6 +659,7 @@
       "revoke_waitlist_preference_grant",
       "run_waitlist_retention_cleanup",
       "sale_tax_columns_guard",
+      "sale_tax_lines_guard",
       "save_cancellation_fee_rules",
       "save_client_card_on_file",
       "save_client_card_on_file_ordered",
@@ -750,6 +752,8 @@
       "studio_named_stripe_accounts",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
+      "studio_sale_tax",
+      "studio_sale_tax_from_collected",
       "studio_sms_campaign_sweep_batch",
       "studio_sms_lease_window",
       "studio_sms_pause_events_guard",
@@ -760,6 +764,7 @@
       "studio_sms_senders_refuse_platform_number",
       "studio_sms_senders_server_timestamps",
       "studio_sms_senders_transition_guard",
+      "studio_sms_shared_fallback_refused",
       "studio_tax_active",
       "studio_tax_current",
       "studio_tax_settings_guard",

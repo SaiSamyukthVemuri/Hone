@@ -36,6 +36,7 @@
    - The tax covered so far is `round_half_up(amount refunded so far × sale tax / sale total)`.
    - This step's share is that figure minus what earlier steps already took, spread across the lines in proportion to the tax each line still has, using the same largest-remainder rule.
    - When the refunds reach the sale total, all the tax has been reversed. The tax reversed can never exceed what the sale carried, and the subtotal of a share is never negative.
+   - Not built yet: until a refund records its reversed tax and a reduced bill keeps its tax split, migration `0446` refuses a price reduction on a bill with tax recorded (`tax_reduction_unsupported`). Returning a payment without changing the price is still allowed. The tax reversal is tracked in Linear (HON-236).
 5. **Which taxes apply.** A tax applies when its period covers the sale's tax date, with both the from and to dates counted, and the item is assigned to it. A date that cannot be read means no tax applies. Choosing which date counts as the tax date is up to the caller.
 6. **With no tax lines** the total is exactly the price minus the discount, which is today's behaviour.
 

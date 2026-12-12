@@ -5,9 +5,9 @@
 -- (set_studio_sms_pause(..., false, ...)), with a reason, so the history records who lifted it.
 --
 -- AFTER THIS ROLLBACK the platform-number list (and its refusal) is gone, so a studio could claim Hone's shared number, and a STOP or
--- START to that number would then act on the studio's sender too. Roll back only with that understood. Backfilled STOPs already
--- attributed to the shared number stay attributed (the ledger is append-only); the record of which number was named is dropped, and
--- an application that reads it refuses the shared fallback until it is rolled back too.
+-- START to that number would then act on the studio's sender too. Roll back only with that understood. The attribution is UNDONE:
+-- every backfilled pre-stack STOP that attribute_legacy_sms_stops gave the named number gets its NULL sender back (it blocks every
+-- number again, as before 0427), with the ledger guard disabled for that one update only; no other row changes.
 begin;
 set local lock_timeout = '5s';
 
@@ -82,6 +82,25 @@ begin
   end if;
 end;
 $src$;
+do $$
+declare
+  v_named text;
+begin
+  if to_regclass('public.sms_legacy_stop_attribution') is null then
+    return;
+  end if;
+  select a.sender_e164 into v_named from public.sms_legacy_stop_attribution a;
+  if v_named is null then
+    return;
+  end if;
+  lock table public.sms_keyword_events in share row exclusive mode;
+  alter table public.sms_keyword_events disable trigger sms_keyword_events_row_guard;
+  update public.sms_keyword_events k
+     set sender_e164 = null
+   where k.kind = 'stop' and k.source = 'legacy_row_opt_out' and k.sender_e164 = v_named;
+  alter table public.sms_keyword_events enable trigger sms_keyword_events_row_guard;
+end $$;
+drop function if exists public.studio_sms_shared_fallback_refused(uuid);
 drop function if exists public.sms_legacy_stop_sender();
 drop function if exists public.attribute_legacy_sms_stops(text, text);
 drop table if exists public.sms_legacy_stop_attribution;

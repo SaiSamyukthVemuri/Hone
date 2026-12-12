@@ -17,18 +17,11 @@ export default async function TextConsentPage({ params }: { params: Promise<{ to
         {loaded.ok ? (
           <>
             <StudioLinkHeader studioName={loaded.studioDisplayName} purpose="consent" />
-            {loaded.graceLastDay ? (
-              <p className="text-[16px] leading-relaxed">
-                {loaded.studioDisplayName} would like to text your number {loaded.maskedPhone} about your appointments. They need your
-                agreement to text you under their current wording. Your appointment texts continue through {loaded.graceLastDay}. After that they stop, and appointment messages come by email, until you tick the box and save.
-              </p>
-            ) : (
-              <p className="text-[16px] leading-relaxed">
-                {loaded.studioDisplayName} would like to text your number {loaded.maskedPhone} about your appointments. Their texting wording
-                has changed, so they are asking you to agree again. Nothing changes unless you tick the box and save; until then, appointment
-                messages come by email.
-              </p>
-            )}
+            <p className="text-[16px] leading-relaxed">
+              {loaded.studioDisplayName} would like to text your number {loaded.maskedPhone} about your appointments. Their texting wording
+              has changed, so they are asking you to agree again. Nothing changes unless you tick the box and save; until then, appointment
+              messages come by email.
+            </p>
             <TextConsentForm token={token} studioName={loaded.studioDisplayName} />
           </>
         ) : (

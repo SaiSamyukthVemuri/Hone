@@ -48,7 +48,12 @@ async function lookupPerSenderStop(
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
     readSmsPermissionFacts(admin, null, phone),
   ]);
-  if (!clients.ok || !prospects.ok || !facts.ok) return { ok: false };
+  if (!clients.ok || !prospects.ok) return { ok: false };
+  // Constraint: before 0410 is applied, production's rule: any opted-out row for the phone suppresses.
+  if (!facts.ok && facts.notApplied) {
+    return { ok: true, suppressed: isPhoneSuppressedPhoneWide({ candidates: [...clients.candidates, ...prospects.candidates], phone }) };
+  }
+  if (!facts.ok) return { ok: false };
   const keywords = facts.facts.phone ? facts.facts.keywords : [];
   if (stopBlocks(keywords, sender)) return { ok: true, suppressed: true };
   const clientRows = optedOutRowsForPhone({ candidates: clients.candidates, phone });

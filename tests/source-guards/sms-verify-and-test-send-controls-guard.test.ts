@@ -31,7 +31,7 @@ describe("Twilio Verify challenges", () => {
     const src = read("lib/waitlist/mobile-verification-flow.ts");
     const body = src.slice(src.indexOf("export async function runStartMobileVerification"));
     const gate = body.indexOf(
-      "if (!studioMaySendSms(context.studioId) && !(await studioHasApprovedOwnSender(context.studioId))) {\n    return afterResolution(false);",
+      'if (sharedSenderPermission(context.studioId) !== "allowed" && !(await studioHasApprovedOwnSender(context.studioId))) {\n    return afterResolution(false);',
     );
     expect(gate).toBeGreaterThan(body.indexOf("const context = await resolve(authorization);"));
     expect(gate).toBeLessThan(body.indexOf("startMobileVerification("));

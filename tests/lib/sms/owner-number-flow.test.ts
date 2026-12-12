@@ -67,7 +67,7 @@ function asState(row: Row): StudioSmsSenderState {
 }
 const card = (row: Row | undefined, approval: SenderApproval = "unknown") => {
   const view = presentSenderStatus({ ok: true, sender: row ? asState(row) : null }, approval);
-  return { view, html: renderToStaticMarkup(createElement(SmsSenderStatusCard, { view }) as ReactNode), picker: pickerVisibility(view.tone) };
+  return { view, html: renderToStaticMarkup(createElement(SmsSenderStatusCard, { view }) as ReactNode), picker: pickerVisibility(view.tone, "fake") };
 };
 async function chooseAndProvision(script: FakeProviderScript = {}) {
   const provider = new FakeSmsProvisioningProvider(script);

@@ -13,6 +13,7 @@ import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
 import { pickerVisibility, resumableAttempt } from "@/lib/sms/sender-picker-copy";
 import { senderPricing } from "@/lib/sms/sender-pricing";
+import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -36,7 +37,7 @@ export default async function TextMessagingSetupPage() {
       )
     : { approval: "unknown" as const, texting: "none" as const, reason: null };
   const view = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
-  const visibility = pickerVisibility(view.tone);
+  const visibility = pickerVisibility(view.tone, pickerProviderKind(process.env));
 
   return (
     <section className="flex flex-col gap-8">

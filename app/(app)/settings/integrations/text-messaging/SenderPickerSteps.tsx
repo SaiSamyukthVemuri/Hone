@@ -175,6 +175,7 @@ const NOTICE: Record<Exclude<ReturnType<typeof pickerVisibility>, "picker">, { s
   },
   in_progress: { step: "in-progress", text: "Number setup is in progress for this studio. Check back in a minute." },
   unavailable: { step: "unavailable", text: "The sending number's status could not be read, so setup is not offered right now. Reload to try again." },
+  provisioning_off: { step: "provisioning-off", text: "Choosing a sending number of your own is not open yet. Your texts are not affected." },
 };
 
 export function PickerUnavailableNotice({ visibility }: { visibility: Exclude<ReturnType<typeof pickerVisibility>, "picker"> }) {

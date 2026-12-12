@@ -42,6 +42,7 @@ type SenderRead = { data: unknown; error: unknown };
 let senderRead: SenderRead;
 let pauseRead: SenderRead;
 let legacyRead: SenderRead;
+let fallbackRead: SenderRead;
 let ledgerKeywords: unknown[] = [];
 const rpcs: string[] = [];
 const posts: URLSearchParams[] = [];
@@ -61,6 +62,7 @@ const admin = {
     if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve(senderRead);
     if (fn === "studio_sms_pause_state") return Promise.resolve(pauseRead);
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
+    if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve(fallbackRead);
     const permission = permissionRpc(fn, args);
     if (permission && fn === "sms_send_permission_facts") {
       return Promise.resolve({ ...permission, data: { ...(permission.data as object), keywords: ledgerKeywords } });
@@ -81,6 +83,7 @@ beforeEach(() => {
   senderRead = { data: [], error: null };
   pauseRead = { data: { paused: false }, error: null };
   legacyRead = { data: { sender: null }, error: null };
+  fallbackRead = { data: false, error: null };
   ledgerKeywords = [];
   for (const k of ENV_KEYS) delete process.env[k];
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = LISTED;
@@ -131,6 +134,34 @@ function invitation(studioId: string) {
   });
 }
 const sentFrom = () => posts.map((p) => ({ from: p.get("From"), service: p.get("MessagingServiceSid") }));
+
+describe("review P1 consequence: a studio whose own number has a keyword row never falls back to the shared number (STOP is per number)", () => {
+  it("own number never used (no keyword row): the studio keeps the shared sender while its approval is pending, allowlist unset or listed", async () => {
+    for (const list of [undefined, LISTED]) {
+      if (list === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
+      else process.env[SMS_STUDIO_ALLOWLIST_ENV] = list;
+      expect(await resolveStudioSmsSender(admin, LISTED), String(list)).toMatchObject({ ok: true, source: "shared", senderE164: SHARED_FROM });
+    }
+  });
+  it("own number has a keyword row (it sent, a STOP was carried to it or sent to it): no shared fallback in either allowlist mode, and nothing is posted", async () => {
+    fallbackRead = { data: true, error: null };
+    for (const list of [undefined, LISTED]) {
+      if (list === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
+      else process.env[SMS_STUDIO_ALLOWLIST_ENV] = list;
+      expect(await resolveStudioSmsSender(admin, LISTED), String(list)).toEqual({ ok: false, reason: "no_active_sender" });
+    }
+    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(posts).toEqual([]);
+  });
+  it("an unreadable answer fails closed; only the named function missing reads as not applied (allow)", async () => {
+    for (const read of [{ data: null, error: { code: "08006", message: "connection" } }, { data: "x", error: null }]) {
+      fallbackRead = read;
+      expect(await resolveStudioSmsSender(admin, LISTED), JSON.stringify(read)).toEqual({ ok: false, reason: "read_failed" });
+    }
+    fallbackRead = { data: null, error: { code: "PGRST202", message: "Could not find the function public.studio_sms_shared_fallback_refused(p_studio_id) in the schema cache", hint: null } };
+    expect(await resolveStudioSmsSender(admin, LISTED)).toMatchObject({ ok: true, source: "shared" });
+  });
+});
 
 describe("(a) an allowlisted studio with no sender row keeps texting from the shared sender", () => {
   it("the resolver answers with the shared From number and no Messaging Service", async () => {
@@ -193,13 +224,24 @@ describe("(b) a studio neither allowlisted nor holding an approved sender skips,
     expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
     expect(posts).toEqual([]);
   });
-  it("an unset or malformed allowlist gives nobody the shared sender", async () => {
-    for (const value of [undefined, "", `${LISTED},`, "*"]) {
+  it("review P1 (no env var in the same deploy): an UNSET or empty allowlist is production's rule today, so every studio keeps the shared sender", async () => {
+    for (const value of [undefined, ""]) {
       if (value === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
       else process.env[SMS_STUDIO_ALLOWLIST_ENV] = value;
-      expect(await resolveStudioSmsSender(admin, LISTED), String(value)).toEqual({ ok: false, reason: "no_active_sender" });
+      for (const studio of [LISTED, UNLISTED]) {
+        expect(await resolveStudioSmsSender(admin, studio), `${String(value)} ${studio}`).toMatchObject({ ok: true, source: "shared", messagingServiceSid: null });
+      }
     }
   });
+  it("a SET but malformed allowlist gives nobody the shared sender (fails closed) and logs it", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const value of [`${LISTED},`, "*"]) {
+      process.env[SMS_STUDIO_ALLOWLIST_ENV] = value;
+      expect(await resolveStudioSmsSender(admin, LISTED), value).toEqual({ ok: false, reason: "no_active_sender" });
+    }
+    expect(errors.mock.calls.map((c) => JSON.parse(String(c[0])).event)).toContain("sms_studio_allowlist_malformed");
+  });
+
 });
 
 describe("(c) an approved sender wins over the shared sender", () => {
@@ -224,16 +266,19 @@ describe("(c) an approved sender wins over the shared sender", () => {
   });
 });
 
-describe("(e) a deploy that sets TWILIO_MESSAGING_SERVICE_SID turns the shared sender off", () => {
+describe("(e) review P1: a deploy that has TWILIO_MESSAGING_SERVICE_SID set keeps the shared sender, in production's own form", () => {
   const ENV_SERVICE = `MG${"e".repeat(32)}`;
   beforeEach(() => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = ENV_SERVICE;
   });
-  it("an allowlisted studio with no sender row skips, even with a usable TWILIO_FROM_NUMBER, and nothing is posted", async () => {
-    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: false, reason: "no_active_sender" });
-    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
-    expect(await invitation(LISTED)).toEqual({ state: "skipped", reason: "no_approved_sender" });
-    expect(posts).toEqual([]);
+  it("a studio with no sender row sends through the env Messaging Service with no From, exactly as production does today", async () => {
+    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: true, source: "shared", messagingServiceSid: ENV_SERVICE, senderE164: null });
+    expect(await reminder(LISTED)).toMatchObject({ ok: true });
+    expect(await invitation(LISTED)).toMatchObject({ state: "accepted" });
+    expect(sentFrom()).toEqual([
+      { from: null, service: ENV_SERVICE },
+      { from: null, service: ENV_SERVICE },
+    ]);
   });
   it("a studio with an approved row still sends from its own row, never from the env Messaging Service", async () => {
     senderRead = { data: [STUDIO_ROW], error: null };

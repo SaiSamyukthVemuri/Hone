@@ -145,8 +145,8 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(action).toMatch(/sms_consent_at, sms_opted_out_at, sms_opt_out_source`\)\s*\.eq\("studio_id", studio\.id\)/);
     expect(action).toContain("sms_opt_out_source: clientSmsOptOutSource,");
   });
-  it("no approved sender: skipped 'no_approved_sender', no permission read, no claim, no request, no fallback to Hone's number", async () => {
-    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
+  it("no approved sender and not on a SET allowlist: skipped 'no_approved_sender', no permission read, no claim, no request, no fallback to Hone's number", async () => {
+    vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", "33333333-3333-4333-8333-333333333333");
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, []);
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(rpcs).toEqual([]);
