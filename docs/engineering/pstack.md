@@ -62,8 +62,10 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   competing designs, a model panel, formal verification, or new process tooling.
   Substantive bugs should have a reproducer before the fix when feasible.
 - **Types and scope.** Name the data shape before changing logic across a
-  boundary. Prefer one clear owner and the smallest verifiable change. Delete
-  obsolete paths when the intended change permits it.
+  boundary. Prefer one clear owner and the smallest complete, correct change:
+  add no unrequested tests (a fix keeps its regression test), docs,
+  abstractions, refactors or unrelated edits. Delete obsolete paths when the
+  intended change permits it.
 - **Comments (no-comments).** Run the no-comments skill as a cleanup step on the
   files a PR already touches, never as a repo-wide sweep (operator decision,
   2026-12-06). Remove redundant or stale comments only where the deletion is
