@@ -15,6 +15,8 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import * as untypedBrowserGroups from "../../scripts/browser-groups.mjs";
+// @ts-expect-error - .mjs utilities ship without type declarations
+import * as untypedLaneBudget from "../../scripts/ci/lane-time-budget.mjs";
 
 // Real-time bound, intrinsic: these cases spawn real `git`/`node` subprocesses
 // and scan the checkout, which measured 5-11 s each on a loaded host against
@@ -35,6 +37,12 @@ const BG = untypedBrowserGroups as {
   TARGETED_SPECS_PER_SHARD: number;
   BROWSER_GROUPS: Record<string, { specs: string[] }>;
   specsForGroups: (groups: string[]) => string[];
+};
+
+const LANE_BUDGET = untypedLaneBudget as {
+  laneForArtifact: (artifact: string) => string | null;
+  POLICY: { threshold: number; floorSeconds: number; minFactorKeys: number; runnerQuantile: number; upperQuantile: number; factorBand: [number, number]; smallLaneSeconds: number; smallLaneMinDeltaSeconds: number };
+  LANES: Record<string, { minDeltaSeconds: number; unitMinDeltaSeconds: number | null }>;
 };
 
 const WORKFLOW_DIR = ".github/workflows";
@@ -1569,7 +1577,8 @@ describe("HON-62: the WebKit time-input job is separate, scoped and never requir
       // aggregated either, and validate re-runs its two files.
       // postmerge-proof (HON-73) is push-only and SHADOW: nothing needs it, and
       // tests/ci/postmerge-proof.test.ts pins that no job reads its outputs.
-      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "validate", "webkit-hon-62"].sort(),
+      // unit-time-budget (PR #2107) is the unit lane's time budget; no job needs it (pinned in the lane time budget suite).
+      ["browser-e2e", "browser-e2e-shard", "canonical-record", "changes", "db-integration", "google-browser-e2e", "mobile-completion-e2e", "payment-browser-e2e", "postmerge-proof", "records-preflight", "storage-photos", "unit-time-budget", "validate", "webkit-hon-62"].sort(),
     );
     for (const [name, def] of Object.entries(jobs)) {
       const needs = ([] as string[]).concat((def as Job).needs ?? []);
@@ -2422,8 +2431,8 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   it("the checkout count across the workflow directory is the reviewed one", () => {
     expect(
       checkoutCount(WORKFLOWS),
-      "9 in ci.yml (the aggregator has none; canonical-record added by #825 6215529089; storage-photos by E-GAPS; webkit-hon-62 by HON-62; records-preflight by CI-COST-02) + 1 in nightly.yml + 1 in restore-drill.yml (DR-01A)",
-    ).toBe(13);
+      "12 in ci.yml (the aggregator has none; canonical-record added by #825 6215529089; storage-photos by E-GAPS; webkit-hon-62 by HON-62; records-preflight by CI-COST-02; unit-time-budget by #2107) + 1 in nightly.yml + 1 in restore-drill.yml (DR-01A)",
+    ).toBe(14);
   });
 
   // -------------------------------------------------------------------------
@@ -3500,5 +3509,141 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     expect(claude).toContain("`@exclusive`");
     expect(claude).toContain("BROWSER_RUNNER_VCPUS");
     expect(claude).toMatch(/re-measure `EXTENDED_SHARDS` and the shard ceilings/);
+  });
+});
+
+describe("lane time budget: every timed lane checks its test time from the JUnit it already wrote", () => {
+  type BudgetStep = { name?: string; id?: string; if?: string; run?: string; uses?: string; env?: unknown; with?: Record<string, unknown>; "continue-on-error"?: unknown };
+  type BudgetJob = { name?: string; needs?: string | string[]; if?: string; permissions?: unknown; outputs?: Record<string, string>; steps?: BudgetStep[] };
+  const doc = yaml.load(CI) as { jobs: Record<string, BudgetJob> };
+  // The budget step sits in the job that ran the tests, except for the unit lane: see BUDGET_JOB.
+  const LANE_OF_JOB: Record<string, { lane: string; tests: string[] }> = {
+    "db-integration": { lane: "db", tests: ["db_tests"] },
+    "browser-e2e-shard": { lane: "browser", tests: ["e2e"] },
+    "payment-browser-e2e": { lane: "payment", tests: ["payment_e2e"] },
+    "mobile-completion-e2e": { lane: "mobile", tests: ["mobile_e2e"] },
+    "google-browser-e2e": { lane: "google", tests: ["google_e2e"] },
+    "storage-photos": { lane: "storage-photos", tests: ["photo_db_cases", "photo_e2e"] },
+    "webkit-hon-62": { lane: "webkit", tests: ["webkit_e2e", "webkit_payment_e2e"] },
+  };
+  // Every heavy lane needs validate to succeed, so a budget step inside validate turned a timing red into skipped heavy lanes.
+  const BUDGET_JOB = "unit-time-budget";
+
+  it("sits in every heavy job that uploads a timing report, just before the upload, gated on every test step passing", () => {
+    const timed = Object.entries(doc.jobs).filter(([, j]) => (j.steps ?? []).some((s) => s.name === "Upload test timing report (JUnit)"));
+    expect(timed.map(([id]) => id).sort()).toEqual([...Object.keys(LANE_OF_JOB), "validate"].sort());
+    for (const [jobId, job] of Object.entries(doc.jobs)) {
+      if (jobId === BUDGET_JOB) continue;
+      const steps = job.steps ?? [];
+      const found = steps.filter((s) => (s.run ?? "").includes("lane-time-budget"));
+      const want = LANE_OF_JOB[jobId];
+      if (!want) {
+        expect(found, jobId).toEqual([]);
+        continue;
+      }
+      expect(found, jobId).toHaveLength(1);
+      const [step] = found;
+      expect(step.name).toBe(`Lane time budget (${want.lane})`);
+      expect(step.run).toBe(`node scripts/ci/lane-time-budget.mjs --lane ${want.lane} junit-results`);
+      expect(step.uses ?? step.env ?? step.with ?? step["continue-on-error"], `${jobId}: a plain node step that can fail the job`).toBeUndefined();
+      expect(step.if, jobId).toMatch(/^\$\{\{ !cancelled\(\) && /);
+      for (const id of want.tests) {
+        expect(step.if, `${jobId}: gated on ${id}`).toContain(`steps.${id}.outcome == 'success'`);
+        const test = steps.findIndex((s) => s.id === id);
+        expect(test, `${jobId}: step id ${id}`).toBeGreaterThanOrEqual(0);
+        expect(steps.indexOf(step)).toBeGreaterThan(test);
+      }
+      const upload = steps.find((s) => s.name === "Upload test timing report (JUnit)")!;
+      expect(steps.indexOf(step), jobId).toBe(steps.indexOf(upload) - 1);
+      const artifact = String(upload.with?.name).replace("${{ matrix.shard }}", "1");
+      expect(LANE_BUDGET.laneForArtifact(artifact), `${jobId}: ${artifact}`).toBe(want.lane);
+    }
+    const browser = doc.jobs["browser-e2e-shard"].steps!.find((s) => s.name === "Lane time budget (browser)")!;
+    expect(browser.if).toContain("steps.native3g.outcome != 'failure'");
+  });
+
+  it("the unit budget is its own job that nothing needs, so a timing red never skips a heavy lane", () => {
+    const job = doc.jobs[BUDGET_JOB];
+    expect(job.name).toBe("lane time budget (unit)");
+    expect(job.needs).toBe("validate");
+    expect(job.if).toBe("${{ !cancelled() && needs.validate.outputs.unit_tests == 'success' }}");
+    expect(doc.jobs.validate.outputs?.unit_tests).toBe("${{ steps.unit_tests.outcome }}");
+    expect(job.permissions, "inherits the top-level contents: read; a same-run download needs no token").toBeUndefined();
+    for (const [id, other] of Object.entries(doc.jobs)) expect(([] as string[]).concat(other.needs ?? []), id).not.toContain(BUDGET_JOB);
+    const steps = job.steps ?? [];
+    expect(steps.map((s) => (s.uses ? s.uses.split("@")[0] : s.run))).toEqual([
+      "actions/checkout",
+      "actions/setup-node",
+      "actions/download-artifact",
+      "node scripts/ci/lane-time-budget.mjs --lane unit junit-results",
+    ]);
+    expect(steps[0].with).toEqual({ "persist-credentials": false });
+    const validateNode = doc.jobs.validate.steps!.find((s) => s.id === "node_setup")!;
+    expect(steps[1].with, "the same Node as validate, and no npm cache: nothing is installed").toEqual({ "node-version": validateNode.with!["node-version"] });
+    const upload = doc.jobs.validate.steps!.find((s) => s.name === "Upload test timing report (JUnit)")!;
+    expect(steps[2].with, "the report validate uploaded, into the directory the checker reads").toEqual({ name: upload.with!.name, path: "junit-results" });
+    expect(LANE_BUDGET.laneForArtifact(String(upload.with!.name))).toBe("unit");
+    expect(steps[3].name).toBe("Lane time budget (unit)");
+    expect(steps[3].if ?? steps[3].env ?? steps[3].with ?? steps[3]["continue-on-error"], "a plain node step that fails the job").toBeUndefined();
+  });
+
+  it("each budget step's comment states the rule from POLICY and LANES, including the fixed factor when too few units measure it", () => {
+    const P = LANE_BUDGET.POLICY;
+    expect([P.runnerQuantile, P.upperQuantile], "the comments call these the median and the upper quartile").toEqual([0.5, 0.75]);
+    const blocks = [...CI.matchAll(/((?:^ {6}#.*\n)+)^ {6}- name: Lane time budget \(([\w-]+)\)$/gm)];
+    expect(blocks.map((m) => m[2]).sort()).toEqual(Object.keys(LANE_BUDGET.LANES).sort());
+    for (const [, comment, lane] of blocks) {
+      const text = comment.replace(/^ *# ?/gm, "").replace(/\n/g, " ");
+      const L = LANE_BUDGET.LANES[lane];
+      expect(text, lane).toContain("the median ratio");
+      expect(text, lane).toContain(`baselined at >= ${P.floorSeconds} s, kept within ${P.factorBand[0]}-${P.factorBand[1]}, and fixed at ${P.factorBand[1]} when fewer than ${P.minFactorKeys} of them ran`);
+      expect(text, lane).toContain(`The lane fails above +${P.threshold * 100}% and +${L.minDeltaSeconds} s over baseline x runner factor while also over baseline x the upper-quartile ratio.`);
+      expect(text, lane).toContain(`A median ratio above ${P.factorBand[1]} is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.`);
+      expect(text, lane).toContain(
+        `With fewer than ${P.minFactorKeys} such units, a lane above ${P.factorBand[1]}x its baseline is not judged either. A lane at or under its baseline in raw seconds never fails, and one whose baseline is under ${P.smallLaneSeconds} s needs +${P.smallLaneMinDeltaSeconds} s over its expected time.`,
+      );
+      expect(text, lane).toContain(
+        L.unitMinDeltaSeconds === null
+          ? "Tests are not judged one at a time."
+          : `A single file fails above +${P.threshold * 100}% and +${L.unitMinDeltaSeconds} s over its own baseline x the upper-quartile ratio.`,
+      );
+    }
+  });
+
+  it("every Playwright config with a JUnit reporter times a test that passed on retry by its passing attempt, and no workflow overrides that", () => {
+    const configs = readdirSync(".").filter((f) => /^playwright[\w.-]*\.config\.ts$/.test(f)).sort();
+    const withJunit = configs.filter((f) => readFileSync(f, "utf8").includes('["junit",'));
+    expect(withJunit).toEqual(["playwright.config.ts", "playwright.google.config.ts", "playwright.mobile.config.ts", "playwright.payment.config.ts"]);
+    for (const f of withJunit) expect(readFileSync(f, "utf8"), f).toMatch(/\["junit", \{[^\]]*\bincludeRetries: true\b[^\]]*\}\]/);
+    for (const f of configs.filter((c) => !withJunit.includes(c))) {
+      const src = readFileSync(f, "utf8");
+      expect(src, `${f} inherits its reporter from a config above`).toMatch(/^import base from "\.\/(playwright\.config|playwright\.payment\.config)";$/m);
+      expect(src, f).toMatch(/^ {2}\.\.\.base,$/m);
+      expect(src, f).not.toMatch(/^ {2}reporter:/m);
+    }
+    // Playwright reads PLAYWRIGHT_JUNIT_INCLUDE_RETRIES before the config option, so a workflow env entry would undo it.
+    for (const [file, body] of readWorkflowDir()) expect(body, file).not.toContain("PLAYWRIGHT_JUNIT_INCLUDE_RETRIES");
+  });
+
+  it("reads local files only: the checker imports no process, network or GitHub client", () => {
+    const src = readFileSync("scripts/ci/lane-time-budget.mjs", "utf8");
+    const imports = [...src.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+    expect(imports.sort()).toEqual(["node:fs", "node:path", "node:url"]);
+    expect(src).not.toMatch(/\bfetch\(|https?:|child_process|\bgh\b/);
+  });
+
+  it("nightly is not budgeted: its shard count differs from the PR lanes the baseline was built from", () => {
+    expect(NIGHTLY).not.toContain("lane-time-budget");
+  });
+
+  it("CLAUDE.md points at the limits in the script and names the one refresh command", () => {
+    const claude = readFileSync("CLAUDE.md", "utf8");
+    expect(claude).toContain("Its limits are `POLICY` and `LANES` in that script, not restated");
+    expect(claude).toContain("`node scripts/ci/lane-time-budget-baseline.mjs --since <merge>`");
+    // The unit budget is its own job; CLAUDE.md must say whether its red blocks a merge, and that follows the ruleset record.
+    const checks = JSON.parse(readFileSync(".github/required-checks.json", "utf8")) as { required: Array<{ name: string }>; not_required: Array<{ name: string }> };
+    const unitRequired = checks.required.some((c) => c.name === "lane time budget (unit)");
+    expect(unitRequired || checks.not_required.some((c) => c.name === "lane time budget (unit)")).toBe(true);
+    expect(claude.includes("**The unit budget is advisory:** `lane time budget (unit)` is not a required\ncheck"), "CLAUDE.md calls the unit budget advisory exactly while it is not required").toBe(!unitRequired);
   });
 });

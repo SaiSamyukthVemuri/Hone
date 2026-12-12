@@ -364,6 +364,9 @@ jobs:
     # workload growth. A ceiling that cannot absorb it reports a slow runner as a
     # broken diff. Commands, test selection and assertions are unchanged.
     timeout-minutes: 25
+    # unit-time-budget reads this, so it budgets the unit tests only when they passed.
+    outputs:
+      unit_tests: ${{ steps.unit_tests.outcome }}
 
     # Dummy / test-safe env values. The build and test harness do not
     # need real Supabase / Stripe / Resend / Twilio / cron credentials
@@ -443,6 +446,7 @@ jobs:
           NODE_OPTIONS: --require ./scripts/block-google-fonts.cjs --max-old-space-size=4096
 
       - name: Unit tests
+        id: unit_tests
         # Same mirror rule. `Lint` runs above with no `if:`, so a lint failure
         # used to skip the entire unit suite — and unit results do not depend
         # on lint, typecheck or the build in any way (vitest runs from source).
@@ -493,6 +497,46 @@ jobs:
           path: junit-results/
           if-no-files-found: ignore
           retention-days: 14
+
+  # The unit lane's time budget, in its own job: every heavy lane needs validate to
+  # succeed, so a timing red inside validate skipped db, browser, payment, mobile,
+  # google, storage and webkit, and failed the browser aggregator closed. Nothing
+  # needs this job. It reads the JUnit validate uploaded, and runs only when the
+  # unit tests passed.
+  unit-time-budget:
+    name: lane time budget (unit)
+    needs: validate
+    if: ${{ !cancelled() && needs.validate.outputs.unit_tests == 'success' }}
+    runs-on: ubuntu-24.04
+    # Target under 1 min: a checkout, Node and one artifact download; nothing is installed.
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Download unit test timing report (JUnit)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: junit-vitest-unit
+          path: junit-results
+
+      # Lane time budget (limits: POLICY and LANES in scripts/ci/lane-time-budget.mjs). It reads the JUnit the tests
+      # wrote, never times setup and uses local files only. The runner factor is the median ratio of each file's time to
+      # scripts/ci/lane-time-baseline.json over files baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
+      # of them ran. The lane fails above +20% and +30 s over baseline x runner factor while also over baseline x the
+      # upper-quartile ratio. A single file fails above +20% and +5 s over its own baseline x the upper-quartile ratio.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
+      # With fewer than 10 such units, a lane above 1.5x its baseline is not judged either. A lane at or under its
+      # baseline in raw seconds never fails, and one whose baseline is under 120 s needs +40 s over its expected time.
+      - name: Lane time budget (unit)
+        run: node scripts/ci/lane-time-budget.mjs --lane unit junit-results
 
   # CI-COST-02. The record suites, first, so a PR that cannot merge does not
   # start the heavy lanes.
@@ -1124,6 +1168,7 @@ jobs:
         run: npm run check:fresh-managed
 
       - name: DB/RLS integration tests
+        id: db_tests
         # THE MIRROR RULE: a VERIFICATION must not hide a TEST either.
         # `Fresh-managed extension proof` runs just above with no `if:`, so a
         # red extension proof used to SKIP this entire suite — one check
@@ -1174,6 +1219,18 @@ jobs:
         # hand-rolled lib/types/database.ts for every curated table.
         # Local stack only; same safety posture as the steps above.
         run: npm run check:db-types
+
+      # Lane time budget (limits: POLICY and LANES in scripts/ci/lane-time-budget.mjs). It reads the JUnit the tests
+      # wrote, never times setup and uses local files only. The runner factor is the median ratio of each file's time to
+      # scripts/ci/lane-time-baseline.json over files baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
+      # of them ran. The lane fails above +20% and +30 s over baseline x runner factor while also over baseline x the
+      # upper-quartile ratio. A single file fails above +20% and +5 s over its own baseline x the upper-quartile ratio.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
+      # With fewer than 10 such units, a lane above 1.5x its baseline is not judged either. A lane at or under its
+      # baseline in raw seconds never fails, and one whose baseline is under 120 s needs +40 s over its expected time.
+      - name: Lane time budget (db)
+        if: ${{ !cancelled() && steps.db_tests.outcome == 'success' }}
+        run: node scripts/ci/lane-time-budget.mjs --lane db junit-results
 
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
@@ -1677,6 +1734,18 @@ jobs:
           if [ "$E2E_OUTCOME" = "cancelled" ]; then
             echo "NOTE: cancelled. Most likely the job exceeded its timeout budget."
           fi
+
+      # Lane time budget (limits: POLICY and LANES in scripts/ci/lane-time-budget.mjs). It reads the JUnit the tests
+      # wrote, never times setup and uses local files only. The runner factor is the median ratio of each test's time to
+      # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
+      # of them ran. The lane fails above +20% and +30 s over baseline x runner factor while also over baseline x the
+      # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
+      # With fewer than 10 such units, a lane above 1.5x its baseline is not judged either. A lane at or under its
+      # baseline in raw seconds never fails, and one whose baseline is under 120 s needs +40 s over its expected time.
+      - name: Lane time budget (browser)
+        if: ${{ !cancelled() && steps.e2e.outcome == 'success' && steps.native3g.outcome != 'failure' }}
+        run: node scripts/ci/lane-time-budget.mjs --lane browser junit-results
 
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
@@ -2187,6 +2256,7 @@ jobs:
           key: pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
       - name: Payment browser E2E (quick checkout, guarded fake Stripe)
+        id: payment_e2e
         run: npm run test:e2e:payment
 
       - name: Clean run-scoped fake ledger temp files
@@ -2200,6 +2270,18 @@ jobs:
           name: payment-playwright-traces
           path: test-results/
           retention-days: 7
+
+      # Lane time budget (limits: POLICY and LANES in scripts/ci/lane-time-budget.mjs). It reads the JUnit the tests
+      # wrote, never times setup and uses local files only. The runner factor is the median ratio of each test's time to
+      # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
+      # of them ran. The lane fails above +20% and +30 s over baseline x runner factor while also over baseline x the
+      # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
+      # With fewer than 10 such units, a lane above 1.5x its baseline is not judged either. A lane at or under its
+      # baseline in raw seconds never fails, and one whose baseline is under 120 s needs +40 s over its expected time.
+      - name: Lane time budget (payment)
+        if: ${{ !cancelled() && steps.payment_e2e.outcome == 'success' }}
+        run: node scripts/ci/lane-time-budget.mjs --lane payment junit-results
 
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
@@ -2457,6 +2539,7 @@ jobs:
           key: pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
       - name: Mobile completion browser E2E (chromium iphone-profile + control)
+        id: mobile_e2e
         run: npm run test:e2e:mobile
 
       - name: Clean run-scoped fake ledger temp files
@@ -2470,6 +2553,18 @@ jobs:
           name: mobile-completion-playwright-traces
           path: test-results/
           retention-days: 7
+
+      # Lane time budget (limits: POLICY and LANES in scripts/ci/lane-time-budget.mjs). It reads the JUnit the tests
+      # wrote, never times setup and uses local files only. The runner factor is the median ratio of each test's time to
+      # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
+      # of them ran. The lane fails above +20% and +15 s over baseline x runner factor while also over baseline x the
+      # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
+      # With fewer than 10 such units, a lane above 1.5x its baseline is not judged either. A lane at or under its
+      # baseline in raw seconds never fails, and one whose baseline is under 120 s needs +40 s over its expected time.
+      - name: Lane time budget (mobile)
+        if: ${{ !cancelled() && steps.mobile_e2e.outcome == 'success' }}
+        run: node scripts/ci/lane-time-budget.mjs --lane mobile junit-results
 
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
@@ -2730,6 +2825,7 @@ jobs:
           key: pw-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
       - name: Synthetic Google browser E2E (dual destination, guarded fake Google)
+        id: google_e2e
         run: npm run test:e2e:google
 
       - name: Clean run-scoped fake ledger temp files
@@ -2743,6 +2839,18 @@ jobs:
           name: google-playwright-traces
           path: test-results/
           retention-days: 7
+
+      # Lane time budget (limits: POLICY and LANES in scripts/ci/lane-time-budget.mjs). It reads the JUnit the tests
+      # wrote, never times setup and uses local files only. The runner factor is the median ratio of each test's time to
+      # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
+      # of them ran. The lane fails above +20% and +15 s over baseline x runner factor while also over baseline x the
+      # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
+      # With fewer than 10 such units, a lane above 1.5x its baseline is not judged either. A lane at or under its
+      # baseline in raw seconds never fails, and one whose baseline is under 120 s needs +40 s over its expected time.
+      - name: Lane time budget (google)
+        if: ${{ !cancelled() && steps.google_e2e.outcome == 'success' }}
+        run: node scripts/ci/lane-time-budget.mjs --lane google junit-results
 
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
@@ -2999,10 +3107,12 @@ jobs:
       # whatever the other one did (the mirror rule); the browser step also
       # needs its system packages, whose success implies the earlier prep.
       - name: Signed-URL route DB cases (storage-dependent)
+        id: photo_db_cases
         if: ${{ !cancelled() && steps.storage_up.outcome == 'success' }}
         run: npx vitest run --config vitest.db.config.ts tests/db/treatment-image-signed-url-route.db.test.ts
 
       - name: Storage photo E2E (CLN-005 + ENG-002)
+        id: photo_e2e
         if: ${{ !cancelled() && steps.storage_up.outcome == 'success' && steps.pw_sys.outcome == 'success' }}
         run: npx playwright test e2e/fett-photos-thumbnail-recovery.spec.ts e2e/treatment-image-upload-formats.spec.ts e2e/fett-client-portrait.spec.ts e2e/fett-photo-labels.spec.ts e2e/fett-photo-privacy.spec.ts e2e/fett-photo-upload-retry.spec.ts --project=chromium
         env:
@@ -3015,6 +3125,18 @@ jobs:
           name: storage-photos-playwright-traces
           path: test-results/
           retention-days: 7
+
+      # Lane time budget (limits: POLICY and LANES in scripts/ci/lane-time-budget.mjs). It reads the JUnit the tests
+      # wrote, never times setup and uses local files only. The runner factor is the median ratio of each test's time to
+      # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
+      # of them ran. The lane fails above +20% and +15 s over baseline x runner factor while also over baseline x the
+      # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
+      # With fewer than 10 such units, a lane above 1.5x its baseline is not judged either. A lane at or under its
+      # baseline in raw seconds never fails, and one whose baseline is under 120 s needs +40 s over its expected time.
+      - name: Lane time budget (storage-photos)
+        if: ${{ !cancelled() && steps.photo_db_cases.outcome == 'success' && steps.photo_e2e.outcome == 'success' }}
+        run: node scripts/ci/lane-time-budget.mjs --lane storage-photos junit-results
 
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
@@ -3240,6 +3362,7 @@ jobs:
           key: pw-webkit-debs-${{ steps.img.outputs.id }}-${{ steps.pw.outputs.version }}
 
       - name: WebKit E2E (HON-62 time inputs, CLN-006 dialogs)
+        id: webkit_e2e
         run: npx playwright test e2e/availability-hours-editor.spec.ts e2e/webkit-time-input-key-probe.spec.ts e2e/finish-appointment-mobile.spec.ts e2e/fett-photos-touch-floor.spec.ts --project=webkit-hon-62 --project=webkit-cln-006
         env:
           HONE_E2E_WEBKIT: "1"
@@ -3250,6 +3373,7 @@ jobs:
       # --output keeps this run's traces from being cleaned by, or cleaning, the
       # step above. Runs whatever the step above did (the mirror rule).
       - name: WebKit E2E (CLN-006 quick checkout)
+        id: webkit_payment_e2e
         if: ${{ !cancelled() }}
         run: npx playwright test --config playwright.payment.config.ts e2e-payment/quick-checkout-payment.spec.ts --project=webkit-cln-006-payment --output=test-results-payment
         env:
@@ -3265,6 +3389,18 @@ jobs:
             test-results/
             test-results-payment/
           retention-days: 7
+
+      # Lane time budget (limits: POLICY and LANES in scripts/ci/lane-time-budget.mjs). It reads the JUnit the tests
+      # wrote, never times setup and uses local files only. The runner factor is the median ratio of each test's time to
+      # scripts/ci/lane-time-baseline.json over tests baselined at >= 1 s, kept within 0.9-1.5, and fixed at 1.5 when fewer than 10
+      # of them ran. The lane fails above +20% and +15 s over baseline x runner factor while also over baseline x the
+      # upper-quartile ratio. Tests are not judged one at a time.
+      # A median ratio above 1.5 is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.
+      # With fewer than 10 such units, a lane above 1.5x its baseline is not judged either. A lane at or under its
+      # baseline in raw seconds never fails, and one whose baseline is under 120 s needs +40 s over its expected time.
+      - name: Lane time budget (webkit)
+        if: ${{ !cancelled() && steps.webkit_e2e.outcome == 'success' && steps.webkit_payment_e2e.outcome == 'success' }}
+        run: node scripts/ci/lane-time-budget.mjs --lane webkit junit-results
 
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
