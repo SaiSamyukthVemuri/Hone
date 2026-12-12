@@ -47,7 +47,6 @@ export function scheduledEnd(sub) {
   return end === null ? null : new Date(end * 1000).toISOString();
 }
 
-// The same rule as lib/subscriptions/billing-mode.ts: the key decides the mode, anything else fails closed.
 export function billingLivemodeFromKey(key) {
   if (typeof key === "string" && key.startsWith("sk_test_")) return false;
   if (typeof key === "string" && key.startsWith("sk_live_")) return true;
