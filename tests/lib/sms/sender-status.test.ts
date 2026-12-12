@@ -632,3 +632,16 @@ describe("Sam 11 Dec 2026: the four verification labels, for a toll-free and a l
     }
   });
 });
+describe("a toll-free number waiting for verification (HON-219)", () => {
+  it("approved: the card says texting starts on its own, never that the owner must turn it on or send a test text", () => {
+    const view = presentSenderStatus(ok(row({ status: "awaiting_verification" })), "approved", "none", null);
+    expect(view.headline).toBe("Approved — texting starts shortly");
+    expect(view.detail).toContain("Texting starts automatically");
+    expect(`${view.headline} ${view.detail}`).not.toMatch(/turn texting on|test text/i);
+    expect(view.detail).toContain("email reminders still go out");
+  });
+  it.each(["pending", "needs_changes", "rejected", "not_filed"] as const)("%s: email reminders still go out", (approval) => {
+    const view = presentSenderStatus(ok(row({ status: "awaiting_verification" })), approval, "none", null);
+    expect(view.detail).toContain("email reminders still go out");
+  });
+});

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
 type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
@@ -9,6 +10,10 @@ const ev = (areaAndExchange: string): Ev => {
   return { phone: `+1${areaAndExchange}${digits()}`, pnSid: `PN${hex}`, msgSid: `MG${hex}`, claimKey: `hone-sms-${hex}` };
 };
 const studios: SeededStudio[] = [];
+const UP = readFileSync("supabase/migrations/0463_studio_sms_toll_free_awaiting_verification.sql", "utf8");
+const DOWN = readFileSync("supabase/rollbacks/0463_studio_sms_toll_free_awaiting_verification.down.sql", "utf8");
+const fnExists = async (name: string) =>
+  (await adminQuery(`select count(*)::int as n from pg_proc where pronamespace = 'public'::regnamespace and proname = $1`, [name])).rows[0].n as number;
 
 async function seedProvisioning(s: SeededStudio, e: Ev): Promise<string> {
   const r = await adminQuery(
@@ -115,5 +120,17 @@ describe("0463: a toll-free number waits for its verification, then starts on it
     await register(FLOW, flowId, TF.phone, "rejected");
     expect(await resolve(FLOW)).toEqual([]);
     expect((await sender(flowId)).status).toBe("active");
+  });
+
+  it("the rollback refuses while a sender depends on 0463, and runs down and up cleanly once none does", async () => {
+    await expect(adminQuery(DOWN)).rejects.toThrow(/0463 down refused: a sender is active on its carrier approval alone/);
+    expect(await fnExists("activate_verified_studio_sms_sender")).toBe(1);
+    await adminQuery(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [studios.map((x) => x.studioId)]);
+    await adminQuery(DOWN);
+    expect(await fnExists("activate_verified_studio_sms_sender")).toBe(0);
+    expect(await fnExists("park_studio_sms_toll_free_for_verification")).toBe(0);
+    await adminQuery(UP);
+    expect(await fnExists("activate_verified_studio_sms_sender")).toBe(1);
+    expect(await fnExists("park_studio_sms_toll_free_for_verification")).toBe(1);
   });
 });

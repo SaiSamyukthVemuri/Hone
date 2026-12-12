@@ -214,8 +214,8 @@ function awaitingCopy(approval: SenderApproval, texting: SenderTexting): { headl
   switch (approval) {
     case "approved":
       return {
-        headline: "Approved \u2014 turn texting on",
-        detail: `The carrier approved this number. Verify your mobile number below and send one test text from it to turn texting on. ${until}`,
+        headline: "Approved \u2014 texting starts shortly",
+        detail: `The carrier approved this number. Texting starts automatically at Hone's next check while texting is turned on for this studio. ${until}`,
       };
     case "pending":
       return {
