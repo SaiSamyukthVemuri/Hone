@@ -277,48 +277,32 @@ describe("Client info birthday row", () => {
     expect(BIRTHDAY).not.toMatch(/Used only for practitioner reminders/);
   });
 
-  it("birthday, emergency contact, and address are sibling rows in one card", () => {
-    const card = PAGE.slice(
-      PAGE.indexOf("Client info"),
-      PAGE.lastIndexOf("Pricing"),
-    );
-    const birthday = card.indexOf("<ClientBirthdayCard");
-    const emergency = card.indexOf("Emergency contact");
-    const address = card.indexOf("Address");
-    expect(birthday).toBeGreaterThan(-1);
-    expect(emergency).toBeGreaterThan(birthday);
-    expect(address).toBeGreaterThan(emergency);
-    // The row uses the same label style as its siblings.
-    expect(BIRTHDAY).toMatch(
-      /uppercase tracking-wider text-neutral-500">\s*Birthday/,
-    );
+  it("birthday and emergency contact are sibling rows in Client information; address sits with the contact lines", () => {
+    const INFO = readFileSync("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx", "utf8");
+    const call = PAGE.slice(PAGE.indexOf("<ClientInformationPanel"), PAGE.indexOf("<HealthFormsSummary"));
+    expect(call).toMatch(/<ClientBirthdayCard\s+variant="row"/);
+    expect(INFO.indexOf("{birthday}")).toBeGreaterThan(-1);
+    expect(INFO.indexOf("Emergency contact")).toBeGreaterThan(INFO.indexOf("{birthday}"));
+    expect(INFO.indexOf("address")).toBeGreaterThan(-1);
+    expect(BIRTHDAY).toMatch(/<dt className="text-fg-muted">Birthday<\/dt>/);
   });
 
   it("one Edit affordance for the card; the row keeps no inline editor", () => {
-    const card = PAGE.slice(
-      PAGE.indexOf("Client info"),
-      PAGE.lastIndexOf("Pricing"),
-    );
-    expect(card).toMatch(/\/clients\/\$\{client\.id\}\/edit/);
+    const INFO = readFileSync("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx", "utf8");
+    expect(INFO).toMatch(/\/clients\/\$\{clientId\}\/edit/);
     expect(BIRTHDAY).not.toMatch(/<form/);
     expect(BIRTHDAY).not.toMatch(/birthday_year/);
-    // The display still surfaces a stored real year.
     expect(BIRTHDAY).toMatch(/realYear/);
   });
 
-  it("overview order holds: pinned notes, allergies, client info, skin", () => {
+  it("overview order holds: pinned notes, then the caution, then client information, then consultation", () => {
     const overview = PAGE.slice(
       PAGE.indexOf('{activeTab === "overview"'),
       PAGE.indexOf('{activeTab === "messages"'),
     );
-    const pinned = overview.indexOf("{pinnedNotesCard}");
-    const allergies = overview.indexOf("Allergies");
-    const skin = overview.search(/>\s*Skin\s*<\/h2>/);
-    const info = overview.indexOf("Client info");
-    expect(pinned).toBeGreaterThan(-1);
-    expect(allergies).toBeGreaterThan(pinned);
-    expect(info).toBeGreaterThan(allergies);
-    expect(skin).toBeGreaterThan(info);
+    const at = ["{pinnedNotesCard}", "<ClinicalCautionBox", "<ClientInformationPanel", "<ClinicalNotesSummary"].map((m) => overview.indexOf(m));
+    expect(at[0]).toBeGreaterThan(-1);
+    for (let k = 1; k < at.length; k++) expect(at[k]).toBeGreaterThan(at[k - 1]!);
   });
 });
 

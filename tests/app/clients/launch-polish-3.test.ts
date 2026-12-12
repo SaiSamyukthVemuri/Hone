@@ -46,11 +46,11 @@ describe("6. Messages tab", () => {
   });
 });
 describe("7. overview order", () => {
-  it("pinned notes, then allergies, then skin", () => {
+  it("pinned notes, then the allergy caution, then consultation & skin", () => {
     const o = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
     const pinned = o.indexOf("{pinnedNotesCard}");
-    const allergies = o.indexOf("Allergies");
-    const skin = o.search(/>\s*Skin\s*<\/h2>/);
+    const allergies = o.indexOf("<ClinicalCautionBox text={client.allergies}");
+    const skin = o.indexOf("<ClinicalNotesSummary");
     expect(pinned).toBeGreaterThan(-1);
     expect(allergies).toBeGreaterThan(pinned);
     expect(skin).toBeGreaterThan(allergies);

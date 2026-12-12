@@ -19,6 +19,8 @@ const CONVERTED = [
   { file: PROFILE, href: "/images`", label: "Opening treatment photos…", count: 1 },
   { file: PROFILE, href: "/edit`", label: "Opening the client editor…", count: 2 },
   { file: PROFILE, href: "?view=history`", label: "Opening the statement…", count: 1 },
+  { file: PROFILE, href: "&note=consultation#clinical-notes-consultation`", label: "Opening a consultation note…", count: 1 },
+  { file: PROFILE, href: "/clinical-notes/print`", label: "Opening the printable notes…", count: 1 },
   { file: INTAKE, href: "/clients/${id}`", label: "Opening client…", count: 2 },
   { file: HISTORY, href: "?intake=${row.id}`", label: "Opening intake version…", count: 1 },
 ] as const;
@@ -54,11 +56,12 @@ describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
       expect(rawInternal, `${file} still has a raw internal <a>`).toEqual([]);
     }
   });
-  it("the client profile keeps its ONE legitimate raw anchor — tel:", () => {
+  it("the client profile has no raw anchor; its contact links (mailto:, tel:) live in Client information", () => {
     const code = codeOnly(read(PROFILE));
-    expect(code).toContain("telHref(");
-    const anchors = code.match(/<a\b/g) ?? [];
-    expect(anchors).toHaveLength(1);
+    expect(code.match(/<a\b/g) ?? []).toHaveLength(0);
+    const info = codeOnly(read("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx"));
+    expect(info).toContain("telHref(");
+    for (const m of info.matchAll(/<a\b[^>]*?href=\{([^}]*)\}/g)) expect(m[1]).toMatch(/^`mailto:|^telHref\(/);
   });
 });
 describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {
