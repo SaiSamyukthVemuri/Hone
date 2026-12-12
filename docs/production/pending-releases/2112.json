@@ -4,5 +4,7 @@
   "migrations": [
     "supabase/migrations/0437_paid_signup_team_invitations_and_page_review.sql"
   ],
-  "release_receipt": "01-ops/2112-release-receipt.json"
+  "release_receipt": "01-ops/2112-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The application reads pending_invitations.operator_origin and studio_booking_page_reviews, which 0437 adds, so 0437 is applied before this change ships."
 }
