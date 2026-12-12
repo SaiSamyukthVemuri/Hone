@@ -70,8 +70,7 @@ export default async function NewSessionPage({
       assigneeInactive = decided.assigneeInactive;
     }
   }
-  // Only the billing pause is read from the link: the database already refused the start, and a forged link shows the
-  // reader nothing but that neutral message. Every appointment refusal is still recomputed here.
+  // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.
   if (!refusal && sp.refused === "billing_paused") refusal = "billing_paused";
   const appointmentLinkable =
     !!appointmentId && refusal !== "appointment_missing";
