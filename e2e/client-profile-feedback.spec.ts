@@ -8,7 +8,7 @@ import { seedE2eClientWithPreviousAreas, seedE2eIntake, seedE2eStudio, sql } fro
 //   pressed : (mouse button held) differs from BOTH rest and hover
 //   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
 // Reached states (one synthetic client, signed in as the owner): the Overview tab with a SUBMITTED intake and a charted past session (the "<- Clients" back link, the header
-// "Edit", "+ Log session", "Add skin & hair analysis", the Client info "Edit"), the Health tab ("View intake"), the Photos tab ("Open treatment photos") and the Sessions tab ("Open session").
+// "Edit client", "+ Log session", "Add skin & hair analysis", the Client info "Edit"), the Health tab ("View intake"), the Photos tab ("Open treatment photos") and the Sessions tab ("Open session").
 // Not covered: "View statement" (the statements area is being changed elsewhere), the emergency-contact phone link (plain text), and the "View intake" links of the
 // in-progress and reviewed intake states (the same class list as the submitted one).
 // Every control here is a LINK: every press is released off the control, so nothing is followed; the page's address is read back unchanged, and the client, intake and
@@ -93,10 +93,10 @@ const OVERVIEW: Target = {
   ready: (page) => page.getByRole("link", { name: "+ Log session" }),
   links: (page) => [
     ["← Clients", page.getByRole("link", { name: "← Clients" })],
-    ["Edit (header)", page.getByRole("link", { name: "Edit", exact: true }).first()],
+    ["Edit client (header)", page.getByRole("link", { name: "Edit client", exact: true })],
     ["+ Log session", page.getByRole("link", { name: "+ Log session" })],
     ["Add skin & hair analysis", page.getByRole("link", { name: "Add skin & hair analysis" })],
-    ["Edit (Client info)", page.getByRole("link", { name: "Edit", exact: true }).nth(1)],
+    ["Edit (Client info)", page.getByRole("link", { name: "Edit", exact: true }).first()],
   ],
 };
 const HEALTH: Target = {

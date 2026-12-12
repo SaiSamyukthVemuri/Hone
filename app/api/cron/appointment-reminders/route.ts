@@ -35,7 +35,10 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
-import { buildReminderCandidateQuery, MAX_ATTEMPTS, type SentColumn, type AttemptsColumn } from "@/lib/cron/reminder-candidate-query";
+import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
+import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
+import { safeLog } from "@/lib/logging/safe-log";
+import { buildReminderCandidateQuery, MAX_ATTEMPTS, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
   REMINDER_TRIGGER_LEAD_ALERT_REPORT_MS,
@@ -55,6 +58,58 @@ function pickRel<T>(v: T | T[] | null): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : v;
 }
 
+const STUDIO_ZONE_PAGE = 1000;
+const STUDIO_ZONE_MAX_PAGES = 20;
+const INVALID_ZONE_EVENT = "sms_reminder_studio_timezone_invalid";
+
+async function loadSmsDueScopes(kind: "24h" | "2h", nowMs: number, signal: AbortSignal): Promise<{ scopes: SmsDueScope[] | undefined; invalidStudioIds: string[]; filterTooLarge?: true }> {
+  const window = smsReminderScanWindowIso(kind, nowMs);
+  const admin = createAdminClient();
+  const toggle = kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
+  const zones = new Map<string, string[]>();
+  for (let page = 0; ; page++) {
+    if (page === STUDIO_ZONE_MAX_PAGES) return { scopes: undefined, invalidStudioIds: [] };
+    const { data, error } = await admin.from("studios").select("id, timezone").eq(toggle, true)
+      .order("id", { ascending: true }).range(page * STUDIO_ZONE_PAGE, (page + 1) * STUDIO_ZONE_PAGE - 1).abortSignal(signal);
+    if (error) return { scopes: undefined, invalidStudioIds: [] };
+    const rows = (data ?? []) as Array<{ id: string; timezone: string | null }>;
+    for (const row of rows) zones.set(row.timezone ?? "", [...(zones.get(row.timezone ?? "") ?? []), row.id]);
+    if (rows.length < STUDIO_ZONE_PAGE) break;
+  }
+  const byRanges = new Map<string, SmsDueScope>();
+  const invalidStudioIds: string[] = [];
+  for (const [zone, ids] of zones) {
+    const ranges = zone ? dueStartRanges(kind, zone, nowMs, Date.parse(window.startIso), Date.parse(window.endIso)) : null;
+    if (!ranges) { invalidStudioIds.push(...ids); continue; }
+    if (!ranges.length) continue;
+    const key = JSON.stringify(ranges);
+    const scope = byRanges.get(key);
+    if (scope) scope.studioIds.push(...ids);
+    else byRanges.set(key, { studioIds: [...ids], ranges });
+  }
+  const scopes = [...byRanges.values()];
+  if ((scopedDueFilter(scopes, null)?.length ?? 0) > SMS_DUE_FILTER_MAX_CHARS) {
+    safeLog.warn(JSON.stringify({ event: "sms_reminder_due_filter_too_large", reminder_kind: kind, studio_count: scopes.reduce((n, s) => n + s.studioIds.length, 0) }));
+    return { scopes: undefined, invalidStudioIds, filterTooLarge: true };
+  }
+  return { scopes, invalidStudioIds };
+}
+
+async function alertInvalidStudioZones(studioIds: string[], nowMs: number): Promise<void> {
+  const ids = studioIds.slice(0, 20);
+  safeLog.warn(JSON.stringify({ event: INVALID_ZONE_EVENT, studio_ids: ids, studio_count: studioIds.length }));
+  if (nowMs % (24 * 60 * 60_000) >= 15 * 60_000) return;
+  for (const studioId of ids) {
+    try {
+      await recordOpsAlert({
+        severity: "warning", event: INVALID_ZONE_EVENT,
+        message: "A studio with SMS reminders on has a missing or unrecognised time zone; its SMS reminders are held until it is fixed.",
+        route: "/api/cron/appointment-reminders", safeDetails: { reason: "invalid_timezone", studio_id: studioId },
+      });
+    } catch { }
+  }
+}
+
 async function loadAppointmentsForWindow(opts: {
   startIso: string;
   endIso: string;
@@ -63,6 +118,7 @@ async function loadAppointmentsForWindow(opts: {
   after: ReminderScanCursor | null;
   limit: number;
   signal: AbortSignal;
+  dueScopes?: SmsDueScope[];
 }): Promise<Joined[]> {
   const admin = createAdminClient();
   const query = buildReminderCandidateQuery(admin, opts);
@@ -412,9 +468,23 @@ async function sendSmsReminderPass(opts: {
   }
   if (!appt.client) return;
   if (appt.client.archived_at) return;
-  if (!appt.client.phone) return;
-  if (!appt.client.sms_consent_at) return;
-  if (appt.client.sms_opted_out_at && appt.client.sms_opt_out_source !== "twilio_stop") return;
+  if (!clientMayReceiveSmsReminder(appt.client)) return;
+
+  const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
+  if (quiet.action === "wait") return;
+  if (quiet.action === "skip") {
+    if (quiet.log) {
+      stats.skipped += 1;
+      safeLog.info(JSON.stringify({
+        event: "sms_reminder_quiet_hours_skipped", appointment_id: appt.id, studio_id: appt.studio_id, skip_reason: quiet.reason,
+        ...(quiet.plan ? describeReminderPlan(quiet.plan) : { reminder_kind: opts.kind, timezone: appt.studio.timezone }),
+      }));
+    }
+    return;
+  }
+  if (quiet.plan.reason !== "in_hours") {
+    safeLog.info(JSON.stringify({ event: "sms_reminder_quiet_hours_moved", appointment_id: appt.id, studio_id: appt.studio_id, ...describeReminderPlan(quiet.plan) }));
+  }
 
   const { data: freshSms } = await admin
     .from("appointments")
@@ -476,13 +546,14 @@ async function sendSmsReminderPass(opts: {
   const result = await sendFn({
     admin,
     appointmentId: appt.id,
-    window: { startIso: opts.windowStartIso, endIso: opts.windowEndIso },
+    window: { startIso: appt.starts_at, endIso: appt.starts_at },
     timezone: appt.studio.timezone,
     studio: { ...appt.studio, ...currentStudio },
     client: currentClient,
     manageUrlFor,
     intakeUrl: smsIntakeUrl,
     ledgerBudget: opts.ledgerBudget,
+    dispatchAllowed: (nowMs, startsAt) => reminderDispatchAllowed(opts.kind, startsAt.getTime(), appt.studio!.timezone, nowMs),
   });
   let linkMayHaveGone = false;
   if (result.ok) {
@@ -565,13 +636,31 @@ export async function GET(req: Request) {
       return emailAuthorityRead;
     };
     failureStage = "scan";
+    const smsDueScopes: Record<"24h" | "2h", SmsDueScope[] | undefined> = { "24h": undefined, "2h": undefined };
+    const invalidZoneStudios = new Set<string>();
+    for (const kind of ["24h", "2h"] as const) {
+      let filterTooLarge = false;
+      try {
+        const loaded = await loadSmsDueScopes(kind, Date.now(), AbortSignal.timeout(5_000));
+        smsDueScopes[kind] = loaded.scopes;
+        filterTooLarge = loaded.filterTooLarge === true;
+        loaded.invalidStudioIds.forEach((id) => invalidZoneStudios.add(id));
+      } catch { }
+      if (!smsDueScopes[kind] && !filterTooLarge) safeLog.warn(JSON.stringify({ event: "sms_reminder_studio_read_failed", reminder_kind: kind }));
+    }
+    if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
+    const heldPasses = new Set((["24h", "2h"] as const).filter((k) => !smsDueScopes[k]).map((k) => `sms${k}` as const));
     const batch = await runReminderScanBatch({
       coordinator: createUpstashReminderScanCoordinator(),
+      held: heldPasses,
+      fresh: new Set(["sms24h", "sms2h"] as const),
       readPage: async (pass, page, signal) => {
         const kind = pass.endsWith("24h") ? "24h" : "2h";
         const prefix = pass.startsWith("sms") ? "sms_" : "";
+        const dueScopes = prefix ? smsDueScopes[kind] : undefined;
+        if (prefix && !dueScopes?.length) return [];
         return loadAppointmentsForWindow({
-          ...page, signal,
+          ...page, signal, dueScopes,
           notSentColumn: (prefix + "reminder_" + kind + "_sent_at") as SentColumn,
           attemptsColumn: (prefix + "reminder_" + kind + "_send_attempts") as AttemptsColumn,
         });
@@ -617,7 +706,7 @@ export async function GET(req: Request) {
           message: "Reminder scan incomplete. Check scheduler progress before retrying work.",
           route: "/api/cron/appointment-reminders",
           safeDetails: {
-            reason: batch.reason, candidates_scanned: batch.scanned, candidate_queries: batch.queries,
+            reason: batch.reason, ...(batch.heldPasses ? { held_passes: batch.heldPasses } : {}), candidates_scanned: batch.scanned, candidate_queries: batch.queries,
             attempted: batch.attempted, coverage_unconfirmed: batch.coverageUnconfirmed,
             ...(batch.readRetry ? { read_timeouts: batch.readRetry.timeouts,
               read_retries: batch.readRetry.attempted ? 1 : 0,

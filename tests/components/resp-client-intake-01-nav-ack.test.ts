@@ -18,6 +18,7 @@ const CONVERTED = [
   { file: PROFILE, href: "/sessions/${lastTreatment.id}`", label: "Opening session…", count: 1 },
   { file: PROFILE, href: "/images`", label: "Opening treatment photos…", count: 1 },
   { file: PROFILE, href: "/edit`", label: "Opening the client editor…", count: 2 },
+  { file: PROFILE, href: "?view=history`", label: "Opening the statement…", count: 1 },
   { file: INTAKE, href: "/clients/${id}`", label: "Opening client…", count: 2 },
   { file: HISTORY, href: "?intake=${row.id}`", label: "Opening intake version…", count: 1 },
 ] as const;
