@@ -41,10 +41,9 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
       "alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'legacy_client_row', 'practitioner_requested'));",
     );
   });
-  it("record_sms_consent: 0409's body with the source as an explicit, validated argument; the 6-argument form is dropped", () => {
+  it("record_sms_consent: 0409's body with the source as an explicit, validated argument", () => {
     const original = fnBody(readFileSync(`${DIR}/0409_sms_consent_ledger.sql`, "utf8"), "record_sms_consent");
     const next = fnBody(sql(), "record_sms_consent");
-    expect(sql()).toContain(`drop function if exists ${RECORD6};`);
     expect(next).toContain("  p_wording_version text,\n  p_source          text\n) returns integer");
     expect(next).toContain("if p_source is null or p_source not in ('public_booking', 'practitioner_requested') then");
     expect(next).toContain("select p_studio_id, p_client_id, v_phone, p.purpose, p_source, p_wording_text, p_wording_version");
@@ -59,15 +58,27 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     }
     expect(next).not.toMatch(/phone_verified_at|verification_method/);
   });
+  it("the 6-argument form stays for #1941's booking call: a public_booking wrapper over the 7-argument form, never dropped", () => {
+    const s = sql();
+    expect(s).not.toContain(`drop function if exists ${RECORD6}`);
+    const start = s.indexOf("create or replace function public.record_sms_consent(", s.indexOf("p_source          text\n) returns integer"));
+    const wrapper = s.slice(start, s.indexOf("\n$$;", start));
+    expect(wrapper).toContain("  p_wording_version text\n) returns integer\nlanguage sql\nsecurity invoker\nset search_path = pg_catalog, pg_temp");
+    expect(wrapper).toContain(
+      "select public.record_sms_consent(p_studio_id, p_client_id, p_agreed_phone, p_purposes, p_wording_text, p_wording_version, 'public_booking');",
+    );
+    expect(wrapper).not.toMatch(/\b(insert|update|delete)\b/i);
+  });
   it("grants are restated by name for every role, service_role alone executes, and a self-check proves it", () => {
     const s = sql();
-    for (const fn of [FACTS, RECORD7]) {
+    for (const fn of [FACTS, RECORD7, RECORD6]) {
       for (const role of ["public", "anon", "authenticated", "service_role"]) expect(s, `${fn} ${role}`).toContain(`revoke execute on function ${fn} from ${role};`);
       expect(s).toContain(`grant execute on function ${fn} to service_role;`);
       expect(s).not.toMatch(new RegExp(`grant execute on function ${fn.replace(/[()[\]]/g, "\\$&")} to (anon|authenticated|public)`));
     }
     expect(s).toContain("0426 self-check");
-    expect(s).toMatch(/to_regprocedure\('public\.record_sms_consent\(uuid, uuid, text, public\.sms_consent_purpose\[\], text, text\)'\) is not null/);
+    expect(s).toContain(`'${RECORD6}'`);
+    expect(s).not.toContain("the 6-argument record_sms_consent still exists");
   });
   it("HELP's studio lookup (Privacy addenda C.5 and D): service_role only, names the studio for exactly one ACTIVE number, nothing else", () => {
     const s = sql();

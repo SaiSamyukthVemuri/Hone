@@ -16,8 +16,8 @@ const deps = (facts: SmsPermissionFacts | null, senderOk = true) => ({
 const state = (facts: SmsPermissionFacts | null, senderOk = true) =>
   readClientTextConsentState({} as never, "s", { phone: "(604) 555-0123" }, deps(facts, senderOk));
 describe("the chart's text-consent state", () => {
-  it("a consent under renewal wording: needs_renewed_consent", async () => {
-    expect(await state({ ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" } })).toBe("needs_renewed_consent");
+  it("a consent under v2 (booked on #1941's form): nothing shown", async () => {
+    expect(await state({ ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" } })).toBeNull();
   });
   it("a row-only consent: needs_fresh_consent", async () => {
     expect(await state({ ...base, purposes: [], unwordedConsent: true })).toBe("needs_fresh_consent");
@@ -49,7 +49,7 @@ describe("the chart card", () => {
   });
 });
 describe("a practitioner's withdrawal offers no consent request", () => {
-  const renewal = { ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" } };
+  const paused = { ...base, purposes: [], unwordedConsent: true };
   const read = (client: { sms_opted_out_at: string | null; sms_opt_out_source: string | null }, facts: SmsPermissionFacts) => {
     const d = deps(facts);
     const factsSpy = vi.fn(d.facts as (...a: unknown[]) => unknown);
@@ -58,8 +58,8 @@ describe("a practitioner's withdrawal offers no consent request", () => {
       factsSpy,
     };
   };
-  it("practitioner-withdrawn, under renewal wording or with a row-only consent: nothing shown, and the facts are not even read", async () => {
-    for (const facts of [renewal, { ...base, purposes: [], unwordedConsent: true }]) {
+  it("practitioner-withdrawn with a row-only consent: nothing shown, and the facts are not even read", async () => {
+    for (const facts of [paused]) {
       for (const source of ["practitioner", "manual", null]) {
         const r = read({ sms_opted_out_at: "2026-11-01T00:00:00Z", sms_opt_out_source: source }, facts);
         expect(await r.run(), String(source)).toBeNull();
@@ -67,13 +67,13 @@ describe("a practitioner's withdrawal offers no consent request", () => {
       }
     }
   });
-  it("a Twilio-STOP stamp is unchanged: still read, and a START after it leaves the renewal state", async () => {
+  it("a Twilio-STOP stamp is unchanged: still read, and a START after it leaves the paused state", async () => {
     const stamp = "2026-11-01T00:00:00Z";
-    const started = { ...renewal, stampExplained: true, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: "2026-11-02T00:00:00Z" }] };
+    const started = { ...paused, stampExplained: true, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: "2026-11-02T00:00:00Z" }] };
     const r = read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, started);
-    expect(await r.run()).toBe("needs_renewed_consent");
+    expect(await r.run()).toBe("needs_fresh_consent");
     expect(r.factsSpy).toHaveBeenCalledOnce();
-    const stopped = { ...renewal, stampExplained: true, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: null }] };
+    const stopped = { ...paused, stampExplained: true, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: null }] };
     expect(await read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, stopped).run()).toBeNull();
   });
 });
