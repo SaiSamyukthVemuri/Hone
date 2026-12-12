@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 
-// Permanent source guards for Willow PR A — dedicated consultation +
-// skin/hair analysis clinical notes (migration 0126). These pin the safety
+// Permanent source guards for the consultation and skin/hair analysis clinical notes (migration 0126). These pin the safety
 // contract that the DB tests cannot see: the feature is authenticated
 // practitioner-only, RLS-scoped, append-only, and never wired into any portal,
 // public-booking, email, SMS, cron, or Stripe surface.
@@ -66,7 +65,7 @@ describe("clinical-notes server actions — trust boundary", () => {
 
   it("force the author + studio from auth (never trust the form's practitioner/studio)", () => {
     expect(src).toMatch(/getCurrentPractitionerWithStudio/);
-    // HON-130: the insert is the SECURITY INVOKER command add_client_clinical_note, which takes the author and studio from the SESSION inside the
+    // The insert is the SECURITY INVOKER command add_client_clinical_note, which takes the author and studio from the SESSION inside the
     // database. The action therefore must NOT pass a practitioner or studio argument at all (nothing for a forged form to reach).
     const call = src.slice(src.indexOf('rpc("add_client_clinical_note"'), src.indexOf('rpc("add_client_clinical_note"') + 500);
     expect(call).toContain("p_client_id");

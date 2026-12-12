@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-// PR D: permanent source guards for the app-wide smart-payment-status work
-// (PRs #336/#337/#338). Runtime surfaces must never regress to static
-// payments-are-off / coming-later claims; payment status copy comes from the
+// Runtime surfaces must never regress to static payments-are-off / coming-later claims; payment status copy comes from the
 // shared presenter layer; admin badges come from the shared row-mode badge.
 //
 // Exceptions policy (kept deliberately tiny):
@@ -115,7 +113,7 @@ describe("payment status copy comes from the shared presenter layer", () => {
   it("dashboard payment counts stay mode-scoped; admin status comes from the admin helper", () => {
     const metrics = readFileSync(path.join(ROOT, "lib/dashboard/practice-metrics.ts"), "utf8");
     expect(metrics).toMatch(/\.eq\("stripe_livemode", inferStripeLivemode\(\)\)/);
-    // R-05 / REL-005. The batched checkout-cell loader reads the SAME ledger and
+    // The batched checkout-cell loader reads the SAME ledger and
     // must be scoped the same way. 0105 lets a TEST and a LIVE attempt coexist
     // for one session, and deriveAppointmentPaymentState never looks at mode, so
     // an unscoped read lets pre-launch test history decide a live badge and

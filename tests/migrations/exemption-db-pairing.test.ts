@@ -2,16 +2,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// G6(a) (REVIEW-PROCESS-GAPS-20261028): every test-only exemption list is paired
-// with a DB test that exercises the REAL function.
-//
-// THE CLASS. A migration source-contract test reads SQL text. When it also holds
-// an exemption list ("these tables are not checked", "these objects are not
-// money"), it proves only what the list SAYS. Whether the function really
-// behaves that way is a database fact. The hon-60 `NOT_PAYMENT_MONEY` list was
-// exactly that: a text-level exemption that hid from the test the refusal the
-// frozen 0214 initializer would issue against every studio (found in review,
-// removed in f9d455570, and then proved by running the real initializer).
+// Every test-only exemption list in a migration source-contract test must be paired with a DB test that exercises the
+// REAL function: a text-level list proves only what it says, not how the function behaves.
 //
 // THE RULE. A declaration in tests/migrations/**/*.test.ts whose name says it is
 // an exemption must be preceded, within the same file, by a marker:
@@ -43,24 +35,17 @@ const EXEMPTION_DECL =
 /** Mutating methods: any of these on the declared name extends the list after its initializer. */
 const MUTATORS = ["add", "push", "concat", "unshift", "splice"] as const;
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** Whole-token match, so a longer identifier or a prefix cannot satisfy the check (Insurance E2). */
+/** Whole-token match, so a longer identifier or a prefix cannot satisfy the check. */
 const names = (haystack: string, token: string) => new RegExp(`(?<![\\w$])${escapeRe(token)}(?![\\w$])`).test(haystack);
 const MARKER = /^\s*\/\/\s*exemption-db-pair:\s*(.+)$/gm;
 
 export type Source = { path: string; text: string };
 
 /**
- * What a declaration ACTUALLY lists, read from its initializer (Codex, #1213
- * 4401356805: a marker alone can go stale when an entry is appended; Insurance
- * PEER-1213-P2 E1: a list read only in part can pass). Scans from the `=` to the
- * end of the statement, skipping comments, and returns every string literal plus
- * `foreign`: any other text in the initializer. Only brackets, parentheses,
- * commas, comments, `new Set`, an optional `<...>` generic and `as const` are
- * permitted around the literals. A spread, an identifier element, `.concat`,
- * `.add` or `.push` (including a chained call on the next line) leaves foreign
- * text, which the caller reports because it can add entries the guard cannot
- * see. Returns null when the initializer cannot be read at all (no `=`, no
- * string entry, or an unterminated block comment).
+ * What a declaration ACTUALLY lists, read from its initializer: every string literal, plus `foreign` for any other text.
+ * Only brackets, parentheses, commas, comments, `new Set`, an optional `<...>` generic and `as const` may surround the
+ * literals; a spread, an identifier element, `.concat`, `.add` or `.push` leaves foreign text, which the caller reports.
+ * Returns null when the initializer cannot be read (no `=`, no string entry, or an unterminated block comment).
  */
 export function declaredEntries(
   text: string,
@@ -161,9 +146,8 @@ export function pairingViolations(
         out.push(`${src.path}: ${name}: ${dbPath} never names the real function ${fn}`);
       }
       const marked = entries.split(",").map((e) => e.trim()).filter(Boolean);
-      // The list may also be extended OUTSIDE its initializer (Insurance F1):
-      // a later `NAME.add(...)`, `.push`, `.concat`, `.unshift`, `.splice`, or a
-      // reassignment of the name, adds entries the initializer scan cannot see.
+      // The list may also be extended OUTSIDE its initializer: a later `NAME.add(...)`, `.push`, `.concat`, `.unshift`,
+      // `.splice`, or a reassignment of the name adds entries the initializer scan cannot see.
       const n = escapeRe(name);
       for (const method of MUTATORS) {
         if (new RegExp(`(?<![\\w$])${n}\\s*\\.\\s*${method}\\s*\\(`).test(src.text)) {

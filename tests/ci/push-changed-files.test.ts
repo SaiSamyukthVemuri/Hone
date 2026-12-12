@@ -68,7 +68,21 @@ function runStep(dir: string, vars: { event: string; sha: string; before: string
   execFileSync("bash", ["-c", script], { cwd: dir, stdio: "pipe" });
   return readFileSync(path.join(dir, "changed.txt"), "utf8").split("\n").filter(Boolean).sort();
 }
+// One classifier CLI process costs 1.5-3.5 s here, because it scans every
+// test's dependencies at startup. Its answer depends only on the changed-file
+// list and this checkout, so tests that hand it byte-identical lists share one
+// real run. Each distinct list still runs the CLI exactly as CI's Classify step
+// does, with --files-from and --github-output.
+const classified = new Map<string, Record<string, string>>();
 function classify(dir: string): Record<string, string> {
+  const input = readFileSync(path.join(dir, "changed.txt"), "utf8");
+  const known = classified.get(input);
+  if (known) return { ...known };
+  const result = classifyWithCli(dir);
+  classified.set(input, result);
+  return { ...result };
+}
+function classifyWithCli(dir: string): Record<string, string> {
   const outFile = path.join(dir, "github-output.txt");
   writeFileSync(outFile, "");
   execFileSync(

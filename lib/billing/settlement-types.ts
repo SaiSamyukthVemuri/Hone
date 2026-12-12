@@ -1,3 +1,4 @@
+import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 export const SETTLEMENT_METHODS = [
   "paid_cash",
   "paid_e_transfer",
@@ -54,7 +55,9 @@ export type SettlementResultCode =
   | "not_found"
   | "not_owner"
   | "owner_only"
-  | "invalid_input";
+  | "invalid_input"
+  | "tax_timezone_missing"
+  | "tax_unavailable";
 
 export type AppointmentSettlement = {
   id: string;
@@ -62,6 +65,7 @@ export type AppointmentSettlement = {
   method: SettlementMethod;
   amountCents: number;
   quotedAmountCents: number | null;
+  subtotalCents: number | null;
   recordedAt: string;
   supersedesId: string | null;
 };
@@ -98,4 +102,6 @@ export const SETTLEMENT_RESULT_MESSAGE: Record<SettlementResultCode, string> = {
   owner_only: "Only the studio owner can waive a fee.",
   invalid_input:
     "That outcome could not be recorded. Check the amount, or ask the studio owner to review this service's price.",
+  tax_timezone_missing: TAX_TIMEZONE_MISSING_MESSAGE,
+  tax_unavailable: TAX_UNAVAILABLE_MESSAGE,
 };

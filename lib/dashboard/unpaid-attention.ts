@@ -7,7 +7,6 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { outstandingForAppointment } from "@/lib/billing/outstanding-balance";
-import { deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { UnpaidAttention } from "./needs-attention-model";
 import { readInChunks } from "./in-chunks";
 import { readOtherMoneyForms } from "./other-money-forms";
@@ -127,16 +126,25 @@ export async function loadUnpaidAttention(opts: {
     }
   }
 
-  const settleRead = await readInChunks<{ appointment_id: string; method: string; amount_cents: number; quoted_amount_cents: number | null; currency: string | null }>(ids, (chunk) =>
-    supabase.from("appointment_settlements").select("appointment_id, method, amount_cents, quoted_amount_cents, currency").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
+  const settleRead = await readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number; quoted_amount_cents: number | null; currency: string | null; tax_settings_id: string | null; tax_cents: number | null }>(ids, (chunk) =>
+    supabase.from("appointment_settlements").select("id, appointment_id, method, amount_cents, quoted_amount_cents, currency, tax_settings_id, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
   );
   if (!settleRead.ok) return { ok: false };
-  const settlements = new Map<string, Array<{ method: never; amountCents: number; currency: string | null }>>();
+  const taxedIds = settleRead.rows.filter((r) => r.tax_settings_id != null).map((r) => r.id);
+  const taxRate = new Map<string, number>();
+  if (taxedIds.length > 0) {
+    const lineRead = await readInChunks<{ sale_id: string; rate_milli_pct: number }>(taxedIds, (chunk) =>
+      supabase.from("sale_tax_lines").select("sale_id, rate_milli_pct").eq("studio_id", studioId).eq("sale_kind", "settlement").in("sale_id", chunk),
+    );
+    if (!lineRead.ok) return { ok: false };
+    for (const l of lineRead.rows) taxRate.set(l.sale_id, l.rate_milli_pct);
+  }
+  const settlements = new Map<string, Array<{ method: never; amountCents: number; currency: string | null; taxCents: number | null; taxRateMilliPct: number | null }>>();
   const settledQuote = new Map<string, number>();
   for (const r of settleRead.rows) {
     if (typeof r.quoted_amount_cents === "number" && r.quoted_amount_cents >= 0) settledQuote.set(r.appointment_id, r.quoted_amount_cents);
     const b = settlements.get(r.appointment_id) ?? [];
-    b.push({ method: r.method as never, amountCents: r.amount_cents, currency: r.currency });
+    b.push({ method: r.method as never, amountCents: r.amount_cents, currency: r.currency, taxCents: r.tax_cents ?? null, taxRateMilliPct: taxRate.get(r.id) ?? null });
     settlements.set(r.appointment_id, b);
   }
 
@@ -219,7 +227,8 @@ export async function loadUnpaidAttention(opts: {
     const result = evaluate(a);
     if (result.kind === "paid" || result.kind === "not_applicable") continue;
     const cards = cardsByAppt.get(a.id) ?? [];
-    if (!billed.has(a.id) && cards.length > 0 && deriveAppointmentPaymentState(true, cards.map((c) => ({ status: c.status, refund_status: c.refundStatus, amount_cents: c.amountCents, refund_amount_cents: c.refundAmountCents }))) === "paid") continue;
+    const firstCharged = cards.find((c) => c.status === "succeeded");
+    if (!billed.has(a.id) && firstCharged && firstCharged.refundStatus !== "succeeded") continue;
     if (result.kind === "amount_unavailable") {
       unlisted += 1;
       continue;

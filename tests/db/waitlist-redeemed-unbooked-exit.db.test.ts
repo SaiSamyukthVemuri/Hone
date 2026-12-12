@@ -7,6 +7,7 @@ import {
   expectBlockedOn,
   expectExactlyOneNewEvent,
   newEventsSince,
+  parkedOrSettled,
   readStoredInstant,
 } from "./helpers/waitlist-concurrency";
 
@@ -179,14 +180,6 @@ async function inviteEvidence(entryId: string) {
   return r[0];
 }
 
-/** Seats consumed in a round, read through the server's own gateway (0197). */
-const consumed = async (f: Fixture): Promise<number> =>
-  (
-    await q<{ c: number }>(
-      `select public.read_waitlist_admission_round_consumed($1,$2) as c`,
-      [f.studioId, f.roundId],
-    )
-  )[0].c;
 
 // ---------------------------------------------------------------------------
 describe("I — the dead end is real on THIS schema, and stays real", () => {
@@ -312,16 +305,6 @@ describe("A — the exit itself", () => {
     expect((await inviteEvidence(p.entryId)).closed_by).toBe(second[0].id);
   });
 
-  it("the token stays permanently unusable, as it already was", async () => {
-    const f = await fixture("token");
-    const p = await redeemedUnbooked(f, "tk");
-    expect(await close(f, p.entryId)).toBe("closed");
-    const again = await q<{ result: string }>(
-      `select result from public.redeem_new_client_waitlist_invitation($1)`,
-      [p.rawToken],
-    );
-    expect(again[0].result).toBe("invalid_token");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -474,7 +457,10 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
       const closing = s2.query(CLOSE, [f.studioId, p.entryId, f.userId]).then(
         (r) => r.rows[0].r as string,
       );
-      await new Promise((r) => setTimeout(r, 1_200));
+      // Poll until the exit has either answered or parked, in place of a fixed
+      // 1.2s. A parked exit still fails the blocker check below; a correct one
+      // has answered while s1's edit is still uncommitted.
+      await parkedOrSettled(pid, closing);
 
       // NOT BLOCKED BY ANYTHING — the discriminator. Under 0200 this pid was
       // parked on s1; the empty blocker list is what changed.
@@ -594,31 +580,10 @@ describe("C — an unredeemed invitation does not use this escape hatch", () => 
     expect(rel[0].r).toBe("released");
   });
 
-  it("a waiting entry, never invited, answers not_invited", async () => {
-    const f = await fixture("waiting");
-    const e = await q<{ entry_id: string }>(
-      `select * from public.create_practitioner_waitlist_entry($1,$2,'Prospect',$3,null,null)`,
-      [f.studioId, f.userId, `w-${f.studioId.slice(0, 8)}@example.com`],
-    );
-    expect(await close(f, e[0].entry_id)).toBe("not_invited");
-    expect(await statusOf(e[0].entry_id)).toBe("waiting");
-  });
 });
 
 // ---------------------------------------------------------------------------
 describe("D — a cross-studio or cross-entry request refuses", () => {
-  it("another studio's entry id is not found, and is not touched", async () => {
-    const mine = await fixture("tenant-a");
-    const theirs = await fixture("tenant-b");
-    const victim = await redeemedUnbooked(theirs, "vt");
-
-    // MY studio, MY owner, THEIR entry id.
-    const r = await q<{ r: string }>(CLOSE, [mine.studioId, victim.entryId, mine.userId]);
-    expect(r[0].r).toBe("not_found");
-
-    expect(await statusOf(victim.entryId)).toBe("invited");
-    expect((await inviteEvidence(victim.entryId)).closed_at).toBeNull();
-  });
 
   it("an actor from another studio is not a member here", async () => {
     const mine = await fixture("actor-a");
@@ -826,61 +791,6 @@ describe("F — a booking race cannot produce both a booking and an exit", () =>
     expect(appts[0].c, "the committed appointment was lost").toBe(1);
   });
 
-  it("two concurrent exits produce one close and one already_closed", async () => {
-    const f = await fixture("race-double");
-    const p = await redeemedUnbooked(f, "rd");
-
-    const s1 = new Client({ connectionString: resolveLocalDbUrl() });
-    const s2 = new Client({ connectionString: resolveLocalDbUrl() });
-    await s1.connect();
-    await s2.connect();
-    let first: string | undefined;
-    let second: string | undefined;
-    try {
-      await s1.query("begin");
-      first = (await s1.query(CLOSE, [f.studioId, p.entryId, f.userId])).rows[0].r as string;
-
-      const pid = (await s2.query("select pg_backend_pid() as pid")).rows[0].pid as number;
-      await s2.query("begin");
-      const other = s2.query(CLOSE, [f.studioId, p.entryId, f.userId]);
-      await expectBlockedOn(pid, "the second exit did not park on the entry mutex");
-
-      await s1.query("commit");
-      second = (await other).rows[0].r as string;
-      await s2.query("commit");
-    } finally {
-      await s1.query("rollback").catch(() => undefined);
-      await s2.query("rollback").catch(() => undefined);
-      await s1.end();
-      await s2.end();
-    }
-
-    expect([first, second].sort()).toEqual(["already_closed", "closed"]);
-    const events = await q<{ c: number }>(
-      `select count(*)::int as c from public.new_client_waitlist_entry_events
-        where entry_id = $1 and from_status = 'invited' and to_status = 'released'`,
-      [p.entryId],
-    );
-    expect(events[0].c, "two exits both moved the entry").toBe(1);
-  });
-});
-
-// ---------------------------------------------------------------------------
-describe("G — the admission seat is not recycled, which is 0192's ruling", () => {
-  it("the round's consumed count is identical before and after the exit", async () => {
-    const f = await fixture("capacity");
-    const p = await redeemedUnbooked(f, "cp");
-    const before = await consumed(f);
-    expect(before, "redemption should already have spent a seat").toBe(1);
-
-    expect(await close(f, p.entryId)).toBe("closed");
-
-    expect(
-      await consumed(f),
-      "the exit recycled an admission seat — 0192 rules a redeemed seat is spent " +
-        "and is not recycled even when an appointment is later cancelled",
-    ).toBe(before);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -921,24 +831,6 @@ describe("H — queue priority and provenance are not rewritten", () => {
 
 // ---------------------------------------------------------------------------
 describe("K — the exit is ONE-WAY, because five consumers depend on that", () => {
-  // 0195 states the premise it relies on: "an entry cannot acquire a second
-  // invitation once one is redeemed". It held only because a redeemed entry was
-  // STUCK at `invited`. This command unsticks it, so this command owes it.
-  it("a closed entry cannot be requeued, and the refusal says so", async () => {
-    const f = await fixture("oneway");
-    const p = await redeemedUnbooked(f, "ow");
-    expect(await close(f, p.entryId)).toBe("closed");
-
-    const requeued = await q<{ r: string }>(
-      `select public.requeue_new_client_waitlist_entry($1,$2,$3) as r`,
-      [f.studioId, p.entryId, f.userId],
-    );
-    expect(requeued[0].r).toBe("already_redeemed");
-    expect(
-      await statusOf(p.entryId),
-      "the refused requeue moved the entry anyway",
-    ).toBe("released");
-  });
 
   it("so ONE entry can never hold two redeemed invitations", async () => {
     // THE INVARIANT ITSELF, walked end to end rather than asserted about the

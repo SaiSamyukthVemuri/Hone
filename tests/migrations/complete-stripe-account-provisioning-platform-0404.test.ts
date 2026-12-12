@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// 0404 (#1821 Codex P2 u7OT). Source contract; behaviour is proved in tests/db/complete-stripe-account-provisioning-platform-0404.db.test.ts.
+// 0404 source contract; behaviour is proved in tests/db/complete-stripe-account-provisioning-platform-0404.db.test.ts.
 const UP = readFileSync("supabase/migrations/0404_complete_stripe_account_provisioning_records_platform.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0404_complete_stripe_account_provisioning_records_platform.down.sql", "utf8");
 const ORIGINAL = readFileSync("supabase/migrations/0103_mode_scoped_stripe_connect_provisioning.sql", "utf8");

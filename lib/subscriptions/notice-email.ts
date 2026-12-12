@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { openStudioPath } from "@/lib/auth/return-to";
-import { escapeHtml } from "@/lib/email/markdown-lite";
+import { escapeHtml } from "@/lib/email/escape-html";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import type { createBillingStripeClient } from "./billing-client";
 import { formatBillingDeadline } from "./billing-deadline";

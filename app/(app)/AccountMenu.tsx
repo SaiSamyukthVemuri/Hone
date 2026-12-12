@@ -7,6 +7,7 @@ import { endIdentity } from "@/lib/note-drafts/draft-registry";
 import { SignOutMenuItem } from "./SignOutMenuItem";
 import { useSetSignOutInFlight, useSignOutInFlight } from "./signout-flight";
 import { SignOutFlightReporter } from "./SignOutFlightReporter";
+import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
 export function AccountMenu({
   displayName,
@@ -22,6 +23,7 @@ export function AccountMenu({
   canSwitchStudio: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const signingOut = useSignOutInFlight();
   const setSignOutInFlight = useSetSignOutInFlight();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -122,7 +124,9 @@ export function AccountMenu({
           </div>
           {[
             { href: "/settings", label: "Settings" },
-            ...(role === "owner" ? [{ href: "/getting-started", label: "Getting Started" }] : []),
+            ...(role === "owner" && !setupComplete
+              ? [{ href: "/getting-started", label: "Getting Started" }]
+              : []),
             ...(canSwitchStudio
               ? [{ href: "/no-access?reason=multiple-studios", label: "Switch studio" }]
               : []),

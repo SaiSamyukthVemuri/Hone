@@ -39,7 +39,7 @@ import type {
   AppointmentRepairState,
 } from "../appointment-repair-contract";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
-import { getAppointmentPaymentStates, isBilledVisit } from "@/lib/billing/appointment-payment-state";
+import { getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "@/lib/billing/appointment-payment-state";
 import { calendarReturnHref } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
@@ -224,6 +224,7 @@ export default async function AppointmentDetailPage({
       : null;
   const checkoutPaymentState = checkoutStates ? (checkoutStates.get(id) ?? "unavailable") : "no_session";
   const checkoutBilled = checkoutStates ? isBilledVisit(checkoutStates, id) : false;
+  const checkoutReviewedNote = checkoutStates ? refundReviewedNote(checkoutStates, id) : null;
 
   const startsAtMs = new Date(data.starts_at).getTime();
   const isCancelable =
@@ -441,6 +442,7 @@ export default async function AppointmentDetailPage({
             status={typedStatus}
             paymentState={checkoutPaymentState}
             billed={checkoutBilled}
+            refundReviewedNote={checkoutReviewedNote}
           />
         </section>
       )}

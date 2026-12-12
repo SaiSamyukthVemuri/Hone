@@ -2,22 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-// ===========================================================================
-// Authenticated-only clinical RPCs must revoke EVERY default-granted role
-// ===========================================================================
-//
+// Authenticated-only clinical RPCs must revoke EVERY default-granted role.
 // Supabase's `ALTER DEFAULT PRIVILEGES` grants EXECUTE on a newly created
 // function to `anon`, `authenticated` AND `service_role`, and PostgreSQL grants
 // it to PUBLIC. A migration that creates an authenticated-only command must
 // therefore revoke from ALL THREE of `public`, `anon` and `service_role`
 // explicitly, by name. Granting to `authenticated` does not remove the others.
-//
-// This rule has now been learned three times:
-//   * 0129 revoked only `from public`, leaving `anon` with EXECUTE — 0130 had
-//     to clean it up.
-//   * 0164 revoked `from public` and `from anon`, leaving `service_role` with
-//     EXECUTE, while its own comment claimed there was "deliberately no
-//     service_role grant". 0165 repairs it.
 //
 // The check is textual and deliberately narrow. It looks only at migrations
 // that CREATE a **directly callable** function whose body requires a non-null
@@ -60,6 +50,21 @@ function migrationFiles(): string[] {
   return readdirSync(MIG_DIR)
     .filter((f) => /^\d{4}_.*\.sql$/.test(f))
     .sort();
+}
+
+// Every migration with comments stripped and whitespace collapsed, read and
+// normalised ONCE per file run. The revoke and grant checks below search every
+// migration for every command; doing the read inside that search re-read the
+// whole directory once per command, per role, per helper.
+let normalisedMemo: string[] | undefined;
+function normalisedMigrations(): string[] {
+  return (normalisedMemo ??= migrationFiles().map((f) =>
+    readFileSync(join(MIG_DIR, f), "utf8")
+      .split("\n")
+      .map((l) => l.replace(/--.*$/, ""))
+      .join(" ")
+      .replace(/\s+/g, " "),
+  ));
 }
 
 /** Functions CREATED by a migration, with whether they gate on auth.uid(). */
@@ -122,18 +127,11 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
       for (const c of authOnly) {
         // The revoke may live in the creating migration or a later repair one,
         // so search every migration for a revoke naming this function + role.
-        const revoked = migrationFiles().some((f) => {
-          const sql = readFileSync(join(MIG_DIR, f), "utf8")
-            .split("\n")
-            .map((l) => l.replace(/--.*$/, ""))
-            .join(" ")
-            .replace(/\s+/g, " ");
-          const re = new RegExp(
-            `revoke\\s+execute\\s+on\\s+function\\s+public\\.${c.fn}\\s*\\([^)]*\\)\\s*from\\s+${role}\\b`,
-            "i",
-          );
-          return re.test(sql);
-        });
+        const re = new RegExp(
+          `revoke\\s+execute\\s+on\\s+function\\s+public\\.${c.fn}\\s*\\([^)]*\\)\\s*from\\s+${role}\\b`,
+          "i",
+        );
+        const revoked = normalisedMigrations().some((sql) => re.test(sql));
         if (!revoked) missing.push(`${c.fn} (created in ${c.file})`);
       }
       expect(
@@ -156,28 +154,16 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
    * assert_session_writable, assert_block_in_session, write_electrolysis_entry.)
    */
   function isInternalHelper(fn: string): boolean {
-    const revoked = migrationFiles().some((f) => {
-      const sql = readFileSync(join(MIG_DIR, f), "utf8")
-        .split("\n")
-        .map((l) => l.replace(/--.*$/, ""))
-        .join(" ")
-        .replace(/\s+/g, " ");
-      return new RegExp(
-        `revoke\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*from\\s+authenticated\\b`,
-        "i",
-      ).test(sql);
-    });
-    const granted = migrationFiles().some((f) => {
-      const sql = readFileSync(join(MIG_DIR, f), "utf8")
-        .split("\n")
-        .map((l) => l.replace(/--.*$/, ""))
-        .join(" ")
-        .replace(/\s+/g, " ");
-      return new RegExp(
-        `grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*to\\s+authenticated\\b`,
-        "i",
-      ).test(sql);
-    });
+    const revokeRe = new RegExp(
+      `revoke\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*from\\s+authenticated\\b`,
+      "i",
+    );
+    const grantRe = new RegExp(
+      `grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*to\\s+authenticated\\b`,
+      "i",
+    );
+    const revoked = normalisedMigrations().some((sql) => revokeRe.test(sql));
+    const granted = normalisedMigrations().some((sql) => grantRe.test(sql));
     return revoked && !granted;
   }
 
@@ -197,13 +183,7 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
   it("every authenticated-only COMMAND grants EXECUTE to authenticated", () => {
     const missing: string[] = [];
     // Each migration is read and normalised ONCE, not once per command (the per-command re-read timed out under host load).
-    const normalised = migrationFiles().map((f) =>
-      readFileSync(join(MIG_DIR, f), "utf8")
-        .split("\n")
-        .map((l) => l.replace(/--.*$/, ""))
-        .join(" ")
-        .replace(/\s+/g, " "),
-    );
+    const normalised = normalisedMigrations();
     for (const c of authOnly.filter((x) => !isInternalHelper(x.fn))) {
       const granted = normalised.some((sql) => {
         return new RegExp(
