@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   senders: {} as Record<string, string | "fail">,
   notAllowlisted: new Set<string>(),
   waitlistRows: [] as Array<Record<string, unknown>>,
+  waitlistArgs: [] as Array<Record<string, unknown>>,
   waitlistError: false,
   helpStudio: null as string | null,
   pausedStudios: new Set<string>(),
@@ -106,6 +107,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
         if (fn === "waitlist_start_reply_entries") {
+          h.waitlistArgs.push(args);
           return Promise.resolve(h.waitlistError ? { data: null, error: { code: "XX" } } : { data: h.waitlistRows, error: null });
         }
         if (fn === "sms_help_studio_for_number") {
@@ -179,6 +181,7 @@ beforeEach(() => {
   h.purposesByStudio = {};
   h.senders = { s1: TO };
   h.waitlistRows = [];
+  h.waitlistArgs = [];
   h.waitlistError = false;
   h.helpStudio = null;
   h.pausedStudios = new Set();
@@ -595,6 +598,7 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
     h.waitlistRows = [entry()];
     expect(await reply()).toContain(`<Message>${startWaitlistResumedReply("Glow Studio")}</Message>`);
     expect(startWaitlistResumedReply("Glow Studio")).toBe("Texts from Glow Studio are back on for its waitlist.");
+    expect(h.waitlistArgs).toEqual([{ p_sender: TO, p_phone: FROM }]);
   });
   it("appointment only: the appointment line, nothing about a waitlist", async () => {
     h.prospects = [];
