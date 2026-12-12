@@ -1,4 +1,5 @@
 import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
+import { machineSetupLine } from "@/lib/machines/recorded-summary";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import type {
@@ -41,8 +42,9 @@ function AreaCard({ area }: { area: AreaIntelligence }) {
   const setupLine = [
     area.latestFrequency,
     area.latestProbe,
-    area.latestModeLabel,
-    area.latestEnergyLevel != null ? `EL ${area.latestEnergyLevel}` : null,
+    ...(area.latestMachineSetup
+      ? [machineSetupLine(area.latestMachineSetup)]
+      : [area.latestModeLabel, area.latestEnergyLevel != null ? `EL ${area.latestEnergyLevel}` : null]),
   ]
     .filter(Boolean)
     .join(" · ");

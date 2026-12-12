@@ -24,6 +24,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 const BEFORE_TODAY_IMPORTED_CAP = 5;
 import {
   buildTreatmentIntelligence,
+  withMachineSetups,
   type IntelligenceBlockInput,
 } from "@/lib/sessions/treatment-intelligence";
 import {
@@ -130,6 +131,8 @@ import { PhotosTab } from "./_profile/tabs/PhotosTab";
 import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
+import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
+import type { MachineDb } from "@/lib/machines/machine-queries";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { summarizeConsent } from "@/lib/consent/signature-status";
@@ -374,6 +377,9 @@ export default async function ClientCheatSheetPage({
   type SummaryBlockRow = ClinicalSummaryBlock & {
     id: string;
     session_id: string;
+    machine_profile_id?: string | null;
+    machine_mode_key?: string | null;
+    studio_machine_id?: string | null;
     electrolysis_entries?:
       | Array<{ observation_chips: unknown; deleted_at: string | null }>
       | null;
@@ -386,6 +392,9 @@ export default async function ClientCheatSheetPage({
     "entry_hairs" | "observation_chips_list"
   > & {
     id: string;
+    machine_profile_id?: string | null;
+    machine_mode_key?: string | null;
+    studio_machine_id?: string | null;
     electrolysis_entries:
       | Array<{
           hairs_treated: number | null;
@@ -417,7 +426,7 @@ export default async function ClientCheatSheetPage({
         const { data: recentBlocks, error: recentBlocksError } = await supabaseForSummary
           .from("session_blocks")
           .select(
-            "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, mode, apilus_modality, energy_level, minutes_performed, probe_label, probe_lot_number, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, electrolysis_entries(observation_chips, deleted_at)",
+            "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, mode, apilus_modality, energy_level, minutes_performed, machine_profile_id, machine_mode_key, studio_machine_id, probe_label, probe_lot_number, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, electrolysis_entries(observation_chips, deleted_at)",
           )
           .eq("studio_id", studio.id)
           .in(
@@ -560,6 +569,30 @@ export default async function ClientCheatSheetPage({
           .map((e) => e.observation_chips),
       })),
     });
+  }
+
+  const machineSetups = await readMachineSetups(
+    isOverview || activeTab === "sessions"
+      ? [
+          ...(summaryBlockRows ?? []).filter((b) => b.session_id === lastTreatment?.id),
+          ...(intelBlockRows ?? []).filter((b) =>
+            treatmentIntelligence.areas.some((a) => a.latestBlockId === b.id),
+          ),
+        ]
+      : [],
+    async () => (await createClient()) as unknown as MachineDb,
+  );
+  if (machineSetups.size > 0) {
+    if (lastTreatment) {
+      lastTreatmentSummary = buildLastSessionSummary({
+        blocks: lastTreatmentBlocks,
+        nextSessionNote:
+          (lastTreatment as { next_session_note?: string | null })
+            .next_session_note ?? null,
+        machineSetups,
+      });
+    }
+    treatmentIntelligence = withMachineSetups(treatmentIntelligence, machineSetups);
   }
 
   const beforeToday = buildBeforeToday({

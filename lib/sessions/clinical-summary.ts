@@ -4,6 +4,7 @@ import { apilusModalityLabel } from "@/lib/constants";
 import { toleranceLabel } from "@/lib/sessions/clinical-response";
 import { unifiedReactionLabels } from "@/lib/sessions/reaction-unified";
 import { orderByRecency } from "@/lib/sessions/charted-session";
+import { machineSetupLine, type MachineSetupRead } from "@/lib/machines/recorded-summary";
 
 export type ClinicalSummaryBlock = Pick<
   SessionBlock,
@@ -23,6 +24,7 @@ export type ClinicalSummaryBlock = Pick<
   | "caution_for_next_session"
   | "caution_note"
 > & {
+  id?: string;
   structured_areas?: ReadonlyArray<SessionBlockArea> | null;
   observation_chips_list?: ReadonlyArray<unknown>;
 };
@@ -93,14 +95,20 @@ function reactionLine(block: ClinicalSummaryBlock): string | null {
 export function buildLastSessionSummary(input: {
   blocks: ClinicalSummaryBlock[];
   nextSessionNote: string | null;
+  machineSetups?: ReadonlyMap<string, MachineSetupRead>;
 }): LastSessionSummary {
+  const machineSetupFor = (b: ClinicalSummaryBlock) =>
+    b.id !== undefined ? input.machineSetups?.get(b.id) : undefined;
   const blocks = [...input.blocks].sort(
     (a, b) => a.sort_order - b.sort_order,
   );
 
   const areas: AreaSummary[] = blocks.map((b, i) => ({
     name: areaName(b, i),
-    settingsLine: settingsLine(b),
+    settingsLine: (() => {
+      const setup = machineSetupFor(b);
+      return setup ? machineSetupLine(setup, b.minutes_performed) : settingsLine(b);
+    })(),
     probeLine: trimmedOrNull(b.probe_label),
     toleranceLine:
       typeof b.tolerance_rating === "number"

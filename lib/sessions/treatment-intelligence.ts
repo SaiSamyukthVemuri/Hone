@@ -2,6 +2,7 @@ import { orderByRecency } from "@/lib/sessions/charted-session";
 import { apilusModalityLabel } from "@/lib/constants";
 import { unifiedReactionLabels } from "@/lib/sessions/reaction-unified";
 import { resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
+import type { MachineSetupRead } from "@/lib/machines/recorded-summary";
 
 export type IntelligenceSessionInput = {
   id: string;
@@ -13,6 +14,7 @@ export type IntelligenceSessionInput = {
 };
 
 export type IntelligenceBlockInput = {
+  id?: string;
   session_id: string;
   primary_area: string | null;
   side?: string | null;
@@ -45,6 +47,8 @@ export type AreaIntelligence = {
   latestProbe: string | null;
   latestModeLabel: string | null;
   latestEnergyLevel: number | null;
+  latestBlockId?: string | null;
+  latestMachineSetup?: MachineSetupRead;
   commonReactionLabel: string | null;
   latestWatchNote: string | null;
 };
@@ -284,6 +288,7 @@ export function buildTreatmentIntelligence(input: {
         latestProbe: a.latest.probe_label,
         latestModeLabel: modeLabelFor(a.latest),
         latestEnergyLevel: a.latest.energy_level,
+        latestBlockId: a.latest.id ?? null,
         commonReactionLabel: commonReaction(a.reactionsOldestFirst),
         latestWatchNote: a.latestWatchNote,
       };
@@ -338,5 +343,19 @@ export function buildTreatmentIntelligence(input: {
     latestToleranceRating,
     latestWatchNote,
     latestPlan,
+  };
+}
+
+export function withMachineSetups(
+  intelligence: TreatmentIntelligence,
+  setups: ReadonlyMap<string, MachineSetupRead>,
+): TreatmentIntelligence {
+  if (setups.size === 0) return intelligence;
+  return {
+    ...intelligence,
+    areas: intelligence.areas.map((a) => {
+      const setup = a.latestBlockId ? setups.get(a.latestBlockId) : undefined;
+      return setup ? { ...a, latestMachineSetup: setup } : a;
+    }),
   };
 }
