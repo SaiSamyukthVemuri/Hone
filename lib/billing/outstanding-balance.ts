@@ -1,4 +1,5 @@
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
+import { divRoundHalfUp } from "@/lib/billing/tax/engine";
 
 export type OutstandingCard = {
   status: string | null;
@@ -13,6 +14,8 @@ export type OutstandingSettlement = {
   method: SettlementMethod;
   amountCents: number;
   currency?: string | null;
+  taxCents?: number | null;
+  taxRateMilliPct?: number | null;
 };
 
 export type OutstandingInput = {
@@ -36,6 +39,7 @@ export type Outstanding =
       outstandingCents: number;
       currency: string;
       quoteCents: number;
+      quoteTaxCents: number;
       cardKeptCents: number;
       collectedCents: number;
     };
@@ -77,6 +81,12 @@ export function outstandingForAppointment(input: OutstandingInput): Outstanding 
     return { kind: "amount_unavailable" };
   }
   if (input.quoteCents === 0) return { kind: "not_applicable" };
+  if (input.settlements.some((s) => (s.taxCents ?? 0) > 0 && typeof s.taxRateMilliPct !== "number")) {
+    return { kind: "amount_unavailable" };
+  }
+  const rate = input.settlements.find((s) => typeof s.taxRateMilliPct === "number")?.taxRateMilliPct ?? null;
+  if (rate !== null && (!Number.isSafeInteger(rate) || rate < 0)) return { kind: "amount_unavailable" };
+  const quoteTaxCents = rate === null ? 0 : Number(divRoundHalfUp(BigInt(input.quoteCents) * BigInt(rate), 100000n));
 
   if ((input.unprovenMoney ?? []).length > 0) return { kind: "amount_unavailable" };
 
@@ -101,7 +111,7 @@ export function outstandingForAppointment(input: OutstandingInput): Outstanding 
   const only = [...seen][0] ?? null;
   if (only && studio && only !== studio) return { kind: "amount_unavailable" };
 
-  const outstandingCents = Math.max(0, input.quoteCents - cardKeptCents - collectedCents);
+  const outstandingCents = Math.max(0, input.quoteCents + quoteTaxCents - cardKeptCents - collectedCents);
   if (outstandingCents === 0) return { kind: "paid" };
   if (input.quoteIsCurrentPrice && (input.cards.some((c) => c.status === "succeeded") || collectedCents > 0)) return { kind: "amount_unavailable" };
 
@@ -113,6 +123,7 @@ export function outstandingForAppointment(input: OutstandingInput): Outstanding 
     outstandingCents,
     currency: currency.toUpperCase(),
     quoteCents: input.quoteCents,
+    quoteTaxCents,
     cardKeptCents,
     collectedCents,
   };
