@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   purposesByStudio: {} as Record<string, string[]>,
   senders: {} as Record<string, string | "fail">,
   notAllowlisted: new Set<string>(),
+  holdArgs: [] as Array<Record<string, unknown>>,
+  holdError: false,
 }));
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
@@ -116,6 +118,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             error: { code: "PGRST202", message: `Could not find the function public.${fn}(p_kind, p_message_sid, p_phone, p_sender) in the schema cache`, hint: null, details: "Searched for the function public." + fn },
           });
         }
+        if (fn === "record_sms_stop_holds") {
+          h.holdArgs.push(args);
+          if (h.holdError) return Promise.resolve({ data: null, error: { code: "08006" } });
+          return Promise.resolve({ data: (args.p_client_ids as string[]).length + (args.p_entry_ids as string[]).length, error: null });
+        }
         if (fn === "record_sms_keyword") {
           h.keywordArgs.push(args);
           return Promise.resolve(h.keywordError ? { data: null, error: { code: "XX" } } : { data: h.keywordAnswer, error: null });
@@ -159,6 +166,8 @@ beforeEach(() => {
   h.keywords = [];
   h.purposesByStudio = {};
   h.senders = { s1: TO };
+  h.holdArgs = [];
+  h.holdError = false;
   process.env.TWILIO_FROM_NUMBER = TO;
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -249,6 +258,63 @@ describe("STOP", () => {
     expect(h.calls).toContain("from:clients");
   });
 });
+describe("a STOP the ledger could not record holds every row with the number (Codex 4900936200)", () => {
+  const LIFTED_STAMP = "2026-12-01T09:00:00.000Z";
+  const rows = () => {
+    h.clients = [
+      { id: "c-lifted", studio_id: "s1", phone: FROM, sms_opted_out_at: LIFTED_STAMP, sms_opt_out_source: "twilio_stop" },
+      { id: "c-fresh", studio_id: "s2", phone: "(647) 555-1234", sms_opted_out_at: null },
+      { id: "c-other", studio_id: "s1", phone: "+16475559999", sms_opted_out_at: null },
+    ];
+    h.prospects = [
+      { id: "p-lifted", studio_id: "s1", phone: FROM, sms_opted_out_at: LIFTED_STAMP },
+      { id: "p-other", studio_id: "s1", phone: "+16475559999", sms_opted_out_at: null },
+    ];
+  };
+  for (const body of ["STOP", "Stop texting me"]) {
+    it(`"${body}" after a START, ledger write failing: the already-stamped rows are held too, the alert is raised, and Twilio is asked to retry`, async () => {
+      rows();
+      h.keywordError = true;
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-05T09:59:00.000Z"));
+      const res = await say(body, "SMhold1");
+      vi.useRealTimers();
+      expect(res.status).toBe(500);
+      expect(h.holdArgs).toEqual([
+        { p_message_sid: "SMhold1", p_held_at: "2026-12-05T09:59:00.000Z", p_client_ids: ["c-fresh", "c-lifted"], p_entry_ids: ["p-lifted"] },
+      ]);
+      expect(h.stamps).toEqual([{ sms_opted_out_at: "2026-12-05T09:59:00.000Z", sms_opt_out_source: "twilio_stop" }]);
+      expect(h.alerts).toEqual([expect.objectContaining({ event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold1", held: 3 } })]);
+    });
+  }
+  it("the ledger AND the hold both fail: 500, and the alert says nothing was held", async () => {
+    rows();
+    h.keywordError = true;
+    h.holdError = true;
+    const res = await say("STOP", "SMhold2");
+    expect(res.status).toBe(500);
+    expect(h.alerts).toEqual([expect.objectContaining({ event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold2", held: null } })]);
+  });
+  it("an alert sink that throws does not change the 500", async () => {
+    rows();
+    h.keywordError = true;
+    h.alertThrows = true;
+    expect((await say("STOP")).status).toBe(500);
+  });
+  it("a recorded STOP writes no hold and raises no alert", async () => {
+    rows();
+    expect((await say("STOP")).status).toBe(200);
+    expect(h.holdArgs).toEqual([]);
+    expect(h.alerts).toEqual([]);
+  });
+  it("0410 not applied: no hold is attempted (production's row rule already blocks on any stamp)", async () => {
+    rows();
+    h.ledgerAbsent = true;
+    await say("STOP");
+    expect(h.holdArgs).toEqual([]);
+  });
+});
+
 describe("row stamps follow the ledger STOP (Willow 3)", () => {
   const row = () => ({ id: "c1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null });
   it("a client row is stamped with the ledger STOP's own time, not the request time", async () => {

@@ -12,7 +12,9 @@ import {
 } from "@/lib/sms/twilio";
 import {
   HONE_SUPPRESSION_SCOPE,
+  rowIdsForPhone,
   selectHoneSuppressionTargets,
+  type SuppressionCandidate,
 } from "@/lib/sms/suppression";
 import {
   readClientSuppressionCandidates,
@@ -32,6 +34,7 @@ import {
   readStopEventState,
   readTextingResumes,
   recordSmsKeyword,
+  recordSmsStopHolds,
 } from "@/lib/sms/consent-ledger-store";
 import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } from "@/lib/sms/consent-ledger";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
@@ -225,10 +228,12 @@ export async function POST(req: Request): Promise<Response> {
   let matchedClients: Array<{ id: string; studio_id: string }> = [];
   let alreadyOptedOutCount = 0;
   let clientScanFailed = false;
+  let clientCandidates: SuppressionCandidate[] = [];
   try {
     const scan = await readClientSuppressionCandidates(admin, { optedOutOnly: false });
     if (!scan.ok) throw new Error("client scan failed or incomplete");
     const candidates = scan.candidates;
+    clientCandidates = candidates ?? [];
     const selection = selectHoneSuppressionTargets({
       candidates: candidates ?? [],
       fromPhone: from,
@@ -285,9 +290,11 @@ export async function POST(req: Request): Promise<Response> {
   let matchedProspects: Array<{ id: string; studio_id: string }> = [];
   let prospectsAlreadyOptedOutCount = 0;
   let prospectScanFailed = false;
+  let prospectCandidates: SuppressionCandidate[] = [];
   try {
     const scan = await readProspectSuppressionCandidates(admin, { optedOutOnly: false });
     if (!scan.ok) throw new Error("prospect scan failed or incomplete");
+    prospectCandidates = scan.candidates;
     const prospectSelection = selectHoneSuppressionTargets({
       candidates: scan.candidates,
       fromPhone: from,
@@ -300,6 +307,30 @@ export async function POST(req: Request): Promise<Response> {
       errorClass: thrownErrorClass(err),
       messageSid,
     });
+  }
+
+  // Security: a stamped row cannot be re-stamped (0211), so an unrecorded STOP holds its rows instead.
+  if (stopLedgerFailed) {
+    const hold = await recordSmsStopHolds(admin, {
+      messageSid,
+      heldAt: optedAt,
+      clientIds: rowIdsForPhone(clientCandidates, from),
+      entryIds: rowIdsForPhone(prospectCandidates, from),
+    });
+    if (!hold.ok) logError("twilio_inbound_stop_hold_failed", { messageSid });
+    try {
+      await recordOpsAlert({
+        severity: "warning",
+        event: "twilio_inbound_stop_record_failed",
+        message: hold.ok
+          ? "An inbound STOP could not be recorded; its rows are held stopped until a retry records it."
+          : "An inbound STOP could not be recorded or held; Twilio will retry it.",
+        route: "/api/twilio/inbound-sms",
+        safeDetails: { twilio_message_sid: messageSid, held: hold.ok ? hold.held : null },
+      });
+    } catch {
+      logError("twilio_inbound_stop_alert_failed", { messageSid });
+    }
   }
 
   const successfullyOptedOutProspects: Array<{ id: string; studio_id: string }> = [];

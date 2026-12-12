@@ -9,9 +9,10 @@ export const SMS_STACK_FUNCTIONS = [
   "studio_sms_pause_state",
   "sms_legacy_stop_sender",
   "studio_sms_shared_fallback_refused",
+  "record_sms_stop_holds",
 ] as const;
 
-export const SMS_STACK_TABLES = ["sms_keyword_events", "sms_inbound_receipts", "sms_consent_events"] as const;
+export const SMS_STACK_TABLES = ["sms_keyword_events", "sms_inbound_receipts", "sms_consent_events", "sms_stop_holds"] as const;
 
 export type SmsStackFunction = (typeof SMS_STACK_FUNCTIONS)[number];
 export type SmsStackObject = SmsStackFunction | (typeof SMS_STACK_TABLES)[number];
