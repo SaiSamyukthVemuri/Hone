@@ -152,12 +152,23 @@ alter table public.sms_stop_holds force row level security;
 revoke all on public.sms_stop_holds from public, anon, authenticated, service_role;
 comment on table public.sms_stop_holds is
   'Platform-owned: the client and waitlist rows an inbound STOP held while its ledger write failed (Codex 4900936200). Counts as a standing unknown-sender STOP until the ledger records the same MessageSid. Stores no number. Written only by record_sms_stop_holds, read only by sms_send_permission_facts. No policy; no API role reads or writes it.';
+-- Its own guard: the ledger's guard gains column-specific exceptions later (0423), which a hold row does not have.
+create or replace function public.sms_stop_holds_guard()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  raise exception 'sms_stop_holds is never edited; a hold goes only with its row' using errcode = 'check_violation';
+end;
+$$;
+revoke all privileges on function public.sms_stop_holds_guard() from public, anon, authenticated, service_role;
 drop trigger if exists sms_stop_holds_row_guard on public.sms_stop_holds;
 create trigger sms_stop_holds_row_guard before update on public.sms_stop_holds
-  for each row execute function public.sms_keyword_events_guard();
+  for each row execute function public.sms_stop_holds_guard();
 drop trigger if exists sms_stop_holds_truncate_guard on public.sms_stop_holds;
 create trigger sms_stop_holds_truncate_guard before truncate on public.sms_stop_holds
-  for each statement execute function public.sms_keyword_events_guard();
+  for each statement execute function public.sms_stop_holds_guard();
 
 -- ---------------------------------------------------------------------------
 -- 2. The one writer
