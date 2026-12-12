@@ -170,20 +170,33 @@ describe("0459 repair_failed_charge_as_paid: the repair", () => {
     expect(r.prior_failed_at).not.toBeNull();
   });
 
+  const studioCharges = async (studioId: string) =>
+    (await q<{ total: number; paid: number }>(
+      `select count(*)::int as total, count(*) filter (where status = 'succeeded')::int as paid from public.payment_charge_attempts where studio_id = $1`,
+      [studioId],
+    ))[0];
+
   it("a second call says already_repaired and changes nothing", async () => {
     const f = await scenario();
+    const chargesBefore = await studioCharges(f.studioId);
     expect((await repair(f)).result).toBe("repaired");
     const before = await attempt(f.attemptId);
     expect((await repair(f)).result).toBe("already_repaired");
     expect(await attempt(f.attemptId)).toEqual(before);
     expect(await repairs(f.attemptId)).toHaveLength(1);
+    expect(await studioCharges(f.studioId), "no double collection: the repair adds no charge and exactly one paid record").toEqual({
+      total: chargesBefore.total,
+      paid: chargesBefore.paid + 1,
+    });
   });
 
   it("two operators at once: exactly one repairs, the other is told already_repaired", async () => {
     const f = await scenario();
+    const chargesBefore = await studioCharges(f.studioId);
     const results = (await Promise.all([repair(f), repair(f), repair(f)])).map((r) => r.result).sort();
     expect(results).toEqual(["already_repaired", "already_repaired", "repaired"]);
     expect(await repairs(f.attemptId)).toHaveLength(1);
+    expect(await studioCharges(f.studioId), "no double collection under a race").toEqual({ total: chargesBefore.total, paid: chargesBefore.paid + 1 });
   });
 });
 
@@ -310,11 +323,20 @@ describe("0459 a billed visit (split payments): the repair must fit the balance"
     await unchanged(f, "billed_after_failure", () => repair(f));
   });
 
-  it("control: with the balance still open the repair lands and the visit is paid", async () => {
+  it("control: with the balance still open the repair lands, bound to the visit's live bill, and the visit is paid", async () => {
     const f = await billed();
     const before = await asUser(f.practitionerUserId, (u) => u(`select * from public.get_visit_payment_position($1,$2)`, [f.studioId, f.appointmentId]));
     expect(Number(before.rows[0].test_card_room_cents)).toBe(22500);
     expect((await repair(f)).result).toBe("repaired");
+    const [bound] = await q<{ visit_bill_id: string | null; live_bill: string | null; status: string }>(
+      `select a.visit_bill_id, a.status,
+              (select b.id from public.visit_bills b where b.studio_id = a.studio_id and b.appointment_id = $2 and b.superseded_at is null) as live_bill
+         from public.payment_charge_attempts a where a.id = $1`,
+      [f.attemptId, f.appointmentId],
+    );
+    expect(bound.status).toBe("succeeded");
+    expect(bound.live_bill).not.toBeNull();
+    expect(bound.visit_bill_id, "the repaired charge is bound to the current visit bill").toBe(bound.live_bill);
     const pos = await asUser(f.practitionerUserId, (u) => u(`select * from public.get_visit_payment_position($1,$2)`, [f.studioId, f.appointmentId]));
     expect(Number(pos.rows[0].test_card_room_cents), "a TEST card counts toward its own room; outstanding_cents counts real money only (0394)").toBe(0);
   });

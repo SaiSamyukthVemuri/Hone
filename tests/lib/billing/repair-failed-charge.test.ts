@@ -200,6 +200,21 @@ describe("repairFailedCharge: receipts and repeats", () => {
     expect(h.receipts).toEqual([{ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: PRACTITIONER }]);
   });
 
+  it("no double collection: a repair and its repeat make no Stripe write, and the client gets one receipt in total", async () => {
+    expect((await run()).outcome).toBe("repaired");
+    h.row = { ...ROW, status: "succeeded" };
+    h.rpcReply = { data: [{ result: "already_repaired" }], error: null };
+    expect((await run()).outcome).toBe("already_repaired");
+    expect(h.stripeWrites).toBe(0);
+    expect(h.receipts).toHaveLength(1);
+  });
+
+  it("a receipt already sent for this charge is reported as sent: nothing is re-sent and nobody is told to resend", async () => {
+    h.receiptReply = { ok: false, reason: "already_sent" };
+    expect(await run()).toMatchObject({ outcome: "repaired", receipt: "sent" });
+    expect(h.receipts).toHaveLength(1);
+  });
+
   it("a sent receipt is reported as sent", async () => {
     expect(await run()).toMatchObject({ outcome: "repaired", receipt: "sent" });
   });
@@ -223,6 +238,7 @@ describe("repairFailedCharge: receipts and repeats", () => {
     async (reason) => {
       h.receiptReply = { ok: false, reason };
       expect(await run()).toMatchObject({ outcome: "repaired", receipt: "uncertain" });
+      expect(h.receipts, "an ambiguous delivery is never retried").toHaveLength(1);
     },
   );
 

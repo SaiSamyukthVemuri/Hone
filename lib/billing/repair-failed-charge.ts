@@ -132,7 +132,7 @@ export async function repairFailedCharge(args: {
   if (row.created_by_practitioner_id) {
     try {
       const sent = await sendPaymentChargeReceipt({ attemptId: row.id, studioId: row.studio_id, practitionerId: row.created_by_practitioner_id });
-      receipt = sent.ok ? "sent" : UNCERTAIN_RECEIPT_REASONS.has(sent.reason) ? "uncertain" : "not_sent";
+      receipt = sent.ok || sent.reason === "already_sent" ? "sent" : UNCERTAIN_RECEIPT_REASONS.has(sent.reason) ? "uncertain" : "not_sent";
     } catch {
       receipt = "uncertain";
     }
