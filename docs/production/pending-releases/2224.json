@@ -1,6 +1,10 @@
 {
   "pr": 2224,
   "runtime": true,
-  "migrations": ["supabase/migrations/0460_card_payment_tax.sql"],
-  "release_receipt": "01-ops/2224-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0460_card_payment_tax.sql"
+  ],
+  "release_receipt": "01-ops/2224-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The app calls the 0460 commands to take a taxed card payment, so they must exist before it deploys."
 }

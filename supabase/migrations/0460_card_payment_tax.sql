@@ -6,6 +6,7 @@
 --   - The app calls this only while studio_tax_active (0432) is true; while tax is off it writes the attempt as before.
 --   - Split payments carry no tax of their own (their bill does) and are not touched here.
 -- Order: apply after 0446, which is held. Nothing is activated: the studio_taxes rollout stays off.
+-- ORDER: apply this BEFORE the application change ships; the app calls create_taxed_session_charge_attempt and appointment_sale_tax_rate while tax is active.
 begin;
 set local lock_timeout = '5s';
 
