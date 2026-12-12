@@ -199,13 +199,12 @@ $$;
 
 -- What an inbound START to this number did to waitlist texts (Sam, 7 Dec 2026: the START reply says exactly what happened). The studio
 -- is the one holding exactly one ACTIVE sender with this number (as sms_help_studio_for_number). One row per open entry with a number;
--- the application matches the number (one TypeScript law) and reads the STOP ledger itself. The entry's consent, row opt-out and
--- mobile-verified times go to the application, which judges them with the one rule waitlist delivery uses (review P2: a START reply
--- must say what delivery will do). email_only: the entry's latest choice. No STOP fact.
+-- the application matches the number (one TypeScript law) and reads the STOP ledger itself. The entry's consent and row opt-out times
+-- go to the application, which judges them with the one rule waitlist delivery uses (review P2: a START reply must say what delivery
+-- will do). email_only: the entry's latest choice. No STOP fact.
 create or replace function public.waitlist_start_reply_entries(
   p_sender text
-) returns table (studio_id uuid, phone text, sms_consent_at timestamptz, sms_opted_out_at timestamptz, mobile_verified_at timestamptz,
-                  email_only boolean)
+) returns table (studio_id uuid, phone text, sms_consent_at timestamptz, sms_opted_out_at timestamptz, email_only boolean)
 language sql
 stable
 security definer
@@ -215,7 +214,6 @@ as $$
          e.phone,
          e.sms_consent_at,
          e.sms_opted_out_at,
-         e.mobile_verified_at,
          coalesce((
            select r.choice = 'email_only'
              from public.waitlist_sms_reconsent_events r
@@ -504,7 +502,7 @@ comment on function public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb
 comment on function public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text) is
   'HON-93 (0428). Writes an email-only choice to waitlist_sms_reconsent_events from the signed link: compare-and-set on the stored number, single use per link. Never an opt-out stamp. service_role only.';
 comment on function public.waitlist_start_reply_entries(text) is
-  'HON-93 (0428). For the START reply only: the open waitlist entries (studio, number, texts agreed, latest choice email only) of the studio holding exactly one active sender with this number. No STOP fact. service_role only.';
+  'HON-93 (0428). For the START reply only: the open waitlist entries (studio, number, consent and row opt-out times for the delivery rule, latest choice email only) of the studio holding exactly one active sender with this number. No STOP fact. service_role only.';
 
 -- ---------------------------------------------------------------------------
 -- In-file self-check
