@@ -243,15 +243,17 @@ describe("buildTreatmentIntelligence: areas", () => {
   });
 });
 describe("placement + UI", () => {
-  it("renders on the client profile Overview after Client info (Pricing moved to Billing)", () => {
+  it("renders in the Overview main column after Last charted treatment (Pricing moved to Billing)", () => {
     const overview = PAGE.slice(
       PAGE.indexOf('{activeTab === "overview"'),
       PAGE.indexOf('{activeTab === "messages"'),
     );
-    const info = overview.indexOf("Client info");
+    const last = overview.indexOf("<LastVisitCard");
     const intel = overview.indexOf("<TreatmentIntelligenceCard");
-    expect(info).toBeGreaterThan(-1);
-    expect(intel).toBeGreaterThan(info);
+    const aside = overview.indexOf('<aside aria-label="Supporting client information"');
+    expect(last).toBeGreaterThan(-1);
+    expect(intel).toBeGreaterThan(last);
+    expect(aside).toBeGreaterThan(intel);
     expect(overview).not.toMatch(/>\s*Pricing\s*</);
   });
   it("titled Treatment Intelligence with the required helper + judgment copy", () => {
