@@ -338,6 +338,8 @@ After a charge or refund action runs, the webhook receives the corresponding Str
 | `charge.refunded` (FULL) | `pending_stripe` -> `succeeded` with refund id + `refunded_at`. Out-of-band null/failed -> `succeeded` + warning `charge_refunded_out_of_band_reconciled`. | Idempotent; may stamp missing refund id only. | Partial refund (`amount_refunded < amount`) -> critical `charge_refunded_partial_out_of_band`, NO mutation. |
 | `charge.dispute.created` | No mutation. | (n/a) | Critical `payment_charge_dispute_created` with `attempt_id`, `stripe_charge_id`, `stripe_dispute_id`, `amount`, `currency`, `reason`, `status`. |
 
+A failed row that Stripe shows paid is corrected only with Admin, Payments, Manual review, "Record as paid" (HON-196, migration 0459). It re-reads the charge from Stripe just before the database command, so a refund or dispute that lands between that read and the commit is not seen by the repair. That later refund or dispute event still reaches the now-succeeded row through the normal refund and dispute handling above, so after a repair check the charge in Stripe once more.
+
 ### What this flow does NOT do (v1)
 
 - No new Stripe SDK call. The reconciliation module does not import `getStripe`; it reads the event payload only.

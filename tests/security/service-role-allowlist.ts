@@ -445,6 +445,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "app/admin/payments/manual-review/actions.ts",
+    purpose: "Operator-only admin console action (HON-196 Record as paid).",
+    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. It resolves the one mismatch alert it repaired (filtered by id, event and unresolved); the repair itself goes through the service-role-only repair_failed_charge_as_paid command.",
+    scopeGuard: "isAdmin",
+  },
+  {
     path: "app/admin/payments/manual-review/page.tsx",
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
@@ -821,6 +827,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Payment / consent ledger helper.",
     why: "Invoked by authenticated actions and the signature-verified webhook; uses service-role for the payment_charge_attempts / consent RPCs and write-throughs. Scoped by the caller-supplied studio_id/client_id/appointment_id.",
     scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/repair-failed-charge.ts",
+    purpose: "Payment ledger helper (operator-only Record as paid, HON-196).",
+    why: "Invoked only by the operator-gated repairFailedChargeAction; reads the one payment_charge_attempts row by id and calls the service-role-only repair_failed_charge_as_paid command, which re-checks the Stripe evidence and the visit under the row lock. Reads Stripe, never writes it.",
+    scopeGuard: '.eq("id"',
   },
   {
     path: "lib/billing/close-declined-fee-attempt.ts",
