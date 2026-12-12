@@ -41,7 +41,7 @@ export function declaresAppIndependent(sql) {
   return !declaresApplyFirst(sql) && orderSegments(sql).some((segment) => SAYS_APP_INDEPENDENT.test(segment));
 }
 
-export function checkDeployFields(file, receipt, declared, { migrationText }) {
+export function checkDeployFields(file, receipt, declared, { migrationText, isNew = () => false }) {
   const mode = receipt.deploy_before_apply;
   if (!declared.length) {
     if (mode !== undefined || receipt.deploy_before_apply_reason !== undefined) {
@@ -56,11 +56,11 @@ export function checkDeployFields(file, receipt, declared, { migrationText }) {
       reason: `${file}: a receipt with migrations needs deploy_before_apply ("safe" or "requires_apply_first") and deploy_before_apply_reason (one sentence); see ${RECEIPT_DOCS}`,
     };
   }
-  const unordered = declared.filter((m) => versionOf(m) > ORDER_RULE_CUTOFF && !declaresApplyFirst(migrationText(m) ?? "") && !declaresAppIndependent(migrationText(m) ?? ""));
+  const unordered = declared.filter((m) => (versionOf(m) > ORDER_RULE_CUTOFF || isNew(m)) && !declaresApplyFirst(migrationText(m) ?? "") && !declaresAppIndependent(migrationText(m) ?? ""));
   if (unordered.length) {
     return {
       ok: false,
-      reason: `${file}: ${unordered.join(", ")} has no ORDER header; every migration above ${ORDER_RULE_CUTOFF} states its order in its leading comment, either "${APPLY_FIRST_HEADER}" or "${APP_INDEPENDENT_HEADER}"; see ${RECEIPT_DOCS}`,
+      reason: `${file}: ${unordered.join(", ")} has no ORDER header; every new migration, and every migration above ${ORDER_RULE_CUTOFF}, states its order in its leading comment, either "${APPLY_FIRST_HEADER}" or "${APP_INDEPENDENT_HEADER}"; see ${RECEIPT_DOCS}`,
     };
   }
   const applyFirst = declared.filter((m) => declaresApplyFirst(migrationText(m) ?? ""));

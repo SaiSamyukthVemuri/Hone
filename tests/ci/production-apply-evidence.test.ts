@@ -337,10 +337,18 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/"0455_backfill\.sql" has no ORDER header/);
   });
-  it("an edit to a migration at or below the cutoff is frozen history and is not asked", () => {
+  it("a NEW header-less migration in a free slot at or below the cutoff is refused", () => {
+    const M448 = "supabase/migrations/0448_late_slot.sql";
+    const fx = { ...pr([M448], { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M448], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }), [at(M448)]: b64(PLAIN), ...statusesAt(HEAD, []) };
+    const r = gate(fx);
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/"0448_late_slot\.sql" has no ORDER header/);
+  });
+  it("an edit to a migration at or below the cutoff that already exists at the merge base stays exempt", () => {
     const edited = { ...pr([]), ...trees(HEAD, { "0453_refund_review_per_failure.sql": "blob-edited" }), "/git/blobs/blob-edited": b64(PLAIN), [at("docs/production/pending-releases/7.json")]: receipt({ migrations: ["supabase/migrations/0453_refund_review_per_failure.sql"], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
     expect(gate(edited).code).toBe(0);
-    expect(gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN), ...statusesAt(HEAD, []) }).code).toBe(0);
+    const base454 = { ...BASE_MIGRATIONS, "0454_export_client_intake_forms.sql": "blob-454-old" };
+    expect(gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN, base454), ...statusesAt(HEAD, []) }).code).toBe(0);
   });
   it("migration names reach the log JSON-escaped, so a newline in a name cannot start a workflow command", () => {
     const evil = "0455_x\n::warning::injected.sql";

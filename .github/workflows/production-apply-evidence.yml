@@ -24,10 +24,12 @@
 # time>" and must verify against PUBLIC_KEY below. Only Sam's Mac holds the
 # private key (docs/engineering/production-apply-signing.md), so the signature
 # cannot be forged without it; the gate can still be bypassed as described
-# above, which the push detector reports. Every changed migration above
-# ORDER_RULE_CUTOFF (the repository max when the rule landed) must state its
-# order in its header, apply-first or app-independent; a missing header fails.
-# The label is self-declared: review and the push detector are its backstops.
+# above, which the push detector reports. Every NEW migration, and every changed
+# migration above ORDER_RULE_CUTOFF (the repository max when the rule landed),
+# must state its order in its header, apply-first or app-independent; a missing
+# header fails. Existing migrations at or below the cutoff are exempt even if not
+# yet applied. The label is self-declared: for a wrong app-independent label,
+# review is the only backstop; the detector does not see it.
 # Anything missing, unreadable, unsigned or untrusted fails closed.
 #
 # Credential: the THIRD sanctioned one (CLAUDE.md section 5). The job holds the
@@ -197,9 +199,9 @@ jobs:
               const sql = await blobText(sha, `${JSON.stringify(name)} at ${head}`);
               const first = declaresApplyFirst(sql);
               if (first) headerFirst = true;
-              if (MIGRATION_FILE.exec(name)[1] > ORDER_RULE_CUTOFF && !first && !declaresAppIndependent(sql)) unordered.push(name);
+              if ((MIGRATION_FILE.exec(name)[1] > ORDER_RULE_CUTOFF || !before.has(name)) && !first && !declaresAppIndependent(sql)) unordered.push(name);
             }
-            if (unordered.length) fail(`${q(unordered)} has no ORDER header: every migration above ${ORDER_RULE_CUTOFF} states "-- ORDER: apply this BEFORE the application change ships" or "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)"`);
+            if (unordered.length) fail(`${q(unordered)} has no ORDER header: every new migration, and every migration above ${ORDER_RULE_CUTOFF}, states "-- ORDER: apply this BEFORE the application change ships" or "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)"`);
             const byReceipt = receipt.deploy_before_apply === "requires_apply_first";
             if (!byReceipt && !headerFirst) {
               return { names, message: `deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no changed migration orders its apply first, nothing to hold` };

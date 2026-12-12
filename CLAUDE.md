@@ -150,19 +150,22 @@ in its leading comment block, spelled exactly
 `-- ORDER: apply this BEFORE the application change ships`. Such a header always
 means `"requires_apply_first"`, even in a migration-only PR: `records pre-flight`
 refuses `"safe"` beside it, and refuses `"requires_apply_first"` without one.
-Every migration above version 0454 (the repository max when this rule landed,
-pinned as `ORDER_RULE_CUTOFF` in the workflow and `scripts/deploy-before-apply.mjs`)
-must state its order in that block, whenever a PR adds or edits it: the
+Every NEW migration, and every migration above version 0454 (the repository max
+when this rule landed, pinned as `ORDER_RULE_CUTOFF` in the workflow and
+`scripts/deploy-before-apply.mjs`) that a PR edits, must state its order in that
+block: the
 apply-first line above, or
 `-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)`.
 App-independent means only the database itself uses what the migration changes:
 a backfill, an index, a grant, a trigger or function the app never calls. Any
 schema that app code reads or writes, now or in a later PR (an additive column
 included), is apply-first. A migration with neither header fails `records
-pre-flight` and the evidence check; 0454 and below are frozen and not asked.
+pre-flight` and the evidence check. Migrations already on main at or below 0454
+are exempt when edited, even if not yet applied.
 Only an app-independent migration may be `"safe"` and merge before its apply.
-The label is self-declared, so a wrong one passes every mechanical check; review
-and the post-merge detector are the backstops.
+The label is self-declared, so a wrong one passes every mechanical check; for a
+wrong app-independent label, review is the only backstop (the post-merge
+detector does not see it).
 
 An apply-first PR merges in this order, so main never holds an unapplied
 apply-first migration. A later app-only PR is safe whenever it merges only if

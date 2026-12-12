@@ -15,7 +15,7 @@ type MigrationText = (p: string) => string | null;
 export function isRecordOnly(changed: string[]): boolean {
   return changed.length > 0 && changed.every((f) => RECORD_ONLY.test(f));
 }
-export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null): Verdict {
+export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null, isNew: (p: string) => boolean = () => false): Verdict {
   if (isRecordOnly(changed)) return { ok: true };
   const file = `docs/production/pending-releases/${pr}.json`;
   if (text === null) {
@@ -47,7 +47,7 @@ export function checkPrReceipt(pr: number, changed: string[], text: string | nul
       reason: `${file}: migrations ${JSON.stringify(declared)} must equal the migration paths this PR changes ${JSON.stringify(actual)}`,
     };
   }
-  return checkDeployFields(file, o, declared, { migrationText }) as Verdict;
+  return checkDeployFields(file, o, declared, { migrationText, isNew }) as Verdict;
 }
 const good = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ pr: 7, runtime: true, migrations: [], release_receipt: "01-ops/7-release-receipt.json", ...over });
@@ -136,6 +136,27 @@ describe("G1: PR-time pending-release receipt", () => {
     });
     it("migrations at or below the cutoff are frozen history and are not asked for a header", () => {
       expect(checkPrReceipt(7, [M454], r454({ deploy_before_apply: "safe", ...why }), text("-- Additive column.\n\nbegin;\n"))).toEqual({ ok: true });
+    });
+    it("a NEW header-less migration in a free slot at or below the cutoff is refused; an existing one edited stays exempt", () => {
+      const M448 = "supabase/migrations/0448_late_slot.sql";
+      const r448 = good({ migrations: [M448], deploy_before_apply: "safe", ...why });
+      const v = checkPrReceipt(7, [M448], r448, text("-- Late slot.\n\nbegin;\n"), () => true);
+      expect(v.ok === false && v.reason).toMatch(/0448_late_slot\.sql has no ORDER header/);
+      expect(checkPrReceipt(7, [M448], r448, text("-- Late slot.\n\nbegin;\n"), () => false)).toEqual({ ok: true });
+    });
+    it("records pre-flight wiring: a new header-less 0448 in a real git diff is refused", () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+      g("init", "-q"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+      const base = g("rev-parse", "HEAD").trim();
+      const M448 = "supabase/migrations/0448_late_slot.sql";
+      mkdirSync(path.join(dir, "supabase/migrations"), { recursive: true });
+      mkdirSync(path.join(dir, "docs/production/pending-releases"), { recursive: true });
+      writeFileSync(path.join(dir, M448), "-- Late slot.\n\nbegin;\n");
+      writeFileSync(path.join(dir, "docs/production/pending-releases/7.json"), good({ migrations: [M448], deploy_before_apply: "safe", ...why }));
+      g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "head");
+      const v = preflightFromGit((...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }), 7, base, g("rev-parse", "HEAD").trim());
+      expect(v.ok === false && v.reason).toMatch(/0448_late_slot\.sql has no ORDER header/);
     });
     it("records pre-flight wiring: a header-less migration above the cutoff in a real git diff is refused", () => {
       const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
@@ -229,5 +250,5 @@ function preflightFromGit(git: (...a: string[]) => string, number: number, baseS
       return null;
     }
   };
-  return checkPrReceipt(number, changed, show(`${headSha}:docs/production/pending-releases/${number}.json`), (p) => show(`${headSha}:${p}`));
+  return checkPrReceipt(number, changed, show(`${headSha}:docs/production/pending-releases/${number}.json`), (p) => show(`${headSha}:${p}`), (p) => show(`${mb}:${p}`) === null);
 }
