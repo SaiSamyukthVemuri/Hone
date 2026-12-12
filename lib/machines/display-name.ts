@@ -7,6 +7,8 @@ type Named = Pick<MachineProfile, "profileId" | "manufacturer" | "model" | "vari
 
 export function machineModelLabel(p: Named): string {
   if (p.profileId === XCELL_PUR_PROFILE_ID) return XCELL_ONE_CHOICE_LABEL;
+  if (p.profileId === "dectro-apilus:senior-3g") return "Apilus Senior 3G";
+  if (p.profileId === "dectro-apilus:junior-3g") return "Apilus Junior 3G";
   return `${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`;
 }
 

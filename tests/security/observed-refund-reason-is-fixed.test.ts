@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// Privacy (HON-122 v1): a refund observed in the Stripe dashboard is recorded by exactly ONE statement, and the only thing ever written to its `reason` is a
+// Privacy: a refund observed in the Stripe dashboard is recorded by exactly ONE statement, and the only thing ever written to its `reason` is a
 // fixed Hone sentence (not Stripe text, not staff text). Readers show it as a fixed label, never as user text, and it never reaches exports or logs.
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");

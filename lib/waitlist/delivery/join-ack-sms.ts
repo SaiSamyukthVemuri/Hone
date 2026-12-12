@@ -3,7 +3,6 @@ import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
-import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
 import { resolveStudioSmsSender, skipReasonForSenderRefusal } from "@/lib/sms/studio-sender";
 import {
@@ -20,7 +19,7 @@ import {
 } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { waitlistTextChoiceReader, type WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
-import { ownStopStampSkip, textChoiceSkip } from "./text-choice";
+import { textChoiceSkip } from "./text-choice";
 
 
 export type WaitlistJoinAckSmsOutcome =
@@ -41,6 +40,7 @@ function eligibilitySkip(target: {
     mobile_verified_at: target.mobileVerifiedAt,
     sms_consent_at: target.smsConsentAt,
   };
+  if (record.sms_consent_at && record.sms_opted_out_at) return null;
   if (prospectMayReceiveSms(record)) return null;
   if (record.sms_opted_out_at) return "opted_out";
   return "no_consent";
@@ -57,7 +57,7 @@ export async function sendWaitlistJoinAckSms(args: {
   studio: { id: string; name?: string | null };
   entryId: string;
   sleep?: (ms: number) => Promise<void>;
-  phoneSuppression?: (phone: string, sender: string) => Promise<PhoneSuppressionAnswer>;
+  phoneSuppression?: (phone: string) => Promise<PhoneSuppressionAnswer>;
   textChoice?: () => Promise<WaitlistTextChoice>;
 }): Promise<WaitlistJoinAckSmsOutcome> {
 
@@ -71,10 +71,8 @@ export async function sendWaitlistJoinAckSms(args: {
   }
 
   const skip =
-    (studioMaySendSms(args.studio.id) ? null : STUDIO_NOT_ALLOWLISTED) ??
-    eligibilitySkip({ ...claim.target, smsOptedOutAt: null }) ??
+    eligibilitySkip(claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null) ??
-    (await ownStopStampSkip(args.admin, args.studio.id, claim.target)) ??
     (await textChoiceSkip(args.textChoice ?? waitlistTextChoiceReader(args.admin, { studioId: args.studio.id, entryId: args.entryId })));
   if (skip) {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: skip });
@@ -92,7 +90,12 @@ export async function sendWaitlistJoinAckSms(args: {
 
   const phone = claim.target.phone as string;
   const suppression = await (args.phoneSuppression ??
-    ((p: string, s: string) => lookupPhoneWideSuppression(args.admin, p, { sender: s })))(phone, sender.senderE164);
+    ((p: string) =>
+      lookupPhoneWideSuppression(args.admin, p, {
+        scope: "waitlist_send",
+        sender: sender.senderE164,
+        entryStamp: claim.target.smsOptedOutAt,
+      })))(phone);
   const suppressionSkip: SmsSkipReason | null = !suppression.ok
     ? "suppression_check_failed"
     : suppression.suppressed

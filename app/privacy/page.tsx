@@ -242,9 +242,9 @@ export default function PrivacyPolicyPage() {
         If a studio runs a waitlist for new clients, that studio also texts you,
         using Hone, about that waitlist only: usually one text when
         you join and one for each invitation to book. Waitlist texts are sent
-        only to people who agreed: either by answering Yes on the studio&rsquo;s
-        waitlist form, or by telling the studio they agree, which the studio
-        then records in Hone for that studio&rsquo;s waitlist only. Your
+        only to people who agreed by answering Yes on the studio&rsquo;s
+        waitlist form themselves; a consent a studio records on someone&rsquo;s
+        behalf is not enough on its own. Your
         agreement applies to that studio&rsquo;s waitlist only; it does not
         subscribe you to other studios. Answering No still joins the waitlist, with email used
         instead. Rates, HELP and STOP work as described below, and the full

@@ -11,6 +11,7 @@ import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { seatRefusalMessage } from "@/lib/team-seats/errors";
+import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
@@ -181,6 +182,15 @@ export async function invitePractitionerAction(
     return {
       ok: false,
       error: `${email} already has a pending invite at this studio.`,
+    };
+  }
+
+  // Security: at most 50 invitation emails per studio per day (AUD1878-05), checked after every other refusal.
+  const cap = await limitStudioInvitations(studioId);
+  if (!cap.allowed) {
+    return {
+      ok: false,
+      error: `Your studio has sent ${STUDIO_DAILY_INVITATION_LIMIT} invitations today. You can send more tomorrow.`,
     };
   }
 

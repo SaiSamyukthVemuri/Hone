@@ -149,13 +149,16 @@ test.describe("desktop calendar Quick Book (capacity ON)", () => {
     const created = after.find((a) => !before.includes(a.id))!;
     expect(created.practitioner_id).toBe(A.practitionerId);
   });
-  test("Legacy capacity-OFF studio shows no practitioner selector and books studio-wide", async ({ page }) => {
+  test("Legacy capacity-OFF studio: the owner's selector offers the studio's practitioners and books the owner (#1320)", async ({ page }) => {
     await loginByMagicLink(page, legacy.ownerEmail);
     await openDesktopQuickBook(page, legacyToday);
     const d = DRAWER(page);
     await pickClient(page, legacy.runId);
     await pickService(page, legacyServiceId);
-    await expect(d.getByLabel("Practitioner")).toHaveCount(0);
+    const selector = d.getByLabel("Practitioner");
+    await expect(selector).toBeVisible({ timeout: 20_000 });
+    await expect(selector.getByRole("option")).toHaveCount(1);
+    await expect(selector).toHaveValue(legacyOwnerPractitionerId);
     const slot = d.getByRole("button", { name: SLOT });
     await expect(slot.first()).toBeVisible({ timeout: 20_000 });
     const before = await apptIds(legacy.studioId, legacyClientId);

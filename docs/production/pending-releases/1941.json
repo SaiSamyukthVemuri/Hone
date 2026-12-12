@@ -1,1 +1,43 @@
-{"pr":1941,"runtime":true,"migrations":["supabase/migrations/0409_sms_consent_ledger.sql","supabase/migrations/0410_sms_stop_start_ledger.sql"],"release_receipt":"01-ops/1941-release-receipt.json"}
+{
+  "pr": 1941,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0409_sms_consent_ledger.sql", "supabase/migrations/0410_sms_stop_start_ledger.sql"],
+  "release_receipt": "01-ops/1941-release-receipt.json",
+  "deploy_before_apply": "deploy_first_compatible",
+  "deploy_before_apply_reason": "The application deploys first and reads the missing 0409/0410 objects as not applied, keeping today's row rules; after the apply both the old and the new application stamp every STOP on the client rows and honour each other's STOPs, and an application rollback falls back to today's row rules.",
+  "deploy_first_compatible_proofs": {
+    "old_app_new_schema": [
+      "tests/db/deploy-first-0409-0410.db.test.ts",
+      "tests/db/sms-delivery-foundation.db.test.ts",
+      "tests/db/client-sms-permission-guard.db.test.ts",
+      "tests/db/sms-stop-read-beyond-row-limit.db.test.ts",
+      "tests/db/waitlist-sms-consent-practitioner-and-signup.db.test.ts"
+    ],
+    "new_app_old_schema": [
+      "tests/db/deploy-first-0409-0410.db.test.ts",
+      "tests/lib/sms/stack-not-applied.test.ts",
+      "tests/db/sms-stack-not-applied.db.test.ts",
+      "tests/app/api/twilio-inbound-stop-start.test.ts"
+    ],
+    "partial_rollout": [
+      "tests/db/deploy-first-0409-0410.db.test.ts",
+      "tests/db/sms-consent-stop-start-ledger.db.test.ts"
+    ],
+    "app_rollback_after_apply": [
+      "tests/db/deploy-first-0409-0410.db.test.ts",
+      "tests/app/api/twilio-inbound-stop-start.test.ts"
+    ],
+    "consent": [
+      "tests/db/deploy-first-0409-0410.db.test.ts",
+      "tests/db/sms-consent-stop-start-ledger.db.test.ts",
+      "tests/db/sms-legacy-consent-carry-over.db.test.ts",
+      "tests/db/sms-delivery-foundation.db.test.ts"
+    ],
+    "stop_suppression": [
+      "tests/db/deploy-first-0409-0410.db.test.ts",
+      "tests/db/sms-consent-stop-start-ledger.db.test.ts",
+      "tests/app/api/twilio-inbound-stop-start.test.ts",
+      "tests/lib/sms/stack-not-applied.test.ts"
+    ]
+  }
+}

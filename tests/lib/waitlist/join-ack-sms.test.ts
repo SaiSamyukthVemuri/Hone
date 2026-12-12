@@ -6,7 +6,7 @@ import {
 } from "@/lib/waitlist/delivery/join-ack-sms";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
-import { permissionRpc, TEST_STUDIO_SENDER } from "@/tests/lib/sms/helpers/permission-facts";
+import { permissionRpc, TEST_STUDIO_SENDER, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -34,6 +34,7 @@ const h: {
   optedOutClients: Candidate[];
   prospectCandidates: Candidate[];
   lookupFails: boolean;
+  keywords: Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>;
 } = {
   claim: { data: [target()], error: null },
   settle: "ok",
@@ -41,6 +42,7 @@ const h: {
   optedOutClients: [],
   prospectCandidates: [],
   lookupFails: false,
+  keywords: [],
 };
 function admin(): SupabaseClient {
   const clients = pagedSource(() => h.optedOutClients, { fail: () => h.lookupFails });
@@ -52,6 +54,9 @@ function admin(): SupabaseClient {
     },
     rpc(fn: string, args: Record<string, unknown>) {
       const permission = permissionRpc(fn, args);
+      if (permission && fn === "sms_send_permission_facts") {
+        return Promise.resolve({ data: { ...(permission.data as object), keywords: withRowStampFacts(h.keywords, args.p_row_stop_at) }, error: null }) as never;
+      }
       if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
       if (fn === "claim_waitlist_join_ack_sms") return Promise.resolve(h.claim);
@@ -93,6 +98,7 @@ beforeEach(() => {
   h.optedOutClients = [];
   h.prospectCandidates = [];
   h.lookupFails = false;
+  h.keywords = [];
   sleeps.length = 0;
   alerts.length = 0;
   logs = [];
@@ -306,5 +312,17 @@ describe("MSG-007 success-path log privacy", () => {
     expect(logs.events()).toContainEqual(
       expect.objectContaining({ event: "waitlist_join_ack_sms", outcome: "accepted", messageSid: SID }),
     );
+  });
+});
+describe("Sam 11 Dec 2026: the join acknowledgement follows the per-number STOP and START", () => {
+  const STOPPED_AT = "2026-10-10T15:01:00.000Z";
+  it("a STOP to another studio's number, which stamped this entry, does not block it; a STOP to this studio's number does until START", async () => {
+    h.claim = { data: [target({ sms_opted_out_at: STOPPED_AT })], error: null };
+    h.keywords = [{ sender: "+15550009999", last_stop_at: STOPPED_AT, last_start_at: null }];
+    expect(await send()).toEqual({ state: "accepted" });
+    h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: STOPPED_AT, last_start_at: null }];
+    expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
+    h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: STOPPED_AT, last_start_at: "2026-10-11T15:01:00.000Z" }];
+    expect(await send()).toEqual({ state: "accepted" });
   });
 });

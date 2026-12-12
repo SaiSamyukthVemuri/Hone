@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveHelpReplyStudio } from "./help-reply-studio";
 import { normalizePhoneForSms } from "./phone";
 import { lookupPhoneWideSuppression } from "./phone-suppression-lookup";
-import { studioMaySendSms } from "./studio-allowlist";
 import { resolveStudioSmsSender } from "./studio-sender";
 
 export type WaitlistStartRead =
@@ -26,8 +25,7 @@ export async function readWaitlistStartOutcome(admin: SupabaseClient, phone: str
         typeof r.studio_id === "string" &&
         typeof r.phone === "string" &&
         normalizePhoneForSms(r.phone) === e164 &&
-        r.texts_agreed === true &&
-        studioMaySendSms(r.studio_id),
+        r.texts_agreed === true,
     );
     if (agreed.length === 0) return NOTHING;
     const sendsFromTo = new Map<string, boolean>();
@@ -38,7 +36,7 @@ export async function readWaitlistStartOutcome(admin: SupabaseClient, phone: str
     }
     const sending = agreed.filter((r) => sendsFromTo.get(r.studio_id as string) === true);
     if (sending.length === 0) return NOTHING;
-    const stop = await lookupPhoneWideSuppression(admin, e164, { sender: to });
+    const stop = await lookupPhoneWideSuppression(admin, e164, { scope: "waitlist_send", sender: to });
     if (!stop.ok) return { ok: false };
     if (stop.suppressed) return NOTHING;
     const resumed = sending.some((r) => r.email_only !== true);

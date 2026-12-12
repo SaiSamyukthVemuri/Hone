@@ -364,6 +364,10 @@ export function censusRpcs(root: string): RpcCall[] {
           const a = n.arguments[0];
           out.push({ name: a && (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) ? a.text : "<dynamic>", file });
         }
+        if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "rpcAcrossStackSignatures") {
+          const a = n.arguments[1];
+          out.push({ name: a && (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) ? a.text : "<dynamic>", file });
+        }
         ts.forEachChild(n, visit);
       };
       visit(sf);

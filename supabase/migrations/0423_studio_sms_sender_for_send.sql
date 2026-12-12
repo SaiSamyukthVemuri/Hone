@@ -7,9 +7,12 @@
 -- as well, because 0410 keys STOP and START to the number a client texted, so a
 -- STOP to one studio's number must not block another's.
 --
--- Product rule (Sam, 5 Dec 2026): a studio without an APPROVED sender sends NO
--- SMS. There is no fallback to Hone's own number, for appointment or waitlist
--- texts. For US texting, APPROVED means two things together:
+-- Product rule (Sam, 5 Dec 2026; amended 10 Dec 2026): a studio's texts leave
+-- from its APPROVED sender. This function never falls back: zero rows means the
+-- studio has no approved sender. The application then gives Hone's shared number
+-- only to a studio on the operator's fail-closed allowlist that is not paused;
+-- any other studio without an approved sender sends NO SMS, for appointment or
+-- waitlist texts. For US texting, APPROVED means two things together:
 --
 --   1. the sender is `active` -- 0191's readiness CHECK proves the number was
 --      bought, attached to a Messaging Service and test-sent successfully; and
@@ -26,6 +29,7 @@
 -- surface as ambiguity for the caller to refuse rather than as a silently
 -- chosen first row. Zero rows means "no approved sender": a configuration
 -- fact, never an error. No claim key, lease, phone_number_sid or other studio.
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 
 begin;
 set local lock_timeout = '5s';
@@ -55,7 +59,7 @@ alter table public.sms_keyword_events add constraint sms_keyword_events_phone_id
 
 create index if not exists sms_keyword_events_hash_idx on public.sms_keyword_events (hash_key_id, phone_hash, sender_e164, seq);
 
--- The append-only guard stays, with ONE narrow exception for the one-time backfill (a flag only the backfill function sets, transaction-local):
+-- The append-only guard stays, with two narrow exceptions. First, the one-time hash backfill (a flag only the backfill function sets, transaction-local):
 -- an UPDATE that fills a NULL hash and NULL key id on a row, and changes nothing else. An existing hash can never be overwritten, and no other
 -- column can change. The guard is never disabled.
 create or replace function public.sms_keyword_events_guard()
@@ -70,6 +74,15 @@ begin
        and old.phone_hash is null and old.hash_key_id is null
        and new.phone_hash is not null and new.hash_key_id is not null
        and (pg_catalog.to_jsonb(new) - 'phone_hash' - 'hash_key_id') = (pg_catalog.to_jsonb(old) - 'phone_hash' - 'hash_key_id')
+    then
+      return new;
+    end if;
+    -- 0427's legacy attribution (a flag only attribute_legacy_sms_stops sets, transaction-local): a pre-stack backfilled STOP with no
+    -- sender gets the sender the operator named, and nothing else changes. A row with a sender, or any other source, never changes.
+    if pg_catalog.current_setting('hone.sms_legacy_attribution', true) = 'on'
+       and old.sender_e164 is null and old.kind = 'stop' and old.source = 'legacy_row_opt_out'
+       and new.sender_e164 is not null and new.sender_e164 ~ '^\+[1-9][0-9]{7,14}$'
+       and (pg_catalog.to_jsonb(new) - 'sender_e164') = (pg_catalog.to_jsonb(old) - 'sender_e164')
     then
       return new;
     end if;
@@ -157,7 +170,7 @@ as $$
 $$;
 
 comment on function public.resolve_approved_studio_sms_sender(uuid) is
-  'HON-93. The APPROVED sender a studio''s outbound SMS must leave from: its messaging_service_sid AND its number. Approved = status active AND the sender''s 0229 campaign binding is verified for the same number and Messaging Service. Zero rows means no approved sender, so the studio sends no SMS (no Hone-wide fallback). Returns a set so a broken one-live-sender invariant surfaces as ambiguity. service_role only.';
+  'HON-93. The APPROVED sender a studio''s outbound SMS must leave from: its messaging_service_sid AND its number. Approved = status active AND the sender''s 0229 campaign binding is verified for the same number and Messaging Service. Zero rows means no approved sender; this function never falls back, and only an allowlisted, unpaused studio then texts from Hone''s shared number (decided in the application). Returns a set so a broken one-live-sender invariant surfaces as ambiguity. service_role only.';
 
 -- Supabase's ALTER DEFAULT PRIVILEGES grants EXECUTE to anon, authenticated AND
 -- service_role at function-create time; every one is revoked by name first.
@@ -339,9 +352,10 @@ begin
       return 'noop';
     end if;
     perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
-    -- STOP is phone-wide and START restores only this sender (Sam, 7 Dec 2026): the START lifts something when ANY known-sender STOP for
-    -- the phone is later, by sequence, than this sender's latest START. An unknown-sender STOP is never lifted by START, so it is not counted.
-    select max(k.seq) filter (where k.kind = 'stop' and k.sender_e164 is not null),
+    -- STOP and START are per sending number (Sam, 11 Dec 2026, replacing the 7 Dec phone-wide rule): the START lifts something only
+    -- when THIS sender's latest STOP for the phone is later, by sequence, than this sender's latest START. A STOP to another number is that
+    -- number's to lift, and an unknown-sender STOP is never lifted by START, so neither is counted.
+    select max(k.seq) filter (where k.kind = 'stop' and k.sender_e164 = v_sender),
            max(k.seq) filter (where k.kind = 'start' and k.sender_e164 = v_sender)
       into v_stop_seq, v_start_seq
       from public.sms_keyword_events k
@@ -386,10 +400,8 @@ declare
   v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
   v_hashed boolean := p_phone_hashes is not null;
   v_hash   bytea;
-  v_stop      timestamptz;
   v_stop_seq  bigint;
   v_start_seq bigint;
-  v_consent   timestamptz;
 begin
   if v_phone is null then
     return 'nothing_to_stop';
@@ -409,19 +421,16 @@ begin
       raise exception 'record_sms_provider_stop: no hash of the number under the active key' using errcode = '22023';
     end if;
   end if;
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || coalesce(v_sender, '-') || ':' || v_phone, 0));
-  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start'),
-         max(k.occurred_at) filter (where k.kind = 'stop')
-    into v_stop_seq, v_start_seq, v_stop
+  -- The same phone-wide lock as record_sms_keyword, so a provider STOP and an inbound STOP or START for this phone never interleave.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
+  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+    into v_stop_seq, v_start_seq
     from public.sms_keyword_events k
    where k.sender_e164 is not distinct from v_sender
      and (k.phone_e164 = v_phone
           or exists (select 1 from public.sms_phone_hash_set(p_phone_hashes) h where h.h_key_id = k.hash_key_id and h.h_hash = k.phone_hash));
-  -- Only a VERIFIED consent lifts an unknown-sender STOP, so only one can make a standing provider STOP stale.
-  select max(e.created_at) into v_consent from public.sms_consent_events e where e.phone_e164 = v_phone and e.phone_verified_at is not null;
-  -- Standing: by sequence within the pair. Stale: a verified consent later than the STOP (a cross-table comparison, microseconds, a tie is
-  -- not later).
-  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) and (v_consent is null or v_consent <= v_stop) then
+  -- Standing: by sequence within the pair. No consent lifts any STOP, so none makes a standing provider STOP stale.
+  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) then
     return 'already_stopped';
   end if;
   if v_hashed then

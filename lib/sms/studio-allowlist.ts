@@ -30,3 +30,13 @@ export function studioMaySendSms(
   const list = currentAllowlist(env);
   return list.ok && list.studioIds.has(studioId.trim().toLowerCase());
 }
+
+export type SharedSenderPermission = "allowed" | "not_listed" | "malformed";
+
+// Constraint: unset is production's rule today (every studio texts from the shared sender); malformed refuses.
+export function sharedSenderPermission(studioId: unknown, env: Record<string, string | undefined> = process.env): SharedSenderPermission {
+  if (typeof studioId !== "string") return "not_listed";
+  const list = currentAllowlist(env);
+  if (!list.ok) return list.reason === "unset" ? "allowed" : "malformed";
+  return list.studioIds.has(studioId.trim().toLowerCase()) ? "allowed" : "not_listed";
+}

@@ -44,16 +44,10 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "limitTokenRoute({ routeClass: \"cancel_submit\", token, headers: h })",
   },
   {
-    path: "lib/sms/legacy-grace-roster.ts",
-    purpose: "HON-93 legacy-consent grace: show staff which of their studio's clients are still texted under an earlier row-only consent (Clients notice and list, chart badge).",
-    why: "0410's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadStudioLegacyGraceRoster creates the admin client only when the server-resolved studio has a current grace, and passes it only to resolveStudioSmsSender, readStudioSmsPauseState (when no sender resolves) and readSmsPermissionFacts for that studio id and the phones of clients the member already read through their own RLS-scoped client. It returns client ids, display names and the end date; never a phone. No table DML.",
-    scopeGuard: "loadLegacyGraceRoster({ admin, studioId",
-  },
-  {
     path: "lib/sms/studio-pause.ts",
-    purpose: "HON-93 / 0427: read whether an operator paused one studio's SMS, before a waitlist Verify code or a provisioning or adoption test text.",
-    why: "0427's studio_sms_pause_state is EXECUTE-granted to service_role alone. studioSmsPaused passes only the studio id its caller already resolved (the verification context's studio, or the provisioning input's studio) and reads one boolean; readStudioSmsPauseState reads the same boolean for the legacy-grace notice with its caller's service-role client. No table DML; a failed read counts as paused for sending and is never shown as a pause.",
-    scopeGuard: "rpc(\"studio_sms_pause_state\", { p_studio_id: studioId })",
+    purpose: "HON-93 / 0427: read whether an operator paused one studio's SMS, before a waitlist Verify code or a provisioning or adoption test text; and whether the studio has its own approved, unpaused sender, before a waitlist Verify code.",
+    why: "0427's studio_sms_pause_state is EXECUTE-granted to service_role alone. studioSmsPaused passes only the studio id its caller already resolved (the verification context's studio, or the provisioning input's studio) and reads one boolean; readStudioSmsPauseState reads the same boolean for the shared-sender fallback with its caller's service-role client; on a chain without 0427 (deploy before apply) the reads answer not paused and no legacy sender, the state production has today. studioHasApprovedOwnSender calls 0427's resolve_approved_studio_sms_sender (service_role only) for that one studio and reads only whether exactly one sender row came back. readLegacyStopSender calls 0427's sms_legacy_stop_sender (service_role only) with its caller's service-role client and reads one number, the shared number pre-stack STOPs were attributed to. No table DML; a failed read counts as paused for sending and is never shown as a pause.",
+    scopeGuard: "rpcAcrossStackSignatures(admin, \"studio_sms_pause_state\", [{ p_studio_id: studioId }])",
   },
   {
     path: "lib/portal/presentation-server.ts",
@@ -438,6 +432,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "platform_rollout_enabled_for",
   },
   {
+    path: "lib/billing/tax/settings-card-server.ts",
+    purpose: "Settings → Payment setup's per-request read of whether studio taxes (HON-137) are switched on for the owner's own studio, to decide whether to show the read-only Taxes card.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It runs only after the owner check, is read-only and fails closed; the taxes themselves are read with the owner's session under RLS.",
+    scopeGuard: "platform_rollout_enabled_for",
+  },
+  {
     path: "lib/rollouts/charting-rollout.ts",
     purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",
@@ -488,7 +488,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(auth)/accept-invitation/actions.ts",
     purpose: "Authoritative invitation-acceptance adapter (existing-user onboarding).",
-    why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id — the command self-derives the email + policy versions and accepts nothing else from the browser.",
+    why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id, plus, for the HON-212 chooser and the single-invitation form, an invitation id that must be among the session user's own invitations (my_pending_invitations) — the command self-derives the email + policy versions, refuses an id for any other address or an expired one, and accepts no email, studio or role from the browser.",
     scopeGuard: "auth.getUser",
   },
   {

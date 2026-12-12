@@ -79,26 +79,7 @@ beforeEach(() => {
   stampedAt = "2026-11-01T00:00:00.000Z";
   keywords = [{ sender: SENDER, last_stop_at: stampedAt, last_start_at: "2026-11-02T00:00:00.000Z", stop_stands: false }];
 });
-describe("the entry's own STOP stamp", () => {
-  it("is lifted only by a START to the studio's number: the sender-scoped check answers for that sender", async () => {
-    const seen: unknown[] = [];
-    expect(outcomes(await both({ suppressed: false, seen }))).toEqual(["accepted", "accepted"]);
-    expect(sends).toHaveLength(2);
-    expect(seen.length).toBeGreaterThan(0);
-    expect(new Set(seen)).toEqual(new Set([SENDER]));
-  });
-  it("with no START after it to this studio's number (none, or START to another number), the stamp stands", async () => {
-    for (const k of [
-      [{ sender: SENDER, last_stop_at: stampedAt, last_start_at: null, stop_stands: true }],
-      [{ sender: "+16045550143", last_stop_at: null, last_start_at: "2026-11-02T00:00:00.000Z", stop_stands: false }],
-      [],
-    ]) {
-      keywords = k;
-      sends.length = 0;
-      expect(outcomes(await both({ suppressed: false })), JSON.stringify(k)).toEqual(["opted_out", "opted_out"]);
-      expect(sends).toHaveLength(0);
-    }
-  });
+describe("a STOP that still stands (the entry's own stamp is read inside the per-number lookup: tests/lib/sms/stop-scope-behaviours.test.ts)", () => {
   it("a recorded texts agreement with the STOP still standing: opted_out, nothing sent", async () => {
     stampedAt = null;
     expect(outcomes(await both({ suppressed: true }))).toEqual(["opted_out", "opted_out"]);

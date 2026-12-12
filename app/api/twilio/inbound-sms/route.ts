@@ -40,6 +40,7 @@ import {
 } from "@/lib/sms/consent-ledger-store";
 import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } from "@/lib/sms/consent-ledger";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 
 
@@ -155,6 +156,11 @@ export async function POST(req: Request): Promise<Response> {
   if (isStartKeyword(body)) {
     const startAdmin = createAdminClient();
     const recorded = await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
+    // Constraint: before 0410 is applied START changes nothing, as in production today.
+    if (recorded === "not_applied") {
+      logEvent("twilio_inbound_start_not_applied", { messageSid });
+      return twimlResponse(EMPTY_TWIML);
+    }
     if (recorded === "error") {
       logError("twilio_inbound_start_record_failed", { messageSid });
       try {
@@ -171,10 +177,17 @@ export async function POST(req: Request): Promise<Response> {
       return twimlResponse(EMPTY_TWIML);
     }
     const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, normalizePhoneForSms(to)) : null;
+    const phoneWide =
+      readBack && readBack.ok
+        ? await lookupPhoneWideSuppression(startAdmin, from, { scope: "appointment", sender: normalizePhoneForSms(to) })
+        : null;
     const waitlist = recorded === "restored" ? await readWaitlistStartOutcome(startAdmin, from, to) : null;
     const reply = chooseStartReply({
       outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
-      readBack: readBack && readBack.ok ? { resumes: readBack.resumes, stillBlocked: readBack.stillBlocked } : null,
+      readBack:
+        readBack && readBack.ok && phoneWide && phoneWide.ok
+          ? { resumes: readBack.resumes && !phoneWide.suppressed, stillBlocked: readBack.stillBlocked || phoneWide.suppressed }
+          : null,
       waitlist: waitlist && waitlist.ok ? { resumed: waitlist.resumed, emailOnly: waitlist.emailOnly } : null,
     });
     logEvent("twilio_inbound_start", { messageSid, outcome: recorded, reply });
@@ -212,7 +225,9 @@ export async function POST(req: Request): Promise<Response> {
   const admin = createAdminClient();
 
   const stopRecorded = await recordSmsKeyword(admin, { sender: to, phone: from, kind: "stop", messageSid });
-  if (freeText && stopRecorded !== "error") {
+  if (freeText && stopRecorded === "not_applied") {
+    stopDoneTwiml = messageTwiml(FREE_TEXT_STOP_EMAIL_REPLY);
+  } else if (freeText && stopRecorded !== "error") {
     const stopOnKnownSender =
       (stopRecorded === "recorded" || stopRecorded === "duplicate") && normalizePhoneForSms(to) !== null;
     const keywords = await readSmsPermissionFacts(admin, null, from);
@@ -224,10 +239,10 @@ export async function POST(req: Request): Promise<Response> {
       choice === "start_can_lift" ? freeTextStopReply(formatSmsSenderNumber(normalizePhoneForSms(to) ?? "")) : FREE_TEXT_STOP_EMAIL_REPLY,
     );
   }
-  if (stopRecorded === "error") {
-    logError("twilio_inbound_stop_record_failed", { messageSid });
-    return NextResponse.json({ ok: false }, { status: 500 });
-  }
+  // Constraint: a ledger failure still stamps the client and waitlist rows below, then answers 500 so Twilio retries.
+  const stopLedgerFailed = stopRecorded === "error";
+  if (stopLedgerFailed) logError("twilio_inbound_stop_record_failed", { messageSid });
+  if (stopRecorded === "not_applied") logEvent("twilio_inbound_stop_ledger_not_applied", { messageSid });
 
   let matchedClients: Array<{ id: string; studio_id: string }> = [];
   let alreadyOptedOutCount = 0;
@@ -392,6 +407,8 @@ export async function POST(req: Request): Promise<Response> {
       });
     }
   }
+
+  if (stopLedgerFailed) return NextResponse.json({ ok: false }, { status: 500 });
 
   if (
     (!stopLifted && clientScanFailed) ||

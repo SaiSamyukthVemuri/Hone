@@ -70,3 +70,12 @@ export function ledgerPhoneArgs(rawPhone: string, env: Env = process.env): Ledge
     },
   };
 }
+
+export type LedgerPhoneMode = { ok: true; hashed: LedgerPhoneArgs | null } | { ok: false; reason: Exclude<KeyringRefusal, "keyring_missing"> };
+
+export function ledgerPhoneMode(rawPhone: string, env: Env = process.env): LedgerPhoneMode {
+  const r = ledgerPhoneArgs(rawPhone, env);
+  if (r.ok) return { ok: true, hashed: r.args };
+  if (r.reason === "keyring_missing" && !env.SMS_PHONE_HASH_KEYS && !env.SMS_PHONE_HASH_ACTIVE_KEY) return { ok: true, hashed: null };
+  return { ok: false, reason: r.reason === "keyring_missing" ? "keyring_malformed" : r.reason };
+}

@@ -13,9 +13,11 @@ const all = [...files("app"), ...files("lib"), ...files("components")].map((path
 const importers = (mod: string) =>
   all.filter((f) => f.text.includes(`from "@/lib/${mod}"`) || f.text.includes(`from "../${mod.split("/").pop()}"`)).map((f) => f.path).sort();
 describe("the waitlist re-consent stays on the waitlist", () => {
-  it("the 0428 functions are named only in the store", () => {
+  it("the 0428 functions are named only in the store (and the two readers in the not-applied list, which may only read them as absent)", () => {
     const names = /["'](waitlist_sms_reconsent_entry|waitlist_sms_reconsent_state|begin_waitlist_sms_reconsent|record_waitlist_sms_reconsent|record_waitlist_sms_email_only)["']/;
-    expect(all.filter((f) => names.test(f.text)).map((f) => f.path)).toEqual(["lib/sms/waitlist-reconsent-store.ts"]);
+    expect(all.filter((f) => names.test(f.text)).map((f) => f.path).sort()).toEqual(["lib/sms/stack-objects.ts", "lib/sms/waitlist-reconsent-store.ts"]);
+    const listed = /["'](begin_waitlist_sms_reconsent|record_waitlist_sms_reconsent|record_waitlist_sms_email_only)["']/;
+    expect(listed.test(all.find((f) => f.path === "lib/sms/stack-objects.ts")!.text)).toBe(false);
   });
   it("the store is imported only by the waitlist send paths and the re-consent logic", () => {
     expect(importers("sms/waitlist-reconsent-store")).toEqual([
@@ -34,9 +36,9 @@ describe("the waitlist re-consent stays on the waitlist", () => {
       "lib/waitlist/invite-to-book-adapter.ts",
     ]);
   });
-  it("Sam, 7 Dec 2026: nothing passes a lift to the suppression read; the waitlist sends read for their own sender", () => {
+  it("Sam, 7 Dec 2026: nothing passes a lift to the suppression read; the waitlist sends read for their own sender (per number, Sam, 11 Dec)", () => {
     expect(all.filter((f) => /assessLift|waitlistLiftReader|cleared_row_ids/.test(f.text)).map((f) => f.path)).toEqual([]);
-    const waitlist = all.filter((f) => /lookupPhoneWideSuppression\(args\.admin, p, \{ sender: s \}\)/.test(f.text)).map((f) => f.path).sort();
+    const waitlist = all.filter((f) => /scope: "waitlist_send",\s*sender: sender\.senderE164,/.test(f.text)).map((f) => f.path).sort();
     expect(waitlist).toEqual(["lib/waitlist/delivery/join-ack-sms.ts", "lib/waitlist/delivery/sms.ts"]);
   });
 });

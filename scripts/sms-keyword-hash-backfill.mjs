@@ -7,6 +7,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier.endsWith(".json")) {
+      const resolved = nextResolve(specifier, context);
+      return { ...resolved, importAttributes: { ...context.importAttributes, type: "json" } };
+    }
     try {
       return nextResolve(specifier, context);
     } catch (error) {

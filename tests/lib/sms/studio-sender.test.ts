@@ -7,6 +7,7 @@ import {
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const SID = "MG0123456789abcdef0123456789abcdef";
 const NUMBER = "+14165550123";
+const NO_SHARED_SENDER: Record<string, string | undefined> = {};
 function client(rpc: ReturnType<typeof vi.fn>): SupabaseClient {
   return { rpc } as unknown as SupabaseClient;
 }
@@ -17,7 +18,7 @@ describe("the happy path resolves the STUDIO's own identity", () => {
   it("returns the active sender's messaging service", async () => {
     const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
-    expect(r).toEqual({ ok: true, messagingServiceSid: SID, senderE164: NUMBER });
+    expect(r).toEqual({ ok: true, source: "studio", messagingServiceSid: SID, senderE164: NUMBER });
   });
   it("asks 0423's approved-sender command, not the table", async () => {
     const rpc = returning([{ messaging_service_sid: SID, phone_number: NUMBER }]);
@@ -37,12 +38,12 @@ describe("the happy path resolves the STUDIO's own identity", () => {
 describe("NO ACTIVE SENDER is a configuration fact, not an error", () => {
   it("refuses with no_active_sender on zero rows", async () => {
     const rpc = returning([]);
-    const r = await resolveStudioSmsSender(client(rpc), STUDIO);
+    const r = await resolveStudioSmsSender(client(rpc), STUDIO, NO_SHARED_SENDER);
     expect(r).toEqual({ ok: false, reason: "no_active_sender" });
   });
   it("does not report it as a read failure", async () => {
     const rpc = returning([]);
-    const r = await resolveStudioSmsSender(client(rpc), STUDIO);
+    const r = await resolveStudioSmsSender(client(rpc), STUDIO, NO_SHARED_SENDER);
     expect(r.ok === false && r.reason).not.toBe("read_failed");
   });
 });

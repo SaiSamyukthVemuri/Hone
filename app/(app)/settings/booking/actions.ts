@@ -13,6 +13,8 @@ import {
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
+import { STUDIO_SLUG_RE, isReservedStudioSlug } from "@/lib/studios/reserved-identity";
+import { parseStudioTimezone } from "@/lib/studios/studio-timezone";
 
 function trimmed(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
@@ -56,6 +58,7 @@ function parsePublicBookingHorizonMonths(
 async function assertOwner(): Promise<{
   studioId: string;
   currentSlug: string | null;
+  currentTimezone: string | null;
 }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -64,28 +67,9 @@ async function assertOwner(): Promise<{
   return {
     studioId: studio.id,
     currentSlug: typeof studio.slug === "string" ? studio.slug : null,
+    currentTimezone: typeof studio.timezone === "string" ? studio.timezone : null,
   };
 }
-
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
-
-const RESERVED_SLUGS: ReadonlySet<string> = new Set([
-  "admin",
-  "api",
-  "auth",
-  "book",
-  "calendar",
-  "clients",
-  "dashboard",
-  "data",
-  "intake",
-  "login",
-  "pricing",
-  "privacy",
-  "reschedule",
-  "settings",
-  "terms",
-]);
 
 export async function updateStudioBookingPrefsAction(
   formData: FormData,
@@ -94,11 +78,15 @@ export async function updateStudioBookingPrefsAction(
   const view = parseBookingSettingsView(formData.get("view"));
 
   try {
-    const { studioId, currentSlug } = await assertOwner();
+    const { studioId, currentSlug, currentTimezone } = await assertOwner();
 
     const update: Record<string, string | number | null> = {};
     if (formData.has("timezone")) {
-      update.timezone = trimmed(formData.get("timezone")) || "America/Toronto";
+      const tz = parseStudioTimezone(formData.get("timezone"), currentTimezone);
+      if (!tz.ok) {
+        throw new BookingSettingsError(tz.reason === "required" ? "timezone_required" : "timezone_invalid");
+      }
+      update.timezone = tz.value;
     }
     if (formData.has("default_appointment_duration_minutes")) {
       const defaultDuration = parseInteger(
@@ -121,10 +109,10 @@ export async function updateStudioBookingPrefsAction(
     let slugRaw = currentSlug;
     if (formData.has("slug")) {
       slugRaw = trimmed(formData.get("slug")).toLowerCase();
-      if (!SLUG_RE.test(slugRaw)) {
+      if (!STUDIO_SLUG_RE.test(slugRaw)) {
         throw new BookingSettingsError("slug_invalid");
       }
-      if (slugRaw !== currentSlug && RESERVED_SLUGS.has(slugRaw)) {
+      if (slugRaw !== currentSlug && isReservedStudioSlug(slugRaw)) {
         throw new BookingSettingsError("slug_reserved");
       }
       update.slug = slugRaw;
@@ -145,6 +133,9 @@ export async function updateStudioBookingPrefsAction(
     if (error) {
       if (error.code === "23505") {
         throw new BookingSettingsError("slug_taken");
+      }
+      if (error.code === "23514" && error.message?.includes("studio_slug_reserved")) {
+        throw new BookingSettingsError("slug_reserved");
       }
       if (error.code === "23P01") {
         throw new BookingSettingsError("timezone_conflict");

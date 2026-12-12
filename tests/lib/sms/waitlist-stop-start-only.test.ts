@@ -21,7 +21,7 @@ function fakeAdmin(opts: { keywords?: Keyword[]; prospects?: readonly FakeRow[] 
     rpc(name: string, args?: Record<string, unknown>) {
       const permission = permissionRpc(name, args);
       if (name === "sms_send_permission_facts" && permission) {
-        return Promise.resolve({ ...permission, data: { ...(permission.data as object), keywords: opts.keywords ?? [] } }) as never;
+        return Promise.resolve({ ...permission, data: { ...(permission.data as object), stamp_explained: args?.p_row_stop_at === T1, keywords: opts.keywords ?? [] } }) as never;
       }
       if (permission) return Promise.resolve(permission) as never;
       return prospectSource.query();
@@ -37,31 +37,34 @@ const stoppedThenStarted = (stopOn: string, startOn: string): Keyword[] =>
         { sender: startOn, last_stop_at: null, last_start_at: T2, stop_stands: false },
       ];
 
-describe("Sam, 7 Dec: only a real START lifts a waitlist STOP, for the sender it was sent to", () => {
+const send = (admin: SupabaseClient, sender: string, entryStamp: string | null = null) =>
+  lookupPhoneWideSuppression(admin, TARGET, { scope: "waitlist_send", sender, entryStamp });
+
+describe("only a real START lifts a waitlist STOP, for the number it was sent to (Sam, 7 Dec; per number, Sam, 11 Dec)", () => {
   it("a STOP to the studio's number suppresses its waitlist texts until START reaches that number", async () => {
-    expect(await lookupPhoneWideSuppression(fakeAdmin({ keywords: [{ sender: X, last_stop_at: T1, last_start_at: null, stop_stands: true }] }), TARGET, { sender: X })).toEqual({
+    expect(await send(fakeAdmin({ keywords: [{ sender: X, last_stop_at: T1, last_start_at: null, stop_stands: true }] }), X)).toEqual({
       ok: true,
       suppressed: true,
     });
-    expect(await lookupPhoneWideSuppression(fakeAdmin({ keywords: stoppedThenStarted(X, X) }), TARGET, { sender: X })).toEqual({
+    expect(await send(fakeAdmin({ keywords: stoppedThenStarted(X, X) }), X)).toEqual({
       ok: true,
       suppressed: false,
     });
   });
 
-  it("phone-wide: a STOP to studio Y still stops studio X, until START reaches X; Y stays stopped", async () => {
-    const admin = fakeAdmin({ keywords: stoppedThenStarted(Y, X) });
-    expect(await lookupPhoneWideSuppression(admin, TARGET, { sender: X })).toEqual({ ok: true, suppressed: false });
-    expect(await lookupPhoneWideSuppression(admin, TARGET, { sender: Y })).toEqual({ ok: true, suppressed: true });
+  it("per number: a STOP to studio Y does not stop studio X; Y stays stopped until START reaches Y", async () => {
+    const admin = fakeAdmin({ keywords: [{ sender: Y, last_stop_at: T1, last_start_at: null, stop_stands: true }] });
+    expect(await send(admin, X)).toEqual({ ok: true, suppressed: false });
+    expect(await send(admin, Y)).toEqual({ ok: true, suppressed: true });
   });
 
   it("the entry's own STOP stamp is lifted by a later START to the sender, and only by that", async () => {
     const prospects = candidateRows(1, "p", {}, { 1: { phone: TARGET, sms_opted_out_at: T1 } });
-    expect(await lookupPhoneWideSuppression(fakeAdmin({ prospects, keywords: [{ sender: X, last_stop_at: T1, last_start_at: null, stop_stands: true }] }), TARGET, { sender: X })).toEqual({
+    expect(await send(fakeAdmin({ prospects, keywords: [{ sender: X, last_stop_at: T1, last_start_at: null, stop_stands: true }] }), X, T1)).toEqual({
       ok: true,
       suppressed: true,
     });
-    expect(await lookupPhoneWideSuppression(fakeAdmin({ prospects, keywords: stoppedThenStarted(X, X) }), TARGET, { sender: X })).toEqual({
+    expect(await send(fakeAdmin({ prospects, keywords: stoppedThenStarted(X, X) }), X, T1)).toEqual({
       ok: true,
       suppressed: false,
     });

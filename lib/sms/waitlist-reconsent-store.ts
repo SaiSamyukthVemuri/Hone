@@ -1,5 +1,6 @@
 import "server-only";
 import { ledgerPhoneArgs } from "./phone-hash";
+import { smsStackObjectAbsent } from "./stack-objects";
 
 
 type Db = { rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> };
@@ -17,12 +18,21 @@ export async function readReconsentEntry(
   db: Db,
   scope: { studioId: string; entryId?: string; invitationId?: string },
 ): Promise<ReconsentEntry | null> {
+  const r = await readReconsentEntryOrAbsent(db, scope);
+  return r === "not_applied" ? null : r;
+}
+
+async function readReconsentEntryOrAbsent(
+  db: Db,
+  scope: { studioId: string; entryId?: string; invitationId?: string },
+): Promise<ReconsentEntry | null | "not_applied"> {
   try {
     const { data, error } = await db.rpc("waitlist_sms_reconsent_entry", {
       p_studio_id: scope.studioId,
       p_entry_id: scope.entryId ?? null,
       p_invitation_id: scope.invitationId ?? null,
     });
+    if (error && smsStackObjectAbsent(error as never, "waitlist_sms_reconsent_entry")) return "not_applied";
     const row = (Array.isArray(data) ? data[0] : data) as { entry_id?: unknown; phone?: unknown; sms_consent?: unknown } | null;
     if (error || !row || typeof row.entry_id !== "string" || typeof row.phone !== "string" || !row.phone) return null;
     if (typeof row.sms_consent !== "boolean") return null;
@@ -32,7 +42,7 @@ export async function readReconsentEntry(
   }
 }
 
-export type ReconsentState = { ok: true; paused: boolean; nonceUsed: boolean; emailOnly: boolean } | { ok: false };
+export type ReconsentState = { ok: true; paused: boolean; nonceUsed: boolean; emailOnly: boolean } | { ok: false; notApplied?: true };
 
 export async function readReconsentState(
   db: Db,
@@ -44,6 +54,7 @@ export async function readReconsentState(
       p_entry_id: input.entryId,
       p_nonce_hash: input.nonceHash ? bytea(input.nonceHash) : null,
     });
+    if (error && smsStackObjectAbsent(error as never, "waitlist_sms_reconsent_state")) return { ok: false, notApplied: true };
     const s = data as Record<string, unknown> | null;
     if (error || !s || typeof s.paused !== "boolean" || typeof s.nonce_used !== "boolean" || typeof s.email_only !== "boolean") {
       return { ok: false };
@@ -153,9 +164,12 @@ export function waitlistTextChoiceReader(
 ): () => Promise<WaitlistTextChoice> {
   return () =>
     (async (): Promise<WaitlistTextChoice> => {
-      const entry = await readReconsentEntry(db, scope);
+      // Constraint: before 0428 no choice can exist; only its missing reader means none, other errors fail closed.
+      const entry = await readReconsentEntryOrAbsent(db, scope);
+      if (entry === "not_applied") return { ok: true, emailOnly: false };
       if (!entry) return { ok: false };
       const s = await readReconsentState(db, { studioId: scope.studioId, entryId: entry.entryId });
-      return s.ok ? { ok: true, emailOnly: s.emailOnly } : { ok: false };
+      if (!s.ok) return s.notApplied ? { ok: true, emailOnly: false } : { ok: false };
+      return { ok: true, emailOnly: s.emailOnly };
     })().catch((): WaitlistTextChoice => ({ ok: false }));
 }

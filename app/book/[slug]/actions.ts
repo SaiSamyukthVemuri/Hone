@@ -1156,6 +1156,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
         source: "public_booking",
       });
+      // Constraint: before 0409 is applied the stamped client row is the consent record, as today.
+      if (!recorded.ok && recorded.notApplied) return true;
       if (!recorded.ok) {
         logInternalBookingError("public_booking_sms_consent_ledger_failed", {
           code: recorded.code,

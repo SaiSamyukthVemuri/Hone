@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
+import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
@@ -176,7 +176,7 @@ const h = vi.hoisted(() => {
         return Promise.resolve({
           data: {
             ...base,
-            keywords: state.keywords ?? [],
+            keywords: withRowStampFacts(state.keywords ?? [], args?.p_row_stop_at),
             ...(state.consents ? { consents: state.consents.map((c) => ({ last_version: "appointment_sms_consent_v3", ...c })) } : {}),
           },
           error: null,

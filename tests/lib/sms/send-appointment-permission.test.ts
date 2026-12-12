@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const SENDER = "+15550001111";
@@ -22,7 +23,7 @@ function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ mess
       }
       if (fn === "sms_send_permission_facts") {
         if (facts === "error") return Promise.resolve({ data: null, error: { code: "08006" } });
-        return Promise.resolve({ data: { phone: "+16475550123", ...facts }, error: null });
+        return Promise.resolve({ data: { phone: "+16475550123", ...facts, keywords: withRowStampFacts(facts.keywords as never[], args?.p_row_stop_at) }, error: null });
       }
       void args;
       return Promise.resolve({ data: true, error: null });
@@ -115,7 +116,7 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     const none = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(none.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
     expect(none.rpcs).toEqual(["sms_send_permission_facts"]);
-    const later = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: "2026-10-01T23:59:00Z", last_start_at: "2026-10-03T00:00:00Z" }] });
+    const later = admin({ purposes: BOTH, unworded_consent: false, keywords: [{ sender: SENDER, last_stop_at: "2026-10-02T00:00:00Z", last_start_at: "2026-10-03T00:00:00Z" }] });
     expect(await sendBookingConfirmationSmsToClient(input(later.client, stamp))).toEqual({ ok: true, messageSid: SID });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -144,8 +145,8 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(action).toMatch(/sms_consent_at, sms_opted_out_at, sms_opt_out_source`\)\s*\.eq\("studio_id", studio\.id\)/);
     expect(action).toContain("sms_opt_out_source: clientSmsOptOutSource,");
   });
-  it("no approved sender: skipped 'no_approved_sender', no permission read, no claim, no request, no fallback to Hone's number", async () => {
-    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
+  it("no approved sender and not on a SET allowlist: skipped 'no_approved_sender', no permission read, no claim, no request, no fallback to Hone's number", async () => {
+    vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", "33333333-3333-4333-8333-333333333333");
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, []);
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(rpcs).toEqual([]);
@@ -169,13 +170,16 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(form.get("MessagingServiceSid")).toBe(`MG${"7".repeat(32)}`);
     expect(form.get("From")).toBe(SENDER);
   });
-  it("Sam 7 Dec: a STOP on ANOTHER studio's number blocks this studio's number until a START to this number; an unknown-sender STOP blocks whatever START", async () => {
+  it("Sam 11 Dec: a STOP on ANOTHER studio's number does not block this studio's number; this number's own STOP does until a START here; an unknown-sender STOP blocks whatever START", async () => {
     const other = { sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null };
     const stamp = { sms_opted_out_at: "2026-10-02T00:00:01Z", sms_opt_out_source: "twilio_stop" };
-    const stopped = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [other] });
+    const elsewhere = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [other] });
+    expect(await sendBookingConfirmationSmsToClient(input(elsewhere.client, stamp))).toEqual({ ok: true, messageSid: SID });
+    const own = { ...other, sender: SENDER };
+    const stopped = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [own] });
     expect(await sendBookingConfirmationSmsToClient(input(stopped.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
-    const startedHere = { sender: SENDER, last_stop_at: null, last_start_at: "2026-10-03T00:00:00Z" };
-    const { client } = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [other, startedHere] });
+    const startedHere = { ...own, last_start_at: "2026-10-03T00:00:00Z" };
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [startedHere] });
     expect(await sendBookingConfirmationSmsToClient(input(client, stamp))).toEqual({ ok: true, messageSid: SID });
     const blocked = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [{ ...other, sender: null as unknown as string }] });
     expect(await sendBookingConfirmationSmsToClient(input(blocked.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });

@@ -2,16 +2,17 @@
 -- 0426 -- RENEWED SMS CONSENT: THE VERSION READ, AND THE PRACTITIONER-REQUESTED SOURCE (HON-93)
 -- ---------------------------------------------------------------------------
 --
--- The v3 opt-in wording names the STUDIO as the sender (Privacy review 1.3). A consent given under v2 ("from Hone on behalf of {studio}")
--- is kept exactly as given -- its text, version and time are never rewritten -- and the application pauses texts on it until the client
--- agrees to the current wording themselves (lib/sms/consent-ledger.ts RENEWAL_REQUIRED_VERSIONS). For that:
+-- The v3 opt-in wording names the STUDIO as the sender (Privacy review 1.3). Every stored consent is kept exactly as given -- its text,
+-- version and time are never rewritten. last_version is reported so the application can decide renewal for a future wording change;
+-- today it decides none: lib/sms/consent-ledger.ts RENEWAL_REQUIRED_VERSIONS is empty, and v2 consent stays valid (owner, 12 Dec). For that:
 --
 --   1. sms_send_permission_facts reports, per consent purpose, `last_version`: the wording version of that purpose's LATEST row. 0423's body
 --      is otherwise unchanged (tests/migrations/sms-consent-renewal-0426.test.ts pins "unchanged" against 0423's text).
---   2. sms_consent_events.source accepts 'practitioner_requested' beside 'public_booking': the client's own submit on a signed, expiring
---      link their practitioner sent. A practitioner never records consent for a client; the row is written only by the client's submit.
---   3. record_sms_consent takes the source as an explicit argument. The 6-argument form is DROPPED, not left as an overload, so no caller can
---      write a row without naming its source. Still service_role only.
+--   2. sms_consent_events.source accepts 'practitioner_requested' beside 'public_booking' and 0409's 'legacy_client_row' (option A, kept):
+--      the client's own submit on a signed, expiring link their practitioner sent. A practitioner never records consent for a client; the row is written only by the client's submit.
+--   3. record_sms_consent takes the source as an explicit argument. The 6-argument form stays, as a wrapper that writes public_booking
+--      through the 7-argument form: it is #1941's booking call, so a client who books while 0426 is applied ahead of #1997's deploy still
+--      gets a ledger row. It was only ever the booking form's writer, so it names no new source. Both forms are service_role only.
 --   4. sms_help_studio_for_number: what a HELP reply to a studio's number may say (Privacy addenda C.5 and D). 0191 revoked every
 --      privilege on studio_sms_senders from service_role, so the route cannot read the table; this definer returns the studio's name (and,
 --      after #2012, its display name and confirmed contact) only when exactly one ACTIVE sender holds the number. Not affected by 0427's
@@ -19,6 +20,7 @@
 --
 -- NO ROW IS WRITTEN OR CHANGED. 0409 and 0410 are not hosted, so nothing in production depends on the shapes replaced here; this is a new
 -- file because 0409 and 0423 are already reviewed and carried on open branches.
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 
 begin;
 set local lock_timeout = '5s';
@@ -27,13 +29,11 @@ set local lock_timeout = '5s';
 -- 1. The source check, under 0409's stored (column-derived) name
 -- ---------------------------------------------------------------------------
 alter table public.sms_consent_events drop constraint if exists sms_consent_events_source_check;
-alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'practitioner_requested'));
+alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'legacy_client_row', 'practitioner_requested'));
 
 -- ---------------------------------------------------------------------------
 -- 2. record_sms_consent with an explicit source (0409's body otherwise)
 -- ---------------------------------------------------------------------------
-drop function if exists public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text);
-
 create or replace function public.record_sms_consent(
   p_studio_id       uuid,
   p_client_id       uuid,
@@ -100,6 +100,32 @@ grant execute on function public.record_sms_consent(uuid, uuid, text, public.sms
 
 comment on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text) is
   'Records a client''s SMS consent for each purpose, bound to the studio and to the client''s own stored number (normalized), with the exact wording, its version and where it was given (public_booking, or practitioner_requested: the client''s own submit on a link the practitioner sent). Append-only. Server path (service_role) only.';
+
+-- 0409's 6-argument form, replaced in place (its grants carry over) by a wrapper: #1941's booking code calls it, and it only ever wrote
+-- public_booking. Restated grants below are the same set.
+create or replace function public.record_sms_consent(
+  p_studio_id       uuid,
+  p_client_id       uuid,
+  p_agreed_phone    text,
+  p_purposes        public.sms_consent_purpose[],
+  p_wording_text    text,
+  p_wording_version text
+) returns integer
+language sql
+security invoker
+set search_path = pg_catalog, pg_temp
+as $$
+  select public.record_sms_consent(p_studio_id, p_client_id, p_agreed_phone, p_purposes, p_wording_text, p_wording_version, 'public_booking');
+$$;
+
+revoke execute on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text) from public;
+revoke execute on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text) from anon;
+revoke execute on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text) from authenticated;
+revoke execute on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text) from service_role;
+grant execute on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text) to service_role;
+
+comment on function public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text) is
+  'The booking form''s consent writer from before the source argument: records public_booking through the 7-argument form. Server path (service_role) only.';
 
 -- ---------------------------------------------------------------------------
 -- 3. sms_send_permission_facts with last_version (0423's body otherwise)
@@ -251,10 +277,7 @@ declare
   v_role text;
   v_fn   text;
 begin
-  if to_regprocedure('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)') is not null then
-    raise exception '0426 self-check: the 6-argument record_sms_consent still exists' using errcode = 'check_violation';
-  end if;
-  foreach v_fn in array array['public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)', 'public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])', 'public.sms_help_studio_for_number(text)'] loop
+  foreach v_fn in array array['public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)', 'public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)', 'public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])', 'public.sms_help_studio_for_number(text)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0426 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';

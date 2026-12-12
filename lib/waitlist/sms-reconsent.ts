@@ -1,7 +1,6 @@
 import "server-only";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
-import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
@@ -40,7 +39,7 @@ async function resolveLink(db: Db, readStudio: StudioReader, token: string, now:
   const studio = await readStudio(v.studioId);
   if (!studio) return null;
   const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], v.studioId);
-  const senderNumber = sender.ok ? formatSmsSenderNumber(sender.senderE164) : null;
+  const senderNumber = sender.ok && sender.senderE164 ? formatSmsSenderNumber(sender.senderE164) : null;
   if (!senderNumber) return null;
   return {
     studioId: v.studioId,
@@ -61,7 +60,7 @@ export async function loadWaitlistReconsent(db: Db, readStudio: StudioReader, to
   if (!r) return { state: "unavailable" };
   // Security: nothing here may depend on whether the number sent STOP; Sam, 7 Dec.
   const s = await readReconsentState(db, { studioId: r.studioId, entryId: r.entryId, nonceHash: r.nonceHash });
-  if (!s.ok || s.nonceUsed || s.paused || !studioMaySendSms(r.studioId)) return { state: "unavailable" };
+  if (!s.ok || s.nonceUsed || s.paused) return { state: "unavailable" };
   const e164 = normalizePhoneForSms(r.storedPhone) as string;
   return { state: "ready", studioId: r.studioId, studioName: r.studioName, senderNumber: r.senderNumber, lastFour: e164.slice(-4) };
 }
@@ -69,7 +68,7 @@ export async function loadWaitlistReconsent(db: Db, readStudio: StudioReader, to
 export function reconsentStartResolver(db: Db, readStudio: StudioReader, now: Date): VerificationContextResolver {
   return async (authorization) => {
     const r = await resolveLink(db, readStudio, authorization.capability, now);
-    if (!r || r.studioId !== authorization.studioId || !studioMaySendSms(r.studioId)) return null;
+    if (!r || r.studioId !== authorization.studioId) return null;
     const begun = await beginReconsent(db, { studioId: r.studioId, entryId: r.entryId, phone: r.storedPhone, nonceHash: r.nonceHash });
     if (begun !== "ok") return null;
     return { entryId: r.entryId, studioId: r.studioId, storedPhone: r.storedPhone };
@@ -108,7 +107,8 @@ export async function offerWaitlistReconsentLink(
   timeoutMs: number = WAITLIST_RECONSENT_OFFER_TIMEOUT_MS,
 ): Promise<string | null> {
   const work = (async (): Promise<string | null> => {
-    if (!studioMaySendSms(scope.studioId)) return null;
+    const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], scope.studioId);
+    if (!sender.ok || !sender.senderE164) return null;
     const entry = await readReconsentEntry(db, scope);
     const e164 = entry ? normalizePhoneForSms(entry.phone) : null;
     if (!entry || !e164) return null;

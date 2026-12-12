@@ -2,15 +2,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readSmsPermissionFacts } from "./consent-ledger-store";
 import { smsSendVerdict } from "./consent-ledger";
 import type { ConsentGateInput } from "./consent-gate";
-import { graceSendsAppointmentText } from "./appointment-whole-gate";
-import { legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { normalizePhoneForSms } from "./phone";
 import { resolveStudioSmsSender } from "./studio-sender";
 
 
 export type ClientTextConsentState = "needs_renewed_consent" | "needs_fresh_consent" | null;
 
-export type ClientTextConsent = { state: ClientTextConsentState; graceUntil: Date | null };
+export type ClientTextConsent = { state: ClientTextConsentState };
 
 type ChartClient = {
   phone: string | null;
@@ -34,9 +32,8 @@ export async function readClientTextConsent(
   studio: ConsentGateInput["studio"],
   client: ChartClient,
   deps: Deps = { sender: resolveStudioSmsSender, facts: readSmsPermissionFacts },
-  now: Date = new Date(),
 ): Promise<ClientTextConsent> {
-  const none: ClientTextConsent = { state: null, graceUntil: null };
+  const none: ClientTextConsent = { state: null };
   const studioId = studio.id;
   const phone = normalizePhoneForSms(client.phone);
   if (!phone) return none;
@@ -49,20 +46,7 @@ export async function readClientTextConsent(
     if (!read.ok) return none;
     const v = smsSendVerdict(read.facts, { purpose: "appointment_reminders", sender: sender.senderE164, rowStopAt });
     const state = !v.ok && (v.reason === "needs_renewed_consent" || v.reason === "needs_fresh_consent") ? v.reason : null;
-    const onGrace = graceSendsAppointmentText({
-      studio,
-      client: {
-        phone: client.phone,
-        sms_consent_at: client.sms_consent_at ?? null,
-        sms_opted_out_at: client.sms_opted_out_at ?? null,
-        sms_opt_out_source: client.sms_opt_out_source ?? null,
-        archived_at: client.archived_at ?? null,
-      },
-      facts: read.facts,
-      sender: sender.senderE164,
-      now,
-    });
-    return { state, graceUntil: onGrace ? (legacyConsentGraceWindow(process.env, now)?.until ?? null) : null };
+    return { state };
   } catch {
     return none;
   }
@@ -79,7 +63,7 @@ export async function readClientTextConsentState(
 }
 
 export async function loadClientTextConsentState(studio: ConsentGateInput["studio"], client: ChartClient): Promise<ClientTextConsent> {
-  if (!normalizePhoneForSms(client.phone)) return { state: null, graceUntil: null };
+  if (!normalizePhoneForSms(client.phone)) return { state: null };
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   return readClientTextConsent(createAdminClient(), studio, client);
 }

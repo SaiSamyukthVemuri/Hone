@@ -81,7 +81,7 @@ The pause does **not** cover:
 - the owner's sender-setup test text;
 - waitlist phone verification (Twilio Verify).
 
-For those, remove the studio from the allowlist (2b).
+For those, remove the studio from the allowlist (2b), which gates both for every studio.
 
 **Known gap:** the Verify start and the provisioning test text do not read the pause state yet. They will once the allowlist change (#1998) and this change meet. Until then, use the allowlist for those two.
 
@@ -89,19 +89,24 @@ For those, remove the studio from the allowlist (2b).
 
 `HONE_SMS_STUDIO_ALLOWLIST` (`lib/sms/studio-allowlist.ts`) is a strict, comma-separated list of studio UUIDs. It is fail-closed:
 
-- unset or malformed means **no** studio may send.
+- unset or malformed means no studio is on the list.
 
 It ships with the studio allowlist change (#1998). Until that change is deployed, this lever does not exist.
 
-It gates:
+What the list decides depends on the kind of studio:
 
-- every `sendSmsSafely` caller;
-- Twilio Verify starts (`runStartMobileVerification`);
-- provisioning test texts (`adoptExistingStudioSmsSender`, `provisionStudioSmsSender`).
+- **A studio with an approved sender row of its own** texts from that row. The list does **not** stop its appointment, waitlist
+  or join-acknowledgement texts. To stop them, pause the studio (2a): the pause is the only stop that needs no deploy for this
+  kind of studio.
+- **A studio with no approved row** texts only if it is on the list. It then texts from Hone's shared number
+  (`TWILIO_FROM_NUMBER`). Removing it from the list, or emptying the list, stops those texts after a redeploy. Its emails are
+  unaffected. A pause (2a) also stops them, without a deploy.
+- **Every studio**: the list still gates provisioning test texts (`adoptExistingStudioSmsSender`, `provisionStudioSmsSender`), and
+  Twilio Verify starts (`runStartMobileVerification`) for a studio without its own approved number. A studio with its own approved
+  number starts Verify without being listed (Sam, 11 Dec 2026); pause it (2a) to stop that.
 
 To use it:
 
-- Remove one studio to stop all of its texts, or empty the variable to stop every studio-scoped text.
 - Env changes reach a running deployment only after a **redeploy**.
 - Afterwards, verify the running deployment rather than assume the change took effect.
 
@@ -110,11 +115,12 @@ To use it:
 **There is no single hot switch.** A runtime-mutable switch is owner decision D7, which has not been taken (see
 `lib/waitlist/mobile-verification/arming.ts`).
 
-The global stop is these three env changes plus a redeploy:
+The global stop is a pause of every studio with an approved row (2a, no deploy), plus these env changes and a redeploy:
 
 | Stops | Change |
 |---|---|
-| Every studio-scoped text (appointments, waitlist, Verify, test texts) | set `HONE_SMS_STUDIO_ALLOWLIST` to empty |
+| Texts from Hone's shared number for studios with no approved row, Verify, test texts | set `HONE_SMS_STUDIO_ALLOWLIST` to empty |
+| Texts from a studio's own approved number | pause that studio (2a); the allowlist does not stop them |
 | Waitlist phone verification | unset `HONE_MOBILE_VERIFICATION_LIVE` |
 | Owner sender setup (number purchase and adoption, test texts) | unset `HONE_SMS_PROVISIONING_LIVE` |
 
@@ -145,15 +151,16 @@ This does two things (0427):
 
 - A listed number or Messaging Service can never become a studio's sender. Every claim, adoption or activation that tries is
   refused by the database.
-- A STOP sent to a listed number always blocks texts from every studio, even if the number were later held by a studio.
+- So a STOP or START sent to Hone's shared number acts on the shared number only, never on a studio's own number.
 
 The list is append-only.
 
-### 2e. Deleting a studio widens its STOPs
+### 2e. STOP and START are per number
 
-When a studio is deleted, its sender rows go with it. A STOP that a client sent to that studio's former number then belongs to no
-studio, so it is treated as an unknown-sender STOP: it blocks texts from **every** studio, and no START lifts it. This
-over-suppresses, which is the safe direction. Expect it when a deleted studio's former clients book with another studio.
+A STOP blocks texts to that phone from the number it was sent to, and a START to the same number lifts it (Sam, 11 Dec 2026). A STOP
+to Hone's shared number does not block a studio's own number, and a STOP to one studio's number does not block another studio.
+Waitlist texts are the exception: any STOP still stops them from every studio. A STOP whose number is unknown blocks every number and
+no START lifts it. When a studio is deleted, a STOP sent to its former number stays keyed to that number and blocks nothing else.
 
 ## 3. What clients and studios experience
 

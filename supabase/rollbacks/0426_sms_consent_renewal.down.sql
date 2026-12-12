@@ -79,7 +79,7 @@ comment on function public.record_sms_consent(uuid, uuid, text, public.sms_conse
   'Records a client''s SMS consent for each purpose, bound to the studio and to the client''s own stored number (normalized), with the exact wording and version. Append-only. Server path (service_role) only.';
 
 alter table public.sms_consent_events drop constraint if exists sms_consent_events_source_check;
-alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source = 'public_booking');
+alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'legacy_client_row'));
 
 create or replace function public.sms_send_permission_facts(
   p_studio_id     uuid,

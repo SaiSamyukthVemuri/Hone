@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 const REC7 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)";
+const REC6 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)";
 const FACTS = "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])";
 const BOTH = "{appointment_confirmations,appointment_reminders}";
 let S: SeededStudio;
@@ -38,10 +39,10 @@ const facts = (phone: string) =>
     (r) => r.rows[0]!.f as { consents: Array<{ purpose: string; last_version: string }> },
   );
 describe("0426 grants and shape", () => {
-  it("the 6-argument writer is gone; the 7-argument writer and the facts reader execute for service_role only", async () => {
-    const old = await adminQuery(`select to_regprocedure('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)') p`);
-    expect(old.rows[0]!.p).toBeNull();
-    for (const fn of [REC7, FACTS]) {
+  it("the 6-argument booking writer stays beside the 7-argument writer; both and the facts reader execute for service_role only", async () => {
+    const old = await adminQuery(`select to_regprocedure($1) p`, [REC6]);
+    expect(old.rows[0]!.p).not.toBeNull();
+    for (const fn of [REC7, REC6, FACTS]) {
       for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
         const r = await adminQuery(`select has_function_privilege($1, $2, 'execute') p`, [role, fn]);
         expect(r.rows[0]!.p, `${role} ${fn}`).toBe(allowed);

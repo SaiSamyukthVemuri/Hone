@@ -29,8 +29,8 @@ export type SendSmsResult =
 type SendSmsParams = {
   to: string;
   body: string;
-  messagingServiceSid: string;
-  from: string;
+  messagingServiceSid: string | null;
+  from: string | null;
   statusCallbackUrl?: string | null;
 };
 
@@ -104,7 +104,7 @@ export async function sendSmsSafely(
   }
 
   const messagingServiceSid = params.messagingServiceSid;
-  if (typeof messagingServiceSid !== "string" || messagingServiceSid.trim() === "") {
+  if (messagingServiceSid !== null && (typeof messagingServiceSid !== "string" || messagingServiceSid.trim() === "")) {
     return {
       ok: false,
       error: "twilio_missing_sender",
@@ -114,7 +114,8 @@ export async function sendSmsSafely(
   }
 
   const from = params.from;
-  if (typeof from !== "string" || !SENDER_E164.test(from)) {
+  const fromUsable = typeof from === "string" && SENDER_E164.test(from);
+  if (messagingServiceSid === null ? !fromUsable : from !== null && !fromUsable) {
     return {
       ok: false,
       error: "twilio_missing_sender",
@@ -126,8 +127,8 @@ export async function sendSmsSafely(
   const formBody = new URLSearchParams();
   formBody.set("To", params.to);
   formBody.set("Body", params.body);
-  formBody.set("MessagingServiceSid", messagingServiceSid);
-  formBody.set("From", from);
+  if (messagingServiceSid !== null) formBody.set("MessagingServiceSid", messagingServiceSid);
+  if (typeof from === "string") formBody.set("From", from);
   if (params.statusCallbackUrl) {
     formBody.set("StatusCallback", params.statusCallbackUrl);
   }
@@ -245,9 +246,14 @@ const STOP_KEYWORDS = new Set<string>(SMS_OPT_OUT_KEYWORDS);
 const START_KEYWORDS = new Set<string>(SMS_START_KEYWORDS);
 const HELP_KEYWORDS = new Set<string>(SMS_HELP_KEYWORDS);
 
+const TRAILING_PUNCTUATION = new Set([".", "!", "?", ",", ";", ":"]);
+
 function keywordOf(body: string | null | undefined): string | null {
   if (typeof body !== "string") return null;
-  return body.trim().toUpperCase().replace(/[.!?,;:]+$/, "").trim();
+  const upper = body.trim().toUpperCase();
+  let end = upper.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(upper[end - 1]!)) end -= 1;
+  return upper.slice(0, end).trim();
 }
 
 const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);

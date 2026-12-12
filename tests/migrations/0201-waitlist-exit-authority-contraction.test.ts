@@ -48,10 +48,6 @@ describe("0201 and the application layer agree about what Close can answer", () 
   });
 
   it("and the action declares NOTHING this migration cannot return", () => {
-    // The direction that actually caught a defect: after 0201 the action still
-    // declared the two retired codes and still listed `converted_instead` as a
-    // success, so the surface advertised an outcome the database had stopped
-    // producing.
     const body = SQL.slice(SQL.indexOf("function public.close_unbooked"));
     const fn = body.slice(0, body.indexOf("$$;"));
     const returned = new Set([...fn.matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]));

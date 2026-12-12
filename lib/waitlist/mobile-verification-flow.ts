@@ -10,8 +10,8 @@ import {
   type VerificationRefusal,
 } from "@/lib/waitlist/mobile-verification-server";
 import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
-import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
-import { studioSmsPaused } from "@/lib/sms/studio-pause";
+import { sharedSenderPermission } from "@/lib/sms/studio-allowlist";
+import { studioHasApprovedOwnSender, studioSmsPaused } from "@/lib/sms/studio-pause";
 
 
 export type VerificationAuthorization = {
@@ -51,7 +51,9 @@ export async function runStartMobileVerification(
   const context = await resolve(authorization);
   if (!context) return afterResolution(false);
 
-  if (!studioMaySendSms(context.studioId)) return afterResolution(false);
+  if (sharedSenderPermission(context.studioId) !== "allowed" && !(await studioHasApprovedOwnSender(context.studioId))) {
+    return afterResolution(false);
+  }
   if (await studioSmsPaused(context.studioId)) return afterResolution(false);
 
   const entryGate = await limitMobileVerificationEntry("start", {

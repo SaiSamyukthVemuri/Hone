@@ -34,6 +34,7 @@ const scenario = {
   rpcResult: "created" as string,
   commandClientPhone: null as string | null,
   consentWriteFails: false,
+  consentLedgerAbsent: false,
 };
 const eqCalls: Array<[string, unknown]> = [];
 function makeChain(table: string) {
@@ -108,6 +109,9 @@ const admin = {
     rpcCalls.push(fn);
     if (fn === "record_sms_consent") {
       consentLedgerCalls.push({ ...args, smsSentBefore: smsCalls.length });
+      if (scenario.consentLedgerAbsent) {
+        return { data: null, error: { code: "PGRST202", message: "Could not find the function public.record_sms_consent(p_agreed_phone, p_client_id, p_purposes, p_studio_id, p_wording_text, p_wording_version) in the schema cache", hint: null } };
+      }
       return scenario.consentWriteFails ? { data: null, error: { code: "57014" } } : { data: 2, error: null };
     }
     return {
@@ -253,6 +257,7 @@ beforeEach(() => {
   scenario.rpcResult = "created";
   scenario.commandClientPhone = null;
   scenario.consentWriteFails = false;
+  scenario.consentLedgerAbsent = false;
   admissionOverride = null;
   authorizeCalls.length = 0;
   authorizeResult = "authorized";
@@ -404,6 +409,17 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls).toHaveLength(1);
     expect(r.ok && r.smsConsentNotSaved).toBe(true);
+  });
+  it("deploy before apply: with 0409 not applied the row consent is today's record, so the confirmation does not say texts are off", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    scenario.consentLedgerAbsent = true;
+    consentLedgerCalls.length = 0;
+    const r = await publicBookAppointmentAction(
+      form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }),
+    );
+    expect(r.ok).toBe(true);
+    expect(consentLedgerCalls.map((c) => "p_source" in c)).toEqual([true, false]);
+    expect(r.ok && r.smsConsentNotSaved).toBe(false);
   });
   it("EXCEPTION: an AUTHORIZED invitation proves the address, so it is not refused as unconfirmed", async () => {
     scenario.existingClientOnFile = true;

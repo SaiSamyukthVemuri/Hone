@@ -71,10 +71,9 @@ export default function TermsOfServicePage() {
         . Appointment texts go to clients who opted in on that studio&rsquo;s
         booking form, and cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them. Waitlist texts are
-        sent only to people who agreed: either by answering Yes on the
-        studio&rsquo;s waitlist form, or by telling the studio they agree,
-        which the studio then records in Hone for that studio&rsquo;s waitlist
-        only. See the{" "}
+        sent only to people who agreed by answering Yes on the
+        studio&rsquo;s waitlist form themselves; a consent a studio records on
+        someone&rsquo;s behalf is not enough on its own. See the{" "}
         <a className="underline" href="/sms-terms">
           SMS Terms
         </a>

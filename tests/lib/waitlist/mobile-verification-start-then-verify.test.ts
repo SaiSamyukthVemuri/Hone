@@ -55,46 +55,29 @@ beforeEach(() => {
   };
 });
 
-describe("START to the studio's number, then verify", () => {
-  it("a phone that STOPped the studio gets no code; after START to that number it does", async () => {
+// Verify stays phone-wide (#1997, Sam 11 Dec: STOP and START are per number for texts; Verify and the consent screens keep the
+// phone-wide read). A START to the studio's number turns that number's waitlist texts back on by itself (start-reply-waitlist), so a
+// phone that ever sent STOP is never sent a Verify code; the texts choice is for a number that never STOPped. OPEN for the owner:
+// whether START-then-verify (7 Dec) should send a code after START to the studio's number.
+describe("Verify after a STOP (phone-wide)", () => {
+  it("a phone that STOPped the studio gets no code, before or after START to that number", async () => {
     h.keywords = [{ sender: S, last_stop_at: T1, last_start_at: null, stop_stands: true }];
     expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({ ok: false, code: "opted_out" });
-    expect(starts).toBe(0);
     h.keywords = [{ sender: S, last_stop_at: T1, last_start_at: T2, stop_stands: false }];
-    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({ ok: true });
-    expect(starts).toBe(1);
+    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({ ok: false, code: "opted_out" });
+    expect(starts).toBe(0);
   });
 
-  it("a STOP to another studio's number is lifted for this studio by START to this studio's number", async () => {
+  it("a STOP to another studio's number also refuses the code", async () => {
     h.keywords = [
       { sender: OTHER, last_stop_at: T1, last_start_at: null, stop_stands: true },
       { sender: S, last_stop_at: null, last_start_at: T2, stop_stands: false },
     ];
-    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({ ok: true });
-  });
-
-  it("START to a different number lifts nothing here", async () => {
-    h.keywords = [
-      { sender: S, last_stop_at: T1, last_start_at: null, stop_stands: true },
-      { sender: OTHER, last_stop_at: null, last_start_at: T2, stop_stands: false },
-    ];
     expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({ ok: false, code: "opted_out" });
     expect(starts).toBe(0);
   });
 
-  it("with no resolvable studio number, any STOP still refuses the code, START or not", async () => {
-    h.keywords = [{ sender: S, last_stop_at: T1, last_start_at: T2, stop_stands: false }];
-    for (const senders of [[], null]) {
-      h.senders = senders;
-      expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED, studioId: STUDIO }, provider)).toEqual({ ok: false, code: "opted_out" });
-    }
-    h.senders = [TEST_STUDIO_SENDER];
-    expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED }, provider)).toEqual({ ok: false, code: "opted_out" });
-    expect(starts).toBe(0);
-  });
-
-  it("the shared flow hands the resolved studio to the check, so START then verify works from a link", async () => {
-    h.keywords = [{ sender: S, last_stop_at: T1, last_start_at: T2, stop_stands: false }];
+  it("a number that never sent STOP gets its code through the shared flow from a link", async () => {
     const resolve = async () => ({ entryId: ENTRY, studioId: STUDIO, storedPhone: STORED });
     expect(await runStartMobileVerification({ capability: "c".repeat(64), studioId: STUDIO }, resolve, new Headers(), provider)).toEqual({ ok: true });
     expect(starts).toBe(1);
