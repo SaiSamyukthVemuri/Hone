@@ -29,8 +29,10 @@ const newAppVerdict = (q: UserQuery, c: { e164: string; consentAt: string | null
   checkAppointmentSmsPermission(rpcOver(q) as never, { studioId: S.studioId, phone: c.e164, smsType: "reminder_24h", sender, rowConsentAt: c.consentAt, rowStopAt });
 const rowStop = async (q: UserQuery, id: string) =>
   ((await q(`select sms_opted_out_at from public.clients where id = $1`, [id])).rows[0]!.sms_opted_out_at as Date | null)?.toISOString() ?? null;
+// The booking form's write. The source is spread in because #1997's writer takes it; #1941's ignores it.
+const BOOKING = { source: "public_booking" as const };
 const newAppBooks = (q: UserQuery, c: { id: string; e164: string }) =>
-  recordSmsConsent(rpcOver(q) as never, { studioId: S.studioId, clientId: c.id, agreedPhone: c.e164, purposes: BOTH, wordingText: WORDING, wordingVersion: VERSION });
+  recordSmsConsent(rpcOver(q) as never, { studioId: S.studioId, clientId: c.id, agreedPhone: c.e164, purposes: BOTH, wordingText: WORDING, wordingVersion: VERSION, ...BOOKING });
 
 // The objects 0409 and 0410 create that the application calls. Dropping them inside the test transaction is the chain before the apply.
 async function dropFunctions(q: UserQuery, names: string[]) {
