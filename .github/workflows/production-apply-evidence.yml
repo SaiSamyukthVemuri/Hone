@@ -40,6 +40,25 @@
 # FRESH run by editing the PR description: a re-run keeps the original event's base
 # commit, so it reuses that commit's gate and key. A new push is a new SHA with no
 # status.
+#
+# HON-243: GitHub blocks pull_request_target in public repositories unless a
+# repository Actions event policy allows it (enforced since 2026-12-02). Without
+# one, every PR run ends in startup_failure with no job, while push runs pass.
+# The policy is a repository setting, not this file: a `restrict_action_events`
+# rule allowing pull_request_target and push, scoped by workflow_path to
+# .github/workflows/production-apply-evidence.yml only. The request and its
+# post-merge proof are in docs/engineering/proposals/production-apply-evidence-rulesets.md.
+#
+# Deploy-first-compatible (Sam, 2026-12-12). A NEW migration whose header says
+# "-- ORDER: deploy-first-compatible (...)" is not held for an apply, but only
+# when the receipt says "deploy_first_compatible" and its
+# deploy_first_compatible_proofs name, per proof kind, runner-collected test
+# files that exist at the head and whose content mentions the version: the four rollout kinds always,
+# consent and stop_suppression whenever a changed migration touches SMS or
+# consent objects. A migration version that exists at the merge base, under
+# any file name, may only tighten its ORDER class: apply-first never changes,
+# deploy-first-compatible becomes only apply-first, and only a new version can
+# take the deploy-first-compatible header.
 
 name: production-apply-evidence
 
@@ -87,6 +106,11 @@ jobs:
           const PUBLIC_KEY = "";
           const MIGRATION_FILE = /^([0-9]{4})_[^/]*\.sql$/;
           const ORDER_RULE_CUTOFF = "0454";
+          const DEPLOY_FIRST_HEADER = "-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)";
+          const PROOF_KINDS = ["old_app_new_schema","new_app_old_schema","partial_rollout","app_rollback_after_apply"];
+          const SMS_PROOF_KINDS = ["consent","stop_suppression"];
+          const PROOF_FILE = /^(?:tests\/(?!db\/)(?:[\w-]+\/)*[\w-][\w.-]*\.test\.ts|tests\/db\/(?:[\w-]+\/)*[\w-][\w.-]*\.db\.test\.ts|e2e(?:-mobile|-payment|-google)?\/(?:[\w-]+\/)*[\w-][\w.-]*\.spec\.ts)$/;
+          const LABEL = { apply_first: "apply-first", deploy_first_compatible: "deploy-first-compatible", app_independent: "app-independent" };
           const DESCRIPTION = /^applied: ([0-9]{4}(?:,[0-9]{4})*) read: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z)$/;
           const SIGNATURE = /^#sig=([A-Za-z0-9_-]{86})$/;
           const SHA = /^[0-9a-f]{40}$/;
@@ -135,6 +159,12 @@ jobs:
             }
             return treeOf(sha);
           }
+          async function fileAt(commit, file) {
+            const parts = file.split("/");
+            const tree = await dirAt(commit, parts.slice(0, -1));
+            const entry = (tree || []).find((t) => t && t.path === parts[parts.length - 1] && t.type === "blob");
+            return entry ? blobText(String(entry.sha), `${JSON.stringify(file)} at ${commit}`) : null;
+          }
           async function migrationBlobs(commit) {
             const tree = (await dirAt(commit, ["supabase", "migrations"])) || [];
             return new Map(tree.filter((t) => t && t.type === "blob" && MIGRATION_FILE.test(String(t.path))).map((t) => [String(t.path), String(t.sha)]));
@@ -170,6 +200,44 @@ jobs:
             const text = out.join(" ").replace(/\s+/g, " ").trim();
             return [...text.matchAll(/\b(?:(?:deploy(?:ment)?|apply)\s+)?order\s*:/gi)].some((m) => /^\s*app(?:lication)?[- ]independent\b/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 400)));
           }
+          function orderClass(sql) {
+            if (declaresApplyFirst(sql)) return "apply_first";
+            const block = [];
+            for (const line of sql.split("\n")) {
+              if (!/^\s*(--|$)/.test(line)) break;
+              block.push(line.trim());
+            }
+            if (block.includes("-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)")) return "deploy_first_compatible";
+            if (declaresAppIndependent(sql)) return "app_independent";
+            return null;
+          }
+          function touchesSmsOrConsent(sql) {
+            return /sms|consent|opt(?:ed)?_(?:in|out)|suppress|twilio/i.test(sql);
+          }
+          async function checkProofs(receipt, versions, needSms, head) {
+            const field = "deploy_first_compatible_proofs";
+            const proofs = receipt[field];
+            const required = needSms ? [...PROOF_KINDS, ...SMS_PROOF_KINDS] : PROOF_KINDS;
+            if (proofs === undefined) fail(`deploy_before_apply is "deploy_first_compatible", so ${field} must name the tests for ${required.join(", ")}`);
+            if (typeof proofs !== "object" || proofs === null || Array.isArray(proofs)) fail(`${field} must be an object of test-file lists keyed by ${required.join(", ")}`);
+            const unknown = Object.keys(proofs).filter((k) => !PROOF_KINDS.includes(k) && !SMS_PROOF_KINDS.includes(k));
+            if (unknown.length) fail(`${field} has unknown proof key(s) ${q(unknown)}`);
+            const missing = required.filter((k) => !Array.isArray(proofs[k]) || !proofs[k].length);
+            if (missing.length) fail(`${needSms && missing.some((k) => SMS_PROOF_KINDS.includes(k)) ? "a migration here touches SMS or consent objects, so " : ""}${field} needs a non-empty list for ${missing.join(", ")}`);
+            for (const kind of Object.keys(proofs)) {
+              const list = proofs[kind];
+              if (!Array.isArray(list) || !list.length || list.length > 20) fail(`${field}.${kind} must list 1 to 20 test files`);
+              const texts = [];
+              for (const p of list) {
+                if (typeof p !== "string" || !PROOF_FILE.test(p)) fail(`${field}.${kind}: ${typeof p === "string" ? p.replace(/[^\w./-]/g, "?") : typeof p} is not a test file the runners collect (tests/**/*.test.ts outside tests/db, tests/db/**/*.db.test.ts, or e2e, e2e-mobile, e2e-payment, e2e-google /**/*.spec.ts)`);
+                const t = await fileAt(head, p);
+                if (t === null) fail(`${field}.${kind}: ${p} does not exist at ${head}`);
+                texts.push(t);
+              }
+              for (const v of versions) if (!texts.some((t) => new RegExp(`(?<![0-9])${v}(?![0-9])`).test(t))) fail(`${field}.${kind} names no test whose content mentions ${v}`);
+            }
+            return required;
+          }
           async function checkPr(pr, base, head) {
             if (!/^[1-9][0-9]*$/.test(String(pr)) || !SHA.test(base) || !SHA.test(head) || !/^[\w.-]+\/[\w.-]+$/.test(REPO)) {
               fail("cannot identify the pull request, so the apply evidence cannot be checked");
@@ -194,17 +262,41 @@ jobs:
             }
             if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) fail(`${receiptFile} at ${head} is not a JSON object`);
             let headerFirst = false;
+            let needSms = false;
             const unordered = [];
+            const deployFirst = [];
+            const classes = new Map();
             for (const [name, sha] of changed) {
               const sql = await blobText(sha, `${JSON.stringify(name)} at ${head}`);
-              const first = declaresApplyFirst(sql);
-              if (first) headerFirst = true;
-              if ((MIGRATION_FILE.exec(name)[1] > ORDER_RULE_CUTOFF || !before.has(name)) && !first && !declaresAppIndependent(sql)) unordered.push(name);
+              const cls = orderClass(sql);
+              classes.set(name, cls);
+              if (cls === "apply_first") headerFirst = true;
+              if (cls === "deploy_first_compatible") deployFirst.push(name);
+              if (touchesSmsOrConsent(sql)) needSms = true;
+              if ((MIGRATION_FILE.exec(name)[1] > ORDER_RULE_CUTOFF || !before.has(name)) && !cls) unordered.push(name);
             }
-            if (unordered.length) fail(`${q(unordered)} has no ORDER header: every new migration, and every migration above ${ORDER_RULE_CUTOFF}, states "-- ORDER: apply this BEFORE the application change ships" or "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)"`);
+            if (unordered.length) fail(`${q(unordered)} has no ORDER header: every new migration, and every migration above ${ORDER_RULE_CUTOFF}, states "-- ORDER: apply this BEFORE the application change ships", "${DEPLOY_FIRST_HEADER}" or "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)"`);
+            for (const [name] of changed) {
+              const now = classes.get(name);
+              if (now === "apply_first") continue;
+              const version = MIGRATION_FILE.exec(name)[1];
+              const bases = before.has(name) ? [[name, before.get(name)]] : [...before].filter(([n]) => MIGRATION_FILE.exec(n)[1] === version);
+              for (const [baseName, baseSha] of bases) {
+                const was = orderClass(await blobText(baseSha, `${JSON.stringify(baseName)} at ${mergeBase}`));
+                if (was === "apply_first" || (was === "deploy_first_compatible" && now !== was)) fail(`${q([name])} already exists at the merge base as ${LABEL[was]} and keeps that order; write a new migration instead`);
+                if (now === "deploy_first_compatible" && was !== now) fail(`${q([name])} already exists at the merge base as ${was ? LABEL[was] : "a migration without an ORDER header"}; only a NEW migration can be deploy-first-compatible`);
+              }
+            }
             const byReceipt = receipt.deploy_before_apply === "requires_apply_first";
             if (!byReceipt && !headerFirst) {
-              return { names, message: `deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no changed migration orders its apply first, nothing to hold` };
+              if (receipt.deploy_before_apply !== "deploy_first_compatible" && !deployFirst.length) {
+                return { names, message: `deploy_before_apply is ${JSON.stringify(receipt.deploy_before_apply ?? null)} and no changed migration orders its apply first, nothing to hold` };
+              }
+              if (receipt.deploy_before_apply !== "deploy_first_compatible") fail(`${q(deployFirst)} is deploy-first-compatible, so deploy_before_apply must be "deploy_first_compatible" and the receipt names its proofs`);
+              if (!deployFirst.length) fail(`deploy_before_apply is "deploy_first_compatible", so it needs a changed migration whose header says "${DEPLOY_FIRST_HEADER}"`);
+              const dfVersions = [...new Set(deployFirst.map((m) => MIGRATION_FILE.exec(m)[1]))].sort();
+              const kinds = await checkProofs(receipt, dfVersions, needSms, head);
+              return { names, message: `deploy-first-compatible: ${dfVersions.join(",")}, proofs at ${head} for ${kinds.join(", ")}` };
             }
             const versions = [...new Set(names.map((m) => MIGRATION_FILE.exec(m)[1]))].sort();
             if (!PUBLIC_KEY) fail(`no production-apply public key is pinned in this workflow, so ${versions.join(", ")} cannot be confirmed`);

@@ -396,11 +396,12 @@ export type PendingReceipt = {
   runtime: boolean;
   migrations: string[];
   release_receipt: string;
-  deploy_before_apply?: "safe" | "requires_apply_first";
+  deploy_before_apply?: "safe" | "requires_apply_first" | "deploy_first_compatible";
   deploy_before_apply_reason?: string;
+  deploy_first_compatible_proofs?: Record<string, string[]>;
 };
 
-const RECEIPT_KEYS = new Set(["pr", "merge", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason"]);
+const RECEIPT_KEYS = new Set(["pr", "merge", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs"]);
 const MERGE_SUBJECT = /^Merge pull request #(\d+) from /;
 /**
  * A squash merge has ONE parent, GitHub's default subject "<title> (#N)" and
@@ -443,8 +444,12 @@ export function parseReceipt(text: string): { ok: true; receipt: PendingReceipt 
   if ((o.deploy_before_apply === undefined) !== (o.deploy_before_apply_reason === undefined)) {
     return { ok: false, reason: "deploy_before_apply and deploy_before_apply_reason go together" };
   }
-  if (o.deploy_before_apply !== undefined && o.deploy_before_apply !== "safe" && o.deploy_before_apply !== "requires_apply_first") {
-    return { ok: false, reason: 'deploy_before_apply must be "safe" or "requires_apply_first"' };
+  if (o.deploy_before_apply !== undefined && o.deploy_before_apply !== "safe" && o.deploy_before_apply !== "requires_apply_first" && o.deploy_before_apply !== "deploy_first_compatible") {
+    return { ok: false, reason: 'deploy_before_apply must be "safe", "requires_apply_first" or "deploy_first_compatible"' };
+  }
+  const proofs = o.deploy_first_compatible_proofs;
+  if (proofs !== undefined && (o.deploy_before_apply !== "deploy_first_compatible" || typeof proofs !== "object" || proofs === null || Array.isArray(proofs) || !Object.values(proofs).every((l) => Array.isArray(l) && l.every((p) => typeof p === "string")))) {
+    return { ok: false, reason: 'deploy_first_compatible_proofs, when present, is an object of test-file lists on a "deploy_first_compatible" receipt' };
   }
   if (o.deploy_before_apply_reason !== undefined && (typeof o.deploy_before_apply_reason !== "string" || !o.deploy_before_apply_reason.trim())) {
     return { ok: false, reason: "deploy_before_apply_reason must be a non-empty sentence" };
@@ -4877,6 +4882,8 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const good = JSON.parse(receipt(7, false));
     expect(parseReceipt(JSON.stringify(good)).ok).toBe(true);
     expect(parseReceipt(JSON.stringify({ ...good, deploy_before_apply: "requires_apply_first", deploy_before_apply_reason: "Needs the column." })).ok).toBe(true);
+    const proofs = { old_app_new_schema: ["tests/migrations/a-0460.test.ts"] };
+    expect(parseReceipt(JSON.stringify({ ...good, deploy_before_apply: "deploy_first_compatible", deploy_before_apply_reason: "Absent-safe.", deploy_first_compatible_proofs: proofs })).ok).toBe(true);
     for (const bad of [
       "not json",
       "[]",
@@ -4890,6 +4897,8 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       JSON.stringify({ ...good, deploy_before_apply_reason: "Additive." }),
       JSON.stringify({ ...good, deploy_before_apply: "later", deploy_before_apply_reason: "Additive." }),
       JSON.stringify({ ...good, deploy_before_apply: "safe", deploy_before_apply_reason: "" }),
+      JSON.stringify({ ...good, deploy_before_apply: "safe", deploy_before_apply_reason: "Additive.", deploy_first_compatible_proofs: proofs }),
+      JSON.stringify({ ...good, deploy_before_apply: "deploy_first_compatible", deploy_before_apply_reason: "Absent-safe.", deploy_first_compatible_proofs: [] }),
     ]) {
       expect(parseReceipt(bad).ok, bad).toBe(false);
     }

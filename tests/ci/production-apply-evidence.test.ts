@@ -7,7 +7,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 // @ts-expect-error plain .mjs utility without type declarations
-import { declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } from "../../scripts/deploy-before-apply.mjs";
+import * as order from "../../scripts/deploy-before-apply.mjs";
+const { declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } = order;
 const ROOT = path.resolve(__dirname, "../..");
 const parse = (createRequire(path.join(ROOT, "package.json"))("js-yaml") as { load(src: string): unknown }).load;
 const WORKFLOW_FILE = ".github/workflows/production-apply-evidence.yml";
@@ -348,7 +349,7 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     const edited = { ...pr([]), ...trees(HEAD, { "0453_refund_review_per_failure.sql": "blob-edited" }), "/git/blobs/blob-edited": b64(PLAIN), [at("docs/production/pending-releases/7.json")]: receipt({ migrations: ["supabase/migrations/0453_refund_review_per_failure.sql"], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
     expect(gate(edited).code).toBe(0);
     const base454 = { ...BASE_MIGRATIONS, "0454_export_client_intake_forms.sql": "blob-454-old" };
-    expect(gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN, base454), ...statusesAt(HEAD, []) }).code).toBe(0);
+    expect(gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN, base454), "/git/blobs/blob-454-old": b64("-- Additive column, no header yet.\n\nbegin;\n"), ...statusesAt(HEAD, []) }).code).toBe(0);
   });
   it("migration names reach the log JSON-escaped, so a newline in a name cannot start a workflow command", () => {
     const evil = "0455_x\n::warning::injected.sql";
@@ -411,6 +412,197 @@ describe("deploy before apply: the post-merge detector on push to main", () => {
   });
   it("an unknown event fails closed", () => {
     expect(gate({ __throw: true }, { APPLY_EVENT: "workflow_dispatch" }).code).toBe(1);
+  });
+});
+
+describe("deploy-first-compatible: the production-apply evidence gate", () => {
+  const HEADER = "-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)";
+  const M460 = "supabase/migrations/0460_sms_send_window.sql";
+  const N460 = "0460_sms_send_window.sql";
+  const SMS = `-- Per-studio SMS send window.\n${HEADER}\n\nbegin;\ncreate table public.studio_sms_send_windows (studio_id uuid);\ncommit;\n`;
+  const REPORT = `-- Report cache.\n${HEADER}\n\nbegin;\ncreate table public.report_cache (studio_id uuid);\ncommit;\n`;
+  const KINDS = ["old_app_new_schema", "new_app_old_schema", "partial_rollout", "app_rollback_after_apply", "consent", "stop_suppression"];
+  const FOUR = KINDS.slice(0, 4);
+  const T = (k: string) => `tests/migrations/${k.replace(/_/g, "-")}-0460.test.ts`;
+  const proofs = (keys = KINDS) => Object.fromEntries(keys.map((k) => [k, [T(k)]]));
+  function withFiles(fx: Fixture, files: Record<string, string>): Fixture {
+    const out: Fixture = { ...fx };
+    const root = out[`/git/trees/${HEAD}`] as { body: { tree: unknown[] } };
+    out[`/git/trees/${HEAD}`] = { body: { tree: [...root.body.tree, { path: "tests", type: "tree", sha: `${HEAD}-tests` }] } };
+    const dirs = new Map<string, Array<{ path: string; type: string; sha: string }>>([["tests", []]]);
+    Object.entries(files).forEach(([p, t], i) => {
+      const parts = p.split("/");
+      for (let d = 1; d < parts.length; d++) {
+        const dir = parts.slice(0, d).join("/");
+        if (!dirs.has(dir)) dirs.set(dir, []);
+        const parent = parts.slice(0, d - 1).join("/");
+        if (d > 1 && !dirs.get(parent)!.some((e) => e.path === parts[d - 1])) dirs.get(parent)!.push({ path: parts[d - 1], type: "tree", sha: `${HEAD}-${dir.replace(/\//g, "-")}` });
+      }
+      dirs.get(parts.slice(0, -1).join("/"))!.push({ path: parts[parts.length - 1], type: "blob", sha: `proof-${i}` });
+      out[`/git/blobs/proof-${i}`] = b64(t);
+    });
+    for (const [dir, tree] of dirs) out[`/git/trees/${HEAD}-${dir.replace(/\//g, "-")}`] = { body: { tree } };
+    return out;
+  }
+  const proofFiles = (keys = KINDS) => Object.fromEntries(keys.map((k) => [T(k), "// proves 0460\n"]));
+  const dfcReceipt = (over: Record<string, unknown> = {}) =>
+    ({ [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M460], deploy_before_apply: "deploy_first_compatible", deploy_before_apply_reason: "x", deploy_first_compatible_proofs: proofs(), ...over }) });
+  const FILES = ["lib/sms/send-window.ts", M460, "docs/production/pending-releases/7.json"];
+  const dfcPr = (over: Fixture = {}, sql = SMS, files = proofFiles(), base: Record<string, string> = BASE_MIGRATIONS) =>
+    withFiles({ ...pr(FILES, { ...dfcReceipt(), ...over }, APPLY_FIRST, base), [at(M460)]: b64(sql), ...statusesAt(HEAD, []) }, files);
+
+  it("a new deploy-first-compatible SMS migration with its six proofs at the head passes without any apply status", () => {
+    const r = gate(dfcPr());
+    expect(r.out).toMatch(/deploy-first-compatible: 0460, proofs at a{40}/);
+    expect(r.code).toBe(0);
+    expect(r.read).not.toMatch(/\/statuses/);
+  });
+  it("a migration that touches no SMS or consent object needs only the four rollout proofs", () => {
+    expect(gate(dfcPr(dfcReceipt({ deploy_first_compatible_proofs: proofs(FOUR) }), REPORT, proofFiles(FOUR))).code).toBe(0);
+    const r = gate(dfcPr(dfcReceipt({ deploy_first_compatible_proofs: proofs(FOUR) }), SMS, proofFiles(FOUR)));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/touches SMS or consent objects.*consent/);
+  });
+  it.each([
+    ["the header beside safe", dfcReceipt({ deploy_before_apply: "safe", deploy_first_compatible_proofs: undefined }), proofFiles(), /must be "deploy_first_compatible"/],
+    ["no proofs", dfcReceipt({ deploy_first_compatible_proofs: undefined }), proofFiles(), /deploy_first_compatible_proofs/],
+    ["a proof missing from the head tree", dfcReceipt(), proofFiles(KINDS.slice(0, 5)), /stop-suppression-0460\.test\.ts does not exist at a{40}/],
+    ["a proof that is not a test file", dfcReceipt({ deploy_first_compatible_proofs: { ...proofs(), consent: ["lib/sms/consent-gate.ts"] } }), proofFiles(), /consent-gate\.ts is not a test file/],
+    ["a proof that never names 0460", dfcReceipt({ deploy_first_compatible_proofs: { ...proofs(), partial_rollout: ["tests/sms/unrelated.test.ts"] } }), { ...proofFiles(), "tests/sms/unrelated.test.ts": "// nothing\n" }, /partial_rollout.*0460/],
+    ["an unknown proof key", dfcReceipt({ deploy_first_compatible_proofs: { ...proofs(), vibes: [T("consent")] } }), proofFiles(), /unknown proof key.*vibes/],
+  ])("refuses %s", (_n, over, files, why) => {
+    const r = gate(dfcPr(over as Fixture, SMS, files as Record<string, string>));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(why as RegExp);
+  });
+  it.each([
+    ["a proof whose path names 0460 but whose content does not", { ...proofs(), partial_rollout: [T("partial_rollout")] }, { ...proofFiles(), [T("partial_rollout")]: "// nothing\n" }, /partial_rollout names no test whose content mentions 0460/],
+    ["an uncollected .spec.ts under tests/", { ...proofs(), consent: ["tests/sms/x-0460.spec.ts"] }, { ...proofFiles(), "tests/sms/x-0460.spec.ts": "// proves 0460\n" }, /x-0460\.spec\.ts is not a test file the runners collect/],
+    ["an uncollected plain .test.ts under tests/db/", { ...proofs(), consent: ["tests/db/x-0460.test.ts"] }, { ...proofFiles(), "tests/db/x-0460.test.ts": "// proves 0460\n" }, /x-0460\.test\.ts is not a test file the runners collect/],
+  ])("refuses %s", (_n, p, files, why) => {
+    const r = gate(dfcPr(dfcReceipt({ deploy_first_compatible_proofs: p }), SMS, files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(why);
+  });
+  it("refuses a loose spelling of the header as no ORDER header", () => {
+    const r = gate(dfcPr({}, SMS.replace(HEADER, "-- ORDER: Deploy First Compatible, trust me")));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/"0460_sms_send_window\.sql" has no ORDER header/);
+  });
+  it("refuses deploy_first_compatible when no changed migration carries the header", () => {
+    const r = gate(dfcPr({}, INDEPENDENT));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/needs a changed migration whose header says "-- ORDER: deploy-first-compatible/);
+  });
+  it("an apply-first header is still held until the signed status, whatever the receipt says", () => {
+    const r = gate(dfcPr({}, APPLY_FIRST.replace("0454", "0460")));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/no hone\/production-apply status on a{40}: 0460 must be applied/);
+    const both = gate(dfcPr({}, `${HEADER}\n-- ORDER: apply this BEFORE the application change ships\nbegin;\n`));
+    expect(both.out).toMatch(/0460 must be applied/);
+  });
+  describe("no header swap on a migration that already exists at the merge base", () => {
+    const APPLY_FIRST_460 = SMS.replace(HEADER, "-- ORDER: apply this BEFORE the application change ships");
+    const onMain = { ...BASE_MIGRATIONS, [N460]: "blob-460-old" };
+    it("apply-first re-headed deploy-first-compatible, with every proof, is refused", () => {
+      const r = gate({ ...dfcPr({}, SMS, proofFiles(), onMain), "/git/blobs/blob-460-old": b64(APPLY_FIRST_460) });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0460_sms_send_window\.sql" already exists at the merge base as apply-first and keeps that order/);
+    });
+    it("apply-first re-headed app-independent and marked safe is refused", () => {
+      const safe = { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M460], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+      const r = gate({ ...dfcPr(safe, INDEPENDENT, {}, onMain), "/git/blobs/blob-460-old": b64(APPLY_FIRST_460) });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/already exists at the merge base as apply-first and keeps that order/);
+    });
+    it("an applied apply-first migration at or below the cutoff that loses its header is refused", () => {
+      const base454 = { ...BASE_MIGRATIONS, "0454_export_client_intake_forms.sql": "blob-454-old" };
+      const safe = { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+      const r = gate({ ...pr(SHIPS, safe, PLAIN, base454), "/git/blobs/blob-454-old": b64(APPLY_FIRST), ...statusesAt(HEAD, []) });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0454_export_client_intake_forms\.sql" already exists at the merge base as apply-first/);
+    });
+    const renamed = (sql: string, over: Fixture = {}, files = proofFiles()) => {
+      const fx = dfcPr(over, sql, files, onMain);
+      const head = { ...BASE_MIGRATIONS, "0460_sms_send_window_v2.sql": "blob-460-v2" };
+      return withFiles({ ...fx, ...trees(HEAD, head), "/git/blobs/blob-460-v2": b64(sql), "/git/blobs/blob-460-old": b64(APPLY_FIRST_460) }, files);
+    };
+    it("a rename does not escape the swap rule: apply-first re-headed deploy-first under a new name for the same version is refused", () => {
+      const r = gate(renamed(SMS, dfcReceipt({ migrations: ["supabase/migrations/0460_sms_send_window_v2.sql"] })));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0460_sms_send_window_v2\.sql" already exists at the merge base as apply-first and keeps that order/);
+    });
+    it("a rename does not escape the swap rule: apply-first re-headed app-independent and marked safe is refused", () => {
+      const safe = { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: ["supabase/migrations/0460_sms_send_window_v2.sql"], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+      const r = gate(renamed(INDEPENDENT, safe, {}));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/already exists at the merge base as apply-first and keeps that order/);
+    });
+    it("deploy-first-compatible edited to app-independent and marked safe is refused", () => {
+      const safe = { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M460], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+      const r = gate({ ...dfcPr(safe, INDEPENDENT, {}, onMain), "/git/blobs/blob-460-old": b64(SMS) });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/already exists at the merge base as deploy-first-compatible and keeps that order/);
+    });
+    it("tightening is always allowed: an existing app-independent or deploy-first-compatible migration re-headed apply-first is held, not refused", () => {
+      const held = { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M460], deploy_before_apply: "requires_apply_first", deploy_before_apply_reason: "x" }) };
+      for (const was of [INDEPENDENT, SMS]) {
+        const r = gate({ ...dfcPr(held, APPLY_FIRST_460, {}, onMain), "/git/blobs/blob-460-old": b64(was) });
+        expect(r.code).toBe(1);
+        expect(r.out).toMatch(/no hone\/production-apply status on a{40}: 0460 must be applied/);
+      }
+    });
+    it("an existing app-independent migration cannot be re-headed deploy-first-compatible", () => {
+      const r = gate({ ...dfcPr({}, SMS, proofFiles(), onMain), "/git/blobs/blob-460-old": b64(INDEPENDENT) });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/only a NEW migration can be deploy-first-compatible/);
+    });
+    it("a header-less existing migration cannot be newly classified deploy-first-compatible", () => {
+      const r = gate({ ...dfcPr({}, SMS, proofFiles(), onMain), "/git/blobs/blob-460-old": b64("-- old\nbegin;\n") });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/only a NEW migration can be deploy-first-compatible/);
+    });
+  });
+  it("the post-merge detector accepts a merged deploy-first-compatible PR with its proofs, and refuses one without them", () => {
+    const after = { ...BASE_MIGRATIONS, [N460]: `blob-new-${N460}` };
+    const ok = gate(push(dfcPr(), { ...trees(AFTER, after), [`/git/blobs/blob-new-${N460}`]: b64(SMS) }), PUSH_ENV);
+    expect(ok.out).toMatch(/post-merge: #7 deploy-first-compatible: 0460/);
+    expect(ok.code).toBe(0);
+    const bad = gate(push(dfcPr(dfcReceipt({ deploy_first_compatible_proofs: undefined })), { ...trees(AFTER, after) }), PUSH_ENV);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toMatch(/::error title=hone\/production-apply::post-merge: #7 .*deploy_first_compatible_proofs/);
+  });
+  it("the inline order class and SMS trigger agree with scripts/deploy-before-apply.mjs", () => {
+    const src = /function declaresApplyFirst\(sql\) \{[\s\S]*?\nfunction touchesSmsOrConsent\(sql\) \{[\s\S]*?\n\}\n/.exec(SCRIPT)?.[0];
+    expect(src).toBeTruthy();
+    const inline = new Function(`${src}; return { orderClass, touchesSmsOrConsent };`)() as { orderClass(s: string): string | null; touchesSmsOrConsent(s: string): boolean };
+    const dir = path.join(ROOT, "supabase/migrations");
+    const corpus = [SMS, REPORT, PLAIN, APPLY_FIRST, INDEPENDENT, `${HEADER}\n-- ORDER: apply this BEFORE the application change ships\nbegin;`, `-- ORDER: app-independent\n${HEADER}\nbegin;`, "-- ORDER: deploy first compatible\nbegin;", `begin;\n${HEADER}\n`,
+      ...readdirSync(dir).filter((f) => f.endsWith(".sql")).map((f) => readFileSync(path.join(dir, f), "utf8"))];
+    expect(corpus.map((t) => inline.orderClass(t))).toEqual(corpus.map((t) => order.orderClass(t)));
+    expect(corpus.map((t) => inline.touchesSmsOrConsent(t))).toEqual(corpus.map((t) => order.touchesSmsOrConsent(t)));
+    expect(corpus.slice(0, 9).map((t) => inline.orderClass(t))).toEqual(["deploy_first_compatible", "deploy_first_compatible", null, "apply_first", "app_independent", "apply_first", "deploy_first_compatible", null, null]);
+  });
+  it("the proof kinds and the test-file rule are pinned once in the gate and equal the helper's", () => {
+    expect(SCRIPT).toContain(`const PROOF_KINDS = ${JSON.stringify(order.PROOF_KINDS)};`);
+    expect(SCRIPT).toContain(`const SMS_PROOF_KINDS = ${JSON.stringify(order.SMS_PROOF_KINDS)};`);
+    expect(SCRIPT).toContain(`const PROOF_FILE = ${order.PROOF_FILE};`);
+  });
+});
+
+describe("HON-243: the evidence workflow's pull_request_target trigger needs a repository Actions event policy", () => {
+  it("the workflow and the rulesets proposal name the policy, scoped to this workflow only and allowing push too", () => {
+    for (const src of [WORKFLOW, readFileSync(path.join(ROOT, "docs/engineering/proposals/production-apply-evidence-rulesets.md"), "utf8")]) {
+      expect(src).toMatch(/restrict_action_events/);
+      expect(src).toMatch(/pull_request_target/);
+      expect(src).toMatch(/\.github\/workflows\/production-apply-evidence\.yml/);
+      expect(src).toMatch(/startup_failure/);
+    }
+    const proposal = readFileSync(path.join(ROOT, "docs/engineering/proposals/production-apply-evidence-rulesets.md"), "utf8");
+    const body = /```json\n([\s\S]*?)\n```/.exec(proposal.slice(proposal.indexOf("restrict_action_events") - 2000))?.[1];
+    const policy = JSON.parse(body ?? "{}") as { conditions?: { workflow_path?: { include?: string[] } }; rules?: Array<{ type: string; parameters: { allowed_events: string[] } }> };
+    expect(policy.conditions?.workflow_path?.include).toEqual([".github/workflows/production-apply-evidence.yml"]);
+    expect(policy.rules?.[0]).toEqual({ type: "restrict_action_events", parameters: { allowed_events: ["pull_request_target", "push"] } });
   });
 });
 
