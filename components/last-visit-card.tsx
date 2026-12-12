@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import {
   FromLastVisitForToday,
   hasFromLastVisitContent,
@@ -21,6 +21,7 @@ type LastVisitCardProps = {
   unavailable: boolean;
   showForToday?: boolean;
   probeLot?: string | null;
+  timeZone: string;
 };
 
 export function LastVisitCard({
@@ -36,6 +37,7 @@ export function LastVisitCard({
   unavailable,
   showForToday = true,
   probeLot = null,
+  timeZone,
 }: LastVisitCardProps) {
   return (
     <section data-testid="profile-last-charted-treatment-detail" className={`${PROFILE_PANEL} flex flex-col`}>
@@ -53,7 +55,7 @@ export function LastVisitCard({
       ) : sessionId && startedAt ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-fg-muted">
-            <FormattedDateTime iso={startedAt} />
+            <time dateTime={startedAt}>{formatStudioDateTime(startedAt, timeZone)}</time>
             {totalMinutes != null && totalMinutes > 0 && <span>· {totalMinutes} min</span>}
             {performerName && <span>· {performerName}</span>}
             {probeLot && <span data-testid="last-visit-probe-lot">· Lot {probeLot}</span>}

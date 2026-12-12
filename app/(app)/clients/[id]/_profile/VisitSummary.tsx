@@ -1,6 +1,7 @@
 import { PendingLink } from "@/components/pending-link";
 import { SectionLabel } from "@/components/ui/section-label";
-import { formatLocalDateLabel, formatTimeForStudio, localDateString, type TimeFormat } from "@/lib/booking/tz";
+import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
+import { formatStudioDate } from "@/lib/clients/last-visit";
 import type { LastVisit, NextAppointment } from "@/lib/clients/profile-visits";
 
 type Props = {
@@ -18,7 +19,7 @@ type Props = {
 };
 
 function day(iso: string, tz: string): string {
-  return formatLocalDateLabel(localDateString(new Date(iso), tz));
+  return formatStudioDate(iso, tz);
 }
 
 function time(iso: string, tz: string, format: TimeFormat): string {

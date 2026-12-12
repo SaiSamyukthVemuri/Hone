@@ -51,7 +51,8 @@ import { ClientPinnedNotesCard } from "@/components/client-pinned-notes-card";
 import { TreatmentPlansCard } from "@/components/treatment-plans-card";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { getActiveServices } from "@/lib/booking/queries";
-import { formatLocalDateLabel, resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
+import { resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
+import { formatStudioDate } from "@/lib/clients/last-visit";
 import {
   getLatestIntakeForClient,
   getLatestSubmittedOrReviewedIntakeForClient,
@@ -708,7 +709,7 @@ export default async function ClientCheatSheetPage({
                 {client.pronouns && <span>{client.pronouns} · </span>}
                 {client.archived_at ? "Archived client" : "Client profile"}
                 {firstTreated && (
-                  <span> · First treated {formatLocalDateLabel(firstTreated.slice(0, 10))}</span>
+                  <span> · First treated {formatStudioDate(firstTreated, studio.timezone)}</span>
                 )}
               </p>
               {isOwner && sessionsWithPrice > 0 && (
@@ -801,11 +802,12 @@ export default async function ClientCheatSheetPage({
         <div data-testid="profile-overview-grid" className="grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]">
           <div data-testid="profile-memory-row" className="grid gap-2.5 md:grid-cols-2 md:gap-3.5 lg:col-span-2">
             {pinnedNotesCard}
-            <RememberToday briefing={beforeToday} />
+            <RememberToday briefing={beforeToday} timeZone={studio.timezone} />
           </div>
 
           <div className="flex min-w-0 flex-col gap-3.5 md:gap-[18px]">
             <LastVisitCard
+              timeZone={studio.timezone}
               clientId={client.id}
               sessionId={lastTreatment?.id ?? null}
               startedAt={lastTreatment?.started_at ?? null}
@@ -823,6 +825,7 @@ export default async function ClientCheatSheetPage({
             <TreatmentIntelligenceCard
               intelligence={treatmentIntelligence}
               unavailable={intelligenceUnavailable}
+              timeZone={studio.timezone}
             />
 
             <ImportedTreatmentMemoryPanel importedMemory={importedMemory} />
@@ -1273,7 +1276,7 @@ export default async function ClientCheatSheetPage({
 
           <div data-testid="profile-memory-row" className="grid gap-2.5 md:grid-cols-2 md:gap-3.5">
             {pinnedNotesCard}
-            <RememberToday briefing={beforeToday} />
+            <RememberToday briefing={beforeToday} timeZone={studio.timezone} />
           </div>
 
           <div data-testid="profile-notes-grid" className="grid gap-[15px] lg:grid-cols-[minmax(0,1.7fr)_minmax(270px,1fr)] lg:items-start lg:gap-5">

@@ -3,7 +3,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SectionLabel } from "@/components/ui/section-label";
 import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
 import { cx } from "@/components/ui/control-base";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDate } from "@/lib/clients/last-visit";
 import type { BeforeToday } from "@/lib/sessions/before-today";
 import {
   IMPORTED_PROVENANCE_NOTE,
@@ -21,9 +21,11 @@ function Chip({ children }: { children: React.ReactNode }) {
 export function RememberToday({
   briefing,
   className,
+  timeZone,
 }: {
   briefing: BeforeToday;
   className?: string;
+  timeZone: string;
 }) {
   return (
     <div data-testid="remember-today" className={cx("flex min-w-0 flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100", className)}>
@@ -68,7 +70,7 @@ export function RememberToday({
       {!briefing.unavailable && briefing.lastTreated && (
         <p data-testid="remember-today-source" className="mt-auto text-[11px] text-info-fg/80 dark:text-blue-300/80">
           {briefing.remember.hasNotes ? "From the previous treatment" : "Recorded in the previous treatment"} ·{" "}
-          <FormattedDateTime iso={briefing.lastTreated.startedAt} format="date" />
+          <time dateTime={briefing.lastTreated.startedAt}>{formatStudioDate(briefing.lastTreated.startedAt, timeZone)}</time>
         </p>
       )}
     </div>
@@ -80,7 +82,9 @@ export function BeforeTodayCard({
   importedMemory,
   showRemember = true,
   showReminders = true,
+  timeZone,
 }: {
+  timeZone: string;
   briefing: BeforeToday;
   importedMemory?: ImportedMemoryList;
   showRemember?: boolean;
@@ -125,7 +129,7 @@ export function BeforeTodayCard({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          {showRemember && <RememberToday briefing={briefing} />}
+          {showRemember && <RememberToday briefing={briefing} timeZone={timeZone} />}
 
           {last && (
             <div>
@@ -139,7 +143,7 @@ export function BeforeTodayCard({
                 ) : (
                   <span className="text-neutral-400">Area not recorded</span>
                 )}{" "}
-                · <FormattedDateTime iso={last.startedAt} format="date" />
+                · <time dateTime={last.startedAt}>{formatStudioDate(last.startedAt, timeZone)}</time>
               </p>
               {setup?.areaName && (
                 <p className="mt-1.5 text-xs text-neutral-500">

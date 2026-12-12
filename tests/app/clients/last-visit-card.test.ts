@@ -109,7 +109,7 @@ describe("Overview Last visit card — reuses existing summary, no parallel logi
 
 describe("Overview Last visit card — content", () => {
   it("shows date, modality, performer, duration, and aftercare status", () => {
-    expect(CARD).toMatch(/<FormattedDateTime iso=\{startedAt\}/);
+    expect(CARD).toMatch(/formatStudioDateTime\(startedAt, timeZone\)/);
     expect(CARD).toMatch(/\{modality\}/);
     expect(CARD).toMatch(/performerName/);
     expect(CARD).toMatch(/totalMinutes/);
