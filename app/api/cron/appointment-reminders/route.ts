@@ -35,6 +35,8 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
+import { decideReminderSend, describeReminderPlan, dueStartRanges, smsReminderScanWindowIso, unionDueStartRanges, type DueStartRange } from "@/lib/sms/reminder-quiet-hours";
+import { safeLog } from "@/lib/logging/safe-log";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, type SentColumn, type AttemptsColumn } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
@@ -55,6 +57,49 @@ function pickRel<T>(v: T | T[] | null): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : v;
 }
 
+const STUDIO_ZONE_PAGE = 1000;
+const STUDIO_ZONE_MAX_PAGES = 20;
+const INVALID_ZONE_EVENT = "sms_reminder_studio_timezone_invalid";
+
+async function loadSmsDueRanges(kind: "24h" | "2h", nowMs: number, signal: AbortSignal): Promise<{ ranges: DueStartRange[] | undefined; invalidStudioIds: string[] }> {
+  const window = smsReminderScanWindowIso(kind, nowMs);
+  const admin = createAdminClient();
+  const toggle = kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
+  const zones = new Map<string, string[]>();
+  for (let page = 0; ; page++) {
+    if (page === STUDIO_ZONE_MAX_PAGES) return { ranges: undefined, invalidStudioIds: [] };
+    const { data, error } = await admin.from("studios").select("id, timezone").eq(toggle, true)
+      .order("id", { ascending: true }).range(page * STUDIO_ZONE_PAGE, (page + 1) * STUDIO_ZONE_PAGE - 1).abortSignal(signal);
+    if (error) return { ranges: undefined, invalidStudioIds: [] };
+    const rows = (data ?? []) as Array<{ id: string; timezone: string | null }>;
+    for (const row of rows) zones.set(row.timezone ?? "", [...(zones.get(row.timezone ?? "") ?? []), row.id]);
+    if (rows.length < STUDIO_ZONE_PAGE) break;
+  }
+  const lists: DueStartRange[][] = [];
+  const invalidStudioIds: string[] = [];
+  for (const [zone, ids] of zones) {
+    const ranges = zone ? dueStartRanges(kind, zone, nowMs, Date.parse(window.startIso), Date.parse(window.endIso)) : null;
+    if (ranges) lists.push(ranges);
+    else invalidStudioIds.push(...ids);
+  }
+  return { ranges: unionDueStartRanges(lists), invalidStudioIds };
+}
+
+async function alertInvalidStudioZones(studioIds: string[], nowMs: number): Promise<void> {
+  const ids = studioIds.slice(0, 20);
+  safeLog.warn(JSON.stringify({ event: INVALID_ZONE_EVENT, studio_ids: ids, studio_count: studioIds.length }));
+  if (nowMs % (24 * 60 * 60_000) >= 15 * 60_000) return;
+  for (const studioId of ids) {
+    try {
+      await recordOpsAlert({
+        severity: "warning", event: INVALID_ZONE_EVENT,
+        message: "A studio with SMS reminders on has a missing or unrecognised time zone; its SMS reminders are held until it is fixed.",
+        route: "/api/cron/appointment-reminders", safeDetails: { reason: "invalid_timezone", studio_id: studioId },
+      });
+    } catch { }
+  }
+}
+
 async function loadAppointmentsForWindow(opts: {
   startIso: string;
   endIso: string;
@@ -63,6 +108,7 @@ async function loadAppointmentsForWindow(opts: {
   after: ReminderScanCursor | null;
   limit: number;
   signal: AbortSignal;
+  dueRanges?: DueStartRange[];
 }): Promise<Joined[]> {
   const admin = createAdminClient();
   const query = buildReminderCandidateQuery(admin, opts);
@@ -416,6 +462,22 @@ async function sendSmsReminderPass(opts: {
   if (!appt.client.sms_consent_at) return;
   if (appt.client.sms_opted_out_at) return;
 
+  const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
+  if (quiet.action === "wait") return;
+  if (quiet.action === "skip") {
+    if (quiet.log) {
+      stats.skipped += 1;
+      safeLog.info(JSON.stringify({
+        event: "sms_reminder_quiet_hours_skipped", appointment_id: appt.id, studio_id: appt.studio_id, skip_reason: quiet.reason,
+        ...(quiet.plan ? describeReminderPlan(quiet.plan) : { reminder_kind: opts.kind, timezone: appt.studio.timezone }),
+      }));
+    }
+    return;
+  }
+  if (quiet.plan.reason !== "in_hours") {
+    safeLog.info(JSON.stringify({ event: "sms_reminder_quiet_hours_moved", appointment_id: appt.id, studio_id: appt.studio_id, ...describeReminderPlan(quiet.plan) }));
+  }
+
   const { data: freshSms } = await admin
     .from("appointments")
     .select("status")
@@ -476,7 +538,7 @@ async function sendSmsReminderPass(opts: {
   const result = await sendFn({
     admin,
     appointmentId: appt.id,
-    window: { startIso: opts.windowStartIso, endIso: opts.windowEndIso },
+    window: { startIso: appt.starts_at, endIso: appt.starts_at },
     timezone: appt.studio.timezone,
     studio: { ...appt.studio, ...currentStudio },
     client: currentClient,
@@ -565,13 +627,25 @@ export async function GET(req: Request) {
       return emailAuthorityRead;
     };
     failureStage = "scan";
+    const smsDueRanges: Record<"24h" | "2h", DueStartRange[] | undefined> = { "24h": undefined, "2h": undefined };
+    const invalidZoneStudios = new Set<string>();
+    for (const kind of ["24h", "2h"] as const) {
+      try {
+        const loaded = await loadSmsDueRanges(kind, Date.now(), AbortSignal.timeout(5_000));
+        smsDueRanges[kind] = loaded.ranges;
+        loaded.invalidStudioIds.forEach((id) => invalidZoneStudios.add(id));
+      } catch { }
+    }
+    if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
     const batch = await runReminderScanBatch({
       coordinator: createUpstashReminderScanCoordinator(),
       readPage: async (pass, page, signal) => {
         const kind = pass.endsWith("24h") ? "24h" : "2h";
         const prefix = pass.startsWith("sms") ? "sms_" : "";
+        const dueRanges = prefix ? smsDueRanges[kind] : undefined;
+        if (dueRanges && dueRanges.length === 0) return [];
         return loadAppointmentsForWindow({
-          ...page, signal,
+          ...page, signal, dueRanges,
           notSentColumn: (prefix + "reminder_" + kind + "_sent_at") as SentColumn,
           attemptsColumn: (prefix + "reminder_" + kind + "_send_attempts") as AttemptsColumn,
         });

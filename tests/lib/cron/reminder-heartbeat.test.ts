@@ -1220,9 +1220,17 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     expect(JSON.stringify(result)).not.toContain("PRIVATE");
   });
   it("reports unvisited coverage aging out of the 2h window even while checkpoint TTL is valid", async () => {
-    const f = scanFixture(); f.populate("sms2h", 1001);
+    const f = scanFixture(); f.populate("email2h", 1001);
     expect((await f.run()).kind).toBe("partial");
     f.advance(31 * 60_000); f.handle.mockClear();
+    expect(await f.run()).toMatchObject({ kind: "partial", coverageUnconfirmed: true });
+    expect(f.handle).not.toHaveBeenCalled();
+    expect(f.sent.size).toBe(0);
+  });
+  it("reports unvisited SMS 2h coverage aging out of its wider window even while checkpoint TTL is valid", async () => {
+    const f = scanFixture(); f.populate("sms2h", 1001);
+    expect((await f.run()).kind).toBe("partial");
+    f.advance(2 * 60 * 60_000 + 16 * 60_000); f.handle.mockClear();
     expect(await f.run()).toMatchObject({ kind: "partial", coverageUnconfirmed: true });
     expect(f.handle).not.toHaveBeenCalled();
     expect(f.sent.size).toBe(0);
