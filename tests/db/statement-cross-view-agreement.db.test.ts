@@ -8,6 +8,8 @@ import { loadStatementDirectory } from "@/lib/finance/statement-directory-read";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { statementCsvLines } from "@/lib/finance/statement-csv";
+import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
+import { quickbooksTotalsFromStatement } from "@/lib/finance/quickbooks-export";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 const API = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321";
@@ -143,5 +145,42 @@ describe("one synthetic month reads the same on every Statements surface", () =>
     expect(unpaid?.paidCents).toBe(0);
     expect(refunded?.paidCents).toBe(0);
     expect(refunded?.refundedCents).toBe(REFUNDED_CARD);
+  });
+});
+describe("HON-221: the QuickBooks payments CSV for the same range reconciles with Statements", () => {
+  let other: PaymentScenario;
+  beforeAll(async () => {
+    other = await seedEligibleQuickCheckoutScenario({ label: "stmt-xview-other" });
+    await adminQuery(`update public.appointments set starts_at = '2026-03-11T15:00:00Z', ends_at = '2026-03-11T15:30:00Z' where id = $1`, [other.appointmentId]);
+    const rec = await asUser(other.practitionerUserId, async (q) => (await q(`select * from public.record_appointment_settlement($1,$2,$3,$4,$5,$6)`, [other.studioId, other.appointmentId, "paid_cash", 777, null, true])).rows[0] as { result: string });
+    expect(rec.result).toBe("recorded");
+  }, 120_000);
+  afterAll(async () => {
+    if (other) await cleanupPaymentScenario(other.studioId).catch(() => undefined);
+  }, 120_000);
+  const exportRange = async () => {
+    const r = await loadQuickbooksExport({ role: "owner" }, studio(), "cad", "2026-03-01", "2026-03-31", owner());
+    if (!(r.access === "granted" && r.ok)) throw new Error("export read failed");
+    return r;
+  };
+  it("payments, refunds and net equal the studio statement's own totals for that month", async () => {
+    const studioRead = await loadStatementView({ role: "owner" }, studio(), MONTH as never, "cad", owner());
+    if (!(studioRead.access === "granted" && studioRead.ok)) throw new Error("studio read failed");
+    const { rows } = await exportRange();
+    const want = quickbooksTotalsFromStatement(studioRead.statement.all);
+    const pay = rows.filter((r) => r.cents > 0).reduce((n, r) => n + r.cents, 0);
+    const ref = rows.filter((r) => r.cents < 0).reduce((n, r) => n + r.cents, 0);
+    expect({ pay, ref }).toEqual({ pay: want.paymentsCents, ref: want.refundsCents });
+    expect(pay).toBe(CASH + ETRANSFER + REFUNDED_CARD);
+    expect(ref).toBe(-REFUNDED_CARD);
+    expect(pay + ref).toBe(studioRead.statement.all.collectedCents);
+    expect(rows.filter((r) => r.type === "Refund")).toEqual([expect.objectContaining({ cents: -REFUNDED_CARD, method: "card", reference: "pi_xview" })]);
+    expect(rows.map((r) => r.method).sort()).toEqual(["card", "card", "cash", "e_transfer"]);
+  });
+  it("another studio's payment in the same month is not in the file", async () => {
+    const { rows } = await exportRange();
+    expect(rows.some((r) => r.cents === 777)).toBe(false);
+    const theirs = await loadQuickbooksExport({ role: "owner" }, { id: other.studioId, timezone: tz }, "cad", "2026-03-01", "2026-03-31", owner());
+    expect(theirs).toMatchObject({ access: "granted", ok: true, rows: [] });
   });
 });

@@ -31,7 +31,3 @@ export function resolveStripePublishableKey(platform: StripePlatform): Publishab
   }
   return { ok: true, key: raw };
 }
-
-export function isStripePublishableKeyAvailable(platform: StripePlatform): boolean {
-  return resolveStripePublishableKey(platform).ok;
-}

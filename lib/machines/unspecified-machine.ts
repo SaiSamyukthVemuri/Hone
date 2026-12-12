@@ -62,8 +62,3 @@ export async function ensureUnspecifiedMachine(db: MachineDb, studioId: string):
   if (error || typeof data !== "string" || data.trim() === "") return { ok: false, error: "MultiPlex could not be recorded right now. Nothing was saved." };
   return { ok: true, value: data };
 }
-
-export async function resolveUnspecifiedDeviceId(db: MachineDb, studioId: string, deviceId: string | null): Promise<MachineOutcome<string | null>> {
-  if (!isUnspecifiedDeviceId(deviceId)) return { ok: true, value: deviceId };
-  return ensureUnspecifiedMachine(db, studioId);
-}

@@ -276,17 +276,12 @@ describe("retained card money is measured in cents, not inferred from a status",
     expect(branch).not.toMatch(/refund_amount_cents|refundAmountCents|amount_cents/);
   });
 
-  it("full and partial refunds are DERIVED apart before the row renders", () => {
+  it("full and partial refunds are DERIVED apart before the row renders, through the payment card's refund rule", () => {
     const state = read("lib/billing/appointment-payment-state.ts");
-    expect(state).toMatch(/function isFullyRefunded/);
-    // The same law as the SQL and the payment card: status AND cents.
-    expect(state).toMatch(/if \(a\.refund_status !== "succeeded"\) return false;/);
-    expect(state).toMatch(/return refunded >= amount;/);
-    // An unknown amount is not full.
-    expect(state).toMatch(
-      /typeof amount !== "number" \|\| typeof refunded !== "number"/,
-    );
-    expect(state).toMatch(/isFullyRefunded\(a\) \? "refunded_full" : "refunded"/);
+    expect(state).toMatch(/import \{ refundDisplayState \} from "@\/lib\/billing\/refund-display-state";/);
+    expect(state).toMatch(/if \(a\.status === "succeeded"\) return appointmentRefundState\(a\);/);
+    expect(state).toMatch(/refund\.remainingRefundableCents === 0 \? "refunded_full" : "refunded"/);
+    expect(state).not.toMatch(/function isFullyRefunded/);
   });
 });
 
@@ -379,13 +374,13 @@ describe("full and partial refunds are different row states", () => {
     ).toBe("refunded");
   });
 
-  it("C · succeeded + refund with NULL amount -> refunded, failing closed", () => {
+  it("C · succeeded + refund with NULL amount -> Refund needs review, as on the payment card (never pending, never refunded)", () => {
     // Cannot prove the money went back, so it is not treated as if it had.
     expect(
       deriveAppointmentPaymentState(true, [
         attempt({ refund_status: "succeeded", refund_amount_cents: null }),
       ]),
-    ).toBe("refunded");
+    ).toBe("refund_needs_review");
   });
 
   it("D · succeeded + FULL refund -> refunded_full (replacement route)", () => {
@@ -396,12 +391,12 @@ describe("full and partial refunds are different row states", () => {
     ).toBe("refunded_full");
   });
 
-  it("an over-refund still counts as full", () => {
+  it("an over-refund is not a confirmed full refund (the database CHECK forbids it; the card asks for review)", () => {
     expect(
       deriveAppointmentPaymentState(true, [
         attempt({ refund_status: "succeeded", refund_amount_cents: 12500 }),
       ]),
-    ).toBe("refunded_full");
+    ).toBe("refund_needs_review");
   });
 
   it("a caller that omits the cents gets the closed answer, never the open one", () => {
@@ -411,7 +406,7 @@ describe("full and partial refunds are different row states", () => {
       deriveAppointmentPaymentState(true, [
         { status: "succeeded", refund_status: "succeeded" },
       ]),
-    ).toBe("refunded");
+    ).toBe("refund_needs_review");
   });
 
   it("both refund states still rank above pricing, so neither becomes 'free'", () => {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 20 / Codex P2s on #1838. A <form action> in a CLIENT component must keep a SERVER action attached directly, so before hydration or without JS
+// A <form action> in a CLIENT component must keep a SERVER action attached directly, so before hydration or without JS
 // the browser's own post still reaches it. A client function in that slot (an inline `async (formData) => …`, or a handler declared in the same file) is
 // not a server-action reference and would do nothing there. With JS, an onSubmit handler prevents that post, runs the action itself and reads its ActionResult.
 // Scope: every "use client" file under app/ and components/ (server components may define inline "use server" actions, which ARE server actions).

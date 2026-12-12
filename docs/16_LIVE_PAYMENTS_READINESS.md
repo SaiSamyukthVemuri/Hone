@@ -1460,7 +1460,7 @@ As of the app-wide payment-messaging work (PRs #332–#339) and the controlled l
 3. **Supervised client signs the card-authorization consent** (recommend Chloe's own real card).
 4. **Supervised client adds a live card** on file via the portal → `setup_intent.succeeded` → `client_payment_methods` (`stripe_livemode=true`, `status=active`).
 5. **Prepare one small charge** — session payment or a small manual fee, CAD, small amount.
-6. **Run charge** (two-click confirm) → direct charge on the connected account (`confirm:true`, off-session, **0 application fee**, no `statement_descriptor` in code) → "Charge succeeded."
+6. **Run charge**, then the separate **Confirm Stripe charge · $amount** button (check the Booked · Charging line first; use Change amount to correct it) → direct charge on the connected account (`confirm:true`, off-session, **0 application fee**, no `statement_descriptor` in code) → "Charge succeeded."
 7. **Verify webhook reconciliation** — `payment_intent.succeeded` reconciles the row idempotently (already `succeeded` from the synchronous path).
 8. **Send the receipt** — **only if** the live receipt wording is legal-approved (§17.14.2).
 9. **(Recommended close-out) Refund through the app** to return the funds and validate the live refund lifecycle (`charge.refunded` → `refund_status='succeeded'`). This is the existing refund path — not a new charge.

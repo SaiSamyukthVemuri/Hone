@@ -69,8 +69,8 @@ describe("the senders, rendered (a captured transport; nothing is sent)", () => 
   const cancel = () => sendCancellationEmail({ to: "pat@studio.test", recipientName: "Pat", clientName: "Quillon Sentinel", studio: STUDIO, serviceName: "Session", durationMinutes: 60, startsAt: new Date("2026-12-01T15:00:00Z"), actorName: null, actorRole: "system", reason: null, isClient: false, appointmentId: "appt-1", nameReader: reader() } as never);
   it("the calendar invite names the attendee by the communication name", async () => {
     await confirm();
-    expect(body()).toMatch(/ATTENDEE;[^\n]*CN=Fern/);
-    expect(body()).not.toContain("CN=Quillon");
+    expect(body()).toMatch(/ATTENDEE;[^\n]*CN="?Fern/);
+    expect(body()).not.toContain("Quillon");
   });
   it("the practitioner new-booking email names the client by the communication name (HTML and text)", async () => {
     await notify();

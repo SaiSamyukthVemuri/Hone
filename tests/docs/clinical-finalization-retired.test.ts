@@ -422,7 +422,7 @@ describe("migration 0159 backs the documented posture", () => {
       "public.build_session_snapshot",
     ]) {
       const re = new RegExp(
-        `revoke all on function ${fn.replace(/[.]/g, "\\.")}[\\s\\S]{0,160}?from public, anon, authenticated, service_role`,
+        `revoke all on function ${fn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]{0,160}?from public, anon, authenticated, service_role`,
       );
       expect(MIGRATION, `0159 must revoke EXECUTE on ${fn} from every runtime role`).toMatch(re);
     }

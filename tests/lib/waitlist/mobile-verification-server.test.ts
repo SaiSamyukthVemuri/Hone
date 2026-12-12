@@ -25,6 +25,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
+  lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }),
+}));
 const { startMobileVerification, checkMobileVerification } = await import(
   "@/lib/waitlist/mobile-verification-server"
 );
