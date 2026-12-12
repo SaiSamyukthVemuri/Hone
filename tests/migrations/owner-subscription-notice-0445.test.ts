@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { fileForVersion } from "./helpers/migration-state";
 
 // 0445 (HON-203): source contract. Behaviour is proved in tests/db/owner-subscription-notices-0445.db.test.ts.
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0445")}`, "utf8");
@@ -11,10 +11,6 @@ const n = (sql: string) => normalizeSql(sql);
 const DOWN = normalizeSql(stripComments(readFileSync("supabase/rollbacks/0445_owner_subscription_notice_claim.down.sql", "utf8")));
 
 describe("0445 owner subscription notice claim", () => {
-  it("is the repository's newest migration", () => {
-    expect(isRepoMax("0445")).toBe(true);
-  });
-
   it("runs in its own transaction with a lock timeout, and only adds the one claim", () => {
     expect(N.trimStart().startsWith(n("begin; set local lock_timeout = '5s';"))).toBe(true);
     expect(N.trimEnd().endsWith(n("commit;"))).toBe(true);
