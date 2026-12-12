@@ -79,16 +79,22 @@ const fitsOneSegment = (t: string) => {
   const u = gsm7Units(t);
   return u !== null && u <= GSM7_SEGMENT_UNITS;
 };
+const HELP_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const HELP_E164 = /^\+[1-9]\d{7,14}$/;
+
 const usableContact = (v: string | null | undefined) => {
   const t = (v ?? "").trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) ? t : null;
+  if (HELP_EMAIL.test(t)) return t;
+  if (!HELP_E164.test(t)) return null;
+  const nanp = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(t);
+  return nanp ? `+1 ${nanp[1]}-${nanp[2]}-${nanp[3]}` : t;
 };
 
-export function appointmentSmsHelpReply(input: { studioName: string; contactEmail: string | null }): string {
+export function appointmentSmsHelpReply(input: { studioName: string; contact: string | null }): string {
   const studio = input.studioName.trim();
   if (!studio) return APPOINTMENT_SMS_HELP_REPLY;
   const head = `${appointmentSmsProgramName(studio)}. ${HELP_BODY}`;
-  const contact = usableContact(input.contactEmail);
+  const contact = usableContact(input.contact);
   if (contact) {
     const withContact = `${head} Help: ${contact}`;
     if (fitsOneSegment(withContact)) return withContact;
@@ -154,7 +160,8 @@ export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
 ];
 
 export const PUBLIC_SMS_HELP_LINE =
-  `Reply ${PUBLIC_SMS_HELP_WORDS} and the studio's number replies with the studio's name, the rates, how to opt out and the studio's ` +
-  `confirmed texting contact, for example: "${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" })}" ` +
-  `A studio that hasn't confirmed a texting contact points you to Hone's support address instead: ` +
-  `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: null })}"`;
+  `Reply ${PUBLIC_SMS_HELP_WORDS} and the studio's number replies with the studio's name, the rates, how to opt out and the contact ` +
+  `the studio confirmed for its texts (an email address or a phone number), for example: ` +
+  `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" })}" A studio ` +
+  `that has not confirmed a texting contact points you to Hone's support address instead: ` +
+  `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: null })}"`;

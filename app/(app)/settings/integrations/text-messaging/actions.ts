@@ -1,0 +1,163 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+import { createProvisioningStore } from "@/lib/sms/provisioning-store";
+import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
+import {
+  checkOwnerTestVerification,
+  createTestVerificationStore,
+  pickerVerificationProvider,
+  startOwnerTestVerification,
+} from "@/lib/sms/test-phone-verification";
+import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { studioSmsPaused } from "@/lib/sms/studio-pause";
+import { fakeSmsProvisioningProvider, twilioCampaignStatusReader, twilioProvisioningProvider } from "@/lib/sms/provider";
+import {
+  pickerConnect,
+  pickerProviderKind,
+  pickerSearch,
+  pickerSelect,
+  type PickerContext,
+} from "@/lib/sms/sender-picker";
+import { pickerMessage, testCodeMessage, type PickerActionState, type TestCodeState } from "@/lib/sms/sender-picker-copy";
+import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
+import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
+
+
+async function context(): Promise<PickerContext | PickerActionState> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner" || !practitioner.user_id) {
+    return { ok: false, message: pickerMessage({ ok: false, reason: "not_owner" }) };
+  }
+  const kind = pickerProviderKind(process.env);
+  const admin = createAdminClient();
+  return {
+    actor: { role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioName: studio.name },
+    env: process.env,
+    provider: kind === "live" ? twilioProvisioningProvider : kind === "fake" ? fakeSmsProvisioningProvider() : null,
+    store: createProvisioningStore(admin),
+    consents: createOwnerConsentRecorder(admin),
+    testVerifications: createTestVerificationStore(admin),
+  };
+}
+
+const text = (form: FormData, key: string) => {
+  const v = form.get(key);
+  return typeof v === "string" ? v : "";
+};
+
+const consent = (form: FormData) => ({
+  testText: text(form, "consentTestText") === "yes",
+  clientsOptIn: text(form, "consentClientsOptIn") === "yes",
+});
+
+const identity = (form: FormData) => ({
+  displayName: text(form, "smsDisplayName"),
+  helpContact: text(form, "helpContact"),
+  confirmed: text(form, "confirmIdentity") === "yes",
+});
+
+async function textingNow(out: { ok: boolean }, studioId: string): Promise<"shared" | "none" | "paused"> {
+  if (!out.ok) return "none";
+  try {
+    return (await readOwnSenderReading(createAdminClient(), studioId, null)).texting;
+  } catch {
+    return "none";
+  }
+}
+
+async function checkCampaignAfterSetup(studioId: string): Promise<void> {
+  if (pickerProviderKind(process.env) !== "live") return;
+  try {
+    await syncStudioCampaignBinding({ admin: createAdminClient(), provider: twilioCampaignStatusReader, studioId });
+  } catch {
+  }
+}
+
+export async function searchSenderNumbersAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
+  const ctx = await context();
+  if (!("actor" in ctx)) return ctx;
+  const out = await pickerSearch(ctx, { country: text(form, "country"), areaCode: text(form, "areaCode").trim() || null });
+  if (!out.ok) return { ok: false, message: pickerMessage(out) };
+  return {
+    ok: true,
+    message: out.candidates.length ? null : "No numbers are available for that area code. Try another.",
+    candidates: out.candidates.map((c) => ({ phoneNumber: c.phoneNumber, formatted: c.formatted, locality: c.locality, region: c.region })),
+    country: text(form, "country").trim().toUpperCase(),
+    areaCode: text(form, "areaCode").trim() || null,
+  };
+}
+
+export async function selectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
+  const ctx = await context();
+  if (!("actor" in ctx)) return ctx;
+  const out = await pickerSelect(ctx, {
+    country: text(form, "country"),
+    areaCode: text(form, "areaCode").trim() || null,
+    phoneNumber: text(form, "phoneNumber"),
+    testDestination: text(form, "testDestination"),
+    testVerificationId: text(form, "testVerificationId"),
+    consent: consent(form),
+    identity: identity(form),
+  });
+  if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
+  revalidatePath("/settings/integrations/text-messaging");
+  return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)) };
+}
+
+export async function connectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
+  const ctx = await context();
+  if (!("actor" in ctx)) return ctx;
+  const out = await pickerConnect(ctx, {
+    country: text(form, "country"),
+    phoneNumber: text(form, "phoneNumber"),
+    messagingServiceSid: text(form, "messagingServiceSid"),
+    testDestination: text(form, "testDestination"),
+    testVerificationId: text(form, "testVerificationId"),
+    consent: consent(form),
+    identity: identity(form),
+  });
+  if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
+  revalidatePath("/settings/integrations/text-messaging");
+  return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)) };
+}
+
+export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
+  const ctx = await context();
+  if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
+  const provider = ctx.provider ? pickerVerificationProvider(pickerProviderKind(ctx.env)) : null;
+  if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
+  const out = await startOwnerTestVerification({
+    store: ctx.testVerifications,
+    provider,
+    studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),
+    env: ctx.env,
+    studioId: ctx.actor.studioId,
+    ownerUserId: ctx.actor.userId,
+    phone: typeof phone === "string" ? phone : "",
+  });
+  if (!out.ok) return { ok: false, message: testCodeMessage(out) };
+  return { ok: true, message: testCodeMessage({ ok: true, step: "sent" }), verificationId: out.verificationId };
+}
+
+export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {
+  const ctx = await context();
+  if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
+  const provider = ctx.provider ? pickerVerificationProvider(pickerProviderKind(ctx.env)) : null;
+  if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
+  const verificationId = typeof input?.verificationId === "string" ? input.verificationId : "";
+  const out = await checkOwnerTestVerification({
+    store: ctx.testVerifications,
+    provider,
+    env: ctx.env,
+    studioId: ctx.actor.studioId,
+    ownerUserId: ctx.actor.userId,
+    verificationId,
+    phone: typeof input?.phone === "string" ? input.phone : "",
+    code: typeof input?.code === "string" ? input.code : "",
+  });
+  if (!out.ok) return { ok: false, message: testCodeMessage(out) };
+  return { ok: true, message: testCodeMessage({ ok: true, step: "verified" }), verificationId, verified: true };
+}

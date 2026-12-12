@@ -3,6 +3,7 @@ import { FakeSmsProvisioningProvider } from "./fake-provider";
 import { twilioProvisioningProvider } from "./twilio-provider";
 import type { SmsProvisioningProvider } from "./types";
 
+
 const REAL_PROVIDER_FLAG = "HONE_SMS_PROVISIONING_LIVE";
 
 const fake = new FakeSmsProvisioningProvider();
@@ -24,5 +25,5 @@ export function resolveProvisioningProvider(): SmsProvisioningProvider {
 }
 
 export { FakeSmsProvisioningProvider } from "./fake-provider";
-export { twilioProvisioningProvider } from "./twilio-provider";
+export { twilioCampaignStatusReader, twilioProvisioningProvider } from "./twilio-provider";
 export * from "./types";

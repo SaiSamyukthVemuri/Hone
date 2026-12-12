@@ -75,13 +75,13 @@ describe("auto-replies", () => {
     );
   });
   it("a studio's HELP reply names the studio and its published contact, in one segment", () => {
-    const r = appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" });
+    const r = appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" });
     expect(r).toBe("Glow Studio appointment texts. Msg & data rates may apply. Reply STOP to opt out. Help: hello@glow.example");
     oneSegment(r);
     expect(appointmentSmsProgramName("Glow Studio")).toBe("Glow Studio appointment texts");
   });
   it("with no published contact, a studio's HELP reply points to Hone support and says what Hone is", () => {
-    const r = appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: null });
+    const r = appointmentSmsHelpReply({ studioName: "Glow Studio", contact: null });
     expect(r).toBe(
       `Glow Studio appointment texts. Msg & data rates may apply. Reply STOP to opt out. Help: ${APPOINTMENT_SMS_SUPPORT_EMAIL} (Hone, booking software)`,
     );
@@ -89,14 +89,37 @@ describe("auto-replies", () => {
   });
   it("stays one GSM-7 segment for every name and contact: a long contact falls back to Hone support, a long or non-GSM name to no name", () => {
     const longMail = `${"a".repeat(60)}@${"b".repeat(30)}.example`;
-    expect(appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: longMail })).toContain("Help: support@hone.care (Hone, booking software)");
-    expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contactEmail: longMail })).toContain("x".repeat(30));
-    expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contactEmail: longMail })).not.toContain(longMail);
-    expect(appointmentSmsHelpReply({ studioName: "Zoë’s Café Électrolyse", contactEmail: null })).toBe(APPOINTMENT_SMS_HELP_REPLY);
+    expect(appointmentSmsHelpReply({ studioName: "Glow Studio", contact: longMail })).toContain("Help: support@hone.care (Hone, booking software)");
+    expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contact: longMail })).toContain("x".repeat(30));
+    expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contact: longMail })).not.toContain(longMail);
+    expect(appointmentSmsHelpReply({ studioName: "Zoë’s Café Électrolyse", contact: null })).toBe(APPOINTMENT_SMS_HELP_REPLY);
     for (const studioName of ["", "A", "x".repeat(30), "x".repeat(80), "Zoë’s Café"]) {
-      for (const contactEmail of [null, "a@b.co", longMail, "bad address"]) oneSegment(appointmentSmsHelpReply({ studioName, contactEmail }));
+      for (const contact of [null, "a@b.co", longMail, "bad address", "+16045550100", "+447700900123", "+123456789012345"]) oneSegment(appointmentSmsHelpReply({ studioName, contact }));
     }
-    expect(appointmentSmsHelpReply({ studioName: "Glow", contactEmail: "bad address" }), "an unusable contact is never printed").not.toContain("bad address");
+    expect(appointmentSmsHelpReply({ studioName: "Glow", contact: "bad address" }), "an unusable contact is never printed").not.toContain("bad address");
+  });
+  it("a CONFIRMED E.164 phone contact is printed, formatted for reading (North American numbers grouped, others as confirmed)", () => {
+    expect(appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "+16045550100" })).toBe(
+      "Glow Studio appointment texts. Msg & data rates may apply. Reply STOP to opt out. Help: +1 604-555-0100",
+    );
+    expect(appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "+447700900123" })).toBe(
+      "Glow Studio appointment texts. Msg & data rates may apply. Reply STOP to opt out. Help: +447700900123",
+    );
+    oneSegment(appointmentSmsHelpReply({ studioName: "x".repeat(30), contact: "+123456789012345" }));
+    expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contact: "+123456789012345" })).toContain("Help: +123456789012345");
+  });
+  it("a malformed phone value is never printed: Hone support instead", () => {
+    for (const bad of ["604-555-0100", "+1 604 555 0100", "+0123456789", "+1604", "+1234567890123456", "16045550100", "+1604555010x"]) {
+      const r = appointmentSmsHelpReply({ studioName: "Glow Studio", contact: bad });
+      expect(r, bad).toContain(`Help: ${APPOINTMENT_SMS_SUPPORT_EMAIL} (Hone, booking software)`);
+      expect(r, bad).not.toContain(bad);
+    }
+  });
+  it("a phone contact that would overflow the one segment falls back, never truncated", () => {
+    const longName = "x".repeat(100);
+    const r = appointmentSmsHelpReply({ studioName: longName, contact: "+16045550100" });
+    oneSegment(r);
+    expect(r).not.toContain("604-555-0100");
   });
   it("HELP and INFO are help keywords; START, UNSTOP and STOP are not", () => {
     expect(isHelpKeyword("help")).toBe(true);

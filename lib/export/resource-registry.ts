@@ -2012,6 +2012,34 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "What a provider check observed about a studio sender's Messaging Service and its US A2P campaign, one current row per sender, live since migration 0229. Studio-scoped and split like studio_sms_sender_registrations: whether the campaign was verified, and when it was checked, are studio-meaningful, while messaging_service_sid and campaign_sid are Hone's provider identifiers with no customer meaning. Decided column by column, not excluded. Revoked from every client role; read only through the service-role snapshot. No export surface ships in SMS-CAMPAIGN-BINDING-01.",
   },
+  studio_sms_identities: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "A studio's current owner-confirmed texting name and HELP contact (an email address or phone number), with who confirmed it and when, live since migration 0429. Studio-owned configuration, so PENDING rather than EXCLUDED; field-review-required because sms_help_contact_confirmed_by is the Supabase auth user identifier. Read by the service role only; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+  },
+  studio_sms_sender_owner_consents: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The studio owner's consent to setting up the studio's sending number, live since migration 0429: which owner confirmed, when, the exact wording and version of each statement, the two choices, select/connect, and the texting name and HELP contact confirmed with it. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because owner_user_id is the Supabase auth user identifier. It holds no client data and never the owner's test number; the HELP contact may be the studio's own phone number. Revoked from every client role and the service role; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+  },
+  studio_sms_campaign_sweep_attempts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "When the daily carrier-campaign check last attempted each studio, live since migration 0429: a rotation stamp so every studio is checked in turn, never evidence of approval. Platform bookkeeping, not studio content. Revoked from every client role and the service role; written only by studio_sms_campaign_sweep_batch.",
+  },
+  studio_sms_sender_test_verifications: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Short-lived results of Twilio Verify checks of the number an owner types for the sender picker's test text, live since migration 0429. Security material, not studio content: the number only as a keyed hash, no code, and stamps, purged an hour after each start. Exporting it would serve no departing studio. Revoked from every client role and the service role; written only by its service-role commands.",
+  },
   studio_sms_sender_registrations: {
     kind: "pending",
     ticket: "TRUTH-01B",

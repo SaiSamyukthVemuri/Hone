@@ -1,6 +1,6 @@
 "use server";
 
-import { studioSmsDisplayName } from "@/lib/sms/studio-display-name";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName } from "@/lib/clients/communication-name-loader";
@@ -1152,7 +1152,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         clientId: consentClientId,
         agreedPhone: normalizePhoneForSms(phone) ?? "",
         purposes: SMS_CONSENT_PURPOSES,
-        wordingText: appointmentSmsConsentWording(studioSmsDisplayName(studio)),
+        wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),
         wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
         source: "public_booking",
       });

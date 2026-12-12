@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { StudioSenderResolution } from "./studio-sender";
+
 
 export const OWNER_READABLE_SENDER_COLUMNS = [
   "id",
@@ -87,7 +89,100 @@ export type SenderStatusView = {
   lastTestOkAt: string | null;
 };
 
-export function presentSenderStatus(read: SenderRead): SenderStatusView {
+export type SenderApproval = "approved" | "pending" | "rejected" | "suspended" | "paused" | "unknown";
+
+export type SenderTexting = "shared" | "none" | "paused";
+
+export function senderTexting(resolution: StudioSenderResolution, paused = false): SenderTexting {
+  if (paused) return "paused";
+  return resolution.ok && resolution.source === "shared" ? "shared" : "none";
+}
+
+export function senderApproval(
+  resolution: StudioSenderResolution,
+  phoneNumber: string | null,
+  campaignStatus: string | null = null,
+  paused = false,
+): SenderApproval {
+  if (resolution.ok && resolution.source === "studio") return phoneNumber !== null && resolution.senderE164 === phoneNumber ? "approved" : "unknown";
+  if (paused) return "paused";
+  if (!resolution.ok && resolution.reason !== "no_active_sender") return "unknown";
+  if (campaignStatus === "failed") return "rejected";
+  if (campaignStatus === "suspended") return "suspended";
+  return "pending";
+}
+
+const RECORDED_CAMPAIGN_STATUSES = new Set(["verified", "pending", "in_progress", "failed", "suspended", "unrecognized", "none"]);
+
+export function campaignStatusForSender(state: unknown, phoneNumber: string | null): string | null {
+  if (!phoneNumber || !state || typeof state !== "object") return null;
+  const { senders, campaign_bindings: bindings } = state as { senders?: unknown; campaign_bindings?: unknown };
+  if (!Array.isArray(senders) || !Array.isArray(bindings)) return null;
+  const live = senders as Array<{ id?: unknown; status?: unknown; phone_number?: unknown }>;
+  if (live.length !== 1 || live[0].status !== "active" || live[0].phone_number !== phoneNumber || typeof live[0].id !== "string") return null;
+  const binding = (bindings as Array<{ sender_id?: unknown; phone_number?: unknown; campaign_status?: unknown }>).find(
+    (b) => b.sender_id === live[0].id && b.phone_number === phoneNumber,
+  );
+  const status = binding?.campaign_status;
+  return typeof status === "string" && RECORDED_CAMPAIGN_STATUSES.has(status) ? status : null;
+}
+
+const SHARED_UNTIL_APPROVED = "Until it has an approved number of its own, its texts to clients leave from Hone's shared number.";
+const NONE_UNTIL_APPROVED = "This studio sends no texts until it has an approved number.";
+const PAUSED_BY_HONE = "Hone has paused this studio's texts, so it sends none until Hone resumes them. Contact Hone support to have it reviewed.";
+const untilApproved = (texting: SenderTexting) =>
+  texting === "shared" ? SHARED_UNTIL_APPROVED : texting === "paused" ? PAUSED_BY_HONE : NONE_UNTIL_APPROVED;
+
+export const SENDER_VERIFICATION_LABEL = {
+  required: "Verification required",
+  waiting: "Waiting for approval",
+  active: "Verified \u2014 texting active",
+  action: "Action required",
+} as const;
+
+function activeCopy(approval: SenderApproval, texting: SenderTexting): { headline: string; detail: string } {
+  const shared = texting === "shared";
+  switch (approval) {
+    case "approved":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.active,
+        detail: "This studio has its own number. It passed a send test and the carrier has approved it, so texts to clients leave from it.",
+      };
+    case "pending":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.waiting,
+        detail: shared
+          ? "This number passed a send test. Texts to clients move to it once the carrier approves it; until then they leave from Hone's shared number."
+          : "This number passed a send test. Texts to clients start once the carrier approves it; until then this studio sends none.",
+      };
+    case "rejected":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.action,
+        detail: shared
+          ? "The carrier did not approve this number's texting registration, so texts to clients keep leaving from Hone's shared number. Contact Hone support to correct the registration."
+          : "The carrier did not approve this number's texting registration, so this studio sends no texts. Contact Hone support to correct the registration.",
+      };
+    case "suspended":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.action,
+        detail: shared
+          ? "The carrier suspended this number's texting registration, so texts to clients leave from Hone's shared number. Contact Hone support to have it reviewed."
+          : "The carrier suspended this number's texting registration, so this studio sends no texts. Contact Hone support to have it reviewed.",
+      };
+    case "paused":
+      return {
+        headline: "Texting paused by Hone",
+        detail: "Hone has paused this studio's texts, so it sends none until Hone resumes them. Contact Hone support to have it reviewed.",
+      };
+    case "unknown":
+      return {
+        headline: "Number set up",
+        detail: "This number passed a send test. Its carrier approval could not be read just now, so Hone makes no claim that texts are going out.",
+      };
+  }
+}
+
+export function presentSenderStatus(read: SenderRead, approval: SenderApproval = "unknown", texting: SenderTexting = "none"): SenderStatusView {
   if (!read.ok) {
     return {
       status: null,
@@ -109,7 +204,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
       tone: "none",
       headline: "No sender configured",
       detail:
-        "This studio has no SMS sender of its own. Messages are sent using Hone's shared sender.",
+        `This studio has no SMS sender of its own. ${untilApproved(texting)}`,
       phoneNumber: null,
       recovery: "none",
       errorCode: null,
@@ -129,7 +224,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
         tone: "none",
         headline: "No sender configured",
         detail:
-          "This studio has no SMS sender of its own. Messages are sent using Hone's shared sender.",
+          `This studio has no SMS sender of its own. ${untilApproved(texting)}`,
         phoneNumber: null,
         recovery: "none",
         errorCode: null,
@@ -162,10 +257,10 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
       return {
         status: row.status,
         tone: "live",
-        headline: "Sender active",
-        detail: "This studio has its own number and it has passed a send test.",
+        headline: activeCopy(approval, texting).headline,
+        detail: activeCopy(approval, texting).detail,
         phoneNumber: row.phone_number,
-        recovery: "none",
+        recovery: approval === "rejected" || approval === "suspended" || approval === "paused" ? "support" : "none",
         errorCode: null,
         lastTestOkAt: row.last_test_ok_at,
       };
@@ -221,7 +316,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
             tone: "retired",
             headline: "Number released",
             detail:
-              "This number was given up and is never reused. Messages are sent using Hone's shared sender.",
+              `This number was given up and is never reused. ${untilApproved(texting)}`,
             phoneNumber: row.phone_number,
             recovery: "none",
             errorCode: null,
@@ -232,7 +327,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
             tone: "retired",
             headline: "Sender setup closed",
             detail:
-              "This studio's previous sender setup was closed. Messages are sent using Hone's shared sender.",
+              `This studio's previous sender setup was closed. ${untilApproved(texting)}`,
             phoneNumber: null,
             recovery: "none",
             errorCode: null,

@@ -615,8 +615,8 @@ describe("what is excluded, and on what grounds", () => {
       counts[d.category] = (counts[d.category] ?? 0) + 1;
     }
     expect(counts).toEqual({
-      security: 5,
-      platform: 17,
+      security: 6,
+      platform: 18,
       derived: 11,
       deliberate_privacy: 3,
     });

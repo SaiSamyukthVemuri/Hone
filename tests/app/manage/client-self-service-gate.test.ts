@@ -21,6 +21,7 @@ const TREATMENT: ServiceShape = {
   price_cents: 9_000,
 };
 const projections: string[] = [];
+const tableProjections: { table: string; projection: string }[] = [];
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -52,6 +53,7 @@ function makeQuery(table: string) {
     select(columns?: string) {
       projection = columns ?? "";
       projections.push(projection);
+      tableProjections.push({ table, projection });
       return chain;
     },
     eq() {
@@ -224,10 +226,11 @@ describe("the studio header", () => {
     expect(html.indexOf(HEADER)).toBeLessThan(html.indexOf("Manage appointment"));
     expect(html).toContain("Your appointment with Test Studio");
   });
-  it("names the studio by studios.name and asks the database for no display-name column", async () => {
+  it("names the studio by studios.name when no texting name is confirmed, and reads that name only from studio_sms_identities", async () => {
     const html = await render();
     expect(html).toContain("reply STOP to any text from Test Studio");
-    expect(projections.some((p) => p.includes("sms_display_name"))).toBe(false);
+    const named = tableProjections.filter((p) => p.projection.includes("sms_display_name")).map((p) => p.table);
+    expect(named.every((t) => t === "studio_sms_identities")).toBe(true);
   });
   it("the studio-managed state still names the studio", async () => {
     scenario.flags = { client_cancellation_enabled: false, client_reschedule_enabled: false, client_portal_enabled: false };

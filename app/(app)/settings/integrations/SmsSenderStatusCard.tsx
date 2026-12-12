@@ -1,5 +1,6 @@
 import type { SenderStatusView } from "@/lib/sms/sender-status";
 
+
 const TONE_CLASSES: Record<SenderStatusView["tone"], string> = {
   none: "border-neutral-300 dark:border-neutral-700",
   working: "border-blue-300 dark:border-blue-800",
@@ -52,10 +53,11 @@ export function SmsSenderStatusCard({ view }: { view: SenderStatusView }) {
         </p>
       ) : null}
 
-      <p className="mt-3 text-xs text-neutral-500">
-        Setting up a studio number is not available in Hone yet. This panel
-        reports the current state only.
-      </p>
+      {view.recovery === "support" ? (
+        <p className="mt-3 text-xs text-neutral-500" data-testid="sms-sender-support">
+          Contact Hone support about this number.
+        </p>
+      ) : null}
     </div>
   );
 }
