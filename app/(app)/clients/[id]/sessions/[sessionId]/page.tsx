@@ -1,3 +1,7 @@
+import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
+import { ChartCheckout, ChartCheckoutButton, ChartNavigation, ChartActionBar } from "./ChartWorkspace";
+import { TreatmentMemory, areaLabel } from "./TreatmentMemory";
+import styles from "./workspace.module.css";
 import Link from "next/link";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { FromLastVisitBand } from "@/components/from-last-visit-band";
@@ -295,6 +299,7 @@ export default async function SessionDetailPage({
     postcareFailedAt: string | null;
     postcareClaimedAt: string | null;
     postcareSendAttempts: number;
+    duration: number | null;
     serviceName: string | null;
     serviceModality: string | null;
     startsAt: string | null;
@@ -343,6 +348,7 @@ export default async function SessionDetailPage({
             postcareClaimedAt: (row.postcare_email_claimed_at as string | null) ?? null,
             postcareSendAttempts:
               (row.postcare_email_send_attempts as number | null) ?? 0,
+            duration: typeof row.duration_minutes === "number" ? row.duration_minutes : null,
             serviceName: svcOne?.name ?? null,
             serviceModality: svcOne?.modality ?? null,
             startsAt: (row.starts_at as string | null) ?? null,
@@ -483,11 +489,15 @@ export default async function SessionDetailPage({
     },
   });
 
+  const pinned = chartingToggleVisible
+    ? await getPinnedNotesForClient(studio.id, id).catch(() => null)
+    : [];
   domainSpan.end();
 
+  const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
   const page = (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-3">
+    <div className={`${styles.page} flex flex-col gap-8`}>
+      <div className={`${styles.header} flex flex-col gap-3`}>
         <Link
           href={`/clients/${id}?tab=sessions`}
           className="text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
@@ -497,9 +507,15 @@ export default async function SessionDetailPage({
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <h1 className="text-3xl font-semibold tracking-tight capitalize">
-              {session.modality} session
+              <span className={styles.clientName}>{clientShownName}</span>
+              <span className={styles.service}>{finishAppt?.serviceName ?? session.modality}{finishAppt?.duration ? ` · ${finishAppt.duration} min booked` : ""}</span>
+              <span className={styles.oldTitle}>{session.modality} session</span>
             </h1>
             {chartingToggleVisible ? <ChartingViewToggle /> : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={styles.badge}>{chartingLabel(finishState.charting)}</span>
+            <ChartCheckoutButton />
           </div>
           <EditSessionStartedAt
             sessionId={session.id}
@@ -578,6 +594,11 @@ export default async function SessionDetailPage({
         </section>
       )}
 
+      <aside className={styles.previous}>
+      <ChartNavigation
+        laser={session.modality === "laser"}
+        blocks={savedBlocks.map(b => ({ id: b.id, label: areaLabel(b) }))}
+      />
       {pointOfCareMemory && (
         <LastTreatmentMemoryCard
           clientId={id}
@@ -610,6 +631,9 @@ export default async function SessionDetailPage({
           />
         )}
 
+      </aside>
+      <div className={styles.editor}>
+      <div className={styles.chartBody}>
       <details className="group rounded-lg border border-neutral-200 dark:border-neutral-800">
         <summary className="flex min-h-[44px] cursor-pointer items-center justify-between px-5 py-3 text-lg font-medium">
           Consultation &amp; skin/hair analysis
@@ -630,6 +654,7 @@ export default async function SessionDetailPage({
         </div>
       </details>
 
+      <div id="chart-treatment" className="flex min-w-0 flex-col gap-4">
       {session.modality === "electrolysis" && blockData ? (
         <SessionBlocksView
           sessionId={session.id}
@@ -678,9 +703,18 @@ export default async function SessionDetailPage({
         </>
       )}
 
-      <SessionPhotos clientId={id} photos={sessionPhotos} />
+      </div>
+      <div id="chart-photos" className="empty:hidden">
+        <SessionPhotos clientId={id} photos={sessionPhotos} />
+        {sessionPhotos.length === 0 && (
+          <div className={styles.photos}>
+            <div><h2>Session photos</h2><p>No photos from this visit yet.</p></div>
+            <Link href={`/clients/${id}/images`}>Open Photos →</Link>
+          </div>
+        )}
+      </div>
 
-      <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+      <section id="chart-next" className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <div>
           <h2 className="text-lg font-medium">For next visit</h2>
           <p className="text-sm text-neutral-500">
@@ -870,6 +904,8 @@ export default async function SessionDetailPage({
         </div>
       </section>
 
+      <ChartActionBar />
+      </div>
       {isOwner && sessionPaymentEligibility && (
       <div id="session-payment">
         <NewViewOnlyStep n={5} title="Session payment" />
@@ -906,6 +942,7 @@ export default async function SessionDetailPage({
           <DeleteSessionForm sessionId={session.id} clientId={id} />
         </div>
       )}
+      </div>
     </div>
   );
 
@@ -921,6 +958,22 @@ export default async function SessionDetailPage({
       key={session.id}
       initialView={chartingInitialView}
       summary={
+        <>
+        {pinned === null ? (
+          <p role="status" className="text-sm">Pinned notes unavailable. Reload to try again.</p>
+        ) : pinned.length > 0 && (
+          <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-50">
+            <h2 className="font-semibold">Pinned notes</h2>
+            {pinned.map(note => <p key={note.id} className="whitespace-pre-wrap">{note.text}</p>)}
+          </section>
+        )}
+        {session.modality === "electrolysis" && (
+          <TreatmentMemory
+            current={savedBlocks}
+            previous={lastTreatment?.session.modality === "electrolysis" ? lastTreatment.blocks : []}
+            aftercare={session.aftercare_and_risks_explained_at != null}
+          />
+        )}
         <ChartingVisitSummary
           clientName={clientShownName}
           kind={visit.kind}
@@ -929,9 +982,15 @@ export default async function SessionDetailPage({
           nextVisitNoteRecorded={visit.nextVisitNoteRecorded}
           paymentStep={Boolean(isOwner && sessionPaymentEligibility)}
         />
+        </>
       }
     >
-      {page}
+      <ChartCheckout
+        enabled={Boolean(isOwner && sessionPaymentEligibility)}
+        completedAppointmentId={finishAppt?.status === "completed" ? linkedAppointmentId : null}
+      >
+        {page}
+      </ChartCheckout>
     </ChartingViewShell>
   );
 }

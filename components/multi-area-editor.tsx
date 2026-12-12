@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useChartingView } from "@/components/charting-view-context";
 import { AreaPicker } from "@/components/area-picker";
 import { commitAreaToSet } from "@/lib/sessions/area-input";
 import {
@@ -20,6 +21,7 @@ export function MultiAreaEditor({
   onChange: (areas: BlockArea[]) => void;
   idPrefix: string;
 }) {
+  const newView = useChartingView() === "new";
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -143,6 +145,7 @@ export function MultiAreaEditor({
         </span>
         <AreaPicker
           value={pending}
+          selectedAreas={newView ? value.map(a => a.area) : undefined}
           onChange={addArea}
           idPrefix={`${idPrefix}-add`}
           customCommit="explicit"

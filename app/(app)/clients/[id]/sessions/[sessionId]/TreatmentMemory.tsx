@@ -1,0 +1,77 @@
+import { formatAreaLabel, resolveBlockAreas } from "@/lib/sessions/block-areas";
+import type { PointOfCareBlock } from "@/lib/sessions/point-of-care-memory";
+import { apilusModalityLabel } from "@/lib/constants";
+import styles from "./workspace.module.css";
+
+function areas(b: PointOfCareBlock) {
+  return resolveBlockAreas(b.structured_areas, b);
+}
+
+export function areaLabel(b: PointOfCareBlock) {
+  return areas(b).map(formatAreaLabel).join(", ") || b.block_name || "Area not recorded";
+}
+
+function key(b: PointOfCareBlock) {
+  return JSON.stringify(areas(b).map(a => [a.area, a.laterality]).sort());
+}
+
+function values(b: PointOfCareBlock | undefined) {
+  return [
+    b?.machine_frequency,
+    b?.mode === "thermo" ? "Thermolysis" : b?.mode === "galv" ? "Galvanic" : b?.mode,
+    b?.apilus_modality ? apilusModalityLabel(b.apilus_modality) : null,
+    b?.energy_level,
+    b?.probe_label || b?.probe_size,
+    b?.tolerance_rating != null ? `${b.tolerance_rating}/5` : null,
+    b?.minutes_performed,
+  ];
+}
+
+export function TreatmentMemory({ previous, current, aftercare }: {
+  previous: PointOfCareBlock[];
+  current: PointOfCareBlock[];
+  aftercare: boolean;
+}) {
+  const checks = [
+    ["Areas recorded", current.length > 0 && current.every(b => areas(b).length > 0)],
+    ["Probe lot", current.length > 0 && current.every(b => b.probe_lot_confirmed && b.probe_lot_number)],
+    ["Client tolerance", current.length > 0 && current.every(b => b.tolerance_rating != null)],
+    ["Aftercare", aftercare],
+  ] as const;
+  return (
+    <>
+      <section className={styles.checklist}>
+        <h2>Visit checklist</h2>
+        <p>Saved entries only</p>
+        {checks.map(([label, done]) => (
+          <div key={label}><span>{label}</span><span>{done ? "✓ Recorded" : "Review"}</span></div>
+        ))}
+      </section>
+      {previous.length > 0 && (
+        <section className={styles.memory}>
+          <h2>Treatment memory</h2>
+          {previous.map(block => {
+            const matches = areas(block).length ? current.filter(b => key(b) === key(block)) : [];
+            const last = values(block);
+            const saved = values(matches.length === 1 ? matches[0] : undefined);
+            return (
+              <div key={block.id}>
+                <h3>{areaLabel(block)}</h3>
+                {matches.length > 1 && <p>Multiple matching blocks. Review each in the chart.</p>}
+                <table>
+                  <thead><tr><th>Setting</th><th>Last</th><th>This visit</th></tr></thead>
+                  <tbody>
+                    {["Frequency", "Mode", "Modality", "EL", "Probe", "Tolerance", "Minutes"].map((label, i) => (
+                      last[i] != null || saved[i] != null ?
+                        <tr key={label}><th scope="row">{label}</th><td>{last[i] ?? "—"}</td><td>{saved[i] ?? "—"}</td></tr> : null
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
+        </section>
+      )}
+    </>
+  );
+}

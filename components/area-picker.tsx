@@ -15,6 +15,7 @@ export function AreaPicker({
   value,
   onChange,
   idPrefix,
+  selectedAreas,
   customCommit = "live",
   onCommitCustom,
   customAddLabel = "Add area",
@@ -22,6 +23,7 @@ export function AreaPicker({
   value: string;
   onChange: (next: string) => void;
   idPrefix: string;
+  selectedAreas?: readonly string[];
   customCommit?: "live" | "explicit";
   onCommitCustom?: (raw: string) => boolean;
   customAddLabel?: string;
@@ -69,20 +71,21 @@ export function AreaPicker({
   const canCommit = canCommitCustomArea(customValue);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-regions="" className="flex flex-col gap-2">
       {AREA_REGIONS.map((group) => (
-        <div key={group.region} className="flex flex-col gap-1">
+        <div key={group.region} data-region={group.region} className="flex flex-col gap-1">
           <span className="text-[10px] uppercase tracking-wider text-neutral-500">
             {group.region}
           </span>
           <div className="flex flex-wrap gap-1.5">
             {group.areas.map((area) => {
-              const selected = !showOtherInput && value === area;
+              const selected = selectedAreas?.includes(area) ?? (!showOtherInput && value === area);
               return (
                 <button
                   key={area}
                   type="button"
                   onClick={() => pickCanonical(area)}
+                  disabled={Boolean(selectedAreas && selected)}
                   aria-pressed={selected}
                   className={
                     "rounded-full border px-2.5 py-1 text-xs " +
