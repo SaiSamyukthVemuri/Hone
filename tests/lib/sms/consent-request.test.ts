@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
+import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest, smsConsentRequestEmail } from "@/lib/sms/consent-request";
 import { generateSmsConsentRequestToken, verifySmsConsentRequestToken } from "@/lib/sms/consent-request-token";
 import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
 const STUDIO = { id: "22222222-2222-4222-8222-222222222222", name: "Glow Studio", timezone: "UTC" };
@@ -225,6 +225,11 @@ describe("the email's wording, chosen per client when it is sent (Sam, 6 Dec 202
     expect(lines(m)[3]).toBe(PAUSED_LINE_4);
     expect(m.text).not.toMatch(/has changed|continue/i);
     expect(m.html).not.toMatch(/has changed|continue/i);
+  });
+  it("a caller that names no kind gets the fresh wording, never 'has changed'", () => {
+    const m = smsConsentRequestEmail("Glow Studio", "https://example.test/text-consent/t");
+    expect(lines(m)[1]).toBe(FRESH_LINE_2);
+    expect(m.text).not.toMatch(/has changed/i);
   });
 });
 describe("the client's own confirmation", () => {

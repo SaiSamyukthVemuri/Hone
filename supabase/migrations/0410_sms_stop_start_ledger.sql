@@ -41,8 +41,19 @@
 -- new_client_waitlist_entries once for the backfill; changes no existing row.
 -- ROLLBACK: supabase/rollbacks/0410_sms_stop_start_ledger.down.sql.
 -- ===========================================================================
+-- GUARD: a preamble refuses to run unless the hosted claim_waitlist_invitation_sms is exactly the 0207 body (md5 of prosrc 5587fb173ec2545d4aae77c06bc49f83).
 begin;
 set local lock_timeout = '5s';
+
+do $guard$
+begin
+  if not exists (select 1 from pg_catalog.pg_proc p
+                  where p.oid = pg_catalog.to_regprocedure('public.claim_waitlist_invitation_sms(uuid,uuid)')
+                    and pg_catalog.md5(p.prosrc) = '5587fb173ec2545d4aae77c06bc49f83') then
+    raise exception '0410 refuses to run: claim_waitlist_invitation_sms is not the 0207 body';
+  end if;
+end
+$guard$;
 
 -- ---------------------------------------------------------------------------
 -- 1. The ledger
@@ -507,19 +518,20 @@ begin
       raise exception '0410 self-check: % holds a privilege on the keyword ledger or its receipts', v_role using errcode = 'check_violation';
     end if;
   end loop;
-  select count(distinct s.phone) into v_expected
+  select count(distinct (s.phone, s.t)) into v_expected
     from (
-      select public.sms_normalized_phone(c.phone) as phone
+      select public.sms_normalized_phone(c.phone) as phone, c.sms_opted_out_at as t
         from public.clients c
        where c.sms_opted_out_at is not null and c.sms_opt_out_source = 'twilio_stop' and c.phone is not null
       union all
-      select public.sms_normalized_phone(w.phone)
+      select public.sms_normalized_phone(w.phone), w.sms_opted_out_at
         from public.new_client_waitlist_entries w
        where w.sms_opted_out_at is not null and w.sms_opt_out_source = 'twilio_stop' and w.phone is not null
     ) s
    where s.phone is not null;
+  -- Section 4 writes one STOP per (number, stamp time), so the check counts the same pairs.
   if (select count(*) from public.sms_keyword_events where source = 'legacy_row_opt_out') <> v_expected then
-    raise exception '0410 self-check: backfill row count differs from the distinct stopped numbers' using errcode = 'check_violation';
+    raise exception '0410 self-check: backfill row count differs from the distinct stopped (number, stamp time) pairs' using errcode = 'check_violation';
   end if;
 end $$;
 
