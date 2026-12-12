@@ -104,15 +104,6 @@ export type PrepNarrativeItem = {
   text: string;
 };
 
-export type PrepFallbackItem = {
-  key: string;
-  source: Extract<NarrativeSource, "next_session_note" | "session_notes">;
-  label: string;
-  text: string;
-  sessionId: string;
-  startedAt: string;
-};
-
 export type NarrativeOwnership = "selected_treatment" | "external_visit";
 
 export type NarrativeChronology =

@@ -109,15 +109,6 @@ export const PAYMENT_QUALIFIER = "Payments are enabled during guided onboarding.
 export const REPLACES_STATEMENT =
   "Hone can replace a separate booking calendar, intake tool, treatment-notes system, and client portal for practices that fit Hone's current workflow." as const;
 
-export const CAPABILITY_GROUPS: ReadonlyArray<{ label: string; outcome: string }> = [
-  { label: "Booking and schedule", outcome: "Get booked" },
-  { label: "Client preparation", outcome: "Prepare for the client" },
-  { label: "Treatment charting", outcome: "Record the treatment" },
-  { label: "Treatment memory", outcome: "Preserve treatment memory" },
-  { label: "Photos and records", outcome: "Follow up professionally" },
-  { label: "Practice operations", outcome: "Run the practice" },
-] as const;
-
 export type NavLink = { href: string; label: string };
 
 export const PRODUCT_MENU: ReadonlyArray<NavLink> = [

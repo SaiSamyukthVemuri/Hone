@@ -1,8 +1,6 @@
 export const ANALYTICS_ACCESS_NOTE =
   "Only the studio owner is shown this page. That is a choice about who is shown it, not a protection on the records: other practitioners in this studio can still read the same appointment and client records. Only payment records are restricted to the owner in the database.";
 
-export const NOT_ENOUGH_HISTORY = "Not enough history yet";
-export const NO_INTERVAL_REASON = "Needs at least two visit dates.";
 export const FIRST_TIME_NOTE = "First-time means the first visit recorded in Hone. Visits from before a client was entered in Hone are not known.";
 export const INTERVAL_NOTE = "Average visit interval is the average number of days between a client's completed visits. It is a historical pattern, not a forecast. With a team-member filter, only that team member's visits are used.";
 export function noNextBookingNote(lookbackMonths?: number): string {
@@ -13,8 +11,6 @@ export function noNextBookingNote(lookbackMonths?: number): string {
 export function beyondUsualNote(factor: number): string {
   return `More days since the last visit than ${factor} times the client's own average gap. Based only on that client's recorded visits.`;
 }
-export const RECONCILIATION_FAILED = "These figures do not match the Statements for the same visits, so no total is shown.";
-export const TREATMENT_CONTEXT_NOTE = "Treatment context here is only how many treatments were recorded and the date of the latest. Notes stay on the client's chart.";
 
 export const COLLECTED_LABEL = "Collected (by visit date)";
 export const COLLECTED_DEFINITION =

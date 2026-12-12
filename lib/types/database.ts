@@ -224,17 +224,6 @@ export type StudioCalendarReservationKind =
   | "full_day_blockout"
   | "recurring_break_occurrence";
 
-export type StudioCalendarReservation = {
-  id: string;
-  studio_id: string;
-  source_kind: StudioCalendarReservationKind;
-  source_id: string;
-  starts_at: string;
-  ends_at: string;
-  resource_key?: string;
-  practitioner_id?: string | null;
-};
-
 export type Service = {
   id: string;
   studio_id: string;
@@ -589,43 +578,6 @@ export type ClinicalAmendmentType =
   | "missing_detail"
   | "photo"
   | "other";
-
-export type ClinicalRecordSnapshotMeta = {
-  id: string;
-  studio_id: string;
-  session_id: string;
-  version_no: number;
-  content_hash: string;
-  hash_algorithm: string;
-  canonicalization_version: number;
-  finalized_by: string | null;
-  finalized_at: string;
-  version_type: SnapshotVersionType;
-  supersedes_snapshot_id: string | null;
-  correction_reason: string | null;
-  corrected_by: string | null;
-  corrected_by_display_name: string | null;
-  corrected_at: string | null;
-  created_at: string;
-};
-
-export type ClinicalRecordAmendment = {
-  id: string;
-  studio_id: string;
-  session_id: string;
-  applies_to_snapshot_id: string;
-  amendment_type: ClinicalAmendmentType;
-  reason: string;
-  body: string | null;
-  structured_addition: Record<string, unknown> | null;
-  linked_entity_type: string | null;
-  linked_entity_id: string | null;
-  authored_by: string;
-  authored_by_display_name: string | null;
-  authored_at: string;
-  content_hash: string;
-  created_at: string;
-};
 
 export type ClinicalAuditEvent = {
   id: string;
