@@ -75,12 +75,12 @@ beforeEach(() => {
 });
 
 // HON-70 (Sam, 6 Dec 2026): a receptionist is NEVER sent into owner signup or payment, so a direct submit of the form is refused before any
-// signup attempt is claimed or any Stripe call is made, whatever the state of the receptionist row or invitation.
+// signup attempt is claimed or any Stripe call is made, whatever the state of the receptionist row.
+// 0437 (AUD1878-06, Sam, 7 Dec): a studio's pending receptionist INVITATION no longer stops a purchase, because any owner
+// can invite any address; tests/app/selfserve-invitation-and-page-review.test.ts pins that it is claimed.
 it.each([
   ["an active receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r1" }], error: null })],
   ["an ended receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r2" }], error: null })],
-  ["a pending receptionist invitation", () => hooks.invitation.mockResolvedValue({ data: { status: "ok", role: "receptionist", studio_name: "S" }, error: null })],
-  ["several pending invitations", () => hooks.invitation.mockResolvedValue({ data: { status: "ambiguous" }, error: null })],
   ["a failed read", () => hooks.receptionistRows.mockResolvedValue({ data: null, error: { message: "x" } })],
 ])("refuses checkout for %s without claiming a signup", async (_label, arrange) => {
   arrange();
@@ -91,6 +91,17 @@ it.each([
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 afterEach(() => vi.unstubAllEnvs());
+
+// Codex P2 (#2112): several pending invitations and no membership is not a membership. The gate lets the purchase
+// reach the signup command, which decides; the gate itself no longer refuses it.
+it("several pending invitations reach the signup command instead of being sent to /no-access", async () => {
+  hooks.invitation.mockResolvedValue({ data: { status: "ambiguous" }, error: null });
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  hooks.rpc.mockResolvedValue({ data: null, error: { message: "stop after the claim" } });
+  await submit().catch(() => undefined);
+  expect(hooks.rpc.mock.calls[0]?.[0]).toBe("claim_hone_signup");
+});
 
 // Codex P2 4817689370 (#1878): a paid owner accepts the current Terms of Service and Privacy Policy, as an invited owner
 // does on the acceptance page. The box is unchecked by default; without it nothing is claimed and Stripe is never called.
