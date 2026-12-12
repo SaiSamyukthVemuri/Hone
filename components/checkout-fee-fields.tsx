@@ -39,11 +39,13 @@ export function checkoutDraftAmount(raw: string): number | null {
 
 export function checkoutTaxedFinalCents(draft: CheckoutFeeDraft, saleTax?: AppointmentSaleTax | null): number | null {
   const final = checkoutDraftAmount(draft.finalFee);
-  return final === null ? null : saleTax ? taxedTotalCents(final, saleTax) : final;
+  if (final === null || saleTax?.kind === "refused") return null;
+  return saleTax ? taxedTotalCents(final, saleTax) : final;
 }
 
 function receivedInput(draft: CheckoutFeeDraft, saleTax?: AppointmentSaleTax | null): string {
   if (draft.received !== null) return draft.received;
+  if (saleTax?.kind === "refused") return "";
   const taxed = checkoutTaxedFinalCents(draft, saleTax);
   return taxed === null ? draft.finalFee : centsToAmountInputValue(taxed);
 }
@@ -101,6 +103,11 @@ export function CheckoutFeeFields({draft, onChange, currency, showReceived, disa
         <span className="mt-1 block text-xs font-normal text-neutral-600 dark:text-neutral-400">
           Booked fee {formatMoney(draft.referenceCents, currency)}
         </span>
+        {saleTax?.kind === "refused" && (
+          <span data-testid="checkout-tax-refused" role="status" className="mt-1 block text-xs font-normal text-amber-800 dark:text-amber-300">
+            {saleTax.message}
+          </span>
+        )}
         {taxLine && (
           <span data-testid="checkout-tax-breakdown" className="mt-1 block text-xs font-normal text-neutral-600 dark:text-neutral-400">
             {taxLine}

@@ -73,7 +73,7 @@ export function AppointmentSettlementControls({
   );
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState<string>(
-    defaultAmountCents !== null && defaultAmountCents >= 0
+    defaultAmountCents !== null && defaultAmountCents >= 0 && saleTax?.kind !== "refused"
       ? ((saleTax ? taxedTotalCents(defaultAmountCents, saleTax) : defaultAmountCents) / 100).toFixed(2)
       : "",
   );
@@ -84,6 +84,7 @@ export function AppointmentSettlementControls({
   const changeDraft = onFeeChange ?? setLocalDraft;
   const finalCents = draft ? checkoutDraftAmount(draft.finalFee) : null;
   const zeroWaiver = Boolean(draft && finalCents === 0);
+  const taxRefusal = saleTax?.kind === "refused" ? saleTax.message : null;
   const dueCents = draft ? checkoutTaxedFinalCents(draft, saleTax) : null;
   const receivedCents = draft ? checkoutReceivedCents(draft, saleTax) : parseAmountToCents(amount);
   const defaultTaxLine = !draft && defaultAmountCents !== null && defaultAmountCents > 0 && saleTax
@@ -138,6 +139,10 @@ export function AppointmentSettlementControls({
       return;
     }
     const operation = zeroWaiver ? "waived" : method;
+    if (taxRefusal && operation !== "waived") {
+      setError(taxRefusal);
+      return;
+    }
     if (operation === "waived" && !(draft?.reason.trim() && zeroWaiver) && !note.trim()) {
       setError("Enter a reason for the fee waiver.");
       return;
@@ -236,6 +241,9 @@ export function AppointmentSettlementControls({
             {defaultTaxLine && open !== "waived" && (
               <span data-testid="checkout-tax-breakdown" className="mt-1 block">{defaultTaxLine}</span>
             )}
+            {taxRefusal && open !== "waived" && (
+              <span data-testid="checkout-tax-refused" role="status" className="mt-1 block text-amber-800 dark:text-amber-300">{taxRefusal}</span>
+            )}
           </label>}
           <label className="text-xs text-neutral-700 dark:text-neutral-300">
             {open === "waived" && !zeroWaiver ? "Reason for fee waiver (kept internal)" : "Note (optional, kept internal)"}
@@ -252,7 +260,7 @@ export function AppointmentSettlementControls({
           <div>
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || (taxRefusal !== null && open !== "waived" && !zeroWaiver)}
               data-testid={`settlement-confirm-${open}`}
               onClick={() => submit(open)}
               className="inline-flex min-h-[44px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"

@@ -152,6 +152,17 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(control<HTMLInputElement>("adjustment-reason-input").value).toBe("Collect recorded outstanding balance");
     expect(prepare).not.toHaveBeenCalled();
   });
+  it("opens a saved card for a taxed outstanding balance at its pre-tax subtotal, so the charge taxes it once", async () => {
+    await show(eligible, "stripe", {
+      amountResult: { kind: "resolved", amountCents: 8000, source: "service_price", serviceName: "Treatment", durationMinutes: 30, customPricingNote: null },
+      settlementQuotedAmountCents: 8000, saleTax: { kind: "taxed", label: "HST", rateMilliPct: 10000 },
+      settledMethod: "still_owes", settledId: "outcome", settledAmountCents: 8800, settledQuotedCents: 8000, settledSubtotalCents: 8000,
+    });
+    expect(control<HTMLInputElement>("final-charge-input").value).toBe("80.00");
+    expect(host.querySelector('[data-testid="adjustment-reason-input"]')).toBeNull();
+    expect(host.textContent).toContain("$80.00 + $8.00 HST = $88.00");
+    expect(prepare).not.toHaveBeenCalled();
+  });
   it("defaults cardless owners to e-transfer and keeps a completed $0 visit out of collection", async () => {
     await show(cardless);
     expect(control("settlement-open-paid_e_transfer").getAttribute("aria-pressed")).toBe("true");

@@ -265,8 +265,9 @@ export function SessionPaymentPrepareCard({
   const [feeDraft, setFeeDraft] = useCheckoutFeeDraft(
     canOfferSettlement && isOwner && !settledMethod ? draftReference : null, initialFeeDraft,
   );
-  const outstanding = settledMethod === "still_owes" && settledAmountCents !== null && settledAmountCents > 0
-    ? settledAmountCents : null;
+  const outstandingBeforeTax = saleTax?.kind === "taxed" ? settledSubtotalCents ?? settledAmountCents : settledAmountCents;
+  const outstanding = settledMethod === "still_owes" && outstandingBeforeTax !== null && outstandingBeforeTax > 0
+    ? outstandingBeforeTax : null;
   useEffect(() => { onDraftObserved?.(feeDraft); });
   const formAmount = presentation.prepareFormAmount;
   const entryBasis = `${formAmount?.amountCents ?? ""}:${outstanding ?? ""}:${feeDraft ? "draft" : "local"}`;

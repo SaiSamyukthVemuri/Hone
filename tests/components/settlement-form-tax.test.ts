@@ -146,3 +146,27 @@ describe("a visit with no tax", () => {
     expect(sent.forms[0]).toMatchObject({ amount_cents: "8000" });
   });
 });
+
+describe("a taxed visit whose tax rate cannot be read", () => {
+  const REFUSED = { kind: "refused", message: "Tax could not be worked out for this visit. Try again shortly." } as const;
+
+  it.each(["paid_cash", "still_owes"] as const)("an owner sees the refusal, is not offered the untaxed fee and cannot confirm %s", async method => {
+    await mount({ saleTax: REFUSED });
+    await open(method);
+    expect(document.body.textContent).toContain(REFUSED.message);
+    if (method === "paid_cash") expect(amountField().value).not.toBe("80.00");
+    expect((byTestId(`settlement-confirm-${method}`) as HTMLButtonElement).disabled).toBe(true);
+    await confirm(method);
+    expect(sent.forms).toEqual([]);
+  });
+
+  it("a staff member is not offered the untaxed fee and cannot confirm", async () => {
+    await mount({ isOwner: false, saleTax: REFUSED });
+    await open("paid_cash");
+    expect(document.body.textContent).toContain(REFUSED.message);
+    expect(amountField().value).not.toBe("80.00");
+    await setInput("settlement-amount", "80.00");
+    await confirm("paid_cash");
+    expect(sent.forms).toEqual([]);
+  });
+});
