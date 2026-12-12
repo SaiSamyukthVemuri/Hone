@@ -232,11 +232,15 @@ begin
     -- HON-93: a ledger STOP for this phone carries exactly the row stamp's time (milliseconds: the STOP route stamps the event's own time,
     -- which JavaScript holds to the millisecond). Decided HERE, never on JavaScript times. FALSE when no stamp was passed or no STOP matches:
     -- an unexplained stamp then stands. A STOP with no MessageSid stamps the request time, so it is unexplained too.
-    'stamp_explained', coalesce(p_row_stop_at is not null and exists (
+    'stamp_explained', coalesce(p_row_stop_at is not null and (exists (
       select 1 from ev s
        where s.kind = 'stop'
          and pg_catalog.date_trunc('milliseconds', s.occurred_at) = pg_catalog.date_trunc('milliseconds', p_row_stop_at)
-    ), false),
+    -- Codex 4900936200: or the route stamped it while this STOP's ledger write had failed, and a retry has since recorded it
+    ) or exists (
+      select 1 from public.sms_stop_holds hd join ev s on s.kind = 'stop' and s.message_sid = hd.message_sid
+       where pg_catalog.date_trunc('milliseconds', hd.held_at) = pg_catalog.date_trunc('milliseconds', p_row_stop_at)
+    )), false),
     'purposes', coalesce((
       select jsonb_agg(distinct e.purpose::text)
         from public.sms_consent_events e
@@ -278,6 +282,22 @@ begin
             from ev s
            group by s.sender_e164
         ) k
+    ), '[]'::jsonb)
+    -- Codex 4900936200 (0410): a STOP whose ledger write failed, held on a row with this number and not yet recorded, stands as an
+    -- unknown-sender STOP (no START lifts it until the ledger records its MessageSid).
+    || coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'sender', null, 'last_stop_at', hh.held_at, 'last_start_at', null, 'stop_stands', true, 'start_after_row_stamp', false))
+        from (
+          select hd.message_sid, max(hd.held_at) as held_at
+            from public.sms_stop_holds hd
+            left join public.clients c on c.id = hd.client_id
+            left join public.new_client_waitlist_entries w on w.id = hd.entry_id
+           where v.phone is not null
+             and public.sms_normalized_phone(coalesce(c.phone, w.phone)) = v.phone
+             and not exists (select 1 from public.sms_keyword_events k where k.kind = 'stop' and k.message_sid = hd.message_sid)
+           group by hd.message_sid
+        ) hh
     ), '[]'::jsonb)
   )
   from v
