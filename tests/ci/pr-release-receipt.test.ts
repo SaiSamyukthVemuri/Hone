@@ -226,7 +226,7 @@ describe("G1: PR-time pending-release receipt", () => {
         const t = readFileSync(path.join(dir, f), "utf8");
         const o = JSON.parse(t) as { pr: number; migrations: string[]; deploy_before_apply?: string };
         if (!o.migrations.length || o.deploy_before_apply === undefined) continue;
-        const v = checkPrReceipt(o.pr, o.migrations, t, files);
+        const v = checkPrReceipt(o.pr, o.migrations, t, files, () => false, { fileAt: files });
         expect(v.ok ? "ok" : v.reason, f).toBe("ok");
       }
     });
