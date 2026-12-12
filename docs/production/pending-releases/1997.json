@@ -4,11 +4,12 @@
   "migrations": [
     "supabase/migrations/0423_studio_sms_sender_for_send.sql",
     "supabase/migrations/0426_sms_consent_renewal.sql",
-    "supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql"
+    "supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql",
+    "supabase/migrations/0428_waitlist_sms_reconsent.sql"
   ],
   "release_receipt": "01-ops/1997-release-receipt.json",
   "deploy_before_apply": "deploy_first_compatible",
-  "deploy_before_apply_reason": "The application deploys first and reads each missing 0423/0426/0427 object as not applied (shared sender by allowlist, no pause, a renewal refused), #1941's calls keep resolving after the apply, every STOP stays on the client rows for main, and a rollback below #1997 loses only the operator pause, never a STOP.",
+  "deploy_before_apply_reason": "The application deploys first and reads each missing 0423/0426/0427 object as not applied (shared sender by allowlist, no pause, a renewal refused), #1941's calls keep resolving after the apply, every STOP stays on the client rows for main, and a rollback below #1997 loses only the operator pause, never a STOP. Rollback limit (runbook section 7): below #1997 the pause is not read, so the operator turns a paused studio's switches off first.",
   "deploy_first_compatible_proofs": {
     "old_app_new_schema": [
       "tests/db/deploy-first-0423-0426-0427.db.test.ts",

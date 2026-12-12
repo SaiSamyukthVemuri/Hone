@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
+import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
+import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   isHelpKeyword,
@@ -23,9 +25,12 @@ import {
   APPOINTMENT_SMS_HELP_REPLY,
   appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
-  FREE_TEXT_STOP_REPLY,
+  freeTextStopReply,
   START_RESUMED_REPLY,
   START_STILL_BLOCKED_REPLY,
+  startBothResumedReply,
+  startEmailOnlyKeptReply,
+  startWaitlistResumedReply,
 } from "@/lib/sms/appointment-sms-copy";
 import {
   readSmsPermissionFacts,
@@ -176,17 +181,32 @@ export async function POST(req: Request): Promise<Response> {
       readBack && readBack.ok
         ? await lookupPhoneWideSuppression(startAdmin, from, { scope: "appointment", sender: normalizePhoneForSms(to) })
         : null;
+    const waitlist = recorded === "restored" ? await readWaitlistStartOutcome(startAdmin, from, to) : null;
     const reply = chooseStartReply({
       outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
       readBack:
         readBack && readBack.ok && phoneWide && phoneWide.ok
           ? { resumes: readBack.resumes && !phoneWide.suppressed, stillBlocked: readBack.stillBlocked || phoneWide.suppressed }
           : null,
+      waitlist: waitlist && waitlist.ok ? { resumed: waitlist.resumed, emailOnly: waitlist.emailOnly } : null,
     });
     logEvent("twilio_inbound_start", { messageSid, outcome: recorded, reply });
-    if (reply === "resumed") return twimlResponse(messageTwiml(START_RESUMED_REPLY));
-    if (reply === "still_blocked") return twimlResponse(messageTwiml(START_STILL_BLOCKED_REPLY));
-    return twimlResponse(EMPTY_TWIML);
+    const studio = waitlist && waitlist.ok ? waitlist.studioName ?? "" : "";
+    const text =
+      reply === "resumed"
+        ? START_RESUMED_REPLY
+        : reply === "waitlist"
+          ? startWaitlistResumedReply(studio)
+          : reply === "both"
+            ? startBothResumedReply(studio)
+            : reply === "email_only"
+              ? startEmailOnlyKeptReply(studio)
+              : reply === "resumed_email_only"
+                ? `${START_RESUMED_REPLY} ${startEmailOnlyKeptReply(studio)}`
+                : reply === "still_blocked"
+                  ? START_STILL_BLOCKED_REPLY
+                  : null;
+    return twimlResponse(text === null ? EMPTY_TWIML : messageTwiml(text));
   }
 
   if (!isStopKeyword(body)) {
@@ -215,7 +235,9 @@ export async function POST(req: Request): Promise<Response> {
       stopOnKnownSender,
       unknownSenderStopStands: keywords.ok ? unknownSenderStopStands(keywords.facts.keywords) : null,
     });
-    stopDoneTwiml = messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY);
+    stopDoneTwiml = messageTwiml(
+      choice === "start_can_lift" ? freeTextStopReply(formatSmsSenderNumber(normalizePhoneForSms(to) ?? "")) : FREE_TEXT_STOP_EMAIL_REPLY,
+    );
   }
   // Constraint: a ledger failure still stamps the client and waitlist rows below, then answers 500 so Twilio retries.
   const stopLedgerFailed = stopRecorded === "error";

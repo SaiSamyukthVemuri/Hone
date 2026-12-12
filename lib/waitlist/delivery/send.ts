@@ -20,6 +20,8 @@ import {
 } from "./policy";
 import { buildDeliveryLogRecord, type DeliveryLogRecord } from "./log-safety";
 
+
+
 export type DeliveryResult = {
   disposition: DeliveryDisposition;
   log: DeliveryLogRecord;
@@ -40,6 +42,7 @@ export async function sendWaitlistInvitationEmail(args: {
   invitationUrl: string;
   issuedAt: Date;
   expiresAt: Date;
+  textsReconsentUrl?: string | null;
   now?: Date;
   transport?: IdempotentEmailTransport | null;
 }): Promise<DeliveryResult> {
@@ -80,6 +83,7 @@ export async function sendWaitlistInvitationEmail(args: {
     invitationUrl: args.invitationUrl,
     expiresAtLabel: invitationExpiryLabel(args.expiresAt, args.studio.timezone),
     invitationReference: emailWaitlistReference(args.invitationId),
+    textsReconsentUrl: args.textsReconsentUrl ?? null,
   });
 
   const outcome = await sendWaitlistEmailIdempotent({
