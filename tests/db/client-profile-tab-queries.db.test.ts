@@ -135,9 +135,19 @@ const ALWAYS = {
   services: 1,
 };
 
+// HON-69 approved design: the four visit stats (last visit, next appointment, last charted with its areas, charted
+// sessions) sit above the tab row and render on EVERY tab. They reuse the reads Overview already made: the two bounded
+// .limit(1) appointment reads, the last-treatment and intelligence session_blocks reads, and ONE area attach.
+const STATS = {
+  appointments: 2,
+  session_blocks: 2,
+  session_block_areas: 1,
+};
+
 const EXPECTED: Record<string, Record<string, number>> = {
   overview: {
     ...ALWAYS,
+    ...STATS,
     // 2 base + 2 for getClinicalNotesSummary attributing the seeded notes to
     // the practitioner who wrote them. With no notes on file that loader
     // returns before its lookup, which is why this used to read 2.
@@ -160,21 +170,23 @@ const EXPECTED: Record<string, Record<string, number>> = {
   },
   sessions: {
     ...ALWAYS,
+    ...STATS,
     // 3 + the second `sessions` request inside getAppointmentsForClientProfile,
     // which resolves the session linked to each appointment. It returns early
     // before that request when the client has no appointments, which is why
     // this used to read 3.
     sessions: 4,
-    appointments: 1,
+    appointments: 3, // the stats' two bounded reads + the Sessions list
     treatment_goals: 1,
-    session_blocks: 1, // last treatment only
-    session_block_areas: 1,
   },
-  photos: { ...ALWAYS },
+  photos: { ...ALWAYS, ...STATS },
   // Notes: personal notes and the (shared) pinned notes, plus what the Treatment tab held (Chloe,
   // 6 Dec 2026: one "Notes" tab): plans + consultation / skin-hair notes + budget.
   notes: {
     ...ALWAYS,
+    ...STATS,
+    // HON-69: the Skin & hair panel shows the self-reported Fitzpatrick estimate from the latest intake.
+    client_intake_forms: 1,
     client_personal_notes: 1,
     client_pinned_notes: 1,
     // 2 base + 2 for the note loaders attributing the seeded notes.
@@ -186,6 +198,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
   // Messages: portal access, pending tasks (intake + consent + messages), activity.
   messages: {
     ...ALWAYS,
+    ...STATS,
     client_portal_magic_links: 1,
     client_portal_sessions: 1,
     client_portal_access_events: 1,
@@ -195,10 +208,12 @@ const EXPECTED: Record<string, Record<string, number>> = {
     consent_form_templates: 1,
     client_consent_signatures: 1,
   },
-  health: { ...ALWAYS, client_intake_forms: 1 },
+  // HON-69: the Health & Forms summary shows the consent status, so Health reads the consent templates and signatures.
+  health: { ...ALWAYS, ...STATS, client_intake_forms: 1, consent_form_templates: 1, client_consent_signatures: 1 },
   // Billing (owner only): card on file and the card-authorization state.
   billing: {
     ...ALWAYS,
+    ...STATS,
     client_payment_methods: 1,
     consent_form_templates: 1,
     client_consent_signatures: 1,
@@ -441,13 +456,9 @@ describe("Client Profile — real per-tab query behaviour", () => {
     ).toEqual([]);
   }, 30_000);
 
-  it("reads session_blocks only on the tabs that render it", async () => {
-    expect(tally(await requestsFor("overview")).session_blocks).toBe(2);
-    expect(tally(await requestsFor("sessions")).session_blocks).toBe(1);
-    for (const tab of ALL_TABS.filter((t) => t !== "overview" && t !== "sessions")) {
-      expect(tally(await requestsFor(tab)).session_blocks, `${tab} read session_blocks`).toBe(
-        undefined,
-      );
+  it("reads session_blocks exactly twice on every tab, for the stats above the tab row", async () => {
+    for (const tab of ALL_TABS) {
+      expect(tally(await requestsFor(tab)).session_blocks, `${tab} read session_blocks`).toBe(2);
     }
   }, 60_000);
 
