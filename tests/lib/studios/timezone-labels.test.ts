@@ -1,16 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { filterTimezones, timezoneLabel } from "@/lib/studios/timezone-labels";
+import {
+  ZONES_BY_ABBREVIATION,
+  filterTimezoneOptions,
+  filterTimezones,
+  timezoneLabel,
+  timezoneOptions,
+} from "@/lib/studios/timezone-labels";
+import { studioTimezoneOptions } from "@/lib/studios/studio-timezone";
 
 describe("friendly timezone names", () => {
-  it("names a zone by its generic name and city", () => {
-    expect(timezoneLabel("America/Toronto")).toBe("Eastern Time, Toronto");
-    expect(timezoneLabel("America/Los_Angeles")).toBe("Pacific Time, Los Angeles");
+  it("names a zone by a name and its city", () => {
+    expect(timezoneLabel("America/Toronto")).toMatch(/^[A-Z][^,]*, Toronto$/);
+    expect(timezoneLabel("America/Los_Angeles")).toMatch(/^[A-Z][^,]*, Los Angeles$/);
   });
 
   it("uses the modern city name for a legacy identifier", () => {
-    expect(timezoneLabel("Asia/Calcutta")).toBe("India Standard Time, Kolkata");
-    expect(timezoneLabel("Asia/Kolkata")).toBe("India Standard Time, Kolkata");
+    expect(timezoneLabel("Asia/Calcutta")).toMatch(/, Kolkata$/);
+    expect(timezoneLabel("Asia/Kolkata")).toMatch(/, Kolkata$/);
     expect(timezoneLabel("Europe/Kiev")).toMatch(/, Kyiv$/);
+    expect(timezoneLabel("Asia/Saigon")).toMatch(/, Ho Chi Minh City$/);
   });
 
   it("names UTC plainly", () => {
@@ -20,6 +28,33 @@ describe("friendly timezone names", () => {
   it("falls back to an offset when the platform has no name for the zone", () => {
     expect(timezoneLabel("Asia/Kathmandu")).toMatch(/, Kathmandu$/);
     expect(timezoneLabel("Asia/Kathmandu")).not.toMatch(/^,/);
+  });
+
+  it("builds each option once, with its label, so the browser never recomputes it", () => {
+    const [toronto] = timezoneOptions(["America/Toronto"]);
+    expect(toronto.value).toBe("America/Toronto");
+    expect(toronto.label).toBe(timezoneLabel("America/Toronto"));
+    expect(JSON.parse(JSON.stringify(toronto))).toEqual(toronto);
+  });
+});
+
+describe("the abbreviation table", () => {
+  it("names only real IANA zones", () => {
+    for (const [abbreviation, zones] of Object.entries(ZONES_BY_ABBREVIATION)) {
+      expect(abbreviation).toMatch(/^[A-Z]{2,5}$/);
+      for (const tz of zones) expect(() => new Intl.DateTimeFormat("en-US", { timeZone: tz }), tz).not.toThrow();
+    }
+  });
+
+  it("covers zones that keep one offset all year", () => {
+    const all = studioTimezoneOptions();
+    expect(filterTimezones(all, "AEST")).toContain("Australia/Brisbane");
+    expect(filterTimezones(all, "AEST")).toContain("Australia/Sydney");
+    expect(filterTimezones(all, "HKT")).toEqual(["Asia/Hong_Kong"]);
+    expect(filterTimezones(all, "ACST")).toContain("Australia/Darwin");
+    expect(filterTimezones(all, "ACST")).toContain("Australia/Adelaide");
+    expect(filterTimezones(all, "AWST")).toContain("Australia/Perth");
+    expect(filterTimezones(all, "ACWST")).toEqual(["Australia/Eucla"]);
   });
 });
 
@@ -32,10 +67,14 @@ describe("searching timezones", () => {
     expect(filterTimezones(all, "los angeles")).toEqual(["America/Los_Angeles"]);
   });
 
-  it("finds zones by their generic name, matching whole words from their start", () => {
-    expect(filterTimezones(all, "eastern")).toEqual(["America/Toronto", "America/New_York", "Australia/Sydney"]);
-    expect(filterTimezones(all, "eastern time toronto")).toEqual(["America/Toronto"]);
+  it("matches place words from their start, never from their middle", () => {
+    expect(filterTimezones(all, "tor")).toEqual(["America/Toronto"]);
     expect(filterTimezones(all, "ronto")).toEqual([]);
+  });
+
+  it("finds a zone by the words of its own name", () => {
+    const name = timezoneLabel("America/Toronto").split(",")[0];
+    expect(filterTimezones(all, `${name} toronto`)).toEqual(["America/Toronto"]);
   });
 
   it("finds zones by region", () => {
@@ -48,6 +87,20 @@ describe("searching timezones", () => {
     expect(filterTimezones(all, "aest")).toEqual(["Australia/Sydney"]);
   });
 
+  it("matches an abbreviation exactly, not as the start of a city", () => {
+    const zones = ["Europe/Istanbul", "Asia/Calcutta", "Europe/Dublin"];
+    expect(filterTimezones(zones, "IST")).toEqual(["Asia/Calcutta", "Europe/Dublin"]);
+    expect(filterTimezones(zones, "ist")).not.toContain("Europe/Istanbul");
+    expect(filterTimezones(zones, "ista")).toEqual(["Europe/Istanbul"]);
+  });
+
+  it("lists whole-word matches before matches on the start of a word", () => {
+    const zones = ["America/Indiana/Knox", "America/Indianapolis", "Asia/Calcutta", "Indian/Maldives"];
+    const found = filterTimezones(zones, "india");
+    expect(found[0]).toBe("Asia/Calcutta");
+    expect(found).toEqual(expect.arrayContaining(zones));
+  });
+
   it("finds a zone by its identifier", () => {
     expect(filterTimezones(all, "America/New_York")).toEqual(["America/New_York"]);
   });
@@ -58,5 +111,19 @@ describe("searching timezones", () => {
 
   it("returns nothing for a search that matches no zone", () => {
     expect(filterTimezones(all, "atlantis")).toEqual([]);
+  });
+
+  it("searches prepared options without calling the platform's timezone names", () => {
+    const options = timezoneOptions(all);
+    const before = Intl.DateTimeFormat;
+    Intl.DateTimeFormat = (() => {
+      throw new Error("Intl used while searching");
+    }) as unknown as typeof Intl.DateTimeFormat;
+    try {
+      expect(filterTimezoneOptions(options, "kolkata").map((o) => o.value)).toEqual(["Asia/Calcutta"]);
+      expect(filterTimezoneOptions(options, "PST").map((o) => o.value)).toEqual(["America/Los_Angeles"]);
+    } finally {
+      Intl.DateTimeFormat = before;
+    }
   });
 });

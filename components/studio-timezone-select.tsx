@@ -4,12 +4,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { browserTimezone as readBrowserTimezone } from "@/lib/studios/browser-timezone";
 import { describeTimezoneChange, matchListedTimezone } from "@/lib/studios/studio-timezone";
-import { filterTimezones, timezoneLabel } from "@/lib/studios/timezone-labels";
+import { filterTimezoneOptions, type TimezoneOption } from "@/lib/studios/timezone-labels";
 
 type Props = {
   id: string;
   name: string;
-  options: string[];
+  options: TimezoneOption[];
   current: string | null;
   suggestBrowserTimezone?: boolean;
   className?: string;
@@ -25,7 +25,7 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
   useEffect(() => {
     if (!suggestBrowserTimezone) return;
     const browser = readBrowserTimezone();
-    const listed = browser ? matchListedTimezone(browser, options) : null;
+    const listed = browser ? matchListedTimezone(browser, options.map((o) => o.value)) : null;
     if (browser && listed) setSuggestion({ browser, listed });
   }, [options, suggestBrowserTimezone]);
 
@@ -35,10 +35,11 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
     select.current?.dispatchEvent(new Event("change", { bubbles: true }));
   }, [value]);
 
-  const matches = useMemo(() => filterTimezones(options, query), [options, query]);
+  const matches = useMemo(() => filterTimezoneOptions(options, query), [options, query]);
+  const chosen = useMemo(() => options.find((o) => o.value === value) ?? null, [options, value]);
   const listed = useMemo(
-    () => (value && !matches.includes(value) && options.includes(value) ? [value, ...matches] : matches),
-    [matches, options, value],
+    () => (chosen && !matches.includes(chosen) ? [chosen, ...matches] : matches),
+    [chosen, matches],
   );
 
   const changeNotice = useMemo(
@@ -76,20 +77,18 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
             {matches.length === options.length ? "Choose a timezone" : `Choose from ${matches.length} matching`}
           </option>
         )}
-        {listed.map((tz) => (
-          <option key={tz} value={tz}>
-            {timezoneLabel(tz)} ({tz})
+        {listed.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label} ({o.value})
           </option>
         ))}
       </select>
-      {matches.length === 0 ? (
-        <p role="status" className="text-xs text-muted-foreground">
-          No timezone matches &ldquo;{query.trim()}&rdquo;.
-        </p>
-      ) : null}
-      {value ? (
+      <p role="status" aria-live="polite" data-timezone-search-status className="text-xs text-muted-foreground empty:hidden">
+        {matches.length === 0 ? `No timezone matches \u201c${query.trim()}\u201d.` : ""}
+      </p>
+      {chosen ? (
         <p className="text-xs text-muted-foreground">
-          Selected: {timezoneLabel(value)} ({value})
+          Selected: {chosen.label} ({chosen.value})
         </p>
       ) : null}
       {suggestion && suggestion.listed !== value ? (

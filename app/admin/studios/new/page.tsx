@@ -5,6 +5,7 @@ import type { PendingInvitation, Studio } from "@/lib/types/database";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
 import { studioTimezoneOptions } from "@/lib/studios/studio-timezone";
+import { timezoneOptions } from "@/lib/studios/timezone-labels";
 import { createStudioWithOwnerInvite } from "./actions";
 
 export const metadata = {
@@ -170,7 +171,7 @@ function WizardForm({ error }: { error: string | null }) {
           <StudioTimezoneSelect
             id="timezone"
             name="timezone"
-            options={studioTimezoneOptions()}
+            options={timezoneOptions(studioTimezoneOptions())}
             current={null}
             className={FIELD}
           />
