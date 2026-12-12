@@ -124,8 +124,8 @@ describe("decideBillingEvent", () => {
   });
 
   const refusals: Array<[string, Parameters<typeof decide>[0], string]> = [
-    ["a live-mode event", { event: event({ livemode: true }) }, "livemode_event"],
-    ["a live-mode subscription", { subscription: subscription({ livemode: true }) }, "subscription_livemode"],
+    ["a live-mode event under a test key", { event: event({ livemode: true }) }, "event_mode_mismatch"],
+    ["a live-mode subscription under a test key", { subscription: subscription({ livemode: true }) }, "subscription_mode_mismatch"],
     ["a foreign price", { subscription: subscription({}, { id: "price_other" }) }, "price_not_allowlisted"],
     ["the wrong currency", { subscription: subscription({}, { currency: "cad" }) }, "currency"],
     ["a yearly interval", { subscription: subscription({}, { recurring: { interval: "year", interval_count: 1 } }) }, "interval"],
@@ -287,7 +287,7 @@ describe("handleBillingWebhook", () => {
   it("refuses a live-mode event before refetching (no endless retry)", async () => {
     const client = fakeBilling({ signed: signed(event({ livemode: true })), subscription: subscription() });
     const out = await handleBillingWebhook({ rawBody: RAW, signature: SIG, client, env: ENV_ON, ...lookups });
-    expect(out).toEqual({ http: 200, decision: { kind: "refused", reason: "livemode_event" } });
+    expect(out).toEqual({ http: 200, decision: { kind: "refused", reason: "event_mode_mismatch" } });
     expect(client.calls.retrieveSubscription).toEqual([]);
   });
 
