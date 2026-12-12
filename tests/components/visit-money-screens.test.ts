@@ -101,10 +101,16 @@ describe("refund status and the confirmation copy (operator, 27 Nov 2026)", () =
     expect(cell(checkout({ ...base, refunds: [] }), "money-refund-status")).toBeUndefined();
   });
   it("PRODUCT RULE (Sam, 12 Dec 2026): the confirmation states the true effect; only a payment reversal says the amount is owed again", () => {
-    expect(refundEffectCopy({ kind: "payment_reversal", amount: "$40.00 CAD", card: true, method: "Card", balanceDue: "$0.00 CAD", settled: true }))
+    expect(refundEffectCopy({ kind: "payment_reversal", payer: "client", amount: "$40.00 CAD", card: true, method: "Card", balanceDue: "$0.00 CAD", settled: true }))
       .toBe("Refund $40.00 CAD to the card. Once the refund succeeds, the client owes $40.00 CAD again for this visit.");
-    expect(refundEffectCopy({ kind: "payment_reversal", amount: "$40.00 CAD", card: false, method: "Cash", balanceDue: "$40.00 CAD", settled: false }))
+    expect(refundEffectCopy({ kind: "payment_reversal", payer: "client", amount: "$40.00 CAD", card: false, method: "Cash", balanceDue: "$40.00 CAD", settled: false }))
       .toBe("Refund $40.00 CAD back to the client (cash). Once the refund succeeds, the client owes $40.00 CAD again for this visit.");
+    // LIABILITY RULE (Sam, 12 Dec 2026): an insurer or unknown payer never says the client owes it.
+    for (const payer of ["insurer", "unknown", undefined] as const) {
+      const copy = refundEffectCopy({ kind: "payment_reversal", payer, amount: "$40.00 CAD", card: false, method: "Other", balanceDue: "$0.00 CAD", settled: true });
+      expect(copy).not.toMatch(/client owes|owe .* again/i);
+      expect(copy).toContain("The client's balance does not change.");
+    }
     expect(refundEffectCopy({ kind: "price_reduction", amount: "$40.00 CAD", card: true, method: "Card", balanceDue: "$0.00 CAD", settled: true }))
       .toBe("Reduce the bill by $40.00 CAD and refund $40.00 CAD to the card. The visit stays paid: Balance due stays $0.00 CAD.");
     expect(refundEffectCopy({ kind: "price_reduction", amount: "$1.00", card: true, method: "Card", balanceDue: "$0.00", settled: true })).not.toMatch(/due again|reopen|owed again|owes .* again/i);

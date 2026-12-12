@@ -3,7 +3,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
+import { aggregateRefundGaps, keepsRefundForBilledVisit, parseReversalDecision, splitMoneyFound } from "@/lib/billing/visit-payments-core";
 import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
 import type {
   EarlierCardPayment, ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
@@ -86,7 +86,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).maybeSingle(),
       supabase.from("visit_external_payments").select("id, method, amount_cents, state, recorded_at, note")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("recorded_at"),
-      supabase.from("payment_refunds").select("id, amount_cents, kind, status, attempt_id, external_payment_id, requested_at, platform_fee_returned_cents, legacy, source, reopens_balance")
+      supabase.from("payment_refunds").select("id, amount_cents, kind, status, attempt_id, external_payment_id, requested_at, platform_fee_returned_cents, legacy, source, reversal_decision")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("requested_at"),
       createAdminClient().from("payment_charge_attempts").select("id, amount_cents, status, created_at, receipt_sent_at, refund_status, refund_amount_cents, stripe_livemode")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).eq("charge_reason", "session_payment").not("visit_bill_id", "is", null).order("created_at"),
@@ -129,7 +129,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         id: r.id, amountCents: r.amount_cents as number, kind: r.kind as LedgerRefund["kind"], status: r.status as LedgerRefund["status"],
         attemptId: typeof r.attempt_id === "string" ? r.attempt_id : null, externalPaymentId: typeof r.external_payment_id === "string" ? r.external_payment_id : null,
         reason: "", observed: r.source === "stripe_dashboard", at: String(r.requested_at), platformFeeReturnedCents: num(r.platform_fee_returned_cents),
-        ...(r.reopens_balance === true ? { reopensBalance: true } : {}),
+        ...(parseReversalDecision(r.reversal_decision) ? { reversalDecision: parseReversalDecision(r.reversal_decision) } : {}),
         ...(typeof r.attempt_id === "string" && testAttempts.has(r.attempt_id) ? { test: true } : {}),
         ...(marks.byRefund.has(r.id) ? { reviewed: marks.byRefund.get(r.id) } : {}),
       });
@@ -170,7 +170,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
 
 export type CommandRow = { result: string; id: string | null; state: string | null };
 
-export type CommandName = "ensure_visit_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed";
+export type CommandName = "ensure_visit_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed" | "decide_payment_reversal";
 
 export async function callCommand(fn: CommandName, args: Record<string, unknown>): Promise<CommandRow> {
   try {
@@ -183,6 +183,7 @@ export async function callCommand(fn: CommandName, args: Record<string, unknown>
       : fn === "cancel_split_card_attempt" ? await supabase.rpc("cancel_split_card_attempt", args)
       : fn === "resolve_payment_refund_review" ? await supabase.rpc("resolve_payment_refund_review", args)
       : fn === "mark_payment_refund_reviewed" ? await supabase.rpc("mark_payment_refund_reviewed", args)
+      : fn === "decide_payment_reversal" ? await supabase.rpc("decide_payment_reversal", args)
       : await supabase.rpc("request_payment_refund", args);
     if (error) return { result: "unavailable", id: null, state: null };
     const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;

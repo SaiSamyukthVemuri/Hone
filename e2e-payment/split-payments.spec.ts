@@ -259,6 +259,7 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   await form.getByLabel("Reason").fill("Client unhappy with part of the visit");
   // PRODUCT RULE (Sam, 12 Dec 2026): no kind is preselected, and returning the payment needs the owner's confirmation that the amount is owed again.
   await form.getByLabel(/Return the payment/).check();
+  await form.getByLabel(/^The client\./).check();
   await form.getByLabel(/client will owe/).check();
   const restore = await loseResponses(page, 0); // the refund reaches Stripe; the answer is lost
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();
@@ -273,6 +274,7 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   await form.getByLabel("Refund amount").fill("40.00");
   await form.getByLabel("Reason").fill("Client unhappy with part of the visit");
   await form.getByLabel(/Return the payment/).check();
+  await form.getByLabel(/^The client\./).check();
   await form.getByLabel(/client will owe/).check();
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();
   await page.reload();

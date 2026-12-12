@@ -6,7 +6,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { callCommand, loadVisitLedger, readRefundRow, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import {
-  commandNote, parseDollarsToCents, refundKindAccepted, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
+  commandNote, parseDollarsToCents, reconcileChoice, refundChoice, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
 } from "@/lib/billing/visit-payments-core";
 
 export type SplitState = { ledger: VisitLedger; balance: VisitBalance | null };
@@ -122,13 +122,32 @@ export async function refundExternalPaymentAction(formData: FormData): Promise<S
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   const reason = str(formData.get("reason"));
+  const choice = refundChoice(kind, formData.get("payer"), formData.get("confirm_reopen"));
   if (!UUID.test(appointmentId) || !UUID.test(paymentId) || !UUID.test(submissionId) || cents === null || reason === "" || reason.length > 500
-      || !refundKindAccepted(kind, formData.get("confirm_reopen"))) return refuse("invalid_input");
+      || !choice) return refuse("invalid_input");
   const row = await callCommand("request_payment_refund", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_attempt_id: null, p_external_payment_id: paymentId,
-    p_amount_cents: cents, p_kind: kind, p_reason: reason, p_submission_id: submissionId,
+    p_amount_cents: cents, p_kind: choice.kind, p_reason: reason, p_submission_id: submissionId,
   });
-  return finish(who.studioId, appointmentId, row.result, row.id);
+  return finish(who.studioId, appointmentId, await recordPayer(who.studioId, row, choice.decision), row.id);
+}
+
+// Constraint: if the payer decision does not land, the reversal stays payer_unknown, which reopens nothing.
+async function recordPayer(studioId: string, row: { result: string; id: string | null }, decision: "client_owes" | "paid_by_insurer" | null): Promise<string> {
+  if (!decision || !row.id || (row.result !== "requested" && row.result !== "already_requested")) return row.result;
+  const d = await callCommand("decide_payment_reversal", { p_studio_id: studioId, p_refund_id: row.id, p_decision: decision });
+  return d.result === "decided" || d.result === "already_decided" ? row.result : "reversal_undecided";
+}
+
+export async function decideReversalAction(formData: FormData): Promise<SplitActionResult> {
+  const who = await owner();
+  if (!who) return refuse("not_owner");
+  const appointmentId = str(formData.get("appointment_id"));
+  const refundId = str(formData.get("refund_id"));
+  const decision = reconcileChoice(str(formData.get("decision")), formData.get("confirm_reopen"));
+  if (!UUID.test(appointmentId) || !UUID.test(refundId) || !decision) return refuse("invalid_input");
+  const row = await callCommand("decide_payment_reversal", { p_studio_id: who.studioId, p_refund_id: refundId, p_decision: decision });
+  return finish(who.studioId, appointmentId, row.result);
 }
 
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -255,17 +274,19 @@ export async function refundCardPaymentAction(formData: FormData): Promise<CardR
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   const reason = str(formData.get("reason"));
+  const choice = refundChoice(kind, formData.get("payer"), formData.get("confirm_reopen"));
   if (!UUID.test(appointmentId) || !UUID.test(attemptId) || !UUID.test(submissionId) || cents === null || reason === "" || reason.length > 500
-      || !refundKindAccepted(kind, formData.get("confirm_reopen"))) return refuse("invalid_input");
+      || !choice) return refuse("invalid_input");
   const seen = await loadVisitLedger(who.studioId, appointmentId);
   const payment = seen.ok ? seen.ledger.cards.find((c) => c.id === attemptId) : undefined;
   if (!payment) return refuse("unavailable");
   if ((payment.test !== true) !== inferStripeLivemode()) return refuse("payment_mode_mismatch");
   const row = await callCommand("request_payment_refund", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_attempt_id: attemptId, p_external_payment_id: null,
-    p_amount_cents: cents, p_kind: kind, p_reason: reason, p_submission_id: submissionId,
+    p_amount_cents: cents, p_kind: choice.kind, p_reason: reason, p_submission_id: submissionId,
   });
   if ((row.result !== "requested" && row.result !== "already_requested") || !row.id) return finish(who.studioId, appointmentId, row.result, row.id);
+  await recordPayer(who.studioId, row, choice.decision);
 
   const pending = await readRefundRow(who.studioId, row.id);
   if (!pending) return { ...(await finish(who.studioId, appointmentId, "unavailable", row.id)), ok: false, refundId: row.id, checking: true, note: { tone: "info", message: "Checking refund status" } };

@@ -48,6 +48,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     recheckCardRefundAction: "owner?(owner)",
     resolveRefundReviewAction: "owner?(owner)",
     markRefundReviewedAction: "owner?(owner)",
+    decideReversalAction: "owner?(owner)",
     sendSplitCardReceiptAction: "owner?(owner)+admin",
   },
   "app/(app)/calendar/[id]/manual-fee-actions.ts": {
@@ -797,6 +798,7 @@ export const RPC_NAMES: readonly string[] = [
   "reschedule_appointment_v2",
   "resolve_payment_refund_review",
   "mark_payment_refund_reviewed",
+  "decide_payment_reversal",
   "get_payment_refund_failure_reviews",
   "resolve_active_studio_sms_sender",
   "resolve_new_client_waitlist_invitation",
@@ -1028,6 +1030,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   reschedule_appointment_v2: "--sD",
   resolve_payment_refund_review: "-u-D",
   mark_payment_refund_reviewed: "-u-D",
+  decide_payment_reversal: "-u-D",
   get_payment_refund_failure_reviews: "-u-D",
   resolve_active_studio_sms_sender: "--sD",
   resolve_new_client_waitlist_invitation: "--sD",

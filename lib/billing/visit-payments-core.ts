@@ -27,13 +27,21 @@ export type LedgerRefund = {
   id: string; amountCents: number; kind: "price_reduction" | "payment_reversal"; status: "pending_stripe" | "succeeded" | "failed";
   attemptId: string | null; externalPaymentId: string | null; reason: string; at: string; platformFeeReturnedCents: number | null;
   observed?: boolean;
-  reopensBalance?: boolean;
+  reversalDecision?: ReversalDecision;
   test?: boolean;
   reviewed?: RefundReviewMark;
 };
-// Constraint: mirrors visit_payment_position (0462).
-export function addsBackToBalance(r: { status: string; kind?: string; reopensBalance?: boolean }): boolean {
-  return r.status === "succeeded" && (r.kind === "price_reduction" || r.reopensBalance === true);
+export type ReversalDecision = "payer_unknown" | "paid_by_insurer" | "client_owes" | "client_does_not_owe";
+const REVERSAL_DECISIONS: readonly ReversalDecision[] = ["payer_unknown", "paid_by_insurer", "client_owes", "client_does_not_owe"];
+export const parseReversalDecision = (v: unknown): ReversalDecision | undefined =>
+  REVERSAL_DECISIONS.find((d) => d === v);
+// Constraint: mirrors visit_payment_position (0462), where only the owner's client_owes decision reopens.
+export function addsBackToBalance(r: { status: string; kind?: string; reversalDecision?: string | null }): boolean {
+  return r.status === "succeeded" && (r.kind === "price_reduction" || (r.kind === "payment_reversal" && r.reversalDecision === "client_owes"));
+}
+// Security: owner only, and in no client balance until the owner decides.
+export function needsReconciliation(r: { status: string; kind?: string; reversalDecision?: string | null }): boolean {
+  return r.status === "succeeded" && r.kind === "payment_reversal" && (r.reversalDecision === "payer_unknown" || r.reversalDecision === "paid_by_insurer");
 }
 export type RefundReviewMark = { by: string; on: string };
 export const refundReviewedLabel = (m: RefundReviewMark) => `Refund reviewed by ${m.by} on ${m.on}`;
@@ -179,6 +187,11 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "already_voided": return { tone: "info", message: "That transfer was already cancelled." };
     case "requested": return { tone: "ok", message: "Refund recorded." };
     case "already_requested": return { tone: "info", message: "That refund was already recorded, so nothing was added." };
+    case "reversal_undecided": return { tone: "info", message: "Refund recorded. Who owes it was not saved, so the client's balance is unchanged. Decide it under Returned money to reconcile." };
+    case "decided": return { tone: "ok", message: "Decision saved." };
+    case "already_decided": return { tone: "info", message: "That decision was already saved." };
+    case "decision_final": return { tone: "blocked", message: "Who owes this returned money was already decided. Reload the page to see it." };
+    case "not_a_reversal": return { tone: "blocked", message: "Only a returned payment recorded in Hone takes this decision." };
     case "reserved_for_pending_transfer": case "PY001":
       return { tone: "blocked", message: "This amount is reserved for a pending transfer. Confirm the transfer when the money arrives, or cancel it to collect this amount another way." };
     case "exceeds_balance": case "PY002":
@@ -284,13 +297,14 @@ export function settleSubmission(subs: Submissions, fingerprint: string): Submis
 export const SUCCESS_CODES = [
   "created", "exists", "recorded", "already_recorded", "confirmed", "already_confirmed", "voided", "already_voided",
   "requested", "already_requested", "cancelled", "already_cancelled", "resolved", "already_resolved", "already_covered", "reviewed", "already_reviewed",
+  "reversal_undecided", "decided", "already_decided",
 ] as const;
 export const RELEASE_ANY_CODES = ["refund_failed", "submission_reused"] as const;
 export const KEEP_CODES = [
   "unavailable", "not_owner", "not_found", "split_payments_off", "invalid_input", "no_bill", "method_unavailable", "reserved_for_pending_transfer", "PY001",
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
   "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity", "not_failed",
-  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported",
+  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported", "decision_final", "not_a_reversal",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);
@@ -299,7 +313,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
   switch (code) {
     case "created": case "exists": case "recorded": case "already_recorded": case "confirmed": case "already_confirmed": case "voided": case "already_voided":
     case "requested": case "already_requested": case "cancelled": case "already_cancelled": case "resolved": case "already_resolved": case "already_covered":
-    case "reviewed": case "already_reviewed":
+    case "reviewed": case "already_reviewed": case "reversal_undecided": case "decided": case "already_decided":
       return ok ? "release" : "keep";
     case "refund_failed": case "submission_reused":
       return "release";
@@ -308,7 +322,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
     case "payment_not_refundable": case "not_completed": case "already_settled": case "card_attempt_prepared": case "not_cancellable": case "card_payment_exists":
     case "price_missing": case "fee_changed": case "payment_mode_mismatch": case "review_open": case "not_settled": case "refund_pending": case "over_capacity":
     case "not_failed":
-    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported":
+    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported": case "decision_final": case "not_a_reversal":
       return "keep";
     default: { const unlisted: never = code; void unlisted; return "keep"; }
   }
@@ -355,9 +369,21 @@ export function reconcileRefundSelection(selected: string, options: ReadonlyArra
   return options.find((o) => o.cents > 0)?.id ?? "";
 }
 export const REOPEN_CONFIRMED = "yes";
-// Security: a reversal reopens the balance, so it needs explicit confirmation.
-export function refundKindAccepted(kind: string | null, confirmReopen: unknown): kind is "price_reduction" | "payment_reversal" {
-  return kind === "price_reduction" || (kind === "payment_reversal" && confirmReopen === REOPEN_CONFIRMED);
+export type ReversalPayer = "client" | "insurer" | "unknown";
+export type RefundChoice = { kind: "price_reduction"; decision: null } | { kind: "payment_reversal"; decision: "client_owes" | "paid_by_insurer" | null };
+// Security: only an explicit client payer with the owner's confirmation makes the client owe a reversal again.
+export function refundChoice(kind: string | null, payer: unknown, confirmReopen: unknown): RefundChoice | null {
+  if (kind === "price_reduction") return { kind, decision: null };
+  if (kind !== "payment_reversal") return null;
+  if (payer === "client") return confirmReopen === REOPEN_CONFIRMED ? { kind, decision: "client_owes" } : null;
+  if (payer === "insurer") return { kind, decision: "paid_by_insurer" };
+  if (payer === "unknown") return { kind, decision: null };
+  return null;
+}
+export function reconcileChoice(decision: unknown, confirmReopen: unknown): "client_owes" | "client_does_not_owe" | null {
+  if (decision === "client_does_not_owe") return decision;
+  if (decision === "client_owes" && confirmReopen === REOPEN_CONFIRMED) return decision;
+  return null;
 }
 
 export function refundSendable(selected: { cents: number } | undefined, cents: number | null, reason: string): boolean {
@@ -373,7 +399,7 @@ export type BilledVisitRows = {
   totalCents: number;
   currency: string;
   externals: ReadonlyArray<{ amountCents: number; state: string }>;
-  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; reopensBalance?: boolean; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;
+  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; reversalDecision?: ReversalDecision; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;
   cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
   reviewOpen?: boolean;
 };

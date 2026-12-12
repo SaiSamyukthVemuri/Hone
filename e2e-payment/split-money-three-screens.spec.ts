@@ -89,6 +89,9 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
   await expect(form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true })).toHaveCount(0);
   await form.getByLabel(/Return the payment/).check();
   const effect = form.getByTestId("split-refund-effect");
+  // LIABILITY RULE (Sam, 12 Dec 2026): the payer defaults to Not sure, which never makes the client owe it; the owner picks the client explicitly.
+  await expect(effect).toContainText("The client's balance does not change.");
+  await form.getByLabel(/^The client\./).check();
   await expect(effect).toHaveText("Refund $40.00 CAD to the card. Once the refund succeeds, the client owes $40.00 CAD again for this visit.");
   await expect(form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true })).toBeDisabled();
   await form.getByLabel(/client will owe \$40\.00 CAD again/).check();
@@ -227,6 +230,7 @@ test("a Stripe TEST card payment and its refund add nothing to the studio statem
   await form.getByLabel("Refund amount").fill("40.00");
   await form.getByLabel("Reason").fill("Client unhappy with part of the visit");
   await form.getByLabel(/Return the payment/).check();
+  await form.getByLabel(/^The client\./).check();
   await form.getByLabel(/client will owe/).check();
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();
   await expect.poll(async () => Number((await adminQuery(`select count(*)::int as n from public.payment_refunds where appointment_id = $1 and legacy = false and status = 'succeeded'`, [seed.appointmentId])).rows[0].n), { timeout: 30_000 }).toBe(1);

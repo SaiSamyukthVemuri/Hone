@@ -3,7 +3,7 @@
   "migrations": {
     "count": 318,
     "last": "0462_reversal_reopens_balance.sql",
-    "sha256": "d85adc9166be59ca666b0c4692bf361de91b6df57f7636920cacd85998c47cda"
+    "sha256": "7e403d2660c765bec6cbb638119ea3c55638f92963e18a3ab067dededad3ffae"
   },
   "public": {
     "tables": [
@@ -335,6 +335,7 @@
       "current_privacy_version",
       "current_terms_version",
       "dashboard_attention_events_immutable",
+      "decide_payment_reversal",
       "decline_new_client_waitlist_invitation",
       "decline_waitlist_invitation_times_unsuitable",
       "decline_waitlist_invitation_with_answers",
@@ -494,7 +495,7 @@
       "payment_refunds_failure_seq",
       "payment_refunds_guard",
       "payment_refunds_mirror_attempt",
-      "payment_refunds_reopens_balance",
+      "payment_refunds_reversal_decision",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
       "pending_invitations_final_status_guard",
