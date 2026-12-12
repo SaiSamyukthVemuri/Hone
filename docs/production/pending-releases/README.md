@@ -51,8 +51,8 @@ Every release PR whose merge will not be record-only adds **one** file,
   apply-first. Migrations already on main at or below 0454 are exempt when edited,
   even if not yet applied.
   An apply-first PR then needs a signed `hone/production-apply` status on its head
-  SHA before the `production apply evidence` check passes (see `CLAUDE.md` §2,
-  *Deploy before apply*). Receipts merged before this field (2026-12-11) may
+  SHA before the `production apply evidence` check passes (see
+  `docs/engineering/deploy-before-apply.md`). Receipts merged before this field (2026-12-11) may
   lack it.
 
 A merge that has **already landed** without a receipt is covered by a *late*

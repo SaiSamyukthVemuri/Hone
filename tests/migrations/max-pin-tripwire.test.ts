@@ -2,10 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { migrationState } from "./helpers/migration-state";
 
-// CLAUDE.md §2: only the CURRENT maximum migration's own test may assert isRepoMax. This test enforces exactly that:
+// Rule: only the CURRENT maximum migration's own test may assert isRepoMax. This test enforces exactly that:
 // at most one test asserts `isRepoMax(...)` is TRUE, and if one does it must be the derived current max.
 // An older test that still pins itself, or two tests pinning at once, is what made every migration PR edit every other.
-// It also bans the other spellings §2 names: a hard-coded `toBe(0166)` and a prefix regex that "trips on the next one".
+// It also bans the other spellings the rule names: a hard-coded `toBe(0166)` and a prefix regex that "trips on the next one".
 // It reads every test under tests/migrations, tests/docs and tests/scripts except this file.
 
 export type Pin = { file: string; version: string };

@@ -29,37 +29,31 @@ Required environment variables are documented in [docs/10_DEPLOYMENT_AND_ENV.md]
 
 ## Required commands before opening a PR
 
-```bash
-npm run typecheck
-npm run lint
-npm run build
-npm test
-git diff --check
-npm run check:stripe-gates
-```
+`npm run ci` runs the local gate (typecheck, lint, build, unit tests, the Stripe and migration-extension gates).
+`npm run ci:plan` shows which CI lanes the diff selects and `npm run verify:changed` runs their focused local checks.
+All of them must pass, and the Vercel preview deploy on the PR must reach `READY`. `.github/workflows/ci.yml` is the
+authority for what CI runs; a red required check blocks merge even if the local run passed.
 
-Or run them together as one command:
+Before every push, verify the committed tree, not the working tree: `git add -A`, commit, then
+`git diff HEAD --exit-code` must be empty and `npm run verify:prepush` must pass. It names what it checks.
 
-```bash
-npm run ci
-```
+### Browser runners and shards
 
-All of them must pass. The Vercel preview deploy on the PR must reach `READY`.
-
-GitHub Actions runs the same set automatically on every PR and every push to `claude/build-hone-saas-hOex7` (see `.github/workflows/ci.yml`, added in PR #154). A failing CI check blocks merge; do not merge a PR with a red workflow even if the local run passed.
+Each runner is **saturated before another shard is added**: `scripts/browser-groups.mjs` declares the runner size
+(`BROWSER_RUNNER_VCPUS`, 4 on the public `ubuntu-24.04`) and derives `BROWSER_WORKERS` (one per 2 vCPUs, measured) and
+`EXTENDED_SHARDS` (3) from it. One worker left each runner ~47% CPU-busy while four shards each paid 5-8.5 min of
+setup. Workers share their runner's one Supabase stack safely because the specs scope what they seed and read to their
+own run; a spec (or a single test) that changes or asserts stack-global state is tagged `@exclusive` and runs alone, on one worker, once per run
+(shard 1). The shard job fails loudly when `nproc` is below the declared size: on a smaller runner (a private repo's
+2-vCPU one) change `BROWSER_RUNNER_VCPUS`, never the workflow, and re-measure `EXTENDED_SHARDS` and the shard ceilings at the
+new worker count: 3 shards is valid only at 2 workers (#2019 has the 2-vCPU evidence).
 
 CI does NOT replace the manual smoke catalogue in [docs/12_SMOKE_TESTS.md](./docs/12_SMOKE_TESTS.md). Browser flows (Stripe Elements, portal sign-in, public booking), real Resend / Twilio sends, real Stripe test charges, and live webhook delivery cannot be exercised in CI; they live in manual smoke.
 
 ## Engineering standards
 
-[ENGINEERING_STANDARDS.md](./ENGINEERING_STANDARDS.md) is the canonical engineering operating standard. Read it once; it takes a few minutes. It is not restated here or in `CLAUDE.md`.
-
-The rule it exists to enforce: **validation depth follows risk, not habit.** Determine the baseline risk tier (T0–T3) before choosing how much to prove, then apply semantic judgment on top of it.
-
-- `npm run ci:plan -- --json` emits a **baseline** `baselineRiskTier` and `riskReasons` from `scripts/classify-changes.mjs` (plain `ci:plan` answers lane selection). It is deterministic path evidence, not semantic proof — it cannot see what a file *does*.
-- **Escalate** when the actual behaviour crosses a higher-risk boundary, even if the paths look ordinary.
-- **Never de-escalate** on the strength of an automated classification.
-- Do not apply T3 ceremony to T0/T1 work without naming the higher-risk failure class it catches. Safety and speed are both requirements.
+[ENGINEERING_STANDARDS.md](./ENGINEERING_STANDARDS.md) is the canonical engineering operating standard, including how
+validation depth follows risk. It is not restated here.
 
 ## PR template
 
@@ -87,9 +81,9 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 
 ## Migration discipline
 
-- Migration number: take `next free` from `npm run migration:state` (four digits, `NNNN_*.sql`); never hard-code it.
+- Migration number: take `next free` from `npm run migration:state`.
 - Strictly additive. Idempotent. `drop constraint if exists` before `add constraint`.
-- **Never apply a migration to production as part of a change or a merge.** A production apply needs the operator's explicit per-change authorization (CLAUDE.md §4 and §5) and is recorded in `docs/production/migration-state.json`. Code that reads a new column or table must not deploy before its migration is applied, or it produces a 500, so state that ordering in the PR and let the operator sequence the apply.
+- **Never apply a migration to production as part of a change or a merge.** A production apply needs the operator's explicit per-change authorization (CLAUDE.md *Delivery authority* and *Production*) and is recorded in `docs/production/migration-state.json`. Code that reads a new column or table must not deploy before its migration is applied, or it produces a 500, so state that ordering in the PR and let the operator sequence the apply.
 - For mixed `UPDATE` + `ALTER CONSTRAINT` migrations, post the row count from the `UPDATE` before applying the constraint (so the operator can see what got backfilled).
 
 ## Security review expectations
@@ -97,8 +91,8 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 - Server resolves `studio_id`, `client_id`, `appointment_id`, `practitioner_id` from the session or from token resolution. **Never trust those ids from the form.**
 - RLS posture: studio-member SELECT only on every studio-scoped table unless explicitly justified.
 - Service-role writes only from server actions or webhook routes. Never in a `"use client"` component.
-- `SECURITY DEFINER` functions must explicitly set `search_path = pg_catalog, pg_temp`. Grants: revoke EXECUTE by name from every role that must not call the function, then grant the caller (CLAUDE.md §5 — for a service-role-only function, `revoke from public, anon, authenticated; grant to service_role`).
-- Public token routes get noindex/no-referrer headers via `next.config.ts`. No analytics in `app/portal/verify/[token]`, `app/cancel/[token]`, `app/reschedule/[token]`, `app/manage/[token]`, `app/intake/[token]`, `app/calendar-feed/[token]`.
+- `SECURITY DEFINER` functions must explicitly set `search_path = pg_catalog, pg_temp`. Grants: revoke EXECUTE by name from every role that must not call the function, then grant the caller (`tests/security/clinical-rpc-grant-guard.test.ts` checks functions that require `auth.uid()`; `tests/security/service-role-rpc-grant-guard.test.ts` checks functions granted to `service_role` and not `authenticated`; other functions are not checked).
+- Token routes are the prefixes in `lib/security/token-routes.ts`. Each gets noindex/no-referrer headers (`tests/lib/security/token-route-parity.test.ts`) and loads no analytics (`tests/lib/security/token-route-no-analytics.test.ts`).
 
 ## Payment review expectations
 
@@ -133,23 +127,5 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 
 - The token is the credential. Anyone with the URL has the access it confers.
 - Use the `claim_stripe_event` / `claim_manual_fee_charge_attempt` / `public_cancel_appointment_with_token` pattern: single-use claim with `FOR UPDATE` + conditional UPDATE inside an RPC.
-- No analytics in the subtree. Add the new prefix to `next.config.ts headers()` for `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`.
+- Register a new token route's prefix in `lib/security/token-routes.ts`; the headers and the analytics ban follow from it.
 - Collapse error states: never tell the visitor "this token is expired" vs "this token is unknown". Both surface the same generic "this link can't be used right now" message.
-
-## What must be in every PR report
-
-The PR body should answer:
-
-1. Existing-state audit of the surface being changed.
-2. Files changed and the reason for each.
-3. New schema / RPC / grants (if any).
-4. Migration applied to prod before merge (if any).
-5. Server-action behavior summary.
-6. Practitioner / client UI summary.
-7. What was intentionally not changed.
-8. Validation results table.
-9. Stripe grep gate results.
-10. Manual smoke that could not be run by the harness (so the reviewer knows what to run by hand).
-11. The PR link.
-
-Everything else is conversation. Land the substance in the PR body so a future reader does not need to re-derive it.

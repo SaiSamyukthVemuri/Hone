@@ -123,13 +123,13 @@ beside them.
 | 2 | `components/ui/button.tsx` — `Button`, `buttonClasses`. `pending` is a **prop**: it disables the control, sets `aria-busy` and `data-pending`, and — **only when `busyLabel` is supplied** — swaps the visible label | LAW 4 |
 | 2b | `components/pending-button.tsx` — `PendingButton`, the **server-action leaf**: `useFormStatus()` + `type="submit"`, wrapping `Button`. **Omit `busyLabel`** for the geometry-stable spinner, which is the recommended default | LAW 4 |
 | 2c | `components/pending-link.tsx` — `PendingLink`, `PendingContainerLink`, the **navigation leaf**: `useLinkStatus()`, which must run inside the `<Link>` that owns the navigation. Correct wherever the control **survives its own activation** | LAW 4 |
-| 2d | **NAV-ACK-SHELL-HANDOFF** — the *transient-surface* case of 2c, and **bounded to `app/(app)/MobileMenu.tsx` + `app/(app)/GlobalSearch.tsx`**. Where a navigation control lives inside a panel that **intentionally unmounts on activation**, the acknowledgement is hosted on that **same surface's persistent retained root**, driven by a `useTransition()` that outlives the panel | LAW 4 |
+| 2d | **NAV-ACK-SHELL-HANDOFF** — the *transient-surface* case of 2c, and **bounded to `app/(app)/MobileMenu.tsx` + `app/(app)/GlobalSearch.tsx`**. Where a navigation control lives inside a panel that **intentionally unmounts on activation**, the acknowledgement is hosted on that **same surface's persistent retained root**, driven by a `useTransition()` that outlives the panel. The bound is guarded by `tests/source-guards/design-nav-pending-boundary.test.ts` | LAW 4 |
 | 3 | `components/ui/section-label.tsx` — `SectionLabel` | LAW 1 |
 | 4 | `components/ui/status-pill.tsx` — `StatusPill`; primitive owns shape, caller owns meaning | LAW 9 |
 | 5 | `components/ui/field.tsx` | LAW 4, 6 |
 | 6 | `components/ui/skeleton.tsx` | LAW 4, 13 |
 | 7 | `components/confirm-dialog.tsx` — `ConfirmDialog` | LAW 4, 7 |
-| 8 | `app/globals.css` duration scale — `--hone-duration-press: 120ms`, `--hone-duration-ui: 180ms`, `--hone-duration-overlay: 240ms` | LAW 14 |
+| 8 | `app/globals.css` duration scale — `--hone-duration-press`, `--hone-duration-ui`, `--hone-duration-overlay`. Literal durations are guarded by `tests/source-guards/design-motion-duration-tokens.test.ts` | LAW 14 |
 | 8b | **Ordinary state change is expressed in CSS transitions**, and no animation library is installed. This is the current mechanism for LAW 12, not the law itself | LAW 12 |
 | 9 | `pointer-fine:` for density; `focus-visible:` not `focus:`; `outline-hidden` not `outline-none` | LAW 3, 6 |
 | 10 | `dark:` is remapped to a `.dark` class that is never applied — automatic dark mode is **off by pilot decision** | LAW 16 |
@@ -372,7 +372,10 @@ None of these is decided. None may be smuggled into a polish PR.
 ## What an agent must never do
 
 - Add a design dependency because a component would be convenient.
-- Introduce Fraunces into the authenticated app (item 1 above).
+- Introduce Fraunces into the authenticated app (item 1 above; guarded by
+  `tests/source-guards/design-fraunces-product-app.test.ts`).
+- Animate `height` before item 9 above is granted (guarded by
+  `tests/source-guards/design-no-height-transition.test.ts`).
 - Start MOTION-01 while the drawer's control geometry is still unresolved.
 - Treat the audit's proposals as approved work, or its sequence as scheduled.
 - Hand-roll a control beside an existing primitive because copying the

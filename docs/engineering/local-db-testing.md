@@ -4,7 +4,7 @@ On-demand reference, moved out of the auto-loaded `CLAUDE.md` (HON-143 instructi
 or a DB test run.
 
 **Scope: only your own isolated local stack.** Everything below assumes a stack you own and have verified as the
-run-scoped target (`CLAUDE.md` §5 *Local test-stack isolation*: source SHA, project/container, API and SQL endpoints).
+run-scoped target (`CLAUDE.md` *Local test-stack isolation*: source SHA, project/container, API and SQL endpoints).
 Never query, reset or exec into another lane's stack, and never use another stack to answer a question about your
 own tree: a task that must run without a database is proved from the repository, not from someone else's database.
 

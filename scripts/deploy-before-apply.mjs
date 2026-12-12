@@ -1,4 +1,4 @@
-export const RECEIPT_DOCS = "docs/production/pending-releases/README.md and CLAUDE.md §2 (Deploy before apply)";
+export const RECEIPT_DOCS = "docs/production/pending-releases/README.md and docs/engineering/deploy-before-apply.md";
 
 export function leadingComment(sql) {
   const out = [];

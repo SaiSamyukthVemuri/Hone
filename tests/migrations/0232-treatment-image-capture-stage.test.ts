@@ -141,7 +141,7 @@ describe("0232's command", () => {
   });
 });
 
-describe("0232's grant posture (CLAUDE.md §5; clinical-rpc-grant-guard)", () => {
+describe("0232's grant posture (clinical-rpc-grant-guard)", () => {
   it("the command is revoked from all four by name, then granted to authenticated ONLY", () => {
     expect(revokedRoles(EXECUTABLE, COMMAND, COMMAND_ARGS)).toEqual(REQUIRED_REVOKES);
     expect(grantedRoles(EXECUTABLE, COMMAND, COMMAND_ARGS)).toEqual(["authenticated"]);
