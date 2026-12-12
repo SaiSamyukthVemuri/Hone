@@ -586,7 +586,13 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
       const s = texted ? C : N;
       const refused = async () => (await q(`select public.studio_sms_shared_fallback_refused($1) as r`, [s.studioId])).rows[0]!.r as boolean;
       const sh = await shared(q);
-      if (texted) await textedBefore(q, s);
+      if (texted) {
+        // Only this test's shared number is listed for the move, so no STOP stands on any platform number (rolled back below).
+        await q(`set local session_replication_role = replica`);
+        await q(`delete from public.sms_platform_numbers where phone_e164 is distinct from $1`, [sh]);
+        await q(`set local session_replication_role = origin`);
+        await textedBefore(q, s);
+      }
       expect(await refused()).toBe(false);
       const own = await approve(q, s);
       expect((await q(`select count(*)::int as n from public.sms_keyword_events where sender_e164 = $1`, [own.phone])).rows[0]!.n).toBe(0);
