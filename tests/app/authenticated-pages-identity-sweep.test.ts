@@ -100,7 +100,10 @@ vi.mock("@/lib/supabase/server", () => {
   };
   return {
     createClient: async () => ({
-      auth: { getUser: async () => ({ data: { user: state.user }, error: null }) },
+      auth: {
+        getSession: async () => ({ data: { session: state.user ? { access_token: "token", user: state.user } : null }, error: null }),
+        getUser: async () => ({ data: { user: state.user }, error: null }),
+      },
       from: (table: string) => {
         state.touched.push(table);
         return builder(table);

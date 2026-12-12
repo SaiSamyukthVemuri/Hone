@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Stripe from "stripe";
+import { STRIPE_NO_INTENT_CREATED } from "@/lib/billing/manual-fee-attempt-state";
 
 // HON-11 #1, CHARGE. A Stripe error that does not prove "no money moved" must
 // never be recorded as a terminal `failed`.
@@ -37,14 +38,19 @@ const h = vi.hoisted(() => ({
   updates: [] as Array<Record<string, unknown>>,
   rows: {} as Record<string, unknown>,
   claimResult: "claimed" as string,
+  claimUpdatedAt: null as string | null,
+  sdk: null as Stripe | null,
   /** Negative control: restore the pre-HON-11 rule. */
   legacyRule: false,
 }));
 
 const fakeStripe = {
+  on: (event: "request", handler: (e: Stripe.RequestEvent) => void) => h.sdk?.on(event, handler),
+  off: (event: "request", handler: (e: Stripe.RequestEvent) => void) => h.sdk?.off(event, handler),
   paymentIntents: {
-    create: async (_params: unknown, opts: { idempotencyKey: string }) => {
+    create: async (params: unknown, opts: { idempotencyKey: string }) => {
       h.createKeys.push(opts.idempotencyKey);
+      if (h.sdk) return h.sdk.paymentIntents.create(params as Stripe.PaymentIntentCreateParams, opts);
       if (h.createReply) return h.createReply;
       throw h.createError;
     },
@@ -166,7 +172,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             status_before_claim: h.claimResult === "claimed" ? "ready" : "pending_stripe",
             // Recent, so an `already_pending` retry is inside the
             // reconciliation window and reaches paymentIntents.create.
-            updated_at: new Date().toISOString(),
+            updated_at: h.claimUpdatedAt ?? new Date().toISOString(),
           },
         ],
         error: null,
@@ -212,6 +218,8 @@ beforeEach(() => {
   h.alertInputs = [];
   h.updates = [];
   h.claimResult = "claimed";
+  h.claimUpdatedAt = null;
+  h.sdk = null;
   h.legacyRule = false;
   h.rows = {
     payment_charge_attempts: ATTEMPT_ROW,
@@ -367,9 +375,9 @@ describe("NEGATIVE CONTROL: the retired rule fails these tests", () => {
 
 describe("source shape: the runner consults the classifier in its terminal branch", () => {
   const src = readFileSync(join(__dirname, "../../../lib/billing/session-payment-charge.ts"), "utf8");
-  it("the terminal branch is gated on isDefinitiveChargeRefusal (a 429 is not a refusal)", () => {
+  it("the terminal branch is gated on isDefinitiveChargeRefusal (a 429 is not a refusal) and on the send not being a resend", () => {
     expect(src).toMatch(
-      /if \(\s*err instanceof Stripe\.errors\.StripeError &&\s*isDefinitiveChargeRefusal\(err\)\s*\) \{/,
+      /if \(\s*err instanceof Stripe\.errors\.StripeError &&\s*isDefinitiveChargeRefusal\(err\) &&\s*!refusedRetry\s*\) \{/,
     );
     expect(src.match(/instanceof Stripe\.errors\.StripeError/g)).toHaveLength(1);
   });
@@ -623,5 +631,201 @@ describe("HON-90 (Codex P1) charge: the Stripe client is resolved BEFORE the cla
     h.createError = new Stripe.errors.StripeCardError(raw({ code: "card_declined", type: "card_error", statusCode: 402 }));
     await run();
     expect(h.createKeys, "the retry reached Stripe").toHaveLength(1);
+  });
+});
+
+// B3 (launch readiness): the double-charge investigation. Two presses, a retry
+// after a timeout, or a split-payment run racing the legacy run can each send a
+// second create for the SAME attempt. The only way that becomes a second charge
+// is a NEW attempt (so a new idempotency key), and a new attempt needs this one
+// to be written failed. These pin the two paths that could do that.
+describe("B3: a same-key replay that collides with the first request never frees the attempt", () => {
+  const inFlight = { error: { type: "idempotency_error", message: "There is currently another in-progress request using this Idempotent Key. Please try again later." } };
+  const paramsChanged = { error: { type: "idempotency_error", message: "Keys for idempotent requests can only be used with the same parameters they were first used with." } };
+  const declined = { error: { type: "card_error", code: "card_declined", message: "Your card was declined." } };
+  async function sdkError(status: number, body: unknown): Promise<unknown> {
+    const fetchFn = async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "request-id": "req_test" } });
+    const client = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as typeof fetch), maxNetworkRetries: 0 });
+    try {
+      await client.paymentIntents.create({ amount: AMOUNT, currency: "cad" }, { idempotencyKey: `hone:session_payment:${ATTEMPT}:v1` });
+    } catch (err) {
+      return err;
+    }
+    throw new Error("the synthetic Stripe response did not reject");
+  }
+
+  it("the installed SDK turns Stripe's 409 (first request still in flight) into an error the runner does not treat as a refusal", async () => {
+    const { isDefinitiveChargeRefusal } = await vi.importActual<typeof import("@/lib/billing/stripe-error-outcome")>("@/lib/billing/stripe-error-outcome");
+    const err = await sdkError(409, inFlight);
+    expect(err).toBeInstanceOf(Stripe.errors.StripeError);
+    expect(isDefinitiveChargeRefusal(err)).toBe(false);
+    const mismatch = await sdkError(400, paramsChanged);
+    expect(mismatch).toBeInstanceOf(Stripe.errors.StripeIdempotencyError);
+    expect(isDefinitiveChargeRefusal(mismatch)).toBe(false);
+    expect(isDefinitiveChargeRefusal(await sdkError(402, declined)), "control: a decline is a refusal").toBe(true);
+  });
+
+  it("the replay that gets that 409 keeps the attempt pending for manual review and writes nothing failed", async () => {
+    h.claimResult = "already_pending";
+    h.createError = await sdkError(409, inFlight);
+    const result = await run();
+    expect(h.createKeys).toEqual([`hone:session_payment:${ATTEMPT}:v1`]);
+    expect(result).toMatchObject({ ok: false, outcome: "needs_manual_review" });
+    expect(wroteFailed()).toBe(false);
+    expect(raisedManualReview()).toBe(true);
+  });
+});
+
+describe("B3: a pending attempt with no PaymentIntent id is re-sent only while Stripe still holds its key", () => {
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+  it("claimed 59 minutes ago: the retry sends once more under the SAME key", async () => {
+    h.claimResult = "already_pending";
+    h.claimUpdatedAt = minutesAgo(59);
+    h.createError = new Stripe.errors.StripeConnectionError(raw());
+    await run();
+    expect(h.createKeys).toEqual([`hone:session_payment:${ATTEMPT}:v1`]);
+  });
+
+  it("claimed 61 minutes ago: nothing is sent, nothing is written failed, and it goes to manual review", async () => {
+    h.claimResult = "already_pending";
+    h.claimUpdatedAt = minutesAgo(61);
+    const result = await run();
+    expect(h.createKeys).toEqual([]);
+    expect(result).toMatchObject({ ok: false, outcome: "needs_manual_review" });
+    expect(wroteFailed()).toBe(false);
+    expect(raisedManualReview()).toBe(true);
+  });
+
+  it("the window (60 minutes) is far inside the 24 hours Stripe keeps an idempotency key", () => {
+    const src = readFileSync(join(__dirname, "../../../lib/billing/session-payment-charge.ts"), "utf8");
+    const minutes = Number(/const RECONCILIATION_WINDOW_MINUTES = (\d+);/.exec(src)?.[1]);
+    expect(minutes).toBe(60);
+    expect(minutes).toBeLessThan(24 * 60);
+  });
+});
+
+// B3, REPRODUCED. stripe-node resends a create on a lost connection, under the
+// same idempotency key, inside ONE runner call (maxNetworkRetries defaults to 2;
+// the fee path already turns this off). If that resend is refused before Stripe's
+// idempotency layer (401 key not valid, 403 no access to the connected account),
+// the runner sees a definitive refusal on a "claimed" attempt and records failed
+// plus no_intent_created, although the lost first request may have charged the
+// card. failed frees the session, a new attempt gets a new key, and a second run
+// charges the client again. Driven through the real SDK with a fake fetch.
+describe("B3: an SDK resend that is refused never frees an attempt whose first send was lost", () => {
+  function sdkWithLostFirstSend(refusal: { status: number; body: unknown }, lost: () => Error = () => new TypeError("fetch failed: the connection closed after Stripe accepted the request"), options: ConstructorParameters<typeof Stripe>[1] = {}) {
+    let sends = 0;
+    const fetchFn = async () => {
+      sends += 1;
+      if (sends === 1) throw lost();
+      return new Response(JSON.stringify(refusal.body), { status: refusal.status, headers: { "content-type": "application/json", "request-id": "req_test" } });
+    };
+    const client = new Stripe("sk_test_synthetic", { ...options, httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+    return { client };
+  }
+  const REFUSALS: Array<[string, { status: number; body: unknown }]> = [
+    ["401 authentication_error", { status: 401, body: { error: { type: "invalid_request_error", message: "Invalid API Key provided" } } }],
+    ["403 permission_error", { status: 403, body: { error: { type: "invalid_request_error", message: "The provided key does not have access to account" } } }],
+  ];
+  for (const [name, refusal] of REFUSALS) {
+    it(`${name} on the resend: the attempt stays pending for manual review, with no failed and no 'no intent' fact`, async () => {
+      h.sdk = sdkWithLostFirstSend(refusal).client;
+      const result = await run();
+      expect({
+        outcome: result.outcome,
+        wroteFailed: wroteFailed(),
+        recordedNoIntent: h.updates.some((u) => u.stripe_status === STRIPE_NO_INTENT_CREATED),
+      }).toEqual({ outcome: "needs_manual_review", wroteFailed: false, recordedNoIntent: false });
+    });
+  }
+  it("an ECONNRESET first send is resent once even with maxNetworkRetries: 0 (the fee setting), and that refused resend frees nothing either", async () => {
+    const reset = () => Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+    h.sdk = sdkWithLostFirstSend(REFUSALS[0][1], reset, { maxNetworkRetries: 0 }).client;
+    const result = await run();
+    expect({ outcome: result.outcome, wroteFailed: wroteFailed() }).toEqual({ outcome: "needs_manual_review", wroteFailed: false });
+  });
+  it("control: a refusal of the ONLY send still records failed and the 'no intent' fact (HON-11 unchanged)", async () => {
+    const fetchFn = async () => new Response(JSON.stringify(REFUSALS[0][1].body), { status: 401, headers: { "content-type": "application/json" } });
+    h.sdk = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+    const result = await run();
+    expect({
+      outcome: result.outcome,
+      wroteFailed: wroteFailed(),
+      recordedNoIntent: h.updates.some((u) => u.stripe_status === STRIPE_NO_INTENT_CREATED),
+    }).toEqual({ outcome: "failed", wroteFailed: true, recordedNoIntent: true });
+  });
+});
+
+describe("B3 review: each guard of the refused-resend rule is needed", () => {
+  const JSON_HEADERS = { "content-type": "application/json", "request-id": "req_test" };
+  const lostThen = (status: number, body: unknown) => {
+    let sends = 0;
+    const fetchFn = async () => {
+      sends += 1;
+      if (sends === 1) throw new TypeError("fetch failed: the connection closed after Stripe accepted the request");
+      return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+    };
+    return new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+  };
+  const AUTH_401 = { error: { type: "invalid_request_error", message: "Invalid API Key provided" } };
+
+  it("key filter: another request on the same shared client during this send does not turn a plain refusal into manual review", async () => {
+    let client: Stripe | null = null;
+    const fetchFn = async (_url: unknown, init?: { headers?: HeadersInit }) => {
+      const key = new Headers(init?.headers).get("idempotency-key");
+      if (key === `hone:session_payment:${ATTEMPT}:v1`) {
+        await client!.customers.create({}, { idempotencyKey: "an-unrelated-request" }).catch(() => undefined);
+      }
+      return new Response(JSON.stringify(AUTH_401), { status: 401, headers: JSON_HEADERS });
+    };
+    client = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch), maxNetworkRetries: 0 });
+    let otherSends = 0;
+    client.on("request", (e: Stripe.RequestEvent) => { if (e.idempotency_key === "an-unrelated-request") otherSends += 1; });
+    h.sdk = client;
+    const result = await run();
+    expect(otherSends, "the unrelated request really went out during this send").toBe(1);
+    expect({ outcome: result.outcome, wroteFailed: wroteFailed() }).toEqual({ outcome: "failed", wroteFailed: true });
+  });
+
+  it("PaymentIntent exemption: a refused resend that carries a live intent still stores the intent id on the row", async () => {
+    const body = { error: { type: "invalid_request_error", message: "synthetic", payment_intent: { id: "pi_on_resend", status: "requires_payment_method" } } };
+    h.sdk = lostThen(400, body);
+    const result = await run();
+    expect(result).toMatchObject({ outcome: "needs_manual_review", stripePaymentIntentId: "pi_on_resend" });
+    expect(h.updates.some((u) => u.stripe_payment_intent_id === "pi_on_resend")).toBe(true);
+    expect(wroteFailed()).toBe(false);
+  });
+
+  it("card-decline exemption: a card decline on the resend is Stripe's stored answer and still writes failed", async () => {
+    h.sdk = lostThen(402, { error: { type: "card_error", code: "card_declined", message: "Your card was declined." } });
+    const result = await run();
+    expect({ outcome: result.outcome, wroteFailed: wroteFailed() }).toEqual({ outcome: "failed", wroteFailed: true });
+  });
+
+  it("listener removal: the runner leaves no request listener on the shared client after each call", async () => {
+    const client = lostThen(401, AUTH_401);
+    const emitter = (client as unknown as { _emitter: { listenerCount: (e: string) => number } })._emitter;
+    h.sdk = client;
+    for (let i = 0; i < 3; i += 1) {
+      h.claimResult = i === 0 ? "claimed" : "already_pending";
+      await run();
+      expect(emitter.listenerCount("request")).toBe(0);
+    }
+  });
+
+  it("retry window: a later call's ONLY send refused (401/403) keeps the attempt pending, because an earlier call's send may have charged", async () => {
+    for (const status of [401, 403]) {
+      h.updates = [];
+      h.alerts = [];
+      h.claimResult = "already_pending";
+      h.claimUpdatedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+      h.rows.payment_charge_attempts = { ...ATTEMPT_ROW, status: "pending_stripe" };
+      const fetchFn = async () => new Response(JSON.stringify(AUTH_401), { status, headers: JSON_HEADERS });
+      h.sdk = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+      const result = await run();
+      expect({ status, outcome: result.outcome, wroteFailed: wroteFailed(), manualReview: raisedManualReview() })
+        .toEqual({ status, outcome: "needs_manual_review", wroteFailed: false, manualReview: true });
+    }
   });
 });

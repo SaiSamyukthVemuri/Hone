@@ -9,6 +9,8 @@ export const BOOKING_SETTINGS_ERROR_SENTENCES = {
   slug_reserved: "That booking link is reserved. Please choose another.",
   duration_invalid: "Default duration must be between 5 and 480 minutes.",
   slug_taken: "That slug is already taken. Pick another.",
+  timezone_required: "Choose the studio timezone.",
+  timezone_invalid: "Choose a timezone from the list.",
   timezone_conflict:
     "Changing the timezone would push a blockout into a conflict with an existing calendar item. Reschedule or remove the affected appointment or block first.",
   save_failed: "Could not save your booking settings.",

@@ -11,6 +11,7 @@ import type { Studio } from "@/lib/types/database";
 import { FORMER_TEAM_MEMBER_LABEL, UNNAMED_TEAM_MEMBER_LABEL } from "../copy";
 import type { FigureRead } from "../figure";
 import { readClientNames } from "./client-names-read";
+import { readReferralSources } from "./referral-sources-read";
 import type { ClientChip, ClientSort } from "../clients-table";
 import type { NameLookup } from "../named-clients";
 import { buildOverview, candidateClientIds, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
@@ -59,6 +60,11 @@ async function readLifetimeHistory(supabase: SupabaseClient, studioId: string, h
   const money = await timed("analytics.money", () => readMoneyForAppointments(supabase, studioId, appointments.map((a) => a.id)));
   if (!money.ok) return readFailure("read_failed");
   return { ok: true, value: { appointments, money: { ok: true, value: { cardRows: money.cardRows, settlementRows: money.settlementRows, legacyFeeRows: money.legacyFeeRows } } } };
+}
+
+async function sourcesFor(supabase: SupabaseClient, studioId: string, current: ApptRead): Promise<FigureRead<ReadonlyMap<string, string | null>>> {
+  if (!current.ok) return readFailure(current.reason);
+  return readReferralSources(supabase, studioId, current.rows.map((a) => a.id));
 }
 
 const readFailure = (reason: "read_failed" | "too_many_appointments"): { ok: false; reason: "read_failed" | "too_many_appointments" } => ({ ok: false, reason });
@@ -117,7 +123,7 @@ export async function loadOverview(
   studio: Pick<Studio, "id" | "timezone">,
   studioCurrency: string | null,
   raw: RawParams,
-  opts: { strict: boolean; names?: boolean; clients?: { sort: ClientSort; chip: ClientChip; page: number }; appointmentReads?: AppointmentReadStrategy },
+  opts: { strict: boolean; names?: boolean; clients?: { sort: ClientSort; chip: ClientChip; page: number }; sources?: boolean; appointmentReads?: AppointmentReadStrategy },
   now: Date,
   supabaseClient: SupabaseClient | undefined = undefined,
 ): Promise<OverviewRead> {
@@ -150,10 +156,11 @@ export async function loadOverview(
   const sets = await timed("analytics.appointments", async () => (strategy === "shared" ? await readSetsShared(supabase, studio.id, studio.timezone, period, now) : null) ?? (await readSetsSeparately(supabase, studio.id, studio.timezone, period, now)));
   const history = historyFrom(sets.history);
   const followThrough = followThroughFrom(sets.past, sets.future);
-  const [current, comparison, lifetimeHistory] = await Promise.all([
+  const [current, comparison, lifetimeHistory, sources] = await Promise.all([
     windowFrom(supabase, studio.id, sets.current),
     windowFrom(supabase, studio.id, sets.comparison),
     opts.clients ? readLifetimeHistory(supabase, studio.id, history, sets.current) : Promise.resolve(undefined),
+    opts.sources ? sourcesFor(supabase, studio.id, sets.current) : Promise.resolve(undefined),
   ]);
   const input = {
     timezone: studio.timezone,
@@ -170,7 +177,7 @@ export async function loadOverview(
   };
   const names: NameLookup = opts.names === false ? { ok: false } : await timed("analytics.names", () => readClientNames(supabase, studio.id, candidateClientIds(input)));
   const clients = opts.clients && lifetimeHistory ? { ...opts.clients, lifetimeHistory } : undefined;
-  const view = await timed("analytics.build", async () => buildOverview({ ...input, names, clients }));
+  const view = await timed("analytics.build", async () => buildOverview({ ...input, names, clients, ...(sources ? { sources } : {}) }));
   const practitionerOptions = optionsFor(people.rows, parsed.params);
   return { access: "granted", ok: true, view, params: parsed.params, notices: parsed.notices, practitionerOptions };
 }

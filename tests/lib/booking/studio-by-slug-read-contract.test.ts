@@ -73,10 +73,27 @@ describe("getStudioBySlug keeps 'absent' and 'unreadable' apart", () => {
     "throws the exact Sentry message, never null, when the transport fails",
     async () => {
       mode = { kind: "drop-connection" };
-      const outcome = await getStudioBySlug("willow").then(
-        (value) => ({ resolved: true as const, value }),
-        (error: unknown) => ({ resolved: false as const, error }),
-      );
+      // postgrest-js retries a failed GET three times after 1 s, 2 s and 4 s.
+      // Fake setTimeout so the backoff costs no wall time; the socket I/O stays real.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let settled = false;
+      const pending = getStudioBySlug("willow")
+        .then(
+          (value) => ({ resolved: true as const, value }),
+          (error: unknown) => ({ resolved: false as const, error }),
+        )
+        .finally(() => {
+          settled = true;
+        });
+      try {
+        while (!settled) {
+          await new Promise((resolve) => setImmediate(resolve));
+          await vi.advanceTimersByTimeAsync(250);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      const outcome = await pending;
       expect(outcome.resolved, "an unreadable studio must not resolve").toBe(false);
       if (outcome.resolved) return;
       expect(outcome.error).toBeInstanceOf(Error);
@@ -86,6 +103,5 @@ describe("getStudioBySlug keeps 'absent' and 'unreadable' apart", () => {
       expect(studioReads).toBe(4);
       expect(unexpected).toEqual([]);
     },
-    20_000,
   );
 });

@@ -28,6 +28,10 @@ const rpc: { calls: { fn: string; args: Record<string, unknown> }[]; reply: stri
   reply: "verified",
 };
 
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
+  lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }),
+}));
+
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {

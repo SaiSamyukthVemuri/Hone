@@ -16,6 +16,7 @@ const STEPS: Step[] = [
   { path: "card", kind: "value", mandatory: false, what: "Internal note", file: CARD, marker: 'name="internal_note"' },
   { path: "card", kind: "tap", mandatory: true, what: "Run charge (arms the confirmation)", file: CARD, marker: '"Run charge"' },
   { path: "card", kind: "tap", mandatory: true, what: "Confirm Stripe charge", file: CARD, marker: "Confirm Stripe charge" },
+  { path: "card", kind: "tap", mandatory: false, what: "Change amount (cancels the prepared attempt, back to Final charge)", file: CARD, marker: 'data-testid="ready-change-amount"' },
   { path: "card", kind: "tap", mandatory: false, what: "Send receipt", file: CARD, marker: '"Send receipt"' },
   { path: "card", kind: "tap", mandatory: true, what: "Close the modal", file: MODAL, marker: 'data-testid="quick-checkout-close"' },
   { path: "external", kind: "tap", mandatory: true, what: "Checkout (opens the modal)", file: ENTRY, marker: 'data-testid="checkout-button"' },
@@ -57,5 +58,14 @@ describe("HON-11 checkout step inventory", () => {
     }
     expect(read(DRAWER)).toContain("Rebook last service?");
     expect(read(DRAWER)).toContain("Book appointment");
+  });
+  it("HON-206: Confirm is its own control, never the Run charge button relabelled", () => {
+    const src = read(CARD);
+    expect(src).not.toMatch(/confirmExecute\s*\?\s*`Confirm Stripe charge/);
+    expect(src).toContain('data-testid="ready-confirm-charge"');
+    expect(src).toContain('data-testid="ready-amount-line"');
+  });
+  it("HON-206: the dashboard Finish-visit label names the final fee", () => {
+    expect(read("components/dashboard-checkout-entry.tsx")).toMatch(/`Finish visit and review card charge · \$\{formatMoney\(finalCents, currency\)\}`/);
   });
 });

@@ -359,10 +359,14 @@ export async function cleanupPaymentScenario(studioId: string): Promise<void> {
   if (!/^[0-9a-f-]{36}$/.test(studioId)) throw new Error("cleanupPaymentScenario: studio id is not a uuid");
   await adminQuery(
     `set local session_replication_role = replica;
+     delete from public.payment_refund_failure_reviews where studio_id='${studioId}';
      delete from public.payment_refunds where studio_id='${studioId}';
+     delete from public.sale_tax_lines where studio_id='${studioId}';
+     delete from public.appointment_settlements where studio_id='${studioId}';
      delete from public.visit_external_payments where studio_id='${studioId}';
      delete from public.visit_bills where studio_id='${studioId}';
      delete from public.studio_tax_services where studio_id='${studioId}';
+     delete from public.studio_taxes where studio_id='${studioId}';
      delete from public.studio_tax_settings where studio_id='${studioId}'`,
   );
   for (const sql of [
