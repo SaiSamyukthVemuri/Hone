@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
   const state = {
@@ -18,16 +19,6 @@ const h = vi.hoisted(() => {
     emailReads: 0,
     saves: [] as Array<{ pass: string; complete: boolean }>,
     heartbeats: 0,
-  };
-  const orMatches = (expr: string, startsAt: string, id: string) => {
-    const t = Date.parse(startsAt);
-    return [...expr.matchAll(/and\(([^()]*)\)/g)].some(([, body]) => body.split(/,(?=(?:starts_at|id)\.)/).every((cond) => {
-      const m = /^(starts_at|id)\.(gte|gt|lt|lte|eq)\.(.*)$/.exec(cond)!;
-      const v = JSON.parse(m[3]) as string;
-      if (m[1] === "id") return m[2] === "gt" ? id > v : id === v;
-      const u = Date.parse(v);
-      return m[2] === "gte" ? t >= u : m[2] === "gt" ? t > u : m[2] === "lt" ? t < u : m[2] === "lte" ? t <= u : t === u;
-    }));
   };
   const appt = () => ({
     id: "00000000-0000-4000-8000-000000000001",
@@ -65,7 +56,7 @@ const h = vi.hoisted(() => {
       if (table === "appointments" && filters.some(([op, c]) => op === "is" && typeof c === "string" && c.startsWith("reminder_"))) state.emailReads += 1;
       const inRange = typeof from === "string" && typeof to === "string" && start >= Date.parse(from) && start <= Date.parse(to);
       const sms = state.pass.startsWith("sms") && mine;
-      const due = !sms || ors.every((o) => orMatches(o, state.startsAt, appt().id));
+      const due = !sms || ors.every((o) => matchesPostgrestOr(o, { starts_at: state.startsAt, id: appt().id, studio_id: appt().studio_id }));
       const rows = table === "appointments" && mine && inRange && due && state.sentAt === null ? [appt()] : [];
       if (sms) { state.smsCandidateReads += 1; state.smsRowsReturned += rows.length; }
       return { data: rows, error: null };
@@ -305,5 +296,11 @@ describe("HON-233: reminder texts respect 8 AM to 9 PM in the studio's own timez
     expect(await scanAt("2026-12-14T16:45:00.000Z")).toBe(1);
     expect(h.state.heartbeats).toBe(1);
     expect(h.state.alerts.filter((a) => a.event === "reminder_scan_incomplete")).toEqual([]);
+  });
+  it("owner, 12 Dec: a 24h text whose whole band was missed (scanner down 18:00-20:15 UTC) is never sent late, on any later scan up to the appointment; the skip is logged once", async () => {
+    setup("24h", "America/Toronto", "2026-12-15T19:00:00.000Z");
+    expect(await firstSend("2026-12-14T20:15:00.000Z", "2026-12-15T19:00:00.000Z")).toBeNull();
+    expect(twilio).not.toHaveBeenCalled();
+    expect(logs.filter((l) => l.includes("sms_reminder_quiet_hours_skipped") && l.includes("no_allowed_time_left"))).toHaveLength(1);
   });
 });

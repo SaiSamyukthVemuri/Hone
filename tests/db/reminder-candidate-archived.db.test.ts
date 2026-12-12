@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
-import { buildReminderCandidateQuery } from "@/lib/cron/reminder-candidate-query";
-import { decideReminderSend, dueStartRanges, smsReminderScanWindowIso, unionDueStartRanges, type DueStartRange } from "@/lib/sms/reminder-quiet-hours";
+import { buildReminderCandidateQuery, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
+import { decideReminderSend, dueStartRanges, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
@@ -129,8 +129,10 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
   const HOUR = 60 * 60_000;
   let T: SeededStudio;
   let K: SeededStudio;
+  let O: SeededStudio;
+  let outOfScope: string;
   let rows: { torontoDue: string; kolkataDue: string; torontoWaiting: string; kolkataWaiting: string };
-  let ranges: DueStartRange[];
+  let scopes: SmsDueScope[];
   const window = smsReminderScanWindowIso("2h", NOW);
   async function insertAt(s: SeededStudio, startMs: number) {
     const r = await adminQuery(
@@ -146,32 +148,43 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
   beforeAll(async () => {
     T = await seedStudio("rem-due-tor");
     K = await seedStudio("rem-due-kol");
+    O = await seedStudio("rem-due-off");
     await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [T.studioId]);
     await adminQuery(`update public.studios set timezone = 'Asia/Kolkata' where id = $1`, [K.studioId]);
+    await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [O.studioId]);
+    outOfScope = await insertAt(O, NOW + 2 * HOUR + 5 * 60_000);
     rows = {
       torontoDue: await insertAt(T, NOW + 2 * HOUR + 60_000),
       kolkataDue: await insertAt(K, NOW + 2 * HOUR + 2 * 60_000),
       torontoWaiting: await insertAt(T, NOW + 4 * HOUR + 3 * 60_000),
       kolkataWaiting: await insertAt(K, NOW + 4 * HOUR + 4 * 60_000),
     };
-    ranges = unionDueStartRanges(["America/Toronto", "Asia/Kolkata"].map((tz) => dueStartRanges("2h", tz, NOW, Date.parse(window.startIso), Date.parse(window.endIso))!));
+    const due = (tz: string) => dueStartRanges("2h", tz, NOW, Date.parse(window.startIso), Date.parse(window.endIso))!;
+    scopes = [{ studioIds: [T.studioId], ranges: due("America/Toronto") }, { studioIds: [K.studioId], ranges: due("Asia/Kolkata") }];
   });
   const mine = (data: Array<{ id: string }> | null) => (data ?? []).map((r) => r.id).filter((id) => Object.values(rows).includes(id));
   const sms = (opts: Partial<Parameters<typeof buildReminderCandidateQuery>[1]> = {}) => run({
-    ...window, notSentColumn: "sms_reminder_2h_sent_at", attemptsColumn: "sms_reminder_2h_send_attempts", dueRanges: ranges, ...opts,
+    ...window, notSentColumn: "sms_reminder_2h_sent_at", attemptsColumn: "sms_reminder_2h_send_attempts", dueScopes: scopes, ...opts,
   });
   it("the seed is what the test claims: two rows due now in their own zones, two waiting", async () => {
     const decide = (tz: string, off: number) => decideReminderSend("2h", NOW + off, tz, NOW).action;
     expect([decide("America/Toronto", 2 * HOUR + 60_000), decide("Asia/Kolkata", 2 * HOUR + 2 * 60_000)]).toEqual(["send", "send"]);
     expect([decide("America/Toronto", 4 * HOUR + 3 * 60_000), decide("Asia/Kolkata", 4 * HOUR + 4 * 60_000)]).not.toContain("send");
-    const { data, error } = await sms({ dueRanges: undefined });
+    const { data, error } = await sms({ dueScopes: undefined });
     expect(error).toBeNull();
     expect(mine(data).sort()).toEqual(Object.values(rows).sort());
+    expect((data ?? []).map((r) => r.id)).toContain(outOfScope);
   });
   it("returns the due rows from both zones and excludes the waiting rows", async () => {
     const { data, error } = await sms();
     expect(error).toBeNull();
     expect(mine(data).sort()).toEqual([rows.torontoDue, rows.kolkataDue].sort());
+  });
+  it("Codex P2: a studio outside every scope is excluded even when its row starts inside another studio's due range", async () => {
+    expect(decideReminderSend("2h", NOW + 2 * HOUR + 5 * 60_000, "America/Toronto", NOW).action).toBe("send");
+    const { data, error } = await sms();
+    expect(error).toBeNull();
+    expect((data ?? []).map((r) => r.id)).not.toContain(outOfScope);
   });
   it("pages with the cursor inside a range, and returns nothing once the cursor is past the last range", async () => {
     const first = await sms({ limit: 1 });

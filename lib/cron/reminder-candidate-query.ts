@@ -2,6 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import type { DueStartRange } from "@/lib/sms/reminder-quiet-hours";
 
+export type SmsDueScope = { studioIds: string[]; ranges: DueStartRange[] };
+export const SMS_DUE_FILTER_MAX_CHARS = 6_000;
+
 export const PER_RUN_LIMIT = 50;
 export const MAX_ATTEMPTS = 3;
 
@@ -26,7 +29,7 @@ export function buildReminderCandidateQuery(
     after: ReminderScanCursor | null;
     limit: number;
     signal: AbortSignal;
-    dueRanges?: DueStartRange[];
+    dueScopes?: SmsDueScope[];
   },
 ) {
   let query = admin
@@ -44,14 +47,23 @@ export function buildReminderCandidateQuery(
     .order("id", { ascending: true })
     .limit(Math.min(PER_RUN_LIMIT, opts.limit))
     .abortSignal(opts.signal);
-  if (opts.dueRanges) {
-    query = query.or(dueRangeFilter(opts.dueRanges, opts.after) ?? "id.is.null");
+  if (opts.dueScopes) {
+    query = query.or(scopedDueFilter(opts.dueScopes, opts.after) ?? "id.is.null");
   } else if (opts.after) {
     const time = JSON.stringify(opts.after.startsAt);
     const id = JSON.stringify(opts.after.id);
     query = query.or(`starts_at.gt.${time},and(starts_at.eq.${time},id.gt.${id})`);
   }
   return query;
+}
+
+export function scopedDueFilter(scopes: SmsDueScope[], after: ReminderScanCursor | null): string | null {
+  const parts: string[] = [];
+  for (const scope of scopes) {
+    const ranges = dueRangeFilter(scope.ranges, after);
+    if (ranges && scope.studioIds.length) parts.push(`and(studio_id.in.(${scope.studioIds.map((id) => JSON.stringify(id)).join(",")}),or(${ranges}))`);
+  }
+  return parts.length ? parts.join(",") : null;
 }
 
 export function dueRangeFilter(ranges: DueStartRange[], after: ReminderScanCursor | null): string | null {
