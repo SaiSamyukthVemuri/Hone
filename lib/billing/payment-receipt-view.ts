@@ -48,8 +48,22 @@ export async function loadPaymentReceiptView(args: {
 }): Promise<PaymentReceiptViewResult> {
   if (args.viewer.role !== "owner") return { ok: false, reason: "not_authorized" };
 
+  return scopedReceipt(args);
+}
+
+export async function loadPortalReceipt(attemptId: string): Promise<PaymentReceiptViewResult> {
+  const { requirePortalSessionForAction } = await import("@/lib/portal/session");
+  const auth = await requirePortalSessionForAction("Sign in again to view your receipt.");
+  if (!auth.ok) return { ok: false, reason: "not_authorized" };
+  const { studioId, clientId } = auth.session;
+  const { getPortalIdentity } = await import("@/lib/portal/queries");
+  if (!(await getPortalIdentity(studioId, clientId))) return { ok: false, reason: "not_authorized" };
+  return scopedReceipt({ studioId, clientId, attemptId, legalNameReader: async () => null });
+}
+
+async function scopedReceipt(args: Omit<Parameters<typeof loadPaymentReceiptView>[0], "viewer">): Promise<PaymentReceiptViewResult> {
   const admin = createAdminClient();
-  const { data: attemptRow } = await admin
+  const { data: attemptRow, error: attemptError } = await admin
     .from("payment_charge_attempts")
     .select(
       "id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id",
@@ -58,7 +72,7 @@ export async function loadPaymentReceiptView(args: {
     .eq("studio_id", args.studioId)
     .eq("client_id", args.clientId)
     .maybeSingle();
-  if (!attemptRow) return { ok: false, reason: "not_found" };
+  if (attemptError || !attemptRow) return { ok: false, reason: "not_found" };
   const attempt = attemptRow as AttemptRow;
   if (
     attempt.status !== "succeeded" ||
@@ -90,7 +104,7 @@ export async function loadPaymentReceiptView(args: {
 
   let last4: string | null = null;
   if (attempt.client_payment_method_id) {
-    const { data: cardRow } = await admin
+    const { data: cardRow, error: cardError } = await admin
       .from("client_payment_methods")
       .select("last4")
       .eq("id", attempt.client_payment_method_id)
@@ -98,6 +112,7 @@ export async function loadPaymentReceiptView(args: {
       .eq("client_id", attempt.client_id)
       .eq("stripe_livemode", attempt.stripe_livemode)
       .maybeSingle();
+    if (cardError) return { ok: false, reason: "not_viewable" };
     const raw = (cardRow?.last4 as string | null | undefined)?.trim();
     last4 = raw ? raw : null;
   }

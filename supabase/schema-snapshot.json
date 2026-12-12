@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 317,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "9c33e970d88fc5761e72111f67b0b8b4eec4e935feb34b7033219492223cb152"
+    "count": 321,
+    "last": "0469_portal_profile_edits.sql",
+    "sha256": "a30c6ba0ff4b66d17b6777cfef6414ee4861903b077042fd874b66e042a3f926"
   },
   "public": {
     "tables": [
@@ -46,6 +46,7 @@
       "client_portal_messages",
       "client_portal_sessions",
       "client_pricing",
+      "client_reminder_preferences",
       "client_stripe_customers",
       "client_tags",
       "clients",
@@ -120,6 +121,7 @@
       "studio_cancellation_fee_rules",
       "studio_client_id_photo_settings",
       "studio_client_id_photo_switch_log",
+      "studio_intake_questions",
       "studio_legal_name_access",
       "studio_machine_default",
       "studio_machine_models",
@@ -497,9 +499,12 @@
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
       "pending_invitations_final_status_guard",
+      "pin_studio_intake_questions",
       "platform_lead_alerts_guard",
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",
+      "portal_edit_profile",
+      "portal_identification_photo",
       "practitioner_cancel_appointment",
       "practitioner_capacity_retirement_blockers",
       "practitioners_receptionist_membership_guard",

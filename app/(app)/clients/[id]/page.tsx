@@ -142,6 +142,7 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { profileNameLines } from "@/lib/clients/profile-name";
+import { ProfilePhoto } from "./ProfilePhoto";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
@@ -662,9 +663,10 @@ export default async function ClientCheatSheetPage({
             <span
               aria-hidden
               data-testid="client-profile-avatar"
-              className="flex size-14 shrink-0 items-center justify-center rounded-full border border-line bg-surface-sunken text-lg font-semibold text-fg-muted md:size-16 md:text-xl"
+              className="relative flex size-14 shrink-0 items-center justify-center rounded-full border border-line bg-surface-sunken text-lg font-semibold text-fg-muted md:size-16 md:text-xl"
             >
               {clientAvatarInitials(clientDisplay)}
+              <ProfilePhoto studioId={studio.id} clientId={client.id} />
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

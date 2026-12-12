@@ -18,6 +18,12 @@ const data = {
   activeCard: true as boolean | undefined,
   unread: true,
 };
+vi.mock("@/lib/portal/visit-history", () => ({
+  getRecentPortalVisits: async () => [{ serviceId: "service", serviceName: "Prior treatment", startsAt: "2026-11-03T14:00:00Z", minutes: 45, status: "completed" }],
+}));
+vi.mock("@/app/portal/PortalProfile", () => ({ PortalProfile: () => "Edit client profile" }));
+vi.mock("@/app/portal/PortalNotifications", () => ({ PortalNotifications: () => "Reminder options" }));
+vi.mock("@/app/portal/PortalDocuments", () => ({ PortalDocuments: ({ kind }: { kind: string }) => "Download " + kind }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error("redirect " + url); } }));
 vi.mock("@/app/_components/MarketingFooter", () => ({ MarketingFooter: () => null }));
@@ -73,6 +79,21 @@ describe("production portal renderer", () => {
     expect(html.match(/data-portal-appointment-id="visit-1"/g)).toHaveLength(1);
     expect(html.indexOf("Your next appointment")).toBeLessThan(html.indexOf("1 unread message"));
     expect(html).toContain('href="/manage/test-visit"');
+    expect(html).toContain("Book again");
+    expect(html).toContain('download="appointment.ics"');
+    const ics = decodeURIComponent(html.match(/data:text\/calendar;charset=utf-8,([^"]+)/)![1]);
+    expect(ics).toContain("DTSTART:20261202T013000Z");
+    expect(ics).not.toMatch(/test-visit|Follow-up visit|Alex/);
+  });
+  it("separates card receipts from forms and renders the correct account panels", async () => {
+    const payments = await show("payments");
+    expect(payments).toContain("Download receipts");
+    expect(payments).toContain("Visa ending in 4242");
+    expect(payments).not.toContain("Download forms");
+    expect(await show("records")).toContain("Download forms");
+    expect(await show("appointments")).toContain("Prior treatment");
+    expect(await show("profile")).toContain("Edit client profile");
+    expect(await show("notifications")).toContain("Reminder options");
   });
   it.each([false,true])("error, empty and unavailable consent remain distinct (classic=%s)", async classic => {
     data.presentation = classic ? null : defaultPortalPresentation();

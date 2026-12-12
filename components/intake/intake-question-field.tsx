@@ -1,5 +1,6 @@
 "use client";
 
+import { studioAnswerLimit } from "@/lib/intake/studio-questions";
 import { NONE_VALUE, type Question } from "@/lib/intake/questions";
 
 type FieldProps = {
@@ -87,6 +88,7 @@ function renderControl(
     return (
       <input
         id={q.key}
+        maxLength={studioAnswerLimit(q)}
         type="text"
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onChange(e.target.value)}
@@ -108,6 +110,7 @@ function renderControl(
     return (
       <textarea
         id={q.key}
+        maxLength={studioAnswerLimit(q)}
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onChange(e.target.value)}
         rows={4}
