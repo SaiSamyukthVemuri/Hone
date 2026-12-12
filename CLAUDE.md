@@ -159,3 +159,8 @@ never a blanket reset or email-domain deletion.
 - Confirm `supabase/.temp/project-ref` is the intended project before every
   Supabase command.
 - An applied migration is **frozen** — never edit it. Write a new one.
+- A migration opens its own `begin;` / `commit;` with `set local lock_timeout`
+  inside it (`supabase db push` does not wrap a file; a bare `SET LOCAL` never arms).
+- A new function is executable by `public`, `anon`, `authenticated` and
+  `service_role` by default: revoke by name from every role that must not call
+  it, then grant the caller.
