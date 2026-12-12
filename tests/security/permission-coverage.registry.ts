@@ -958,7 +958,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_platform_demo_request: "--sD",
   record_platform_early_access_signup: "--sD",
   record_setup_submission_with_identity: "-u-D",
-  record_sms_consent: "--sD",
+  record_sms_consent: "--sD,--sI",
   sms_help_studio_for_number: "--sD",
   record_sms_delivery_status: "--sD",
   record_sms_keyword: "--sD",
