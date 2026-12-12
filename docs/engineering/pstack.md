@@ -103,7 +103,7 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   it only after verifying the fix on the current head and replying with the
   commit and evidence; otherwise it stays open. An upstream playbook's
   review-resolution steps never go beyond that rule. Merges follow the
-  standing routine-merge authorization in `CLAUDE.md` §4 and its exclusions.
+  canonical merge authority in `CLAUDE.md` §4.
 - **Delivery.** Keep Hone's `.github/pull_request_template.md` instead of
   replacing it with upstream headings. Preserve existing release records and
   one-watcher-per-head rules. Workflow adoption adds no new runtime release gate.
