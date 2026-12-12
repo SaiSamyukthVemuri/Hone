@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { reminderWindowIso } from "./reminder-schedule";
+import { smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 
 export const REMINDER_SCAN_PASSES = ["email24h", "email2h", "sms24h", "sms2h"] as const;
 export type ReminderScanPass = (typeof REMINDER_SCAN_PASSES)[number];
@@ -181,7 +182,8 @@ type BatchResult = {
   failure?: { stage: ScanFailureStage; category: ScanFailureCategory; sqlState?: string };
 };
 function currentWindow(pass: ReminderScanPass, now: number): Window {
-  return reminderWindowIso(pass.endsWith("24h") ? "24h" : "2h", now);
+  const kind = pass.endsWith("24h") ? "24h" : "2h";
+  return pass.startsWith("sms") ? smsReminderScanWindowIso(kind, now) : reminderWindowIso(kind, now);
 }
 function compare(a: ReminderScanCursor, b: ReminderScanCursor): number {
   const left = micros(a.startsAt), right = micros(b.startsAt);

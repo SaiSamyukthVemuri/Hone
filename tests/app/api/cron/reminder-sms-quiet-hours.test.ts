@@ -159,4 +159,22 @@ describe("HON-233: reminder texts respect 8 AM to 9 PM in the studio's own timez
     expect(twilio).not.toHaveBeenCalled();
     expect(logs.filter((l) => l.includes("sms_reminder_quiet_hours_skipped"))).toHaveLength(1);
   });
+  it("Sam, 11 Dec: a 2h reminder whose only allowed time is the evening before (7:30 AM appointment) is skipped, never sent at 9 PM, and the reason is logged once", async () => {
+    setup("2h", "America/Toronto", "2026-12-14T12:30:00.000Z");
+    expect(await firstSend("2026-12-13T22:00:00.000Z", "2026-12-14T12:30:00.000Z")).toBeNull();
+    expect(twilio).not.toHaveBeenCalled();
+    const skipped = logs.filter((l) => l.includes("sms_reminder_quiet_hours_skipped"));
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toMatch(/"skip_reason":"previous_evening_only"/);
+    expect(skipped[0]).not.toMatch(/604-555-0199|"Client"|Willow/);
+  });
+  it("a moved reminder is sent once and its planned time and reason are logged", async () => {
+    setup("2h", "America/Toronto", "2026-12-14T13:30:00.000Z");
+    await firstSend("2026-12-14T05:00:00.000Z", "2026-12-14T13:30:00.000Z");
+    for (const t of ["2026-12-14T13:15:00.000Z"]) expect(await scanAt(t)).toBe(0);
+    expect(twilio).toHaveBeenCalledTimes(1);
+    const moved = logs.filter((l) => l.includes("sms_reminder_quiet_hours_moved"));
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatch(/"reason":"moved_later".*"planned_send_at":"2026-12-14T13:00:00.000Z"|"planned_send_at":"2026-12-14T13:00:00.000Z".*"reason":"moved_later"/);
+  });
 });

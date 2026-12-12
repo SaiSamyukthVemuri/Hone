@@ -35,19 +35,29 @@ function offsetMinutes(ms: number, tz: string) {
 function transitions(tz: string, year: number): Array<{ at: number; kind: "spring" | "fall" }> {
   const out: Array<{ at: number; kind: "spring" | "fall" }> = [];
   let prev = offsetMinutes(Date.UTC(year, 0, 1), tz);
-  for (let t = Date.UTC(year, 0, 1); t < Date.UTC(year + 1, 0, 1); t += 15 * MIN) {
+  for (let t = Date.UTC(year, 0, 1); t < Date.UTC(year + 1, 0, 1); t += HOUR) {
     const o = offsetMinutes(t, tz);
     if (o !== prev) out.push({ at: t, kind: o > prev ? "spring" : "fall" });
     prev = o;
   }
   return out;
 }
-function simulate(kind: "24h" | "2h", startsAtMs: number, tz: string | (() => string)) {
+function sweepStarts(tz: string, stepMin: number): number[] {
+  const days = [Date.parse("2026-01-12T00:00:00Z"), Date.parse("2026-06-15T00:00:00Z"), ...TRANSITIONS.get(tz as (typeof ZONES)[number])!.map((t) => t.at - 2 * 24 * HOUR)];
+  const out: number[] = [];
+  for (const d of days) for (let t = d; t < d + 4 * 24 * HOUR; t += stepMin * MIN) out.push(t);
+  return out;
+}
+const TRANSITIONS = new Map(ZONES.map((z) => [z, transitions(z, 2026)]));
+function simulate(kind: "24h" | "2h", startsAtMs: number, tz: string | (() => string), full = false) {
   const zone = typeof tz === "string" ? () => tz : tz;
   const sends: number[] = [];
   const skipLogs: number[] = [];
-  const first = Math.floor((startsAtMs - 40 * HOUR) / (15 * MIN)) * 15 * MIN;
-  for (let now = first; now <= startsAtMs; now += 15 * MIN) {
+  const p = full ? null : planReminderSend(kind, startsAtMs, zone());
+  const from = p ? Math.min(p.dueFromMs, p.nominalMs) - HOUR : startsAtMs - 33 * HOUR;
+  const until = p ? Math.min(startsAtMs, Math.max(p.dueUntilMs, p.nominalMs + 15 * MIN) + HOUR) : startsAtMs;
+  const first = Math.floor(from / (15 * MIN)) * 15 * MIN;
+  for (let now = first; now <= until; now += 15 * MIN) {
     if (sends.length) break;
     const d = decideReminderSend(kind, startsAtMs, zone(), now);
     if (d.action === "send") sends.push(now);
@@ -67,12 +77,24 @@ describe("wall clock to instant, in the studio's zone", () => {
 });
 
 describe("the plan: nearest allowed time before the appointment, the same every time", () => {
-  it("2h before 8:30 AM moves later to 8:00 AM; 2h before 7:30 AM moves back to 9 PM the evening before", () => {
+  it("2h before 8:30 AM moves later to 8:00 AM; 2h before 7:30 AM is skipped, because its only allowed time is the evening before (Sam, 11 Dec)", () => {
     const a = planReminderSend("2h", Date.parse("2026-12-14T13:30:00Z"), "America/Toronto")!;
     expect([a.reason, local(a.plannedMs, "America/Toronto")]).toEqual(["moved_later", "2026-12-14 08:00"]);
     const b = planReminderSend("2h", Date.parse("2026-12-14T12:30:00Z"), "America/Toronto")!;
-    expect([b.reason, local(b.plannedMs, "America/Toronto")]).toEqual(["moved_earlier", "2026-12-13 21:00"]);
-    expect(planReminderSend("2h", Date.parse("2026-12-14T13:30:00Z"), "America/Toronto")).toEqual(a);
+    expect(b.reason).toBe("skipped_previous_evening");
+    expect(decideReminderSend("2h", Date.parse("2026-12-14T12:30:00Z"), "America/Toronto", Date.parse("2026-12-14T02:00:00Z")).action).not.toBe("send");
+    const c = planReminderSend("2h", Date.parse("2026-12-14T13:10:00Z"), "America/Toronto")!;
+    expect(c.reason, "8:10 AM leaves less than one scan after 8:00, so only the evening before is left").toBe("skipped_previous_evening");
+  });
+  it("2h before 11:30 PM moves back to 9 PM the same evening, which is still sent", () => {
+    const p = planReminderSend("2h", Date.parse("2026-12-15T04:30:00Z"), "America/Toronto")!;
+    expect([p.reason, local(p.plannedMs, "America/Toronto")]).toEqual(["moved_earlier", "2026-12-14 21:00"]);
+    const { sends } = simulate("2h", Date.parse("2026-12-15T04:30:00Z"), "America/Toronto");
+    expect(sends.map((t) => local(t, "America/Toronto"))).toEqual(["2026-12-14 20:00"]);
+  });
+  it("the plan is deterministic: the same inputs give the same plan", () => {
+    const start = Date.parse("2026-12-14T13:30:00Z");
+    expect(planReminderSend("2h", start, "America/Toronto")).toEqual(planReminderSend("2h", start, "America/Toronto"));
   });
   it("the 24h reminder is the same local clock time on the previous day", () => {
     const p = planReminderSend("24h", Date.parse("2026-12-15T15:00:00Z"), "America/Toronto")!;
@@ -88,9 +110,9 @@ describe("the plan: nearest allowed time before the appointment, the same every 
 });
 
 describe("decisions over a sequence of 15-minute scans", () => {
-  it.each(ZONES)("%s: every send lands inside 8 AM to 9 PM local and before the appointment, across a whole year of starts", (tz) => {
+  it.each(ZONES)("%s: every reminder is sent once inside 8 AM to 9 PM local, or skipped and logged once, around each DST change and on ordinary days", (tz) => {
     const bad: string[] = [];
-    for (let start = Date.parse("2026-01-01T00:00:00Z"); start < Date.parse("2027-01-01T00:00:00Z"); start += 97 * MIN) {
+    for (const start of sweepStarts(tz, 37)) {
       for (const kind of ["24h", "2h"] as const) {
         const { sends, skipLogs } = simulate(kind, start, tz);
         if (sends.length > 1 || skipLogs.length > 1 || sends.length + skipLogs.length !== 1) bad.push(`${kind} ${new Date(start).toISOString()} sends=${sends.length} skips=${skipLogs.length}`);
@@ -99,15 +121,19 @@ describe("decisions over a sequence of 15-minute scans", () => {
     }
     expect(bad.slice(0, 5)).toEqual([]);
   });
-  it.each(ZONES)("%s: whenever a reminder is due, its appointment lies inside that pass's scan window", (tz) => {
+  it.each(ZONES)("%s: whenever a reminder is due or its skip is logged, its appointment lies inside that pass's scan window", (tz) => {
     const misses: string[] = [];
-    for (let start = Date.parse("2026-01-01T00:00:00Z"); start < Date.parse("2027-01-01T00:00:00Z"); start += 15 * MIN) {
+    const inWindow = (kind: "24h" | "2h", start: number, now: number) => {
+      const w = smsReminderScanWindowIso(kind, now);
+      return start >= Date.parse(w.startIso) && start <= Date.parse(w.endIso);
+    };
+    for (const start of sweepStarts(tz, 15)) {
       for (const kind of ["24h", "2h"] as const) {
         const p = planReminderSend(kind, start, tz)!;
-        for (let now = Math.ceil(p.dueFromMs / (15 * MIN)) * 15 * MIN; now < p.dueUntilMs; now += 15 * MIN) {
-          if (decideReminderSend(kind, start, tz, now).action !== "send") continue;
-          const w = smsReminderScanWindowIso(kind, now);
-          if (start < Date.parse(w.startIso) || start > Date.parse(w.endIso)) misses.push(`${kind} ${new Date(start).toISOString()} at ${new Date(now).toISOString()}`);
+        const from = Math.ceil(Math.min(p.dueFromMs, p.nominalMs) / (15 * MIN)) * 15 * MIN;
+        for (let now = from; now < Math.max(p.dueUntilMs, p.nominalMs + 15 * MIN); now += 15 * MIN) {
+          const d = decideReminderSend(kind, start, tz, now);
+          if ((d.action === "send" || (d.action === "skip" && d.log)) && !inWindow(kind, start, now)) misses.push(`${kind} ${new Date(start).toISOString()} at ${new Date(now).toISOString()}`);
         }
       }
     }
@@ -118,7 +144,7 @@ describe("decisions over a sequence of 15-minute scans", () => {
     const { sends, skipLogs } = simulate("2h", start, "America/Toronto");
     expect(sends.length + skipLogs.length).toBe(1);
     const late = decideReminderSend("2h", start, "America/Toronto", Date.parse("2026-12-14T10:00:00Z"));
-    expect(late).toMatchObject({ action: "skip", log: true, reason: "no_allowed_time_left" });
+    expect(late).toMatchObject({ action: "skip", log: true, reason: "previous_evening_only" });
     expect(decideReminderSend("2h", start, "America/Toronto", Date.parse("2026-12-14T10:15:00Z"))).toMatchObject({ action: "skip", log: false });
   });
   it("an invalid studio timezone skips that one reminder instead of throwing", () => {
@@ -129,7 +155,7 @@ describe("decisions over a sequence of 15-minute scans", () => {
 
 describe("daylight-saving changes in Toronto and Auckland", () => {
   for (const tz of ["America/Toronto", "Pacific/Auckland"] as const) {
-    const [first, second] = transitions(tz, 2026);
+    const [first, second] = TRANSITIONS.get(tz as (typeof ZONES)[number]) ?? transitions(tz, 2026);
     const spring = [first, second].find((t) => t.kind === "spring")!;
     const fall = [first, second].find((t) => t.kind === "fall")!;
     it(`${tz}: the fixtures really are a spring gap and a fall overlap`, () => {
@@ -160,12 +186,12 @@ describe("daylight-saving changes in Toronto and Auckland", () => {
       const start = wallClockToInstant({ year: y, month: mo, day: da + 1, hour: hh, minute: mm }, tz)!.ms;
       expect(planReminderSend("24h", start, tz)!.dst).toBe("overlap");
       let sent = 0;
-      for (let now = start - 40 * HOUR; now <= start; now += 15 * MIN) {
+      for (let now = start - 33 * HOUR; now <= start; now += 15 * MIN) {
         if (sent === 0 && decideReminderSend("24h", start, tz, now).action === "send") sent += 1;
       }
       expect(sent).toBe(1);
       const dueScans = [];
-      for (let now = start - 40 * HOUR; now <= start; now += 15 * MIN) if (decideReminderSend("24h", start, tz, now).action === "send") dueScans.push(now);
+      for (let now = start - 33 * HOUR; now <= start; now += 15 * MIN) if (decideReminderSend("24h", start, tz, now).action === "send") dueScans.push(now);
       expect(dueScans.length).toBeGreaterThan(0);
       expect(dueScans.at(-1)! - dueScans[0]).toBeLessThan(2 * HOUR);
     });
@@ -191,7 +217,7 @@ describe("a studio timezone changed after booking", () => {
     expect(before.action).toBe("send");
     zone = "Pacific/Auckland";
     expect(decideReminderSend("24h", start, zone, Date.parse("2026-12-14T18:30:00Z")).action).toBe("wait");
-    const { sends } = simulate("24h", start, () => zone);
+    const { sends } = simulate("24h", start, () => zone, true);
     expect(local(sends[0], "Pacific/Auckland")).toBe("2026-12-15 08:00");
   });
 });

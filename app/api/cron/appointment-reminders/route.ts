@@ -35,6 +35,8 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
+import { decideReminderSend, describeReminderPlan } from "@/lib/sms/reminder-quiet-hours";
+import { safeLog } from "@/lib/logging/safe-log";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, type SentColumn, type AttemptsColumn } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
@@ -416,6 +418,22 @@ async function sendSmsReminderPass(opts: {
   if (!appt.client.sms_consent_at) return;
   if (appt.client.sms_opted_out_at) return;
 
+  const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
+  if (quiet.action === "wait") return;
+  if (quiet.action === "skip") {
+    if (quiet.log) {
+      stats.skipped += 1;
+      safeLog.info(JSON.stringify({
+        event: "sms_reminder_quiet_hours_skipped", appointment_id: appt.id, studio_id: appt.studio_id, skip_reason: quiet.reason,
+        ...(quiet.plan ? describeReminderPlan(quiet.plan) : { reminder_kind: opts.kind, timezone: appt.studio.timezone }),
+      }));
+    }
+    return;
+  }
+  if (quiet.plan.reason !== "in_hours") {
+    safeLog.info(JSON.stringify({ event: "sms_reminder_quiet_hours_moved", appointment_id: appt.id, studio_id: appt.studio_id, ...describeReminderPlan(quiet.plan) }));
+  }
+
   const { data: freshSms } = await admin
     .from("appointments")
     .select("status")
@@ -476,7 +494,7 @@ async function sendSmsReminderPass(opts: {
   const result = await sendFn({
     admin,
     appointmentId: appt.id,
-    window: { startIso: opts.windowStartIso, endIso: opts.windowEndIso },
+    window: { startIso: appt.starts_at, endIso: appt.starts_at },
     timezone: appt.studio.timezone,
     studio: { ...appt.studio, ...currentStudio },
     client: currentClient,

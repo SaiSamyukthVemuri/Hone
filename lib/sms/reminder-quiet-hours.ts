@@ -12,7 +12,7 @@ const IN_HOURS_SLACK: Record<QuietHoursReminderKind, number> = { "24h": HOUR, "2
 
 export const SMS_REMINDER_SCAN_MINUTES: Record<QuietHoursReminderKind, { start: number; end: number }> = {
   "24h": { start: 16 * 60, end: 32 * 60 },
-  "2h": { start: 0, end: 15 * 60 },
+  "2h": { start: 0, end: 5 * 60 },
 };
 
 export function smsReminderScanWindowIso(kind: QuietHoursReminderKind, nowMs: number): { startIso: string; endIso: string } {
@@ -49,8 +49,8 @@ export function wallClockToInstant(wall: WallClock, timeZone: string): { ms: num
   const f = formatter(timeZone);
   if (!f) return null;
   const target = asUtc(wall);
-  const before = offsetAt(target - 12 * HOUR, f);
-  const after = offsetAt(target + 12 * HOUR, f);
+  const before = offsetAt(target - 24 * HOUR, f);
+  const after = offsetAt(target + 24 * HOUR, f);
   const hits = [...new Set([before, after])].map((o) => target - o).filter((ms) => asUtc(wallAt(ms, f)) === target).sort((a, b) => a - b);
   if (hits.length === 0) return { ms: target - before, resolution: "gap" };
   return { ms: hits[0], resolution: hits.length > 1 ? "overlap" : "exact" };
@@ -70,6 +70,11 @@ function atLocal(dayOf: number, f: Intl.DateTimeFormat, timeZone: string, dayShi
   )!.ms;
 }
 
+function localDay(ms: number, f: Intl.DateTimeFormat): string {
+  const w = wallAt(ms, f);
+  return `${w.year}-${w.month}-${w.day}`;
+}
+
 export type ReminderPlan = {
   kind: QuietHoursReminderKind;
   timezone: string;
@@ -78,7 +83,7 @@ export type ReminderPlan = {
   plannedMs: number;
   dueFromMs: number;
   dueUntilMs: number;
-  reason: "in_hours" | "moved_later" | "moved_earlier";
+  reason: "in_hours" | "moved_later" | "moved_earlier" | "skipped_previous_evening";
   dst: DstResolution;
 };
 
@@ -110,8 +115,11 @@ export function planReminderSend(kind: QuietHoursReminderKind, startsAtMs: numbe
   }
   const later = atLocal(nominalMs, f, timeZone, m >= ALLOWED_UNTIL_MINUTE ? 1 : 0, ALLOWED_FROM_MINUTE);
   const earlier = atLocal(nominalMs, f, timeZone, m < ALLOWED_FROM_MINUTE ? -1 : 0, ALLOWED_UNTIL_MINUTE);
-  if (later < startsAtMs && later - nominalMs < nominalMs - earlier) {
+  if (later + SCAN_TICK <= startsAtMs && later - nominalMs < nominalMs - earlier) {
     return { ...base, plannedMs: later, dueFromMs: later, dueUntilMs: Math.min(later + SHIFTED_SLACK, startsAtMs), reason: "moved_later" };
+  }
+  if (kind === "2h" && localDay(earlier, f) !== localDay(startsAtMs, f)) {
+    return { ...base, plannedMs: earlier, dueFromMs: nominalMs, dueUntilMs: nominalMs, reason: "skipped_previous_evening" };
   }
   return { ...base, plannedMs: earlier, dueFromMs: earlier - SHIFTED_SLACK, dueUntilMs: earlier, reason: "moved_earlier" };
 }
@@ -119,14 +127,24 @@ export function planReminderSend(kind: QuietHoursReminderKind, startsAtMs: numbe
 export type ReminderSendDecision =
   | { action: "send"; plan: ReminderPlan }
   | { action: "wait"; plan: ReminderPlan }
-  | { action: "skip"; reason: "no_allowed_time_left"; log: boolean; plan: ReminderPlan }
+  | { action: "skip"; reason: "no_allowed_time_left" | "previous_evening_only"; log: boolean; plan: ReminderPlan }
   | { action: "skip"; reason: "appointment_started"; log: false; plan: ReminderPlan }
   | { action: "skip"; reason: "invalid_timezone"; log: true; plan: null };
 
+let lastPlan: { key: string; plan: ReminderPlan | null } | null = null;
+function cachedPlan(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string): ReminderPlan | null {
+  const key = `${kind}|${startsAtMs}|${timeZone}`;
+  if (lastPlan?.key !== key) lastPlan = { key, plan: planReminderSend(kind, startsAtMs, timeZone) };
+  return lastPlan.plan;
+}
+
 export function decideReminderSend(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string, nowMs: number): ReminderSendDecision {
-  const plan = planReminderSend(kind, startsAtMs, timeZone);
+  const plan = cachedPlan(kind, startsAtMs, timeZone);
   if (!plan) return { action: "skip", reason: "invalid_timezone", log: true, plan: null };
   if (nowMs >= startsAtMs) return { action: "skip", reason: "appointment_started", log: false, plan };
+  if (plan.reason === "skipped_previous_evening") {
+    return { action: "skip", reason: "previous_evening_only", log: nowMs >= plan.nominalMs && nowMs < plan.nominalMs + SCAN_TICK, plan };
+  }
   const f = formatter(timeZone)!;
   const m = minuteOfDay(nowMs, f);
   const nowAllowed = m >= ALLOWED_FROM_MINUTE && m < ALLOWED_UNTIL_MINUTE;
