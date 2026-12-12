@@ -788,7 +788,7 @@ describe("SMS-04 — the join text is asked for once, and only for a new Yes", (
       "rpc:join_new_client_waitlist_with_phone_and_sms_answer",
       "rpc:claim_waitlist_join_ack_sms",
       "send:studio",
-      "rpc:waitlist_sms_reconsent_entry",
+      "rpc:resolve_approved_studio_sms_sender",
       "send:client",
     ]);
   });
