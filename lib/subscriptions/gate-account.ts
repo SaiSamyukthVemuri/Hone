@@ -25,7 +25,9 @@ export async function readGateAccount(supabase: GateSupabase, userId: string): P
       invitation.data && typeof invitation.data === "object"
         ? (invitation.data as { status?: unknown; role?: unknown; studio_name?: unknown })
         : null;
-    if (status?.status === "no_invitation") return { receptionist: false, receptionistKind: null, ownerInvitationStudio: null };
+    // Constraint: 'ambiguous' (2+ pending invitations) is not a membership; the signup command decides.
+    if (status?.status === "no_invitation" || status?.status === "ambiguous")
+      return { receptionist: false, receptionistKind: null, ownerInvitationStudio: null };
     if (status?.status !== "ok") return UNKNOWN;
     if (status.role === "receptionist") return { receptionist: true, receptionistKind: "invitation", ownerInvitationStudio: null };
     return {
