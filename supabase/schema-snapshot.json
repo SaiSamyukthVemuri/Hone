@@ -3,7 +3,7 @@
   "migrations": {
     "count": 325,
     "last": "0458_studio_sms_toll_free_approval.sql",
-    "sha256": "f9370aa30e83ffdffcf0d9a1d2110f78a560c7eefb45aadc883f0a52175fa382"
+    "sha256": "36477dcce0fa473229f83ec6174e9520bf450a09144ae42d9c21480a7c30ffd1"
   },
   "public": {
     "tables": [
@@ -110,6 +110,7 @@
       "sms_legacy_stop_attribution",
       "sms_outbound_messages",
       "sms_platform_numbers",
+      "sms_shared_stop_carries",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
