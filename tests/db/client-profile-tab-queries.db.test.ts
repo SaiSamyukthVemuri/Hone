@@ -179,7 +179,8 @@ const EXPECTED: Record<string, Record<string, number>> = {
     appointments: 3, // the stats' two bounded reads + the Sessions list
     treatment_goals: 1,
   },
-  photos: { ...ALWAYS, ...STATS },
+  // HON-69 Photos tab: the treatment photos page's own loader (one treatment_images read, its photo-consent read).
+  photos: { ...ALWAYS, ...STATS, treatment_images: 1, consent_form_templates: 1 },
   // Notes: personal notes and the (shared) pinned notes, plus what the Treatment tab held (Chloe,
   // 6 Dec 2026: one "Notes" tab): plans + consultation / skin-hair notes + budget.
   notes: {
@@ -209,7 +210,17 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_consent_signatures: 1,
   },
   // HON-69: the Health & Forms summary shows the consent status, so Health reads the consent templates and signatures.
-  health: { ...ALWAYS, ...STATS, client_intake_forms: 1, consent_form_templates: 1, client_consent_signatures: 1 },
+  // HON-69 Health tab (approved design): the current intake plus the latest submitted one for Intake history (2 intake
+  // reads), and the Consultation and Skin & hair panels from getClinicalNotesSummary (2 notes reads + 2 author lookups).
+  health: {
+    ...ALWAYS,
+    ...STATS,
+    client_intake_forms: 2,
+    consent_form_templates: 1,
+    client_consent_signatures: 1,
+    client_clinical_notes: 2,
+    practitioners: 4,
+  },
   // Billing (owner only): card on file and the card-authorization state.
   billing: {
     ...ALWAYS,
@@ -224,6 +235,19 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // (resolveStudioPlatform -> readAccountBinding, via studio-publishable-key) reads that table ONCE as well: a studio created before #1821 can be
     // US-stamped with a CA-owned account, and its card form needs the CA key. One bounded read of one studio's rows, Billing only.
     studio_payment_settings: 1,
+    // HON-69 Billing metrics and payment history: loadOwnerClientStatement (view=history), the same loader and owner
+    // gate as the client statement page. Its reads, counted as that loader makes them:
+    appointments: 3,
+    clients: 2,
+    sessions: 2,
+    studio_payment_jurisdictions: 2,
+    appointment_settlements: 1,
+    manual_fee_charge_attempts: 1,
+    payment_charge_attempts: 3,
+    payment_refund_reviews: 1,
+    payment_refunds: 1,
+    visit_bills: 1,
+    visit_external_payments: 1,
   },
 };
 
@@ -243,11 +267,19 @@ const TAB_EXCLUSIVE: Record<string, string> = {
   studio_payment_jurisdictions: "billing",
   studio_payment_settings: "billing",
   imported_treatment_memories: "overview",
+  treatment_images: "photos",
+  appointment_settlements: "billing",
+  manual_fee_charge_attempts: "billing",
+  payment_charge_attempts: "billing",
+  payment_refund_reviews: "billing",
+  payment_refunds: "billing",
+  visit_bills: "billing",
+  visit_external_payments: "billing",
 };
 
 const SESSION_BLOCK_PROJECTIONS = [
-  "id,session_id,sort_order,block_name,primary_area,side,custom_area_detail,mode,apilus_modality,energy_level,minutes_performed,probe_label,probe_lot_number,tolerance_rating,reaction_type,reaction_notes,caution_for_next_session,caution_note,electrolysis_entries(observation_chips,deleted_at)",
-  "id,session_id,primary_area,side,block_name,mode,apilus_modality,energy_level,machine_frequency,probe_label,minutes_performed,tolerance_rating,reaction_type,caution_for_next_session,caution_note,electrolysis_entries(hairs_treated,observation_chips,deleted_at)",
+  "id,session_id,sort_order,block_name,primary_area,side,custom_area_detail,mode,apilus_modality,energy_level,minutes_performed,machine_profile_id,machine_mode_key,studio_machine_id,probe_label,probe_lot_number,tolerance_rating,reaction_type,reaction_notes,caution_for_next_session,caution_note,electrolysis_entries(observation_chips,deleted_at)",
+  "id,session_id,primary_area,side,block_name,mode,apilus_modality,energy_level,machine_frequency,machine_profile_id,machine_mode_key,studio_machine_id,probe_label,minutes_performed,tolerance_rating,reaction_type,caution_for_next_session,caution_note,electrolysis_entries(hairs_treated,observation_chips,deleted_at)",
 ];
 
 let clientId = "";
@@ -404,7 +436,8 @@ describe("Client Profile — real per-tab query behaviour", () => {
     const overview = tally(await requestsFor("overview"));
     expect(overview.client_intake_forms).toBe(2);
     expect(overview.client_portal_messages).toBeUndefined();
-    expect(tally(await requestsFor("health")).client_intake_forms).toBe(1);
+    // Health: the current intake plus the latest submitted one for its Intake history panel (HON-69).
+    expect(tally(await requestsFor("health")).client_intake_forms).toBe(2);
     expect(tally(await requestsFor("messages")).client_portal_messages).toBe(1);
   }, 30_000);
 
