@@ -31,7 +31,7 @@ export async function readWaitlistStartOutcome(admin: SupabaseClient, phone: str
   const to = normalizePhoneForSms(sender);
   if (!e164 || !to) return NOTHING;
   try {
-    const { data, error } = await admin.rpc("waitlist_start_reply_entries", { p_sender: to });
+    const { data, error } = await admin.rpc("waitlist_start_reply_entries", { p_sender: to, p_phone: e164 });
     if (error || !Array.isArray(data)) return { ok: false };
     const agreed = (data as Row[]).filter(
       (r) =>
