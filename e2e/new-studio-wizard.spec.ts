@@ -135,6 +135,9 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#slug").fill(slug);
     await page.locator("#owner_display_name").fill("T Owner");
     await page.locator("#owner_email").fill(`no-tz-${runId}@harness.local`);
+    await page.getByLabel("Payment country and currency").selectOption("US");
+    await page.getByLabel("Billing arrangement").selectOption("pilot_agreement");
+    await page.getByLabel("Plan", { exact: true }).selectOption("solo");
     await expect(page.locator("#timezone")).toHaveValue("");
     await page.locator("#timezone").evaluate((el: HTMLSelectElement) => el.removeAttribute("required"));
     await page
