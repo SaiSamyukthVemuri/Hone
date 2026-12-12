@@ -54,7 +54,7 @@ describe("the waitlist notice beside the stored v2 question", () => {
   it("names the studio as sender, frequency, rates, HELP/STOP, consent scope, the broader STOP scope and not-a-condition", () => {
     expect(n).toContain("Texts come from the studio you are joining, about this waitlist only");
     expect(n).not.toMatch(/from Hone|Hone on behalf/);
-    expect(n).toContain("A STOP sent to any studio that uses Hone also stops waitlist texts from every studio that uses Hone.");
+    expect(n).toContain("A STOP stops texts from the number you send it to, waitlist texts included. A START to that same number turns them back on.");
     expect(n).toContain("one text when you join and one for each invitation to book");
     expect(n).toContain("Msg & data rates may apply");
     expect(n).toContain("Reply HELP for help, STOP to opt out");

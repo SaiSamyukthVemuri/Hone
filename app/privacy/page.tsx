@@ -569,14 +569,14 @@ export default function PrivacyPolicyPage() {
         held in any one studio&rsquo;s or client&rsquo;s file. It stays when a
         studio archives or deletes a client record, when a client record is
         erased, and when a studio closes, because it is what stops texts to
-        you again: appointment texts from that studio&rsquo;s number, and
-        waitlist texts from every studio, including if your number is later
-        added to a new client or waitlist record. Replying START to the same
-        studio number lifts the block for appointment texts from that number
-        you have already agreed to receive; it does not turn waitlist texts
-        back on, it does not delete the record, and it does not give consent
-        you did not give. Waitlist invitations then come by email only; contact
-        the studio to ask for texts.
+        you again from the number you replied to, appointment and waitlist
+        texts alike, including if your number is later added to a new client
+        or waitlist record. Replying START to that same number lifts the block
+        for texts from that number you have already agreed to receive,
+        appointment and waitlist texts alike; it does not delete the record,
+        and it does not give consent you did not give. Because the record
+        exists, we never send a verification code by text to a phone that has
+        ever replied STOP, even after a START; you can use email instead.
       </P>
       <P>
         We keep this record for as long as Hone sends text messages and do not

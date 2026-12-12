@@ -620,6 +620,29 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
       expect(await blocked(q, C, client, own.phone)).toBe(false);
     });
   });
+  it("review P2: the carry runs once, at the move; a shared-number STOP after the move is not copied on the next binding refresh", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const before = randomNanpTestNumber("555");
+      const after = randomNanpTestNumber("555");
+      await textedBefore(q, C);
+      await keyword(q, sh, before, "stop");
+      const own = await approve(q, C);
+      expect(await blocked(q, C, before, own.phone)).toBe(true);
+      expect(await keyword(q, sh, after, "stop")).toBe("recorded");
+      await q(`update public.studio_sms_sender_campaign_bindings set campaign_status = 'verified' where sender_id = $1`, [own.id]);
+      await setStatus(q, own.id, "pending");
+      await setStatus(q, own.id, "verified");
+      expect(await blocked(q, C, after, own.phone)).toBe(false);
+      expect(await blocked(q, C, after, sh)).toBe(true);
+      expect(await blocked(q, C, before, own.phone)).toBe(true);
+      const carried = (await q(
+        `select count(*)::int as n from public.sms_keyword_events where sender_e164 = $1 and source = 'carried_from_shared'`,
+        [own.phone],
+      )).rows[0]!.n;
+      expect(carried).toBe(1);
+    });
+  });
   it("a STOP the client lifted on the shared number before the move does not carry", async () => {
     await inTx(async (q) => {
       const sh = await shared(q);
