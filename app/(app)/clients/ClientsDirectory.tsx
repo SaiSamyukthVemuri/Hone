@@ -6,6 +6,7 @@ import { UnarchiveRowControl } from "./UnarchiveRowControl";
 import { OverviewFrame } from "./OverviewFrame";
 import { formatStudioDate, formatStudioDateTime } from "@/lib/clients/last-visit";
 import { NAME_ON_FILE_LABEL } from "@/lib/clients/directory-rules";
+import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import type { LastVisitFilter } from "@/lib/clients/last-visit-filter";
 import {
   directoryHref,
@@ -182,6 +183,18 @@ export function lastVisitCell(
   return timeZone ? { kind: "at", iso: at, label: formatStudioDate(at, timeZone) } : { kind: "at", iso: at };
 }
 
+function ClientInitials({ name }: { name: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="client-row-initials"
+      className="flex size-9 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-xs font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
+    >
+      {clientAvatarInitials(name)}
+    </span>
+  );
+}
+
 function IntakePill({ state }: { state: IntakeState }) {
   return (
     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${INTAKE_TONE[state]}`}>
@@ -209,12 +222,15 @@ function DirectoryRowView({
   return (
     <li id={`client-${row.id}`}>
       <div className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-3 py-3 text-sm hover:bg-neutral-50 lg:gap-4 dark:hover:bg-neutral-900 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS} ${selected ? "bg-neutral-50 dark:bg-neutral-900" : ""}`}>
-        <div className="min-w-0">
-          <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="static! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset hover:underline">
-            {row.displayName}
-          </PendingLink>
-          {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}
-          {row.nameOnFile && <div className="text-xs text-neutral-500">{NAME_ON_FILE_LABEL}</div>}
+        <div className="flex min-w-0 items-center gap-3">
+          <ClientInitials name={row.displayName} />
+          <div className="min-w-0">
+            <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="static! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset hover:underline">
+              {row.displayName}
+            </PendingLink>
+            {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}
+            {row.nameOnFile && <div className="text-xs text-neutral-500">{NAME_ON_FILE_LABEL}</div>}
+          </div>
         </div>
         <div className="hidden min-w-0 break-words text-neutral-600 lg:block dark:text-neutral-400">
           <span className="sr-only">Contact: </span>
@@ -223,26 +239,26 @@ function DirectoryRowView({
           {!row.email && !row.phone && "No contact on file"}
         </div>
         {archived ? (
-          <div className="col-start-1 text-xs text-neutral-600 lg:col-start-auto dark:text-neutral-400">
+          <div className="col-start-1 pl-12 text-xs text-neutral-600 lg:col-start-auto lg:pl-0 dark:text-neutral-400">
             <span className="lg:sr-only">Archived </span>
             {row.archivedAt && <FormattedDateTime iso={row.archivedAt} />}
           </div>
         ) : (
           <>
-            <div className="hidden text-neutral-600 lg:block dark:text-neutral-400">
-              <span className="sr-only">Last visit: </span>
+            <div className="col-start-1 pl-12 text-neutral-600 lg:col-start-auto lg:pl-0 dark:text-neutral-400">
+              <span className="text-xs text-neutral-500 lg:sr-only">Last visit: </span>
               <LastVisitText cell={lastVisitCell(lastVisits, row.id, timeZone)} />
             </div>
-            <div className="col-start-1 text-neutral-700 lg:col-start-auto dark:text-neutral-300">
+            <div className="col-start-1 pl-12 text-neutral-700 lg:col-start-auto lg:pl-0 dark:text-neutral-300">
               <span className="text-xs text-neutral-500 lg:sr-only">Next appointment: </span>
               <NextCell row={row} timeZone={timeZone} />
             </div>
-            <div className="col-start-1 lg:col-start-auto">
-              <span className="sr-only">Intake: </span><IntakePill state={row.intake} />
+            <div className="col-start-1 pl-12 lg:col-start-auto lg:pl-0">
+              <span className="text-xs text-neutral-500 lg:sr-only">Intake: </span><IntakePill state={row.intake} />
             </div>
           </>
         )}
-        <div className="relative col-start-2 row-start-1 row-span-3 flex flex-col items-end lg:col-auto lg:row-auto lg:flex-row lg:items-center lg:justify-end">
+        <div className="relative col-start-2 row-start-1 row-span-4 flex flex-col items-end lg:col-auto lg:row-auto lg:flex-row lg:items-center lg:justify-end">
           <PendingLink
             id={overviewRowLinkId(row.id)}
             href={selected ? href(state) : href(state, { client: row.id })}
