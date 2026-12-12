@@ -19,7 +19,7 @@ let provider: FakeSmsProvisioningProvider;
 let store: InMemoryProvisioningStore;
 let fetchMock: ReturnType<typeof vi.fn>;
 const saved: Record<string, string | undefined> = {};
-const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID"];
+const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID", "HONE_SMS_STUDIO_ALLOWLIST"];
 const ctx = (): PickerContext => ({
   actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Willow" },
   env: PICKER_ENV,
@@ -67,6 +67,9 @@ function admin(senderRows: unknown[], keywords: Array<Record<string, string | nu
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { phone: "+16475550123", purposes: BOTH, unworded_consent: false, keywords }, error: null });
       }
+      if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
+      if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
+      if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
       return Promise.resolve({ data: true, error: null });
     },
   } as unknown as SupabaseClient;
@@ -92,6 +95,7 @@ beforeEach(async () => {
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = "+15550001111";
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+  delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
   fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: SID }), { status: 201 })));
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -118,9 +122,16 @@ afterEach(() => {
   }
 });
 describe("a picker-assigned sender, before and after approval", () => {
-  it("active but not yet campaign-verified: no approved sender, nothing is sent", async () => {
+  it("active but not yet campaign-verified, studio not on a SET allowlist: no approved sender, nothing is sent", async () => {
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = "33333333-3333-4333-8333-333333333333";
     expect(await send(admin(approvedRows(false)))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("active but not yet campaign-verified, allowlist unset: the studio keeps texting from the shared sender, never its unverified picked number", async () => {
+    expect(await send(admin(approvedRows(false)))).toEqual({ ok: true, messageSid: SID });
+    expect(sentForm().get("From")).toBe(process.env.TWILIO_FROM_NUMBER);
+    expect(sentForm().get("From")).not.toBe(CHOSEN);
+    expect(sentForm().get("MessagingServiceSid")).toBeNull();
   });
   it("once verified: the text leaves From the picked number, through the picked number's own Messaging Service", async () => {
     expect(await send(admin(approvedRows(true)))).toEqual({ ok: true, messageSid: SID });

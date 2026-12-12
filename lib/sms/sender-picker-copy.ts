@@ -7,11 +7,14 @@ export const PICKER_CONSENT_WORDING = {
     "My studio is the sender of these texts. Hone sends them through this number only to clients who agreed to them with my studio (on my booking form, on my waitlist form, or in a record I make of consent given outside Hone), only for appointments and waitlist, and never marketing. Hone stops them when a client replies STOP.",
 } as const;
 
-export function pickerVisibility(tone: string): "picker" | "already_has_sender" | "in_progress" | "unavailable" {
+export function pickerVisibility(
+  tone: string,
+  provisioning: "live" | "fake" | null,
+): "picker" | "already_has_sender" | "in_progress" | "unavailable" | "provisioning_off" {
   if (tone === "live") return "already_has_sender";
   if (tone === "working") return "in_progress";
-  if (tone === "none" || tone === "retired" || tone === "attention") return "picker";
-  return "unavailable";
+  if (tone !== "none" && tone !== "retired" && tone !== "attention") return "unavailable";
+  return provisioning === null ? "provisioning_off" : "picker";
 }
 
 export type PickerCandidate = { phoneNumber: string; formatted: string; locality: string | null; region: string | null };

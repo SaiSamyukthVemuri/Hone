@@ -75,10 +75,17 @@ describe("done and error", () => {
 });
 describe("already has a sender: one per studio", () => {
   it("a live sender gets a notice and no picker; an in-progress one gets a wait notice; an unread status offers nothing", () => {
-    expect(pickerVisibility("live")).toBe("already_has_sender");
-    expect(pickerVisibility("working")).toBe("in_progress");
-    expect(pickerVisibility("unknown")).toBe("unavailable");
-    for (const tone of ["none", "retired", "attention"]) expect(pickerVisibility(tone)).toBe("picker");
+    expect(pickerVisibility("live", "fake")).toBe("already_has_sender");
+    expect(pickerVisibility("working", "fake")).toBe("in_progress");
+    expect(pickerVisibility("unknown", "fake")).toBe("unavailable");
+    for (const tone of ["none", "retired", "attention"]) {
+      expect(pickerVisibility(tone, "fake")).toBe("picker");
+      expect(pickerVisibility(tone, "live")).toBe("picker");
+    }
+  });
+  it("review P3: with provisioning off (HONE_SMS_PROVISIONING_LIVE unset and no fake provider) the picker is never shown", () => {
+    for (const tone of ["none", "retired", "attention"]) expect(pickerVisibility(tone, null)).toBe("provisioning_off");
+    expect(pickerVisibility("live", null)).toBe("already_has_sender");
     const out = html(createElement(steps.PickerUnavailableNotice, { visibility: "already_has_sender" }));
     expect(out).toContain('data-picker-step="already-has-sender"');
     expect(out).toMatch(/one sending number/i);
