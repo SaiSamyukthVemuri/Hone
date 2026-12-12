@@ -19,6 +19,7 @@ import {
 } from "./twilio";
 import {
   beginAppointmentSmsMessage,
+  SMS_QUIET_HOURS_DEFERRED,
   settleOutcomeForSend,
   settleSmsMessage,
   smsStatusCallbackUrl,
@@ -295,6 +296,7 @@ export type SendReminderInput = {
   manageUrlFor: (startsAt: Date) => string | null;
   ledgerBudget?: LedgerBudget;
   phoneSuppression?: PhoneSuppressionRead;
+  dispatchAllowed?: (nowMs: number, startsAt: Date) => boolean;
 };
 
 export async function send24hReminderSmsToClient(
@@ -413,6 +415,7 @@ async function sendReminder(
       to: gate.normalizedPhone,
       body,
       budget: args.ledgerBudget,
+      mayDispatch: args.dispatchAllowed ? (nowMs) => args.dispatchAllowed!(nowMs, startsAt) : undefined,
     });
   } catch {
     attempt = {
@@ -426,6 +429,14 @@ async function sendReminder(
   await recordSmsResult(args.admin, args.appointmentId, smsType, providerMayHaveIt);
 
   await settleLedgerRow(args.admin, attempt, args.ledgerBudget);
+
+  if (!result.ok && result.error === SMS_QUIET_HOURS_DEFERRED) {
+    safeLog.info(JSON.stringify({
+      event: "sms_reminder_quiet_hours_deferred", smsType, appointment_id: args.appointmentId,
+      studio_id: args.studio.id, timezone: args.timezone, timestamp: new Date().toISOString(),
+    }));
+    return { ok: false, skipped: true, reason: "quiet_hours_deferred" };
+  }
 
   if (result.ok) {
     safeLog.info(
@@ -530,6 +541,7 @@ async function sendWithLedgerRow(args: {
   to: string;
   body: string;
   budget?: LedgerBudget;
+  mayDispatch?: (nowMs: number) => boolean;
 }): Promise<LedgeredAttempt> {
   const messageId = await boundedLedgerStep(
     "begin",
@@ -542,6 +554,10 @@ async function sendWithLedgerRow(args: {
     null,
     args.budget,
   );
+  const nowMs = Date.now();
+  if (args.mayDispatch && !args.mayDispatch(nowMs)) {
+    return { result: { ok: false, error: SMS_QUIET_HOURS_DEFERRED, retryable: true, attempt: "none" }, messageId };
+  }
   const result = await sendSmsSafely({
     to: args.to,
     body: args.body,
