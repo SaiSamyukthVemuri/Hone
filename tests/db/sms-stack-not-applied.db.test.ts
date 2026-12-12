@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
-import { SMS_STACK_TABLES, classifySmsStackError } from "@/lib/sms/stack-objects";
+import { SMS_STACK_TABLES, classifySmsStackError, rpcAcrossStackSignatures } from "@/lib/sms/stack-objects";
 import { readLegacyStopSender, readStudioSmsPauseState } from "@/lib/sms/studio-pause";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
@@ -13,6 +13,7 @@ const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { per
 const applied = Boolean((await adminQuery("select to_regproc('public.sms_send_permission_facts') is not null as applied")).rows[0]?.applied);
 const senderApplied = Boolean((await adminQuery("select to_regproc('public.resolve_approved_studio_sms_sender') is not null as applied")).rows[0]?.applied);
 const pauseApplied = Boolean((await adminQuery("select to_regproc('public.studio_sms_pause_state') is not null as applied")).rows[0]?.applied);
+const purgeApplied = Boolean((await adminQuery("select to_regproc('public.purge_expired_studio_sms_test_verifications') is not null as applied")).rows[0]?.applied);
 const SHARED_FROM = "+16045550100";
 const SERVICE = `MG${"5".repeat(32)}`;
 
@@ -86,6 +87,12 @@ describe.runIf(!pauseApplied)("before 0427 is applied (#1997): no studio is paus
   it("the pause and legacy-sender reads answer from the real missing-function errors", async () => {
     expect(await readStudioSmsPauseState(admin, S.studioId)).toBe("not_paused");
     expect(await readLegacyStopSender(admin)).toEqual({ ok: true, sender: null });
+  });
+});
+
+describe.runIf(!purgeApplied)("before 0429 is applied (#2012): the purge command reads as not applied from the real zero-argument answer", () => {
+  it("so the daily purge cron skips with 200 instead of failing", async () => {
+    expect(await rpcAcrossStackSignatures(admin, "purge_expired_studio_sms_test_verifications", [undefined])).toMatchObject({ ok: false, notApplied: true, code: "PGRST202" });
   });
 });
 
