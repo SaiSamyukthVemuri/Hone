@@ -25,7 +25,7 @@ export async function startTollFreeVerification(input: {
   actor: { role: string; studioId: string };
   sender: { status: string; phone_number: string | null } | null;
   starter: TollfreeInquiryStarter | null;
-  env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?: string };
+  env: Readonly<Record<string, string | undefined>>;
   businessType: unknown;
   approvedCustomerProfileSid?: string | null;
 }): Promise<StartTollFreeVerificationResult> {

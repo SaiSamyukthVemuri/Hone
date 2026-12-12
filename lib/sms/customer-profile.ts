@@ -51,7 +51,7 @@ export type CustomerProfileRefusal =
   | "in_review"
   | "record_failed";
 
-type Env = { HONE_TWILIO_PRIMARY_PROFILE_SID?: string; HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?: string };
+type Env = Readonly<Record<string, string | undefined>>;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function startCustomerProfile(input: {
