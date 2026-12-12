@@ -170,14 +170,19 @@ export function ClientPersonalNotesEditor({
         data-testid="private-warnings"
       >
         <summary className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 text-sm">
-          <span className="font-medium text-neutral-800 dark:text-neutral-200">
+          <span className="inline-flex items-center gap-2 font-medium text-neutral-800 dark:text-neutral-200">
+            <svg aria-hidden="true" data-testid="private-warnings-lock" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
+              <rect x="5" y="11" width="14" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
             Private warnings
           </span>
-          <span className="text-[11px] text-neutral-500 group-open:hidden">
-            Tap to open
-          </span>
-          <span className="hidden text-[11px] text-neutral-500 group-open:inline">
-            Tap to close
+          <span className="inline-flex items-center gap-1 text-[11px] text-neutral-500">
+            <span className="group-open:hidden">Tap to open</span>
+            <span className="hidden group-open:inline">Tap to close</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 transition-transform group-open:rotate-180 [stroke-linecap:round] [stroke-linejoin:round]">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
           </span>
         </summary>
         {warningsOpen && (

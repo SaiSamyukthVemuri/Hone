@@ -1,12 +1,11 @@
 import Link from "next/link";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import {
-  AreaSummaries,
   FromLastVisitForToday,
   hasFromLastVisitContent,
 } from "@/components/last-session-summary";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
-import type { LastSessionSummary } from "@/lib/sessions/clinical-summary";
+import type { AreaSummary, LastSessionSummary } from "@/lib/sessions/clinical-summary";
 import { PROFILE_PANEL, PROFILE_TEXT_ACTION, ProfilePanelHeading } from "@/components/profile-panel";
 
 type LastVisitCardProps = {
@@ -22,6 +21,7 @@ type LastVisitCardProps = {
   unavailable: boolean;
   showForToday?: boolean;
   probeLot?: string | null;
+  timeZone: string;
 };
 
 export function LastVisitCard({
@@ -37,6 +37,7 @@ export function LastVisitCard({
   unavailable,
   showForToday = true,
   probeLot = null,
+  timeZone,
 }: LastVisitCardProps) {
   return (
     <section data-testid="profile-last-charted-treatment-detail" className={`${PROFILE_PANEL} flex flex-col`}>
@@ -54,13 +55,10 @@ export function LastVisitCard({
       ) : sessionId && startedAt ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-fg-muted">
-            <FormattedDateTime iso={startedAt} />
+            <time dateTime={startedAt}>{formatStudioDateTime(startedAt, timeZone)}</time>
             {totalMinutes != null && totalMinutes > 0 && <span>· {totalMinutes} min</span>}
             {performerName && <span>· {performerName}</span>}
             {probeLot && <span data-testid="last-visit-probe-lot">· Lot {probeLot}</span>}
-            {modality && (
-              <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] capitalize text-fg">{modality}</span>
-            )}
           </div>
           {!isLatestSession && (
             <p className="text-xs text-fg-muted">
@@ -70,7 +68,11 @@ export function LastVisitCard({
           )}
 
           {summary && summary.areas.length > 0 ? (
-            <AreaSummaries summary={summary} />
+            <div className="flex flex-col gap-3">
+              {summary.areas.map((area) => (
+                <AreaTreatmentFields key={area.name} area={area} modality={modality} />
+              ))}
+            </div>
           ) : (
             <p className="text-sm text-fg-muted">
               Open the session for full treatment details.
@@ -93,7 +95,7 @@ export function LastVisitCard({
               href={`/clients/${clientId}/sessions/${sessionId}`}
               className="inline-flex min-h-[44px] min-w-[44px] items-center text-[13px] font-medium text-fg hover:underline"
             >
-              Open session <span aria-hidden className="ml-1">↗</span>
+              Open treatment record <span aria-hidden className="ml-1">↗</span>
             </Link>
           </div>
         </div>
@@ -101,5 +103,39 @@ export function LastVisitCard({
         <p className="text-sm text-fg-muted">No recorded visits yet.</p>
       )}
     </section>
+  );
+}
+
+function AreaTreatmentFields({ area, modality }: { area: AreaSummary; modality: string | null }) {
+  const fields: Array<[string, string | null]> = [
+    ["Mode", area.mode],
+    ["Technique", area.technique],
+    ["Intensity", area.intensity],
+    ["Probe", area.probeLine],
+    ["Tolerance", area.toleranceLine],
+    ["Skin response", area.reactionLine],
+  ];
+  const shown = fields.filter((f): f is [string, string] => f[1] !== null);
+  return (
+    <div data-testid="last-visit-area">
+      <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-fg">
+        {area.name}
+        {modality && (
+          <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] font-medium capitalize text-fg">{modality}</span>
+        )}
+      </p>
+      {shown.length > 0 ? (
+        <dl data-testid="last-visit-fields" className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+          {shown.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-[11px] font-medium uppercase tracking-wide text-fg-muted">{label}</dt>
+              <dd className="mt-0.5 break-words text-[13px] text-fg">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-1 text-sm text-fg-muted">Open the treatment record for full details.</p>
+      )}
+    </div>
   );
 }

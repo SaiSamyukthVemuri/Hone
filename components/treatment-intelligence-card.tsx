@@ -1,7 +1,7 @@
 import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
 import { machineSetupLine } from "@/lib/machines/recorded-summary";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDate } from "@/lib/clients/last-visit";
 import type {
   AreaIntelligence,
   TreatmentIntelligence,
@@ -30,7 +30,7 @@ function num(n: number): string {
   return n.toLocaleString("en-CA");
 }
 
-function AreaCard({ area }: { area: AreaIntelligence }) {
+function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string }) {
   const statsLine = [
     `${area.sessions} ${area.sessions === 1 ? "session" : "sessions"}`,
     area.minutes != null ? `${num(area.minutes)} min` : null,
@@ -49,24 +49,36 @@ function AreaCard({ area }: { area: AreaIntelligence }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <li className="flex flex-col gap-0.5 py-2.5 text-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-medium">{area.name}</span>
-        <span className="text-xs text-neutral-500">
-          First <FormattedDateTime iso={area.firstTreated} format="date" /> · Last{" "}
-          <FormattedDateTime iso={area.lastTreated} format="date" />
-        </span>
-      </div>
-      <p className="text-neutral-700 dark:text-neutral-300">{statsLine}</p>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Latest recorded setup: {setupLine || <NotRecorded />}
-      </p>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Commonly recorded reaction:{" "}
-        {area.commonReactionLabel ?? <NotRecorded />}
-      </p>
+    <li className="text-sm">
+      <details className="group" data-testid="intelligence-area">
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0">
+            <span className="block font-medium">{area.name}</span>
+            <span className="block text-xs text-fg-muted">{statsLine}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-fg-muted">
+            <time dateTime={area.lastTreated}>{formatStudioDate(area.lastTreated, timeZone)}</time>
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 transition-transform group-open:rotate-90 [stroke-linecap:round] [stroke-linejoin:round]">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </span>
+        </summary>
+        <div className="flex flex-col gap-0.5 pb-3">
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            First <time dateTime={area.firstTreated}>{formatStudioDate(area.firstTreated, timeZone)}</time> · Last{" "}
+            <time dateTime={area.lastTreated}>{formatStudioDate(area.lastTreated, timeZone)}</time>
+          </p>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Latest recorded setup: {setupLine || <NotRecorded />}
+          </p>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Commonly recorded reaction:{" "}
+            {area.commonReactionLabel ?? <NotRecorded />}
+          </p>
+        </div>
+      </details>
       {area.latestWatchNote && (
-        <p className="text-xs text-blue-900 dark:text-blue-200">
+        <p className="pb-2.5 text-xs text-blue-900 dark:text-blue-200">
           Watch note: {area.latestWatchNote}
         </p>
       )}
@@ -77,9 +89,11 @@ function AreaCard({ area }: { area: AreaIntelligence }) {
 export function TreatmentIntelligenceCard({
   intelligence,
   unavailable,
+  timeZone,
 }: {
   intelligence: TreatmentIntelligence;
   unavailable: boolean;
+  timeZone: string;
 }) {
   const o = intelligence.overall;
   return (
@@ -124,13 +138,13 @@ export function TreatmentIntelligenceCard({
             <span>
               First treated{" "}
               <strong className="font-semibold text-fg">
-                {o.firstTreated ? <FormattedDateTime iso={o.firstTreated} format="date" /> : <NotRecorded />}
+                {o.firstTreated ? <time dateTime={o.firstTreated}>{formatStudioDate(o.firstTreated, timeZone)}</time> : <NotRecorded />}
               </strong>
             </span>
             <span>
               Last treated{" "}
               <strong className="font-semibold text-fg">
-                {o.lastTreated ? <FormattedDateTime iso={o.lastTreated} format="date" /> : <NotRecorded />}
+                {o.lastTreated ? <time dateTime={o.lastTreated}>{formatStudioDate(o.lastTreated, timeZone)}</time> : <NotRecorded />}
               </strong>
             </span>
           </div>
@@ -153,7 +167,7 @@ export function TreatmentIntelligenceCard({
               </h3>
               <ul className="mt-1 flex flex-col divide-y divide-neutral-200 dark:divide-neutral-800">
                 {intelligence.areas.map((a) => (
-                  <AreaCard key={a.name.toLowerCase()} area={a} />
+                  <AreaCard key={a.name.toLowerCase()} area={a} timeZone={timeZone} />
                 ))}
               </ul>
             </div>

@@ -212,6 +212,11 @@ describe("UI-01D: a spinner is not the proof, and the mobile control is untouche
     const layout = readFileSync("app/(app)/layout.tsx", "utf8");
     expect(layout).toMatch(/<header className="sticky top-0 z-30/);
   });
+  it("the profile page renders the tab bar as a sibling of the tab content, so its sticky has the whole page to travel (Codex P2 on #2242)", () => {
+    const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
+    const between = page.slice(page.indexOf("<ProfileTabBar"), page.indexOf('data-testid="profile-tab-content"'));
+    expect(between).toMatch(/^<ProfileTabBar [^\n]*\/>\s*<div $/);
+  });
 });
 describe("the scrolling tab row keeps its tab semantics", () => {
   it("one tablist, one tab per section, and only the active tab is aria-selected", () => {
