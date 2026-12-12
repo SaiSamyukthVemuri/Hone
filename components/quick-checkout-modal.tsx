@@ -13,12 +13,15 @@ import {
   executeSessionPaymentChargeAction,
   sendPaymentChargeReceiptAction,
   refundPaymentChargeAttemptAction,
+  cancelReadySessionPaymentAction,
 } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
 import {
   getQuickCheckoutContextAction,
   type QuickCheckoutContextResult,
 } from "@/app/(app)/quick-checkout-actions";
 import { SplitVisitPayments } from "@/components/split-visit-payments";
+import { ChargeAgainOffer } from "@/components/charge-again-offer";
+import { splitOfferFor } from "@/lib/billing/charge-again";
 import {
   getSplitStateAction, startSplitBillAction, type SplitState,
 } from "@/app/(app)/visit-payment-actions";
@@ -116,10 +119,14 @@ export function QuickCheckoutModal({
 
   const splitBill = split?.state?.ledger.bill ?? null;
   const splitActive = !loading && !!splitBill && !!split?.state;
-  const canOfferSplit =
-    !loading && !!ctx && !!split?.enabled && !splitBill && !!ctx.settlement?.canRecord && !ctx.settlement.settledMethod &&
-    (ctx.settlement.quotedAmountCents ?? 0) > 0 &&
-    !("eligibility" in ctx && ctx.eligibility.existingAttempts.some((a) => ["ready", "pending_stripe", "succeeded"].includes(a.status)));
+  const splitOffer = loading || !ctx ? null : splitOfferFor({
+    splitEnabled: !!split?.enabled,
+    billed: !!splitBill,
+    canRecord: !!ctx.settlement?.canRecord,
+    settled: !!ctx.settlement?.settledMethod,
+    quotedAmountCents: ctx.settlement?.quotedAmountCents ?? null,
+    attempts: "eligibility" in ctx ? ctx.eligibility.existingAttempts : null,
+  });
   const chartHref = ctx?.ok === false && ctx.clientId && ctx.settlement?.canRecord
     && ctx.settlement.quotedAmountCents !== null && ctx.settlement.quotedAmountCents > 0
     && (!ctx.settlement.settledMethod || ctx.settlement.settledMethod === "still_owes")
@@ -196,6 +203,7 @@ export function QuickCheckoutModal({
                 settledId={ctx.settlement.settledId}
                 settledAmountCents={ctx.settlement.settledAmountCents}
                 settledQuotedCents={ctx.settlement.settledQuotedCents}
+                settledSubtotalCents={ctx.settlement.settledSubtotalCents ?? null}
                 defaultAmountCents={ctx.settlement.quotedAmountCents}
                 onRecorded={refetchAfterSettlement}
               />
@@ -250,6 +258,7 @@ export function QuickCheckoutModal({
               settledId={ctx.settlement.settledId}
               settledAmountCents={ctx.settlement.settledAmountCents}
                 settledQuotedCents={ctx.settlement.settledQuotedCents}
+              settledSubtotalCents={ctx.settlement.settledSubtotalCents ?? null}
               settlementQuotedAmountCents={ctx.settlement.quotedAmountCents}
               canRecordSettlement={ctx.settlement.canRecord}
               onSettlementRecorded={refetchAfterSettlement}
@@ -260,6 +269,7 @@ export function QuickCheckoutModal({
               executeAction={withRefresh(executeSessionPaymentChargeAction)}
               sendReceiptAction={withRefresh(sendPaymentChargeReceiptAction)}
               refundAction={withRefresh(refundPaymentChargeAttemptAction)}
+              cancelReadyAction={withRefresh(cancelReadySessionPaymentAction)}
             />
 
             <p className="border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
@@ -269,7 +279,16 @@ export function QuickCheckoutModal({
           </div>
         )}
 
-        {canOfferSplit && (
+        {splitOffer === "charge_again" && ctx?.settlement && (
+          <ChargeAgainOffer
+            appointmentId={appointmentId}
+            quotedCents={ctx.settlement.quotedAmountCents ?? 0}
+            currency={ctx.settlement.currency ?? null}
+            onStarted={(state) => setSplit({ enabled: true, state })}
+          />
+        )}
+
+        {splitOffer === "split" && (
           <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800" data-testid="split-offer">
             <p className="text-sm text-neutral-700 dark:text-neutral-300">Taking part of the payment now and the rest later?</p>
             <button

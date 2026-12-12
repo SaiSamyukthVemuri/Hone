@@ -403,3 +403,36 @@ describe("the Clients tab read", () => {
     expect(v.clientsTable?.value?.rows[0].lifetimePaidCents).toBeNull();
   });
 });
+describe("HON-222: the Sources read", () => {
+  const withSources = (): Record<string, Result | Result[]> => ({
+    ...healthy(),
+    appointments: ok([{ id: "a1", studio_id: studio.id, client_id: "c1", starts_at: "2026-11-03T15:00:00+00:00", status: "completed", practitioner_id: "pr-1", service_id: null, duration_minutes: 30, referral_source: "google" }]),
+  });
+  const loadSources = async (role: string, client: SupabaseClient) => {
+    const { loadOverview } = await import("@/lib/business-analytics/server/overview-read");
+    return loadOverview({ role }, studio, "cad", { period: "custom", from: "2026-11-01", to: "2026-11-18" }, { strict: true, names: false, sources: true, appointmentReads: READS }, NOW, client);
+  };
+  const sourceSelects = (calls: Call[]) => calls.filter((c) => c.table === "appointments" && c.method === "select" && String(c.args[0]).includes("referral_source"));
+  it("a non-owner is refused before any query, the source read included", async () => {
+    const { client, calls } = recording(withSources());
+    expect(await loadSources("practitioner", client)).toEqual({ access: "refused" });
+    expect(calls).toEqual([]);
+  });
+  it("an owner's sources are read for this studio only, and the table is built from them", async () => {
+    const { client, calls } = recording(withSources());
+    const r = await loadSources("owner", client);
+    if (r.access !== "granted" || !r.ok) throw new Error("expected a view");
+    expect(sourceSelects(calls)).toHaveLength(1);
+    const studioFilters = calls.filter((c) => c.table === "appointments" && c.method === "eq" && c.args[0] === "studio_id");
+    expect(studioFilters.length).toBeGreaterThan(0);
+    expect(studioFilters.every((c) => c.args[1] === studio.id)).toBe(true);
+    const t = r.view.sources;
+    if (!t || !t.available) throw new Error("expected the sources table");
+    expect(t.value.rows.find((x) => x.key === "google")?.bookings).toBe(1);
+  });
+  it("the Overview and Clients reads never ask for sources", async () => {
+    const { client, calls } = recording(withSources());
+    await load("owner", client);
+    expect(sourceSelects(calls)).toEqual([]);
+  });
+});

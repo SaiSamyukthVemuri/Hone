@@ -11,8 +11,10 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import {
+  cancelOnceBlocked,
   expectPostgresSameInstant,
   expectPostgresTemporalRelation,
+  parkedOrSettled,
   waitUntilBlocked,
 } from "./helpers/waitlist-concurrency";
 
@@ -2810,17 +2812,23 @@ describe("0192 §14b — no lifecycle path SELECTS, LOCKS or MUTATES the decline
   it("THE FIXTURE CAN ACTUALLY DETECT A BLOCKED CALLER — the control for the control", async () => {
     // If the held lock could never stop anything, all three tests above would
     // pass vacuously. So: run a statement that DOES want A's lock, under the
-    // same holder and the same timeout, and require it to die with 57014.
+    // same holder, and require it to die with 57014. It is seen parked on the
+    // lock and then cancelled, which raises the same 57014 as the 4s timeout
+    // without spending it.
     const f = await declinedOnly("vacuity");
     let code: string | undefined;
-    try {
-      await withRowLockHeld(f.A, (caller) =>
-        caller.query(`select 1 from public.new_client_waitlist_invitations
-                       where id = $1 for update`, [f.A]),
-      );
-    } catch (e) {
-      code = (e as { code?: string }).code;
-    }
+    await withRowLockHeld(f.A, async (caller) => {
+      const pid = (await caller.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+      const wanting = caller
+        .query(`select 1 from public.new_client_waitlist_invitations
+                 where id = $1 for update`, [f.A])
+        .then(
+          () => undefined,
+          (e: { code?: string }) => e.code ?? "?",
+        );
+      await cancelOnceBlocked(pid, "the competing row lock never waited on the holder");
+      code = await wanting;
+    });
     expect(code, "the holder must genuinely block a competing row lock").toBe("57014");
   });
 });
@@ -3464,11 +3472,12 @@ describe("0192 — the append-only fixture restores enforcement on every exit", 
 describe("0192 — verified redemption serialises with same-round issuance", () => {
   it("THE EXPIRY BOUNDARY: an issuer cannot count zero while a redemption is in flight", async () => {
     const f = await raceFixture("expiry");
-    await setInvitationExpiresIn(f.a.invitationId!, "2 seconds");
-
+    // Connections open BEFORE the expiry is stamped, so connection setup never
+    // eats into the window A must redeem inside.
     const txA = await conn();
     const txB = await conn();
     try {
+      await setInvitationExpiresIn(f.a.invitationId!, "2 seconds");
       await txA.query("begin");
       const red = await txA.query(
         `select result from public.redeem_new_client_waitlist_invitation_verified($1,$2)`,
@@ -3477,9 +3486,11 @@ describe("0192 — verified redemption serialises with same-round issuance", () 
       expect(red.rows[0].result, "A redeems while still inside its window").toBe("redeemed");
       // TX A is NOT committed. It holds the round.
 
-      // Wait on the DATABASE clock until the window has genuinely passed.
+      // Wait on the DATABASE clock until the window has genuinely passed. The
+      // margin only has to carry the clock strictly past expires_at; the
+      // assertion below proves it did.
       await adminQuery(
-        `select pg_sleep(greatest(0, extract(epoch from (expires_at - clock_timestamp())) + 0.5))
+        `select pg_sleep(greatest(0, extract(epoch from (expires_at - clock_timestamp())) + 0.05))
            from public.new_client_waitlist_invitations where id = $1`,
         [f.a.invitationId],
       );
@@ -3637,6 +3648,7 @@ describe("0192 — verified redemption serialises with same-round issuance", () 
 
       await txL.query("begin");
       await txL.query("set local statement_timeout = '8s'");
+      const pidL = (await txL.query("select pg_backend_pid() p")).rows[0].p as number;
       const pending = txL
         .query(`select public.release_new_client_waitlist_entry($1,$2,$3) r`, [
           f.studio.studioId, f.a.entryId, f.studio.userId,
@@ -3645,7 +3657,9 @@ describe("0192 — verified redemption serialises with same-round issuance", () 
           deadlock = e.code;
           return { rows: [{ r: null }] };
         });
-      await sleep(400);
+      // Commit only once the release has reached its wait (or finished), in
+      // place of a fixed 400ms head start.
+      await parkedOrSettled(pidL, pending);
       await txR.query("commit");
       await pending;
       await txL.query("commit").catch(() => undefined);

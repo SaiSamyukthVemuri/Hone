@@ -1306,3 +1306,87 @@ deployment, route smoke and human acceptance.
 | **#2080** | `01-ops/2080-release-receipt.json` | Squash-merged | Unreferenced export deletion | `2015d0997`, READY on Vercel Production (`dpl_EjJV84CYGN8BMToqSgxDMyhM1y2r`). |
 | **#2081** | `01-ops/2081-release-receipt.json` | Squash-merged | Shared email escapeHtml | `0c08fd697`, READY on Vercel Production (`dpl_3UgasAnEi5wUT3qHPeQXwNrW9pc7`). |
 | **#2095** | `01-ops/2095-release-receipt.json` | Squash-merged | Test fixed-wait reduction | `1fd57fc07`, READY on Vercel Production (`dpl_7JCnkMLf2vwEmdhaVaWeSQKVKJVu`). |
+| **#2104** | none | Squash-merged | Production record refresh 122 | `9c2f9413f`, READY on Vercel Production (`dpl_S8GZCVQZRE2o4se6odEBYrVJFUCP`). |
+| **#2093** | `01-ops/2093-release-receipt.json` | Squash-merged | Capacity-off selector browser test | `2cef4f2dd`, READY on Vercel Production (`dpl_AXdGCEEZ5g1xiXgSo2gGYHCuyS5f`). |
+| **#2075** | `01-ops/2075-release-receipt.json` | Squash-merged | User text kept inside its field | `17ccff529`, Vercel Production build `dpl_BSoRk5Fhi6RMHtkv74fFJzAwNjsi` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2096** | `01-ops/2096-release-receipt.json` | Squash-merged | Daily invitation email cap | `8c41088b2`, READY on Vercel Production (`dpl_EdozhbYE8YxnZ7dU28e58YShwkuw`). |
+| **#2109** | `01-ops/2109-release-receipt.json` | Squash-merged | DB test session release | `17f64a8d8`, READY on Vercel Production (`dpl_3ZtyMW8ZbZGbUuxu96c9fm7zFprm`). |
+| **#2100** | `01-ops/2100-release-receipt.json` | Squash-merged | Removed-member token test | `27157c989`, READY on Vercel Production (`dpl_BwqMqHc75Q7G1UZZkPgPs1mtSK9v`). |
+| **#2111** | `01-ops/2111-release-receipt.json` | Squash-merged | DB lane fixed-wait removal | `e79b2f1c8`, READY on Vercel Production (`dpl_4Ujd3YhpyuZbBQ9aRzsHn92YpNZL`). |
+| **#2113** | `01-ops/2113-release-receipt.json` | Squash-merged | Shared work in slow unit files | `06c55232d`, READY on Vercel Production (`dpl_HPsTtpamxwWunCbubX3NKFmKiqZe`). |
+| **#2099** | `01-ops/2099-release-receipt.json` | Squash-merged | Feedback spec transition waits | `f73a07f69`, READY on Vercel Production (`dpl_6zAhrphwxRb4mY56YspRDHU2kdvz`). |
+| **#2103** | `01-ops/2103-release-receipt.json` | Squash-merged | Contention spec write waits | `7d377e528`, READY on Vercel Production (`dpl_9r2xUBdqb1zq6S9owXxG7hAMwnZr`). |
+| **#2101** | `01-ops/2101-release-receipt.json` | Squash-merged | Reserved booking links and studio names (migration not applied to production) | `8e788f73c`, READY on Vercel Production (`dpl_EQQw467kkgmTcZT4QcRNEESSPjkD`). |
+| **#2133** | none | Squash-merged | Production record refresh 123 | `ee2224d8c`, READY on Vercel Production (`dpl_Foo7xPYgAk6CJkmy3mJnpjix2SHD`). |
+| **#2123** | `01-ops/2123-release-receipt.json` | Squash-merged | Single-rate tax pilot entry point | `dfe71596d`, READY on Vercel Production (`dpl_D9yaevNPvsPkq9WGDXUE45FmT41D`). |
+| **#2125** | `01-ops/2125-release-receipt.json` | Squash-merged | Findings go to Linear | `ae548644f`, READY on Vercel Production (`dpl_2mXVQCpiq8VvW6PuBSSg33eoWWyo`). |
+| **#2071** | `01-ops/2071-release-receipt.json` | Squash-merged | Immediate navigation feedback | `4b26918e8`, READY on Vercel Production (`dpl_6wYN7YwNKdS3KaUDxvnqXFNap4nU`). |
+| **#2076** | `01-ops/2076-release-receipt.json` | Squash-merged | Practitioner sign-in rate limit | `c781371a3`, READY on Vercel Production (`dpl_3zmUv9W6Rkho7znzDSBoK28eDuX5`). |
+| **#2129** | `01-ops/2129-release-receipt.json` | Squash-merged | Immutable consent signature (migration not applied to production) | `14e027d1d`, READY on Vercel Production (`dpl_4rjjwdSccR2DLuqTdj9U8h9uWBnV`). |
+| **#2119** | `01-ops/2119-release-receipt.json` | Squash-merged | Lead-alert worker released on a failed assertion | `209b519c7`, READY on Vercel Production (`dpl_DzthtTjEznxUQdpJa7n5TqEWKpdv`). |
+| **#2135** | `01-ops/2135-release-receipt.json` | Squash-merged | Eight unreferenced modules deleted | `00bd1d620`, READY on Vercel Production (`dpl_3JPNcFEQvVSwHtyDyrUxtrw1bwyg`). |
+| **#2130** | `01-ops/2130-release-receipt.json` | Squash-merged | Final team-invitation status (migration not applied to production) | `e9deb88d8`, READY on Vercel Production (`dpl_4mJUjPkxLJ8kwbFmim4N5q4JznSq`). |
+| **#2126** | `01-ops/2126-release-receipt.json` | Squash-merged | Unit-lane compile cache | `015ff4409`, READY on Vercel Production (`dpl_6StY14obhWDeuaFBPw3z8ohS3E8U`). |
+| **#2141** | none | Squash-merged | Production record refresh 124 | `2fd3467bc`, READY on Vercel Production (`dpl_ETA3WnaEeBVHHLGSsLYb8RmNu2Lm`). |
+| **#2150** | none | Squash-merged | Production record refresh 125 | `3ce4d4992`, READY on Vercel Production (`dpl_6hJzdFr8fgmuWdpKNn4xPmS1kHGw`). |
+| **#2154** | `01-ops/2154-release-receipt.json` | Squash-merged | Production apply record for 0387 | `00d735050`, READY on Vercel Production (`dpl_4o8wGHrXjSjPdKUSJwTGMeXaFBGM`). |
+| **#2134** | `01-ops/2134-release-receipt.json` | Squash-merged | Re-invite after revoke test | `d179dabd2`, READY on Vercel Production (`dpl_HhdASUY3mWD4cDXxro8t8dHPeZxs`). |
+| **#2143** | `01-ops/2143-release-receipt.json` | Squash-merged | Incremental typecheck | `6ac62da27`, READY on Vercel Production (`dpl_FYbpbCSyX4ZvaRFxQyWQQoFADs3F`). |
+| **#2156** | `01-ops/2156-release-receipt.json` | Squash-merged | Production apply record for 0388 | `2cf4006f7`, READY on Vercel Production (`dpl_3v2zcDgHCFwkdQepJfXuiMAYVBPM`). |
+| **#2116** | `01-ops/2116-release-receipt.json` | Squash-merged | Membership read during token verification | `8c2b5ab54`, READY on Vercel Production (`dpl_6xnyLwsSMzbbpBedeU6BhMvL2R8A`). |
+| **#2074** | `01-ops/2074-release-receipt.json` | Squash-merged | Invite-only account creation at the auth service (migration not applied to production) | `8b6d9b7b0`, READY on Vercel Production (`dpl_H2DFTtDh38CTq4fbXeGZqfJaAqqE`). |
+| **#2157** | none | Squash-merged | Production record refresh 126 | `0ad6cbecb`, READY on Vercel Production (`dpl_2YWSQJDhXQQjYVde7ScUHxguSzMv`). |
+| **#2144** | `01-ops/2144-release-receipt.json` | Squash-merged | Reuse the e2e build | `9f6bcb051`, READY on Vercel Production (`dpl_GTRcGe8nc8spN7TgM2tyBqp7Xu1q`). |
+| **#2131** | `01-ops/2131-release-receipt.json` | Squash-merged | Concurrent dashboard follow-up reads | `e9e5e28ad`, READY on Vercel Production (`dpl_J8RGAcFBEXHrLM4XyN1uBaia9ecE`). |
+| **#2124** | `01-ops/2124-release-receipt.json` | Squash-merged | Refused SDK resend never frees the attempt | `19a6e4ced`, READY on Vercel Production (`dpl_3edeLvF6VTbVf3orWai92X7fyucf`). |
+| **#2115** | `01-ops/2115-release-receipt.json` | Squash-merged | One refund rule for the appointment row and payment card | `7e2ca24b6`, READY on Vercel Production (`dpl_8UM2xPmbThyLNBT5xsFfNfFz32Q5`). |
+| **#2132** | `01-ops/2132-release-receipt.json` | Squash-merged | Studio-entered named taxes (migration not applied to production) | `f0a9d7677`, READY on Vercel Production (`dpl_8S88fr2XxGykAL86JAThiqZcpQSb`). |
+| **#1780** | `01-ops/1780-release-receipt.json` | Squash-merged | Per-studio machine settings (migration not applied to production) | `0c74c3756`, READY on Vercel Production (`dpl_95oF7EnGpycHiKRNoQPUDgjMhzuT`). |
+| **#2159** | `01-ops/2159-release-receipt.json` | Squash-merged | Migration runner tooling | `8d189a6cd`, READY on Vercel Production (`dpl_FX8TkeAPFJY1abrreSByDsmJaynb`). |
+| **#2146** | `01-ops/2146-release-receipt.json` | Squash-merged | Read-only Taxes card | `ca5b3f30b`, READY on Vercel Production (`dpl_AUrguiZQ94w8UecfgZKkMpk72ZaW`). |
+| **#2160** | `01-ops/2160-release-receipt.json` | Squash-merged | Rollout allow-list on the operator rollouts page | `440e22657`, READY on Vercel Production (`dpl_6BFAmnZ966YUpJRbLcxpBgjFLtB9`). |
+| **#2161** | none | Squash-merged | Production record refresh 127 | `d9f63c64c`, READY on Vercel Production (`dpl_92u3raUsXerzEtSQwEMeC8MEB2TY`). |
+| **#2149** | `01-ops/2149-release-receipt.json` | Squash-merged | Owner adds and ends a tax from Settings | `ad43f50e7`, READY on Vercel Production (`dpl_49xen9ATiLZB1DskdUqrmKUaasgT`). |
+| **#2152** | `01-ops/2152-release-receipt.json` | Squash-merged | Taxed or not taxed per service, with price preview | `dc61dc49a`, READY on Vercel Production (`dpl_EELd7rFrVkpR81eS66ktjWzntb7f`). |
+| **#2162** | `01-ops/2162-release-receipt.json` | Squash-merged | Migration runner expected grants | `5c1b8b49c`, READY on Vercel Production (`dpl_FsmE4hxhkHrTW71PRjKxuR8FSjyh`). |
+| **#2163** | `01-ops/2163-release-receipt.json` | Squash-merged | Production apply record for batch 1 | `58648dd20`, READY on Vercel Production (`dpl_2LkAVAjdNmnDY8EGFgXMtDGrhr2o`). |
+| **#2176** | `01-ops/2176-release-receipt.json` | Squash-merged | CodeQL test cleanup in app and component tests | `b2a96d3be`, READY on Vercel Production (`dpl_2joip5oz45yYn1wRZPfF9USBaZse`). |
+| **#2169** | `01-ops/2169-release-receipt.json` | Squash-merged | Waitlist count starts with the admission read | `3f0a85e2f`, Vercel Production build `dpl_EfTF8uVrybQHHPuC4DHJhetG9jC7` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2175** | `01-ops/2175-release-receipt.json` | Squash-merged | CodeQL test cleanup in lib tests | `d17140af8`, READY on Vercel Production (`dpl_9g9uPB1AR8gMFSPTyuVW2SV7t4CU`). |
+| **#2174** | `01-ops/2174-release-receipt.json` | Squash-merged | Hardened visibleText test handling | `d4ae921ac`, READY on Vercel Production (`dpl_JAcaxL2yWZ81NudpQNfUVxrw93oP`). |
+| **#2167** | `01-ops/2167-release-receipt.json` | Squash-merged | Machines publication record | `fd7d529b7`, READY on Vercel Production (`dpl_3JuNPR9ANYpP2H9BRB5a7UfSaHJ8`). |
+| **#2166** | `01-ops/2166-release-receipt.json` | Squash-merged | "Partly refunded" label on the appointment row | `3efc4a794`, Vercel Production build `dpl_78YPowqi6arPLzdukuYX477gvwWJ` CANCELED when a later merge's build superseded it; the #2173 build is READY and includes this change. |
+| **#2177** | `01-ops/2177-release-receipt.json` | Squash-merged | Regex input escaping in tests | `0e8fc7942`, Vercel Production build `dpl_F4jFukMVBBk4FokfsrxK2ibDdsfj` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2173** | `01-ops/2173-release-receipt.json` | Squash-merged | Refuse a save from a tab opened for another studio | `79f14bbd3`, READY on Vercel Production (`dpl_DN1192bh3xwXHfv7vvoQpgVgVLUX`). |
+| **#2179** | none | Squash-merged | Production record refresh 128 | `963adb89a`, READY on Vercel Production (`dpl_8SYjDBQLqvSbiXMbgcAgrmyJ34q5`). |
+| **#2164** | `01-ops/2164-release-receipt.json` | Squash-merged | Sign-up finds a pending invitation when an address holds several | `d55f0d61e`, READY on Vercel Production (`dpl_BXfFNeKwLm4gUdZTZNquYxbPfqQf`). |
+| **#2178** | `01-ops/2178-release-receipt.json` | Squash-merged | Getting Started hidden once setup is complete | `9a2e4da1e`, READY on Vercel Production (`dpl_EbSDknP4dNsc4p3jLEF15q4Pvw6M`). |
+| **#2170** | `01-ops/2170-release-receipt.json` | Squash-merged | One pending invitation per studio, expiring after 14 days (0447 not applied) | `e76f5cea3`, READY on Vercel Production (`dpl_HEKAHkSvhf3H2DZSSqekGLw1wRHG`). |
+| **#2182** | `01-ops/2182-release-receipt.json` | Squash-merged | Retry form offered again after a decline, typed amount kept | `b3812787a`, READY on Vercel Production (`dpl_GUFtyXMbP1Ts7DCJWmhVeoFvaRwH`). |
+| **#2181** | `01-ops/2181-release-receipt.json` | Squash-merged | A person invited by two studios chooses which to accept | `5894e7566`, READY on Vercel Production (`dpl_8iEt36LBteLf5UuaDv1i26jUkJ15`). |
+| **#2180** | `01-ops/2180-release-receipt.json` | Squash-merged | Booked versus charging, with a changeable prepared amount | `d09f70de8`, READY on Vercel Production (`dpl_BMqg3R48yhMtAdWwrwviscydkLaR`). |
+| **#2183** | `01-ops/2183-release-receipt.json` | Squash-merged | Production apply record for batch 2 | `a26da9f09`, READY on Vercel Production (`dpl_Ccu9e4pz1d9ASj43YZqy6k4W2dTa`). |
+| **#2189** | `01-ops/2189-release-receipt.json` | Squash-merged | Migration numbers held by open PRs below hosted max | `ff947fc9d`, READY on Vercel Production (`dpl_3Vg1CJPABLrwZfi8zuMRC9WMfkEX`). |
+| **#2077** | `01-ops/2077-release-receipt.json` | Squash-merged | Verify codes only to Canadian and US numbers | `d50e9ab4a`, READY on Vercel Production (`dpl_AZQGaxBP6qUHmF4f1qxZMGHZhgme`). |
+| **#2128** | `01-ops/2128-release-receipt.json` | Squash-merged | A charge attempt's status only moves forward (0438 not applied) | `f815a908a`, Vercel Production build `dpl_9jyUSNhxLaswsooQtPgLm86TXj4G` CANCELED when the next merge's build superseded it; that next build is READY and includes this change. |
+| **#2193** | `01-ops/2193-release-receipt.json` | Squash-merged | Change amount moves focus to the final charge | `caef5e368`, READY on Vercel Production (`dpl_CHbsrQcXEiqpBqwnxMwM1C9T6DD5`). |
+| **#2197** | none | Squash-merged | Production record refresh 129 | `0a8578394`, GitHub Production deployment status success (deployment 8437211443). |
+| **#2196** | `01-ops/2196-release-receipt.json` | Squash-merged | Ops alerts readable by Hone operators only (0451 not applied) | `fbd011ef2`, GitHub Production deployment status success (deployment 8437677699). |
+| **#2201** | `01-ops/2201-release-receipt.json` | Squash-merged | Explain a refused sign-in on the login page | `abd61f9a4`, GitHub Production deployment status success (deployment 8439996062). |
+| **#2204** | `01-ops/2204-release-receipt.json` | Squash-merged | Older refund path refuses a card payment on a visit bill | `823ac0b00`, GitHub Production deployment status success (deployment 8440351612). |
+| **#2202** | `01-ops/2202-release-receipt.json` | Squash-merged | Lead-alert panel with a bounded Retry for failed sends | `640b733d8`, GitHub Production deployment status success (deployment 8440435387). |
+| **#2207** | `01-ops/2207-release-receipt.json` | Squash-merged | Billed-visit refund mock returns only the selected columns (test only) | `95b15bb65`, GitHub Production deployment status success (deployment 8442917677). |
+| **#2106** | `01-ops/2106-release-receipt.json` | Squash-merged | A refused session-payment replay keeps its slot | `a1aeef39d`, GitHub Production deployment status success (deployment 8442996553). |
+| **#2208** | `01-ops/2208-release-receipt.json` | Squash-merged | Required buffer counted when matching an opened waitlist slot | `60d1263a2`, GitHub Production deployment status success (deployment 8444551603). |
+| **#2194** | `01-ops/2194-release-receipt.json` | Squash-merged | Charge again after a verified full refund | `f3f0fb6e5`, GitHub Production deployment status success (deployment 8445120158). |
+| **#2136** | `01-ops/2136-release-receipt.json` | Squash-merged | An owner marks a failed refund reviewed (0443 not applied) | `7c8b11ad8`, GitHub Production deployment status success (deployment 8445214525). |
+| **#2212** | none | Squash-merged | Production record refresh 130 | `e53d5d577`, GitHub Production deployment status success (deployment 8446191172). |
+| **#2198** | `01-ops/2198-release-receipt.json` | Squash-merged | Bookings by referral source, with a CSV | `aa888df8e`, GitHub Production deployment canceled from the Vercel dashboard when the next merge's deployment superseded it (deployment 8446271948, status inactive); that next deployment succeeded and includes this change. |
+| **#2209** | `01-ops/2209-release-receipt.json` | Squash-merged | Dismissible in-app toast for new notifications | `3982c4bac`, GitHub Production deployment status success (deployment 8446272016). |
+| **#2205** | `01-ops/2205-release-receipt.json` | Squash-merged | A refund review mark counts for one failure only (0453 not applied) | `4a7d3602f`, GitHub Production deployment status success (deployment 8449350956). |
+| **#2199** | `01-ops/2199-release-receipt.json` | Squash-merged | QuickBooks payments CSV for a date range | `b75bc8b5d`, GitHub Production deployment status success (deployment 8449458312). |
+| **#2206** | `01-ops/2206-release-receipt.json` | Squash-merged | Client intake forms in the studio data export (0454 applied, recorded by #2217) | `b683f0688`, GitHub Production deployment status success (deployment 8479340129). |
+| **#2217** | `01-ops/2217-release-receipt.json` | Squash-merged | Production apply record for 0454 | `8523fc083`, GitHub Production deployment status success (deployment 8484789839). |
+| **#2218** | `01-ops/2218-release-receipt.json` | Squash-merged | Explicit studio timezone at setup | `938540d0c`, GitHub Production deployment status success (deployment 8485524247). |
+| **#2158** | `01-ops/2158-release-receipt.json` | Squash-merged | Tax computed and recorded on visit bills and settlements (0446 not applied) | `e663f5c06`, GitHub Production deployment status success (deployment 8486632956). |
+| **#2220** | `01-ops/2220-release-receipt.json` | Squash-merged | Shared searchable timezone picker with friendly names | `fd77eeaa9`, GitHub Production deployment status success (deployment 8487057676). |

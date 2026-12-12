@@ -388,3 +388,61 @@ describe("0394 a visit without a bill behaves exactly as before", () => {
     expect((await adminQuery(`select 1 from public.visit_bills where studio_id=$1`, [s.studioId])).rowCount).toBe(0);
   });
 });
+describe("HON-206 slice 2: a new card charge after a verified full refund, on the existing bill commands", () => {
+  const refundInFull = (id: string, cents?: number) =>
+    adminQuery(
+      `update public.payment_charge_attempts set refund_status='succeeded', refund_amount_cents=coalesce($2, amount_cents), refunded_at=now(),
+         stripe_refund_id=$3, stripe_refund_status='succeeded', stripe_charge_refund_event_id=$4, stripe_charge_refund_event_created=extract(epoch from now())::bigint
+       where id=$1`,
+      [id, cents ?? null, `re_test_${token()}`, `evt_test_${token()}`],
+    );
+  const rowOf = (id: string) => adminQuery(`select to_jsonb(a) as r from public.payment_charge_attempts a where id=$1`, [id]).then((r) => r.rows[0].r);
+
+  it("bills the corrected fee and takes a NEW attempt on the same session; the refunded charge row is untouched", async () => {
+    const s = await visit();
+    const first = await card(s, 22500, "succeeded");
+    await refundInFull(first);
+    const before = await rowOf(first);
+    const bill = await ensure(s, 6000, "session ran short");
+    expect(bill).toMatchObject({ result: "created", total_cents: 6000 });
+    const again = await card(s, 6000, "ready");
+    expect(again).not.toBe(first);
+    const stamped = await adminQuery(`select visit_bill_id, session_id from public.payment_charge_attempts where id=$1`, [again]);
+    expect(stamped.rows[0]).toEqual({ visit_bill_id: bill.bill_id, session_id: s.sessionId });
+    expect(await rowOf(first)).toEqual(before);
+    await expect(card(s, 100, "ready")).rejects.toMatchObject({ code: "PY002" });
+  });
+  it("refuses a bill while the earlier charge is only partly refunded", async () => {
+    const s = await visit();
+    await refundInFull(await card(s, 22500, "succeeded"), 3000);
+    expect((await ensure(s, 6000, "session ran short")).result).toBe("card_payment_exists");
+  });
+  it("refuses a bill while the earlier refund is still pending at Stripe", async () => {
+    const s = await visit();
+    const first = await card(s, 22500, "succeeded");
+    await adminQuery(`update public.payment_charge_attempts set refund_status='pending_stripe', refund_amount_cents=amount_cents where id=$1`, [first]);
+    expect((await ensure(s, 6000, "session ran short")).result).toBe("card_payment_exists");
+  });
+  it("refuses a bill while a charge is in flight at Stripe or a prepared row carries a PaymentIntent (#2124)", async () => {
+    const inFlight = await visit();
+    const a = await card(inFlight, 22500, "ready");
+    await adminQuery(`update public.payment_charge_attempts set status='pending_stripe', stripe_payment_intent_id=$2 where id=$1`, [a, `pi_test_${token()}`]);
+    expect((await ensure(inFlight, 6000, "session ran short")).result).toBe("card_payment_exists");
+    const sent = await visit();
+    const b = await card(sent, 22500, "ready");
+    await adminQuery(`update public.payment_charge_attempts set stripe_payment_intent_id=$2 where id=$1`, [b, `pi_test_${token()}`]);
+    expect((await ensure(sent, 6000, "session ran short")).result).toBe("card_payment_exists");
+  });
+  it("refuses a bill once an outcome was recorded after the refund (still owes)", async () => {
+    const s = await visit();
+    await refundInFull(await card(s, 22500, "succeeded"));
+    const rec = await asOwner(s, (q) => q(`select * from public.record_appointment_settlement($1,$2,'still_owes',6000,null,false)`, [s.studioId, s.appointmentId]));
+    expect(rec.rows[0].result).toBe("recorded");
+    expect((await ensure(s, 6000, "session ran short")).result).toBe("already_settled");
+  });
+  it("with split payments off for the studio, a fully refunded visit gets no bill", async () => {
+    const s = await visit({ on: false });
+    await refundInFull(await card(s, 22500, "succeeded"));
+    expect((await ensure(s, 6000, "session ran short")).result).toBe("split_payments_off");
+  });
+});
