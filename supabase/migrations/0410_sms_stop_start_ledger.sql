@@ -42,6 +42,7 @@
 -- ROLLBACK: supabase/rollbacks/0410_sms_stop_start_ledger.down.sql.
 -- ===========================================================================
 -- GUARD: a preamble refuses to run unless the hosted claim_waitlist_invitation_sms is exactly the 0207 body (md5 of prosrc 5587fb173ec2545d4aae77c06bc49f83).
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 begin;
 set local lock_timeout = '5s';
 
