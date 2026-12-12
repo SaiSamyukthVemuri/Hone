@@ -4877,6 +4877,8 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     const good = JSON.parse(receipt(7, false));
     expect(parseReceipt(JSON.stringify(good)).ok).toBe(true);
     expect(parseReceipt(JSON.stringify({ ...good, deploy_before_apply: "requires_apply_first", deploy_before_apply_reason: "Needs the column." })).ok).toBe(true);
+    const proofs = { old_app_new_schema: ["tests/migrations/a-0460.test.ts"] };
+    expect(parseReceipt(JSON.stringify({ ...good, deploy_before_apply: "deploy_first_compatible", deploy_before_apply_reason: "Absent-safe.", deploy_first_compatible_proofs: proofs })).ok).toBe(true);
     for (const bad of [
       "not json",
       "[]",
@@ -4890,6 +4892,8 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       JSON.stringify({ ...good, deploy_before_apply_reason: "Additive." }),
       JSON.stringify({ ...good, deploy_before_apply: "later", deploy_before_apply_reason: "Additive." }),
       JSON.stringify({ ...good, deploy_before_apply: "safe", deploy_before_apply_reason: "" }),
+      JSON.stringify({ ...good, deploy_before_apply: "safe", deploy_before_apply_reason: "Additive.", deploy_first_compatible_proofs: proofs }),
+      JSON.stringify({ ...good, deploy_before_apply: "deploy_first_compatible", deploy_before_apply_reason: "Absent-safe.", deploy_first_compatible_proofs: [] }),
     ]) {
       expect(parseReceipt(bad).ok, bad).toBe(false);
     }
