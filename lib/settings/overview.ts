@@ -9,6 +9,7 @@ import {
 import type { SettingsNavItem } from "./nav";
 
 const categories = [
+  { name: "Getting started", ids: ["getting-started"] },
   { name: "Booking & availability", ids: ["booking-link", "availability", "booking-window", "studio-client-self-service", "waitlist"] },
   { name: "Messages", ids: ["studio-email", "studio-text-messages", "integrations-sms"] },
   { name: "Payments & fees", ids: ["payments-setup", "payments-card-on-file", "payments-fees"] },

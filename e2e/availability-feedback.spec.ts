@@ -2,20 +2,37 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio } from "./helpers/seed";
 const T = 20_000;
-const SETTLE = 400;
+// Two frames let the input's :hover/:active start its transition; then every finite transition on the element or an ancestor (colour is inherited) is waited out.
+const settled = (l: Locator) =>
+  l.evaluate(async (el) => {
+    const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
+    void getComputedStyle(el).backgroundColor;
+    await frame();
+    await frame();
+    for (let round = 0; round < 20; round++) {
+      const moving = document.getAnimations().filter((a) => {
+        const effect = a.effect as KeyframeEffect | null;
+        if (!effect?.target?.contains(el) || a.playState !== "running") return false;
+        return effect.getComputedTiming().endTime !== Infinity;
+      });
+      if (moving.length === 0) return;
+      await Promise.all(moving.map((a) => a.finished.catch(() => undefined)));
+    }
+    throw new Error("still animating after 20 rounds");
+  });
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 async function threeStates(page: Page, row: Locator, label: string, measure: (l: Locator) => Promise<string>, distinctPressed: boolean) {
   await page.mouse.move(1, 1);
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const rest = await measure(row);
   await row.hover();
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const hover = await measure(row);
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const pressed = await measure(row);
   await page.mouse.move(1, 1);
   await page.mouse.up();
@@ -64,11 +81,12 @@ async function check(page: Page, floor: number) {
   await expect(monday, "the edited day is marked aria-current").toHaveAttribute("aria-current", "true");
   await expect(tuesday, "another day is not").not.toHaveAttribute("aria-current", /.*/);
   await page.mouse.move(1, 1);
-  await page.waitForTimeout(SETTLE);
+  await settled(monday);
+  await settled(tuesday);
   const editedFill = await bg(monday);
   const restFill = await bg(tuesday);
   await tuesday.hover();
-  await page.waitForTimeout(SETTLE);
+  await settled(tuesday);
   const hoverFill = await bg(tuesday);
   await page.mouse.move(1, 1);
   expect(editedFill, "the edited day's fill differs from a resting day").not.toBe(restFill);

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
+import { isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
 import {
   FREE_TEXT_CLAUSE_BREAKS,
   FREE_TEXT_STOP_PHRASES,
@@ -77,6 +77,15 @@ export async function sendSmsSafely(
       error: "sms_fenced_non_production",
       retryable: false,
       attempt: "none",
+    };
+  }
+
+  if (!isSupportedSmsDestination(params.to)) {
+    return {
+      ok: false,
+      error: "sms_destination_unsupported",
+      retryable: false,
+      attempt: "refused",
     };
   }
 
@@ -227,9 +236,14 @@ const STOP_KEYWORDS = new Set<string>(SMS_OPT_OUT_KEYWORDS);
 const START_KEYWORDS = new Set<string>(SMS_START_KEYWORDS);
 const HELP_KEYWORDS = new Set<string>(SMS_HELP_KEYWORDS);
 
+const TRAILING_PUNCTUATION = new Set([".", "!", "?", ",", ";", ":"]);
+
 function keywordOf(body: string | null | undefined): string | null {
   if (typeof body !== "string") return null;
-  return body.trim().toUpperCase().replace(/[.!?,;:]+$/, "").trim();
+  const upper = body.trim().toUpperCase();
+  let end = upper.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(upper[end - 1]!)) end -= 1;
+  return upper.slice(0, end).trim();
 }
 
 const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);

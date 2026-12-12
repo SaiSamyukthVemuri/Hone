@@ -8,12 +8,6 @@ export type ServiceRoleAllowlistEntry = {
 };
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
-    path: "lib/sms/legacy-grace-roster.ts",
-    purpose: "HON-93 legacy-consent grace: show staff which of their studio's clients are still texted under an earlier row-only consent (Clients notice and list, chart badge).",
-    why: "0410's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadStudioLegacyGraceRoster creates the admin client only when the server-resolved studio has a current grace, and passes it only to readSmsPermissionFacts for that studio id and the phones of clients the member already read through their own RLS-scoped client. It returns client ids, display names and the end date; never a phone. No table DML.",
-    scopeGuard: "loadLegacyGraceRoster({ admin: createAdminClient(), studioId",
-  },
-  {
     path: "lib/portal/presentation-server.ts",
     purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
     why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",
@@ -396,6 +390,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "platform_rollout_enabled_for",
   },
   {
+    path: "lib/billing/tax/settings-card-server.ts",
+    purpose: "Settings → Payment setup's per-request read of whether studio taxes (HON-137) are switched on for the owner's own studio, to decide whether to show the read-only Taxes card.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It runs only after the owner check, is read-only and fails closed; the taxes themselves are read with the owner's session under RLS.",
+    scopeGuard: "platform_rollout_enabled_for",
+  },
+  {
     path: "lib/rollouts/charting-rollout.ts",
     purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",
@@ -446,7 +446,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(auth)/accept-invitation/actions.ts",
     purpose: "Authoritative invitation-acceptance adapter (existing-user onboarding).",
-    why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id — the command self-derives the email + policy versions and accepts nothing else from the browser.",
+    why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id, plus, for the HON-212 chooser and the single-invitation form, an invitation id that must be among the session user's own invitations (my_pending_invitations) — the command self-derives the email + policy versions, refuses an id for any other address or an expired one, and accepts no email, studio or role from the browser.",
     scopeGuard: "auth.getUser",
   },
   {

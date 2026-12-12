@@ -3,7 +3,7 @@ import { deriveEventId, verifyEventMarker } from "./event-id";
 import type { GoogleError } from "./errors";
 import type { GoogleEventResource, GoogleRestClient } from "./google-rest-client";
 import type { SyncOperationContext, SyncOperations } from "./handler";
-import type { JobResult } from "./job-result";
+import type { JobResult, JobResultCode } from "./job-result";
 import {
   OpsStoreError,
   type AppointmentState,
@@ -59,43 +59,38 @@ function freshEtag(etag: string | null): string | null {
   return typeof etag === "string" && etag.length > 0 ? etag : null;
 }
 
+const REJECT_GROUPS: Array<[JobResultCode, string[]]> = [
+  ["terminal_conflict", [
+    "moved_link_conflict", "foreign_event_conflict", "already_bound_other", "link_mismatch",
+    "outbox_studio_mismatch", "outbox_connection_mismatch", "outbox_entity_mismatch", "outbox_link_mismatch",
+    "action_op_mismatch", "version_arg_missing", "version_arg_mismatch", "missing_provider_id",
+    "missing_provider_etag", "link_is_placeholder", "provider_id_mismatch", "entity_unsupported",
+  ]],
+  ["ok_noop_superseded", [
+    "stale_token", "outbox_not_processing", "stale_version", "link_deleted", "superseded",
+    "appointment_superseded", "appointment_gone", "appointment_not_confirmed",
+  ]],
+  ["ok_noop_no_active_link", ["link_not_found"]],
+  ["retry_ineligible", ["connection_not_ready"]],
+  ["retry_transient", ["rpc_error"]],
+];
+const REJECT_RESULT = new Map(REJECT_GROUPS.flatMap(([result, codes]) => codes.map((c) => [c, result] as const)));
+
 function mapTransitionReject(t: TransitionResult): JobResult {
-  switch (t.code) {
-    case "moved_link_conflict":
-    case "foreign_event_conflict":
-    case "already_bound_other":
-    case "link_mismatch":
-    case "outbox_studio_mismatch":
-    case "outbox_connection_mismatch":
-    case "outbox_entity_mismatch":
-    case "outbox_link_mismatch":
-    case "action_op_mismatch":
-    case "version_arg_missing":
-    case "version_arg_mismatch":
-    case "missing_provider_id":
-    case "missing_provider_etag":
-    case "link_is_placeholder":
-    case "provider_id_mismatch":
-    case "entity_unsupported":
-      return { code: "terminal_conflict", errorCode: t.code };
-    case "stale_token":
-    case "outbox_not_processing":
-    case "stale_version":
-    case "link_deleted":
-    case "superseded":
-    case "appointment_superseded":
-    case "appointment_gone":
-    case "appointment_not_confirmed":
-      return { code: "ok_noop_superseded", errorCode: t.code };
-    case "link_not_found":
-      return { code: "ok_noop_no_active_link", errorCode: t.code };
-    case "connection_not_ready":
-      return { code: "retry_ineligible", errorCode: t.code };
-    case "rpc_error":
-      return { code: "retry_transient", errorCode: t.code };
-    default:
-      return { code: "retry_transient", errorCode: `transition_${t.code}` };
-  }
+  const code = REJECT_RESULT.get(t.code);
+  return code ? { code, errorCode: t.code } : { code: "retry_transient", errorCode: `transition_${t.code}` };
+}
+
+function linkArgs(ctx: SyncOperationContext, link: LinkRow) {
+  return {
+    outboxId: ctx.job.id,
+    claimToken: ctx.job.claimToken,
+    linkId: link.id,
+    studioId: link.studioId,
+    connectionId: link.connectionId,
+    honeEntityType: link.honeEntityType,
+    honeEntityId: link.honeEntityId,
+  };
 }
 
 function checkAlignment(ctx: SyncOperationContext, link: LinkRow): JobResult | null {
@@ -107,29 +102,41 @@ function checkAlignment(ctx: SyncOperationContext, link: LinkRow): JobResult | n
   ) {
     return { code: "terminal_conflict", errorCode: "link_job_mismatch" };
   }
-  const writeCal = ctx.connection.writeCalendarId;
-  if (!writeCal || writeCal.length === 0 || link.googleCalendarId !== writeCal) {
-    return { code: "retry_ineligible", errorCode: "calendar_alignment" };
-  }
-  return null;
+  return checkCalendarAlignment(ctx, link);
 }
 
-type FenceOutcome =
-  | { stop: JobResult }
-  | { ok: true; appointment: AppointmentState; link: LinkRow; mode: "create" | "update" | "delete" };
+function checkCalendarAlignment(ctx: SyncOperationContext, link: LinkRow): JobResult | null {
+  const writeCal = ctx.connection.writeCalendarId;
+  return !writeCal || link.googleCalendarId !== writeCal ? { code: "retry_ineligible", errorCode: "calendar_alignment" } : null;
+}
 
-async function refence(ctx: SyncOperationContext, deps: OperationDeps): Promise<FenceOutcome> {
+type FenceMode = "create" | "update" | "delete";
+type FenceOutcome = { stop: JobResult } | { ok: true; appointment: AppointmentState; link: LinkRow; mode: FenceMode };
+
+async function fenceEntity(
+  ctx: SyncOperationContext,
+  deps: OperationDeps,
+  conflictCode: string,
+): Promise<{ stop: JobResult } | { ok: true; appointment: AppointmentState | null; link: LinkRow; mode: FenceMode }> {
   const entityId = ctx.job.honeEntityId;
   const entityType = ctx.job.honeEntityType;
   const appointment = entityId ? await deps.store.loadAppointmentState(entityId, ctx.job.studioId) : null;
   const link = entityType && entityId ? await deps.store.loadActiveLinkByEntity(ctx.job.studioId, entityType, entityId) : null;
   const fence = evaluateStaleFence({ job: ctx.job, appointment, link });
   if (fence.kind === "noop") return { stop: { code: fence.code } };
-  if (fence.kind === "conflict") return { stop: { code: "terminal_conflict", errorCode: "entity_link_mismatch" } };
-  if (!link || !appointment) return { stop: { code: "ok_noop_no_active_link" } };
+  if (fence.kind === "conflict") return { stop: { code: "terminal_conflict", errorCode: conflictCode } };
+  if (!link) return { stop: { code: "ok_noop_no_active_link" } };
   const align = checkAlignment(ctx, link);
   if (align) return { stop: align };
   return { ok: true, appointment, link, mode: fence.mode };
+}
+
+async function refence(ctx: SyncOperationContext, deps: OperationDeps): Promise<FenceOutcome> {
+  const f = await fenceEntity(ctx, deps, "entity_link_mismatch");
+  if ("stop" in f) return f;
+  const { appointment } = f;
+  if (!appointment) return { stop: { code: "ok_noop_no_active_link" } };
+  return { ...f, appointment };
 }
 
 function payloadFor(appointment: AppointmentState, linkId: string): { ok: true; payload: Record<string, unknown> } | { stop: JobResult } {
@@ -165,20 +172,14 @@ async function bindConfirmedRpc(
 ): Promise<JobResult> {
   const t = await deps.store.transition({
     action: "bind_confirmed",
-    outboxId: ctx.job.id,
-    claimToken: ctx.job.claimToken,
-    linkId: link.id,
-    studioId: link.studioId,
-    connectionId: link.connectionId,
-    honeEntityType: link.honeEntityType,
-    honeEntityId: link.honeEntityId,
+    ...linkArgs(ctx, link),
     expectedSourceVersion: jobSyncVersion(ctx.job),
     googleEventId: providerId,
     googleIcalUid: icalUidOf(event),
     googleEtag: etag,
   });
   if (t.status === "ok") return { code: "ok" };
-  if (t.code === "bound_older_version") return realUpdateFlow(ctx, deps);
+  if (t.code === "bound_older_version") return refenceAndDispatch(ctx, deps);
   return mapTransitionReject(t);
 }
 
@@ -258,13 +259,7 @@ async function adoptViaPatch(ctx: SyncOperationContext, deps: OperationDeps, lin
 async function rotateAndCreate(ctx: SyncOperationContext, deps: OperationDeps, link: LinkRow): Promise<JobResult> {
   const t = await deps.store.transition({
     action: "rotate_for_recreate",
-    outboxId: ctx.job.id,
-    claimToken: ctx.job.claimToken,
-    linkId: link.id,
-    studioId: link.studioId,
-    connectionId: link.connectionId,
-    honeEntityType: link.honeEntityType,
-    honeEntityId: link.honeEntityId,
+    ...linkArgs(ctx, link),
     expectedSourceVersion: jobSyncVersion(ctx.job),
   });
   if (t.status !== "ok" || !t.linkId) return mapTransitionReject(t);
@@ -289,7 +284,7 @@ async function realUpdate(ctx: SyncOperationContext, deps: OperationDeps, appoin
   return handleGoogleError(ctx, deps, err);
 }
 
-async function realUpdateFlow(ctx: SyncOperationContext, deps: OperationDeps): Promise<JobResult> {
+async function refenceAndDispatch(ctx: SyncOperationContext, deps: OperationDeps): Promise<JobResult> {
   const f = await refence(ctx, deps);
   if ("stop" in f) return f.stop;
   return dispatchMode(ctx, deps, f);
@@ -328,13 +323,7 @@ async function patch412(ctx: SyncOperationContext, deps: OperationDeps, link: Li
 async function updateConfirmedRpc(ctx: SyncOperationContext, deps: OperationDeps, link: LinkRow, providerId: string, event: GoogleEventResource, etag: string): Promise<JobResult> {
   const t = await deps.store.transition({
     action: "update_confirmed",
-    outboxId: ctx.job.id,
-    claimToken: ctx.job.claimToken,
-    linkId: link.id,
-    studioId: link.studioId,
-    connectionId: link.connectionId,
-    honeEntityType: link.honeEntityType,
-    honeEntityId: link.honeEntityId,
+    ...linkArgs(ctx, link),
     expectedSourceVersion: jobSyncVersion(ctx.job),
     googleEventId: providerId,
     googleIcalUid: icalUidOf(event),
@@ -365,18 +354,8 @@ async function updateFromResponse(ctx: SyncOperationContext, deps: OperationDeps
 }
 
 async function finalizeDelete(ctx: SyncOperationContext, deps: OperationDeps, link: LinkRow): Promise<JobResult> {
-  const t = await deps.store.transition({
-    action: "mark_deleted",
-    outboxId: ctx.job.id,
-    claimToken: ctx.job.claimToken,
-    linkId: link.id,
-    studioId: link.studioId,
-    connectionId: link.connectionId,
-    honeEntityType: link.honeEntityType,
-    honeEntityId: link.honeEntityId,
-  });
+  const t = await deps.store.transition({ action: "mark_deleted", ...linkArgs(ctx, link) });
   if (t.status === "ok") return { code: "ok_noop_tombstone_deleted" };
-  if (t.code === "stale_token" || t.code === "outbox_not_processing") return { code: "ok_noop_superseded", errorCode: t.code };
   return mapTransitionReject(t);
 }
 
@@ -395,20 +374,15 @@ type DeleteFence = { stop: JobResult } | { ok: true; link: LinkRow };
 async function refenceForDelete(ctx: SyncOperationContext, deps: OperationDeps, prior: LinkRow, mode: "real" | "placeholder"): Promise<DeleteFence> {
   let link: LinkRow | null;
   if (ctx.job.honeEntityId && ctx.job.honeEntityType) {
-    const appointment = await deps.store.loadAppointmentState(ctx.job.honeEntityId, ctx.job.studioId);
-    link = await deps.store.loadActiveLinkByEntity(ctx.job.studioId, ctx.job.honeEntityType, ctx.job.honeEntityId);
-    const fence = evaluateStaleFence({ job: ctx.job, appointment, link });
-    if (fence.kind === "noop") return { stop: { code: fence.code } };
-    if (fence.kind === "conflict") return { stop: { code: "terminal_conflict", errorCode: "delete_refence_mismatch" } };
-    if (!link) return { stop: { code: "ok_noop_no_active_link" } };
-    const align = checkAlignment(ctx, link);
-    if (align) return { stop: align };
+    const f = await fenceEntity(ctx, deps, "delete_refence_mismatch");
+    if ("stop" in f) return f;
+    link = f.link;
   } else {
     link = await deps.store.loadLinkForJob(prior.id, ctx.job.studioId, ctx.job.connectionId);
     if (!link) return { stop: { code: "terminal_conflict", errorCode: "orphan_link_not_owned" } };
     if (link.deletedAt) return { stop: { code: "ok_noop_tombstone_deleted" } };
-    const wc = ctx.connection.writeCalendarId;
-    if (!wc || wc.length === 0 || link.googleCalendarId !== wc) return { stop: { code: "retry_ineligible", errorCode: "calendar_alignment" } };
+    const align = checkCalendarAlignment(ctx, link);
+    if (align) return { stop: align };
   }
   if (link.id !== prior.id) return { stop: { code: "ok_noop_superseded", errorCode: "link_moved" } };
   if (mode === "real" && link.googleEventId !== prior.googleEventId) return { stop: { code: "ok_noop_superseded", errorCode: "provider_moved" } };
@@ -456,9 +430,7 @@ async function placeholderDelete(ctx: SyncOperationContext, deps: OperationDeps,
 async function handleUpsert(ctx: SyncOperationContext, deps: OperationDeps): Promise<JobResult> {
   if (ctx.job.honeEntityType === "timed_block") return { code: "retry_ineligible", errorCode: "operation_not_implemented" };
   try {
-    const f = await refence(ctx, deps);
-    if ("stop" in f) return f.stop;
-    return await dispatchMode(ctx, deps, f);
+    return await refenceAndDispatch(ctx, deps);
   } catch (e) {
     if (e instanceof OpsStoreError) return { code: "retry_transient", errorCode: "db_read_failed" };
     throw e;

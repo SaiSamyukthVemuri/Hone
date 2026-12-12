@@ -34,6 +34,7 @@ const scenario = {
   rpcResult: "created" as string,
   commandClientPhone: null as string | null,
   consentWriteFails: false,
+  consentLedgerAbsent: false,
 };
 const eqCalls: Array<[string, unknown]> = [];
 function makeChain(table: string) {
@@ -79,7 +80,7 @@ function makeChain(table: string) {
           ? {
               data: {
                 id: CLIENT_ID, name: "Returning Client", email: "returning@example.test",
-                phone: "+15550100", sms_consent_at: scenario.clientSmsConsentAt, sms_opted_out_at: scenario.clientSmsOptedOutAt,
+                phone: "+16045550100", sms_consent_at: scenario.clientSmsConsentAt, sms_opted_out_at: scenario.clientSmsOptedOutAt,
                 sms_opt_out_source: scenario.clientSmsOptOutSource,
               },
               error: null,
@@ -93,7 +94,7 @@ function makeChain(table: string) {
         ? {
             data: {
               id: CLIENT_ID, name: "Forged Booker", email: "forged@example.test",
-              phone: "+15550111", sms_consent_at: null, sms_opted_out_at: null,
+              phone: "+16045550111", sms_consent_at: null, sms_opted_out_at: null,
             },
             error: null,
           }
@@ -108,6 +109,9 @@ const admin = {
     rpcCalls.push(fn);
     if (fn === "record_sms_consent") {
       consentLedgerCalls.push({ ...args, smsSentBefore: smsCalls.length });
+      if (scenario.consentLedgerAbsent) {
+        return { data: null, error: { code: "PGRST202", message: "Could not find the function public.record_sms_consent(p_agreed_phone, p_client_id, p_purposes, p_studio_id, p_wording_text, p_wording_version) in the schema cache", hint: null } };
+      }
       return scenario.consentWriteFails ? { data: null, error: { code: "57014" } } : { data: 2, error: null };
     }
     return {
@@ -236,7 +240,7 @@ function form(overrides: Record<string, string> = {}): FormData {
   fd.set("starts_at", START_ISO);
   fd.set("name", "Someone Else");
   fd.set("email", "returning@example.test");
-  fd.set("phone", "+15550100");
+  fd.set("phone", "+16045550100");
   fd.set("client_type", "new");
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
@@ -253,6 +257,7 @@ beforeEach(() => {
   scenario.rpcResult = "created";
   scenario.commandClientPhone = null;
   scenario.consentWriteFails = false;
+  scenario.consentLedgerAbsent = false;
   admissionOverride = null;
   authorizeCalls.length = 0;
   authorizeResult = "authorized";
@@ -314,7 +319,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
   });
   it("CONSENT: a matching phone + SMS consent no longer stamps the stored client", async () => {
     scenario.existingClientOnFile = true;
-    const r = await publicBookAppointmentAction(form({ sms_consent: "on", phone: "+15550100" }));
+    const r = await publicBookAppointmentAction(form({ sms_consent: "on", phone: "+16045550100" }));
     expect(r.ok).toBe(false);
     expect(dbWrites.filter((w) => w.table === "clients")).toEqual([]);
     expect(rpcCalls).toEqual([]);
@@ -363,7 +368,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
       {
         p_studio_id: STUDIO_ID,
         p_client_id: CLIENT_ID,
-        p_agreed_phone: "+15550100",
+        p_agreed_phone: "+16045550100",
         p_purposes: ["appointment_confirmations", "appointment_reminders"],
         p_wording_text: appointmentSmsConsentWording("Waitlisted Studio"),
         p_wording_version: APPOINTMENT_SMS_CONSENT_VERSION,
@@ -403,6 +408,17 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(r.ok).toBe(true);
     expect(consentLedgerCalls).toHaveLength(1);
     expect(r.ok && r.smsConsentNotSaved).toBe(true);
+  });
+  it("deploy before apply: with 0409 not applied the row consent is today's record, so the confirmation does not say texts are off", async () => {
+    admissionOverride = { ok: true, mode: "open", source: "persisted" };
+    scenario.consentLedgerAbsent = true;
+    consentLedgerCalls.length = 0;
+    const r = await publicBookAppointmentAction(
+      form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }),
+    );
+    expect(r.ok).toBe(true);
+    expect(consentLedgerCalls).toHaveLength(1);
+    expect(r.ok && r.smsConsentNotSaved).toBe(false);
   });
   it("EXCEPTION: an AUTHORIZED invitation proves the address, so it is not refused as unconfirmed", async () => {
     scenario.existingClientOnFile = true;

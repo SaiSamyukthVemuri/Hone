@@ -63,14 +63,8 @@ describe("there is no second availability engine", () => {
 
 });
 
-// B2 IS NOW THE AUTHORITY, AND B3 CONSUMES IT.
-//
-// The pure slice injected a weekday contract because B2 was unfrozen. It is
-// frozen now, so these assertions pin the stronger property: B3 reaches the
-// window verdict through B2's OWN evaluator, and restates neither the
-// numbering nor the null/empty rule. The pure slice had that rule INVERTED --
-// it read an empty list as "every day" where B1 fails closed -- which is
-// exactly the divergence a second implementation produces.
+// B2 is the authority: B3 reaches the window verdict through B2's OWN evaluator and restates neither the numbering nor
+// the null/empty rule (a second implementation read an empty list as "every day" where B1 fails closed).
 describe("the window rule is B2's, reached through B2's evaluator", () => {
 
   it("computes no weekday from a date", () => {
@@ -98,9 +92,7 @@ describe("possession is not authority", () => {
   });
 });
 
-// REVIEW P2, STRUCTURALLY. The bug was not a missing branch -- it was a
-// catch-all `else` that let `ProofStage` grow while the view stood still. These
-// pin the shape that makes the next such addition impossible.
+// A catch-all `else` let `ProofStage` grow while the view stood still; these pin the shape that makes that impossible.
 describe("the proof view is exhaustive over ProofStage", () => {
   const render = SCREEN.slice(SCREEN.indexOf("function renderProofStage"));
 
@@ -177,8 +169,7 @@ describe("terminal copy is exhaustive over the reason union", () => {
   });
 });
 
-// NARROW THE TYPE, NOT THE MAPPER. Three rounds running, a producer was fixed
-// while the exported type stayed wide enough to express the broken state.
+// Narrow the type, not the mapper: the exported type must not be able to express the broken state.
 describe("proof-failure recovery is an explicit closed list", () => {
 
   it("the complete-proof mapper is exhaustive with a never guard", () => {
@@ -303,20 +294,9 @@ describe("the offered window is narrowed on the way to the screen", () => {
   });
 });
 
-// ===========================================================================
-// 0185's REVOKE IS NOT ROUTED AROUND
-// ===========================================================================
-//
-// 0185 revoked EVERY table privilege on new_client_waitlist_entries from
-// service_role by name, so the server's most privileged client cannot dump
-// contact details. This surface used to read that table anyway; the read
-// returned 42501 and the recipient booking stopped before the engine, silently,
-// on every environment. The identity now comes from 0192's capability-gated
-// command instead.
-//
-// These are SOURCE assertions because the failure they guard is a shape: a
-// reintroduced table read would be caught by no render assertion, and in
-// production it fails as a null rather than as an error.
+// Security: 0185 revoked every table privilege on new_client_waitlist_entries from service_role, so the server's most
+// privileged client cannot dump contact details. Identity comes from 0192's capability-gated command; a reintroduced
+// table read fails as a silent null in production, so these are SOURCE assertions.
 describe("recipient identity crosses 0185's revoke by command, not by table read", () => {
   it("performs NO direct read of the waitlist entries table", () => {
     // Comments explain this history and name the table; `codeOnly` strips them,

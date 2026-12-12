@@ -48,4 +48,12 @@ describe("resolvePostSignInDestination", () => {
     expect(r.dest).toBe("/dashboard");
     vi.restoreAllMocks();
   });
+  it("two or more invitations send the person to the chooser, not to support", async () => {
+    const r = await resolvePostSignInDestination(client({ data: { status: "ambiguous" }, error: null }), "u1", opts);
+    expect(r).toEqual({ dest: "/accept-invitation", clearSelection: false });
+  });
+  it("a single invitation that needs consent still goes to acceptance", async () => {
+    const r = await resolvePostSignInDestination(client({ data: { status: "acceptance_required" }, error: null }), "u1", opts);
+    expect(r).toEqual({ dest: "/accept-invitation", clearSelection: false });
+  });
 });

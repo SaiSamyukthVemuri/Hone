@@ -1,4 +1,5 @@
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
+import { REFUND_PENDING_LABEL } from "@/lib/billing/visit-money";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import type { SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
 
@@ -120,7 +121,7 @@ export function derivePaymentSummary(
       return { kind: "refunded", headline: "Refunded", tone: "neutral", amountCents, currency };
     }
     if (refund.kind === "pending") {
-      return { kind: "refund_pending", headline: "Refund processing", tone: "processing", amountCents, currency };
+      return { kind: "refund_pending", headline: REFUND_PENDING_LABEL, tone: "processing", amountCents, currency };
     }
     if (refund.kind === "needs_action") {
       return { kind: "refund_action", headline: REFUND_ACTION_HEADING, tone: "issue", amountCents, currency };

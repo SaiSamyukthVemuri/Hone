@@ -2,7 +2,24 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio } from "./helpers/seed";
 const T = 20_000;
-const SETTLE = 400;
+// Two frames let the input's :hover/:active start its transition; then every finite transition on the element or an ancestor (colour is inherited) is waited out.
+const settled = (l: Locator) =>
+  l.evaluate(async (el) => {
+    const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
+    void getComputedStyle(el).backgroundColor;
+    await frame();
+    await frame();
+    for (let round = 0; round < 20; round++) {
+      const moving = document.getAnimations().filter((a) => {
+        const effect = a.effect as KeyframeEffect | null;
+        if (!effect?.target?.contains(el) || a.playState !== "running") return false;
+        return effect.getComputedTiming().endTime !== Infinity;
+      });
+      if (moving.length === 0) return;
+      await Promise.all(moving.map((a) => a.finished.catch(() => undefined)));
+    }
+    throw new Error("still animating after 20 rounds");
+  });
 const look = (l: Locator) =>
   l.evaluate((e) => {
     const c = getComputedStyle(e);
@@ -11,14 +28,14 @@ const look = (l: Locator) =>
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const rest = await look(row);
   await row.hover();
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const hover = await look(row);
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const pressed = await look(row);
   await page.mouse.move(1, 1);
   await page.mouse.up();
