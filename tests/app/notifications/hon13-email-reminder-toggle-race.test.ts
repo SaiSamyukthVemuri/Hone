@@ -37,7 +37,7 @@ const h = vi.hoisted(() => {
   function query(table: string) {
     const filters: Filter[] = [];
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "abortSignal", "update", "range", "or"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "abortSignal", "not", "update", "range", "or"]) b[m] = () => b;
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);

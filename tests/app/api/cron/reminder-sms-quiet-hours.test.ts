@@ -62,7 +62,7 @@ const h = vi.hoisted(() => {
       return { data: rows, error: null };
     };
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "abortSignal", "range"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "abortSignal", "not", "range"]) b[m] = () => b;
     b.or = (expr: string) => { ors.push(expr); return b; };
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {

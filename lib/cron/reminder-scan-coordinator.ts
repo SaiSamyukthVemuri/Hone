@@ -198,6 +198,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   held?: ReadonlySet<ReminderScanPass>;
+  fresh?: ReadonlySet<ReminderScanPass>;
 }): Promise<BatchResult> {
   const now = ports.now ?? Date.now;
   const sleep = ports.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
@@ -240,7 +241,8 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
       let state = states.get(pass);
       if (!state) {
         stage = "checkpoint";
-        const saved = await ports.coordinator.checkpoint(token, pass);
+        const fresh = ports.fresh?.has(pass) ?? false;
+        const saved = fresh ? null : await ports.coordinator.checkpoint(token, pass);
         if (saved && !rotation.known.includes(pass)) return unavailable("coordination", "checkpoint_invalid");
         if (saved && saved.createdAt > now()) return unavailable("coordination", "checkpoint_invalid");
         const reset = !saved || saved.expiresAt <= now();
@@ -251,7 +253,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
           lower: initialWindow.startIso, upper: initialWindow.endIso, after: null, complete: false,
         };
         states.set(pass, state);
-        if (reset && rotation.known.includes(pass)) {
+        if (reset && !fresh && rotation.known.includes(pass)) {
           result.coverageUnconfirmed = true;
           rotation.next = REMINDER_SCAN_PASSES[index];
           if (!await save(pass, state, rotation)) return unavailable("coordination", "coordination_unavailable");

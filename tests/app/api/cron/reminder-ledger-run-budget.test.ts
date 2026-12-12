@@ -53,7 +53,7 @@ const h = vi.hoisted(() => {
       return { data: Array.from({ length: state.rows[kind] }, (_, i) => ({ ...appt(`${tag}-${i + 1}`), starts_at: kind === "24h" ? START : "2026-10-08T19:00:00.000Z" })), error: null };
     };
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "abortSignal", "range", "or"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "abortSignal", "not", "range", "or"]) b[m] = () => b;
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);

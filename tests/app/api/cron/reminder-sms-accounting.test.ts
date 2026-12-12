@@ -45,7 +45,7 @@ const h = vi.hoisted(() => {
       return { data: table === "appointments" && sms24 ? rows : [], error: null };
     };
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "abortSignal", "range", "or"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "abortSignal", "not", "range", "or"]) b[m] = () => b;
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);

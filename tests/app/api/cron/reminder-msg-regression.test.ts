@@ -101,6 +101,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         lte: (c: string, v: string) => { f.lte.push([c, v]); return b; },
         order: () => b,
         abortSignal: () => b,
+        not: () => b,
         range: () => b,
         limit: (n: number) => { limit = n; return b; },
         or: (filter: string) => {
@@ -127,8 +128,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           const t = (iso: string) => Date.parse(iso);
           const data = h.rows
             .filter((r) => f.eq.every(([c, v]) => (r as Record<string, unknown>)[c] === v))
-            .filter((r) => f.is.every(([c, v]) => c === "client.archived_at"
-              ? ((r as { client?: { archived_at?: string | null } }).client?.archived_at ?? null) === v
+            .filter((r) => f.is.every(([c, v]) => c.startsWith("client.")
+              ? ((joined(r).client as Record<string, unknown> | undefined)?.[c.slice("client.".length)] ?? null) === v
               : (r as Record<string, unknown>)[c] === v))
             .filter((r) => f.lt.every(([c, v]) => ((r as Record<string, unknown>)[c] as number) < v))
             .filter((r) => f.gte.every(([, v]) => t(r.starts_at) >= t(v)))
@@ -236,7 +237,7 @@ describe("retries are bounded by the three-attempt cap", () => {
       expect(q.lt).toHaveLength(1);
       expect(q.lt[0][1]).toBe(3);
       expect(q.eq).toContainEqual(["status", "confirmed"]);
-      expect(q.is).toHaveLength(2);
+      expect(q.is.filter(([c]) => !c.startsWith("client."))).toHaveLength(1);
       expect(q.is).toContainEqual([q.lt[0][0].replace("_send_attempts", "_sent_at"), null]);
       expect(q.is).toContainEqual(["client.archived_at", null]);
     }

@@ -131,17 +131,18 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
   let K: SeededStudio;
   let O: SeededStudio;
   let outOfScope: string;
+  let noConsent: string;
   let rows: { torontoDue: string; kolkataDue: string; torontoWaiting: string; kolkataWaiting: string };
   let scopes: SmsDueScope[];
   const window = smsReminderScanWindowIso("2h", NOW);
-  async function insertAt(s: SeededStudio, startMs: number) {
+  async function insertAt(s: SeededStudio, startMs: number, clientId = s.clientId) {
     const r = await adminQuery(
       `insert into public.appointments
          (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at,
           duration_minutes, status, cancellation_token_hash)
        values (gen_random_uuid(), $1, $2, $3, null, $4::timestamptz, $5::timestamptz, 60, 'confirmed', $6)
        returning id`,
-      [s.studioId, s.practitionerId, s.clientId, iso(startMs), iso(startMs + HOUR), hash64()],
+      [s.studioId, s.practitionerId, clientId, iso(startMs), iso(startMs + HOUR), hash64()],
     );
     return r.rows[0].id as string;
   }
@@ -153,6 +154,13 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
     await adminQuery(`update public.studios set timezone = 'Asia/Kolkata' where id = $1`, [K.studioId]);
     await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [O.studioId]);
     outOfScope = await insertAt(O, NOW + 2 * HOUR + 5 * 60_000);
+    await adminQuery(
+      `update public.clients set phone = '+14165550199', sms_consent_at = now(), sms_consent_source = 'practitioner' where id = any($1::uuid[])`,
+      [[T.clientId, K.clientId, O.clientId]],
+    );
+    const unconsented = randomUUID();
+    await adminQuery(`insert into public.clients (id, studio_id, name, phone) values ($1, $2, 'No consent', '+14165550198')`, [unconsented, T.studioId]);
+    noConsent = await insertAt(T, NOW + 2 * HOUR + 6 * 60_000, unconsented);
     rows = {
       torontoDue: await insertAt(T, NOW + 2 * HOUR + 60_000),
       kolkataDue: await insertAt(K, NOW + 2 * HOUR + 2 * 60_000),
@@ -185,6 +193,13 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
     const { data, error } = await sms();
     expect(error).toBeNull();
     expect((data ?? []).map((r) => r.id)).not.toContain(outOfScope);
+  });
+  it("the SMS pre-filter excludes, on the real chain, an in-scope due row whose client never agreed to texts", async () => {
+    const { data, error } = await sms();
+    expect(error).toBeNull();
+    expect((data ?? []).map((r) => r.id)).not.toContain(noConsent);
+    const unfiltered = await sms({ dueScopes: undefined });
+    expect((unfiltered.data ?? []).map((r) => r.id)).toContain(noConsent);
   });
   it("pages with the cursor inside a range, and returns nothing once the cursor is past the last range", async () => {
     const first = await sms({ limit: 1 });

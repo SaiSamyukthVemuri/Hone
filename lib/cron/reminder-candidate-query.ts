@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import type { DueStartRange } from "@/lib/sms/reminder-quiet-hours";
+import { applySmsClientPrefilter } from "@/lib/cron/sms-reminder-eligibility";
 
 export type SmsDueScope = { studioIds: string[]; ranges: DueStartRange[] };
 export const SMS_DUE_FILTER_MAX_CHARS = 6_000;
@@ -48,6 +49,7 @@ export function buildReminderCandidateQuery(
     .limit(Math.min(PER_RUN_LIMIT, opts.limit))
     .abortSignal(opts.signal);
   if (opts.dueScopes) {
+    query = applySmsClientPrefilter(query);
     query = query.or(scopedDueFilter(opts.dueScopes, opts.after) ?? "id.is.null");
   } else if (opts.after) {
     const time = JSON.stringify(opts.after.startsAt);

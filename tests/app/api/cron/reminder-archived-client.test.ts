@@ -111,7 +111,7 @@ const h = vi.hoisted(() => {
       select = s;
       return b;
     };
-    for (const m of ["order", "abortSignal", "range"]) b[m] = () => b;
+    for (const m of ["order", "abortSignal", "not", "range"]) b[m] = () => b;
     b.limit = (n: number) => {
       limitN = n;
       return b;

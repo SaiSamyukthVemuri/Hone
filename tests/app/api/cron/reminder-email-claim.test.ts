@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
 
 // PR #189. The email reminder pass previously did select -> send ->
 // record with no reservation between the select and the send, so two
@@ -139,12 +140,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: (table: string) => {
       let candidateColumn = "";
       let cursor: string | null = null;
+      let scope: string | null = null;
+      const clientFilters: Array<["is" | "not", string]> = [];
       let limit = 50;
       const orders: string[] = [];
       const row = (id: string, skipped = false) => {
         const reason = race.backlog?.reason;
         return {
-          id, studio_id: "synthetic-studio", client_id: "synthetic-client",
+          id, studio_id: skipped && reason === "toggle" ? "synthetic-studio-off" : "synthetic-studio", client_id: "synthetic-client",
           status: "confirmed", starts_at: race.start, reminder_24h_send_attempts: 0,
           studio: { id: "synthetic-studio", name: "Synthetic", timezone: "UTC",
             send_24h_reminders: !race.intakeOnly && !(skipped && reason === "toggle"), send_intake_reminders: race.intakeOnly || race.intakeEnabled,
@@ -167,12 +170,17 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         const rows = race.backlog ? Array.from({ length: race.backlog.skipped + race.backlog.eligible }, (_, i) =>
           row(`00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`, i < race.backlog!.skipped),
         ) : [row("00000000-0000-4000-8000-000000000001")];
-        return { data: rows.filter((r) => !race.sent.has(r.id) && (!cursor || r.id > cursor)).slice(0, limit), error: null };
+        const clientOk = (r: ReturnType<typeof row>) => clientFilters.every(([op, f]) => {
+          const v = (r.client as Record<string, unknown>)[f] ?? null;
+          return op === "is" ? v === null : v !== null;
+        });
+        return { data: rows.filter((r) => !race.sent.has(r.id) && (!cursor || r.id > cursor) && clientOk(r) && (!scope || matchesPostgrestOr(scope, r))).slice(0, limit), error: null };
       };
       const b = {
         select: () => b,
         eq: () => b,
-        is: (column: string) => { candidateColumn = column; return b; },
+        is: (column: string) => { if (column.startsWith("client.")) clientFilters.push(["is", column.slice("client.".length)]); else candidateColumn = column; return b; },
+        not: (column: string) => { clientFilters.push(["not", column.slice("client.".length)]); return b; },
         lt: () => b, gte: () => b, lte: () => b, abortSignal: () => b, range: () => b,
         order: (column: string) => { orders.push(column); return b; },
         limit: (n: number) => { limit = n; return b; },
@@ -180,6 +188,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           const match = filter.match(/id\.gt\.("[^"]+")/);
           if (!match && !filter.includes("starts_at.gte.")) throw new Error("Expected keyset tie-breaker");
           if (match) cursor = JSON.parse(match[1]);
+          if (filter.includes("studio_id.in.")) scope = filter;
           return b;
         },
         maybeSingle: async () => {
@@ -365,9 +374,16 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["toggle", "destination", "consent"] as const)("SMS (Codex 4899401488): 100 rows that can never send (%s) are excluded by the read itself, so the eligible row is read on the first page and sent", async (reason) => {
+    race.backlog = { channel: "sms", reason, skipped: 100, eligible: 1 };
+    const response = await GET(new Request("https://example.invalid/api/cron/appointment-reminders"));
+    expect(response.status).toBe(200);
+    expect(race.smsSend).toHaveBeenCalledTimes(1);
+    expect(race.pages).toHaveLength(1);
+  });
+
   it.each([
     ["email", "toggle"], ["email", "destination"],
-    ["sms", "toggle"], ["sms", "destination"], ["sms", "consent"],
   ] as const)("pages past 100 %s candidates skipped for %s", async (channel, reason) => {
     race.backlog = { channel, reason, skipped: 100, eligible: 1 };
     const response = await GET(new Request("https://example.invalid/api/cron/appointment-reminders"));
@@ -405,7 +421,14 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.pages).toHaveLength(1);
   });
 
-  it.each([["email", "toggle"], ["sms", "consent"], ["email", "claim"]] as const)("#995 bounded continuation reaches the tail behind 1000 %s %s skips", async (channel, reason) => {
+  it("SMS (Codex 4899401488): 1000 consent skips never reach the read, so the tail is sent on the first run without a stored cursor", async () => {
+    race.backlog = { channel: "sms", reason: "consent", skipped: 1000, eligible: 1 };
+    expect((await GET(new Request("https://example.invalid/api/cron/appointment-reminders"))).status).toBe(200);
+    expect(race.smsSend).toHaveBeenCalledTimes(1);
+    expect(race.heartbeat).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["email", "toggle"], ["email", "claim"]] as const)("#995 bounded continuation reaches the tail behind 1000 %s %s skips", async (channel, reason) => {
     race.backlog = { channel, reason, skipped: 1000, eligible: 1 };
     if (reason === "claim") race.claim.mockImplementation(async (_admin?: unknown, id?: string) => Number(id?.slice(-12)) > 1000);
     let finalStatus = 0;

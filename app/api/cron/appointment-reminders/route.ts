@@ -35,6 +35,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
+import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
@@ -467,9 +468,7 @@ async function sendSmsReminderPass(opts: {
   }
   if (!appt.client) return;
   if (appt.client.archived_at) return;
-  if (!appt.client.phone) return;
-  if (!appt.client.sms_consent_at) return;
-  if (appt.client.sms_opted_out_at) return;
+  if (!clientMayReceiveSmsReminder(appt.client)) return;
 
   const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
   if (quiet.action === "wait") return;
@@ -652,6 +651,7 @@ export async function GET(req: Request) {
     const batch = await runReminderScanBatch({
       coordinator: createUpstashReminderScanCoordinator(),
       held: heldPasses,
+      fresh: new Set(["sms24h", "sms2h"] as const),
       readPage: async (pass, page, signal) => {
         const kind = pass.endsWith("24h") ? "24h" : "2h";
         const prefix = pass.startsWith("sms") ? "sms_" : "";
