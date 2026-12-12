@@ -27,10 +27,13 @@
 --      check stays: requires_information must say what is missing, and no
 --      other status may carry text. The one writer, record_studio_sms_sender_
 --      registration, is restated from 0217 with only its input check changed.
+--   3. Carries the STOPs standing on Hone's shared number to a toll-free number
+--      in its approval transaction, and to those already approved (review P1).
 --
 -- PRIVILEGES. Both functions are revoked from public, anon, authenticated AND
 -- service_role by name and granted back to service_role only, as before. No
--- table grant changes. No row is written.
+-- table grant changes. The only rows written are section 3's carried STOPs
+-- (source carried_from_shared), for toll-free senders already approved.
 -- ===========================================================================
 
 begin;
@@ -239,5 +242,100 @@ grant execute on function public.record_studio_sms_sender_registration(uuid, uui
 
 comment on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) is
   'SMS-SENDER-REG-01 (0217, 0458): records the registration state of the studio''s live sender''s number, compare-and-set on the sender AND number the caller verified (sender_changed otherwise; sender_has_no_number before one is assigned), with the sender row locked; the kind is derived from the number. requires_information must say what is missing; rejected may say why (0458). service_role only.';
+
+
+-- ---------------------------------------------------------------------------
+-- 3. A STOP on the shared number carries over when a TOLL-FREE number is approved (review P1)
+-- ---------------------------------------------------------------------------
+-- 0427 copies the STOPs standing on Hone's platform numbers to a studio's own number in the same transaction as the approval, but it
+-- reads only the campaign binding. A toll-free number is approved by its toll-free verification (section 1), so without this a STOP
+-- sent to the shared number would not block the studio's toll-free number. sms_carry_shared_stops is restated with the resolver's two
+-- approval branches (0427's order refusal kept), a trigger on the registration row runs it in the approval transaction, and every
+-- toll-free sender already approved when this applies is carried now. If any pre-stack STOP is still unattributed while such a sender
+-- exists, the carry refuses and this migration fails: run attribute_legacy_sms_stops first (fail closed).
+create or replace function public.sms_carry_shared_stops(p_sender_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_studio uuid;
+  v_phone  text;
+  v_rows   integer;
+begin
+  -- 0458: approved by a verified campaign binding (0427) OR by an approved toll-free verification for this sender and number, the
+  -- resolver's two branches. The operator pause is not read here: a paused studio still gets the carry, so resuming never skips it.
+  select s.studio_id, s.phone_number into v_studio, v_phone
+    from public.studio_sms_senders s
+   where s.id = p_sender_id
+     and s.status = 'active' and s.phone_number is not null and s.messaging_service_sid is not null
+     and (exists (select 1 from public.studio_sms_sender_campaign_bindings b
+                   where b.sender_id = s.id and b.studio_id = s.studio_id and b.campaign_status = 'verified'
+                     and b.phone_number = s.phone_number and b.messaging_service_sid = s.messaging_service_sid)
+          or (s.phone_number ~ '^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$'
+              and exists (select 1 from public.studio_sms_sender_registrations r
+                           where r.sender_id = s.id and r.studio_id = s.studio_id and r.phone_number = s.phone_number
+                             and r.kind = 'toll_free_verification' and r.status = 'approved')));
+  if v_phone is null then
+    return 0;
+  end if;
+  -- Order (review P1): until the operator names the shared number (attribute_legacy_sms_stops), a pre-stack STOP has no sender and
+  -- blocks every number, this one included, so no studio number is approved before it. The refusal fails the approval transaction.
+  if exists (select 1 from public.sms_keyword_events k
+              where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out') then
+    raise exception 'sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number'
+      using errcode = '55000', hint = 'legacy_stops_unattributed';
+  end if;
+  if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
+    return 0;
+  end if;
+  -- Keyword writers wait, so no STOP or START on the shared number lands between the read and the copy.
+  lock table public.sms_keyword_events in share row exclusive mode;
+  insert into public.sms_keyword_events (sender_e164, phone_e164, phone_hash, hash_key_id, kind, source, message_sid, occurred_at)
+  select v_phone, st.phone_e164, st.phone_hash, st.hash_key_id, 'stop', 'carried_from_shared', null, st.occurred_at
+    from (
+      -- One phone is one identity: its hash under a key when it has one (a backfilled row keeps its plaintext too), else the plaintext.
+      -- A plaintext row and a hash-only row of the same phone cannot be matched here, so each is read on its own: at worst a STOP its
+      -- START lifted under the other spelling is carried, which blocks (fail closed), never sends.
+      select distinct on (k.sender_e164, ident)
+             k.sender_e164, k.phone_e164, k.hash_key_id, k.phone_hash, k.kind, k.occurred_at,
+             coalesce(k.hash_key_id || ':' || pg_catalog.encode(k.phone_hash, 'hex'), k.phone_e164) as ident
+        from public.sms_keyword_events k
+       where k.sender_e164 in (select x.phone_e164 from public.sms_platform_numbers x where x.phone_e164 is not null)
+       order by k.sender_e164, ident, k.seq desc
+    ) st
+   where st.kind = 'stop'
+     and not exists (
+       select 1 from public.sms_keyword_events c
+        where c.sender_e164 = v_phone and c.source = 'carried_from_shared'
+          and coalesce(c.hash_key_id || ':' || pg_catalog.encode(c.phone_hash, 'hex'), c.phone_e164) = st.ident)
+   order by st.occurred_at;
+  get diagnostics v_rows = row_count;
+  return v_rows;
+end;
+$$;
+revoke all privileges on function public.sms_carry_shared_stops(uuid) from public, anon, authenticated, service_role;
+
+create trigger studio_sms_sender_registrations_carry_shared_stops
+  after insert or update of status, phone_number, kind on public.studio_sms_sender_registrations
+  for each row execute function public.sms_carry_shared_stops_on_approval();
+
+do $$
+declare
+  v_sender uuid;
+begin
+  for v_sender in
+    select s.id
+      from public.studio_sms_senders s
+     where s.status = 'active' and s.phone_number ~ '^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$'
+       and exists (select 1 from public.studio_sms_sender_registrations r
+                    where r.sender_id = s.id and r.studio_id = s.studio_id and r.phone_number = s.phone_number
+                      and r.kind = 'toll_free_verification' and r.status = 'approved')
+     order by s.id
+  loop
+    perform public.sms_carry_shared_stops(v_sender);
+  end loop;
+end $$;
 
 commit;

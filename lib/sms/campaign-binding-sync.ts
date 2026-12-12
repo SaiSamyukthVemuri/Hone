@@ -46,7 +46,7 @@ function codesReason(codes: number[]): string {
 
 export function mapTollfreeVerification(
   reading: TollfreeVerificationReading,
-): { ok: true; status: RegistrationStatus | null; missing: string | null; reference: string | null } | { ok: false } {
+): { ok: true; status: RegistrationStatus | null; missing: string | null; reference: string | null; unknown?: true } | { ok: false } {
   if (reading.status === null || reading.status === "DRAFT") return { ok: true, status: null, missing: null, reference: null };
   const reference = reading.verificationSid && VERIFICATION_REFERENCE.test(reading.verificationSid) ? reading.verificationSid : null;
   const codes = reading.errorCodes.filter((c) => Number.isInteger(c) && c > 0);
@@ -61,19 +61,25 @@ export function mapTollfreeVerification(
         ? { ok: true, status: "requires_information", missing: codesReason(codes), reference }
         : { ok: true, status: "rejected", missing: codes.length > 0 ? codesReason(codes) : null, reference };
     default:
-      return { ok: false };
+      return { ok: true, status: null, missing: null, reference: null, unknown: true };
   }
 }
 
 export type CampaignSyncOutcome =
   | { result: "recorded"; status: BindingStatus | RegistrationStatus }
   | { result: "refused"; reason: string }
-  | { result: "skipped"; reason: "no_active_sender" | "no_verification" | "number_not_owned" }
+  | { result: "skipped"; reason: "no_active_sender" | "no_verification" | "number_not_owned" | "unknown_status" }
   | { result: "failed"; reason: "state_read_failed" | "provider_read_failed" | "write_failed" };
 
 type LiveSender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
 type LiveBinding = { sender_id: string; checked_at: string | null };
 type LiveRegistration = { sender_id: string; phone_number: string; kind: string; status: string; updated_at: string | null };
+
+const LEGACY_STOPS_UNATTRIBUTED = "legacy_stops_unattributed";
+function refusedForOrder(error: unknown): boolean {
+  const e = error as { code?: unknown; hint?: unknown } | null;
+  return e?.code === "55000" && e.hint === LEGACY_STOPS_UNATTRIBUTED;
+}
 
 async function alert(studioId: string, stage: string, code: string | null) {
   await recordOpsAlert({
@@ -132,6 +138,10 @@ export async function syncStudioCampaignBinding(args: {
     p_expected_checked_at: expectedCheckedAt,
   });
   const row = Array.isArray(write.data) ? (write.data[0] as { result?: unknown } | undefined) : undefined;
+  if (refusedForOrder(write.error)) {
+    await alert(studioId, "write", LEGACY_STOPS_UNATTRIBUTED);
+    return { result: "refused", reason: LEGACY_STOPS_UNATTRIBUTED };
+  }
   if (write.error || typeof row?.result !== "string") {
     await alert(studioId, "write", write.error?.code ?? null);
     return { result: "failed", reason: "write_failed" };
@@ -165,8 +175,11 @@ async function syncTollfreeVerification(args: {
   }
   const notOwned = read.ok && !read.verification.numberOwned;
   if (notOwned) await alert(studioId, "tollfree_number_not_owned", null);
+  if (parsed.unknown) await alert(studioId, "tollfree_unknown_status", null);
   // Constraint: an approval with no verification behind it (deleted, back to draft, number gone) must stop counting.
-  if (parsed.status === null && existing?.status !== "approved") return { result: "skipped", reason: notOwned ? "number_not_owned" : "no_verification" };
+  if (parsed.status === null && existing?.status !== "approved") {
+    return { result: "skipped", reason: notOwned ? "number_not_owned" : parsed.unknown ? "unknown_status" : "no_verification" };
+  }
   const mapped = parsed.status === null ? { status: "pending" as const, missing: null, reference: null } : { ...parsed, status: parsed.status };
 
   const write = await admin.rpc("record_studio_sms_sender_registration", {
@@ -179,6 +192,10 @@ async function syncTollfreeVerification(args: {
     p_expected_updated_at: expectedUpdatedAt,
   });
   const row = Array.isArray(write.data) ? (write.data[0] as { result?: unknown } | undefined) : undefined;
+  if (refusedForOrder(write.error)) {
+    await alert(studioId, "tollfree_write", LEGACY_STOPS_UNATTRIBUTED);
+    return { result: "refused", reason: LEGACY_STOPS_UNATTRIBUTED };
+  }
   if (write.error || typeof row?.result !== "string") {
     await alert(studioId, "tollfree_write", write.error?.code ?? null);
     return { result: "failed", reason: "write_failed" };

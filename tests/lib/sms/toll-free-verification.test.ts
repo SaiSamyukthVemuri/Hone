@@ -27,7 +27,7 @@ const T1 = "2026-12-01T00:00:00.123456+00:00";
 type Registration = { sender_id: string; phone_number: string; kind: string; status: string; missing_information: string | null; provider_reference: string | null; updated_at: string };
 type Sender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
 
-function db(init: { senders?: Sender[]; registration?: Registration | null; writeFails?: boolean } = {}) {
+function db(init: { senders?: Sender[]; registration?: Registration | null; writeFails?: boolean; orderRefused?: boolean } = {}) {
   const senders: Sender[] = init.senders ?? [{ id: SENDER_ID, status: "active", phone_number: TOLL_FREE, messaging_service_sid: MG }];
   let registration: Registration | null = init.registration ?? null;
   const writes: Array<Record<string, unknown>> = [];
@@ -48,6 +48,7 @@ function db(init: { senders?: Sender[]; registration?: Registration | null; writ
       if (fn === "record_studio_sms_sender_registration") {
         writes.push(args);
         if (init.writeFails) return Promise.resolve({ data: null, error: { code: "08006" } });
+        if (init.orderRefused) return Promise.resolve({ data: null, error: { code: "55000", hint: "legacy_stops_unattributed", message: "sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number" } });
         const s = senders.find((x) => x.id === args.p_expected_sender_id && x.status !== "released");
         if (!s || s.phone_number !== args.p_expected_phone) return Promise.resolve({ data: [{ result: "sender_changed" }], error: null });
         if ((registration?.updated_at ?? null) !== args.p_expected_updated_at) return Promise.resolve({ data: [{ result: "stale_record" }], error: null });
@@ -77,6 +78,9 @@ function db(init: { senders?: Sender[]; registration?: Registration | null; writ
         return Promise.resolve({ data: { phone: "+12125550188", purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] }, error: null });
       }
       if (fn === "waitlist_prospect_suppression_candidates") return noOptOuts();
+      if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
+      if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
+      if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
       return Promise.resolve({ data: true, error: null });
     },
     from(table: string) {
@@ -125,8 +129,8 @@ describe("toll-free verification status mapped to 0217's vocabulary", () => {
     expect(mapTollfreeVerification(reading(null))).toEqual({ ok: true, status: null, missing: null, reference: null });
     expect(mapTollfreeVerification(reading("DRAFT"))).toEqual({ ok: true, status: null, missing: null, reference: null });
   });
-  it("an unrecognised status is unparseable, never guessed", () => {
-    expect(mapTollfreeVerification(reading("SOMETHING_NEW"))).toEqual({ ok: false });
+  it("review P3: an unrecognised status is never guessed: it counts as no status, flagged unknown", () => {
+    expect(mapTollfreeVerification(reading("SOMETHING_NEW"))).toEqual({ ok: true, status: null, missing: null, reference: null, unknown: true });
   });
   it("the reason holds carrier codes only, never provider text, and stays inside 0217's 300 characters", () => {
     const m = mapTollfreeVerification(reading("TWILIO_REJECTED", false, Array.from({ length: 200 }, (_, i) => 30400 + i)));
@@ -173,11 +177,24 @@ describe("the sweep checks a toll-free number's verification, not an A2P campaig
     expect(alerts).toHaveLength(1);
     expect(JSON.stringify(alerts[0])).not.toContain(TOLL_FREE);
   });
-  it("an unrecognised status writes nothing", async () => {
+  it("review P3: an unrecognised status on a number not approved is skipped with an alert, writes nothing, and the sweep does not fail", async () => {
     provider.script.tollfreeVerifications = { [TOLL_FREE]: reading("SOMETHING_NEW") };
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "skipped", reason: "unknown_status" });
     expect(d.writes).toEqual([]);
+    expect(alerts.map((a) => (a.safeDetails as { stage: string }).stage)).toEqual(["tollfree_unknown_status"]);
+    expect(await syncCampaignBindings({ admin: d.admin, provider })).toMatchObject({ checked: 1, skipped: 1, failed: 0 });
+  });
+  it("review P3: an unrecognised status on an approved number stops it counting (pending, fail closed), without failing the sweep", async () => {
+    provider.script.tollfreeVerifications = { [TOLL_FREE]: reading("SOMETHING_NEW") };
+    const d = db({ registration: { sender_id: SENDER_ID, phone_number: TOLL_FREE, kind: "toll_free_verification", status: "approved", missing_information: null, provider_reference: HH, updated_at: T1 } });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "pending" });
+  });
+  it("review P1 (order): an approval the database refuses until pre-stack STOPs are attributed counts as refused, not failed", async () => {
+    provider.script.tollfreeVerifications = { [TOLL_FREE]: reading("TWILIO_APPROVED") };
+    const d = db({ orderRefused: true });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "refused", reason: "legacy_stops_unattributed" });
+    expect(await syncCampaignBindings({ admin: d.admin, provider })).toMatchObject({ checked: 1, refused: 1, failed: 0 });
   });
   it("no verification filed yet: skipped, nothing written", async () => {
     provider.script.tollfreeVerifications = {};
@@ -257,7 +274,7 @@ describe("the sweep checks a toll-free number's verification, not an A2P campaig
   });
 });
 
-describe("until its toll-free number is approved, a studio with no allowlist entry sends no text", () => {
+describe("until its toll-free number is approved, a studio left off a SET allowlist sends no text; with the allowlist unset it keeps the shared sender", () => {
   const ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST"] as const;
   const saved: Record<string, string | undefined> = {};
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -290,7 +307,16 @@ describe("until its toll-free number is approved, a studio with no allowlist ent
       intakeUrl: null,
       manageUrl: null,
     } as never);
+  it("allowlist unset, in review: the text leaves from the shared sender, never the toll-free number under review", async () => {
+    const d = db();
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "pending" });
+    expect((await send(d.admin)).ok).toBe(true);
+    const body = new URLSearchParams(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.get("From")).toBe("+15550001111");
+    expect(body.get("MessagingServiceSid")).toBeNull();
+  });
   it("in review: skipped as no_approved_sender with no provider call; approved: the next text leaves from the studio's own number", async () => {
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = "33333333-3333-4333-8333-333333333333";
     const d = db();
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "pending" });
     expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });

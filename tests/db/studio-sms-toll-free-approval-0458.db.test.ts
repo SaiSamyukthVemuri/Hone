@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { readFileSync } from "node:fs";
+import { adminQuery, adminTx, asRole, asUser, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 
 type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
 const digits = () => String(parseInt(randomUUID().replace(/-/g, "").slice(0, 8), 16) % 10000).padStart(4, "0");
@@ -175,5 +177,103 @@ describe("0458: grants", () => {
     for (const role of ["anon", "authenticated"] as const) {
       await expect(asRole(role, (q) => q(sql, args()))).rejects.toMatchObject({ code: "42501" });
     }
+  });
+});
+
+describe("review P1: a STOP on the shared number carries over to a toll-free number in its approval transaction", () => {
+  const ROLLBACK = new Error("rollback");
+  const inTx = async (fn: (q: UserQuery) => Promise<void>) => {
+    await expect(
+      adminTx(async (q) => {
+        await fn(q);
+        throw ROLLBACK;
+      }),
+    ).rejects.toBe(ROLLBACK);
+  };
+  const SID = () => `SM${randomUUID().replace(/-/g, "")}`;
+  let T: SeededStudio;
+  beforeAll(async () => {
+    T = await seedStudio("hon219-tf-carry");
+    studios.push(T);
+  });
+  const setUp = async (q: UserQuery) => {
+    const shared = randomNanpTestNumber("555");
+    const client = randomNanpTestNumber("555");
+    await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [shared]);
+    expect(String((await q(`select public.record_sms_keyword($1, $2, 'stop', $3) as r`, [shared, client, SID()])).rows[0]!.r)).toBe("recorded");
+    await q(`set local session_replication_role = replica`);
+    await q(
+      `insert into public.sms_outbound_messages (studio_id, purpose, waitlist_entry_id, status, provider_message_sid)
+       values ($1, 'waitlist_join_acknowledgement', gen_random_uuid(), 'delivered', $2)`,
+      [T.studioId, SID()],
+    );
+    await q(`set local session_replication_role = origin`);
+    const e = ev("844555");
+    const sender = (
+      await q(
+        `insert into public.studio_sms_senders
+           (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+            messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+            provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+         values ($1,'twilio','active','US',$2,$2,$3,$4,$5,now(),$6,1, now(), now()) returning id`,
+        [T.studioId, e.phone, e.pnSid, e.msgSid, e.claimKey, T.practitionerId],
+      )
+    ).rows[0]!.id as string;
+    const registerAs = (status: string) =>
+      q(
+        `insert into public.studio_sms_sender_registrations (studio_id, sender_id, phone_number, kind, status)
+         values ($1,$2,$3,'toll_free_verification',$4)
+         on conflict (sender_id, phone_number, kind) do update set status = excluded.status`,
+        [T.studioId, sender, e.phone, status],
+      );
+    const carried = async () =>
+      (await q(`select count(*)::int as n from public.sms_keyword_events where sender_e164 = $1 and phone_e164 = $2 and source = 'carried_from_shared'`, [e.phone, client])).rows[0]!.n as number;
+    const blocked = async () => {
+      const f = (await q(`select public.sms_send_permission_facts($1, $2) as f`, [T.studioId, client])).rows[0]!.f as {
+        keywords: Array<{ sender: string | null; stop_stands: boolean }>;
+      };
+      return f.keywords.some((k) => (k.sender === null || k.sender === e.phone) && k.stop_stands);
+    };
+    return { e, client, registerAs, carried, blocked };
+  };
+  it("pending carries nothing; approval carries the standing STOP, which then blocks the toll-free number", async () => {
+    await inTx(async (q) => {
+      const t = await setUp(q);
+      await t.registerAs("pending");
+      expect(await t.carried()).toBe(0);
+      await t.registerAs("approved");
+      expect(await t.carried()).toBe(1);
+      expect(await t.blocked()).toBe(true);
+      await t.registerAs("approved");
+      expect(await t.carried()).toBe(1);
+    });
+  });
+  it("a toll-free number already approved before 0458 is carried by 0458's own apply-time block, once", async () => {
+    const migration = readFileSync("supabase/migrations/0458_studio_sms_toll_free_approval.sql", "utf8");
+    const start = migration.indexOf("do $$\ndeclare\n  v_sender uuid;");
+    const block = migration.slice(start, migration.indexOf("end $$;", start) + "end $$;".length);
+    expect(start).toBeGreaterThan(-1);
+    await inTx(async (q) => {
+      const t = await setUp(q);
+      await q(`alter table public.studio_sms_sender_registrations disable trigger studio_sms_sender_registrations_carry_shared_stops`);
+      await t.registerAs("approved");
+      await q(`alter table public.studio_sms_sender_registrations enable trigger studio_sms_sender_registrations_carry_shared_stops`);
+      expect(await t.carried()).toBe(0);
+      await q(block);
+      expect(await t.carried()).toBe(1);
+      await q(block);
+      expect(await t.carried()).toBe(1);
+      expect(await t.blocked()).toBe(true);
+    });
+  });
+  it("while a pre-stack STOP has no sender, a toll-free approval refuses (the order #1997 enforces), and nothing is approved", async () => {
+    await inTx(async (q) => {
+      const t = await setUp(q);
+      await q(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source) values (null, $1, 'stop', 'legacy_row_opt_out')`, [randomNanpTestNumber("555")]);
+      await q(`savepoint before_approval`);
+      await expect(t.registerAs("approved")).rejects.toMatchObject({ code: "55000", hint: "legacy_stops_unattributed" });
+      await q(`rollback to savepoint before_approval`);
+      expect(await t.carried()).toBe(0);
+    });
   });
 });

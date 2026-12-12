@@ -191,4 +191,64 @@ grant execute on function public.record_studio_sms_sender_registration(uuid, uui
 comment on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) is
   'SMS-SENDER-REG-01 (0217): records the registration state of the studio''s live sender''s number, compare-and-set on the sender AND number the operator verified (sender_changed otherwise; sender_has_no_number before one is assigned), with the sender row locked; the kind is derived from the number. service_role only.';
 
+-- 0427's carry, restored (it approves through the campaign binding only); the toll-free trigger goes first. STOPs already carried to
+-- a toll-free number stay (the ledger is append-only), so they keep blocking that number: fail closed.
+drop trigger if exists studio_sms_sender_registrations_carry_shared_stops on public.studio_sms_sender_registrations;
+create or replace function public.sms_carry_shared_stops(p_sender_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_studio uuid;
+  v_phone  text;
+  v_rows   integer;
+begin
+  select s.studio_id, s.phone_number into v_studio, v_phone
+    from public.studio_sms_senders s
+    join public.studio_sms_sender_campaign_bindings b on b.sender_id = s.id and b.studio_id = s.studio_id
+   where s.id = p_sender_id
+     and s.status = 'active' and s.phone_number is not null and s.messaging_service_sid is not null
+     and b.campaign_status = 'verified' and b.phone_number = s.phone_number and b.messaging_service_sid = s.messaging_service_sid;
+  if v_phone is null then
+    return 0;
+  end if;
+  -- Order (review P1): until the operator names the shared number (attribute_legacy_sms_stops), a pre-stack STOP has no sender and
+  -- blocks every number, this one included, so no studio number is approved before it. The refusal fails the approval transaction.
+  if exists (select 1 from public.sms_keyword_events k
+              where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out') then
+    raise exception 'sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number'
+      using errcode = '55000', hint = 'legacy_stops_unattributed';
+  end if;
+  if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
+    return 0;
+  end if;
+  -- Keyword writers wait, so no STOP or START on the shared number lands between the read and the copy.
+  lock table public.sms_keyword_events in share row exclusive mode;
+  insert into public.sms_keyword_events (sender_e164, phone_e164, phone_hash, hash_key_id, kind, source, message_sid, occurred_at)
+  select v_phone, st.phone_e164, st.phone_hash, st.hash_key_id, 'stop', 'carried_from_shared', null, st.occurred_at
+    from (
+      -- One phone is one identity: its hash under a key when it has one (a backfilled row keeps its plaintext too), else the plaintext.
+      -- A plaintext row and a hash-only row of the same phone cannot be matched here, so each is read on its own: at worst a STOP its
+      -- START lifted under the other spelling is carried, which blocks (fail closed), never sends.
+      select distinct on (k.sender_e164, ident)
+             k.sender_e164, k.phone_e164, k.hash_key_id, k.phone_hash, k.kind, k.occurred_at,
+             coalesce(k.hash_key_id || ':' || pg_catalog.encode(k.phone_hash, 'hex'), k.phone_e164) as ident
+        from public.sms_keyword_events k
+       where k.sender_e164 in (select x.phone_e164 from public.sms_platform_numbers x where x.phone_e164 is not null)
+       order by k.sender_e164, ident, k.seq desc
+    ) st
+   where st.kind = 'stop'
+     and not exists (
+       select 1 from public.sms_keyword_events c
+        where c.sender_e164 = v_phone and c.source = 'carried_from_shared'
+          and coalesce(c.hash_key_id || ':' || pg_catalog.encode(c.phone_hash, 'hex'), c.phone_e164) = st.ident)
+   order by st.occurred_at;
+  get diagnostics v_rows = row_count;
+  return v_rows;
+end;
+$$;
+revoke all privileges on function public.sms_carry_shared_stops(uuid) from public, anon, authenticated, service_role;
+
 commit;
