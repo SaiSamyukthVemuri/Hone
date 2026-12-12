@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
@@ -103,4 +104,11 @@ export async function retryLeadAlertAction(formData: FormData): Promise<void> {
     schedulePlatformLeadAlert(id);
   }
   revalidatePath("/admin");
+  redirect(`/admin?leadAlertRetry=${retryNoticeCode(result)}#lead-alerts`);
+}
+
+const RETRY_NOTICE_CODES = ["requeued", "not_failed", "possible_duplicate", "not_found", "invalid_input"] as const;
+
+function retryNoticeCode(result: string): string {
+  return (RETRY_NOTICE_CODES as readonly string[]).includes(result) ? result : "refused";
 }
