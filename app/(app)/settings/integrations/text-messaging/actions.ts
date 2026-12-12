@@ -214,8 +214,10 @@ export async function refreshTollFreeVerificationAction(): Promise<{ ok: boolean
 export async function startCustomerProfileAction(): Promise<TollFreeVerificationStart> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, message: customerProfileMessage("not_owner") };
+  const smsRead = await createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id));
   const out = await startCustomerProfile({
     actor: { role: practitioner.role, studioId: studio.id },
+    sender: smsRead.ok ? smsRead.sender : null,
     store: createCustomerProfileStore(createAdminClient()),
     provider: pickerProviderKind(process.env) === "live" ? twilioCustomerProfileProvider : null,
     env: process.env,
