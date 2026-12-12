@@ -39,7 +39,7 @@ export const WAITLIST_SMS_AUDIENCE =
 export const WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
   `Texts come from the studio you are joining, about this waitlist only: ${WAITLIST_SMS_FREQUENCY}. Sent using Hone, the studio's booking software.`,
   "Msg & data rates may apply. Reply HELP for help, STOP to opt out. Your Yes covers this studio's waitlist only.",
-  "A STOP sent to any studio that uses Hone also stops waitlist texts from every studio that uses Hone.",
+  "A STOP stops texts from the number you send it to, waitlist texts included. A START to that same number turns them back on.",
   "Consent isn't a condition of joining. If you say No, we email you instead and your place is the same.",
 ];
 
@@ -130,15 +130,14 @@ export const PUBLIC_SMS_CLAUSE_BREAKS = orList(FREE_TEXT_CLAUSE_BREAKS.map((b) =
 export const PUBLIC_SMS_PLAIN_OPT_OUTS = orList(FREE_TEXT_STOP_PHRASES.map((p) => `"${p}"`));
 
 export const PUBLIC_SMS_STOP_SCOPE =
-  "This stops appointment texts to that phone from the number it was sent to, including any reminder already queued; appointment " +
-  "texts from other numbers continue. It also stops waitlist texts from every studio that uses Hone. A START to the same number turns " +
-  "that number's appointment texts back on. If we cannot tell which number a STOP went to, it stops texts from every number and START " +
-  "cannot undo it.";
+  "This stops texts to that phone from the number it was sent to, appointment and waitlist texts alike, including any reminder " +
+  "already queued; texts from other numbers continue. A START to the same number turns that number's texts back on. If we cannot " +
+  "tell which number a STOP went to, it stops texts from every number and START cannot undo it.";
 
 export function studioLinkStopLine(studioName: string): string {
   return (
     `To stop texts from ${studioName}, reply STOP to any text from ${studioName}. ` +
-    "A STOP also stops waitlist texts from every studio that uses Hone."
+    "A STOP stops texts from that number only, waitlist texts included; a START to the same number turns them back on."
   );
 }
 
@@ -162,9 +161,9 @@ export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
 ];
 
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
-  `Reply ${PUBLIC_SMS_START_WORDS} to a studio's number to ask for texts from it to resume. It turns back on only texts from that number ` +
-    "that you had already agreed to: appointment texts, and that studio's own waitlist texts unless you chose email only for its " +
-    "waitlist. It never signs you up for anything new. " +
+  `Reply ${PUBLIC_SMS_START_WORDS} to the same studio number to ask for texts from it to resume. It turns back on only texts from ` +
+    "that number that you had already agreed to, appointment and waitlist texts alike, except that studio's waitlist texts if you " +
+    "chose email only for its waitlist. It never signs you up for anything new. " +
     "Replying YES does not turn texts back on.",
   `The studio's number replies with what your START turned back on. Appointment texts: "${START_RESUMED_REPLY}" The studio's ` +
     `waitlist texts: "${startWaitlistResumedReply("[studio]")}" Both: "${startBothResumedReply("[studio]")}" If you chose email only ` +

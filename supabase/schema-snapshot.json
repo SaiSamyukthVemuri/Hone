@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "aa1cfcbafce8b6d5a1228ad46d2e598bf315b108b952044c4531b2d3e781fbd9"
+    "sha256": "c6564d0722ff20a27dafaaf6818115a9a1ef1b68490c9d41f71d1dfc40fa7dc1"
   },
   "public": {
     "tables": [
@@ -110,6 +110,7 @@
       "sms_legacy_stop_attribution",
       "sms_outbound_messages",
       "sms_platform_numbers",
+      "sms_shared_stop_carries",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
