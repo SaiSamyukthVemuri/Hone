@@ -49,14 +49,17 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts")]);
     for (const f of [...CALLERS, "lib/sms/consent-gate.ts"]) {
       expect(read(f), f).not.toContain("studioMaySendSms");
-      expect(read(f), f).not.toContain("studioUsesSharedSender");
+      expect(read(f), f).not.toContain("sharedSenderPermission");
     }
-    expect(readers(/\bstudioUsesSharedSender\s*\(/)).toEqual([path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts")]);
-    expect(read("tests/setup/sms-studio-allowlist-open.ts")).not.toContain("studioUsesSharedSender");
+    expect(readers(/\bsharedSenderPermission\s*\(/)).toEqual(
+      [path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts"), path.join("lib", "waitlist", "mobile-verification-flow.ts")].sort(),
+    );
+    expect(read("tests/setup/sms-studio-allowlist-open.ts")).not.toContain("sharedSenderPermission");
     const resolver = read("lib/sms/studio-sender.ts");
     expect(resolver).toContain("if (data.length === 0) return sharedSenderFor(admin, studioId, env);");
     expect(resolver).toMatch(/if \(pause === "paused"\) return \{ ok: false, reason: "no_active_sender" \};/);
-    expect(resolver.match(/sharedSenderFor\(/g)).toHaveLength(2);
+    expect(resolver).toContain("if (!approved.ok && approved.notApplied) return sharedSenderFor(admin, studioId, env);");
+    expect(resolver.match(/sharedSenderFor\(/g)).toHaveLength(3);
   });
   it("the test-only open gate is never imported by application code", () => {
     for (const f of [...walk("app"), ...walk("lib"), ...walk("components")]) {

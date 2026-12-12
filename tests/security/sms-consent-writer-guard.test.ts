@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 const ROOT = "app/(app)";
-const LEDGER_WRITERS = /\.rpc\(\s*["'](record_sms_consent|record_sms_keyword|record_sms_provider_stop)["']/;
+const LEDGER_WRITERS = /(\.rpc\(|\brpcAcrossStackSignatures\(\s*\w+\s*,)\s*["'](record_sms_consent|record_sms_keyword|record_sms_provider_stop)["']/;
 const EVIDENCE_WRITE = /\.(update|insert|upsert)\(\s*\{[^}]*\b(sms_consent_[a-z_]+|sms_opted_out_at|sms_opt_out_source)\b/;
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

@@ -40,7 +40,7 @@ type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 async function phoneWideStopSkip(
   admin: SupabaseClient,
   normalizedPhone: string,
-  sender: string,
+  sender: string | null,
   read: PhoneSuppressionRead | undefined,
 ): Promise<"phone_opted_out" | "suppression_check_failed" | null> {
   const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment", sender })))(normalizedPhone);

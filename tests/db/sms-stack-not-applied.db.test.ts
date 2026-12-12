@@ -5,10 +5,16 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env"
 import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { SMS_STACK_TABLES, classifySmsStackError } from "@/lib/sms/stack-objects";
+import { readLegacyStopSender, readStudioSmsPauseState } from "@/lib/sms/studio-pause";
+import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
 const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const applied = Boolean((await adminQuery("select to_regproc('public.sms_send_permission_facts') is not null as applied")).rows[0]?.applied);
+const senderApplied = Boolean((await adminQuery("select to_regproc('public.resolve_approved_studio_sms_sender') is not null as applied")).rows[0]?.applied);
+const pauseApplied = Boolean((await adminQuery("select to_regproc('public.studio_sms_pause_state') is not null as applied")).rows[0]?.applied);
+const SHARED_FROM = "+16045550100";
+const SERVICE = `MG${"5".repeat(32)}`;
 
 let S: SeededStudio;
 let T: SeededStudio;
@@ -62,6 +68,32 @@ describe.runIf(!applied)("before 0409/0410 are applied: the real PostgREST answe
       }
     }
     expect(await checkAppointmentSmsPermission(admin, { ...base, rowStopAt: new Date().toISOString() })).toEqual({ ok: false, reason: "stopped" });
+  });
+});
+
+describe.runIf(!senderApplied)("before 0423 is applied (#1997, with or without 0409/0410): a studio keeps production's shared sender", () => {
+  it("the resolver reads as not applied and answers the shared sender, in both of production's forms, with the allowlist unset", async () => {
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM })).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM });
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: true, source: "shared", messagingServiceSid: SERVICE, senderE164: null });
+  });
+  it("a SET allowlist still limits it, and a malformed one refuses (not applied never widens a set list)", async () => {
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: T.studioId })).toEqual({ ok: false, reason: "no_active_sender" });
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: "*" })).toEqual({ ok: false, reason: "no_active_sender" });
+  });
+});
+
+describe.runIf(!pauseApplied)("before 0427 is applied (#1997): no studio is paused and no legacy sender is named, the state production has today", () => {
+  it("the pause and legacy-sender reads answer from the real missing-function errors", async () => {
+    expect(await readStudioSmsPauseState(admin, S.studioId)).toBe("not_paused");
+    expect(await readLegacyStopSender(admin)).toEqual({ ok: true, sender: null });
+  });
+});
+
+describe.runIf(applied && !senderApplied)("0409/0410 applied, 0423 not yet (the middle of the apply): hashed calls step down to #1941's arguments", () => {
+  it("with keys set, the permission read and a STOP still work through 0410's own signature", async () => {
+    expect(process.env.SMS_PHONE_HASH_KEYS).toBeTruthy();
+    expect(await readSmsPermissionFacts(admin, null, "+16475550125")).toMatchObject({ ok: true });
+    expect(await recordSmsKeyword(admin, { sender: SHARED_FROM, phone: "+16475550125", kind: "stop", messageSid: `SM${randomUUID().replace(/-/g, "")}` })).toBe("recorded");
   });
 });
 

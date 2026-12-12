@@ -489,6 +489,13 @@ begin
   if v_phone is null then
     return 0;
   end if;
+  -- Order (review P1): until the operator names the shared number (attribute_legacy_sms_stops), a pre-stack STOP has no sender and
+  -- blocks every number, this one included, so no studio number is approved before it. The refusal fails the approval transaction.
+  if exists (select 1 from public.sms_keyword_events k
+              where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out') then
+    raise exception 'sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number'
+      using errcode = '55000', hint = 'legacy_stops_unattributed';
+  end if;
   if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
     return 0;
   end if;

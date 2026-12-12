@@ -32,7 +32,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
   const listed = (id: unknown) => typeof id === "string" && !h.notAllowlisted.has(id);
-  return { ...real, studioMaySendSms: listed, studioUsesSharedSender: listed };
+  return { ...real, studioMaySendSms: listed, sharedSenderPermission: (id: unknown) => (listed(id) ? "allowed" : "not_listed") };
 });
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
@@ -163,22 +163,32 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
-describe("no usable phone-hash key (fails closed)", () => {
-  const withoutKey = async (run: () => Promise<void>) => {
-    const keys = process.env.SMS_PHONE_HASH_KEYS;
-    const active = process.env.SMS_PHONE_HASH_ACTIVE_KEY;
-    delete process.env.SMS_PHONE_HASH_KEYS;
-    delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+describe("phone-hash keys (review P1: no env var in the same deploy)", () => {
+  const withEnv = async (keys: string | undefined, active: string | undefined, run: () => Promise<void>) => {
+    const saved = [process.env.SMS_PHONE_HASH_KEYS, process.env.SMS_PHONE_HASH_ACTIVE_KEY];
+    if (keys === undefined) delete process.env.SMS_PHONE_HASH_KEYS;
+    else process.env.SMS_PHONE_HASH_KEYS = keys;
+    if (active === undefined) delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+    else process.env.SMS_PHONE_HASH_ACTIVE_KEY = active;
     try {
       await run();
     } finally {
-      process.env.SMS_PHONE_HASH_KEYS = keys;
-      process.env.SMS_PHONE_HASH_ACTIVE_KEY = active;
+      process.env.SMS_PHONE_HASH_KEYS = saved[0];
+      process.env.SMS_PHONE_HASH_ACTIVE_KEY = saved[1];
     }
   };
-  it("a STOP answers 500 (the provider retries it) and calls no ledger command, but still stamps the matching rows", async () => {
+  it("no key at all is plaintext mode: a STOP is recorded with #1941's arguments only and answers 200", async () => {
     h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
-    await withoutKey(async () => {
+    await withEnv(undefined, undefined, async () => {
+      const res = await say("STOP");
+      expect(res.status).toBe(200);
+      expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" }]);
+      expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
+    });
+  });
+  it("half a key: a STOP answers 500 (the provider retries it) and calls no ledger command, but still stamps the matching rows", async () => {
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    await withEnv(process.env.SMS_PHONE_HASH_KEYS, undefined, async () => {
       const res = await say("STOP");
       expect(res.status).toBe(500);
       expect(h.keywordArgs).toEqual([]);
@@ -186,14 +196,14 @@ describe("no usable phone-hash key (fails closed)", () => {
       expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
     });
   });
-  it("a free-text opt-out is the same: 500, nothing recorded", async () => {
-    await withoutKey(async () => {
+  it("half a key: a free-text opt-out is the same, 500 and nothing recorded", async () => {
+    await withEnv(process.env.SMS_PHONE_HASH_KEYS, undefined, async () => {
       expect((await say("Stop texting me")).status).toBe(500);
       expect(h.keywordArgs).toEqual([]);
     });
   });
-  it("a START is not recorded (the person stays stopped, fail closed), raises an alert, and lifts nothing", async () => {
-    await withoutKey(async () => {
+  it("half a key: a START is not recorded (the person stays stopped, fail closed), raises an alert, and lifts nothing", async () => {
+    await withEnv(undefined, process.env.SMS_PHONE_HASH_ACTIVE_KEY, async () => {
       const res = await say("START", "SM9");
       expect(res.status).toBe(200);
       expect(h.keywordArgs).toEqual([]);

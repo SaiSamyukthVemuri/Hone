@@ -1063,6 +1063,8 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "lib/platform-leads/alert-delivery.ts",
   "lib/rollouts/admin-commands.ts",
   "lib/rollouts/charting-rollout.ts",
+  // Service role: rpcAcrossStackSignatures runs only the SMS stack's own named commands (SmsStackFunction); each caller names one, counted above.
+  "lib/sms/stack-objects.ts",
   "lib/waitlist/followups-owner.ts",
   "lib/waitlist/invitation-booking-summary-read.ts",
   "lib/waitlist/profile-completion-server.ts",

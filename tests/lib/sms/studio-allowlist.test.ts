@@ -5,7 +5,7 @@ import {
   STUDIO_NOT_ALLOWLISTED,
   parseSmsStudioAllowlist,
   studioMaySendSms,
-  studioUsesSharedSender,
+  sharedSenderPermission,
 } from "@/lib/sms/studio-allowlist";
 import { SMS_SKIP_REASONS } from "@/lib/sms/delivery-ledger";
 const A = "11111111-1111-4111-8111-111111111111";
@@ -27,10 +27,15 @@ describe("parseSmsStudioAllowlist: strict, fail closed", () => {
     for (const id of [B, "", null, undefined, 7]) expect(studioMaySendSms(id, env), String(id)).toBe(false);
     expect(studioMaySendSms(A, {})).toBe(false);
   });
-  it("the shared-sender read uses the same variable and the same strict parse", () => {
-    for (const env of [{}, { [SMS_STUDIO_ALLOWLIST_ENV]: A }, { [SMS_STUDIO_ALLOWLIST_ENV]: `${A},` }, { [SMS_STUDIO_ALLOWLIST_ENV]: `${A},${B}` }]) {
-      for (const id of [A, B, "", null]) expect(studioUsesSharedSender(id, env), `${JSON.stringify(env)} ${id}`).toBe(studioMaySendSms(id, env));
+  it("the shared sender: unset or empty is production's rule today (every studio); a strict list names who; malformed is nobody", () => {
+    for (const env of [{}, { [SMS_STUDIO_ALLOWLIST_ENV]: "" }, { [SMS_STUDIO_ALLOWLIST_ENV]: "  " }]) {
+      for (const id of [A, B]) expect(sharedSenderPermission(id, env), `${JSON.stringify(env)} ${id}`).toBe("allowed");
     }
+    expect(sharedSenderPermission(A, { [SMS_STUDIO_ALLOWLIST_ENV]: A })).toBe("allowed");
+    expect(sharedSenderPermission(B, { [SMS_STUDIO_ALLOWLIST_ENV]: A })).toBe("not_listed");
+    for (const bad of [`${A},`, "*", "not-a-uuid"]) expect(sharedSenderPermission(A, { [SMS_STUDIO_ALLOWLIST_ENV]: bad }), bad).toBe("malformed");
+    for (const id of [null, undefined, 7]) expect(sharedSenderPermission(id, {})).toBe("not_listed");
+    expect(studioMaySendSms(A, {})).toBe(false);
   });
   it("the skip reason is in the ledger's closed vocabulary", () => {
     expect(SMS_SKIP_REASONS).toContain(STUDIO_NOT_ALLOWLISTED);

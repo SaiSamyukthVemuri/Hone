@@ -104,6 +104,10 @@ export function smsSendVerdict(
   return { ok: false, reason: "no_consent_for_purpose" };
 }
 
+export function currentMessagingServiceSid(env: Record<string, string | undefined> = process.env): string | null {
+  return env.TWILIO_MESSAGING_SERVICE_SID?.trim() || null;
+}
+
 export function currentSmsSender(env: Record<string, string | undefined> = process.env): string | null {
   if (env.TWILIO_MESSAGING_SERVICE_SID) return null;
   return normalizePhoneForSms(env.TWILIO_FROM_NUMBER ?? null);

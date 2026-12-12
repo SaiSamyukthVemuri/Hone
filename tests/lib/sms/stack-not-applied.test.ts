@@ -56,6 +56,11 @@ function admin(facts: "absent" | "signature" | "other" | "timeout" | "throws", r
         return Promise.resolve({ data: null, error });
       }
       if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
+      if (["resolve_approved_studio_sms_sender", "studio_sms_pause_state", "sms_legacy_stop_sender"].includes(fn)) {
+        if (facts === "absent") return Promise.resolve({ data: null, error: absentFn(fn) });
+        const data = fn === "resolve_approved_studio_sms_sender" ? [] : fn === "studio_sms_pause_state" ? { paused: false } : { sender: null };
+        return Promise.resolve({ data, error: null });
+      }
       if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
       if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       if (fn === "settle_sms_message") return Promise.resolve({ data: "settled", error: null });
@@ -105,7 +110,7 @@ describe("suppression still runs, unchanged, when the ledger is not applied (wai
 
 describe("confirmation and reminder texts on a chain without 0409/0410", () => {
   const SENDER = "+15550001111";
-  const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID"] as const;
+  const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "HONE_SMS_STUDIO_ALLOWLIST"] as const;
   const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
   let fetchMock: ReturnType<typeof vi.fn>;
   beforeEach(() => {
@@ -115,6 +120,9 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
     process.env.TWILIO_AUTH_TOKEN = "token";
     process.env.TWILIO_FROM_NUMBER = SENDER;
     delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+    delete process.env.SMS_PHONE_HASH_KEYS;
+    delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+    delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
     fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: `SM${"0f".repeat(16)}` }), { status: 201 })));
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -144,7 +152,8 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
   const sentFrom = () => fetchMock.mock.calls.map((c) => new URLSearchParams(String((c[1] as RequestInit).body)).get("From"));
   for (const [name, send] of [["confirmation", confirm], ["24h reminder", remind]] as const) {
     it(`${name}: a consented client with no stamp is texted from today's sender`, async () => {
-      expect(await send(admin("absent"))).toMatchObject({ ok: true });
+      const sent = await send(admin("absent"));
+      expect(sent).toMatchObject({ ok: true });
       expect(sentFrom()).toEqual([SENDER]);
     });
     it(`${name}: the client's own Twilio-STOP stamp still refuses`, async () => {

@@ -46,8 +46,13 @@ describe("Verify start is behind the SMS studio allowlist", () => {
     expect(out.ok).toBe(true);
     expect(spy).toHaveBeenCalledTimes(1);
   });
-  it("an unset allowlist sends nothing", async () => {
+  it("review P1: an unset allowlist is production's rule today (no gate), so Verify starts", async () => {
     const { out, spy } = await startWith(undefined);
+    expect(out.ok).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+  it("a set but malformed allowlist sends nothing (fails closed)", async () => {
+    const { out, spy } = await startWith(`${RESOLVED_STUDIO},`);
     expect(out.ok).toBe(false);
     expect(spy).not.toHaveBeenCalled();
   });
@@ -57,7 +62,7 @@ describe("Verify start is behind the SMS studio allowlist", () => {
     expect(spy).not.toHaveBeenCalled();
   });
   it("the refusal is the same answer as an unresolved authorization", async () => {
-    const { out } = await startWith(undefined);
+    const { out } = await startWith(CLAIMED_STUDIO);
     const unresolved = await runStartMobileVerification(AUTH, async () => null, new Headers(), fake);
     expect(out).toEqual(unresolved);
   });
@@ -65,20 +70,20 @@ describe("Verify start is behind the SMS studio allowlist", () => {
 describe("Sam 11 Dec 2026 (decision 1): a studio with its own approved number starts Verify without the allowlist", () => {
   it("not allowlisted, one approved unpaused sender: starts a challenge", async () => {
     ownSenderRows = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+16045550111" }];
-    const { out, spy } = await startWith(undefined);
+    const { out, spy } = await startWith(CLAIMED_STUDIO);
     expect(out.ok).toBe(true);
     expect(spy).toHaveBeenCalledTimes(1);
   });
   it("not allowlisted and no approved sender (or a paused one, which resolves no row): sends nothing", async () => {
     ownSenderRows = [];
-    const { out, spy } = await startWith(undefined);
+    const { out, spy } = await startWith(CLAIMED_STUDIO);
     expect(out.ok).toBe(false);
     expect(spy).not.toHaveBeenCalled();
   });
   it("an unreadable or ambiguous sender answer fails closed", async () => {
     for (const rows of [null, "x", [{}, {}]]) {
       ownSenderRows = rows;
-      const { out, spy } = await startWith(undefined);
+      const { out, spy } = await startWith(CLAIMED_STUDIO);
       expect(out.ok).toBe(false);
       expect(spy).not.toHaveBeenCalled();
     }
@@ -86,7 +91,7 @@ describe("Sam 11 Dec 2026 (decision 1): a studio with its own approved number st
   it("a sender read that errors fails closed, even when it also returns one row", async () => {
     ownSenderRows = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+16045550111" }];
     ownSenderError = { message: "read failed" };
-    const { out, spy } = await startWith(undefined);
+    const { out, spy } = await startWith(CLAIMED_STUDIO);
     expect(out.ok).toBe(false);
     expect(spy).not.toHaveBeenCalled();
   });

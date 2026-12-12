@@ -418,7 +418,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
       form({ email: "fresh@example.test", sms_consent: "true", sms_consent_version: APPOINTMENT_SMS_CONSENT_VERSION }),
     );
     expect(r.ok).toBe(true);
-    expect(consentLedgerCalls).toHaveLength(1);
+    expect(consentLedgerCalls.map((c) => "p_source" in c)).toEqual([true, false]);
     expect(r.ok && r.smsConsentNotSaved).toBe(false);
   });
   it("EXCEPTION: an AUTHORIZED invitation proves the address, so it is not refused as unconfirmed", async () => {

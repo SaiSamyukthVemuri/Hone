@@ -5,7 +5,6 @@ import {
   noteProviderOptOut,
   readSmsPermissionFacts,
   readStopEventState,
-  readTextingResumes,
   recordSmsKeyword,
 } from "@/lib/sms/consent-ledger-store";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
@@ -75,31 +74,30 @@ describe("every ledger command hands SQL the hashes, and never a hash-less call"
     expect(a.calls[0].args.p_phone).toBe(P);
   });
 });
-describe("PROOF 2: a missing key stops sending, and stops nothing being lost", () => {
-  it("no key: the permission read fails closed and sends no command", async () => {
+describe("PROOF 2 (review P1, no env var in the same deploy): no key at all is plaintext mode, as before 0423; half a key fails closed", () => {
+  const HASH_ARGS = ["p_phone_hashes", "p_key_ids", "p_active_key_id"];
+  it("no key: the permission read, keyword writes, STOP state and a provider 21610 send #1941's plaintext arguments only", async () => {
     noKey();
     const a = admin();
-    expect(await readSmsPermissionFacts(a.client, "studio-1", P)).toEqual({ ok: false });
-    expect(await checkAppointmentSmsPermission(a.client, { studioId: "studio-1", phone: P, smsType: "reminder_24h", sender: SENDER, rowConsentAt: null })).toEqual({
-      ok: false,
-      reason: "permission_read_failed",
-    });
-    expect(a.calls).toEqual([]);
-  });
-  it("no key: an inbound STOP or START is an error (the route answers 500, the provider retries) and nothing is written", async () => {
-    noKey();
-    const a = admin();
+    expect(await readSmsPermissionFacts(a.client, "studio-1", P)).toMatchObject({ ok: true });
     expect(await recordSmsKeyword(a.client, { sender: SENDER, phone: P, kind: "stop", messageSid: "SM3" })).toBe("error");
-    expect(await recordSmsKeyword(a.client, { sender: SENDER, phone: P, kind: "start", messageSid: "SM4" })).toBe("error");
-    expect(a.calls).toEqual([]);
-  });
-  it("no key: the STOP state, the START read-back and a provider 21610 do not run, and never record a plaintext row", async () => {
-    noKey();
-    const a = admin();
-    expect(await readStopEventState(a.client, "SM5", P)).toEqual({ ok: false });
-    expect(await readTextingResumes(a.client, P, SENDER)).toEqual({ ok: false });
+    await readStopEventState(a.client, "SM5", P);
     await noteProviderOptOut(a.client, P, { ok: false, providerErrorCode: 21610 }, SENDER);
-    expect(a.calls).toEqual([]);
+    expect(a.calls.map((c) => c.fn)).toEqual(["sms_send_permission_facts", "record_sms_keyword", "sms_stop_event_state", "record_sms_provider_stop"]);
+    for (const c of a.calls) expect(Object.keys(c.args).filter((k) => HASH_ARGS.includes(k)), c.fn).toEqual([]);
+    expect(a.calls[0]!.args).toEqual({ p_studio_id: "studio-1", p_phone: P });
+  });
+  it("half a key (one of the two variables set) fails closed and sends no command", async () => {
+    for (const [keys, active] of [[SMS_HASH_TEST_ENV.SMS_PHONE_HASH_KEYS, undefined], [undefined, "k1"]] as const) {
+      if (keys === undefined) delete process.env.SMS_PHONE_HASH_KEYS;
+      else process.env.SMS_PHONE_HASH_KEYS = keys;
+      if (active === undefined) delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+      else process.env.SMS_PHONE_HASH_ACTIVE_KEY = active;
+      const a = admin();
+      expect(await readSmsPermissionFacts(a.client, "studio-1", P)).toEqual({ ok: false });
+      expect(await recordSmsKeyword(a.client, { sender: SENDER, phone: P, kind: "start", messageSid: "SM4" })).toBe("error");
+      expect(a.calls).toEqual([]);
+    }
   });
   it("an unusable keyring (malformed, wrong size, unknown active id) is the same as none", async () => {
     for (const [keys, active] of [

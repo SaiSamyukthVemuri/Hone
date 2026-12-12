@@ -211,12 +211,23 @@ describe("Sam 11 Dec 2026: STOP and START are per sending number (shared number,
     expect(await verdictFor(B, phone, EV_B.phone, unexplained)).toEqual(STOPPED);
   });
   it("an unknown-sender STOP (a legacy row-only STOP) still blocks every number, and no START lifts it", async () => {
+    // Constraint: rolled back, because an unattributed legacy STOP refuses every later studio-number approval on this stack.
+    const ROLLBACK = new Error("rollback");
     const phone = "+15555550491";
-    await adminQuery(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source) values (null, $1, 'stop', 'legacy_row_opt_out')`, [phone]);
-    for (const sender of [SHARED, EV_A.phone, EV_B.phone]) expect(await keyword(sender, phone, "start")).toBe("noop");
-    expect(await verdictFor(A, phone, EV_A.phone)).toEqual(STOPPED);
-    expect(await verdictFor(A, phone, SHARED)).toEqual(STOPPED);
-    expect(await verdictFor(B, phone, EV_B.phone)).toEqual(STOPPED);
+    await expect(
+      adminTx(async (q) => {
+        await q(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source) values (null, $1, 'stop', 'legacy_row_opt_out')`, [phone]);
+        for (const sender of [SHARED, EV_A.phone, EV_B.phone]) {
+          expect(String((await q(`select public.record_sms_keyword($1, $2, 'start', $3) as r`, [sender, phone, `SM${randomUUID().replace(/-/g, "")}`])).rows[0]!.r)).toBe("noop");
+        }
+        for (const [studio, sender] of [[A, EV_A.phone], [A, SHARED], [B, EV_B.phone]] as const) {
+          const f = (await q(`select public.sms_send_permission_facts($1, $2, null) as f`, [studio.studioId, phone])).rows[0]!.f;
+          const parsed = parseSmsPermissionFacts({ ...f, purposes: ["appointment_reminders"] });
+          expect(smsSendVerdict(parsed!, { purpose: "appointment_reminders", sender, rowStopAt: null })).toEqual(STOPPED);
+        }
+        throw ROLLBACK;
+      }),
+    ).rejects.toBe(ROLLBACK);
   });
   it("START never grants consent: after STOP and START the studio's purposes are only the ones the client agreed to (none here)", async () => {
     const phone = "+15555550492";
@@ -551,6 +562,22 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
     await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [n]);
     return n;
   };
+  it("review P1 (order): while a pre-stack STOP has no sender, approving a studio's own number refuses and leaves no sender", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      await q(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source) values (null, $1, 'stop', 'legacy_row_opt_out')`, [client]);
+      await q(`savepoint before_approval`);
+      await expect(approve(q, C)).rejects.toMatchObject({ code: "55000", hint: "legacy_stops_unattributed" });
+      await q(`rollback to savepoint before_approval`);
+      expect((await q(`select count(*)::int as n from public.studio_sms_senders where studio_id = $1`, [C.studioId])).rows[0]!.n).toBe(0);
+      expect((await q(`select public.attribute_legacy_sms_stops($1, 'ops-handle') as r`, [sh])).rows[0]!.r).toMatchObject({ result: "attributed", rows: 1 });
+      const own = await approve(q, C);
+      expect((await q(`select * from public.resolve_approved_studio_sms_sender($1)`, [C.studioId])).rows).toHaveLength(1);
+      expect(await blocked(q, C, client, own.phone)).toBe(false);
+      expect(await blocked(q, C, client, sh)).toBe(true);
+    });
+  });
   it("a STOP standing on the shared number blocks the studio's new number from the moment it is approved", async () => {
     await inTx(async (q) => {
       const sh = await shared(q);
