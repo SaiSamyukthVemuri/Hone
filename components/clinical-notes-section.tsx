@@ -204,6 +204,14 @@ function KindCard({
     setOpenForm((cur) => cur ?? { mode: "add" });
     document.getElementById(`clinical-notes-${section.kind}`)?.scrollIntoView({ block: "start" });
   }, [autoOpenAdd, section.kind]);
+  const router = useRouter();
+  function releaseAutoOpen() {
+    if (!autoOpenAdd || typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("note")) return;
+    url.searchParams.delete("note");
+    router.replace(`${url.pathname}${url.search}`, { scroll: false });
+  }
   const [historyOpen, setHistoryOpen] = useState(!compact);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -257,6 +265,7 @@ function KindCard({
     });
     setTotal((t) => t + 1);
     setOpenForm((cur) => (savedTarget === undefined || cur === null || targetFor(section.kind, cur.mode === "revise" ? cur.note.id : null) === savedTarget ? null : cur));
+    releaseAutoOpen();
   }
   const handleSavedRef = useRef(handleSaved);
   handleSavedRef.current = handleSaved;
@@ -329,7 +338,10 @@ function KindCard({
           draftActions={draftActions}
           sectionNotes={notes}
           onSaved={handleSaved}
-          onCancel={() => setOpenForm(null)}
+          onCancel={() => {
+            setOpenForm(null);
+            releaseAutoOpen();
+          }}
           busy={busy}
           onBusy={setBusy}
         />
