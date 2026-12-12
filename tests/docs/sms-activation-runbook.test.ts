@@ -57,3 +57,20 @@ describe("the launch gate lists Hone's shared number before the first studio is 
     expect(ORDER().split("\n").find((l) => l.includes("`0427`")) ?? "").toContain("§2a");
   });
 });
+describe("rolling back past #2015 after 0428: the precondition is the operator pause, which the owner cannot undo", () => {
+  const RECEIPT = readFileSync(path.join(ROOT, "docs/production/pending-releases/2015.json"), "utf8");
+  const row = () => ORDER().split("\n").find((l) => l.includes("**`0428`**")) ?? "";
+  const rollback = () => RUNBOOK.split("\n").find((l) => l.startsWith("- **Below #2015 after `0428` is applied")) ?? "";
+  it("the 0428 order row, the rollback note and the receipt name set_studio_sms_pause", () => {
+    for (const text of [row(), rollback(), RECEIPT]) expect(text).toContain("set_studio_sms_pause");
+  });
+  it("none of them leans on the owner's waitlist switch", () => {
+    for (const text of [row(), rollback(), RECEIPT]) {
+      expect(text).not.toMatch(/waitlist text switch off|pauses? waitlist texts/i);
+      expect(text).toMatch(/owner can turn it back on/);
+    }
+  });
+  it("both runbook lines say rolling 0428 itself back is refused until those studios are paused", () => {
+    for (const text of [row(), rollback()]) expect(text).toContain("refused (55000)");
+  });
+});
