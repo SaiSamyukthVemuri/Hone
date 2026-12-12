@@ -41,10 +41,6 @@ export function declaresAppIndependent(sql) {
   return !declaresApplyFirst(sql) && orderSegments(sql).some((segment) => SAYS_APP_INDEPENDENT.test(segment));
 }
 
-// Deploy-first-compatible (Sam, 2026-12-12): app code uses what the migration
-// changes, yet the old and the new application both work whether or not it is
-// applied. Apply-first wins beside it; it wins over app-independent, because it
-// asks for more.
 const SAYS_DEPLOY_FIRST = /^\s*deploy[- ]first[- ]compatible\b/i;
 export const DEPLOY_FIRST_HEADER = "-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)";
 export const PROOF_KINDS = ["old_app_new_schema", "new_app_old_schema", "partial_rollout", "app_rollback_after_apply"];
@@ -64,7 +60,7 @@ export function declaresDeployFirst(sql) {
   return orderClass(sql) === "deploy_first_compatible";
 }
 
-// Whole text, comments included: a false hit only asks for two more proofs.
+// Constraint: matched on the whole text, comments included; a false hit only asks for the consent and STOP proofs.
 export function touchesSmsOrConsent(sql) {
   return SMS_OR_CONSENT.test(sql);
 }
