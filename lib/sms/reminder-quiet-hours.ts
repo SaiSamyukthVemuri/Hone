@@ -162,6 +162,15 @@ export function decideReminderSend(kind: QuietHoursReminderKind, startsAtMs: num
   return { action: "skip", reason: "no_allowed_time_left", log: nowMs >= logAt && nowMs < logAt + SCAN_TICK, plan };
 }
 
+export function reminderDispatchAllowed(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string, nowMs: number): boolean {
+  const plan = cachedPlan(kind, startsAtMs, timeZone);
+  const f = formatter(timeZone);
+  if (!plan || !f || plan.reason === "skipped_previous_evening") return false;
+  if (nowMs < plan.dueFromMs || nowMs >= startsAtMs) return false;
+  const m = minuteOfDay(nowMs, f);
+  return m >= ALLOWED_FROM_MINUTE && m < ALLOWED_UNTIL_MINUTE;
+}
+
 export type DueStartRange = { fromMs: number; untilMs: number };
 
 export function dueStartRanges(kind: QuietHoursReminderKind, timeZone: string, nowMs: number, fromMs: number, toMs: number): DueStartRange[] | null {

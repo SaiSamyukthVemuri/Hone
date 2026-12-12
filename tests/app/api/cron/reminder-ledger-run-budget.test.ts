@@ -42,6 +42,7 @@ const h = vi.hoisted(() => {
   function query(table: string) {
     const filters: Filter[] = [];
     const answer = () => {
+      if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       const kind = filters.some(([op, c]) => op === "is" && c === "sms_reminder_24h_sent_at")
         ? "24h"
         : filters.some(([op, c]) => op === "is" && c === "sms_reminder_2h_sent_at")
@@ -52,7 +53,7 @@ const h = vi.hoisted(() => {
       return { data: Array.from({ length: state.rows[kind] }, (_, i) => ({ ...appt(`${tag}-${i + 1}`), starts_at: kind === "24h" ? START : "2026-10-08T19:00:00.000Z" })), error: null };
     };
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "abortSignal"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "abortSignal", "range", "or"]) b[m] = () => b;
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);
@@ -74,7 +75,7 @@ const h = vi.hoisted(() => {
     rpc: (fn: string, args: Record<string, unknown>) => {
       state.rpcs.push({ fn, args });
       if (fn === "claim_reminder_sms_send") {
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: args.p_kind === "2h" ? "2026-10-08T19:00:00.000Z" : START }], error: null });
+        return Promise.resolve({ data: [{ result: "claimed", starts_at: args.p_sms_type === "reminder_2h" ? "2026-10-08T19:00:00.000Z" : START }], error: null });
       }
       if (fn === "begin_appointment_sms_message") {
         const call = state.calls.begin++;

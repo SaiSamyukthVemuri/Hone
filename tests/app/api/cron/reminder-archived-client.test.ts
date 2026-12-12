@@ -76,6 +76,7 @@ const h = vi.hoisted(() => {
     let limitN = 1000;
     const hasIs = (col: string) => filters.some(([op, c]) => op === "is" && c === col);
     const answer = () => {
+      if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       if (table !== "appointments") return { data: [], error: null };
       const wants =
         hasIs("reminder_24h_sent_at") ? "email24" : hasIs("sms_reminder_24h_sent_at") ? "sms24" : null;
@@ -110,7 +111,7 @@ const h = vi.hoisted(() => {
       select = s;
       return b;
     };
-    for (const m of ["order", "abortSignal"]) b[m] = () => b;
+    for (const m of ["order", "abortSignal", "range"]) b[m] = () => b;
     b.limit = (n: number) => {
       limitN = n;
       return b;

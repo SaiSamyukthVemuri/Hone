@@ -173,13 +173,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         select: () => b,
         eq: () => b,
         is: (column: string) => { candidateColumn = column; return b; },
-        lt: () => b, gte: () => b, lte: () => b, abortSignal: () => b,
+        lt: () => b, gte: () => b, lte: () => b, abortSignal: () => b, range: () => b,
         order: (column: string) => { orders.push(column); return b; },
         limit: (n: number) => { limit = n; return b; },
         or: (filter: string) => {
           const match = filter.match(/id\.gt\.("[^"]+")/);
-          if (!match) throw new Error("Expected keyset tie-breaker");
-          cursor = JSON.parse(match[1]);
+          if (!match && !filter.includes("starts_at.gte.")) throw new Error("Expected keyset tie-breaker");
+          if (match) cursor = JSON.parse(match[1]);
           return b;
         },
         maybeSingle: async () => {
@@ -195,6 +195,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           error: race.readError ? { message: "synthetic read failure" } : null,
         }); },
         then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
+          if (table === "studios") return Promise.resolve({ data: [{ id: "synthetic-studio", timezone: "UTC" }], error: null }).then(resolve, reject);
           if (race.incidentRead === "throw") { answer(); return Promise.reject(race.incidentThrown).then(resolve, reject); }
           if (race.incidentRead === "timeout_once" && race.pages.length === 0) { answer(); return new Promise(() => undefined); }
           if (race.incidentRead === "timeout") { answer(); return new Promise(() => undefined); }

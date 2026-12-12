@@ -10,6 +10,12 @@ const h = vi.hoisted(() => {
     smsCandidateReads: 0,
     smsRowsReturned: 0,
     alerts: [] as Array<{ event: string; details?: unknown }>,
+    claimed: false,
+    recorded: [] as boolean[],
+    settled: [] as unknown[],
+    jumpAtBeginTo: null as string | null,
+    studioRead: "ok" as "ok" | "error" | "throw",
+    emailReads: 0,
   };
   const orMatches = (expr: string, startsAt: string, id: string) => {
     const t = Date.parse(startsAt);
@@ -49,7 +55,12 @@ const h = vi.hoisted(() => {
       const from = filters.find(([op, c]) => op === "gte" && c === "starts_at")?.[2];
       const to = filters.find(([op, c]) => op === "lte" && c === "starts_at")?.[2];
       const start = Date.parse(state.startsAt);
-      if (table === "studios") return { data: [{ id: "studio-1", timezone: state.timezone }], error: null };
+      if (table === "studios") {
+        if (state.studioRead === "throw") throw new Error("synthetic studio read failure");
+        if (state.studioRead === "error") return { data: null, error: { message: "synthetic studio read failure" } };
+        return { data: [{ id: "studio-1", timezone: state.timezone }], error: null };
+      }
+      if (table === "appointments" && filters.some(([op, c]) => op === "is" && typeof c === "string" && c.startsWith("reminder_"))) state.emailReads += 1;
       const inRange = typeof from === "string" && typeof to === "string" && start >= Date.parse(from) && start <= Date.parse(to);
       const sms = state.pass.startsWith("sms") && mine;
       const due = !sms || ors.every((o) => orMatches(o, state.startsAt, appt().id));
@@ -67,7 +78,7 @@ const h = vi.hoisted(() => {
       };
     }
     b.maybeSingle = () => Promise.resolve({ data: appt(), error: null });
-    b.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(answer()).then(resolve, reject);
+    b.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve().then(answer).then(resolve, reject);
     return b;
   }
   const admin = {
@@ -78,12 +89,21 @@ const h = vi.hoisted(() => {
         state.claims.push({ start, end });
         const s = Date.parse(state.startsAt);
         if (s < Date.parse(start) || s > Date.parse(end)) return Promise.resolve({ data: [{ result: "outside_window", starts_at: state.startsAt }], error: null });
-        if (state.sentAt) return Promise.resolve({ data: [{ result: "not_claimed", starts_at: state.startsAt }], error: null });
-        state.sentAt = new Date().toISOString();
+        if (state.sentAt || state.claimed) return Promise.resolve({ data: [{ result: "not_claimed", starts_at: state.startsAt }], error: null });
+        state.claimed = true;
         return Promise.resolve({ data: [{ result: "claimed", starts_at: state.startsAt }], error: null });
       }
-      if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
-      if (fn === "settle_sms_message") return Promise.resolve({ data: "settled", error: null });
+      if (fn === "record_sms_result") {
+        state.recorded.push(args.p_success === true);
+        state.claimed = false;
+        if (args.p_success === true) state.sentAt = new Date().toISOString();
+        return Promise.resolve({ data: null, error: null });
+      }
+      if (fn === "begin_appointment_sms_message") {
+        if (state.jumpAtBeginTo) { vi.setSystemTime(new Date(state.jumpAtBeginTo)); state.jumpAtBeginTo = null; }
+        return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
+      }
+      if (fn === "settle_sms_message") { state.settled.push(args.p_skip_reason ?? args.p_outcome); return Promise.resolve({ data: "settled", error: null }); }
       return Promise.resolve({ data: null, error: null });
     },
   };
@@ -119,6 +139,12 @@ beforeEach(() => {
   h.state.smsCandidateReads = 0;
   h.state.smsRowsReturned = 0;
   h.state.alerts = [];
+  h.state.claimed = false;
+  h.state.recorded = [];
+  h.state.settled = [];
+  h.state.jumpAtBeginTo = null;
+  h.state.studioRead = "ok";
+  h.state.emailReads = 0;
   twilio = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: `SM${"3c".repeat(16)}` }), { status: 201 })));
   vi.stubGlobal("fetch", twilio);
   logs = [];
@@ -232,5 +258,33 @@ describe("HON-233: reminder texts respect 8 AM to 9 PM in the studio's own timez
     const moved = logs.filter((l) => l.includes("sms_reminder_quiet_hours_moved"));
     expect(moved).toHaveLength(1);
     expect(moved[0]).toMatch(/"reason":"moved_later".*"planned_send_at":"2026-12-14T13:00:00.000Z"|"planned_send_at":"2026-12-14T13:00:00.000Z".*"reason":"moved_later"/);
+  });
+  it("owner, 12 Dec: a text selected at 20:59:59 whose provider call would land at 21:00:00 is held at the recheck; the claim is released unsent, nothing reaches Twilio, and it is never sent twice", async () => {
+    setup("2h", "America/Toronto", "2026-12-15T03:50:00.000Z");
+    h.state.jumpAtBeginTo = "2026-12-15T02:00:00.000Z";
+    expect(await scanAt("2026-12-15T01:59:59.000Z")).toBe(0);
+    expect(twilio).not.toHaveBeenCalled();
+    expect([h.state.claimed, h.state.sentAt, h.state.recorded, h.state.settled]).toEqual([false, null, [false], ["quiet_hours"]]);
+    expect(logs.filter((l) => l.includes("sms_reminder_quiet_hours_deferred"))).toHaveLength(1);
+    for (const t of ["2026-12-15T02:00:00.000Z", "2026-12-15T02:15:00.000Z", "2026-12-15T03:00:00.000Z", "2026-12-15T03:45:00.000Z"]) expect(await scanAt(t)).toBe(0);
+    expect(twilio).not.toHaveBeenCalled();
+    expect(logs.filter((l) => l.includes("sms_reminder_quiet_hours_skipped") && l.includes("no_allowed_time_left"))).toHaveLength(1);
+  });
+  it("control: the same text with no clock change before the provider call is sent once at 20:59:59", async () => {
+    setup("2h", "America/Toronto", "2026-12-15T03:50:00.000Z");
+    expect(await scanAt("2026-12-15T01:59:59.000Z")).toBe(1);
+    expect(await scanAt("2026-12-15T02:00:00.000Z")).toBe(0);
+    expect([h.state.recorded, h.state.settled]).toEqual([[true], ["accepted"]]);
+  });
+  it.each(["error", "throw"] as const)("owner, 12 Dec: a failed studio-settings read (%s) holds every SMS reminder: no send, no SMS rows read so the 200-row cap is not filled, email passes still run, and the text goes once the read recovers", async (mode) => {
+    setup("2h", "America/Toronto", "2026-12-14T19:00:00.000Z");
+    h.state.studioRead = mode;
+    expect(await scanAt("2026-12-14T16:45:00.000Z")).toBe(0);
+    expect([h.state.smsRowsReturned, h.state.sentAt, h.state.claimed]).toEqual([0, null, false]);
+    expect(h.state.emailReads).toBeGreaterThan(0);
+    h.state.studioRead = "ok";
+    expect(await scanAt("2026-12-14T17:00:00.000Z")).toBe(1);
+    expect(await scanAt("2026-12-14T17:15:00.000Z")).toBe(0);
+    expect(twilio).toHaveBeenCalledTimes(1);
   });
 });

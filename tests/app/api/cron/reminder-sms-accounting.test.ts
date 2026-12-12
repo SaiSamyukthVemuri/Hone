@@ -39,12 +39,13 @@ const h = vi.hoisted(() => {
   function query(table: string) {
     const filters: Filter[] = [];
     const answer = () => {
+      if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       const sms24 = filters.some(([op, c]) => op === "is" && c === "sms_reminder_24h_sent_at");
       const rows = [APPT, { ...APPT, id: "00000000-0000-4000-8000-000000000002" }].slice(0, state.appointments);
       return { data: table === "appointments" && sms24 ? rows : [], error: null };
     };
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "abortSignal"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "abortSignal", "range", "or"]) b[m] = () => b;
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);

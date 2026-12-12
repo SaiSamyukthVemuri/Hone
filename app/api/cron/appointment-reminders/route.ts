@@ -35,7 +35,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
-import { decideReminderSend, describeReminderPlan, dueStartRanges, smsReminderScanWindowIso, unionDueStartRanges, type DueStartRange } from "@/lib/sms/reminder-quiet-hours";
+import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso, unionDueStartRanges, type DueStartRange } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, type SentColumn, type AttemptsColumn } from "@/lib/cron/reminder-candidate-query";
 import {
@@ -545,6 +545,7 @@ async function sendSmsReminderPass(opts: {
     manageUrlFor,
     intakeUrl: smsIntakeUrl,
     ledgerBudget: opts.ledgerBudget,
+    dispatchAllowed: (nowMs, startsAt) => reminderDispatchAllowed(opts.kind, startsAt.getTime(), appt.studio!.timezone, nowMs),
   });
   let linkMayHaveGone = false;
   if (result.ok) {
@@ -635,6 +636,7 @@ export async function GET(req: Request) {
         smsDueRanges[kind] = loaded.ranges;
         loaded.invalidStudioIds.forEach((id) => invalidZoneStudios.add(id));
       } catch { }
+      if (!smsDueRanges[kind]) safeLog.warn(JSON.stringify({ event: "sms_reminder_studio_read_failed", reminder_kind: kind }));
     }
     if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
     const batch = await runReminderScanBatch({
@@ -643,7 +645,7 @@ export async function GET(req: Request) {
         const kind = pass.endsWith("24h") ? "24h" : "2h";
         const prefix = pass.startsWith("sms") ? "sms_" : "";
         const dueRanges = prefix ? smsDueRanges[kind] : undefined;
-        if (dueRanges && dueRanges.length === 0) return [];
+        if (prefix && (!dueRanges || dueRanges.length === 0)) return [];
         return loadAppointmentsForWindow({
           ...page, signal, dueRanges,
           notSentColumn: (prefix + "reminder_" + kind + "_sent_at") as SentColumn,

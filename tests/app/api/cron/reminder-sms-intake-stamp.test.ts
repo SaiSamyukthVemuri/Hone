@@ -67,6 +67,7 @@ const h = vi.hoisted(() => {
     let patch: Record<string, unknown> | null = null;
     let columns = "";
     const answer = () => {
+      if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       if (patch) {
         state.intakeUpdates.push(patch);
         return { data: null, error: null };
@@ -76,7 +77,7 @@ const h = vi.hoisted(() => {
       return { data: table === "appointments" && sms24 ? [APPT] : [], error: null };
     };
     const b: Record<string, unknown> = {};
-    for (const m of ["order", "limit", "abortSignal"]) b[m] = () => b;
+    for (const m of ["order", "limit", "abortSignal", "range", "or"]) b[m] = () => b;
     b.select = (selected: string) => { columns = selected; return b; };
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {

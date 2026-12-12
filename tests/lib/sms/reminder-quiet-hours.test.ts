@@ -5,6 +5,7 @@ import {
   decideReminderSend,
   dueStartRanges,
   planReminderSend,
+  reminderDispatchAllowed,
   smsReminderScanWindowIso,
   wallClockToInstant,
 } from "@/lib/sms/reminder-quiet-hours";
@@ -299,5 +300,83 @@ describe("replies to a client's own message are never held", () => {
   it("the inbound STOP/START/HELP route does not use the quiet-hours rule", () => {
     const inbound = readFileSync(path.resolve(__dirname, "../../../app/api/twilio/inbound-sms/route.ts"), "utf8");
     expect(inbound).not.toMatch(/reminder-quiet-hours|decideReminderSend/);
+  });
+});
+
+describe("window boundaries in the studio's own zone, at selection and at the recheck before the provider call (owner, 12 Dec)", () => {
+  const TZ = "America/Toronto";
+  const at = (kind: "24h" | "2h", start: string, now: string) => {
+    const s = Date.parse(start), n = Date.parse(now);
+    return { action: decideReminderSend(kind, s, TZ, n).action, dispatch: reminderDispatchAllowed(kind, s, TZ, n) };
+  };
+  const SEND = { action: "send", dispatch: true };
+  it("the 8:00 start minute: a 2h text for a 9:30 AM appointment is held at 7:59:59 and goes at 8:00:00", () => {
+    expect(local(Date.parse("2026-12-14T13:00:00Z"), TZ)).toBe("2026-12-14 08:00");
+    expect(at("2h", "2026-12-14T14:30:00Z", "2026-12-14T12:59:59Z")).toEqual({ action: "wait", dispatch: false });
+    expect(at("2h", "2026-12-14T14:30:00Z", "2026-12-14T13:00:00Z")).toEqual(SEND);
+  });
+  it("20:59:59 is allowed and 21:00:00 is not, at selection and at the recheck", () => {
+    expect(at("2h", "2026-12-15T03:50:00Z", "2026-12-15T01:59:59Z")).toEqual(SEND);
+    expect(at("2h", "2026-12-15T03:50:00Z", "2026-12-15T02:00:00Z")).toEqual({ action: "skip", dispatch: false });
+  });
+  it("24h text moved later (7:00 AM appointment): band 8:00 to 11:00 the morning before; sendable at 10:45 and 10:59:59, not at 11:00", () => {
+    const start = "2026-12-15T12:00:00Z";
+    expect(at("24h", start, "2026-12-14T12:59:59Z")).toEqual({ action: "wait", dispatch: false });
+    expect(at("24h", start, "2026-12-14T13:00:00Z")).toEqual(SEND);
+    expect(at("24h", start, "2026-12-14T15:45:00Z")).toEqual(SEND);
+    expect(at("24h", start, "2026-12-14T15:59:59Z")).toEqual(SEND);
+    expect(at("24h", start, "2026-12-14T16:00:00Z").action).toBe("skip");
+  });
+  it("2h text moved later (9:30 AM appointment) and the 10:00 AM in-hours band: both end at 9:00, sendable at 8:59:59, not at 9:00", () => {
+    for (const start of ["2026-12-14T14:30:00Z", "2026-12-14T15:00:00Z"]) {
+      expect(at("2h", start, "2026-12-14T13:59:59Z")).toEqual(SEND);
+      expect(at("2h", start, "2026-12-14T14:00:00Z").action).not.toBe("send");
+    }
+  });
+  it("24h text moved earlier (10:30 PM appointment): band 6 PM to 9 PM the evening before; held at 17:59:59, sent 18:00 to 20:59:59, not at 21:00", () => {
+    const start = "2026-12-16T03:30:00Z";
+    expect(at("24h", start, "2026-12-14T22:59:59Z")).toEqual({ action: "wait", dispatch: false });
+    expect(at("24h", start, "2026-12-14T23:00:00Z")).toEqual(SEND);
+    expect(at("24h", start, "2026-12-15T01:59:59Z")).toEqual(SEND);
+    expect(at("24h", start, "2026-12-15T02:00:00Z")).toEqual({ action: "skip", dispatch: false });
+  });
+  it("2h text moved earlier (11:30 PM appointment): band 8 PM to 9 PM; held at 19:59:59, sent at 20:00 and 20:59:59, not at 21:00", () => {
+    const start = "2026-12-15T04:30:00Z";
+    expect(at("2h", start, "2026-12-15T00:59:59Z")).toEqual({ action: "wait", dispatch: false });
+    expect(at("2h", start, "2026-12-15T01:00:00Z")).toEqual(SEND);
+    expect(at("2h", start, "2026-12-15T01:59:59Z")).toEqual(SEND);
+    expect(at("2h", start, "2026-12-15T02:00:00Z")).toEqual({ action: "skip", dispatch: false });
+  });
+  it("the recheck refuses once the appointment has started, even inside 8 AM to 9 PM", () => {
+    expect(reminderDispatchAllowed("2h", Date.parse("2026-12-14T13:15:00Z"), TZ, Date.parse("2026-12-14T13:14:59Z"))).toBe(true);
+    expect(reminderDispatchAllowed("2h", Date.parse("2026-12-14T13:15:00Z"), TZ, Date.parse("2026-12-14T13:15:00Z"))).toBe(false);
+  });
+  it("the recheck refuses an unrecognised zone and a reminder whose only allowed time is the evening before", () => {
+    expect(reminderDispatchAllowed("2h", Date.parse("2026-12-14T15:00:00Z"), "Not/AZone", Date.parse("2026-12-14T13:00:00Z"))).toBe(false);
+    expect(reminderDispatchAllowed("2h", Date.parse("2026-12-14T12:30:00Z"), TZ, Date.parse("2026-12-14T01:00:00Z"))).toBe(false);
+  });
+  it("spring-forward day (14 Mar 2027, EDT from 2 AM): 8:00 and 21:00 are local EDT edges, not EST ones", () => {
+    expect(local(Date.parse("2027-03-14T12:00:00Z"), TZ)).toBe("2027-03-14 08:00");
+    const start24 = "2027-03-15T11:00:00Z";
+    expect(at("24h", start24, "2027-03-14T11:59:59Z")).toEqual({ action: "wait", dispatch: false });
+    expect(at("24h", start24, "2027-03-14T12:00:00Z")).toEqual(SEND);
+    expect(at("24h", start24, "2027-03-14T14:59:59Z")).toEqual(SEND);
+    expect(at("24h", start24, "2027-03-14T15:00:00Z").action).toBe("skip");
+    const start2 = "2027-03-15T02:50:00Z";
+    expect(at("2h", start2, "2027-03-15T00:59:59Z")).toEqual(SEND);
+    expect(at("2h", start2, "2027-03-15T01:00:00Z")).toEqual({ action: "skip", dispatch: false });
+  });
+  it("a 24h text whose previous-day clock time is across the spring change keeps the local clock time and still stops at 9 PM EST", () => {
+    const start = "2027-03-15T00:30:00Z";
+    expect(local(Date.parse(start), TZ)).toBe("2027-03-14 20:30");
+    expect(local(planReminderSend("24h", Date.parse(start), TZ)!.nominalMs, TZ)).toBe("2027-03-13 20:30");
+    expect(at("24h", start, "2027-03-14T01:59:59Z")).toEqual(SEND);
+    expect(at("24h", start, "2027-03-14T02:00:00Z")).toEqual({ action: "skip", dispatch: false });
+  });
+  it("fall-back day (1 Nov 2026, EST from 2 AM): 20:59:59 EST is allowed and 21:00 EST is not", () => {
+    const start = "2026-11-02T03:50:00Z";
+    expect(local(Date.parse(start), TZ)).toBe("2026-11-01 22:50");
+    expect(at("2h", start, "2026-11-02T01:59:59Z")).toEqual(SEND);
+    expect(at("2h", start, "2026-11-02T02:00:00Z")).toEqual({ action: "skip", dispatch: false });
   });
 });

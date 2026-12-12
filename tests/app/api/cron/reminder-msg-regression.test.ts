@@ -101,11 +101,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         lte: (c: string, v: string) => { f.lte.push([c, v]); return b; },
         order: () => b,
         abortSignal: () => b,
+        range: () => b,
         limit: (n: number) => { limit = n; return b; },
         or: (filter: string) => {
           const match = filter.match(/id\.gt\.("[^"]+")/);
-          if (!match) throw new Error("Expected keyset tie-breaker");
-          cursor = JSON.parse(match[1]);
+          if (!match && !filter.includes("starts_at.gte.")) throw new Error("Expected keyset tie-breaker");
+          if (match) cursor = JSON.parse(match[1]);
           return b;
         },
         maybeSingle: async () => {
@@ -120,6 +121,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return { data: joined(r, next ?? r.status), error: null };
         },
         then: (resolve: (value: unknown) => unknown) => {
+          if (table === "studios") return Promise.resolve({ data: [{ id: "synthetic-studio", timezone: "UTC" }], error: null }).then(resolve);
           if (table !== "appointments" || !selected.startsWith("*")) throw new Error(`Unexpected list read on ${table}`);
           h.candidateQueries.push(f);
           const t = (iso: string) => Date.parse(iso);
