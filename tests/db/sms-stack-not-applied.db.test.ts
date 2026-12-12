@@ -7,7 +7,8 @@ import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { SMS_STACK_TABLES, classifySmsStackError, rpcAcrossStackSignatures } from "@/lib/sms/stack-objects";
 import { readLegacyStopSender, readStudioSmsPauseState } from "@/lib/sms/studio-pause";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
-import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { inRolledBackTx, rpcOver } from "./helpers/deploy-first";
 
 const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const applied = Boolean((await adminQuery("select to_regproc('public.sms_send_permission_facts') is not null as applied")).rows[0]?.applied);
@@ -113,5 +114,144 @@ describe.runIf(applied)("after 0409/0410 are applied: #1941's argument set still
       const { error } = await admin.from(table).select("*").limit(1);
       expect(classifySmsStackError(error, table), table).not.toBe("absent");
     }
+  });
+});
+
+// CI runs the full chain, so the runIf(!applied) blocks above skip there. The blocks below run on EVERY chain (CI included):
+// 1. the real PostgREST's answer for a missing function, which the classifier reads, is the shape rpcOver emits; 2. each not-applied
+// state is built inside a rolled-back transaction, and the application's own calls (through rpcOver) answer as on main's chain.
+const probe = async (fn: string, args: Record<string, unknown>) => (await admin.rpc(fn, args)).error as { code: string; message: string; hint: string | null };
+// The real answer for a name that is not in the chain, re-keyed to the stack function it stands for: PostgREST builds the message from the
+// called name and the sorted argument names alone, and a fuzzy hint names another function without an argument list.
+const rekey = (e: { code: string; message: string; hint: string | null }, from: string, to: string) => ({
+  ...e, message: e.message.replace(`public.${from}(`, `public.${to}(`).replace(`public.${from} without parameters`, `public.${to} without parameters`), hint: e.hint,
+});
+async function drop0409And0410(q: UserQuery) {
+  await q(
+    `do $$ declare f regprocedure; begin
+       for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(array[
+         'sms_send_permission_facts', 'record_sms_keyword', 'record_sms_consent', 'sms_stop_event_state', 'record_sms_provider_stop']) loop
+         execute 'drop function ' || f;
+       end loop; end $$`,
+  );
+}
+// #1997's consent write steps down to 0409's form only for a booking, so the not-applied read is proved with that source.
+const BOOKING = { source: "public_booking" as const };
+const ARGS_1941: Record<string, Record<string, unknown>> = {
+  sms_send_permission_facts: { p_studio_id: null, p_phone: "+16475550123" },
+  record_sms_keyword: { p_sender: "+16045550100", p_phone: "+16475550123", p_kind: "stop", p_message_sid: "SMprobe" },
+  record_sms_consent: { p_studio_id: null, p_client_id: null, p_agreed_phone: "+16475550123", p_purposes: [], p_wording_text: "x", p_wording_version: "x" },
+};
+
+describe("every chain (CI): a missing stack function reads the same through the real PostgREST and through rpcOver", () => {
+  for (const [fn, args] of Object.entries(ARGS_1941)) {
+    it(`${fn}: the real missing-function answer and rpcOver's both classify as absent, with the same code and message`, async () => {
+      const name = `${fn}_absent_probe`;
+      const real = await probe(name, args);
+      expect(real.code).toBe("PGRST202");
+      expect(real.hint === null || !real.hint.includes(`public.${name}(`)).toBe(true);
+      expect(classifySmsStackError(rekey(real, name, fn), fn as never)).toBe("absent");
+      await inRolledBackTx(async (q) => {
+        const emulated = (await rpcOver(q).rpc(name, args)).error as { code: string; message: string; hint: string | null };
+        expect({ code: emulated.code, message: emulated.message }).toEqual({ code: real.code, message: real.message });
+        expect(classifySmsStackError(rekey(emulated, name, fn), fn as never)).toBe("absent");
+      });
+    });
+  }
+  it("an argument set that overlaps a real function's gets a hint naming it, from both, so it never reads as absent", async () => {
+    const args = { ...ARGS_1941.sms_send_permission_facts, p_not_an_argument: 1 };
+    const real = await probe("sms_send_permission_facts", args);
+    expect(real.hint ?? "").toContain("public.sms_send_permission_facts(");
+    expect(classifySmsStackError(real, "sms_send_permission_facts")).toBe("signature");
+    await inRolledBackTx(async (q) => {
+      const emulated = (await rpcOver(q).rpc("sms_send_permission_facts", args)).error as never;
+      expect(classifySmsStackError(emulated, "sms_send_permission_facts")).toBe("signature");
+    });
+  });
+});
+
+describe("every chain (CI): before 0409/0410, built in a rolled-back transaction, the application reads not applied and keeps production's rule", () => {
+  it("each stack function, called with #1941's own arguments, reads as not applied", async () => {
+    await inRolledBackTx(async (q) => {
+      await drop0409And0410(q);
+      const db = rpcOver(q) as never;
+      expect(await readSmsPermissionFacts(db, null, "+16475550123")).toEqual({ ok: false, notApplied: true });
+      expect(await recordSmsKeyword(db, { sender: "+16045550100", phone: "+16475550123", kind: "stop", messageSid: "SMnotapplied" })).toBe("not_applied");
+      expect(
+        await recordSmsConsent(db, { studioId: S.studioId, clientId: randomUUID(), agreedPhone: "+16475550123", purposes: ["appointment_reminders"], wordingText: "x", wordingVersion: "x", ...BOOKING }),
+      ).toMatchObject({ ok: false, notApplied: true });
+    });
+  });
+  it("a consented client with no STOP may be texted; the client's own row STOP still refuses", async () => {
+    await inRolledBackTx(async (q) => {
+      await drop0409And0410(q);
+      const db = rpcOver(q) as never;
+      const base = { studioId: S.studioId, phone: "+16475550123", smsType: "reminder_24h" as const, rowConsentAt: new Date().toISOString(), rowStopAt: null };
+      expect(await checkAppointmentSmsPermission(db, base)).toEqual({ ok: true, notApplied: true });
+      expect(await checkAppointmentSmsPermission(db, { ...base, rowStopAt: new Date().toISOString() })).toEqual({ ok: false, reason: "stopped" });
+    });
+  });
+});
+
+async function dropFunctions(q: UserQuery, names: readonly string[]) {
+  await q(
+    `do $$ declare f regprocedure; begin
+       for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(array[${names.map((n) => `'${n}'`).join(", ")}]) loop
+         execute 'drop function ' || f;
+       end loop; end $$`,
+  );
+}
+const SENDER_AND_PAUSE = ["resolve_approved_studio_sms_sender", "studio_sms_pause_state", "sms_legacy_stop_sender", "studio_sms_shared_fallback_refused"] as const;
+
+describe("every chain (CI): before 0423/0427, built in a rolled-back transaction, a studio keeps production's shared sender", () => {
+  for (const fn of SENDER_AND_PAUSE) {
+    it(`${fn}: the real missing-function answer and rpcOver's both classify as absent, with the same code and message`, async () => {
+      const args = fn === "sms_legacy_stop_sender" ? {} : { p_studio_id: S.studioId };
+      const name = `${fn}_absent_probe`;
+      const real = await probe(name, args);
+      expect(classifySmsStackError(rekey(real, name, fn), fn)).toBe("absent");
+      await inRolledBackTx(async (q) => {
+        const emulated = (await rpcOver(q).rpc(name, args)).error as { code: string; message: string; hint: string | null };
+        expect({ code: emulated.code, message: emulated.message }).toEqual({ code: real.code, message: real.message });
+      });
+    });
+  }
+  it("the resolver reads as not applied and answers the shared sender, in both of production's forms, with the allowlist unset", async () => {
+    await inRolledBackTx(async (q) => {
+      await dropFunctions(q, SENDER_AND_PAUSE);
+      const db = rpcOver(q) as never;
+      expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM })).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM });
+      expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: true, source: "shared", messagingServiceSid: SERVICE, senderE164: null });
+    });
+  });
+  it("a SET allowlist still limits it, and a malformed one refuses (not applied never widens a set list)", async () => {
+    await inRolledBackTx(async (q) => {
+      await dropFunctions(q, SENDER_AND_PAUSE);
+      const db = rpcOver(q) as never;
+      expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: T.studioId })).toEqual({ ok: false, reason: "no_active_sender" });
+      expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: "*" })).toEqual({ ok: false, reason: "no_active_sender" });
+    });
+  });
+  it("before 0427: no studio is paused and no legacy sender is named, the state production has today", async () => {
+    await inRolledBackTx(async (q) => {
+      await dropFunctions(q, ["studio_sms_pause_state", "sms_legacy_stop_sender", "studio_sms_shared_fallback_refused"]);
+      const db = rpcOver(q) as never;
+      expect(await readStudioSmsPauseState(db, S.studioId)).toBe("not_paused");
+      expect(await readLegacyStopSender(db)).toEqual({ ok: true, sender: null });
+    });
+  });
+});
+
+describe("every chain (CI): before 0429, built in a rolled-back transaction, the purge command reads as not applied", () => {
+  it("the real zero-argument miss and rpcOver's match, and the daily purge cron skips with 200 instead of failing", async () => {
+    const name = "purge_expired_studio_sms_test_verifications_absent_probe";
+    const real = await probe(name, {});
+    expect(classifySmsStackError(rekey(real, name, "purge_expired_studio_sms_test_verifications"), "purge_expired_studio_sms_test_verifications")).toBe("absent");
+    await inRolledBackTx(async (q) => {
+      const emulated = (await rpcOver(q).rpc(name, {})).error as { code: string; message: string };
+      expect({ code: emulated.code, message: emulated.message }).toEqual({ code: real.code, message: real.message });
+      await dropFunctions(q, ["purge_expired_studio_sms_test_verifications"]);
+      expect(await rpcAcrossStackSignatures(rpcOver(q), "purge_expired_studio_sms_test_verifications", [undefined])).toMatchObject({ ok: false, notApplied: true, code: "PGRST202" });
+    });
   });
 });
