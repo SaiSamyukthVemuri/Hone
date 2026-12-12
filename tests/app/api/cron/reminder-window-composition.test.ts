@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { SMS_CLIENT_REQUIREMENTS } from "@/lib/cron/sms-reminder-eligibility";
 import {
   CRON_INTERVAL_MINUTES,
   REMINDER_WINDOW_MINUTES,
@@ -286,15 +287,15 @@ describe("intake SMS reuses the existing SMS channel and its authority", () => {
 
   it("keeps every consent prerequisite ahead of the intake read", () => {
     const intakeAt = SMS_PASS.indexOf("send_intake_reminders");
-    for (const gate of [
-      "if (!appt.client.phone) return;",
-      "if (!appt.client.sms_consent_at) return;",
-      "if (appt.client.sms_opted_out_at) return;",
-    ]) {
-      const at = SMS_PASS.indexOf(gate);
-      expect(at, `missing gate: ${gate}`).toBeGreaterThan(-1);
-      expect(at).toBeLessThan(intakeAt);
-    }
+    const gate = "if (!clientMayReceiveSmsReminder(appt.client)) return;";
+    const at = SMS_PASS.indexOf(gate);
+    expect(at, `missing gate: ${gate}`).toBeGreaterThan(-1);
+    expect(at).toBeLessThan(intakeAt);
+    expect(SMS_CLIENT_REQUIREMENTS).toEqual(expect.arrayContaining([
+      { column: "phone", present: true },
+      { column: "sms_consent_at", present: true },
+      { column: "sms_opted_out_at", present: false },
+    ]));
   });
 
   it("re-checks the appointment is still confirmed BEFORE deciding the CTA", () => {
