@@ -72,5 +72,6 @@ describe("0410: STOP holds (Codex 4900936200)", () => {
   it("the down file drops the writer and the table", () => {
     expect(down).toContain("drop function if exists public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[]);");
     expect(down).toContain("drop table if exists public.sms_stop_holds;");
+    expect(down).toContain("drop function if exists public.sms_stop_holds_guard();");
   });
 });

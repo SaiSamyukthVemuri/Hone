@@ -96,7 +96,7 @@ describe("grants", () => {
       );
       expect(pub.rows[0]!.x, `${fn} PUBLIC`).toBe(false);
     }
-    for (const fn of ["public.sms_consent_events_guard()", "public.sms_keyword_events_guard()"]) {
+    for (const fn of ["public.sms_consent_events_guard()", "public.sms_keyword_events_guard()", "public.sms_stop_holds_guard()"]) {
       const r = await adminQuery(
         `select has_function_privilege('anon', $1, 'execute') a, has_function_privilege('authenticated', $1, 'execute') u,
                 has_function_privilege('service_role', $1, 'execute') s`,
