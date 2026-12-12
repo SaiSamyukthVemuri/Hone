@@ -7,6 +7,7 @@ vi.mock("@/app/admin/actions", () => ({ retryLeadAlertAction: async () => undefi
 import {
   FAILED_PAGE_SIZE,
   failedPageFrom,
+  leadAlertRetryNoticeFrom,
   LeadAlertCell,
   LeadAlertsCard,
   loadLeadAlerts,
@@ -190,5 +191,55 @@ describe("loadLeadAlerts", () => {
         throw new Error("no client");
       }, [], [])).loadError,
     ).toBe(true);
+  });
+});
+
+describe("LeadAlertsCard: retry feedback and paging edges (HON-84 review P3)", () => {
+  const failedView = view({ counts: { pending: 0, sending: 0, accepted: 0, failed: 1 }, failed: [row(1)] });
+  it.each([
+    ["requeued", "Retry queued"],
+    ["not_failed", "this alert is no longer failed"],
+    ["possible_duplicate", "may already have reached the operator inbox"],
+    ["not_found", "that alert no longer exists"],
+    ["invalid_input", "the retry request was not valid"],
+    ["refused", "the database refused the retry"],
+  ])("notice %s renders its fixed sentence", (code, text) => {
+    const notice = leadAlertRetryNoticeFrom(code);
+    expect(notice).not.toBeNull();
+    const html = renderToStaticMarkup(createElement(LeadAlertsCard, { config: READY, view: failedView, retryNotice: notice }));
+    expect(html).toContain(text);
+    expect(html).toContain('role="status"');
+  });
+
+  it("an unknown or crafted notice value shows nothing and is never echoed", () => {
+    for (const raw of ["", "nope", "<b>owned</b>", ["requeued", "x"] as unknown as string, undefined]) {
+      const notice = leadAlertRetryNoticeFrom(raw as string | string[] | undefined);
+      if (Array.isArray(raw)) {
+        expect(notice).toBe(leadAlertRetryNoticeFrom("requeued"));
+        continue;
+      }
+      expect(notice).toBeNull();
+      const html = renderToStaticMarkup(createElement(LeadAlertsCard, { config: READY, view: failedView, retryNotice: notice }));
+      expect(html).not.toContain('role="status"');
+      if (raw) expect(html).not.toContain(raw);
+    }
+  });
+
+  it("a notice shows even when no failed alert is left (the last one was just requeued)", () => {
+    const html = renderToStaticMarkup(createElement(LeadAlertsCard, { config: READY, view: view(), retryNotice: leadAlertRetryNoticeFrom("requeued") }));
+    expect(html).toContain("Retry queued");
+  });
+
+  it("a page past the end says so and links back to the newest page, never 'Showing 0–40 of 3'", () => {
+    const html = renderToStaticMarkup(
+      createElement(LeadAlertsCard, {
+        config: READY,
+        view: view({ failedPage: 5, counts: { pending: 0, sending: 0, accepted: 0, failed: 3 }, failed: [] }),
+      }),
+    );
+    expect(html).not.toMatch(/Showing 0/);
+    expect(html).toContain("No failed alerts on this page.");
+    expect(html).toContain('href="/admin?leadAlertsFailedPage=1#lead-alerts"');
+    expect(html).not.toContain("leadAlertsFailedPage=4");
   });
 });
