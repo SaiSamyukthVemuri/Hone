@@ -146,19 +146,18 @@ describe("each public page prints the constants and none of the stale claims", (
   });
 });
 describe("per-studio senders: the wording describes the scope the code enforces (STOP and START per number, Sam 11 Dec 2026)", () => {
-  it("the scope sentence: a STOP stops that number's appointment texts and every studio's waitlist texts; START to the same number restores that number only", () => {
+  it("the scope sentence: a STOP stops that number's texts, waitlist included; START to the same number restores that number only", () => {
     expect(PUBLIC_SMS_STOP_SCOPE).toBe(
-      "This stops appointment texts to that phone from the number it was sent to, including any reminder already queued; appointment " +
-        "texts from other numbers continue. It also stops waitlist texts from every studio that uses Hone. A START to the same number turns " +
-        "that number's appointment texts back on. If we cannot tell which number a STOP went to, it stops texts from every number and START " +
-        "cannot undo it.",
+      "This stops texts to that phone from the number it was sent to, appointment and waitlist texts alike, including any reminder " +
+        "already queued; texts from other numbers continue. A START to the same number turns that number's texts back on. If we cannot " +
+        "tell which number a STOP went to, it stops texts from every number and START cannot undo it.",
     );
-    expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("from every studio that uses Hone, appointment");
+    expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("every studio that uses Hone");
     expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("shared number");
     const start = PUBLIC_SMS_START_LINES.join(" ");
-    expect(start).toContain("to a studio's number to ask for texts from it to resume.");
-    expect(start).toContain("It turns back on only texts from that number that you had already agreed to: appointment texts, and that studio's own waitlist texts unless you chose email only for its waitlist.");
-    expect(start).not.toContain("it does not turn waitlist texts back on");
+    expect(start).toContain("to the same studio number to ask for texts from it to resume.");
+    expect(start).toContain("It turns back on only texts from that number that you had already agreed to, appointment and waitlist texts alike, except that studio's waitlist texts if you chose email only for its waitlist.");
+    expect(start).not.toContain("does not turn waitlist texts back on");
     expect(start).not.toContain("shared number");
     expect(flat("app/sms-consent/page.tsx")).toContain(
       "Reply START to a studio's number to ask for the texts you agreed to from it, appointment and waitlist, to resume.",
@@ -185,12 +184,12 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       expect(t, f).not.toMatch(/Hone sends (you )?text messages on behalf|from a Hone phone number|a single Hone platform number|texts on that studio's behalf/);
     }
   });
-  it("/privacy says what a waitlist choice keeps, for how long, and when a code is sent (0428; Sam, 7 Dec 2026: only START lifts a STOP)", () => {
+  it("/privacy says what a waitlist choice keeps, for how long, and when a code is sent (0428; only START lifts a STOP, and Verify never codes a phone that ever sent STOP: Option A)", () => {
     const t = flat("app/privacy/page.tsx");
     for (const s of [
       "Choosing texts or email for a waitlist. A studio's waitlist emails may include a link to choose how that studio reaches you about its waitlist: by text, or by email only.",
-      "To choose texts, you first text START to the studio's number, then enter a code we text to the number on your waitlist entry.",
-      "We send a code only when you ask for one on that page, and never to a number that has opted out: only your own START to that studio's number turns its texts back on, and a code never does.",
+      "To choose texts, you enter a code we text to the number on your waitlist entry.",
+      "We send a code only when you ask for one on that page, and never to a phone that has ever replied STOP, even after a START: texting START to the studio's number turns its texts back on by itself, a code never does, and email only is always available.",
       "If you choose email only, that studio sends its waitlist messages, including any offer of an appointment, by email and not by text.",
       "a keyed fingerprint of your number (never the number itself), the exact wording shown, the time, and the studio.",
       "These records are deleted with your waitlist entry.",
@@ -199,6 +198,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       expect(t).toContain(s);
     }
     expect(t).not.toContain("contact the studio to ask for texts");
+    expect(t).not.toContain("you first text START to the studio's number, then enter a code");
     expect(t).not.toContain("Turning waitlist texts back on");
     expect(t).not.toMatch(/\d+-digit code/);
   });
@@ -207,14 +207,16 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     for (const s of [
       'Text-message opt-outs. When you reply STOP to a text from a studio that uses Hone, or send a clear request such as "stop texting me", we keep a short record so that we keep honouring it',
       "the studio number you replied to (when we can tell which)",
-      "because it is what stops texts to you again: appointment texts from that studio's number, and waitlist texts from every studio, including if your number is later added to a new client or waitlist record.",
-      "Replying START to a studio's number lifts the block for texts from that number you have already agreed to receive: appointment texts, and that studio's own waitlist texts unless you chose email only for its waitlist. It does not lift an opt-out whose studio number we cannot tell, it does not delete the record, and it does not give consent you did not give.",
+      "because it is what stops texts to you again from the number you replied to, appointment and waitlist texts alike, including if your number is later added to a new client or waitlist record.",
+      "Replying START to that same number lifts the block for texts from that number you have already agreed to receive, appointment and waitlist texts alike; it does not delete the record, and it does not give consent you did not give.",
+      "we never send a verification code by text to a phone that has ever replied STOP, even after a START; you can use email instead.",
       "We keep this record for as long as Hone sends text messages and do not set a fixed deletion date.",
       "Text-message consent. If you agree to appointment texts on a booking form, or on a consent page the studio sent you by email, we keep a record of your agreement for that studio",
       "If you tick the text-message box when you book online, or on a consent page the studio sent you by email,",
       "Appointment texts go to clients who agreed on that studio's booking form, or on a consent page the studio sent them by email;",
       "reply HELP and the studio's number answers with the studio's name and where to get help, or email Hone support at support@hone.care.",
-      "Until then, waitlist invitations come by email; see Choosing texts or email for a waitlist below.",
+      "for its waitlist; see Choosing texts or email for a waitlist below.",
+      "To choose texts, you enter a code we text to the number on your waitlist entry.",
       "A log entry for each STOP we act on is kept in the studio's activity log, showing the time.",
     ]) {
       expect(t).toContain(s);

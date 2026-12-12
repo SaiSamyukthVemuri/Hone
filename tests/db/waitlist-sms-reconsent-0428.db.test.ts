@@ -11,7 +11,7 @@ const PHONE = "+16045550611";
 const K1 = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1 }), SMS_PHONE_HASH_ACTIVE_KEY: "k1" };
 const OWN_SENDER: Record<"A" | "B", string> = { A: "+15555550602", B: "+15555550603" };
 const wordingFor = (sender: string) => `Yes, Studio may text me from ${sender} about its waitlist. (test wording)`;
-const VERSION = "waitlist_sms_reconsent_v3";
+const VERSION = "waitlist_sms_reconsent_v4";
 const EMAIL_ONLY_WORDING = "Email only: Studio will send me its waitlist messages by email, not by text. (test wording)";
 const ownSender = (studio: SeededStudio) => (studio === A ? OWN_SENDER.A : OWN_SENDER.B);
 async function seedApprovedSender(studio: SeededStudio, phone: string) {
