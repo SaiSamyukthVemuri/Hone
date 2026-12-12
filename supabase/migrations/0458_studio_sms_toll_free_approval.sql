@@ -262,7 +262,7 @@ comment on function public.record_studio_sms_sender_registration(uuid, uuid, tex
 -- 0427 copies the STOPs standing on Hone's platform numbers to a studio's own number in the same transaction as the approval, but it
 -- reads only the campaign binding. A toll-free number is approved by its toll-free verification (section 1), so without this a STOP
 -- sent to the shared number would not block the studio's toll-free number. sms_carry_shared_stops is restated with the resolver's two
--- approval branches (0427's order refusal kept), a trigger on the registration row runs it in the approval transaction, and every
+-- approval branches (0427's order refusal and once-per-sender marker kept), a trigger on the registration row runs it in the approval transaction, and every
 -- toll-free sender already approved when this applies is carried now. If any pre-stack STOP is still unattributed while such a sender
 -- exists, the carry refuses and this migration fails: run attribute_legacy_sms_stops first (fail closed).
 create or replace function public.sms_carry_shared_stops(p_sender_id uuid)
@@ -298,6 +298,11 @@ begin
               where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out') then
     raise exception 'sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number'
       using errcode = '55000', hint = 'legacy_stops_unattributed';
+  end if;
+  -- 0427's once-per-sender marker, kept: the move happens once per sender and number, so a later refresh carries nothing.
+  insert into public.sms_shared_stop_carries (sender_id, sender_e164) values (p_sender_id, v_phone) on conflict do nothing;
+  if not found then
+    return 0;
   end if;
   if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
     return 0;
