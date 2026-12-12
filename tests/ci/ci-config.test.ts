@@ -1786,7 +1786,7 @@ describe("pre-push verification", () => {
   });
 
   it("is documented in the contributor instructions", () => {
-    const claude = readFileSync("CLAUDE.md", "utf8");
+    const claude = readFileSync("CONTRIBUTING.md", "utf8");
     expect(claude).toMatch(/verify:prepush/);
     expect(claude).toMatch(/git diff HEAD --exit-code/);
     expect(claude).toMatch(/git add -A/);
@@ -3494,8 +3494,8 @@ describe("saturate then shard: workers before shards, one source of truth", () =
     expect(steps.indexOf(guard)).toBeLessThan(lane);
   });
 
-  it("CLAUDE.md states the rule rather than the old single-worker isolation", () => {
-    const claude = readFileSync("CLAUDE.md", "utf8");
+  it("the contributor guide states the rule rather than the old single-worker isolation", () => {
+    const claude = readFileSync("CONTRIBUTING.md", "utf8");
     expect(claude).toMatch(/saturated before another shard is added/);
     expect(claude).toContain("`@exclusive`");
     expect(claude).toContain("BROWSER_RUNNER_VCPUS");

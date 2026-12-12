@@ -320,22 +320,29 @@ export function assertIsRepoMax(version, opts) {
   return s;
 }
 
+// Constraint: a hosted migration with no file is in production; its repair reuses that number.
+export function summaryLines(state) {
+  const withoutFile = (state.hosted_without_repo_file ?? []).map((e) =>
+    typeof e === "string" ? e : `${e.version}${e.apply_record ? ` (${e.apply_record})` : ""}`,
+  );
+  return [
+    `repo max            ${state.repo_migration_max}`,
+    `hosted max          ${state.hosted_migration_max}`,
+    `hosted applied at   ${state.hosted_applied_at ?? "NOT CAPTURED"}` +
+      (state.hosted_applied_at_precision ? ` (precision qualified — see the canonical record)` : ""),
+    `next free           ${state.next_free_migration}`,
+    `total in repo       ${state.total_migrations_in_repo}`,
+    `permanently skipped ${state.permanently_skipped.join(", ") || "(none)"}`,
+    `pending             ${state.pending_migrations.join(", ") || "(none, repo == hosted)"}`,
+    `hosted, no file     ${withoutFile.join(", ") || "(none)"}`,
+  ];
+}
+
 if (process.argv[1] && process.argv[1].endsWith("migration-state.mjs")) {
   const state = getMigrationState();
   if (process.argv.includes("--json")) {
     console.log(JSON.stringify(state, null, 2));
   } else {
-    console.log(`repo max            ${state.repo_migration_max}`);
-    console.log(`hosted max          ${state.hosted_migration_max}`);
-    console.log(
-      `hosted applied at   ${state.hosted_applied_at ?? "NOT CAPTURED"}` +
-        (state.hosted_applied_at_precision ? ` (precision qualified — see the canonical record)` : ""),
-    );
-    console.log(`next free           ${state.next_free_migration}`);
-    console.log(`total in repo       ${state.total_migrations_in_repo}`);
-    console.log(`permanently skipped ${state.permanently_skipped.join(", ") || "(none)"}`);
-    console.log(
-      `pending             ${state.pending_migrations.join(", ") || "(none, repo == hosted)"}`,
-    );
+    for (const line of summaryLines(state)) console.log(line);
   }
 }

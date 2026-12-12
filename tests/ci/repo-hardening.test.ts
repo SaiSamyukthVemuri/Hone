@@ -113,7 +113,7 @@ describe("Dependabot version updates", () => {
   it("follows the default branch, so a rename to main needs no edit here", () => {
     for (const u of updates) expect(u, "no target-branch").not.toHaveProperty("target-branch");
   });
-  it("never proposes a supabase/setup-cli major bump (CLAUDE.md §5: v1 is a grants-parity invariant)", () => {
+  it("never proposes a supabase/setup-cli major bump (v1 is a grants-parity invariant)", () => {
     const gha = byEco("github-actions");
     const ignore = (isRec(gha) && Array.isArray(gha.ignore) ? gha.ignore : []) as Rec[];
     const rule = ignore.find((i) => i["dependency-name"] === "supabase/setup-cli");
