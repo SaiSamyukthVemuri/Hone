@@ -1,4 +1,5 @@
 -- 0411 (HON-8, #1935; local draft, NOT applied anywhere hosted): retire a legacy treatment area for the MultiPlex switch in ONE transaction.
+-- ORDER: apply this BEFORE the application change ships
 --
 -- THE GAP. The switch's retire (convert-multiplex-actions.ts `retireLegacyArea`) read the earlier area's version and its live pass ids, refused
 -- when anything unseen existed, voided the seen passes one by one, read again, then called soft_delete_session_block (0166). Every step was its
@@ -40,6 +41,10 @@
 -- (FOR UPDATE, after the block): a remove that committed first leaves a seen pass no longer live (refused), and a later one waits and then
 -- updates nothing (the pass is already voided). READ COMMITTED: each statement below takes a fresh snapshot after the lock is
 -- held, so a writer that committed while this command waited is seen.
+-- SINCE 0435: every write to electrolysis_entries also takes FOR SHARE on its block (trigger electrolysis_entries_share_lock_block), after the
+-- entry row is locked. A pass remove racing this command can therefore deadlock with it (entry then block, against block then entry). Postgres
+-- aborts one of the two with 40P01 and that transaction writes nothing: either the remove fails and is retried, or this command fails, the app
+-- reports the switch as unfinished, and the next Save retries it. Applied out of order after 0435, this function's behaviour is otherwise unchanged.
 --
 -- TENANT AND ROLE: exactly soft_delete_session_block's. assert_session_writable (0166) resolves the studio from the session and requires the
 -- caller to be an ACTIVE practitioner of it (auth.uid()); p_client_id can refuse, never redirect; deleted_by is derived from auth.uid(). Any
