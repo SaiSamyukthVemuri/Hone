@@ -77,3 +77,9 @@ export function isPhoneSuppressedPhoneWide(input: {
       .alreadyOptedOutCount > 0
   );
 }
+
+export function rowIdsForPhone(candidates: readonly SuppressionCandidate[], phone: string): string[] {
+  const digits = normalizePhoneForMatch(phone);
+  if (digits.length === 0) return [];
+  return candidates.filter((row) => normalizePhoneForMatch(row.phone) === digits).map((row) => row.id);
+}
