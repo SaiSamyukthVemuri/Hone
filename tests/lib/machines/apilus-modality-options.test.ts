@@ -21,10 +21,11 @@ describe("the modalities offered for each machine", () => {
     expect(labels(selectableApilusModalities("thermo", "Dectro Junior 3G", ""))).toEqual(["Flash"]);
     expect(labels(selectableApilusModalities("blend", "Dectro Junior 3G", ""))).toEqual(["OmniBlend"]);
   });
-  it("no machine chosen, or one Hone cannot place: the list is today's, unchanged", () => {
+  it("no machine chosen, or one Hone cannot place: the chart is the xCell chart, so no MicroFlash and no Flash (HON-81)", () => {
     for (const model of [null, "", "Saved machine (no longer available)", "Some Other Brand"]) {
-      expect(selectableApilusModalities("thermo", model, "")).toEqual([...APILUS_MODALITIES_BY_MODE.thermo]);
+      expect(selectableApilusModalities("thermo", model, "")).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro"]);
       expect(selectableApilusModalities("blend", model, "")).toEqual([...APILUS_MODALITIES_BY_MODE.blend]);
+      expect(selectableApilusModalities("thermo", model, "Microflash")).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro", "Microflash"]);
     }
   });
   it("galvanic or no mode offers nothing", () => {

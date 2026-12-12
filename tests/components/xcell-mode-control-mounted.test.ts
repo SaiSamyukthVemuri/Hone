@@ -289,6 +289,26 @@ describe("every machine's readings are placed under Treatment readings, below th
     expect(host!.querySelectorAll('[data-testid="machine-setting-draft"]')).toHaveLength(1);
   });
 });
+describe("MicroFlash and Flash belong to the Senior and Junior 3G, never to the xCell chart (HON-81)", () => {
+  const options = () => Array.from(modalitySelect(host!)!.options, (o) => o.value).filter(Boolean);
+  it("a saved xCell-chart area with no machine recorded offers only the xCell Thermolysis modalities", async () => {
+    await mount({ ...BLOCK, mode: "thermo", apilus_modality: "Picoflash" });
+    expect(options()).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro"]);
+  });
+  it("a new area on the xCell chart, before any machine is chosen, offers only the xCell Thermolysis modalities", async () => {
+    await mount(null);
+    await ensureThermolysis(host!);
+    expect(options()).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro"]);
+  });
+  it("a saved area that already holds MicroFlash or Flash still shows it, so nothing recorded is lost", async () => {
+    for (const saved of ["Microflash", "Thermoflash"]) {
+      await mount({ ...BLOCK, mode: "thermo", apilus_modality: saved });
+      expect(modalitySelect(host!)!.value).toBe(saved);
+      expect(options()).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro", saved]);
+      act(() => root?.unmount()); host?.remove(); root = host = null;
+    }
+  });
+});
 describe("saved areas", () => {
   it.each(["Microflash", "Thermoflash"])("keeps saved %s available after changing an xCell draft", async (saved) => {
     await mount({ ...BLOCK, mode: "thermo", machine_profile_id: "dectro-apilus:xcell", apilus_modality: saved });
