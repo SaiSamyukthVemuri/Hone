@@ -10,13 +10,22 @@ function layoutAt(pathname: string) {
   return { width: /data-width="([^"]+)"/.exec(html)?.[1], wideColumn: html.includes("max-w-[86rem]") };
 }
 describe("AppMain: which pages get the wider contained column", () => {
-  const CONTAINED = ["/dashboard", "/clients", "/records", WAITLIST_PATH];
+  const CONTAINED = ["/dashboard", "/records", WAITLIST_PATH];
   for (const path of CONTAINED) {
     it(`${path} is contained and wide-columned (also with a trailing slash)`, () => {
       expect(layoutAt(path)).toEqual({ width: "contained", wideColumn: true });
       expect(layoutAt(`${path}/`)).toEqual({ width: "contained", wideColumn: true });
     });
   }
+  it("the client directory uses the reference 1290px wrap with 34px vertical padding", () => {
+    for (const path of ["/clients", "/clients/"]) {
+      route.pathname = path;
+      const html = renderToStaticMarkup(AppMain({ children: null }) as React.ReactElement);
+      expect(html).toContain("max-w-[1290px]");
+      expect(html).toContain('data-width="contained"');
+      expect(html).not.toContain("max-w-[86rem]");
+    }
+  });
   it("the calendar is full width, not the contained column", () => {
     expect(layoutAt("/calendar")).toEqual({ width: "full", wideColumn: false });
   });

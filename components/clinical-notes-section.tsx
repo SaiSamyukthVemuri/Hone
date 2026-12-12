@@ -192,6 +192,11 @@ function KindCard({
     return autoOpenAdd ? { mode: "add" } : null;
   };
   const [openForm, setOpenForm] = useState<OpenForm>(initialOpen);
+  useEffect(() => {
+    if (!autoOpenAdd) return;
+    setOpenForm((cur) => cur ?? { mode: "add" });
+    document.getElementById(`clinical-notes-${section.kind}`)?.scrollIntoView({ block: "start" });
+  }, [autoOpenAdd, section.kind]);
   const [historyOpen, setHistoryOpen] = useState(!compact);
   const [notice, setNotice] = useState<string | null>(null);
 
