@@ -7,11 +7,13 @@ export const ALLOWED_UNTIL_MINUTE = 21 * 60;
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const SCAN_TICK = 15 * MIN;
-const SHIFTED_SLACK = HOUR;
+const MIN_BAND = 2 * SCAN_TICK;
+const RANGE_STEP = 5 * MIN;
+const SHIFTED_BAND: Record<QuietHoursReminderKind, number> = { "24h": 3 * HOUR, "2h": HOUR };
 const IN_HOURS_SLACK: Record<QuietHoursReminderKind, number> = { "24h": HOUR, "2h": 15 * MIN };
 
 export const SMS_REMINDER_SCAN_MINUTES: Record<QuietHoursReminderKind, { start: number; end: number }> = {
-  "24h": { start: 16 * 60, end: 32 * 60 },
+  "24h": { start: 14 * 60, end: 35 * 60 },
   "2h": { start: 0, end: 5 * 60 },
 };
 
@@ -105,23 +107,24 @@ export function planReminderSend(kind: QuietHoursReminderKind, startsAtMs: numbe
     const dayFrom = atLocal(nominalMs, f, timeZone, 0, ALLOWED_FROM_MINUTE);
     const dayUntil = atLocal(nominalMs, f, timeZone, 0, ALLOWED_UNTIL_MINUTE);
     const slack = IN_HOURS_SLACK[kind];
-    return {
-      ...base,
-      plannedMs: nominalMs,
-      dueFromMs: Math.max(nominalMs - slack, dayFrom),
-      dueUntilMs: Math.min(nominalMs + slack + 1, dayUntil, startsAtMs),
-      reason: "in_hours",
-    };
+    let dueFromMs = Math.max(nominalMs - slack, dayFrom);
+    let dueUntilMs = Math.min(nominalMs + slack + 1, dayUntil, startsAtMs);
+    if (nominalMs - slack < dayFrom) dueUntilMs = Math.min(Math.max(dueUntilMs, dayFrom + SHIFTED_BAND[kind]), dayUntil, startsAtMs);
+    if (dueUntilMs - dueFromMs < MIN_BAND) {
+      dueFromMs = Math.max(Math.min(dueFromMs, dueUntilMs - MIN_BAND), dayFrom);
+      dueUntilMs = Math.min(Math.max(dueUntilMs, dueFromMs + MIN_BAND), dayUntil, startsAtMs);
+    }
+    return { ...base, plannedMs: nominalMs, dueFromMs, dueUntilMs, reason: "in_hours" };
   }
   const later = atLocal(nominalMs, f, timeZone, m >= ALLOWED_UNTIL_MINUTE ? 1 : 0, ALLOWED_FROM_MINUTE);
   const earlier = atLocal(nominalMs, f, timeZone, m < ALLOWED_FROM_MINUTE ? -1 : 0, ALLOWED_UNTIL_MINUTE);
-  if (later + SCAN_TICK <= startsAtMs && later - nominalMs < nominalMs - earlier) {
-    return { ...base, plannedMs: later, dueFromMs: later, dueUntilMs: Math.min(later + SHIFTED_SLACK, startsAtMs), reason: "moved_later" };
+  if (later < startsAtMs && later - nominalMs < nominalMs - earlier) {
+    return { ...base, plannedMs: later, dueFromMs: later, dueUntilMs: Math.min(later + SHIFTED_BAND[kind], startsAtMs), reason: "moved_later" };
   }
   if (kind === "2h" && localDay(earlier, f) !== localDay(startsAtMs, f)) {
     return { ...base, plannedMs: earlier, dueFromMs: nominalMs, dueUntilMs: nominalMs, reason: "skipped_previous_evening" };
   }
-  return { ...base, plannedMs: earlier, dueFromMs: earlier - SHIFTED_SLACK, dueUntilMs: earlier, reason: "moved_earlier" };
+  return { ...base, plannedMs: earlier, dueFromMs: earlier - SHIFTED_BAND[kind], dueUntilMs: earlier, reason: "moved_earlier" };
 }
 
 export type ReminderSendDecision =
@@ -129,18 +132,23 @@ export type ReminderSendDecision =
   | { action: "wait"; plan: ReminderPlan }
   | { action: "skip"; reason: "no_allowed_time_left" | "previous_evening_only"; log: boolean; plan: ReminderPlan }
   | { action: "skip"; reason: "appointment_started"; log: false; plan: ReminderPlan }
-  | { action: "skip"; reason: "invalid_timezone"; log: true; plan: null };
+  | { action: "skip"; reason: "invalid_timezone"; log: false; plan: null };
 
-let lastPlan: { key: string; plan: ReminderPlan | null } | null = null;
+const planCache = new Map<string, ReminderPlan | null>();
 function cachedPlan(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string): ReminderPlan | null {
   const key = `${kind}|${startsAtMs}|${timeZone}`;
-  if (lastPlan?.key !== key) lastPlan = { key, plan: planReminderSend(kind, startsAtMs, timeZone) };
-  return lastPlan.plan;
+  let plan = planCache.get(key);
+  if (plan === undefined) {
+    if (planCache.size >= 50_000) planCache.clear();
+    plan = planReminderSend(kind, startsAtMs, timeZone);
+    planCache.set(key, plan);
+  }
+  return plan;
 }
 
 export function decideReminderSend(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string, nowMs: number): ReminderSendDecision {
   const plan = cachedPlan(kind, startsAtMs, timeZone);
-  if (!plan) return { action: "skip", reason: "invalid_timezone", log: true, plan: null };
+  if (!plan) return { action: "skip", reason: "invalid_timezone", log: false, plan: null };
   if (nowMs >= startsAtMs) return { action: "skip", reason: "appointment_started", log: false, plan };
   if (plan.reason === "skipped_previous_evening") {
     return { action: "skip", reason: "previous_evening_only", log: nowMs >= plan.nominalMs && nowMs < plan.nominalMs + SCAN_TICK, plan };
@@ -149,6 +157,36 @@ export function decideReminderSend(kind: QuietHoursReminderKind, startsAtMs: num
   if (nowMs < plan.dueUntilMs) return { action: "wait", plan };
   const logAt = Math.max(plan.dueUntilMs, plan.nominalMs);
   return { action: "skip", reason: "no_allowed_time_left", log: nowMs >= logAt && nowMs < logAt + SCAN_TICK, plan };
+}
+
+export type DueStartRange = { fromMs: number; untilMs: number };
+
+export function dueStartRanges(kind: QuietHoursReminderKind, timeZone: string, nowMs: number, fromMs: number, toMs: number): DueStartRange[] | null {
+  if (!formatter(timeZone)) return null;
+  const out: DueStartRange[] = [];
+  const isDue = (start: number) => {
+    const d = decideReminderSend(kind, start, timeZone, nowMs);
+    return d.action === "send" || (d.action === "skip" && d.log);
+  };
+  for (let step = Math.floor(fromMs / RANGE_STEP) * RANGE_STEP; step <= toMs; step += RANGE_STEP) {
+    if (!isDue(step) && !isDue(step + RANGE_STEP - 1)) continue;
+    const from = step - RANGE_STEP, until = step + 2 * RANGE_STEP;
+    const last = out.at(-1);
+    if (last && last.untilMs >= from) last.untilMs = until;
+    else out.push({ fromMs: from, untilMs: until });
+  }
+  return out;
+}
+
+export function unionDueStartRanges(lists: DueStartRange[][]): DueStartRange[] {
+  const all = lists.flat().sort((x, y) => x.fromMs - y.fromMs);
+  const out: DueStartRange[] = [];
+  for (const r of all) {
+    const last = out.at(-1);
+    if (last && last.untilMs >= r.fromMs) last.untilMs = Math.max(last.untilMs, r.untilMs);
+    else out.push({ ...r });
+  }
+  return out;
 }
 
 export function describeReminderPlan(plan: ReminderPlan) {

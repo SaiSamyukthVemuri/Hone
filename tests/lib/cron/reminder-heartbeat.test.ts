@@ -1227,6 +1227,14 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     expect(f.handle).not.toHaveBeenCalled();
     expect(f.sent.size).toBe(0);
   });
+  it("reports unvisited SMS 2h coverage aging out of its wider window even while checkpoint TTL is valid", async () => {
+    const f = scanFixture(); f.populate("sms2h", 1001);
+    expect((await f.run()).kind).toBe("partial");
+    f.advance(2 * 60 * 60_000 + 60_000); f.handle.mockClear();
+    expect(await f.run()).toMatchObject({ kind: "partial", coverageUnconfirmed: true });
+    expect(f.handle).not.toHaveBeenCalled();
+    expect(f.sent.size).toBe(0);
+  });
   it("can close an expired finite fence after a full fetched page ages out without sending or retaining its tuple", async () => {
     const f = scanFixture(); f.populate("email24h", 1001);
     await f.run();
