@@ -75,7 +75,7 @@ describe("the SMS read pre-filter never excludes a row the send path would send"
     expect(checks).toHaveLength(SMS_CLIENT_REQUIREMENTS.length + 1);
     return !checks.every((check) => check(client));
   }
-  const phones = [null, "", "12", "abc", "1234567", "12345678", "123456789", "604-555-0199", "+1 (604) 555-0199", "16045550199", " +44 20 7946 0958 ", "+1234567890123456", "1 604 555 0199 ext"];
+  const phones = [null, "", "12", "abc", "1234567", "12345678", "123456789", "604-555-0199", "+1 (604) 555-0199", "16045550199", " +44 20 7946 0958 ", "+1234567890123456", "1 604 555 0199 ext", "+12345678", "+123456789", "+1 234 5678", "12345678901"];
   // Timestamp columns hold null or a time; only the text column phone can be empty.
   const stamps = [null, "2026-09-01T00:00:00Z"];
   const sources = [null, "twilio_stop", "practitioner"];
