@@ -15,8 +15,7 @@ export type PriceReductionBreakdown = {
   after: { subtotalCents: number; taxCents: number; totalCents: number };
 };
 
-// Mirrors visit_bill_reduction_tax (0461): the running share of the sale's tax, kept between 0 and both the tax left
-// and the amount reduced, so the preview accepts exactly the reductions the database accepts.
+// Constraint: mirrors visit_bill_reduction_tax (0461), tax share capped at the tax left and the amount.
 export function priceReductionBreakdown(t: BillTax, amountCents: number): PriceReductionBreakdown | null {
   const priorReversed = t.saleTaxCents - t.liveTaxCents;
   if (!Number.isInteger(amountCents) || amountCents < 1 || amountCents > t.liveTotalCents) return null;
