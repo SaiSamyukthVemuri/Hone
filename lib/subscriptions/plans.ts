@@ -1,4 +1,5 @@
 import { CANONICAL_HOST } from "@/lib/marketing/content";
+import { billingMode } from "./billing-mode";
 
 export type PlanKey = "solo" | "studio";
 
@@ -75,10 +76,18 @@ function servesCanonicalProductionHost(env: SubscriptionEnv): boolean {
   return Boolean(env.VERCEL) && appHost === null && projectHost === null;
 }
 
+function keyIsLive(env: SubscriptionEnv): boolean {
+  try {
+    return billingMode(env) === "live";
+  } catch {
+    return false;
+  }
+}
+
 export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
   if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true") return false;
   // Security: AUD1878-01, test-mode billing never runs on Hone's production address.
-  if (servesCanonicalProductionHost(env) && !/^(sk|rk)_live_/.test(env.HONE_BILLING_STRIPE_SECRET_KEY ?? "")) return false;
+  if (servesCanonicalProductionHost(env) && !keyIsLive(env)) return false;
   return true;
 }
 
