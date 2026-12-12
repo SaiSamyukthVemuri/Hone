@@ -41,17 +41,21 @@ export function declaresAppIndependent(sql) {
   return !declaresApplyFirst(sql) && orderSegments(sql).some((segment) => SAYS_APP_INDEPENDENT.test(segment));
 }
 
-const SAYS_DEPLOY_FIRST = /^\s*deploy[- ]first[- ]compatible\b/i;
 export const DEPLOY_FIRST_HEADER = "-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)";
 export const PROOF_KINDS = ["old_app_new_schema", "new_app_old_schema", "partial_rollout", "app_rollback_after_apply"];
 export const SMS_PROOF_KINDS = ["consent", "stop_suppression"];
-export const PROOF_FILE = /^(?:tests|e2e)\/(?:[\w-]+\/)*[\w-][\w.-]*\.(?:test|spec)\.ts$/;
+export const PROOF_FILE = /^(?:tests\/(?!db\/)(?:[\w-]+\/)*[\w-][\w.-]*\.test\.ts|tests\/db\/(?:[\w-]+\/)*[\w-][\w.-]*\.db\.test\.ts|e2e(?:-mobile|-payment|-google)?\/(?:[\w-]+\/)*[\w-][\w.-]*\.spec\.ts)$/;
 const SMS_OR_CONSENT = /sms|consent|opt(?:ed)?_(?:in|out)|suppress|twilio/i;
 const LABEL = { apply_first: "apply-first", deploy_first_compatible: "deploy-first-compatible", app_independent: "app-independent" };
 
 export function orderClass(sql) {
   if (declaresApplyFirst(sql)) return "apply_first";
-  if (orderSegments(sql).some((segment) => SAYS_DEPLOY_FIRST.test(segment))) return "deploy_first_compatible";
+  const block = [];
+  for (const line of sql.split("\n")) {
+    if (!/^\s*(--|$)/.test(line)) break;
+    block.push(line.trim());
+  }
+  if (block.includes(DEPLOY_FIRST_HEADER)) return "deploy_first_compatible";
   if (declaresAppIndependent(sql)) return "app_independent";
   return null;
 }
@@ -82,13 +86,13 @@ function checkProofs(file, proofs, versions, needSms, fileAt, where) {
     if (!Array.isArray(list) || !list.length || list.length > 20) return `${file}: ${field}.${kind} must list 1 to 20 test files`;
     const texts = [];
     for (const p of list) {
-      if (typeof p !== "string" || !PROOF_FILE.test(p)) return `${file}: ${field}.${kind}: ${typeof p === "string" ? p.replace(/[^\w./-]/g, "?") : typeof p} is not a test file under tests/ or e2e/`;
+      if (typeof p !== "string" || !PROOF_FILE.test(p)) return `${file}: ${field}.${kind}: ${typeof p === "string" ? p.replace(/[^\w./-]/g, "?") : typeof p} is not a test file the runners collect (tests/**/*.test.ts outside tests/db, tests/db/**/*.db.test.ts, or e2e, e2e-mobile, e2e-payment, e2e-google /**/*.spec.ts)`;
       const t = fileAt(p);
       if (t === null || t === undefined) return `${file}: ${field}.${kind}: ${p} does not exist at ${where}`;
-      texts.push(`${p}\n${t}`);
+      texts.push(t);
     }
     for (const v of versions) {
-      if (!texts.some((t) => new RegExp(`(?<![0-9])${v}(?![0-9])`).test(t))) return `${file}: ${field}.${kind} names no test that mentions ${v}`;
+      if (!texts.some((t) => new RegExp(`(?<![0-9])${v}(?![0-9])`).test(t))) return `${file}: ${field}.${kind} names no test whose content mentions ${v}`;
     }
   }
   return null;

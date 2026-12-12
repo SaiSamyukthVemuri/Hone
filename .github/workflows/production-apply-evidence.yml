@@ -52,8 +52,8 @@
 # Deploy-first-compatible (Sam, 2026-12-12). A NEW migration whose header says
 # "-- ORDER: deploy-first-compatible (...)" is not held for an apply, but only
 # when the receipt says "deploy_first_compatible" and its
-# deploy_first_compatible_proofs name, per proof kind, test files that exist at
-# the head and mention the migration's version: the four rollout kinds always,
+# deploy_first_compatible_proofs name, per proof kind, runner-collected test
+# files that exist at the head and whose content mentions the version: the four rollout kinds always,
 # consent and stop_suppression whenever a changed migration touches SMS or
 # consent objects. A migration version that exists at the merge base, under
 # any file name, may only tighten its ORDER class: apply-first never changes,
@@ -109,7 +109,7 @@ jobs:
           const DEPLOY_FIRST_HEADER = "-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)";
           const PROOF_KINDS = ["old_app_new_schema","new_app_old_schema","partial_rollout","app_rollback_after_apply"];
           const SMS_PROOF_KINDS = ["consent","stop_suppression"];
-          const PROOF_FILE = /^(?:tests|e2e)\/(?:[\w-]+\/)*[\w-][\w.-]*\.(?:test|spec)\.ts$/;
+          const PROOF_FILE = /^(?:tests\/(?!db\/)(?:[\w-]+\/)*[\w-][\w.-]*\.test\.ts|tests\/db\/(?:[\w-]+\/)*[\w-][\w.-]*\.db\.test\.ts|e2e(?:-mobile|-payment|-google)?\/(?:[\w-]+\/)*[\w-][\w.-]*\.spec\.ts)$/;
           const LABEL = { apply_first: "apply-first", deploy_first_compatible: "deploy-first-compatible", app_independent: "app-independent" };
           const DESCRIPTION = /^applied: ([0-9]{4}(?:,[0-9]{4})*) read: ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?Z)$/;
           const SIGNATURE = /^#sig=([A-Za-z0-9_-]{86})$/;
@@ -202,13 +202,12 @@ jobs:
           }
           function orderClass(sql) {
             if (declaresApplyFirst(sql)) return "apply_first";
-            const out = [];
+            const block = [];
             for (const line of sql.split("\n")) {
               if (!/^\s*(--|$)/.test(line)) break;
-              out.push(line.replace(/^\s*-*\s*/, ""));
+              block.push(line.trim());
             }
-            const text = out.join(" ").replace(/\s+/g, " ").trim();
-            if ([...text.matchAll(/\b(?:(?:deploy(?:ment)?|apply)\s+)?order\s*:/gi)].some((m) => /^\s*deploy[- ]first[- ]compatible\b/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 400)))) return "deploy_first_compatible";
+            if (block.includes("-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)")) return "deploy_first_compatible";
             if (declaresAppIndependent(sql)) return "app_independent";
             return null;
           }
@@ -230,12 +229,12 @@ jobs:
               if (!Array.isArray(list) || !list.length || list.length > 20) fail(`${field}.${kind} must list 1 to 20 test files`);
               const texts = [];
               for (const p of list) {
-                if (typeof p !== "string" || !PROOF_FILE.test(p)) fail(`${field}.${kind}: ${typeof p === "string" ? p.replace(/[^\w./-]/g, "?") : typeof p} is not a test file under tests/ or e2e/`);
+                if (typeof p !== "string" || !PROOF_FILE.test(p)) fail(`${field}.${kind}: ${typeof p === "string" ? p.replace(/[^\w./-]/g, "?") : typeof p} is not a test file the runners collect (tests/**/*.test.ts outside tests/db, tests/db/**/*.db.test.ts, or e2e, e2e-mobile, e2e-payment, e2e-google /**/*.spec.ts)`);
                 const t = await fileAt(head, p);
                 if (t === null) fail(`${field}.${kind}: ${p} does not exist at ${head}`);
-                texts.push(`${p}\n${t}`);
+                texts.push(t);
               }
-              for (const v of versions) if (!texts.some((t) => new RegExp(`(?<![0-9])${v}(?![0-9])`).test(t))) fail(`${field}.${kind} names no test that mentions ${v}`);
+              for (const v of versions) if (!texts.some((t) => new RegExp(`(?<![0-9])${v}(?![0-9])`).test(t))) fail(`${field}.${kind} names no test whose content mentions ${v}`);
             }
             return required;
           }

@@ -54,8 +54,11 @@ Every release PR whose merge will not be record-only adds **one** file,
   `-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)`
   on a NEW migration, and needs `deploy_first_compatible_proofs`:
   `{"old_app_new_schema": [...], "new_app_old_schema": [...], "partial_rollout": [...], "app_rollback_after_apply": [...], "consent": [...], "stop_suppression": [...]}`,
-  each a list of test files under `tests/` or `e2e/` that exist at the PR head;
-  each kind names a file that mentions the migration's version. `consent` and
+  each a list of test files a runner collects (`tests/**/*.test.ts` outside
+  `tests/db/`, `tests/db/**/*.db.test.ts`, or `*.spec.ts` under `e2e/`,
+  `e2e-mobile/`, `e2e-payment/` or `e2e-google/`) that exist at the PR head;
+  each kind names a file whose content mentions the migration's version. The
+  header must be that one line exactly. `consent` and
   `stop_suppression` are required whenever a migration in the PR touches SMS or
   consent objects. A migration version already on main may only tighten its
   ORDER class (to apply-first); it never loosens, and never becomes

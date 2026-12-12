@@ -167,23 +167,26 @@ Only an app-independent migration may be `"safe"` and merge before its apply.
 **Deploy-first-compatible** (Sam, 2026-12-12) is the third class: app code uses
 what the migration changes, yet the old and the new application both work
 whether or not it is applied. A NEW migration states it in its leading comment
-block, spelled exactly
+block as one line, spelled exactly (any other spelling is no ORDER header)
 `-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)`,
 and its receipt says `"deploy_first_compatible"` with
-`deploy_first_compatible_proofs`: test files under `tests/` or `e2e/`, keyed by
+`deploy_first_compatible_proofs`: test files a runner collects
+(`tests/**/*.test.ts` outside `tests/db/`, `tests/db/**/*.db.test.ts`, or
+`*.spec.ts` under `e2e/`, `e2e-mobile/`, `e2e-payment/` or `e2e-google/`), keyed by
 `old_app_new_schema`, `new_app_old_schema`, `partial_rollout` and
 `app_rollback_after_apply`, plus `consent` and `stop_suppression` whenever any
 migration in the PR touches SMS or consent objects. Each file must exist at the
-PR head, and each kind must name a file that mentions every deploy-first
-migration's version. `records pre-flight` and the evidence check both refuse the
+PR head, and each kind must name a file whose content (not its path) mentions
+every deploy-first migration's version. `records pre-flight` and the evidence check both refuse the
 header beside `"safe"`, the value without the header, and missing proofs. Such a
 PR is not held for an apply. An apply-first header in the same PR still makes
 it `"requires_apply_first"` and holds it. A migration version that already exists
 at the merge base (under any file name) may only tighten its ORDER class: an
 apply-first header is never swapped away, a deploy-first-compatible one becomes
 only apply-first, and only a new version can take this header. These checks
-confirm each named proof exists and mentions the version; they do not run it,
-and review judges what it proves.
+confirm each named proof exists, is collected and mentions the version; they do
+not run it, and review judges what it proves. The SMS/consent trigger is a
+substring match on the SQL text, so review is also its backstop.
 The label is self-declared, so a wrong one passes every mechanical check; for a
 wrong app-independent label, review is the only backstop (the post-merge
 detector does not see it).
