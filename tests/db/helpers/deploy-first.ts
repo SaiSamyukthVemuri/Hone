@@ -35,7 +35,8 @@ export function rpcOver(q: UserQuery) {
       const jsonb = (v: unknown) => v !== null && typeof v === "object" && !(Array.isArray(v) && v.every((x) => typeof x === "string"));
       // PostgREST 12's answer when no function of that name and argument names exists (the shapes the application classifies, pinned
       // against the real PostgREST by tests/db/sms-stack-not-applied.db.test.ts): no hint when the name is absent, a hint when it exists.
-      const missing = { code: "PGRST202", message: `Could not find the function public.${fn}(${[...keys].sort().join(", ")}) in the schema cache`, details: null };
+      const called = keys.length === 0 ? `public.${fn} without parameters` : `public.${fn}(${[...keys].sort().join(", ")})`;
+      const missing = { code: "PGRST202", message: `Could not find the function ${called} in the schema cache`, details: null };
       const shape = (
         await q(
           `select bool_or(p.proretset) as set, bool_or(t.typtype in ('c', 'p')) as row from pg_proc p join pg_type t on t.oid = p.prorettype
