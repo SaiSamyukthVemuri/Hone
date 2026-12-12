@@ -48,7 +48,12 @@ days across several compactions. So `.claude/settings.json` runs
 session start, resume, clear and compaction (`SessionStart`). It restates this
 rule with the paths of the pinned `0.15.46` install, and tells the agent to
 name the playbook it follows. When that version is not installed, it says so
-and points to the setup below. It never blocks a prompt. The hook's
+and points to the setup below. After a compaction (`SessionStart` source
+`compact`) it adds the recovery order from the operator's 12 Dec 2026 brief:
+the authority rules, the OPS and lane NOW files (`HONE_NOW_DIR` names their
+folder), only the named playbook, then live Linear, GitHub and release state.
+SKILL.md and the harness doc are read in full once per session, not after
+every compaction. It never blocks a prompt. The hook's
 `PSTACK_VERSION` must match the pin above; `tests/docs/pstack-hook.test.ts`
 fails when they drift.
 

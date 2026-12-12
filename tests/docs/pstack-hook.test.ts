@@ -43,9 +43,29 @@ describe("pstack-required hook", () => {
       const ctx = out.hookSpecificOutput.additionalContext;
       for (const p of ["skills/poteto-mode/SKILL.md", "docs/harness/claude-code.md", "skills/poteto-mode/playbooks/", "skills/poteto-mode/worker.md"]) expect(ctx).toContain(path.join(base, p));
       expect(ctx).toContain("for ALL work");
-      expect(ctx).toContain("since the last compaction");
+      expect(ctx).toContain("once per session");
+      expect(ctx).toContain("after a compaction, only if you switch playbooks");
       expect(ctx).toContain("name that playbook");
       expect(ctx).toContain("docs/engineering/pstack.md");
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+  it("SessionStart after a compaction adds the owner's recovery order, and only then", () => {
+    const home = fakeInstall(docVersion()!);
+    const runWith = (event: string, stdin: string, extra: NodeJS.ProcessEnv = {}) =>
+      (JSON.parse(execFileSync("bash", [HOOK, event], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: undefined, HONE_NOW_DIR: undefined, ...extra }, input: stdin, encoding: "utf8" })) as HookOut).hookSpecificOutput.additionalContext;
+    try {
+      const ctx = runWith("SessionStart", '{"session_id":"x","source":"compact"}');
+      const order = ["CLAUDE.md sections 1, 4 and 5", "the OPS NOW file, then your lane's NOW file", "re-read only the pstack playbook you named", "reconcile Linear, GitHub and release state", "continue from the next action"];
+      const at = order.map((s) => ctx.indexOf(s));
+      expect(at.every((i) => i >= 0)).toBe(true);
+      expect([...at].sort((x, y) => x - y)).toEqual(at);
+      expect(ctx).toContain("Never take merge authorization, production state or an exact-head review decision from the compaction summary");
+      expect(ctx).toContain("Do not re-read the whole handoff history");
+      expect(ctx).toContain(`pstack ${docVersion()} for ALL work`);
+      expect(runWith("SessionStart", '{"source":"compact"}', { HONE_NOW_DIR: "/x/NOW" })).toContain("/x/NOW/OPS.md, then your lane's file in /x/NOW/");
+      for (const [event, stdin] of [["SessionStart", '{"source":"startup"}'], ["SessionStart", '{"source":"resume"}'], ["UserPromptSubmit", '{"prompt":"source compact"}'], ["SessionStart", ""]]) {
+        expect(runWith(event, stdin)).not.toContain("After this compaction");
+      }
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
   it("another installed version does not count: the hook reports the pinned one missing and points to setup", () => {
