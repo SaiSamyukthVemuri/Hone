@@ -1,6 +1,10 @@
 {
   "pr": 2228,
   "runtime": true,
-  "migrations": ["supabase/migrations/0462_reversal_reopens_balance.sql"],
-  "release_receipt": "01-ops/2228-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0462_reversal_reopens_balance.sql"
+  ],
+  "release_receipt": "01-ops/2228-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The app reads payment_refunds.reopens_balance, which only 0462 adds, so it must be applied first."
 }
