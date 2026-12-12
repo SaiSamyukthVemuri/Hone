@@ -2,12 +2,13 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import {
-  PICKER_CONSENT_WORDING,
+  pickerConsentFor,
   type PickerActionState,
   type PickerCandidate,
   type pickerVisibility,
 } from "@/lib/sms/sender-picker-copy";
 import type { SenderPricing } from "@/lib/sms/sender-pricing";
+import { isTollFreeNumber } from "@/lib/sms/sender-status";
 
 
 const place = (c: PickerCandidate) => [c.locality, c.region].filter(Boolean).join(", ");
@@ -27,17 +28,18 @@ export function PickerCandidates({ candidates, chosen }: { candidates: PickerCan
   );
 }
 
-export function PickerConsentFields() {
+export function PickerConsentFields({ tollFree = false }: { tollFree?: boolean }) {
+  const { wording } = pickerConsentFor(tollFree);
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="text-sm font-medium">Before this number is set up</legend>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="consentTestText" value="yes" required />
-        <span>{PICKER_CONSENT_WORDING.testText}</span>
+        <span>{wording.testText}</span>
       </label>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="consentClientsOptIn" value="yes" required />
-        <span>{PICKER_CONSENT_WORDING.clientsOptIn}</span>
+        <span>{wording.clientsOptIn}</span>
       </label>
     </fieldset>
   );
@@ -145,8 +147,8 @@ export function PickerConfirm({
       </p>
       <PickerCosts pricing={pricing} />
       {identity ?? null}
-      <PickerConsentFields />
-      {testNumber ?? <PickerTestDestination />}
+      <PickerConsentFields tollFree={isTollFreeNumber(candidate.phoneNumber)} />
+      {isTollFreeNumber(candidate.phoneNumber) ? null : (testNumber ?? <PickerTestDestination />)}
       <div className="flex flex-wrap gap-2">
         {onBack ? <Button onClick={onBack}>Choose another</Button> : null}
         <PickerSubmit pricing={pricing} pending={pending} label="Set up this number" busyLabel="Setting up…" />

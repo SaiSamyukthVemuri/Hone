@@ -165,3 +165,23 @@ describe("the texting name and support contact (Sam, 6 Dec, option A)", () => {
     expect(html).not.toMatch(/name="smsDisplayName"[^>]*value="[^"]+"/);
   });
 });
+
+describe("HON-250: a toll-free number is set up without a test text", () => {
+  it("the confirm step for a toll-free number shows the toll-free consent wording and no test number; a local number keeps both", async () => {
+    const { renderToStaticMarkup: render } = await import("react-dom/server");
+    const { createElement: h } = await import("react");
+    const { PickerConfirm } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
+    const { PICKER_CONSENT_WORDING, PICKER_CONSENT_WORDING_TOLL_FREE } = await import("@/lib/sms/sender-picker-copy");
+    const pricing = PRICING;
+    const html = (phoneNumber: string, country: string) =>
+      render(h(PickerConfirm, { candidate: { phoneNumber, formatted: phoneNumber, locality: null, region: null }, country, areaCode: null, pending: false, pricing }) as never);
+    const escape = (t: string) => t.replace(/'/g, "&#x27;");
+    const tollFree = html("+18445550123", "US");
+    expect(tollFree).toContain(escape(PICKER_CONSENT_WORDING_TOLL_FREE.testText));
+    expect(tollFree).not.toContain(escape(PICKER_CONSENT_WORDING.testText));
+    expect(tollFree).not.toContain('name="testDestination"');
+    const local = html("+14165550123", "CA");
+    expect(local).toContain(escape(PICKER_CONSENT_WORDING.testText));
+    expect(local).toContain('name="testDestination"');
+  });
+});

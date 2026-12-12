@@ -1,6 +1,6 @@
 import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
-import type { SmsProvisioningProvider } from "./provider/types";
+import { TOLL_FREE_E164, type SmsProvisioningProvider } from "./provider/types";
 import { canonicalClaimPhoneNumber } from "./claim-phone-number";
 import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
 import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
@@ -16,6 +16,7 @@ import type {
 
 export type AdoptionOutcome =
   | { ok: true; result: "adopted"; senderId: string; phoneNumber: string }
+  | { ok: true; result: "awaiting_verification"; senderId: string; phoneNumber: string }
   | { ok: true; result: "already_active"; senderId: string }
   | { ok: false; result: "refused"; reason: string }
   | { ok: false; result: "in_progress"; senderId: string | null }
@@ -207,6 +208,24 @@ export async function adoptExistingStudioSmsSender(
     return failWith("provider_configuration_required", false, {
       configurationMismatch: mismatched,
     });
+  }
+
+  if (TOLL_FREE_E164.test(phoneNumber)) {
+    // Constraint: a toll-free number cannot text until its verification is approved, so it waits without a test text.
+    const parkedForVerification = await input.store.parkForVerification({
+      studioId: input.studioId,
+      claimKey,
+      leaseGeneration,
+      phoneNumber,
+      phoneNumberSid,
+      messagingServiceSid: input.messagingServiceSid,
+    });
+    if (parkedForVerification === "awaiting_verification" || parkedForVerification === "already_awaiting") {
+      return { ok: true, result: "awaiting_verification", senderId, phoneNumber };
+    }
+    if (parkedForVerification === "already_active") return { ok: true, result: "already_active", senderId };
+    if (parkedForVerification === "lease_lost") return { ok: false, result: "lease_lost", senderId };
+    return failWith(parkedForVerification === "conflict" ? "finalize_conflict" : "finalize_failed", parkedForVerification !== "conflict");
   }
 
   const test = await provider.sendProvisioningTest({

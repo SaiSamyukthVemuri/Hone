@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { PICKER_IDLE, type PickerCandidate, type PickerResume } from "@/lib/sms/sender-picker-copy";
 import type { SenderPricing } from "@/lib/sms/sender-pricing";
+import { isTollFreeNumber } from "@/lib/sms/sender-status";
 import {
   connectSenderNumberAction,
   searchSenderNumbersAction,
@@ -46,6 +47,8 @@ export function SenderPicker({
     <PickerIdentityFields displayNamePrefill={identityPrefill.displayName} helpContactPrefill={identityPrefill.helpContact} />
   );
   const [mode, setMode] = useState<"select" | "connect">("select");
+  const [connectNumber, setConnectNumber] = useState("");
+  const connectTollFree = isTollFreeNumber(asNanpE164(connectNumber));
   const [chosen, setChosen] = useState<PickerCandidate | null>(
     resume ? { phoneNumber: resume.phoneNumber, formatted: resume.phoneNumber, locality: null, region: null } : null,
   );
@@ -118,19 +121,33 @@ export function SenderPicker({
         <form action={connect} className="flex flex-col gap-3">
           <CountrySelect />
           <FieldLabel label="Existing number" required hint="The number Hone already holds for your studio.">
-            <input name="phoneNumber" type="tel" required className={fieldControlClass()} />
+            <input
+              name="phoneNumber"
+              type="tel"
+              required
+              value={connectNumber}
+              onChange={(e) => setConnectNumber(e.target.value)}
+              className={fieldControlClass()}
+            />
           </FieldLabel>
           <FieldLabel label="Messaging service ID" required hint="Starts with MG. Hone support gives you this.">
             <input name="messagingServiceSid" required pattern="MG[0-9a-fA-F]{32}" className={fieldControlClass()} />
           </FieldLabel>
           <PickerCosts pricing={pricing} />
           {identityFields}
-          <PickerConsentFields />
-          <TestNumberVerification />
+          <PickerConsentFields tollFree={connectTollFree} />
+          {connectTollFree ? null : <TestNumberVerification />}
           <PickerSubmit pricing={pricing} pending={connecting} label="Connect this number" busyLabel="Connecting…" />
           <PickerResult state={connected} />
         </form>
       ) : null}
     </div>
   );
+}
+
+function asNanpE164(value: string): string | null {
+  const digits = value.replace(/\D/g, "");
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  return null;
 }

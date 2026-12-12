@@ -6,13 +6,14 @@ import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import type { TollfreeVerificationReading } from "@/lib/sms/provider/types";
 import { presentSenderStatus, verificationForSender, senderApproval, type StudioSmsSenderState } from "@/lib/sms/sender-status";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
+import { PICKER_CONSENT_VERSION_TOLL_FREE, PICKER_CONSENT_WORDING_TOLL_FREE } from "@/lib/sms/sender-picker-copy";
 import { startTollFreeVerification } from "@/lib/sms/toll-free-verification";
 import { InMemoryProvisioningStore, type Row } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-const { pickerSearch, pickerSelect } = await import("@/lib/sms/sender-picker");
+const { pickerConnect, pickerSearch, pickerSelect, pickerWebhookUrls } = await import("@/lib/sms/sender-picker");
 const { syncStudioCampaignBinding } = await import("@/lib/sms/campaign-binding-sync");
 const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appointment");
 const { renderToStaticMarkup } = await import("react-dom/server");
@@ -48,6 +49,7 @@ type Registration = { sender_id: string; phone_number: string; kind: string; sta
 let store: InMemoryProvisioningStore;
 let verifications: InMemoryTestVerificationStore;
 let provider: FakeSmsProvisioningProvider;
+let consents: InMemoryOwnerConsentRecorder;
 let registration: Registration | null;
 let clock: number;
 let activations: number;
@@ -121,7 +123,7 @@ const ctx = () => ({
   env: ENV,
   provider,
   store,
-  consents: new InMemoryOwnerConsentRecorder(),
+  consents,
   testVerifications: verifications,
 });
 
@@ -175,6 +177,7 @@ beforeEach(() => {
   store = new InMemoryProvisioningStore([{ userId: OWNER, studioId: STUDIO, role: "owner" }]);
   verifications = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
   provider = new FakeSmsProvisioningProvider({});
+  consents = new InMemoryOwnerConsentRecorder();
   registration = null;
   clock = 0;
   activations = 0;
@@ -204,7 +207,7 @@ async function provisionTollFree(): Promise<string> {
   const found = await pickerSearch(ctx(), { country: "US", areaCode: null });
   if (!found.ok) throw new Error(found.reason);
   const chosen = found.candidates[0]!.phoneNumber;
-  const out = await pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber: chosen, testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });
+  const out = await pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber: chosen, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
   expect(out).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen });
   return chosen;
 }
@@ -228,6 +231,30 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     const c = card(row);
     expect(c.html).toContain("Verification required");
     expect(c.html).toContain("email reminders still go out");
+  });
+
+  it("select a number: no test number and no test code are asked for, and the owner's consent records the toll-free wording", async () => {
+    await provisionTollFree();
+    expect(consents.records).toHaveLength(1);
+    expect(consents.records[0]).toMatchObject({
+      version: PICKER_CONSENT_VERSION_TOLL_FREE,
+      text: { testText: PICKER_CONSENT_WORDING_TOLL_FREE.testText, clientsOptIn: PICKER_CONSENT_WORDING_TOLL_FREE.clientsOptIn },
+      action: "select",
+    });
+    expect(PICKER_CONSENT_WORDING_TOLL_FREE.testText).toMatch(/no test text/);
+    expect(provider.calls.testSend).toBe(0);
+  });
+
+  it("connect an existing toll-free number: it waits for verification like a new one, with no test text", async () => {
+    const number = "+18445550199";
+    const mg = `MG${"e".repeat(32)}`;
+    const urls = pickerWebhookUrlsFor();
+    provider.script = { preOwnedNumbers: { [number]: `PN${"e".repeat(32)}` }, accountServices: [{ sid: mg, numbers: [number], inboundUrl: urls.inbound, statusUrl: urls.status }] };
+    const out = await pickerConnect(ctx(), { country: "US", phoneNumber: number, messagingServiceSid: mg, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+    expect(out).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: number });
+    expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
+    expect(provider.calls.testSend).toBe(0);
+    expect(consents.records[0]).toMatchObject({ version: PICKER_CONSENT_VERSION_TOLL_FREE, action: "connect" });
   });
 
   it("a US local number is refused: US local numbers wait for 10DLC", async () => {
@@ -319,3 +346,9 @@ describe("pending or rejected means email only: email sending never reads the SM
     for (const f of files) expect(readFileSync(`lib/email/${f}`, "utf8"), f).not.toMatch(/from ["'](@\/lib\/sms|\.\.\/sms)/);
   });
 });
+
+function pickerWebhookUrlsFor(): { inbound: string; status: string } {
+  const urls = pickerWebhookUrls(ENV);
+  if (!urls) throw new Error("webhook base missing in ENV");
+  return urls;
+}

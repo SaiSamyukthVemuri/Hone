@@ -7,6 +7,19 @@ export const PICKER_CONSENT_WORDING = {
     "My studio is the sender of these texts. Hone sends them through this number only to clients who agreed to them with my studio (on my booking form, on my waitlist form, or in a record I make of consent given outside Hone), only for appointments and waitlist, and never marketing. Hone stops them when a client replies STOP.",
 } as const;
 
+export const PICKER_CONSENT_VERSION_TOLL_FREE = "sms_sender_owner_consent_v3";
+export const PICKER_CONSENT_WORDING_TOLL_FREE = {
+  testText:
+    "Hone sends no test text from this toll-free number. It texts clients only after the carrier approves the number's verification, and until then my studio's reminders go by email.",
+  clientsOptIn: PICKER_CONSENT_WORDING.clientsOptIn,
+} as const;
+
+export function pickerConsentFor(tollFree: boolean) {
+  return tollFree
+    ? { version: PICKER_CONSENT_VERSION_TOLL_FREE, wording: PICKER_CONSENT_WORDING_TOLL_FREE }
+    : { version: PICKER_CONSENT_VERSION, wording: PICKER_CONSENT_WORDING };
+}
+
 export function pickerVisibility(
   tone: string,
   provisioning: "live" | "fake" | null,
