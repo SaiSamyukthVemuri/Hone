@@ -1,6 +1,0 @@
-{
-  "pr": 2205,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0453_refund_review_per_failure.sql"],
-  "release_receipt": "01-ops/2205-release-receipt.json"
-}
