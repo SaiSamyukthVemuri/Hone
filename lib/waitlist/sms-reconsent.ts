@@ -83,16 +83,18 @@ export function reconsentCheckResolver(db: Db, readStudio: StudioReader, now: Da
   };
 }
 
-export function reconsentPromote(db: Db, readStudio: StudioReader, token: string, now: Date): MobileVerificationPromote {
+export function reconsentPromote(db: Db, readStudio: StudioReader, token: string, now: Date, shownSender: string): MobileVerificationPromote {
   return async (target) => {
     const r = await resolveLink(db, readStudio, token, now);
     if (!r || r.entryId !== target.entryId || r.storedPhone !== target.storedPhone) return "refused";
+    // Security: record only the number the page showed; 0428's sender_changed check reads it again.
+    if (r.senderNumber !== shownSender) return "refused";
     const recorded = await recordReconsent(db, {
       studioId: r.studioId,
       entryId: r.entryId,
       storedPhone: r.storedPhone,
       nonceHash: r.nonceHash,
-      wordingText: waitlistSmsReconsentWording(r.studioName, r.senderNumber),
+      wordingText: waitlistSmsReconsentWording(r.studioName, shownSender),
       wordingVersion: WAITLIST_SMS_RECONSENT_VERSION,
     });
     if (recorded === "recorded") return "verified";
@@ -171,10 +173,11 @@ export async function requestWaitlistReconsentCode(
 export async function confirmWaitlistReconsentCode(
   deps: StepDeps & { runCheck: CheckFlow },
   token: string,
-  input: { ticked: boolean; renderedVersion: unknown; code: unknown },
+  input: { ticked: boolean; renderedVersion: unknown; renderedSender: unknown; code: unknown },
 ): Promise<ReconsentStepResult> {
   const pre = stepPreconditions(input);
   if (pre) return pre;
+  if (typeof input.renderedSender !== "string" || input.renderedSender.length === 0) return { ok: false, reason: "stale_page" };
   if (typeof input.code !== "string" || !/^\s*\d{4,10}\s*$/.test(input.code)) return { ok: false, reason: "failed" };
   const out = await deps.runCheck(
     { capability: token, studioId: claimedStudio(token, deps.now) },
@@ -182,7 +185,7 @@ export async function confirmWaitlistReconsentCode(
     reconsentCheckResolver(deps.db, deps.readStudio, deps.now),
     deps.headers,
     undefined,
-    reconsentPromote(deps.db, deps.readStudio, token, deps.now),
+    reconsentPromote(deps.db, deps.readStudio, token, deps.now, input.renderedSender),
   );
   if (out.ok) return { ok: true };
   return { ok: false, reason: out.code === "rate_limited" ? "rate_limited" : "failed" };

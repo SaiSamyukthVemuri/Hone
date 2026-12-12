@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { APPOINTMENT_SMS_PRIVACY_PATH, APPOINTMENT_SMS_TERMS_PATH } from "@/lib/sms/appointment-sms-copy";
 import {
+  WAITLIST_SMS_RECONSENT_SENDER_FIELD,
   WAITLIST_SMS_RECONSENT_VERSION,
   WAITLIST_SMS_RECONSENT_VERSION_FIELD,
   waitlistEmailOnlyWording,
@@ -73,6 +74,7 @@ export function WaitlistTextsForm({
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     fd.set(WAITLIST_SMS_RECONSENT_VERSION_FIELD, WAITLIST_SMS_RECONSENT_VERSION);
+    fd.set(WAITLIST_SMS_RECONSENT_SENDER_FIELD, senderNumber);
     if (checked) fd.set("waitlist_sms_reconsent_checkbox", "on");
     start(async () => {
       const r = await run(fd);
@@ -131,6 +133,7 @@ export function WaitlistTextsForm({
           <p className="text-[15px]">Enter the code to finish. Nothing has changed yet.</p>
           <input type="hidden" name={WAITLIST_SMS_RECONSENT_VERSION_FIELD} value={WAITLIST_SMS_RECONSENT_VERSION} />
           <input type="hidden" name="waitlist_sms_reconsent_checkbox" value="on" />
+          <input type="hidden" name={WAITLIST_SMS_RECONSENT_SENDER_FIELD} value={senderNumber} />
           <input
             name="code"
             inputMode="numeric"
