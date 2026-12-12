@@ -1,1 +1,34 @@
-{"pr":2012,"runtime":true,"migrations":["supabase/migrations/0429_studio_sms_sender_owner_consents.sql"],"release_receipt":"01-ops/2012-release-receipt.json"}
+{
+  "pr": 2012,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0429_studio_sms_sender_owner_consents.sql"],
+  "release_receipt": "01-ops/2012-release-receipt.json",
+  "deploy_before_apply": "deploy_first_compatible",
+  "deploy_before_apply_reason": "The picker deploys first and, until 0429 is applied, refuses every number setup before any provider call (the owner-consent write and the test-number commands fail closed, the purge cron skips), while 0429 keeps the HELP lookup's signature and columns and changes no client consent or STOP answer.",
+  "deploy_first_compatible_proofs": {
+    "old_app_new_schema": [
+      "tests/db/deploy-first-0429.db.test.ts",
+      "tests/db/sms-sender-owner-consent.db.test.ts"
+    ],
+    "new_app_old_schema": [
+      "tests/db/deploy-first-0429.db.test.ts",
+      "tests/db/sms-stack-not-applied.db.test.ts",
+      "tests/app/cron/sms-test-verification-purge-route.test.ts",
+      "tests/lib/sms/sender-picker.test.ts"
+    ],
+    "partial_rollout": [
+      "tests/db/deploy-first-0429.db.test.ts"
+    ],
+    "app_rollback_after_apply": [
+      "tests/db/deploy-first-0429.db.test.ts"
+    ],
+    "consent": [
+      "tests/db/deploy-first-0429.db.test.ts",
+      "tests/db/sms-sender-owner-consent.db.test.ts",
+      "tests/lib/sms/sender-picker.test.ts"
+    ],
+    "stop_suppression": [
+      "tests/db/deploy-first-0429.db.test.ts"
+    ]
+  }
+}

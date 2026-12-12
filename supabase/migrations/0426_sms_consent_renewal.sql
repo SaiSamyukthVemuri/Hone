@@ -20,6 +20,7 @@
 --
 -- NO ROW IS WRITTEN OR CHANGED. 0409 and 0410 are not hosted, so nothing in production depends on the shapes replaced here; this is a new
 -- file because 0409 and 0423 are already reviewed and carried on open branches.
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 
 begin;
 set local lock_timeout = '5s';

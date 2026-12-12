@@ -32,6 +32,7 @@
 -- DEPENDS ON: public.studios, public.practitioners (0001 and later); 0426's sms_help_studio_for_number, 0191's studio_sms_senders and
 -- 0229's studio_sms_sender_campaign_bindings
 -- (apply after 0427). 0425 is permanently skipped: this file held that number before it was renumbered.
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 
 begin;
 set local lock_timeout = '5s';

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0458_studio_sms_toll_free_approval.sql",
-    "sha256": "ac84e08c0f2f18f9e0d3ab181dfdd51f8edc0cd27a57448351f71c4a9062623f"
+    "sha256": "cedae784489ce8026ee1c044bc2ef894f613cc2cef60ced987c5050ef3ed70a1"
   },
   "public": {
     "tables": [

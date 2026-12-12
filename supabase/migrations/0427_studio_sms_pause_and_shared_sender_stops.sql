@@ -36,6 +36,7 @@
 -- PRIVILEGES. The table and the helper are revoked from public, anon, authenticated AND service_role by name. EXECUTE on the writer
 -- and the state reader, and on the redefined resolver, is revoked from all four by name and granted back to service_role only.
 -- ===========================================================================
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 
 begin;
 set local lock_timeout = '5s';

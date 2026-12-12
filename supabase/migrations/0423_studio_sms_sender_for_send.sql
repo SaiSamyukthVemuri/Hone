@@ -29,6 +29,7 @@
 -- surface as ambiguity for the caller to refuse rather than as a silently
 -- chosen first row. Zero rows means "no approved sender": a configuration
 -- fact, never an error. No claim key, lease, phone_number_sid or other studio.
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 
 begin;
 set local lock_timeout = '5s';
