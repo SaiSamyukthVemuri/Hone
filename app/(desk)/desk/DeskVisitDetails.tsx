@@ -29,7 +29,8 @@ export function DeskVisitDetails({ visit, studioId, timezone, onClose }: {
     ["Starts", formatStudioDateTime(visit.startsAt, timezone)], ["Ends", formatStudioDateTime(visit.endsAt, timezone)],
     ...(visit.durationMinutes ? [["Duration", `${visit.durationMinutes} min`]] : []),
     ["Status", visit.status.replace("_", " ")],
-    ...(contact?.ok ? [["Phone", contact.phone ?? "No phone on file"], ["Email", contact.email ?? "No email on file"]] : []),
+    ...(contact?.ok && contact.phone ? [["Phone", contact.phone]] : []),
+    ...(contact?.ok && contact.email ? [["Email", contact.email]] : []),
   ];
   return <dialog ref={dialog} aria-labelledby="desk-visit-title" onCancel={onClose}
     className="m-auto max-h-[90dvh] w-[min(92vw,28rem)] overflow-y-auto rounded-xl border border-line bg-surface p-5 text-fg backdrop:bg-black/40">

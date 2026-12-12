@@ -49,7 +49,7 @@ const RECORD_CAP = 3;
 const MEMORY_CHILD_CANDIDATE_CAP = MEMORY_CAP * 5;
 
 const MEMORY_BLOCK_SELECT =
-  "id, session_id, primary_area, side, block_name, caution_note, reaction_notes, probe_label, probe_lot_number, created_at, session:sessions!inner(client_id, started_at, deleted_at, record_status, client:clients(name))";
+  "id, session_id, primary_area, side, block_name, caution_note, reaction_notes, probe_label, probe_lot_number, created_at, session:sessions!inner(client_id, started_at, deleted_at, record_status, client:clients(name, preferred_name))";
 
 const SESSION_ACTIVE_FILTERS = {
   deletedAt: "session.deleted_at",
@@ -62,7 +62,7 @@ type MemoryBlockSession = {
   started_at: string | null;
   deleted_at: string | null;
   record_status: string | null;
-  client: { name: string | null } | Array<{ name: string | null }> | null;
+  client: { name: string | null; preferred_name?: string | null } | Array<{ name: string | null; preferred_name?: string | null }> | null;
 };
 
 type MemoryBlockRow = {
@@ -272,7 +272,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       .then(rowsOrFail),
     supabase
       .from("sessions")
-      .select("id, client_id, started_at, next_session_note, client:clients(name)")
+      .select("id, client_id, started_at, next_session_note, client:clients(name, preferred_name)")
       .eq("studio_id", studioId)
       .is("deleted_at", null)
       .neq("record_status", VOID_RECORD_STATUS)
@@ -321,7 +321,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       ? supabase
           .from("appointments")
           .select(
-            "id, starts_at, status, client:clients(name), service:services(name)",
+            "id, starts_at, status, client:clients(name, preferred_name), service:services(name)",
           )
           .eq("studio_id", studioId)
           .in("client_id", clientIds)
@@ -333,7 +333,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       ? supabase
           .from("appointments")
           .select(
-            "id, starts_at, status, client:clients(name), service:services(name)",
+            "id, starts_at, status, client:clients(name, preferred_name), service:services(name)",
           )
           .eq("studio_id", studioId)
           .eq("status", status)
@@ -360,7 +360,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       ? await supabase
           .from("appointments")
           .select(
-            "id, starts_at, status, client:clients(name), service:services(name)",
+            "id, starts_at, status, client:clients(name, preferred_name), service:services(name)",
           )
           .eq("studio_id", studioId)
           .in("service_id", serviceRows.map((s) => s.id as string))
@@ -429,7 +429,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
     results.push({
       id: `memory:block:${b.id}`,
       type: "memory",
-      title: (client?.name as string) || "Session",
+      title: clientDisplayName({ name: client?.name ?? "", preferred_name: client?.preferred_name }) || "Session",
       subtitle: caution
         ? `Recorded caution · ${area}`
         : lot
@@ -444,7 +444,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
     results.push({
       id: `memory:note:${s.id}`,
       type: "memory",
-      title: (client?.name as string) || "Session",
+      title: clientDisplayName({ name: client?.name ?? "", preferred_name: client?.preferred_name }) || "Session",
       subtitle: "Recorded treatment note",
       href: `/clients/${s.client_id}/sessions/${s.id}`,
       date: fmtDate(s.started_at as string),
@@ -494,13 +494,13 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
 function appointmentResult(a: {
   id?: unknown; starts_at?: unknown; status?: unknown; client?: unknown; service?: unknown;
 }): SearchResult {
-  const client = (Array.isArray(a.client) ? a.client[0] : a.client) as { name?: string | null } | null | undefined;
+  const client = (Array.isArray(a.client) ? a.client[0] : a.client) as { name?: string | null; preferred_name?: string | null } | null | undefined;
   const service = (Array.isArray(a.service) ? a.service[0] : a.service) as { name?: string | null } | null | undefined;
   const id = a.id as string;
   return {
     id: `appointment:${id}`,
     type: "appointment",
-    title: (client?.name as string) || "Appointment",
+    title: clientDisplayName({ name: client?.name ?? "", preferred_name: client?.preferred_name }) || "Appointment",
     subtitle: (service?.name as string) || undefined,
     href: `/calendar/${id}`,
     date: fmtDate(a.starts_at as string),
@@ -538,7 +538,7 @@ async function appointmentReferenceResults(
   const rows = rowsOrFail(
     await supabase
       .from("appointments")
-      .select("id, starts_at, status, client:clients(name), service:services(name)")
+      .select("id, starts_at, status, client:clients(name, preferred_name), service:services(name)")
       .eq("studio_id", studioId)
       .in("id", matched)
       .order("starts_at", { ascending: false }),

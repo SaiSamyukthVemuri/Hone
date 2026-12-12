@@ -174,7 +174,7 @@ describe("HON-58 staff create warns about a probable duplicate before inserting"
     const text = JSON.stringify(result);
     expect(text).not.toContain("555");
     expect(text).not.toContain("1990");
-    expect(db.selects.every((s) => s === "id, name, archived_at")).toBe(true);
+    expect(db.selects.every((s) => s === "id, name, preferred_name, archived_at")).toBe(true);
   });
 
   it("L1: two different probable duplicates are both shown, once each", async () => {

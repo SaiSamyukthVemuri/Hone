@@ -148,7 +148,7 @@ describe("HON-58 I1: an edit that creates a probable duplicate warns before savi
     const { redirected } = await edit({ client_id: "client-jane", name: "Janie Smith", phone: "604 555 0199", date_of_birth: "1990-01-02" });
     expect(redirected).toBe("/clients/client-jane");
     expect(db.updates).toHaveLength(1);
-    expect(db.selects).toContain("id, name, archived_at");
+    expect(db.selects).toContain("id, name, preferred_name, archived_at");
   });
 
   it("an edit that leaves name, phone and date of birth alone is not re-warned about an existing duplicate", async () => {

@@ -141,7 +141,7 @@ import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
-import { profileNameLines } from "@/lib/clients/profile-name";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
@@ -229,7 +229,7 @@ export default async function ClientCheatSheetPage({
   if (!data) return otherStudioRecordOrNotFound("client", id, studio.id);
 
   const { client, pricing, sessions, practitioners, attributionRoster } = data;
-  const { display: clientDisplay, labelAsNameOnFile } = profileNameLines(client);
+  const clientDisplay = clientDisplayName(client);
   const sessionsByRecency = orderByRecency(sessions);
   const newestSession = pickNewestNonVoidSession(sessionsByRecency);
   const today = todayInTz(studio.timezone);
@@ -675,11 +675,6 @@ export default async function ClientCheatSheetPage({
                   <StatusPill>Archived</StatusPill>
                 )}
               </div>
-              {labelAsNameOnFile && (
-                <p data-testid="client-profile-name-on-file" className="mt-1 text-xs uppercase tracking-wider text-neutral-500">
-                  Name on file
-                </p>
-              )}
               <p data-testid="client-profile-subline" className="mt-1 text-sm text-fg-muted">
                 {client.pronouns && <span>{client.pronouns} · </span>}
                 {client.archived_at ? "Archived client" : "Client profile"}

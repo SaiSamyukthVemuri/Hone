@@ -96,7 +96,8 @@ describe("HON-103: phone cards are labelled; desktop columns match the approved 
   it("contact sits under the client's name, inside the Client column", () => {
     const client = row.slice(0, row.indexOf("Last visit"));
     expect(client).toContain("alex@example.test");
-    expect(rowHtml(render(active), "c1")).toContain("No contact on file");
+    expect(rowHtml(render(active), "c1")).not.toContain("No contact on file");
+    expect(rowHtml(render(active), "c1")).not.toContain("Contact: ");
   });
 
   it("the desktop header names each column in data order, with no separate Contact column", () => {

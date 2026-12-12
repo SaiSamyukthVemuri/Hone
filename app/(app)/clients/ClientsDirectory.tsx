@@ -5,7 +5,6 @@ import { PendingLink } from "@/components/pending-link";
 import { UnarchiveRowControl } from "./UnarchiveRowControl";
 import { OverviewFrame } from "./OverviewFrame";
 import { formatStudioDate, formatStudioDateTime } from "@/lib/clients/last-visit";
-import { NAME_ON_FILE_LABEL } from "@/lib/clients/directory-rules";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import type { LastVisitFilter } from "@/lib/clients/last-visit-filter";
 import {
@@ -229,13 +228,13 @@ function DirectoryRowView({
               {row.displayName}
             </PendingLink>
             {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}
-            {row.nameOnFile && <div className="text-xs text-neutral-500">{NAME_ON_FILE_LABEL}</div>}
-            <div className="text-xs text-neutral-500 [overflow-wrap:anywhere] dark:text-neutral-400">
-              <span className="sr-only">Contact: </span>
-              {row.email && <div>{row.email}</div>}
-              {row.phone && <div>{row.phone}</div>}
-              {!row.email && !row.phone && "No contact on file"}
-            </div>
+            {(row.email || row.phone) && (
+              <div className="text-xs text-neutral-500 [overflow-wrap:anywhere] dark:text-neutral-400">
+                <span className="sr-only">Contact: </span>
+                {row.email && <div>{row.email}</div>}
+                {row.phone && <div>{row.phone}</div>}
+              </div>
+            )}
           </div>
         </div>
         {archived ? (
@@ -330,19 +329,22 @@ export function ClientOverview({
       meta={
         <>
           {row.pronouns && <p className="text-xs text-neutral-500">{row.pronouns}</p>}
-          {row.nameOnFile && <p className="text-[11px] text-neutral-500">{NAME_ON_FILE_LABEL}</p>}
         </>
       }
     >
       <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="text-xs text-neutral-500">Email</dt>
-          <dd className="[overflow-wrap:anywhere]">{row.email ? <a className="underline" href={`mailto:${row.email}`}>{row.email}</a> : "None on file"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-neutral-500">Phone</dt>
-          <dd>{row.phone ? <a className="underline" href={`tel:${row.phone}`}>{row.phone}</a> : "None on file"}</dd>
-        </div>
+        {row.email && (
+          <div>
+            <dt className="text-xs text-neutral-500">Email</dt>
+            <dd className="[overflow-wrap:anywhere]"><a className="underline" href={`mailto:${row.email}`}>{row.email}</a></dd>
+          </div>
+        )}
+        {row.phone && (
+          <div>
+            <dt className="text-xs text-neutral-500">Phone</dt>
+            <dd><a className="underline" href={`tel:${row.phone}`}>{row.phone}</a></dd>
+          </div>
+        )}
         {!archived && (
           <>
             <div>

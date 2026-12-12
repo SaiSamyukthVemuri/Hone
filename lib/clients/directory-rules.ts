@@ -1,3 +1,5 @@
+import { clientDisplayName } from "@/lib/clients/identity";
+
 export type DirectoryRole = "owner" | "practitioner" | "receptionist";
 
 export type DirectorySourceClient = {
@@ -13,7 +15,7 @@ export type DirectorySourceClient = {
 export type DirectoryIdentityRow = {
   id: string;
   displayName: string;
-  nameOnFile: boolean;
+  searchNames: ReadonlyArray<string>;
   pronouns: string | null;
   email: string | null;
   phone: string | null;
@@ -35,12 +37,12 @@ export function isStaffRole(role: unknown): role is "owner" | "practitioner" {
 }
 
 function project(c: DirectorySourceClient): DirectoryIdentityRow {
-  const preferred = clean(c.preferred_name);
+  const displayName = clientDisplayName(c);
   const stored = clean(c.name);
   return {
     id: c.id,
-    displayName: preferred || stored,
-    nameOnFile: preferred.length === 0,
+    displayName,
+    searchNames: stored && stored !== displayName ? [displayName, stored] : [displayName],
     pronouns: c.pronouns,
     email: c.email,
     phone: c.phone,
@@ -55,7 +57,8 @@ export function projectStaffRow(c: DirectorySourceClient): DirectoryIdentityRow 
 export function projectReceptionistRow(c: DirectorySourceClient): DirectoryIdentityRow {
   const row = project(c);
   const blank = row.displayName.length === 0;
-  return { ...row, displayName: blank ? NAME_ON_FILE_LABEL : row.displayName, nameOnFile: blank, pronouns: null };
+  const displayName = blank ? NAME_ON_FILE_LABEL : row.displayName;
+  return { ...row, displayName, searchNames: [displayName], pronouns: null };
 }
 
 export function projectRowForRole(role: unknown, c: DirectorySourceClient): DirectoryIdentityRow {

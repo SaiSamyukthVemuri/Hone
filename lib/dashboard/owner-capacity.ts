@@ -1,3 +1,4 @@
+import { clientDisplayName } from "@/lib/clients/identity";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isConsultationService } from "@/lib/booking/consultation";
@@ -55,6 +56,7 @@ type CountEmbed = ReadonlyArray<{ count: number }>;
 type ClientRow = {
   id: string;
   name: string;
+  preferred_name: string | null;
   plan_count: CountEmbed;
   bookings: BookingRow[];
   booking_count: CountEmbed;
@@ -63,6 +65,7 @@ type ClientRow = {
 const CAPACITY_SELECT = `
   id,
   name,
+  preferred_name,
   plan_count:treatment_plans(count),
   bookings:appointments(id, starts_at, ends_at, status, service:services(modality, name)),
   booking_count:appointments(count)
@@ -136,7 +139,7 @@ async function readSnapshot(
     const trueBookings = embeddedCount(row.booking_count);
     return {
       clientId: row.id,
-      name: row.name,
+      name: clientDisplayName(row),
       planEvidence: planEvidenceOf(row.plan_count),
       bookingsComplete: trueBookings !== null && bookings.length === trueBookings,
       bookings: bookings.map((b) => toBriefingAppointment(b, row.id)),

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { buttonClasses } from "@/components/ui/button";
 import { DISCLOSURE_ROW_FEEDBACK, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { PendingLink } from "@/components/pending-link";
@@ -929,7 +930,7 @@ async function ClientProcedureRecordsSection({
                 <details className="group/record">
                   <summary className={`grid cursor-pointer list-none gap-x-3 gap-y-2 px-4 py-4 text-sm hover:bg-neutral-50 focus-visible:outline-offset-[-3px] dark:hover:bg-neutral-900 [&::-webkit-details-marker]:hidden ${registerColumns}`}>
                     <span className="min-w-0 break-words">
-                      <strong className="font-semibold">{r.clientName || "Not recorded"}</strong>
+                      <strong className="font-semibold">{clientDisplayName({ name: r.clientName, preferred_name: r.clientPreferredName }) || "Not recorded"}</strong>
                       <span className="block text-xs capitalize text-neutral-500">{r.modality}</span>
                     </span>
                     <span className="text-neutral-600 dark:text-neutral-400"><span className="sr-only">Session </span><FormattedDateTime iso={r.startedAt} /></span>
@@ -1083,9 +1084,9 @@ function LotTraceabilityPanel({
                   <li key={u.blockId} className="grid grid-cols-2 items-start gap-3 p-4 lg:grid-cols-[1fr_.85fr_1.5fr_1fr_.7fr] lg:items-center">
                     <span>
                       {u.clientId ? (
-                        <Link href={`/clients/${u.clientId}`} className="font-semibold hover:underline">{u.clientName ?? "Client"}</Link>
+                        <Link href={`/clients/${u.clientId}`} className="font-semibold hover:underline">{u.clientName === null ? "Client" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</Link>
                       ) : (
-                        <strong>{u.clientName ?? "Client not recorded"}</strong>
+                        <strong>{u.clientName === null ? "Client not recorded" : clientDisplayName({ name: u.clientName, preferred_name: u.clientPreferredName })}</strong>
                       )}
                       {u.modality && <span className="block text-xs capitalize text-fg-muted">{u.modality}</span>}
                     </span>

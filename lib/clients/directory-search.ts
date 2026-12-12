@@ -6,6 +6,7 @@ const PHONE_SHAPED_RE = /^[\d\s()+.\-]+$/;
 
 export type DirectorySearchable = {
   displayName: string;
+  searchNames?: ReadonlyArray<string>;
   email: string | null;
   phone: string | null;
 };
@@ -28,14 +29,19 @@ function foldedWords(value: string): string[] {
   return folded.length === 0 ? [] : folded.split(" ");
 }
 
+function namesOf(row: DirectorySearchable): string[] {
+  return (row.searchNames ?? [row.displayName]).map(foldForSearch);
+}
+
 export function matchesDirectoryQuery(row: DirectorySearchable, rawQuery: string): boolean {
   const query = normalizeDirectoryQuery(rawQuery);
   if (query.length === 0) return true;
 
   const words = foldedWords(query);
   if (words.length > 0) {
-    const shown = foldForSearch(row.displayName);
-    if (shown.length > 0 && words.every((w) => shown.includes(w))) return true;
+    for (const name of namesOf(row)) {
+      if (name.length > 0 && words.every((w) => name.includes(w))) return true;
+    }
   }
 
   const lower = query.toLowerCase();
@@ -56,15 +62,15 @@ export function directoryMatchRank(row: DirectorySearchable, rawQuery: string): 
   const query = normalizeDirectoryQuery(rawQuery);
   if (query.length === 0) return 0;
   const words = foldedWords(query);
-  const shown = foldForSearch(row.displayName);
-  if (words.length > 0 && shown.length > 0 && words.every((w) => shown.includes(w))) {
-    const folded = words.join(" ");
-    if (shown === folded) return 0;
-    if (shown.startsWith(folded)) return 1;
-    const shownWords = shown.split(" ");
-    if (words.every((w) => shownWords.some((sw) => sw.startsWith(w)))) return 2;
-    return 3;
+  const folded = words.join(" ");
+  let best = Infinity;
+  for (const name of namesOf(row)) {
+    if (words.length === 0 || name.length === 0 || !words.every((w) => name.includes(w))) continue;
+    const nameWords = name.split(" ");
+    const rank = name === folded ? 0 : name.startsWith(folded) ? 1 : words.every((w) => nameWords.some((nw) => nw.startsWith(w))) ? 2 : 3;
+    best = Math.min(best, rank);
   }
+  if (best !== Infinity) return best;
   if ((row.email ?? "").toLowerCase().includes(query.toLowerCase())) return 4;
   return 5;
 }

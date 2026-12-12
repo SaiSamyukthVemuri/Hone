@@ -15,10 +15,12 @@ describe("directory search matches the shown name, email and phone", () => {
     expect(matchesDirectoryQuery(row, "4165550100")).toBe(true);
     expect(matchesDirectoryQuery(row, "")).toBe(true);
   });
-  it("does NOT match the stored name while a preferred name is displayed (OPS ruling, S1)", () => {
+  it("matches the stored name behind a preferred name for staff (HON-58 either-name), but never for the receptionist projection", () => {
     const row = staff(client());
-    expect(matchesDirectoryQuery(row, "smith")).toBe(false);
-    expect(matchesDirectoryQuery(row, "jane smith")).toBe(false);
+    expect(matchesDirectoryQuery(row, "smith")).toBe(true);
+    expect(matchesDirectoryQuery(row, "jane smith")).toBe(true);
+    expect(matchesDirectoryQuery(row, "janie smith")).toBe(false);
+    expect(matchesDirectoryQuery(projectReceptionistRow(client()), "smith")).toBe(false);
     const plain = staff(client({ preferred_name: null }));
     expect(matchesDirectoryQuery(plain, "smith")).toBe(true);
     expect(matchesDirectoryQuery(plain, "smith jane")).toBe(true);

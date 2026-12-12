@@ -11,6 +11,7 @@ import {
 } from "@/lib/booking/format";
 import { utcInstantFromLocal, formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
 import { rankDrawerClients } from "@/lib/clients/drawer-matches";
+import { clientDisplayName } from "@/lib/clients/identity";
 import {
   fetchSlotsForClientBookingAction,
   fetchEligiblePractitionersAction,
@@ -41,6 +42,7 @@ export type QuickBookDraft = {
 export type QuickBookClient = {
   id: string;
   name: string;
+  preferred_name?: string | null;
   email: string | null;
   phone: string | null;
   pronouns: string | null;
@@ -516,7 +518,7 @@ export function QuickBookDrawer({
           {selectedClient ? (
             <div className="flex items-center justify-between gap-3 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700">
               <div className="min-w-0">
-                <div className="truncate font-medium">{selectedClient.name}</div>
+                <div className="truncate font-medium">{clientDisplayName(selectedClient)}</div>
                 {(selectedClient.email || selectedClient.phone) && (
                   <div className="truncate text-xs text-neutral-500">
                     {[selectedClient.email, selectedClient.phone]
@@ -596,7 +598,7 @@ export function QuickBookDrawer({
                             className={cx("flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm", NAV_ROW_FEEDBACK)}
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="truncate font-medium">{c.name}</div>
+                              <div className="truncate font-medium">{clientDisplayName(c)}</div>
                               {(c.email || c.phone) && (
                                 <div className="truncate text-xs text-neutral-500">
                                   {[c.email, c.phone].filter(Boolean).join(" · ")}

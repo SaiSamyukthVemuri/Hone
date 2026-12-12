@@ -1,4 +1,5 @@
 import "server-only";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { JURISDICTION_UNVERIFIED_REASON } from "@/lib/billing/payment-jurisdiction";
@@ -52,7 +53,7 @@ export async function getManualFeeChargeEligibility(
   const { data: apptRow, error: apptErr } = await admin
     .from("appointments")
     .select(
-      "id, studio_id, client_id, status, starts_at, cancelled_at, created_at, service:services(name), client:clients(id, name)",
+      "id, studio_id, client_id, status, starts_at, cancelled_at, created_at, service:services(name), client:clients(id, name, preferred_name)",
     )
     .eq("id", args.appointmentId)
     .eq("studio_id", args.studioId)
@@ -66,7 +67,7 @@ export async function getManualFeeChargeEligibility(
     cancelled_at: string | null;
     created_at: string;
     service: { name: string } | { name: string }[] | null;
-    client: { id: string; name: string } | { id: string; name: string }[] | null;
+    client: { id: string; name: string; preferred_name: string | null } | { id: string; name: string; preferred_name: string | null }[] | null;
   };
   const appt = apptRow as ApptJoin | null;
 
@@ -96,7 +97,7 @@ export async function getManualFeeChargeEligibility(
       service_name: service?.name ?? null,
     };
     clientSummary = client
-      ? { id: client.id, name: client.name }
+      ? { id: client.id, name: clientDisplayName(client) }
       : null;
     const ALLOWED_STATUS_CHARGE_PAIRS: Record<
       string,

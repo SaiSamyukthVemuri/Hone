@@ -38,10 +38,10 @@ describe("the replaced embeds now use the bare table name (composite FK resolves
     expect(grepFixed("appointments(id, status, starts_at)")).not.toBe("");
   });
   it("record-keeping embeds clients(...) bare", () => {
-    expect(grepFixed("clients(id, name, date_of_birth, phone, email, address)")).not.toBe("");
+    expect(grepFixed("clients(id, name, preferred_name, date_of_birth, phone, email, address)")).not.toBe("");
   });
   it("global-search embeds client:clients(name) on the APPOINTMENTS queries", () => {
-    expect(grepFixed("id, starts_at, status, client:clients(name), service:services(name)")).not.toBe(
+    expect(grepFixed("id, starts_at, status, client:clients(name, preferred_name), service:services(name)")).not.toBe(
       "",
     );
   });
