@@ -257,6 +257,16 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(consents.records[0]).toMatchObject({ version: PICKER_CONSENT_VERSION_TOLL_FREE, action: "connect" });
   });
 
+  it.each([
+    ["a US studio connecting a local number", "US", "+12125550100"],
+    ["a Canadian studio connecting a toll-free number", "CA", "+18445550199"],
+  ])("connect refuses %s, before any consent or provider call", async (_l, country, number) => {
+    const out = await pickerConnect(ctx(), { country, phoneNumber: number, messagingServiceSid: `MG${"e".repeat(32)}`, testDestination: OWNER_PHONE, testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+    expect(out).toEqual({ ok: false, result: "refused", reason: "invalid_input" });
+    expect(consents.records).toHaveLength(0);
+    expect(provider.calls.testSend).toBe(0);
+  });
+
   it("a US local number is refused: US local numbers wait for 10DLC", async () => {
     const out = await pickerSelect(ctx(), { country: "US", areaCode: "212", phoneNumber: "+12125550100", testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });
     expect(out).toMatchObject({ ok: false, result: "refused", reason: "invalid_input" });

@@ -203,7 +203,13 @@ export async function pickerConnect(
   const tollFree = phoneNumber !== null && TOLL_FREE_E164.test(phoneNumber);
   const testDestination = tollFree ? null : normalizePhoneForSms(input.testDestination);
   const service = input.messagingServiceSid.trim();
-  if (!isCountry(country) || !phoneNumber || (!tollFree && !testDestination) || !MESSAGING_SERVICE_SID.test(service)) {
+  if (
+    !isCountry(country) ||
+    !phoneNumber ||
+    (senderNumberTypeFor(country) === "toll_free") !== tollFree ||
+    (!tollFree && !testDestination) ||
+    !MESSAGING_SERVICE_SID.test(service)
+  ) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
   const noConsent = await preClaimGate(
