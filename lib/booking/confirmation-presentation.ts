@@ -79,3 +79,10 @@ export function buildBookingConfirmationCopy(input: {
     urgesSavingLink: selfService.manageLink,
   };
 }
+
+export const SMS_CONSENT_NOT_SAVED_LINE =
+  "We couldn\u2019t turn on text reminders, so your appointment reminders will come by email.";
+
+export function smsConsentConfirmationLine(smsConsentNotSaved: boolean): string | null {
+  return smsConsentNotSaved ? SMS_CONSENT_NOT_SAVED_LINE : null;
+}

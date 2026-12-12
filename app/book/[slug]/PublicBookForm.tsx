@@ -20,9 +20,11 @@ import {
 } from "@/lib/booking/availability-history";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,
+  smsConsentConfirmationLine,
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
 import {
@@ -57,6 +59,7 @@ type Confirmation = {
   manageUrl: string | null;
   emailStatus: ConfirmationEmailStatus;
   selfService: { cancellation: boolean; reschedule: boolean };
+  smsConsentNotSaved: boolean;
 };
 
 function combineAreasAndNotes(areas: string, notes: string): string {
@@ -280,6 +283,7 @@ export function PublicBookForm({
         : combineAreasAndNotes(areasWanted, notes),
     );
     fd.set("sms_consent", smsConsent ? "true" : "false");
+    fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, APPOINTMENT_SMS_CONSENT_VERSION);
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     fd.set("referral_source", referralSource);
     startSubmitting(async () => {
@@ -308,6 +312,7 @@ export function PublicBookForm({
         manageUrl: r.manageUrl,
         emailStatus: r.confirmationEmailStatus,
         selfService: r.selfService,
+        smsConsentNotSaved: r.smsConsentNotSaved,
       });
     });
   }
@@ -1058,6 +1063,9 @@ function ConfirmationView({
           {copy.steps.map((step) => (
             <li key={step}>{emphasiseEmail(step, confirmation.email)}</li>
           ))}
+          {smsConsentConfirmationLine(confirmation.smsConsentNotSaved) && (
+            <li data-testid="sms-consent-not-saved">{smsConsentConfirmationLine(confirmation.smsConsentNotSaved)}</li>
+          )}
         </ul>
       </div>
 

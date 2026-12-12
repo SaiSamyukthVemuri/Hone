@@ -3,6 +3,7 @@ import {
   CLINICAL_NOTES_CSV_HEADERS,
 } from "@/lib/export/clinical-notes";
 
+
 export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
@@ -24,6 +25,7 @@ export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
   pgsodium: "pgsodium key management. Secret material.",
   information_schema: "SQL standard catalog.",
 };
+
 
 export type SourceCountCheck =
   | { readonly kind: "studio_scoped" }
@@ -96,6 +98,7 @@ export type ResourceDisposition =
   | ExportedDisposition
   | ExcludedDisposition
   | PendingDisposition;
+
 
 export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDisposition>> = {
   clients: {
@@ -853,6 +856,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "The client's CURRENT budget context as recorded by the practitioner: a broad budget level (no_stated_limit / somewhat_limited / severely_limited, or empty when none was recorded) and free-text budget notes, with who last updated it and when. One row per client, and only for clients where something was recorded. This is practitioner-authored planning context, not a financial assessment of the client: it holds no income, no affordability score and no payment data, and it never affected pricing or charges. Historical plan-scoped budget notes written before this record existed remain in treatment_plans.csv and were deliberately not copied here.",
   },
 
+
   dashboard_attention_events: {
     kind: "excluded",
     category: "derived",
@@ -1053,6 +1057,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Pinned private notes, same deliberate withholding and same open departure question as client_personal_notes.",
   },
+
 
   session_blocks: {
     kind: "pending",
@@ -1653,6 +1658,26 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The outbound SMS delivery ledger, live since migration 0206 (SMS-00): one row per appointment or waitlist-invitation text attempt, with its purpose, status, skip reason and timestamps. It holds no message body and no phone number. Studio-scoped operational history, so PENDING rather than EXCLUDED, and field-review-required for the same reason as studio_sms_senders: provider_message_sid is Hone's provider identifier for one message and carries no customer meaning, while the status history is what a studio would recognise (whether a reminder reached a client). No export surface ships in SMS-00.",
   },
+  sms_consent_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The SMS consent ledger, live since migration 0409 (texting self-serve PR1): one append-only row per client agreement, keyed by studio, the client's phone number and purpose, with the exact wording the client saw, its version, the source and the time. Studio-scoped evidence about the studio's own clients, so PENDING rather than EXCLUDED; field-review-required because it holds a phone number and consent wording whose export shape has not been reviewed. Deleted with its client. No export surface ships in PR1.",
+  },
+  sms_inbound_receipts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned receipt log (0410): the provider MessageSid of every inbound STOP / START, kept only so a provider retry is recognised as a duplicate. No studio_id, no phone number, no studio meaning.",
+  },
+  sms_keyword_events: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned STOP / START ledger, live since migration 0410: one append-only row per inbound keyword, keyed by the sender number and the client's phone, with the provider message id and the time. It has no studio_id and is not studio data: it is Hone's record of who asked not to be texted from which number, kept across client erasure and studio closure by design (deleting it would text someone who said STOP).",
+  },
   email_outbound_messages: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -2042,6 +2067,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
   },
 };
 
+
 export type RegistryEntry<T extends ResourceDisposition = ResourceDisposition> = {
   readonly resource: string;
   readonly disposition: T;
@@ -2100,6 +2126,7 @@ export function pendingColumns(): ReadonlyArray<{ resource: string; column: stri
   );
 }
 
+
 export type CoverageAudit = {
   readonly ok: boolean;
   readonly unregistered: readonly string[];
@@ -2115,6 +2142,7 @@ export function auditResourceCoverage(
   const stale = [...registered].filter((r) => !live.has(r)).sort();
   return { ok: unregistered.length === 0 && stale.length === 0, unregistered, stale };
 }
+
 
 export type ColumnAudit = {
   readonly ok: boolean;
@@ -2198,6 +2226,7 @@ export function auditColumnCoverage(
   }
   return { ok: problems.length === 0, problems };
 }
+
 
 export type EmissionContractAudit = {
   readonly ok: boolean;
@@ -2422,6 +2451,7 @@ export function duplicateFilenameError(audit: FilenameAudit): string {
   );
 }
 
+
 export type EmissionParity = {
   readonly ok: boolean;
   readonly missing: readonly string[];
@@ -2456,6 +2486,7 @@ export function emissionParityError(parity: EmissionParity): string {
   }
   return `Export aborted: ${parts.join("; ")}. No partial export was produced.`;
 }
+
 
 export type CountCoverageAudit = {
   readonly ok: boolean;

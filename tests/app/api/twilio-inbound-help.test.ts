@@ -7,7 +7,7 @@ vi.mock("@/lib/sms/twilio", async (importOriginal) => {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminCreated += 1;
-    throw new Error("the admin client must not be created for HELP, INFO, START or UNSTOP");
+    throw new Error("the admin client must not be created for HELP, INFO or a non-keyword");
   },
 }));
 const { POST } = await import("@/app/api/twilio/inbound-sms/route");
@@ -62,7 +62,7 @@ describe("HELP and INFO are answered with the program description", () => {
   });
 });
 describe("nothing else changes", () => {
-  for (const word of ["START", "UNSTOP", "YES", "help me", "thanks", ""]) {
+  for (const word of ["YES", "help me", "thanks", ""]) {
     it(`"${word}" still gets an EMPTY response and touches no data`, async () => {
       const res = await say(word);
       expect(res.status).toBe(200);

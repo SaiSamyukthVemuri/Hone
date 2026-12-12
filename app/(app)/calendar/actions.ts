@@ -31,6 +31,8 @@ import {
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
+import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -166,7 +168,7 @@ export async function bookAppointmentForClientAction(
 
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
+    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -307,6 +309,7 @@ export async function bookAppointmentForClientAction(
       clientPhone: client.phone,
       clientSmsConsentAt: client.sms_consent_at,
       clientSmsOptedOutAt: client.sms_opted_out_at,
+      clientSmsOptOutSource: client.sms_opt_out_source ?? null,
       notes,
     });
   } catch (e) {
@@ -719,6 +722,7 @@ type DispatchParams = {
   clientPhone: string | null;
   clientSmsConsentAt?: string | null;
   clientSmsOptedOutAt?: string | null;
+  clientSmsOptOutSource?: string | null;
   notes: string | null;
 };
 
@@ -734,11 +738,25 @@ async function dispatchBookingEmails(p: DispatchParams) {
   const appointmentUrl = `${appOrigin}/calendar`;
 
   const emailWanted = Boolean(p.clientEmail && p.studio.send_confirmation_emails);
-  const smsCanCarry = confirmationSmsWillPass(p.studio, {
+  const smsRowGate = confirmationSmsWillPass(p.studio, {
     phone: p.clientPhone,
     sms_consent_at: p.clientSmsConsentAt ?? null,
     sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+    sms_opt_out_source: p.clientSmsOptOutSource ?? null,
   });
+  const smsPhone = normalizePhoneForSms(p.clientPhone ?? null);
+  const smsCanCarry =
+    smsRowGate && smsPhone !== null
+      ? (
+          await checkAppointmentSmsPermission((await import("@/lib/supabase/admin-server")).createAdminClient(), {
+            studioId: p.studio.id,
+            phone: smsPhone,
+            smsType: "confirmation",
+            rowStopAt: p.clientSmsOptOutSource === "twilio_stop" ? (p.clientSmsOptedOutAt ?? null) : null,
+            rowConsentAt: p.clientSmsConsentAt ?? null,
+          })
+        ).ok
+      : false;
   const intake =
     emailWanted || smsCanCarry
       ? await ensureIntakeForClient({
@@ -797,6 +815,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
       phone: p.clientPhone,
       sms_consent_at: p.clientSmsConsentAt ?? null,
       sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+      sms_opt_out_source: p.clientSmsOptOutSource ?? null,
     },
     intakeUrl: intake?.url ?? null,
     manageUrl,
@@ -820,6 +839,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     referralSourceLabel: null,
   });
 }
+
 
 function postcareClaimRefusalCopy(result: string): string {
   switch (result) {
@@ -913,6 +933,7 @@ export async function sendPostcareEmailAction(
         "Add postcare aftercare text in Studio settings before sending postcare.",
     };
   }
+
 
   const { data: claimRows, error: claimRpcErr } = await admin.rpc(
     "claim_postcare_send",

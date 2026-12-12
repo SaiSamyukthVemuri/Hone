@@ -1,5 +1,7 @@
 import { normalizePhoneForMatch } from "./twilio";
 
+
+
 export const CARRIER_SUPPRESSION_SCOPE = "sender_scoped" as const;
 
 export const HONE_SUPPRESSION_SCOPE = "phone_wide" as const;
@@ -8,11 +10,13 @@ export type SuppressionScope =
   | typeof CARRIER_SUPPRESSION_SCOPE
   | typeof HONE_SUPPRESSION_SCOPE;
 
+
 export type SuppressionCandidate = {
   id: string;
   studio_id: string;
   phone: string | null;
   sms_opted_out_at: string | null;
+  sms_opt_out_source?: string | null;
 };
 
 export type SuppressionTarget = { id: string; studio_id: string };
@@ -53,6 +57,15 @@ export function honeSuppressionAllowsSend(client: {
 }): boolean {
   if (client.sms_opted_out_at) return false;
   return Boolean(client.sms_consent_at);
+}
+
+export function optedOutRowsForPhone(input: {
+  candidates: readonly SuppressionCandidate[];
+  phone: string;
+}): SuppressionCandidate[] {
+  const digits = normalizePhoneForMatch(input.phone);
+  if (digits.length === 0) return [];
+  return input.candidates.filter((row) => row.sms_opted_out_at && normalizePhoneForMatch(row.phone) === digits);
 }
 
 export function isPhoneSuppressedPhoneWide(input: {

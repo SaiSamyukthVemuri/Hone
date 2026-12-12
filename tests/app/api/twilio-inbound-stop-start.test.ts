@@ -1,0 +1,420 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
+import {
+  FREE_TEXT_STOP_EMAIL_REPLY,
+  FREE_TEXT_STOP_REPLY,
+  START_RESUMED_REPLY,
+  START_STILL_BLOCKED_REPLY,
+} from "@/lib/sms/appointment-sms-copy";
+const h = vi.hoisted(() => ({
+  validSignature: true,
+  keywordAnswer: "recorded" as string | null,
+  keywordError: false,
+  ledgerAbsent: false,
+  calls: [] as string[],
+  keywordArgs: [] as Array<Record<string, unknown>>,
+  alerts: [] as Array<Record<string, unknown>>,
+  alertThrows: false,
+  clients: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null; sms_opt_out_source?: string }>,
+  clientsScanFails: false,
+  stamps: [] as Array<Record<string, unknown>>,
+  prospects: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
+  suppressArgs: [] as Array<Record<string, unknown>>,
+  suppressError: false,
+  stopState: { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: false } as { occurred_at: string; lifted: boolean } | null,
+  phoneRows: [] as Array<Record<string, unknown>>,
+  keywords: [] as Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>,
+  purposesByStudio: {} as Record<string, string[]>,
+}));
+vi.mock("@/lib/sms/twilio", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
+  return { ...real, validateTwilioFormRequest: () => h.validSignature };
+});
+vi.mock("@/lib/ops/alerts", () => ({
+  recordOpsAlert: (input: Record<string, unknown>) => {
+    h.alerts.push(input);
+    if (h.alertThrows) throw new Error("alert sink down");
+    return Promise.resolve();
+  },
+}));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => {
+    const page = () => {
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "not", "is", "order", "limit", "gt", "eq", "range"]) b[m] = () => b;
+      b.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(r);
+      return b;
+    };
+    const clientSource = pagedSource(() => h.clients, { fail: () => h.clientsScanFails });
+    const prospectSource = pagedSource(() => h.prospects);
+    return {
+      from(table: string) {
+        h.calls.push(`from:${table}`);
+        const b = table === "clients" ? { ...clientSource.query() } : page();
+        if (table === "clients") {
+          const scanSelect = b.select as (cols: string) => unknown;
+          b.select = (cols: string) => {
+            if (!cols.startsWith("studio_id, sms_consent_at")) return scanSelect(cols);
+            const chain: Record<string, unknown> = {};
+            chain.eq = () => chain;
+            chain.limit = () => Promise.resolve({ data: h.phoneRows, error: null });
+            return chain;
+          };
+        }
+        b.update = (payload: Record<string, unknown>) => {
+          h.calls.push(`update:${table}`);
+          h.stamps.push(payload);
+          return page();
+        };
+        b.insert = () => {
+          h.calls.push(`insert:${table}`);
+          return Promise.resolve({ error: null });
+        };
+        return b;
+      },
+      rpc(fn: string, args: Record<string, unknown>) {
+        h.calls.push(`rpc:${fn}`);
+        if (fn === "sms_stop_event_state") return Promise.resolve({ data: h.stopState, error: null });
+        if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
+        if (fn === "suppress_waitlist_prospects") {
+          h.suppressArgs.push(args);
+          if (h.suppressError) return Promise.resolve({ data: null, error: { code: "08006" } });
+          return Promise.resolve({ data: (args.p_entry_ids as string[]).map((id) => ({ stamped_id: id })), error: null });
+        }
+        if (fn === "sms_send_permission_facts") {
+          const studio = args.p_studio_id as string | null;
+          return Promise.resolve({
+            data: {
+              phone: FROM_E164,
+              purposes: studio ? (h.purposesByStudio[studio] ?? []) : [],
+              consents: [],
+              unworded_consent: false,
+              keywords: withRowStampFacts(h.keywords, args.p_row_stop_at),
+            },
+            error: null,
+          });
+        }
+        if (h.ledgerAbsent && ["record_sms_keyword", "sms_send_permission_facts", "sms_stop_event_state"].includes(fn)) {
+          return Promise.resolve({
+            data: null,
+            error: { code: "PGRST202", message: `Could not find the function public.${fn}(p_kind, p_message_sid, p_phone, p_sender) in the schema cache`, hint: null, details: "Searched for the function public." + fn },
+          });
+        }
+        if (fn === "record_sms_keyword") {
+          h.keywordArgs.push(args);
+          return Promise.resolve(h.keywordError ? { data: null, error: { code: "XX" } } : { data: h.keywordAnswer, error: null });
+        }
+        return page();
+      },
+    };
+  },
+}));
+const FROM_E164 = "+16475551234";
+const { POST } = await import("@/app/api/twilio/inbound-sms/route");
+const FROM = "+16475551234";
+const TO = "+16045550100";
+const say = (Body: string, MessageSid = "SM1") =>
+  POST(
+    new Request("https://hone.care/api/twilio/inbound-sms", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
+      body: new URLSearchParams({ From: FROM, To: TO, Body, MessageSid }).toString(),
+    }) as never,
+  );
+beforeEach(() => {
+  process.env.TWILIO_AUTH_TOKEN = "token";
+  h.validSignature = true;
+  h.keywordAnswer = "recorded";
+  h.keywordError = false;
+  h.ledgerAbsent = false;
+  h.calls = [];
+  h.keywordArgs = [];
+  h.alerts = [];
+  h.alertThrows = false;
+  h.clients = [];
+  h.clientsScanFails = false;
+  h.stamps = [];
+  h.prospects = [];
+  h.suppressArgs = [];
+  h.suppressError = false;
+  h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: false };
+  h.phoneRows = [];
+  h.keywords = [];
+  h.purposesByStudio = {};
+  process.env.TWILIO_FROM_NUMBER = TO;
+  delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+describe("STOP", () => {
+  for (const body of ["STOP", "Stop.", "STOP!", "optout", "REVOKE"]) {
+    it(`"${body}" is recorded for (To, From) with its MessageSid FIRST, then the existing row stamps run`, async () => {
+      const res = await say(body);
+      expect(res.status).toBe(200);
+      expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" }]);
+      expect(h.calls[0]).toBe("rpc:record_sms_keyword");
+      expect(h.calls).toContain("from:clients");
+    });
+  }
+  it("a ledger failure still stamps the matching client and waitlist rows, then answers 500 so Twilio retries", async () => {
+    h.keywordError = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    h.prospects = [{ id: "p1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("STOP");
+    expect(res.status).toBe(500);
+    expect(h.calls[0]).toBe("rpc:record_sms_keyword");
+    expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
+    expect(h.suppressArgs.map((a) => a.p_entry_ids)).toEqual([["p1"]]);
+    expect(h.calls).not.toContain("rpc:sms_stop_event_state");
+  });
+  it("a ledger failure on a free-text opt-out also stamps the rows and answers 500 with no reply text", async () => {
+    h.keywordError = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("Stop texting me");
+    expect(res.status).toBe(500);
+    expect(h.stamps).toHaveLength(1);
+    expect(await res.text()).not.toContain("<Message>");
+  });
+  it("a retried STOP (duplicate MessageSid) still runs the row stamps, so a failed first pass is completed", async () => {
+    h.keywordAnswer = "duplicate";
+    const res = await say("STOP");
+    expect(res.status).toBe(200);
+    expect(h.calls).toContain("from:clients");
+  });
+});
+describe("row stamps follow the ledger STOP (Willow 3)", () => {
+  const row = () => ({ id: "c1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null });
+  it("a client row is stamped with the ledger STOP's own time, not the request time", async () => {
+    h.clients = [row()];
+    const res = await say("STOP");
+    expect(res.status).toBe(200);
+    expect(h.stamps).toEqual([{ sms_opted_out_at: "2026-12-05T10:00:00.123Z", sms_opt_out_source: "twilio_stop" }]);
+  });
+  it("a Twilio retry of a STOP that a later START already lifted stamps no client row", async () => {
+    h.clients = [row()];
+    h.keywordAnswer = "duplicate";
+    h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: true };
+    const res = await say("STOP");
+    expect(res.status).toBe(200);
+    expect(h.stamps).toEqual([]);
+  });
+  it("a retry of a lifted STOP still finishes the waitlist suppression, at the STOP's own time, and stamps no client row", async () => {
+    const prospect = { id: "p1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null };
+    h.clients = [row()];
+    h.prospects = [prospect];
+    h.keywordAnswer = "duplicate";
+    h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: true };
+    const res = await say("STOP");
+    expect(res.status).toBe(200);
+    expect(h.stamps).toEqual([]);
+    expect(h.suppressArgs).toEqual([{ p_entry_ids: ["p1"], p_opted_at: "2026-12-05T10:00:00.123Z" }]);
+  });
+  it("a lifted STOP whose waitlist suppression fails answers 500, so Twilio retries it", async () => {
+    h.prospects = [{ id: "p1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null }];
+    h.keywordAnswer = "duplicate";
+    h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: true };
+    h.suppressError = true;
+    expect((await say("STOP")).status).toBe(500);
+  });
+});
+describe("free-text opt-outs get Hone's own confirmation; keywords do not (Willow 4)", () => {
+  it("'stop texting me' on a known sender with no legacy STOP: the 'Reply START' line", async () => {
+    const xml = await (await say("stop texting me")).text();
+    expect(xml).toContain(`<Message>${FREE_TEXT_STOP_REPLY}</Message>`);
+  });
+  it("with a legacy (unknown-sender) STOP standing, START could not lift it: the email line, no 'Reply START'", async () => {
+    h.keywords = [{ sender: null, last_stop_at: "2026-09-01T00:00:00Z", last_start_at: null }];
+    const xml = await (await say("stop texting me")).text();
+    expect(xml).toContain(`<Message>${FREE_TEXT_STOP_EMAIL_REPLY}</Message>`);
+    expect(xml).not.toContain("Reply START");
+  });
+  it("on an unusable To (sender unknown): the email line", async () => {
+    const res = await POST(
+      new Request("https://hone.care/api/twilio/inbound-sms", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
+        body: new URLSearchParams({ From: FROM, To: "short", Body: "stop texting me", MessageSid: "SM9" }).toString(),
+      }) as never,
+    );
+    expect(await res.text()).toContain(`<Message>${FREE_TEXT_STOP_EMAIL_REPLY}</Message>`);
+  });
+  it("the keyword STOP keeps the empty response (the carrier confirms it)", async () => {
+    expect(await (await say("STOP")).text()).not.toContain("<Message>");
+  });
+});
+describe("STOP from a From the ledger cannot normalize (required test b)", () => {
+  it("still stops: the ledger answers nothing_to_stop, the row stamps still run, and the send gate treats that stamp as a STOP", async () => {
+    h.keywordAnswer = "nothing_to_stop";
+    const res = await POST(
+      new Request("https://hone.care/api/twilio/inbound-sms", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "sig" },
+        body: new URLSearchParams({ From: "555-0123", To: TO, Body: "STOP", MessageSid: "SM7" }).toString(),
+      }) as never,
+    );
+    expect(res.status).toBe(200);
+    expect(h.calls[0]).toBe("rpc:record_sms_keyword");
+    expect(h.calls).toContain("from:clients");
+  });
+  it("a free-text opt-out ('Stop texting me') is a STOP and reaches the ledger", async () => {
+    await say("Stop texting me");
+    expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" }]);
+  });
+});
+describe("START", () => {
+  const consentingRow = (studio = "s1", extra: Record<string, unknown> = {}) => ({
+    studio_id: studio,
+    sms_consent_at: "2026-11-01T00:00:00Z",
+    sms_opted_out_at: "2026-12-01T10:00:00Z",
+    sms_opt_out_source: "twilio_stop",
+    archived_at: null,
+    ...extra,
+  });
+  const lifted = { sender: TO, last_stop_at: "2026-12-01T10:00:00Z", last_start_at: "2026-12-05T10:00:00Z" };
+  for (const body of ["START", "unstop", "Start."]) {
+    it(`"${body}" writes one ledger START for (To, From) and touches no row (reads only), creates no consent`, async () => {
+      h.keywordAnswer = "restored";
+      const res = await say(body, "SM2");
+      expect(res.status).toBe(200);
+      expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "start", p_message_sid: "SM2" }]);
+      expect(h.calls.filter((c) => c.startsWith("update:") || c.startsWith("insert:"))).toEqual([]);
+      expect(h.calls).not.toContain("rpc:record_sms_consent");
+    });
+  }
+  it("restored AND the send verdict reads ok for an agreed purpose: 'Texting is back on'", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
+    expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+  });
+  it("restored but a legacy (unknown-sender) STOP still stands: the email line, never 'back on'", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted, { sender: null, last_stop_at: "2026-09-01T00:00:00Z", last_start_at: null }];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+  });
+  it("restored, but a practitioner-recorded withdrawal at ANOTHER studio blocks every appointment send: the email line, never 'back on'", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.clients = [{ id: "c-b", studio_id: "s2", phone: FROM, sms_opted_out_at: "2026-11-01T00:00:00Z", sms_opt_out_source: "practitioner" }];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+  });
+  it("restored, and the phone-wide suppression read fails: no 'back on' claim", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.clientsScanFails = true;
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+  });
+  it("restored but no previously agreed (worded) purpose anywhere: the email line", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted];
+    const xml = await (await say("START")).text();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("documented: nothing was stopped (noop, nothing standing) -> an EMPTY reply (Twilio's own opt-in reply, if any, is the only one)", async () => {
+    h.keywordAnswer = "noop";
+    const res = await say("START");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("<Message>");
+  });
+  it("noop because only a legacy STOP stands (START cannot lift it): the email line", async () => {
+    h.keywordAnswer = "noop";
+    h.keywords = [{ sender: null, last_stop_at: "2026-09-01T00:00:00Z", last_start_at: null }];
+    const xml = await (await say("START")).text();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("noop with a row-only stamp (old route) still standing: the email line", async () => {
+    h.keywordAnswer = "noop";
+    h.phoneRows = [consentingRow()];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await (await say("START")).text();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("a retried START (duplicate) says nothing again", async () => {
+    h.keywordAnswer = "duplicate";
+    expect(await (await say("START")).text()).not.toContain("<Message>");
+  });
+  it("a ledger failure answers 200, not 500: a Twilio retry could land after a newer STOP and lift it (fails closed)", async () => {
+    h.keywordError = true;
+    const res = await say("START");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("<Message>");
+    expect(h.alerts).toHaveLength(1);
+    expect(h.alerts[0]).toMatchObject({ severity: "warning", event: "twilio_inbound_start_record_failed", safeDetails: { twilio_message_sid: "SM1" } });
+    expect(JSON.stringify(h.alerts[0])).not.toContain(FROM.slice(2));
+  });
+  it("an alert that throws does not change the answer", async () => {
+    h.keywordError = true;
+    h.alertThrows = true;
+    const res = await say("START");
+    expect(res.status).toBe(200);
+    expect(h.alerts).toHaveLength(1);
+  });
+  it("a recorded START raises no alert", async () => {
+    h.keywordAnswer = "restored";
+    await say("START");
+    expect(h.alerts).toEqual([]);
+  });
+  it("YES is not a START (Sam: START and UNSTOP only): nothing is read or written", async () => {
+    const res = await say("YES");
+    expect(res.status).toBe(200);
+    expect(h.calls).toEqual([]);
+  });
+  it("an invalid signature is refused before any keyword", async () => {
+    h.validSignature = false;
+    expect((await say("START")).status).toBe(403);
+    expect(h.calls).toEqual([]);
+  });
+});
+
+describe("deploy before apply: 0410 not applied yet (review P1 / P3)", () => {
+  it("STOP still stamps every matching client and waitlist row and answers 200, exactly as production does today", async () => {
+    h.ledgerAbsent = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    h.prospects = [{ id: "p1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("STOP");
+    expect(res.status).toBe(200);
+    expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
+    expect(h.suppressArgs.map((a) => a.p_entry_ids)).toEqual([["p1"]]);
+  });
+  it("a free-text opt-out is honoured the same way, with the email line (START cannot lift it yet)", async () => {
+    h.ledgerAbsent = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("Stop texting me");
+    expect(res.status).toBe(200);
+    expect(h.stamps).toHaveLength(1);
+    expect(await res.text()).toContain(FREE_TEXT_STOP_EMAIL_REPLY);
+  });
+  it("START changes nothing and answers 200 with no reply, as production does today", async () => {
+    h.ledgerAbsent = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: "2026-12-01T00:00:00Z", sms_opt_out_source: "twilio_stop" }];
+    const res = await say("START");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("<Message>");
+    expect(h.stamps).toEqual([]);
+    expect(h.alerts).toEqual([]);
+    const events = vi.mocked(console.log).mock.calls.map((c) => JSON.parse(String(c[0])).event);
+    expect(events.at(-1)).toBe("twilio_inbound_start_not_applied");
+  });
+  it("control: any other ledger error on STOP still answers 500 after stamping (fails closed, Twilio retries)", async () => {
+    h.keywordError = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("STOP");
+    expect(res.status).toBe(500);
+    expect(h.stamps).toHaveLength(1);
+  });
+});

@@ -28,6 +28,8 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
+import { currentSmsSender } from "./consent-ledger";
+import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
@@ -37,10 +39,12 @@ async function phoneWideStopSkip(
   normalizedPhone: string,
   read: PhoneSuppressionRead | undefined,
 ): Promise<"phone_opted_out" | "suppression_check_failed" | null> {
-  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p)))(normalizedPhone);
+  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment", sender: currentSmsSender() })))(normalizedPhone);
   if (!answer.ok) return "suppression_check_failed";
   return answer.suppressed ? "phone_opted_out" : null;
 }
+
+
 
 export type SmsSendResult =
   | { ok: true; messageSid: string }
@@ -84,8 +88,9 @@ function smsFailureForLog(value: unknown): string {
 }
 
 function logSmsDiagnostic(payload: string): void {
-  try { safeLog.error(payload); } catch { }
+  try { safeLog.error(payload); } catch {}
 }
+
 
 export async function claimSmsSend(
   admin: SupabaseClient,
@@ -171,7 +176,7 @@ async function readUnsentReminderAttemptNumber(
         event: "sms_reminder_attempt_read_failed", smsType,
         timestamp: new Date().toISOString(),
       }));
-    } catch { }
+    } catch {}
     return undefined;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -223,6 +228,7 @@ export function logSmsFailure(opts: {
   })();
 }
 
+
 type SendConfirmationInput = {
   admin: SupabaseClient;
   appointmentId: string;
@@ -237,7 +243,7 @@ type SendConfirmationInput = {
     | "send_2h_sms_reminders"
   > &
     ClientSelfServiceStudioFlags;
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at">;
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
   intakeUrl: string | null;
   manageUrl: string | null;
   phoneSuppression?: PhoneSuppressionRead;
@@ -291,7 +297,7 @@ export type SendReminderInput = {
     | "send_2h_sms_reminders"
   > &
     ClientSelfServiceStudioFlags;
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at">;
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
   manageUrlFor: (startsAt: Date) => string | null;
   ledgerBudget?: LedgerBudget;
   phoneSuppression?: PhoneSuppressionRead;
@@ -370,6 +376,18 @@ async function sendReminder(
   const fence = outboundSmsFence();
   if (!fence.allowed) {
     return { ok: false, skipped: true, reason: fence.reason };
+  }
+
+  const permission = await checkAppointmentSmsPermission(args.admin, {
+    studioId: args.studio.id,
+    phone: gate.normalizedPhone,
+    rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
+    rowConsentAt: args.client.sms_consent_at ?? null,
+    smsType,
+    appointmentId: args.appointmentId,
+  });
+  if (!permission.ok) {
+    return { ok: false, skipped: true, reason: permission.reason };
   }
 
   const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
@@ -456,6 +474,7 @@ async function sendReminder(
   }
   return { ok: false, error: result.error, retryable: result.retryable };
 }
+
 
 const LEDGER_PURPOSE: Record<SmsType, AppointmentSmsPurpose> = {
   confirmation: "appointment_confirmation",
@@ -547,6 +566,7 @@ async function sendWithLedgerRow(args: {
     body: args.body,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
+  await noteProviderOptOut(args.admin, args.to, result);
   return { result, messageId };
 }
 
@@ -566,12 +586,13 @@ async function settleLedgerRow(
   }
 }
 
+
 type SendOneArgs = {
   admin: SupabaseClient;
   appointmentId: string;
   smsType: SmsType;
   studio: ConsentGateInput["studio"];
-  client: ConsentGateInput["client"];
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
   buildBody: (normalizedPhone: string) => string;
   to: (normalizedPhone: string) => string;
   phoneSuppression?: PhoneSuppressionRead;
@@ -590,6 +611,18 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   const fence = outboundSmsFence();
   if (!fence.allowed) {
     return { ok: false, skipped: true, reason: fence.reason };
+  }
+
+  const permission = await checkAppointmentSmsPermission(args.admin, {
+    studioId: args.studio.id,
+    phone: gate.normalizedPhone,
+    rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
+    rowConsentAt: args.client.sms_consent_at ?? null,
+    smsType: args.smsType,
+    appointmentId: args.appointmentId,
+  });
+  if (!permission.ok) {
+    return { ok: false, skipped: true, reason: permission.reason };
   }
 
   const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
