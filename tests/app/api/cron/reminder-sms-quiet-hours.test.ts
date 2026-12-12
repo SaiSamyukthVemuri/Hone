@@ -216,6 +216,14 @@ describe("HON-233: reminder texts respect 8 AM to 9 PM in the studio's own timez
     expect(logs.filter((l) => l.includes("sms_reminder_studio_timezone_invalid") && !l.includes("ops_alert"))).toHaveLength(scans);
     expect(logs.filter((l) => l.includes("sms_reminder_quiet_hours_skipped"))).toEqual([]);
   });
+  it("a moved 2h band missed by a late tick (8:10 AM appointment, no scan between 8:00 and 8:10) is logged as skipped once, not lost silently", async () => {
+    setup("2h", "America/Toronto", "2026-12-14T13:10:00.000Z");
+    for (const t of ["2026-12-14T12:45:00.000Z", "2026-12-14T13:12:00.000Z", "2026-12-14T13:27:00.000Z", "2026-12-14T13:42:00.000Z"]) expect(await scanAt(t)).toBe(0);
+    expect(twilio).not.toHaveBeenCalled();
+    const skips = logs.filter((l) => l.includes("sms_reminder_quiet_hours_skipped"));
+    expect(skips).toHaveLength(1);
+    expect(skips[0]).toContain("no_allowed_time_left");
+  });
   it("a moved reminder is sent once and its planned time and reason are logged", async () => {
     setup("2h", "America/Toronto", "2026-12-14T13:30:00.000Z");
     await firstSend("2026-12-14T05:00:00.000Z", "2026-12-14T13:30:00.000Z");

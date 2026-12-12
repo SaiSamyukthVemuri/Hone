@@ -173,14 +173,23 @@ describe("every due band survives one late cron tick", () => {
     const { sends, skipLogs } = simulate("2h", start, "America/Toronto", true);
     expect([sends.length, skipLogs.length]).toEqual([0, 1]);
   });
-  it("owner rule: an 8:15 AM appointment's 2h text moves to 8:00; its band runs until the appointment starts, so a scan late past 8:15 finds the appointment started", () => {
+  it("owner rule: an 8:15 AM appointment's 2h text moves to 8:00; its band runs until the appointment starts, so a scan late past 8:15 logs the skip once", () => {
     const start = Date.parse("2026-12-14T13:15:00Z");
     const p = planReminderSend("2h", start, "America/Toronto")!;
     expect([p.reason, local(p.dueFromMs, "America/Toronto"), p.dueUntilMs]).toEqual(["moved_later", "2026-12-14 08:00", start]);
     const at = (t: string) => decideReminderSend("2h", start, "America/Toronto", Date.parse(t));
     expect(at("2026-12-14T13:00:00Z").action).toBe("send");
     expect(at("2026-12-14T13:14:59Z").action).toBe("send");
-    expect(at("2026-12-14T13:15:00Z")).toMatchObject({ action: "skip", reason: "appointment_started" });
+    expect(at("2026-12-14T13:15:00Z")).toMatchObject({ action: "skip", reason: "no_allowed_time_left", log: true });
+    expect(at("2026-12-14T13:30:00Z")).toMatchObject({ action: "skip", reason: "appointment_started", log: false });
+  });
+  it("a missed moved 2h band that runs to the start is logged once in the scan after the start, and the read window still reaches it", () => {
+    const start = Date.parse("2026-12-14T13:10:00Z");
+    const at = (t: string) => decideReminderSend("2h", start, "America/Toronto", Date.parse(t));
+    expect(at("2026-12-14T13:12:00Z")).toMatchObject({ action: "skip", reason: "no_allowed_time_left", log: true });
+    expect(at("2026-12-14T13:27:00Z")).toMatchObject({ action: "skip", log: false });
+    const w = smsReminderScanWindowIso("2h", Date.parse("2026-12-14T13:12:00Z"));
+    expect(Date.parse(w.startIso)).toBeLessThanOrEqual(start);
   });
   it("an 8:30 AM appointment's moved band is a full 30 minutes, so one late scan still sends", () => {
     const start = Date.parse("2026-12-14T13:30:00Z");

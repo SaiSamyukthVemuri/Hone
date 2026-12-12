@@ -14,7 +14,7 @@ const IN_HOURS_SLACK: Record<QuietHoursReminderKind, number> = { "24h": HOUR, "2
 
 export const SMS_REMINDER_SCAN_MINUTES: Record<QuietHoursReminderKind, { start: number; end: number }> = {
   "24h": { start: 14 * 60, end: 35 * 60 },
-  "2h": { start: 0, end: 5 * 60 },
+  "2h": { start: -15, end: 5 * 60 },
 };
 
 export function smsReminderScanWindowIso(kind: QuietHoursReminderKind, nowMs: number): { startIso: string; endIso: string } {
@@ -149,7 +149,10 @@ function cachedPlan(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: 
 export function decideReminderSend(kind: QuietHoursReminderKind, startsAtMs: number, timeZone: string, nowMs: number): ReminderSendDecision {
   const plan = cachedPlan(kind, startsAtMs, timeZone);
   if (!plan) return { action: "skip", reason: "invalid_timezone", log: false, plan: null };
-  if (nowMs >= startsAtMs) return { action: "skip", reason: "appointment_started", log: false, plan };
+  if (nowMs >= startsAtMs) {
+    if (plan.reason === "moved_later" && plan.dueUntilMs === startsAtMs && nowMs < startsAtMs + SCAN_TICK) return { action: "skip", reason: "no_allowed_time_left", log: true, plan };
+    return { action: "skip", reason: "appointment_started", log: false, plan };
+  }
   if (plan.reason === "skipped_previous_evening") {
     return { action: "skip", reason: "previous_evening_only", log: nowMs >= plan.nominalMs && nowMs < plan.nominalMs + SCAN_TICK, plan };
   }
