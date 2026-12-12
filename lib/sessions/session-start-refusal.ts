@@ -1,8 +1,10 @@
+import { BILLING_LOCK_STAFF_MESSAGE } from "@/lib/subscriptions/lock-message";
 export const SESSION_START_REFUSALS = [
   "assigned_elsewhere",
   "other_client",
   "appointment_missing",
   "check_failed",
+  "billing_paused",
 ] as const;
 
 export type SessionStartRefusal = (typeof SESSION_START_REFUSALS)[number];
@@ -49,6 +51,11 @@ export function sessionStartRefusalCopy(
         title: "This appointment could not be checked just now",
         body: "Reload the page to try again. Nothing has been started or changed.",
       };
+    case "billing_paused":
+      return {
+        title: "New chart entries are paused",
+        body: BILLING_LOCK_STAFF_MESSAGE + " Existing records stay open to view.",
+      };
     case "appointment_missing":
       return {
         title: "That appointment could not be found",
@@ -73,6 +80,11 @@ export function sessionStartRefusalHref(
   code: SessionStartRefusal,
 ): string {
   const q = new URLSearchParams({ appointment_id: isAppointmentUuid(appointmentId) ? appointmentId : "invalid", refused: code });
+  return `/clients/${encodeURIComponent(clientId)}/sessions/new?${q.toString()}`;
+}
+
+export function sessionStartBillingPausedHref(clientId: string, appointmentId: string | null): string {
+  const q = new URLSearchParams({ ...(isAppointmentUuid(appointmentId) ? { appointment_id: appointmentId } : {}), refused: "billing_paused" });
   return `/clients/${encodeURIComponent(clientId)}/sessions/new?${q.toString()}`;
 }
 

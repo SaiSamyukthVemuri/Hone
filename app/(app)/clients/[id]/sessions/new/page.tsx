@@ -70,6 +70,8 @@ export default async function NewSessionPage({
       assigneeInactive = decided.assigneeInactive;
     }
   }
+  // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.
+  if (!refusal && sp.refused === "billing_paused") refusal = "billing_paused";
   const appointmentLinkable =
     !!appointmentId && refusal !== "appointment_missing";
   const refusalCopy = refusal ? sessionStartRefusalCopy(refusal, assignedName, { assigneeInactive }) : null;
