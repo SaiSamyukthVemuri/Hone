@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import type { Preselect } from "@/lib/machines/preselect";
 import { pickerUnits } from "@/lib/machines/picker-entries";
 import { LEGACY_MACHINE_OPTION_VALUE } from "@/lib/machines/legacy-machine";
+import { machinePickerHint, singleMachineText } from "@/lib/machines/enabled-machines";
 
 import { unsupportedModes } from "@/lib/machines/unsupported-modes";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,6 @@ import type { MachineProfile } from "@/lib/machines/profile-contract";
 import { profileById } from "@/lib/machines/catalogue";
 import { nativeFieldGroups } from "@/lib/machines/charting";
 import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
-import { profileProvenance } from "@/lib/machines/profile-provenance";
 import {
   selectableDevices,
   supportedModes,
@@ -93,6 +93,7 @@ export type MachineFirstSetupPanelProps = {
     fallback?: { deviceId: string | null; modeKey: string | null; legacy: boolean };
   }>;
   legacyMachine?: { profileId: string; label: string } | null;
+  singleMachineAsText?: boolean;
   multiplexRoute?: { deviceId: string; modeKey: string; unspecified?: boolean } | null;
   applyRequestOnMount?: boolean;
   multiplexReadingsHost?: HTMLDivElement | null;
@@ -168,6 +169,7 @@ function MachineFirstSetupPanelImpl({
   unitNames = {},
   onSelectMachine,
   legacyMachine = null,
+  singleMachineAsText = false,
   multiplexRoute = null,
   applyRequestOnMount = false,
   multiplexReadingsHost,
@@ -397,6 +399,19 @@ function MachineFirstSetupPanelImpl({
       }
     : undefined;
 
+  const selectValue = legacyChosen || (xcellRouted && !routedUnspecified && deviceId === multiplexRoute?.deviceId)
+                ? LEGACY_MACHINE_OPTION_VALUE
+                : (deviceId ?? (savedUnavailable ? savedDeviceId : "") ?? "");
+  const pickerOptions = scope
+    ? [
+        ...pickerUnits(selectable, { legacyOffered: legacyMachine !== null, xcellRouted, currentDeviceId: deviceId }).map(({ device, profile }) => {
+          const model = machineModelLabel(profile);
+          return { value: device.deviceId, label: device.displayName === model ? model : `${device.displayName} — ${model}` };
+        }),
+        ...(legacyMachine ? [{ value: LEGACY_MACHINE_OPTION_VALUE, label: legacyMachine.label }] : []),
+      ]
+    : [];
+  const singleText = singleMachineText({ switchesOn: singleMachineAsText, creating: !blockId, options: pickerOptions, value: selectValue });
   const placeReadings = (editor: ReactNode) =>
     multiplexReadingsHost && chosen && chosen.device.deviceId === multiplexRoute?.deviceId && mode?.key === multiplexRoute.modeKey
       ? createPortal(editor, multiplexReadingsHost)
@@ -417,21 +432,15 @@ function MachineFirstSetupPanelImpl({
       {scope && (
         <FieldLabel
           label="Machine"
-          hint={
-            selectable.length === 0 && !chosen
-              ? (inventoryReason ??
-                "No verified machine is available for this studio yet.")
-              : undefined
-          }
+          hint={machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason })}
         >
+          {singleText !== null ? (
+            <p className="py-2 text-sm font-medium" data-testid="machine-single">{singleText}</p>
+          ) : (
           <select
             className={fieldControlClass()}
             ref={selectRef}
-            value={
-              legacyChosen || (xcellRouted && !routedUnspecified && deviceId === multiplexRoute?.deviceId)
-                ? LEGACY_MACHINE_OPTION_VALUE
-                : (deviceId ?? (savedUnavailable ? savedDeviceId : "") ?? "")
-            }
+            value={selectValue}
             onChange={(e) =>
               e.target.value === LEGACY_MACHINE_OPTION_VALUE
                 ? void chooseDevice(null, true)
@@ -446,11 +455,15 @@ function MachineFirstSetupPanelImpl({
           >
             <option value="">Choose machine…</option>
             {pickerUnits(selectable, { legacyOffered: legacyMachine !== null, xcellRouted, currentDeviceId: deviceId })
-              .map(({ device, profile }) => (
-              <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
-                {device.displayName} — {machineModelLabel(profile)}
-              </option>
-            ))}
+              .map(({ device, profile }) => {
+                const model = machineModelLabel(profile);
+                const label = device.displayName === model ? model : `${device.displayName} — ${model}`;
+                return (
+                  <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
+                    {label}
+                  </option>
+                );
+              })}
             {savedUnavailable && savedDeviceId !== null && (
               <option value={savedDeviceId} disabled>
                 {(unitNames[savedDeviceId] ?? "Saved machine") + " (saved on this area, no longer available)"}
@@ -462,6 +475,7 @@ function MachineFirstSetupPanelImpl({
               </option>
             )}
           </select>
+          )}
         </FieldLabel>
       )}
       {scope && rolloutNotice && selectable.length > 0 && (
@@ -509,10 +523,6 @@ function MachineFirstSetupPanelImpl({
           </div>
         )}
 
-      {chosen && (
-        <ProfileProvenanceNote profile={chosen.profile} />
-      )}
-
       {selectionNote && (
         <p
           className="text-xs text-amber-700 dark:text-amber-500"
@@ -551,8 +561,11 @@ function MachineFirstSetupPanelImpl({
           <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
             {xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId ? legacyMachine?.label : chosen.device.displayName}
             <span className="ml-2 font-normal text-neutral-600 dark:text-neutral-400">
-              {xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId ? "" : machineModelLabel(chosen.profile)}
-              {mode ? ` - ${mode.nativeLabel}` : ""}
+              {chosenModel !== chosen.device.displayName &&
+                !(xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId)
+                ? chosenModel
+                : ""}
+              {mode ? ` · ${mode.nativeLabel}` : ""}
             </span>
             <Button
               type="button"
@@ -596,8 +609,6 @@ function MachineFirstSetupPanelImpl({
                 {unsupported.map((u) => (
                   <li key={u.key} data-testid={`machine-unsupported-${u.key}`}>
                     <span className="font-medium text-neutral-800 dark:text-neutral-200">{u.label}</span>
-                    {" - unsupported, not capturable. "}
-                    {u.reason}
                   </li>
                 ))}
               </ul>
@@ -811,25 +822,5 @@ function PersistenceStatus({
         </dd>
       </div>
     </dl>
-  );
-}
-
-function ProfileProvenanceNote({ profile }: { profile: MachineProfile }) {
-  const p = profileProvenance(profile);
-  return (
-    <div
-      className="flex flex-col gap-0.5 text-xs text-neutral-600 dark:text-neutral-400"
-      data-testid="profile-provenance"
-    >
-      <p>
-        {p.title} · {p.versionLabel} ·{" "}
-        <span data-testid="profile-confirmation" data-state={p.confirmation}>
-          {p.confirmationLabel}
-        </span>
-      </p>
-      {p.sources.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-    </div>
   );
 }

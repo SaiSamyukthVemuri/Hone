@@ -109,7 +109,7 @@ export const APILUS_3G_PROFILES: readonly MachineProfile[] = [senior(), junior()
 
 export const FIRST_SLICE_ACTIVE_MODES: Readonly<Record<string, readonly string[]>> = {
   "dectro-apilus:senior-3g": ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"],
-  "dectro-apilus:junior-3g": ["flash", "blend", "electrolysis"],
+  "dectro-apilus:junior-3g": ["thermolysis", "flash", "blend", "omniblend", "electrolysis"],
 };
 
 export function applyFirstSlice(p: MachineProfile, allowed: readonly string[]): void {
@@ -126,6 +126,14 @@ export const APILUS_3G_TEXT_PROFILES: readonly MachineProfile[] = APILUS_3G_PROF
   const context = source(seniorModel ? "senior" : "junior", seniorModel ? "22–25" : "20, 23");
   context.id += "-text";
   p.evidence.push(context);
+  if (!seniorModel) {
+    const thermo = p.modes.find((m) => m.key === "thermolysis")!;
+    thermo.fields[0] = hf(2, jThermo)[0];
+    p.openQuestions = p.openQuestions.filter((q) => q.id !== "junior-3g-thermolysis-precision");
+
+    const omni = p.modes.find((m) => m.key === "omniblend")!;
+    delete omni.captureHold;
+  }
   for (const m of p.modes) {
     m.fields.push({ ...field("program_identifier", "Program", "preset-identifier", "none", 0, context),
       valueKind: "text", optional: true,

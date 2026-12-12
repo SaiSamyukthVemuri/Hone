@@ -1,4 +1,5 @@
 import "server-only";
+import { isSupportedSmsDestination } from "../phone";
 import { classifyAssociation } from "./association";
 import {
   asArray,
@@ -529,6 +530,7 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     body: string;
       fromPhoneNumber?: string;
   }): Promise<ProviderResult<{ messageSid: string; sentFrom: string | null }>> {
+    if (!isSupportedSmsDestination(input.to)) return providerError("provider_rejected", false);
     const creds = readCredentials();
     if (!creds) return providerError("provider_not_configured", false);
 

@@ -24,7 +24,7 @@ describe("0246 prospective-only snapshot boundary", () => {
     expect(assisted).toContain("const lastStep = loaded.catalogue.steps[loaded.catalogue.steps.length - 1].id");
     expect(assisted).toContain('step: lastStep, operation: "handoff"');
   });
-  it("both trusted creators explicitly issue NULL until reader rollout; export remains pending", () => {
+  it("both trusted creators explicitly issue NULL until reader rollout; the export pins the version, never the whole snapshot", () => {
     const creators = readFileSync("lib/intake/queries.ts", "utf8");
     expect([...creators.matchAll(/questionnaire_snapshot:\s*null/g)]).toHaveLength(2);
     expect(creators).not.toContain("ISSUED_QUESTIONNAIRE");
@@ -36,6 +36,7 @@ describe("0246 prospective-only snapshot boundary", () => {
       expect(body).toMatch(/\.insert\(\{[\s\S]*?questionnaire_snapshot:\s*null,/);
     }
     const registry = readFileSync("lib/export/resource-registry.ts", "utf8");
-    expect(registry).toMatch(/client_intake_forms:\s*\{\s*kind: "pending",\s*ticket: "TRUTH-01B"/);
+    expect(registry).toMatch(/client_intake_forms:\s*\{\s*kind: "exported",\s*file: "client_intake_forms\.csv"/);
+    expect(registry).toMatch(/questionnaire_snapshot:\s*\{\s*headers: \["questionnaire_version"\]/);
   });
 });

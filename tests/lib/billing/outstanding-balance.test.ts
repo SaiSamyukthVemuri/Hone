@@ -185,3 +185,26 @@ describe("quoteIsCurrentPrice (OPS ruling, #1356)", () => {
     expect(outstandingForAppointment({ ...base, quoteCents: 10000, cards: [], settlements: [cash], quoteIsCurrentPrice: true } as never)).toEqual({ kind: "paid" });
   });
 });
+describe("0446: a taxed visit is owed the quote plus its tax, against money collected tax included", () => {
+  const taxed = { ...base, quoteCents: 8000 };
+  it("$75.00 cash on an $80.00 visit at 10% still owes $13.00 ($88.00 - $75.00)", () => {
+    expect(outstandingForAppointment({ ...taxed, settlements: [{ method: "paid_cash", amountCents: 7500, taxCents: 682, taxRateMilliPct: 10000 }] }))
+      .toMatchObject({ kind: "owed", outstandingCents: 1300, quoteCents: 8000, quoteTaxCents: 800, collectedCents: 7500 });
+  });
+  it("exactly $88.00 collected is paid", () => {
+    expect(outstandingForAppointment({ ...taxed, settlements: [{ method: "paid_cash", amountCents: 8800, taxCents: 800, taxRateMilliPct: 10000 }] }))
+      .toEqual({ kind: "paid" });
+  });
+  it("a recorded still-owes at 10% is owed with its tax", () => {
+    expect(outstandingForAppointment({ ...taxed, settlements: [{ method: "still_owes", amountCents: 8800, taxCents: 800, taxRateMilliPct: 10000 }] }))
+      .toMatchObject({ kind: "owed", outstandingCents: 8800 });
+  });
+  it("tax recorded without a readable rate is never guessed", () => {
+    expect(outstandingForAppointment({ ...taxed, settlements: [{ method: "paid_cash", amountCents: 7500, taxCents: 682, taxRateMilliPct: null }] }))
+      .toEqual({ kind: "amount_unavailable" });
+  });
+  it("an untaxed settlement keeps today's comparison", () => {
+    expect(outstandingForAppointment({ ...taxed, settlements: [{ method: "paid_cash", amountCents: 7500 }] }))
+      .toMatchObject({ kind: "owed", outstandingCents: 500, quoteTaxCents: 0 });
+  });
+});

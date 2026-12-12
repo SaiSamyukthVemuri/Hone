@@ -60,6 +60,8 @@ export function postcareSubject(studioName: string, bookingReference: string): s
 export const POSTCARE_PREVIEW_REFERENCE = "(booking reference)";
 
 export function buildPostcareEmail(p: PostcareEmailInputs): PostcareEmail {
+  // Security: the column has no database check, so only a web address becomes a link.
+  const reviewUrl = p.reviewUrl && /^https?:\/\/\S+$/i.test(p.reviewUrl) ? p.reviewUrl : null;
   const studioLine = p.practitionerName
     ? `${p.practitionerName} at ${p.studioName}`
     : p.studioName;
@@ -120,7 +122,7 @@ export function buildPostcareEmail(p: PostcareEmailInputs): PostcareEmail {
       )}">${escapeHtml(p.studioEmail)}</a></p>`,
     );
   }
-  if (p.reviewUrl) {
+  if (reviewUrl) {
     const promptCopy =
       p.reviewPromptText && p.reviewPromptText.trim().length > 0
         ? p.reviewPromptText.trim()
@@ -128,7 +130,7 @@ export function buildPostcareEmail(p: PostcareEmailInputs): PostcareEmail {
     htmlSections.push(
       `<p style="margin-top:24px;font-size:14px;">${escapeHtml(
         promptCopy,
-      )} <a href="${escapeHtml(p.reviewUrl)}">Leave a review</a>.</p>`,
+      )} <a href="${escapeHtml(reviewUrl)}">Leave a review</a>.</p>`,
     );
   }
 
@@ -170,12 +172,12 @@ export function buildPostcareEmail(p: PostcareEmailInputs): PostcareEmail {
   if (p.studioEmail && p.studioEmail.trim().length > 0) {
     textSections.push(`Contact: ${p.studioEmail}`);
   }
-  if (p.reviewUrl) {
+  if (reviewUrl) {
     const promptCopy =
       p.reviewPromptText && p.reviewPromptText.trim().length > 0
         ? p.reviewPromptText.trim()
         : "If you had a good experience, reviews help small businesses";
-    textSections.push("", `${promptCopy}: ${p.reviewUrl}`);
+    textSections.push("", `${promptCopy}: ${reviewUrl}`);
   }
   textSections.push("", `Booking reference: ${p.bookingReference.trim()}`);
   const text = textSections.join("\n");

@@ -37,7 +37,7 @@ async function seed(
        (id, name, owner_email, timezone, buffer_minutes, slug,
         public_booking_horizon_months, cancellation_policy_text)
      values ($1,$2,$3,'UTC',15,$4,3,$5)`,
-    [studioId, `Atom ${label}`, email, `${label}-${studioId.slice(0, 8)}`, opts.policy ?? null],
+    [studioId, `Atom ${label}`, email, `${label}-${studioId.slice(0, 8)}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), opts.policy ?? null],
   );
   await adminQuery(
     `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active)
