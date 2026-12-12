@@ -90,7 +90,7 @@ async function mount(block: Record<string, unknown> | null, firstEntry: Record<s
 }
 const select = () => host!.querySelector<HTMLSelectElement>('[data-testid="modality-select"]')!;
 const optionValues = () => Array.from(select().querySelectorAll("option")).map((o) => o.value);
-const switching = () => panel.props!.convertFromLegacy === true && select().value === "Multiplex";
+const switching = () => (panel.props!.convertFromLegacy as unknown) === true && select().value === "Multiplex";
 const save = () => host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!;
 const notes = () => host!.querySelector<HTMLTextAreaElement>("textarea")!;
 async function choose(value: string) {
