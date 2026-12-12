@@ -502,13 +502,13 @@ export default async function DashboardPage({
     (appt) => {
       const preview = beforeTodayPreviews.get(appt.id) ?? null;
       const linked = sessionByAppointment.get(appt.id) ?? null;
-      const charting: TodayCharting = linked
-        ? linked.hasChartedArea
-          ? "charted"
-          : "started"
+      const charting: TodayCharting = linked?.hasChartedArea
+        ? "charted"
         : appt.status === "completed"
           ? "needs"
-          : "none";
+          : linked
+            ? "started"
+            : "none";
       const intakeStatus = intakeByClient.get(appt.client_id) ?? null;
       const intake: TodayIntake = intakeStatus ?? "none";
       return {

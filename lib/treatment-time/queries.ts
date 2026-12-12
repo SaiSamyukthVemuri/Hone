@@ -73,7 +73,8 @@ export async function getTotalTreatmentTime(
   studioId: string,
   clientId: string,
 ): Promise<TotalTreatmentTime> {
-  const rows = await loadElectrolysisRows(studioId, clientId);
+  // Constraint: an empty chart is not a treatment, so it is not counted.
+  const rows = (await loadElectrolysisRows(studioId, clientId)).filter((r) => r.blocks.length > 0);
   let totalMinutes = 0;
   for (const r of rows) totalMinutes += sumMinutesForRow(r);
   const lastSessionAt = rows.length > 0 ? rows[0].started_at : null;
@@ -164,6 +165,7 @@ export async function getActualMinutesForPlans(
     if (!r.treatment_plan_id) continue;
     const cur = result.get(r.treatment_plan_id);
     if (!cur) continue;
+    if (!(r.blocks ?? []).some((b) => b.deleted_at == null)) continue;
     cur.sessionCount += 1;
     for (const b of r.blocks ?? []) {
       if (b.deleted_at != null) continue;
@@ -191,9 +193,9 @@ export async function getTreatmentTimeContextForEmail(
     throw new Error(`Failed to load treatment time context: ${dbErrorCode(error)}`);
   }
   let totalMinutes = 0;
-  const rows = (data ?? []) as unknown as Array<{
+  const rows = ((data ?? []) as unknown as Array<{
     blocks: Array<{ minutes_performed: number | null; deleted_at: string | null }>;
-  }>;
+  }>).filter((r) => (r.blocks ?? []).some((b) => b.deleted_at == null));
   for (const r of rows) {
     for (const b of r.blocks ?? []) {
       if (b.deleted_at != null) continue;

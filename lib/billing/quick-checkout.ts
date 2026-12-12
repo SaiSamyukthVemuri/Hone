@@ -45,6 +45,7 @@ export type QuickCheckoutContext =
       reason: string;
       clientId: string | null;
       retryable?: true;
+      noChart?: true;
       settlement: AppointmentSettlementContext | null;
     };
 
@@ -146,6 +147,7 @@ export async function resolveQuickCheckoutContext(
       reason:
         "No treatment session for this appointment yet, so a card charge is not available.",
       clientId,
+      noChart: true,
       settlement: { ...settlement, currency: jurisdiction?.ok ? jurisdiction.jurisdiction.currency : null },
     };
   }

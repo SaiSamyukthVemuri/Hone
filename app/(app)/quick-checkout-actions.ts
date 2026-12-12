@@ -5,6 +5,8 @@ import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction
 import { getAppointmentPaymentStates, type AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { loadCardOnFileForStudio, resolveCardOnFileStatus, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import { createClient } from "@/lib/supabase/server";
+import { revalidatePath } from "next/cache";
+import { ensureCheckoutChart, type CheckoutChartResult } from "@/lib/billing/checkout-chart";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import {
   resolveQuickCheckoutContext,
@@ -35,6 +37,25 @@ export async function getQuickCheckoutContextAction(
     appointmentId: typeof appointmentId === "string" ? appointmentId : "",
   });
   return { ...ctx, isOwner: practitioner.role === "owner" };
+}
+
+export async function openCheckoutChartAction(appointmentId: string): Promise<CheckoutChartResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return { ok: false, reason: "Only the studio owner can take payment." };
+  if (typeof appointmentId !== "string" || !appointmentId) return { ok: false, reason: "Appointment not found in this studio." };
+  const { data: appt, error } = await (await createClient())
+    .from("appointments").select("client_id").eq("studio_id", studio.id).eq("id", appointmentId).maybeSingle();
+  if (error) return { ok: false, reason: "Card status could not be verified." };
+  const clientId = (appt as { client_id?: string | null } | null)?.client_id ?? null;
+  // Constraint: a chart is opened from checkout only for a client whose saved card is on file.
+  const card = clientId ? resolveCardOnFileStatus(await loadCardOnFileForStudio(studio.id, [clientId]), clientId) : null;
+  if (card !== "card_on_file") return { ok: false, reason: card === "no_card" ? "This client has no saved card." : "Card status could not be verified." };
+  const result = await ensureCheckoutChart({ studioId: studio.id, practitionerId: practitioner.id, appointmentId });
+  if (result.ok && result.created) {
+    revalidatePath("/dashboard");
+    revalidatePath(`/calendar/${appointmentId}`);
+  }
+  return result;
 }
 
 export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
