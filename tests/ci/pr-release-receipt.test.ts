@@ -258,7 +258,6 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(order.orderClass(`${HEADER}\n${APPLY_FIRST_LINE}\nbegin;`)).toBe("apply_first");
       expect(order.orderClass(`${APPLY_FIRST_LINE}\n${HEADER}\nbegin;`)).toBe("apply_first");
       expect(order.orderClass(`-- ORDER: app-independent\n${HEADER}\nbegin;`)).toBe("deploy_first_compatible");
-      expect(order.orderClass("-- ORDER: deploy first compatible\nbegin;")).toBe("deploy_first_compatible");
       expect(order.orderClass("-- deploy-first-compatible, no label\nbegin;")).toBe(null);
       expect(order.orderClass(`begin;\n${HEADER}\n`)).toBe(null);
     });
@@ -297,6 +296,38 @@ describe("G1: PR-time pending-release receipt", () => {
       const files = { ...proofFiles(), "tests/sms/unrelated.test.ts": "// nothing about this migration\n" };
       const v = run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: { ...proofs(), partial_rollout: ["tests/sms/unrelated.test.ts"] } }), files);
       expect(reason(v)).toMatch(/partial_rollout.*0460/);
+    });
+    it("a proof whose path names the version but whose content does not is refused", () => {
+      const files = { ...proofFiles(), [T("partial-rollout")]: "// nothing proven here\n" };
+      expect(reason(run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: proofs() }), files))).toMatch(/partial_rollout names no test whose content mentions 0460/);
+    });
+    it.each([
+      ["a .spec.ts under tests/ that vitest never collects", "tests/sms/send-window-0460.spec.ts"],
+      ["a plain .test.ts under tests/db/ that neither vitest config collects", "tests/db/send-window-0460.test.ts"],
+      ["a .test.ts under e2e/ that the browser lanes do not run", "e2e/send-window-0460.test.ts"],
+      ["a file outside every test root", "e2e-other/send-window-0460.spec.ts"],
+    ])("a proof that no test runner collects is refused: %s", (_n, file) => {
+      const v = run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: { ...proofs(), consent: [file] } }), { ...proofFiles(), [file]: "// proves 0460\n" });
+      expect(reason(v)).toMatch(/is not a test file the runners collect/);
+    });
+    it.each(["tests/db/send-window-0460.db.test.ts", "e2e/send-window-0460.spec.ts", "e2e-mobile/send-window-0460.spec.ts", "e2e-payment/send-window-0460.spec.ts", "e2e-google/send-window-0460.spec.ts"])("a proof the runners collect is accepted: %s", (file) => {
+      const v = run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: { ...proofs(), consent: [file] } }), { ...proofFiles(), [file]: "// proves 0460\n" });
+      expect(reason(v)).toBe("ok");
+    });
+    it("the collected-file rule matches the runner configs it encodes", () => {
+      const vitest = readFileSync(path.join(ROOT, "vitest.config.ts"), "utf8");
+      expect(vitest).toMatch(/include: \["tests\/\*\*\/\*\.test\.ts"\]/);
+      expect(vitest).toMatch(/exclude: \[[^\]]*"tests\/db\/\*\*"/);
+      expect(readFileSync(path.join(ROOT, "vitest.db.config.ts"), "utf8")).toMatch(/include: \["tests\/db\/\*\*\/\*\.db\.test\.ts"\]/);
+      const dirs = readdirSync(ROOT).filter((f) => /^playwright(\.[\w-]+)?\.config\.ts$/.test(f)).map((f) => /testDir: "\.\/([\w-]+)"/.exec(readFileSync(path.join(ROOT, f), "utf8"))?.[1]).filter(Boolean);
+      expect([...new Set(dirs)].sort()).toEqual(["e2e", "e2e-google", "e2e-mobile", "e2e-payment"]);
+    });
+    it("the header must be spelled exactly: a loose variant is no ORDER header at all", () => {
+      expect(order.orderClass("-- ORDER: Deploy First Compatible, trust me\nbegin;")).toBe(null);
+      expect(order.orderClass("-- ORDER: deploy first compatible\nbegin;")).toBe(null);
+      expect(order.orderClass(`-- note\n  ${HEADER}  \nbegin;`)).toBe("deploy_first_compatible");
+      const loose = SMS.replace(HEADER, "-- ORDER: deploy-first-compatible");
+      expect(reason(run(M460, loose, dfc(M460, { deploy_first_compatible_proofs: proofs() })))).toMatch(/has no ORDER header/);
     });
     it("the receipt value without the header is refused", () => {
       const plain = SMS.replace(HEADER, "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)");

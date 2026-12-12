@@ -475,6 +475,20 @@ describe("deploy-first-compatible: the production-apply evidence gate", () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(why as RegExp);
   });
+  it.each([
+    ["a proof whose path names 0460 but whose content does not", { ...proofs(), partial_rollout: [T("partial_rollout")] }, { ...proofFiles(), [T("partial_rollout")]: "// nothing\n" }, /partial_rollout names no test whose content mentions 0460/],
+    ["an uncollected .spec.ts under tests/", { ...proofs(), consent: ["tests/sms/x-0460.spec.ts"] }, { ...proofFiles(), "tests/sms/x-0460.spec.ts": "// proves 0460\n" }, /x-0460\.spec\.ts is not a test file the runners collect/],
+    ["an uncollected plain .test.ts under tests/db/", { ...proofs(), consent: ["tests/db/x-0460.test.ts"] }, { ...proofFiles(), "tests/db/x-0460.test.ts": "// proves 0460\n" }, /x-0460\.test\.ts is not a test file the runners collect/],
+  ])("refuses %s", (_n, p, files, why) => {
+    const r = gate(dfcPr(dfcReceipt({ deploy_first_compatible_proofs: p }), SMS, files));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(why);
+  });
+  it("refuses a loose spelling of the header as no ORDER header", () => {
+    const r = gate(dfcPr({}, SMS.replace(HEADER, "-- ORDER: Deploy First Compatible, trust me")));
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/"0460_sms_send_window\.sql" has no ORDER header/);
+  });
   it("refuses deploy_first_compatible when no changed migration carries the header", () => {
     const r = gate(dfcPr({}, INDEPENDENT));
     expect(r.code).toBe(1);
@@ -567,7 +581,7 @@ describe("deploy-first-compatible: the production-apply evidence gate", () => {
       ...readdirSync(dir).filter((f) => f.endsWith(".sql")).map((f) => readFileSync(path.join(dir, f), "utf8"))];
     expect(corpus.map((t) => inline.orderClass(t))).toEqual(corpus.map((t) => order.orderClass(t)));
     expect(corpus.map((t) => inline.touchesSmsOrConsent(t))).toEqual(corpus.map((t) => order.touchesSmsOrConsent(t)));
-    expect(corpus.slice(0, 9).map((t) => inline.orderClass(t))).toEqual(["deploy_first_compatible", "deploy_first_compatible", null, "apply_first", "app_independent", "apply_first", "deploy_first_compatible", "deploy_first_compatible", null]);
+    expect(corpus.slice(0, 9).map((t) => inline.orderClass(t))).toEqual(["deploy_first_compatible", "deploy_first_compatible", null, "apply_first", "app_independent", "apply_first", "deploy_first_compatible", null, null]);
   });
   it("the proof kinds and the test-file rule are pinned once in the gate and equal the helper's", () => {
     expect(SCRIPT).toContain(`const PROOF_KINDS = ${JSON.stringify(order.PROOF_KINDS)};`);
