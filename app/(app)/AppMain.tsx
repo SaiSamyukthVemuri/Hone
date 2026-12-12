@@ -12,7 +12,9 @@ export function AppMain({ children }: { children: React.ReactNode }) {
   const wide = calendarUsesFullWidth(pathname);
   const contained = path === "/dashboard" || path === "/clients" || path === "/records" || path === WAITLIST_PATH
     ? "mx-auto max-w-[86rem] px-4 py-6 md:px-8 md:py-8"
-    : APP_MAIN_NORMAL;
+    : isClientProfilePath(path)
+      ? CLIENT_PROFILE_MAIN
+      : APP_MAIN_NORMAL;
 
   return (
     <>
@@ -22,6 +24,14 @@ export function AppMain({ children }: { children: React.ReactNode }) {
       </main>
     </>
   );
+}
+
+export const CLIENT_PROFILE_MAIN = "mx-auto max-w-[1290px] px-4 py-6 md:px-8 md:py-8";
+
+const CLIENT_PROFILE_RE = /^\/clients\/(?!(?:new|groups)$)[^/]+$/;
+
+function isClientProfilePath(path: string | undefined): boolean {
+  return path !== undefined && CLIENT_PROFILE_RE.test(path);
 }
 
 function ScrollPaddingBelowHeader() {

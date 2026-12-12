@@ -1,20 +1,16 @@
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
-import { SectionLabel } from "@/components/ui/section-label";
+import { ProfilePanel } from "@/components/profile-panel";
 import type { BeforeToday } from "@/lib/sessions/before-today";
 
 export function NeedsAttention({ briefing }: { briefing: Pick<BeforeToday, "unavailable" | "reminders"> }) {
   return (
-    <section data-testid="profile-needs-attention" className="flex flex-col gap-3 rounded-lg border border-line p-5">
-      <div>
-        <SectionLabel as="h2">Needs attention</SectionLabel>
-        <p className="mt-0.5 text-xs text-fg-muted">Record reminders</p>
-      </div>
+    <ProfilePanel side testId="profile-needs-attention" title="Needs attention" description="Record reminders">
       {briefing.unavailable && <ClinicalUnavailableNotice testId="needs-attention-unavailable" />}
       {briefing.reminders.length > 0 ? (
         <ul className="flex flex-col divide-y divide-line">
           {briefing.reminders.map((r) => (
-            <li key={r} className="flex items-start gap-2 py-2 text-sm text-fg first:pt-0 last:pb-0">
-              <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-500" />
+            <li key={r} className="flex items-start gap-2 py-2.5 text-[13px] text-fg first:pt-0 last:pb-0">
+              <AlertIcon />
               <span className="min-w-0 break-words">{r}</span>
             </li>
           ))}
@@ -22,6 +18,16 @@ export function NeedsAttention({ briefing }: { briefing: Pick<BeforeToday, "unav
       ) : (
         !briefing.unavailable && <p className="text-sm text-fg-muted">Nothing needs attention.</p>
       )}
-    </section>
+    </ProfilePanel>
+  );
+}
+
+function AlertIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="mt-0.5 size-3.5 shrink-0 text-amber-600" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 8v4" />
+      <path d="M12 16h.01" />
+    </svg>
   );
 }

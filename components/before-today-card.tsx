@@ -1,6 +1,7 @@
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionLabel } from "@/components/ui/section-label";
+import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
 import { cx } from "@/components/ui/control-base";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import type { BeforeToday } from "@/lib/sessions/before-today";
@@ -25,15 +26,19 @@ export function RememberToday({
   className?: string;
 }) {
   return (
-    <div data-testid="remember-today" className={cx("rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40", className)}>
-      <SectionLabel
-        as="h3"
-        tone="inherit"
-        className="text-blue-800 dark:text-blue-300"
-      >
-        Remember today
-      </SectionLabel>
-      <div className="mt-1.5 flex flex-col gap-1 text-sm text-blue-950 dark:text-blue-100">
+    <div data-testid="remember-today" className={cx("flex min-w-0 flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionLabel
+          as="h3"
+          tone="inherit"
+          className="inline-flex items-center gap-1.5 font-semibold text-info-fg dark:text-blue-300"
+        >
+          <BookmarkIcon />
+          Remember for today
+        </SectionLabel>
+        <span className="text-[11px] text-info-fg/80 dark:text-blue-300/80">Next-visit reminder</span>
+      </div>
+      <div className="flex flex-col gap-1 text-sm text-blue-950 dark:text-blue-100">
         {briefing.unavailable ? (
           <ClinicalUnavailableNotice testId="remember-today-unavailable" />
         ) : !briefing.hasHistory ? (
@@ -200,7 +205,13 @@ export function BeforeTodayCard({
         </div>
       )}
 
-      {importedMemory?.hasItems && (
+      {importedMemory?.hasItems && <ImportedMemoryBlock importedMemory={importedMemory} />}
+    </section>
+  );
+}
+
+function ImportedMemoryBlock({ importedMemory }: { importedMemory: ImportedMemoryList }) {
+  return (
         <div className="rounded-md border border-amber-200 bg-amber-50/60 px-4 py-3 dark:border-amber-900 dark:bg-amber-950/30">
           <SectionLabel size="caption" as="h3">Imported treatment memory</SectionLabel>
           <p className="mt-1 text-xs text-neutral-500">
@@ -270,7 +281,23 @@ export function BeforeTodayCard({
             Review against the original record if needed.
           </p>
         </div>
-      )}
+  );
+}
+
+export function ImportedTreatmentMemoryPanel({ importedMemory }: { importedMemory: ImportedMemoryList }) {
+  if (!importedMemory.hasItems) return null;
+  return (
+    <section data-testid="profile-imported-memory" className={`${PROFILE_PANEL} flex flex-col`}>
+      <ProfilePanelHeading title="Earlier history" description="Treatment records brought into Hone" />
+      <ImportedMemoryBlock importedMemory={importedMemory} />
     </section>
+  );
+}
+
+function BookmarkIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+    </svg>
   );
 }

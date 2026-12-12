@@ -24,11 +24,11 @@ export function ClientBudgetCardUnavailable({ draft = null }: { draft?: StoredNo
   return (
     <section
       aria-labelledby="client-budget-heading"
-      className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+      className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4"
     >
       <h2
         id="client-budget-heading"
-        className="text-sm font-medium uppercase tracking-wider text-neutral-500"
+        className="text-[15px] font-semibold tracking-tight text-fg"
       >
         Budget
       </h2>
@@ -132,7 +132,7 @@ export function ClientBudgetCard({
         setBusy(true);
       }}
       aria-labelledby="client-budget-heading"
-      className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4"
     >
       <input type="hidden" name="client_id" value={clientId} />
       <input type="hidden" name="budget_level" value={level ?? ""} />
@@ -142,7 +142,7 @@ export function ClientBudgetCard({
       <header className="flex flex-col gap-1">
         <h2
           id="client-budget-heading"
-          className="text-sm font-medium uppercase tracking-wider text-neutral-500"
+          className="text-[15px] font-semibold tracking-tight text-fg"
         >
           Budget
         </h2>

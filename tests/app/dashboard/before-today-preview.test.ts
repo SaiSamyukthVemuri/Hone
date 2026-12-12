@@ -98,9 +98,10 @@ describe("compactBeforeToday", () => {
   });
 });
 describe("placement + reuse", () => {
-  it("preview is NOT in the snapshot metric cards; full card stays on the Overview", () => {
+  it("preview is NOT in the snapshot metric cards; the Overview keeps the briefing (Remember for today and its reminders)", () => {
     expect(SNAPSHOT).not.toMatch(/BeforeToday|Remember:/);
-    expect(OVERVIEW).toMatch(/<BeforeTodayCard/);
+    expect(OVERVIEW).toMatch(/<RememberToday briefing=\{beforeToday\}/);
+    expect(OVERVIEW).toMatch(/<NeedsAttention briefing=\{beforeToday\}/);
   });
   it("the preview reuses the exact PR #211 pipeline (no duplicated rules)", () => {
     for (const fn of [

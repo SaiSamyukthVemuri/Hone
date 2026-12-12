@@ -390,7 +390,8 @@ describe("the client profile preserves both session_blocks read errors", () => {
     expect(PAGE_CODE).toMatch(
       /if \(needsLastTreatment && recentSessions\.length > 0\) \{/,
     );
-    expect(PAGE_CODE).toMatch(/if \(isOverview && sessions\.length > 0\) \{/);
+    // The charted-sessions stat sits above the tabs, so the intelligence read serves every tab.
+    expect(PAGE_CODE).toMatch(/if \(sessions\.length > 0\) \{/);
     expect(PAGE_CODE).not.toMatch(/service_role|createServiceClient/);
   });
 });

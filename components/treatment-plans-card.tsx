@@ -154,8 +154,8 @@ export function TreatmentPlansCard({
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
+    <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
+      <h2 className="text-lg font-semibold tracking-tight text-fg">
         Treatment plans
       </h2>
 

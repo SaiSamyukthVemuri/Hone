@@ -80,8 +80,6 @@ const liveRegion = (html: string) => {
   return spoken[0] ?? "";
 };
 const markCount = (html: string) => (html.match(/animate-spin/g) ?? []).length;
-const selectDisabled = (html: string) =>
-  /\sdisabled(?:=""|\s|$)/.test(html.match(/<select([^>]*)>/)?.[1] ?? "");
 const find = (html: string, label: string) =>
   tabs(html).find((t) => t.label === label);
 describe("UI-01D: the current tab stays truthful", () => {
@@ -196,13 +194,10 @@ describe("UI-01D: a spinner is not the proof, and the mobile control is untouche
     expect(target?.disabled).toBe(false);
     expect(find(html, "Overview")?.ariaCurrent).toBe("page");
   });
-  it("never disables the mobile select mid-flight, so keyboard focus survives (PB-F1)", () => {
+  it("never disables a tab mid-flight, so keyboard focus survives (PB-F1); one row at every width, no select", () => {
     const pendingHtml = render({ pending: true, active: "overview", requested: "sessions" });
-    expect(selectDisabled(pendingHtml)).toBe(false);
-    expect(pendingHtml.match(/<select([^>]*)>/)?.[1]).toMatch(/aria-busy="true"/);
-    const restHtml = render({ pending: false, active: "overview", requested: null });
-    expect(selectDisabled(restHtml)).toBe(false);
-    expect(restHtml.match(/<select([^>]*)>/)?.[1]).not.toMatch(/aria-busy/);
+    expect(pendingHtml).not.toMatch(/<select/);
+    for (const label of ["Overview", "Sessions"]) expect(find(pendingHtml, label)?.disabled).toBe(false);
   });
   it("sticks BELOW the sticky app header, on desktop tabs and the 390 select alike (Codex P2)", () => {
     const html = render({ pending: false, active: "overview", requested: null });
@@ -216,5 +211,15 @@ describe("UI-01D: a spinner is not the proof, and the mobile control is untouche
     expect(src).toMatch(/top < headerHeight/);
     const layout = readFileSync("app/(app)/layout.tsx", "utf8");
     expect(layout).toMatch(/<header className="sticky top-0 z-30/);
+  });
+});
+describe("the scrolling tab row keeps its tab semantics", () => {
+  it("one tablist, one tab per section, and only the active tab is aria-selected", () => {
+    const html = render({ pending: false, active: "notes", requested: null });
+    expect(html.match(/role="tablist"/g) ?? []).toHaveLength(1);
+    const tabsHtml = html.match(/<button[^>]*role="tab"[^>]*>/g) ?? [];
+    expect(tabsHtml.length).toBeGreaterThanOrEqual(6);
+    expect(tabsHtml.filter((t) => /aria-selected="true"/.test(t))).toHaveLength(1);
+    expect(find(html, "Notes")?.ariaCurrent).toBe("page");
   });
 });

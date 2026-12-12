@@ -98,14 +98,14 @@ export function ClientPersonalNotesEditor({
   return (
     <form
       action={formAction}
-      className="flex flex-col gap-5 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+      className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]"
     >
       <input type="hidden" name="client_id" value={clientId} />
 
       <section className="flex flex-col gap-2">
         <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
+            <h2 className="text-lg font-semibold tracking-tight text-fg">
               Personal notes
             </h2>
             <p className="text-xs text-neutral-500">

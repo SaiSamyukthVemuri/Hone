@@ -1,3 +1,4 @@
+import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import type {
@@ -82,16 +83,13 @@ export function TreatmentIntelligenceCard({
 }) {
   const o = intelligence.overall;
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <header>
-        <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-          Treatment Intelligence
-        </h2>
-        <p className="mt-1 text-xs text-neutral-500">
-          Based on recorded treatment areas and session history. Use
-          professional judgment. This summary reflects recorded history only.
-        </p>
-      </header>
+    <section data-testid="profile-treatment-intelligence" className={`${PROFILE_PANEL} flex flex-col gap-4`}>
+      <div className="-mb-4">
+        <ProfilePanelHeading
+          title="Treatment intelligence"
+          description="Based on recorded treatment areas and session history. Use professional judgment. This summary reflects recorded history only."
+        />
+      </div>
 
       {unavailable ? (
         <ClinicalUnavailableNotice testId="treatment-intelligence-unavailable" />

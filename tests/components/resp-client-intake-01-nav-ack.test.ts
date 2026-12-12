@@ -54,11 +54,12 @@ describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
       expect(rawInternal, `${file} still has a raw internal <a>`).toEqual([]);
     }
   });
-  it("the client profile keeps its ONE legitimate raw anchor — tel:", () => {
+  it("the client profile has no raw anchor; its contact links (mailto:, tel:) live in Client information", () => {
     const code = codeOnly(read(PROFILE));
-    expect(code).toContain("telHref(");
-    const anchors = code.match(/<a\b/g) ?? [];
-    expect(anchors).toHaveLength(1);
+    expect(code.match(/<a\b/g) ?? []).toHaveLength(0);
+    const info = codeOnly(read("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx"));
+    expect(info).toContain("telHref(");
+    for (const m of info.matchAll(/<a\b[^>]*?href=\{([^}]*)\}/g)) expect(m[1]).toMatch(/^`mailto:|^telHref\(/);
   });
 });
 describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {

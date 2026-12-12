@@ -252,9 +252,9 @@ function KindCard({
   }, [scope, clientId, section.kind]);
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800 md:p-5">
+    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
       <header className="flex flex-col gap-0.5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
+        <h2 className="text-lg font-semibold tracking-tight text-fg">
           {section.label}
         </h2>
         <p className="text-xs text-neutral-500">{section.description}</p>

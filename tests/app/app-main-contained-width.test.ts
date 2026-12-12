@@ -28,7 +28,15 @@ describe("AppMain: which pages get the wider contained column", () => {
     expect(layoutAt("/settings-help")).toEqual({ width: "contained", wideColumn: false });
   });
   it("a detail page keeps the default column", () => {
-    expect(layoutAt("/clients/some-client-id")).toEqual({ width: "contained", wideColumn: false });
     expect(layoutAt("/records/print")).toEqual({ width: "contained", wideColumn: false });
+    expect(layoutAt("/clients/new")).toEqual({ width: "contained", wideColumn: false });
+    expect(layoutAt("/clients/groups")).toEqual({ width: "contained", wideColumn: false });
+    expect(layoutAt("/clients/some-client-id/edit")).toEqual({ width: "contained", wideColumn: false });
+  });
+  it("the client profile uses the approved 1290px column", () => {
+    route.pathname = "/clients/some-client-id";
+    const html = renderToStaticMarkup(AppMain({ children: null }) as React.ReactElement);
+    expect(html).toContain("max-w-[1290px]");
+    expect(html).toContain('data-width="contained"');
   });
 });

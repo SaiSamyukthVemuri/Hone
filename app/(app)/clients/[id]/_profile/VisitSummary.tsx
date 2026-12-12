@@ -1,6 +1,6 @@
 import { PendingLink } from "@/components/pending-link";
 import { SectionLabel } from "@/components/ui/section-label";
-import { formatTimeForStudio, localLongDate, type TimeFormat } from "@/lib/booking/tz";
+import { formatLocalDateLabel, formatTimeForStudio, localDateString, type TimeFormat } from "@/lib/booking/tz";
 import type { LastVisit, NextAppointment } from "@/lib/clients/profile-visits";
 
 type Props = {
@@ -8,6 +8,7 @@ type Props = {
   lastVisit: LastVisit | null;
   lastChartedAt: string | null;
   lastChartedSessionId: string | null;
+  lastChartedDetail?: string | null;
   lastChartedUnavailable?: boolean;
   next: NextAppointment | null;
   chartedSessions: number;
@@ -16,20 +17,26 @@ type Props = {
   timeFormat: TimeFormat;
 };
 
-function when(iso: string, tz: string, format: TimeFormat): string {
-  const d = new Date(iso);
-  return `${localLongDate(d, tz)}, ${formatTimeForStudio(d, tz, format)}`;
+function day(iso: string, tz: string): string {
+  return formatLocalDateLabel(localDateString(new Date(iso), tz));
 }
 
-const CELL = "flex min-w-0 flex-col gap-1 bg-surface px-4 py-3.5";
-const VALUE = "text-base font-semibold tracking-tight text-fg";
-const EMPTY = "text-base font-medium text-fg-muted";
+function time(iso: string, tz: string, format: TimeFormat): string {
+  return formatTimeForStudio(new Date(iso), tz, format);
+}
+
+const CELL = "flex min-w-0 flex-col bg-surface px-3 py-3 md:px-[17px] md:py-3.5 min-h-[71px] md:min-h-[78px]";
+const VALUE = "mt-1 text-sm font-semibold leading-snug tracking-tight text-fg md:text-[15px]";
+const LINKED = `${VALUE} block underline-offset-2 hover:underline [overflow-wrap:anywhere]`;
+const EMPTY = "mt-1 text-sm font-semibold leading-snug text-fg-muted md:text-[15px]";
+const SUB = "mt-0.5 text-[11px] leading-snug text-fg-muted [overflow-wrap:anywhere]";
 
 export function VisitSummary({
   clientId,
   lastVisit,
   lastChartedAt,
   lastChartedSessionId,
+  lastChartedDetail = null,
   lastChartedUnavailable = false,
   next,
   chartedSessions,
@@ -45,18 +52,25 @@ export function VisitSummary({
   return (
     <section
       aria-label="Visits"
-      className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4"
+      data-testid="profile-visit-stats"
+      className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-[1fr_1fr_1fr_.76fr]"
     >
       <div data-testid="profile-last-visit" className={CELL}>
         <SectionLabel as="h2" size="caption">
           Last visit
         </SectionLabel>
         {lastVisit && lastVisitHref ? (
-          <PendingLink href={lastVisitHref} className={`${VALUE} block underline-offset-2 hover:underline [overflow-wrap:anywhere]`}>
-            {when(lastVisit.at, timezone, timeFormat)}
-          </PendingLink>
+          <>
+            <PendingLink href={lastVisitHref} className={LINKED}>
+              {day(lastVisit.at, timezone)}
+            </PendingLink>
+            <p className={SUB}>{time(lastVisit.at, timezone, timeFormat)}</p>
+          </>
         ) : (
-          <p className={EMPTY}>No visit recorded in Hone</p>
+          <>
+            <p className={EMPTY}>No visits</p>
+            <p className={SUB}>No visit recorded in Hone</p>
+          </>
         )}
       </div>
       <div data-testid="profile-last-charted-treatment" className={CELL}>
@@ -64,18 +78,24 @@ export function VisitSummary({
           Last charted treatment
         </SectionLabel>
         {lastChartedAt && lastChartedSessionId ? (
-          <PendingLink
-            href={`/clients/${clientId}/sessions/${lastChartedSessionId}`}
-            className={`${VALUE} block underline-offset-2 hover:underline [overflow-wrap:anywhere]`}
-          >
-            {when(lastChartedAt, timezone, timeFormat)}
-          </PendingLink>
+          <>
+            <PendingLink href={`/clients/${clientId}/sessions/${lastChartedSessionId}`} className={LINKED}>
+              {day(lastChartedAt, timezone)}
+            </PendingLink>
+            <p className={SUB}>{lastChartedDetail || time(lastChartedAt, timezone, timeFormat)}</p>
+          </>
         ) : lastChartedUnavailable ? (
-          <p className={EMPTY} data-testid="profile-last-charted-unavailable">
-            Unavailable
-          </p>
+          <>
+            <p className={EMPTY} data-testid="profile-last-charted-unavailable">
+              Unavailable
+            </p>
+            <p className={SUB}>Treatment history could not be read</p>
+          </>
         ) : (
-          <p className={EMPTY}>Not recorded</p>
+          <>
+            <p className={EMPTY}>Not charted</p>
+            <p className={SUB}>No charted treatment yet</p>
+          </>
         )}
       </div>
       <div data-testid="profile-next-appointment" className={CELL}>
@@ -83,11 +103,17 @@ export function VisitSummary({
           Next appointment
         </SectionLabel>
         {next ? (
-          <PendingLink href={`/calendar/${next.id}`} className={`${VALUE} block underline-offset-2 hover:underline [overflow-wrap:anywhere]`}>
-            {when(next.at, timezone, timeFormat)}
-          </PendingLink>
+          <>
+            <PendingLink href={`/calendar/${next.id}`} className={LINKED}>
+              {day(next.at, timezone)}
+            </PendingLink>
+            <p className={SUB}>{time(next.at, timezone, timeFormat)}</p>
+          </>
         ) : (
-          <p className={EMPTY}>None booked</p>
+          <>
+            <p className={EMPTY}>Not booked</p>
+            <p className={SUB}>No upcoming appointment</p>
+          </>
         )}
       </div>
       <div data-testid="profile-charted-sessions" className={CELL}>
@@ -99,6 +125,7 @@ export function VisitSummary({
         ) : (
           <p className={`${VALUE} tabular-nums`}>{chartedSessions}</p>
         )}
+        <p className={SUB}>Recorded history</p>
       </div>
     </section>
   );
