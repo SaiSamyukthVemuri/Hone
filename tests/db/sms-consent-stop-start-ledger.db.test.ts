@@ -12,8 +12,9 @@ const FNS = [
   "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])",
   "public.record_sms_provider_stop(text, text, jsonb, text, text[])",
   "public.sms_stop_event_state(text, jsonb, text)",
+  "public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[])",
 ];
-const LEDGER_TABLES = ["public.sms_consent_events", "public.sms_keyword_events", "public.sms_inbound_receipts"];
+const LEDGER_TABLES = ["public.sms_consent_events", "public.sms_keyword_events", "public.sms_inbound_receipts", "public.sms_stop_holds"];
 const WORDING = "Text me appointment confirmations and reminders from Harness.\nMsg & data rates may apply.";
 const VERSION = "appointment_sms_consent_v3";
 const BOTH = "{appointment_confirmations,appointment_reminders}";
@@ -95,7 +96,7 @@ describe("grants", () => {
       );
       expect(pub.rows[0]!.x, `${fn} PUBLIC`).toBe(false);
     }
-    for (const fn of ["public.sms_consent_events_guard()", "public.sms_keyword_events_guard()"]) {
+    for (const fn of ["public.sms_consent_events_guard()", "public.sms_keyword_events_guard()", "public.sms_stop_holds_guard()"]) {
       const r = await adminQuery(
         `select has_function_privilege('anon', $1, 'execute') a, has_function_privilege('authenticated', $1, 'execute') u,
                 has_function_privilege('service_role', $1, 'execute') s`,
@@ -110,6 +111,8 @@ describe("grants", () => {
         "select * from public.sms_consent_events",
         "select * from public.sms_keyword_events",
         "insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source) values (null, '+16045550199', 'start', 'twilio_inbound')",
+        "select * from public.sms_stop_holds",
+        "delete from public.sms_stop_holds",
       ]) {
         await expect(asRole(role, (q) => q(sql))).rejects.toMatchObject({ code: "42501" });
       }
@@ -507,5 +510,122 @@ describe("0410's one-time backfill: one STOP per stamp time, so a later START ca
         throw ROLLBACK;
       }),
     ).rejects.toBe(ROLLBACK);
+  });
+});
+
+describe("STOP holds: a STOP the ledger could not record still blocks, and a START lifts it once a retry records it (Codex 4900936200)", () => {
+  const sid = () => `SM${randomUUID().replace(/-/g, "")}`;
+  const hold = (messageSid: string | null, heldAt: string, clientIds: string[], entryIds: string[] = []) =>
+    adminQuery(`select public.record_sms_stop_holds($1, $2, $3::uuid[], $4::uuid[]) as n`, [messageSid, heldAt, clientIds, entryIds]).then((r) =>
+      Number(r.rows[0]!.n),
+    );
+  const stamp = (clientId: string, at: string) =>
+    adminQuery(`update public.clients set sms_opted_out_at = $2, sms_opt_out_source = 'twilio_stop' where id = $1 and sms_opted_out_at is null`, [
+      clientId,
+      at,
+    ]);
+  const facts = async (studio: SeededStudio | null, phone: string, rowStopAt: string | null) =>
+    parseSmsPermissionFacts(
+      (await adminQuery(`select public.sms_send_permission_facts($1, $2, $3) as f`, [studio?.studioId ?? null, phone, rowStopAt])).rows[0]!.f,
+    )!;
+  const send = async (c: { e164: string }, rowStopAt: string | null, sender = A_NUM) =>
+    smsSendVerdict(await facts(S, c.e164, rowStopAt), { purpose: "appointment_reminders", sender, rowStopAt });
+  const stopTime = async (messageSid: string) =>
+    new Date(((await adminQuery(`select public.sms_stop_event_state($1) as s`, [messageSid])).rows[0]!.s as { occurred_at: string }).occurred_at).toISOString();
+  async function entry(studio: SeededStudio, phone: string): Promise<string> {
+    const id = randomUUID();
+    await adminTx(async (q) => {
+      await q(`set local session_replication_role = replica`);
+      await q(
+        `insert into public.new_client_waitlist_entries (id, studio_id, name, email, phone, status, source, joined_at, joined_at_provenance)
+         values ($1, $2, 'Hold Row', $3, $4, 'waiting', 'public_booking', now(), 'form')`,
+        [id, studio.studioId, `hold-${id.slice(0, 8)}@harness.local`, phone],
+      );
+    });
+    return id;
+  }
+
+  it("(a) STOP, START, then a STOP whose ledger write fails on every attempt: the held number is refused on every sender, and START cannot lift it", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    const stop1 = sid();
+    await keyword(A_NUM, c.e164, "stop", stop1);
+    const stamp1 = await stopTime(stop1);
+    await stamp(c.id, stamp1);
+    await keyword(A_NUM, c.e164, "start");
+    expect(await send(c, stamp1)).toEqual({ ok: true });
+
+    const stop2 = sid();
+    expect(await hold(stop2, new Date().toISOString(), [c.id])).toBe(1);
+    expect(await hold(stop2, new Date().toISOString(), [c.id])).toBe(0);
+    expect(await send(c, stamp1)).toEqual({ ok: false, reason: "stopped" });
+    expect(await send(c, stamp1, B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("noop");
+    expect(await send(c, stamp1)).toEqual({ ok: false, reason: "stopped" });
+    const waitlistSend = await facts(null, c.e164, null);
+    expect(waitlistSend.keywords.some((k) => k.sender === null && k.stopStands === true)).toBe(true);
+  });
+
+  it("(a) a waitlist-only number with an older lifted stamp is held the same way", async () => {
+    const phone = (await client(T)).e164;
+    const e = await entry(T, phone);
+    expect(await hold(sid(), new Date().toISOString(), [], [e])).toBe(1);
+    expect((await facts(null, phone, null)).keywords.filter((k) => k.sender === null && k.stopStands === true)).toHaveLength(1);
+  });
+
+  it("(b) the first STOP's ledger write fails (row stamped at the request time and held), the retry records it, then START: allowed", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    const stop = sid();
+    const requestTime = new Date(Date.now() - 5_000).toISOString();
+    await hold(stop, requestTime, [c.id]);
+    await stamp(c.id, requestTime);
+    expect(await send(c, requestTime)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(A_NUM, c.e164, "stop", stop)).toBe("recorded");
+    expect(await send(c, requestTime)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
+    expect(await send(c, requestTime)).toEqual({ ok: true });
+  });
+
+  it("(b) STOP, START, a STOP whose first write fails and is held, its retry recorded, then START: allowed again", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    const stop1 = sid();
+    await keyword(A_NUM, c.e164, "stop", stop1);
+    const stamp1 = await stopTime(stop1);
+    await stamp(c.id, stamp1);
+    await keyword(A_NUM, c.e164, "start");
+    const stop2 = sid();
+    await hold(stop2, new Date().toISOString(), [c.id]);
+    expect(await keyword(A_NUM, c.e164, "stop", stop2)).toBe("recorded");
+    expect(await send(c, stamp1)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
+    expect(await send(c, stamp1)).toEqual({ ok: true });
+  });
+
+  it("(d) a hold with no MessageSid never releases: no later STOP or START lifts it", async () => {
+    const c = await client(S);
+    await consent(S, c.id);
+    await hold(null, new Date().toISOString(), [c.id]);
+    await keyword(A_NUM, c.e164, "stop", null);
+    await keyword(A_NUM, c.e164, "start");
+    expect(await send(c, null)).toEqual({ ok: false, reason: "stopped" });
+  });
+
+  it("(e) erasure: deleting the client or the waitlist entry deletes its holds", async () => {
+    const c = await client(S);
+    const e = await entry(S, c.e164);
+    expect(await hold(sid(), new Date().toISOString(), [c.id], [e])).toBe(2);
+    await adminQuery(`delete from public.clients where id = $1`, [c.id]);
+    await adminQuery(`delete from public.new_client_waitlist_entries where id = $1`, [e]);
+    expect((await adminQuery(`select count(*)::int n from public.sms_stop_holds where client_id = $1 or entry_id = $2`, [c.id, e])).rows[0]!.n).toBe(0);
+  });
+
+  it("(f) a hold is never edited, and the writer refuses a missing time or a malformed MessageSid", async () => {
+    const c = await client(S);
+    await hold(sid(), new Date().toISOString(), [c.id]);
+    await expect(adminQuery(`update public.sms_stop_holds set held_at = now() where client_id = $1`, [c.id])).rejects.toMatchObject({ code: "23514" });
+    await expect(hold(sid(), null as unknown as string, [c.id])).rejects.toMatchObject({ code: "22023" });
+    await expect(hold("not a sid!", new Date().toISOString(), [c.id])).rejects.toMatchObject({ code: "22023" });
   });
 });

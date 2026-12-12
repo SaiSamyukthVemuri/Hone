@@ -16,7 +16,7 @@ const SERVICE_FNS = [
   "public.begin_waitlist_sms_reconsent(uuid, uuid, jsonb, text[], text, bytea)",
   "public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb, text[], text, bytea, text, text)",
   "public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text)",
-  "public.waitlist_start_reply_entries(text)",
+  "public.waitlist_start_reply_entries(text, text)",
 ];
 const TABLES = ["public.waitlist_sms_reconsent_attempts", "public.waitlist_sms_reconsent_events"];
 describe("0428 up", () => {
@@ -121,6 +121,11 @@ describe("0428 up", () => {
     expect(code(UP), "review P2 + privacy P3: the START read passes only the facts delivery's rule reads").not.toMatch(/mobile_verified_at/);
     expect(code(UP)).toContain("e.sms_opted_out_at,");
   });
+  it("the START reply read matches the replying phone in SQL, before PostgREST's row cap (review P2)", () => {
+    const fn = UP.slice(UP.indexOf("function public.waitlist_start_reply_entries("), UP.indexOf("-- 4. Writers"));
+    expect(fn).toMatch(/p_sender text,\s+p_phone\s+text\s*\)/);
+    expect(fn).toContain("public.sms_normalized_phone(e.phone) = public.sms_normalized_phone(p_phone)");
+  });
   it("carries an in-file privilege self-check", () => {
     const check = UP.slice(UP.indexOf("-- In-file self-check"));
     for (const name of [...SERVICE_FNS, ...TABLES, "public.waitlist_sms_reconsent_assess(uuid, uuid, jsonb, text[])"]) {
@@ -136,5 +141,11 @@ describe("0428 down", () => {
       expect(DOWN).toContain(`drop function if exists ${fn};`);
     }
     expect(code(DOWN)).not.toMatch(/sms_keyword_events|sms_consent_events|sms_send_permission_facts/);
+  });
+  it("refuses before its first drop while an email-only choice sits at an unpaused studio (the round-trip DB test runs it)", () => {
+    const refusal = DOWN.indexOf("errcode = '55000'");
+    expect(refusal).toBeGreaterThan(0);
+    expect(refusal).toBeLessThan(DOWN.indexOf("\ndrop "));
+    expect(DOWN).toContain("not public.studio_sms_paused(l.studio_id)");
   });
 });
