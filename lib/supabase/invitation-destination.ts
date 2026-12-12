@@ -33,12 +33,10 @@ export async function invitationDestination(
       } catch {
       }
     }
-    if (status?.status === "acceptance_required") {
+    if (status?.status === "acceptance_required" || status?.status === "ambiguous") {
       dest = studio ? "/accept-invitation?studio=" + studio : "/accept-invitation";
     } else if (status?.status === "conflict") {
       dest = "/no-access?reason=invite-conflict";
-    } else if (status?.status === "ambiguous") {
-      dest = "/no-access?reason=invite-ambiguous";
     } else if (
       (status?.status === "linked" || status?.status === "already_linked") &&
       status.role === "receptionist" &&

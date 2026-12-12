@@ -51,6 +51,12 @@ export type GettingStartedSignals = {
   nextStepSignalsAvailable: boolean;
 };
 
+export function isGettingStartedComplete(
+  checklist: Pick<GettingStarted, "autoDone" | "autoTotal">,
+): boolean {
+  return checklist.autoTotal > 0 && checklist.autoDone === checklist.autoTotal;
+}
+
 export function checklistLinkDestination(href: string): string {
   const path = href.split("?")[0];
   if (path === "/calendar") return "calendar";
@@ -516,4 +522,18 @@ export async function getGettingStartedSignals(
     runtimeLivemode: inferStripeLivemode(),
     nextStepSignalsAvailable,
   };
+}
+
+export async function readGettingStartedComplete(
+  studio: { id: string; name: string; slug: string | null },
+  practitionerName: string,
+  opts: { viewerIsOwner: boolean },
+): Promise<boolean> {
+  try {
+    const signals = await getGettingStartedSignals(studio, practitionerName, opts);
+    if (signals.liveTreatmentConsent === null) return false;
+    return isGettingStartedComplete(buildGettingStarted(signals));
+  } catch {
+    return false;
+  }
 }

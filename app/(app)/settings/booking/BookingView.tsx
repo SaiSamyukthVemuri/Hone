@@ -17,6 +17,9 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 import { fieldControlClass } from "@/components/ui/field";
+import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
+import { studioTimezoneOptions } from "@/lib/studios/studio-timezone";
+import { timezoneOptions } from "@/lib/studios/timezone-labels";
 
 function bufferOptionLabel(minutes: number): string {
   if (minutes === 0) return "No buffer";
@@ -90,15 +93,16 @@ export async function BookingView({
           <input type="hidden" name="view" value="window" />
           <FormDirtyGuard name="booking-window" token={Date.now().toString(36)} />
         <div className="grid gap-4 md:grid-cols-3">
-          <label id="timezone" className="flex scroll-mt-24 flex-col gap-1.5">
-            <span className="text-sm font-medium">Timezone</span>
-            <input
+          <div id="timezone" className="flex scroll-mt-24 flex-col gap-1.5">
+            <label htmlFor="timezone-select" className="text-sm font-medium">Timezone</label>
+            <StudioTimezoneSelect
+              id="timezone-select"
               name="timezone"
-              defaultValue={studio.timezone}
-              placeholder="America/Toronto"
+              options={timezoneOptions(studioTimezoneOptions(studio.timezone))}
+              current={studio.timezone}
               className={fieldControlClass({ fullWidth: false })}
             />
-          </label>
+          </div>
           <label
             id="default-duration"
             className="flex scroll-mt-24 flex-col gap-1.5"

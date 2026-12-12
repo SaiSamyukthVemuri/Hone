@@ -93,6 +93,74 @@ export async function expectBlockedOn(pid: number, why: string): Promise<string>
   return seen.lockWait as string;
 }
 
+/**
+ * Prove a statement is parked on a lock, then cancel it.
+ *
+ * For a test whose claim is "this statement BLOCKS": it used to wait out a short
+ * statement_timeout, which costs the whole timeout on every run and only shows
+ * the statement did not finish in time. Seeing the Lock wait is the direct
+ * proof. The cancel then ends the statement with the same SQLSTATE a
+ * statement_timeout raises (57014), so the caller's assertion is unchanged.
+ * Take the pid before sending the statement.
+ */
+export async function cancelOnceBlocked(pid: number, why: string): Promise<void> {
+  await expectBlockedOn(pid, why);
+  const r = await adminQuery(`select pg_cancel_backend($1) as sent`, [pid]);
+  expect(r.rows[0].sent, `${why} — the cancel was not delivered`).toBe(true);
+}
+
+/**
+ * Wait until `pending` settles or backend `pid` parks on a lock, whichever comes
+ * first, and say which.
+ *
+ * It replaces a fixed sleep that gave the other side "time to get there" before
+ * a holder commits. It does not assert either outcome, so a test keeps whatever
+ * it asserted afterwards.
+ */
+export async function parkedOrSettled(
+  pid: number,
+  pending: Promise<unknown>,
+  timeoutMs = 12000,
+): Promise<"parked" | "settled" | "timeout"> {
+  let settled = false;
+  const mark = () => {
+    settled = true;
+  };
+  void pending.then(mark, mark);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (settled) return "settled";
+    const r = await adminQuery(`select wait_event_type from pg_stat_activity where pid = $1`, [pid]);
+    if (settled) return "settled";
+    if ((r.rows[0] as { wait_event_type: string | null } | undefined)?.wait_event_type === "Lock") {
+      return "parked";
+    }
+    await sleep(20);
+  }
+  return "timeout";
+}
+
+/**
+ * Poll until some backend is parked on a lock that `holderPid` holds, and return
+ * its pid. Returns null on timeout.
+ *
+ * For a waiter that runs on a pooled connection, whose pid the test never sees.
+ */
+export async function waitForWaiterBehind(holderPid: number, timeoutMs = 12000): Promise<number | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const r = await adminQuery(
+      `select pid from pg_stat_activity
+        where wait_event_type = 'Lock' and $1 = any (pg_blocking_pids(pid))
+        limit 1`,
+      [holderPid],
+    );
+    if (r.rows[0]) return r.rows[0].pid as number;
+    await sleep(50);
+  }
+  return null;
+}
+
 /** Assert an uncommitted row is invisible to another session. */
 export async function expectInvisibleWhileUncommitted(entryId: string, why: string): Promise<void> {
   const r = await adminQuery(

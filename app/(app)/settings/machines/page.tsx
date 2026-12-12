@@ -5,8 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { listStudioMachines, publishedModesFor, type MachineDb } from "@/lib/machines/machine-queries";
 import { listableProfiles } from "@/lib/machines/listable-profiles";
-import { activeProfiles } from "@/lib/machines/profile-contract";
-import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
+import { activeModes, activeProfiles, currentProfile } from "@/lib/machines/profile-contract";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
 import { registerMachineAction } from "../../clients/[id]/sessions/[sessionId]/machine-setup-actions";
 import {
@@ -14,6 +13,13 @@ import {
   type RegisterResult,
 } from "@/components/machines/machine-register-form";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
+import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
+import { readStudioMachineSwitches, STUDIO_MACHINE_MODELS } from "@/lib/machines/studio-machine-settings";
+import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
+import { saveStudioMachinesAction } from "./switch-actions";
+import { isPublicationGated } from "@/lib/machines/published-offer";
+import { machineAvailability } from "@/lib/machines/studio-machines-draft";
+import type { StudioMachineRow } from "@/components/machines/studio-machines-form";
 
 export default async function MachineSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -22,6 +28,50 @@ export default async function MachineSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can register machines.</OwnerOnlyNotice>;
   }
 
+  const switches = await readStudioMachineSwitches(studio.id, studioMachineRpc);
+
+  return (
+    <div className="space-y-6">
+      <section>
+        <h2 tabIndex={-1} data-settings-heading className="text-lg font-semibold outline-none">Machines</h2>
+        {switches.kind !== "off" ? (
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">Turn machines on or off for new treatments and choose your studio default. Treatments already charted keep the machine they were charted with.</p>
+        ) : null}
+      </section>
+
+      {switches.kind === "on" ? (
+        <StudioMachinesForm
+          models={await studioMachineRows()}
+          initial={{ enabled: [...switches.settings.enabled], defaultModel: switches.settings.defaultModel }}
+          save={saveStudioMachinesAction}
+        />
+      ) : switches.kind === "failed" ? (
+        <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
+      ) : null}
+
+      {switches.kind === "off" && await legacyRegistration(studio.id)}
+    </div>
+  );
+}
+
+async function studioMachineRows(): Promise<StudioMachineRow[]> {
+  const db = (await createClient()) as unknown as MachineDb;
+  const catalogue = catalogueForRuntime();
+  return Promise.all(STUDIO_MACHINE_MODELS.map(async (m) => {
+    const profile = m.chartable ? currentProfile(catalogue, m.modelId) : undefined;
+    const gated = profile !== undefined && isPublicationGated(profile);
+    let published: readonly string[] | null = null;
+    if (gated) {
+      const res = await publishedModesFor(db, profile.profileId, profile.version);
+      published = res.ok ? res.value : null;
+    }
+    const modes = gated ? activeModes(profile).map((mode) => ({ key: mode.key, label: mode.nativeLabel })) : [];
+    const availability = machineAvailability({ chartable: m.chartable, gated, published, modes });
+    return { modelId: m.modelId, group: m.fields === "xcell" ? "XCell" : "3G", name: m.name, ...availability };
+  }));
+}
+
+async function legacyRegistration(studioId: string) {
   const db = (await createClient()) as unknown as MachineDb;
   const catalogue = catalogueForRuntime();
   const active = activeProfiles(catalogue);
@@ -32,11 +82,11 @@ export default async function MachineSettingsPage() {
     if (!res.ok) checkFailed = true;
     published.set(`${p.profileId}@${p.version}`, res.ok ? res.value : null);
   }
-  const listed = await listStudioMachines(db, studio.id);
+  const listed = await listStudioMachines(db, studioId);
   const models = registrableProfiles(
     listableProfiles(active, (p) => published.get(`${p.profileId}@${p.version}`) ?? null),
     listed.ok ? listed.value : [],
-    await xcellRegistrationAllowed(studio.id),
+    await xcellRegistrationAllowed(studioId),
   ).map((p) => ({
     profileId: p.profileId,
     label: machineModelLabel(p),
@@ -56,15 +106,7 @@ export default async function MachineSettingsPage() {
   }
 
   return (
-    <div className="space-y-8">
-      <section>
-        <h2 tabIndex={-1} data-settings-heading className="text-lg font-semibold outline-none">Machines</h2>
-        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-          Register the machines in your studio so they appear when you chart.{" "}
-          {OWNER_INPUT_REQUEST}
-        </p>
-      </section>
-
+    <>
       <section aria-labelledby="register-heading">
         <h3 id="register-heading" className="text-sm font-semibold">
           Register a machine
@@ -97,6 +139,6 @@ export default async function MachineSettingsPage() {
           </ul>
         )}
       </section>
-    </div>
+    </>
   );
 }

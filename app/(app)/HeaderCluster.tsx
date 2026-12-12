@@ -25,7 +25,7 @@ export function HeaderCluster({
   return (
     <>
     <div className="hidden min-w-0 items-center gap-3 lg:flex">
-      <GlobalSearch variant="desktop" />
+      <GlobalSearch variant="desktop" role={role} />
       <NotificationsBell unread={unreadPersisted + computedUnread} />
       <AccountMenu
         displayName={displayName}
@@ -37,7 +37,7 @@ export function HeaderCluster({
     </div>
 
     <div className="flex items-center gap-1.5 lg:hidden">
-      <GlobalSearch variant="mobile" />
+      <GlobalSearch variant="mobile" role={role} />
       <NotificationsBell unread={unreadPersisted + computedUnread} />
       <MobileMenu
         admin={admin}

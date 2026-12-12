@@ -180,8 +180,9 @@ describe("5. dashboard: worklist first", () => {
     // AND still offers her the checklist — the footer IS that contradiction, so
     // the completed state now renders nothing at all. The derivation itself is
     // unchanged; only what a completed studio SEES changed.
-    expect(DASH).toMatch(
-      /const setupComplete =\s*\n?\s*gettingStarted\.autoTotal > 0 &&\s*\n?\s*gettingStarted\.autoDone === gettingStarted\.autoTotal/,
+    expect(DASH).toMatch(/const setupComplete = isGettingStartedComplete\(gettingStarted\);/);
+    expect(readFileSync(join(process.cwd(), "lib/onboarding/getting-started.ts"), "utf8")).toMatch(
+      /return checklist\.autoTotal > 0 && checklist\.autoDone === checklist\.autoTotal;/,
     );
     // Onboarding v2 (migration 0140) supersedes this when its per-studio flag
     // is on, so the legacy card stays gated behind !onboardingV2On. On the
