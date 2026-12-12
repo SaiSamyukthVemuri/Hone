@@ -10,6 +10,7 @@ const S = vi.hoisted(() => ({
   inserts: [] as unknown[],
   stripeCalls: 0,
   executeCalls: 0,
+  receiptCalls: 0,
   executeResult: null as null | Record<string, unknown>,
   sessions: [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }] as Array<{ id: string; deleted_at: string | null; created_at: string }>,
   prior: null as null | Record<string, unknown>,
@@ -46,6 +47,7 @@ vi.mock("@/lib/billing/session-payment-eligibility", () => ({
   }),
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
+  sendPaymentChargeReceiptAction: async () => { S.receiptCalls += 1; return { ok: true }; },
   executeSessionPaymentChargeAction: async () => { S.executeCalls += 1; return S.executeResult ?? { ok: true, outcome: "succeeded", stripePaymentIntentId: "pi", stripeChargeId: "ch" }; },
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -81,7 +83,7 @@ const form = (o: Record<string, string>) => { const f = new FormData(); for (con
 beforeEach(() => {
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = []; S.decide = { result: "decided", id: null, state: null };
-  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
+  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.receiptCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
   S.ledger = { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
 });
 describe("who may act", () => {
@@ -370,6 +372,21 @@ describe("partial card refund", () => {
     const lost = await refundCardPaymentAction(f({ payer: "client", confirm_reopen: "yes" }));
     expect(lost).toMatchObject({ checking: true, code: "reversal_undecided" });
     expect(lost.note.message).toMatch(/Checking refund status.*may not have been saved/);
+  });
+  it("RULING 3 (Sam, 12 Dec 2026): a reversal and every payer decision send nothing to the client and charge nothing; only the two ledger commands run", async () => {
+    S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
+    const ext = { appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "x", submission_id: SUB, kind: "payment_reversal" };
+    for (const payer of ["unknown", "insurer", "client"]) {
+      const confirm: Record<string, string> = payer === "client" ? { confirm_reopen: "yes" } : {};
+      await refundCardPaymentAction(f({ payer, ...confirm }));
+      await refundExternalPaymentAction(form({ ...ext, payer, ...confirm }));
+    }
+    for (const decision of ["paid_by_insurer", "client_does_not_owe", "client_owes"]) {
+      await decideReversalAction(form({ appointment_id: APPT, refund_id: RID_RECONCILE, decision, ...(decision === "client_owes" ? { confirm_reopen: "yes" } : {}) }));
+    }
+    expect([S.executeCalls, S.receiptCalls, S.stripeCalls]).toEqual([0, 0, 0]);
+    expect(new Set(S.commandCalls.map((c) => c[0]))).toEqual(new Set(["request_payment_refund", "decide_payment_reversal"]));
+    expect(S.refundCalls).toHaveLength(3);
   });
   it("a lost Stripe answer says Checking refund status, is not an error, and offers no second refund", async () => {
     S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };

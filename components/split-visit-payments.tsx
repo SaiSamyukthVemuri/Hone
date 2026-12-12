@@ -7,7 +7,7 @@ import { PendingLink } from "@/components/pending-link";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
   canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
-  TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, refundChoice, needsReconciliation, REOPEN_CONFIRMED, type ReversalPayer, type Submissions, type CardPhase, type ExternalMethod, type VisitCurrency,
+  TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, refundChoice, defaultRefundPayer, needsReconciliation, REOPEN_CONFIRMED, type ReversalPayer, type Submissions, type CardPhase, type ExternalMethod, type VisitCurrency,
 } from "@/lib/billing/visit-payments-core";
 import {
   confirmTransferAction, sendSplitCardReceiptAction, prepareSplitCardPaymentAction, refundCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
@@ -161,8 +161,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const stillRefundable = (match: (r: (typeof ledger.refunds)[number]) => boolean, total: number) =>
     total - ledger.refunds.filter((r) => r.status !== "failed" && match(r)).reduce((n, r) => n + r.amountCents, 0);
   const refundable = [
-    ...ledger.cards.filter((c) => c.status === "succeeded" && !(ledger.cardAssumesLive === true && c.test === true)).map((c) => ({ key: `card:${c.id}`, label: "Card", cents: stillRefundable((r) => r.attemptId === c.id, c.amountCents), id: c.id, card: true })),
-    ...ledger.externals.filter((e) => e.state === "confirmed").map((e) => ({ key: `ext:${e.id}`, label: methodLabel(e.method), cents: stillRefundable((r) => r.externalPaymentId === e.id, e.amountCents), id: e.id, card: false })),
+    ...ledger.cards.filter((c) => c.status === "succeeded" && !(ledger.cardAssumesLive === true && c.test === true)).map((c) => ({ key: `card:${c.id}`, label: "Card", cents: stillRefundable((r) => r.attemptId === c.id, c.amountCents), id: c.id, card: true, method: "card" })),
+    ...ledger.externals.filter((e) => e.state === "confirmed").map((e) => ({ key: `ext:${e.id}`, label: methodLabel(e.method), cents: stillRefundable((r) => r.externalPaymentId === e.id, e.amountCents), id: e.id, card: false, method: e.method as string })),
   ].filter((r) => r.cents > 0 && !ledger.reviewOpen);
   const tenderLabel = tender === "card" ? "Charge card" : tender === "paid_cash" ? "Record cash received" : "Record transfer";
   const submitLabel = cents ? `${tenderLabel} ${fmt(cents)}` : tenderLabel;
@@ -408,7 +408,7 @@ export function refundEffectCopy(v: { kind: "price_reduction" | "payment_reversa
 }
 
 function RefundForm(props: {
-  received: { key: string; label: string; cents: number; id: string; card: boolean }[]; fmt: (c: number) => string; busy: boolean; balanceDueCents: number | null;
+  received: { key: string; label: string; cents: number; id: string; card: boolean; method: string }[]; fmt: (c: number) => string; busy: boolean; balanceDueCents: number | null;
   onSubmit: (v: { paymentId: string; amount: string; kind: "price_reduction" | "payment_reversal"; payer: ReversalPayer; reopenConfirmed: boolean; reason: string; card: boolean }) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
@@ -417,7 +417,8 @@ function RefundForm(props: {
   const selected = props.received.find((r) => r.id === paymentId);
   const [amount, setAmount] = useState("");
   const [kind, setKind] = useState<"price_reduction" | "payment_reversal" | null>(null);
-  const [payer, setPayer] = useState<ReversalPayer>("unknown");
+  const recordedPayer = defaultRefundPayer(selected?.method ?? "");
+  const [payer, setPayer] = useState<ReversalPayer>(recordedPayer);
   const [reopenConfirmed, setReopenConfirmed] = useState(false);
   const [reason, setReason] = useState("");
   if (props.received.length === 0) return null;
@@ -428,7 +429,7 @@ function RefundForm(props: {
       {open && (
         <div className="mt-3 flex flex-col gap-3" data-testid="split-refund-form">
           <label className="text-sm font-medium">Payment to refund
-            <select className={input} value={paymentId} onChange={(e) => setPicked(e.target.value)}>
+            <select className={input} value={paymentId} onChange={(e) => { setPicked(e.target.value); setPayer(defaultRefundPayer(props.received.find((r) => r.id === e.target.value)?.method ?? "")); setReopenConfirmed(false); }}>
               {props.received.map((r) => <option key={r.key} value={r.id}>{r.label}, up to {props.fmt(r.cents)} refundable</option>)}
             </select>
           </label>
@@ -463,7 +464,7 @@ function RefundForm(props: {
           )}
           {cents && kind ? <p className="text-sm font-medium" role="status" data-testid="split-refund-effect">{refundEffectCopy({ kind, payer, amount: props.fmt(cents), card: selected?.card ?? false, method: selected?.label ?? "", balanceDue: props.balanceDueCents === null ? null : props.fmt(props.balanceDueCents), settled: props.balanceDueCents === 0 })}</p> : null}
           <button type="button" className={primary} disabled={props.busy || !refundSendable(selected, cents, reason) || !refundChoice(kind, payer, reopenConfirmed ? REOPEN_CONFIRMED : null)}
-            onClick={() => { if (kind) void props.onSubmit({ paymentId, amount, kind, payer, reopenConfirmed, reason: reason.trim(), card: selected?.card ?? false }).then((done) => { if (done) { setAmount(""); setReason(""); setPayer("unknown"); setReopenConfirmed(false); } }); }}>
+            onClick={() => { if (kind) void props.onSubmit({ paymentId, amount, kind, payer, reopenConfirmed, reason: reason.trim(), card: selected?.card ?? false }).then((done) => { if (done) { setAmount(""); setReason(""); setPayer(recordedPayer); setReopenConfirmed(false); } }); }}>
             {cents && kind ? `Record ${props.fmt(cents)} ${kind === "price_reduction" ? "price reduction" : "refund"}` : "Record refund"}
           </button>
         </div>

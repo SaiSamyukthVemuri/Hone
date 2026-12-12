@@ -3,6 +3,7 @@ import type { MissingRecordsAssistant } from "./missing-records-assistant";
 import type { DashboardTodo, DashboardTodoItem } from "./todo-model";
 import { practitionerIntakeReviewHref } from "./today-intake";
 import { cardHasReaction } from "./attention-card";
+import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 
 export const CHECK_UNAVAILABLE = "unavailable" as const;
 
@@ -32,7 +33,7 @@ export type AttentionEntry = {
   issues: AttentionIssue[];
 };
 
-export type AttentionItemKind = AttentionIssueKind | "treatment_memory" | "unpaid";
+export type AttentionItemKind = AttentionIssueKind | "treatment_memory" | "unpaid" | "reversal_payer";
 
 export type UnpaidAttention = {
   appointmentId: string;
@@ -40,6 +41,16 @@ export type UnpaidAttention = {
   clientName: string;
   endsAt: string;
   balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unavailable" };
+};
+
+export type ReversalAttention = {
+  refundId: string;
+  appointmentId: string;
+  clientId: string;
+  clientName: string;
+  at: string;
+  amountCents: number;
+  currency: string;
 };
 
 export type AttentionItem = {
@@ -108,6 +119,7 @@ export function buildNeedsAttention(input: {
   detailsWindow?: number | null;
   treatmentMemoryNotReturned?: number;
   unpaid?: ReadonlyArray<UnpaidAttention>;
+  reversals?: ReadonlyArray<ReversalAttention>;
   recordDetailGaps?: ReadonlyArray<{
     sessionId: string;
     clientId: string;
@@ -322,6 +334,16 @@ export function buildNeedsAttention(input: {
       href: `/calendar/${u.appointmentId}`,
       actionLabel: "Open appointment",
       balance: u.balance,
+    });
+  }
+  for (const r of input.reversals ?? []) {
+    touch(r.clientId, r.clientName, r.at).items.push({
+      id: `reversal_payer:${r.refundId}`,
+      kind: "reversal_payer",
+      label: "Money returned: decide who owes it",
+      detail: `${formatMoney(r.amountCents, parsePaymentCurrency(r.currency))} was returned and the payer is not recorded. The client's balance does not change until you decide.`,
+      href: `/calendar/${r.appointmentId}`,
+      actionLabel: "Reconcile",
     });
   }
   const rank = (c: AttentionClient) =>

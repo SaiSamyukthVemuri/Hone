@@ -83,8 +83,15 @@ describe("owner-written free text on money records stays private", () => {
       "lib/billing/billed-visits.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
+      "lib/dashboard/reversal-attention.ts",
       "lib/finance/statement-money-read.ts",
     ]);
+  });
+
+  it("the owner's Needs attention read of an undecided reversal selects no free text", () => {
+    const sel = /\.from\("payment_refunds"\)\s*\.select\("([^"]+)"\)/.exec(read("lib/dashboard/reversal-attention.ts"))?.[1] ?? "";
+    expect(sel.split(",").map((c) => c.trim())).toEqual(["id", "appointment_id", "amount_cents", "currency", "requested_at"]);
+    expect(sel.split(",").map((c) => c.trim()).filter((c) => FREE_TEXT.test(c))).toEqual([]);
   });
 
   it("the free-text columns stay out of the CSV export until the field review says otherwise", () => {

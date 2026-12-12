@@ -18,6 +18,8 @@ export const unpaidToken = (cents: number): string => `c${Math.max(0, Math.trunc
 const centsOfToken = (token: string): number | null => (/^c\d{1,12}$/.test(token) ? Number(token.slice(1)) : null);
 
 export function itemIdentity(item: AttentionItem): AttentionIdentity | null {
+  // Security: a returned amount whose payer is undecided cannot be dismissed, only decided.
+  if (item.kind === "reversal_payer") return null;
   if (item.kind === "unpaid") {
     return item.balance?.kind === "owed" ? { itemKey: item.id, instanceToken: unpaidToken(item.balance.outstandingCents) } : null;
   }

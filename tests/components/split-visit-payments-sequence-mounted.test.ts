@@ -216,6 +216,20 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     expect(S.refundForms).toHaveLength(1);
     expect(S.refundForms[0]).toMatchObject({ kind: "payment_reversal", payer: "unknown", confirm_reopen: "" });
   });
+  it("DEFAULT PAYER (Sam, 12 Dec 2026): a card and a transfer both start at Not sure; picking another payment drops a payer chosen for the last one", async () => {
+    const ext = { kind: "external" as const, id: "ex-1", method: "paid_e_transfer" as const, amountCents: 5000, state: "confirmed" as const, at: "2026-11-27T00:00:00Z", note: null };
+    mount(stateOf({ ...ledgerOf([card("att-1", "succeeded")]), externals: [ext] }));
+    await click(button(/Refund or reduce a payment/));
+    await pick(/Return the payment/);
+    const checked = () => [...host!.querySelectorAll<HTMLInputElement>('input[name="refund-payer"]')].filter((r) => r.checked).map((r) => r.value);
+    expect(checked()).toEqual(["unknown"]);
+    await pick(/^The client\./);
+    expect(checked()).toEqual(["client"]);
+    const select = host!.querySelector<HTMLSelectElement>('[data-testid="split-refund-form"] select')!;
+    await act(async () => { select.value = "ex-1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(checked()).toEqual(["unknown"]);
+    expect(host!.querySelector('[data-testid="split-refund-reopen-confirm"]')).toBeNull();
+  });
   it("Codex P2: a card refund still being checked keeps the warning that the client-payer decision may not have saved", async () => {
     const msg = "Checking refund status. Who owes it may not have been saved. Check Returned money to reconcile on this visit.";
     S.cardAnswer = { ok: true, code: "reversal_undecided", note: { tone: "info", message: msg }, state: null, id: "rf-1", refundId: "rf-1", checking: true };

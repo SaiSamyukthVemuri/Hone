@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addsBackToBalance, billedOutstanding, needsReconciliation, parseReversalDecision, reconcileChoice, refundChoice, REOPEN_CONFIRMED, visitBalance, type LedgerRefund, type VisitLedger } from "@/lib/billing/visit-payments-core";
+import { addsBackToBalance, billedOutstanding, defaultRefundPayer, needsReconciliation, parseReversalDecision, reconcileChoice, refundChoice, REOPEN_CONFIRMED, visitBalance, type LedgerRefund, type VisitLedger } from "@/lib/billing/visit-payments-core";
 
 const paid: VisitLedger = {
   bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
@@ -106,5 +106,10 @@ describe("the owner's payer choice: unknown is the safe default, and only an exp
     expect(reconcileChoice("client_does_not_owe", null)).toBe("client_does_not_owe");
     expect(reconcileChoice("paid_by_insurer", null)).toBe("paid_by_insurer");
     for (const d of ["payer_unknown", "", null, "CLIENT_OWES"]) expect(reconcileChoice(d, REOPEN_CONFIRMED)).toBeNull();
+  });
+});
+describe("DEFAULT PAYER (Sam, 12 Dec 2026): Not sure unless a recorded payment names the payer", () => {
+  it("no payment method Hone records today names a payer, so a refund of any of them starts at unknown", () => {
+    for (const m of ["card", "paid_cash", "paid_e_transfer", "paid_other_external", "", "constructor", "client", "insurer"]) expect(defaultRefundPayer(m)).toBe("unknown");
   });
 });

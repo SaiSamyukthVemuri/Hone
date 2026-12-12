@@ -370,6 +370,11 @@ export function reconcileRefundSelection(selected: string, options: ReadonlyArra
 }
 export const REOPEN_CONFIRMED = "yes";
 export type ReversalPayer = "client" | "insurer" | "unknown";
+// Constraint: preselect a payer only when a recorded payment method names it; none does today.
+const RECORDED_PAYER_BY_METHOD: ReadonlyMap<string, ReversalPayer> = new Map();
+export function defaultRefundPayer(method: string): ReversalPayer {
+  return RECORDED_PAYER_BY_METHOD.get(method) ?? "unknown";
+}
 export type RefundChoice = { kind: "price_reduction"; decision: null } | { kind: "payment_reversal"; decision: "client_owes" | "paid_by_insurer" | null };
 // Security: only an explicit client payer with the owner's confirmation makes the client owe a reversal again.
 export function refundChoice(kind: string | null, payer: unknown, confirmReopen: unknown): RefundChoice | null {

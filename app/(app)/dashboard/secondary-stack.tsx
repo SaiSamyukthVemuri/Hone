@@ -32,6 +32,7 @@ import { loadMyDismissals, restoreResolvedDismissals } from "@/lib/dashboard/att
 import { dashboardDismissalsEnabled } from "@/lib/dashboard/dismissals-gate";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
 import { loadUnpaidAttention, UNPAID_DEFAULT_WINDOW_DAYS } from "@/lib/dashboard/unpaid-attention";
+import { loadReversalAttention } from "@/lib/dashboard/reversal-attention";
 import type { IntakeAwaitingReview } from "@/lib/dashboard/intakes-awaiting-review";
 import {
   buildGettingStarted,
@@ -337,6 +338,7 @@ const UNAVAILABLE_MISSING_RECORDS = "missing records";
 const UNAVAILABLE_RECORD_DETAILS = "record details";
 const UNAVAILABLE_EXPIRING_SUPPLIES = "expiring supplies";
 const UNAVAILABLE_UNPAID = "unpaid balances";
+const UNAVAILABLE_RETURNED_MONEY = "returned money to reconcile";
 const STUDIO_ONLY_CHECKS: ReadonlySet<string> = new Set([UNAVAILABLE_PAYMENT_SETUP, UNAVAILABLE_EXPIRING_SUPPLIES]);
 
 const EMPTY_PROCEDURE_ACTIONS: ProcedureActionMetrics = {
@@ -445,20 +447,30 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
   if (hit) return hit;
   const run = (async (): Promise<VisibleNeeds> => {
     const { suppliesMayBeCapped, ...input } = await resolveNeedsAttentionInput(props);
-    const unpaidRead = props.isOwner && dashboardUnpaidEnabled()
-      ? await loadUnpaidAttention({
-          studioId: props.studioId,
-          studioTimezone: props.studioTimezone,
-          viewerIsOwner: true,
-          now: new Date(),
-          windowDays: props.unpaidAll ? null : UNPAID_DEFAULT_WINDOW_DAYS,
-          practitionerId: props.practitionerId,
-        }).catch((): { ok: false } => ({ ok: false }))
-      : null;
+    const [unpaidRead, reversalRead] = await Promise.all([
+      props.isOwner && dashboardUnpaidEnabled()
+        ? loadUnpaidAttention({
+            studioId: props.studioId,
+            studioTimezone: props.studioTimezone,
+            viewerIsOwner: true,
+            now: new Date(),
+            windowDays: props.unpaidAll ? null : UNPAID_DEFAULT_WINDOW_DAYS,
+            practitionerId: props.practitionerId,
+          }).catch((): { ok: false } => ({ ok: false }))
+        : null,
+      props.isOwner
+        ? loadReversalAttention({ studioId: props.studioId, viewerIsOwner: true }).catch((): { ok: false } => ({ ok: false }))
+        : null,
+    ]);
     const model = buildNeedsAttention({
       ...input,
-      unavailableChecks: [...input.unavailableChecks, ...(unpaidRead && !unpaidRead.ok ? [UNAVAILABLE_UNPAID] : [])],
+      unavailableChecks: [
+        ...input.unavailableChecks,
+        ...(unpaidRead && !unpaidRead.ok ? [UNAVAILABLE_UNPAID] : []),
+        ...(reversalRead && !reversalRead.ok ? [UNAVAILABLE_RETURNED_MONEY] : []),
+      ],
       unpaid: unpaidRead?.ok ? unpaidRead.items : undefined,
+      reversals: reversalRead?.ok ? reversalRead.items : undefined,
     });
     const unpaid = unpaidRead?.ok ? { windowDays: unpaidRead.windowDays, notReturned: unpaidRead.notReturned, unlisted: unpaidRead.unlisted } : null;
     const countKnown = !model.unavailableChecks.some((c) => !STUDIO_ONLY_CHECKS.has(c));

@@ -188,7 +188,7 @@ describe("the client document judges a visit against its bill", () => {
     }
   });
   it.each([["cash-linked", { external_payment_id: "ex-1", attempt_id: null }], ["card-linked", { attempt_id: "att-1", external_payment_id: null }]] as const)(
-    "a client_owes reversal linked to its %s payment: $100 card + $125 cash on $225, $40 returned, the statement shows exactly $40 owed; open decisions leave it paid",
+    "a client_owes reversal linked to its %s payment: 100 card + 125 cash on 225, 40 returned, the statement shows exactly 40 owed; open decisions leave it paid",
     async (_n, link) => {
       const paid = {
         payment_charge_attempts: [{ ...card(10000), id: "att-1" }], visit_bills: LEDGER.visit_bills, sessions: SESSIONS,

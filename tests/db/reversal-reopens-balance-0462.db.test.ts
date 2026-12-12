@@ -161,6 +161,42 @@ describe("0462 LIABILITY RULE (Sam, 12 Dec 2026): insurer-owed money never becom
     expect((await adminQuery(`select count(*)::int n from public.appointment_audit where appointment_id = $1 and action = 'payment_reversal_decided'`, [s.appointmentId])).rows[0].n).toBe(0);
     expect(await outstanding(s)).toBe(0);
   });
+  it("RULING 2: the Needs attention read (the loader's exact filter) returns the open reversal to the owner only, and clears once decided", async () => {
+    const s = await visit();
+    await ensure(s);
+    const cash = await pay(s, "paid_cash", 22500);
+    const r = await refund(s, { external: cash.payment_id as string }, 3000);
+    const mate = await seedMember({ studioId: s.studioId } as never, "attention-colleague");
+    const read = (userId: string) => asUser(userId, ((q: Q) => q(
+      `select id from public.payment_refunds where studio_id = $1 and kind = 'payment_reversal' and status = 'succeeded' and legacy = false and reversal_decision = 'payer_unknown'`,
+      [s.studioId])) as never) as Promise<{ rows: Row[] }>;
+    expect((await read(s.practitionerUserId)).rows.map((x) => x.id)).toEqual([r.refund_id]);
+    expect((await read(mate.userId)).rows).toEqual([]);
+    expect((await asUser(mate.userId, ((q: Q) => q(`select count(*)::int n from public.payment_refunds where studio_id = $1`, [s.studioId])) as never) as { rows: Row[] }).rows[0].n).toBe(0);
+    expect(await decide(s, r.refund_id!, "paid_by_insurer")).toMatchObject({ result: "decided" });
+    expect((await read(s.practitionerUserId)).rows).toEqual([]);
+  });
+  it("RULING 3: a reversal and every decision write no email, text, portal message or notification and start no card charge", async () => {
+    const s = await visit();
+    await ensure(s);
+    const outbox = async () => {
+      const n: Record<string, number> = {};
+      for (const t of ["email_outbound_messages", "sms_outbound_messages", "client_portal_messages", "practitioner_notifications", "payment_charge_attempts"]) {
+        n[t] = Number((await adminQuery(`select count(*)::int n from public.${t} where studio_id = $1`, [s.studioId])).rows[0].n);
+      }
+      return n;
+    };
+    const cash = await pay(s, "paid_cash", 12500);
+    const a = await cardRow(s, 10000);
+    const before = await outbox();
+    const rc = await refund(s, { external: cash.payment_id as string }, 4000);
+    const ra = await refund(s, { attempt: a }, 3000);
+    await finish(ra.refund_id!, "succeeded");
+    expect(await decide(s, rc.refund_id!, "paid_by_insurer")).toMatchObject({ result: "decided" });
+    expect(await decide(s, rc.refund_id!, "client_owes")).toMatchObject({ result: "decided" });
+    expect(await decide(s, ra.refund_id!, "client_does_not_owe")).toMatchObject({ result: "decided" });
+    expect(await outbox()).toEqual(before);
+  });
   it("a failed refund takes no decision; a decision on a pending card refund reopens only once it succeeds", async () => {
     const s = await visit();
     await ensure(s);
