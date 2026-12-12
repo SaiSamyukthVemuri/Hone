@@ -39,6 +39,8 @@ describe("chargeRepairNoticeFrom", () => {
     ["repaired_no_receipt", /no receipt was sent/],
     ["repaired_alert_open", /alert is still open/],
     ["repaired_no_receipt_alert_open", /no receipt was sent and the alert is still open/],
+    ["repaired_receipt_uncertain", /not known whether the receipt reached the client/],
+    ["repaired_receipt_uncertain_alert_open", /not known whether the receipt reached the client[\s\S]*alert is still open/],
     ["already_repaired", /already recorded as paid/],
     ["billed_after_failure", /billed after this charge failed/],
     ["stripe_disputed", /disputed/],
@@ -54,6 +56,11 @@ describe("chargeRepairNoticeFrom", () => {
     ["refused", /refused/],
   ])("%s has its fixed sentence", (code, text) => {
     expect(chargeRepairNoticeFrom(code)?.text).toMatch(text);
+  });
+  it.each(["repaired_receipt_uncertain", "repaired_receipt_uncertain_alert_open"])("%s never tells the operator to send a receipt", (code) => {
+    const text = chargeRepairNoticeFrom(code)?.text ?? "";
+    expect(text).toMatch(/Do not send another/);
+    expect(text).not.toMatch(/Send the client a receipt/);
   });
   it("anything else shows nothing and is never echoed", () => {
     for (const raw of [undefined, "", "nope", "<b>x</b>", "__proto__", "constructor"]) expect(chargeRepairNoticeFrom(raw)).toBeNull();

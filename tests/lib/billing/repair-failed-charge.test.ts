@@ -61,6 +61,7 @@ vi.mock("@/lib/stripe/session-payment-stripe", () => ({ getSessionPaymentStripe:
 vi.mock("@/lib/billing/payment-receipt", () => ({
   sendPaymentChargeReceipt: async (args: Record<string, unknown>) => {
     h.receipts.push(args);
+    if (h.receiptReply instanceof Error) throw h.receiptReply;
     return h.receiptReply;
   },
 }));
@@ -199,9 +200,35 @@ describe("repairFailedCharge: receipts and repeats", () => {
     expect(h.receipts).toEqual([{ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: PRACTITIONER }]);
   });
 
-  it("a receipt that fails to send does not undo the repair", async () => {
-    h.receiptReply = { ok: false, reason: "send_failed" };
-    expect(await run()).toMatchObject({ outcome: "repaired", receiptSent: false });
+  it("a sent receipt is reported as sent", async () => {
+    expect(await run()).toMatchObject({ outcome: "repaired", receipt: "sent" });
+  });
+
+  it.each(["send_failed_retryable", "send_failed_terminal", "client_email_missing"])(
+    "a receipt that definitely did not go (%s) does not undo the repair and is reported as not sent",
+    async (reason) => {
+      h.receiptReply = { ok: false, reason };
+      expect(await run()).toMatchObject({ outcome: "repaired", receipt: "not_sent" });
+    },
+  );
+
+  it("no practitioner on the charge: no receipt is attempted, reported as not sent", async () => {
+    h.row = { ...ROW, created_by_practitioner_id: null };
+    expect(await run()).toMatchObject({ outcome: "repaired", receipt: "not_sent" });
+    expect(h.receipts).toEqual([]);
+  });
+
+  it.each(["send_ambiguous_state_not_recorded", "sent_but_record_update_failed", "in_flight"])(
+    "a receipt whose delivery is unknown (%s) is reported as uncertain, never as not sent, so nobody is told to resend",
+    async (reason) => {
+      h.receiptReply = { ok: false, reason };
+      expect(await run()).toMatchObject({ outcome: "repaired", receipt: "uncertain" });
+    },
+  );
+
+  it("a receipt send that throws is uncertain: it may have reached the provider", async () => {
+    h.receiptReply = new Error("provider timeout");
+    expect(await run()).toMatchObject({ outcome: "repaired", receipt: "uncertain" });
   });
 
   it.each(["already_repaired", "not_failed", "identity_mismatch", "collected_elsewhere", "exceeds_balance", "not_found", "invalid_input"])(

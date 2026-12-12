@@ -28,7 +28,12 @@ export type RepairFailedChargeOutcome =
   | "stripe_unreadable"
   | "refused";
 
-export type RepairFailedChargeResult = { outcome: RepairFailedChargeOutcome; receiptSent?: boolean };
+export type RepairReceipt = "sent" | "not_sent" | "uncertain";
+
+export type RepairFailedChargeResult = { outcome: RepairFailedChargeOutcome; receipt?: RepairReceipt };
+
+// Constraint: these hold the receipt claim because the email may have gone; never invite a resend (duplicate receipt).
+const UNCERTAIN_RECEIPT_REASONS: ReadonlySet<string> = new Set(["send_ambiguous_state_not_recorded", "sent_but_record_update_failed", "in_flight"]);
 
 type AttemptRow = {
   id: string;
@@ -124,14 +129,14 @@ export async function repairFailedCharge(args: {
   });
   if (outcome !== "repaired") return { outcome };
 
-  let receiptSent = false;
+  let receipt: RepairReceipt = "not_sent";
   if (row.created_by_practitioner_id) {
     try {
-      const receipt = await sendPaymentChargeReceipt({ attemptId: row.id, studioId: row.studio_id, practitionerId: row.created_by_practitioner_id });
-      receiptSent = (receipt as { ok?: boolean }).ok === true;
+      const sent = await sendPaymentChargeReceipt({ attemptId: row.id, studioId: row.studio_id, practitionerId: row.created_by_practitioner_id });
+      receipt = sent.ok ? "sent" : UNCERTAIN_RECEIPT_REASONS.has(sent.reason) ? "uncertain" : "not_sent";
     } catch {
-      receiptSent = false;
+      receipt = "uncertain";
     }
   }
-  return { outcome, receiptSent };
+  return { outcome, receipt };
 }

@@ -7,7 +7,7 @@ const S = vi.hoisted(() => ({
   user: null as null | { id: string; email: string | null },
   admins: ["op@example.invalid"],
   repairs: [] as Array<Record<string, unknown>>,
-  repairReply: { outcome: "repaired", receiptSent: true } as Record<string, unknown>,
+  repairReply: { outcome: "repaired", receipt: "sent" } as Record<string, unknown>,
   repairError: null as unknown,
   alertError: null as unknown,
   alertRows: [] as Array<{ id: string }>,
@@ -82,7 +82,7 @@ const good = () => form({ attempt_id: ATTEMPT, alert_id: ALERT, reason: "Checked
 beforeEach(() => {
   S.user = ADMIN;
   S.repairs = [];
-  S.repairReply = { outcome: "repaired", receiptSent: true };
+  S.repairReply = { outcome: "repaired", receipt: "sent" };
   S.repairError = null;
   S.alertError = null;
   S.alertRows = [{ id: ALERT }];
@@ -146,10 +146,25 @@ describe("repairFailedChargeAction: what it records", () => {
   });
 
   it("repaired but no receipt sent: the operator is told to send it by hand, never that it was sent", async () => {
-    S.repairReply = { outcome: "repaired", receiptSent: false };
+    S.repairReply = { outcome: "repaired", receipt: "not_sent" };
     await repairFailedChargeAction(good());
     expect(S.resolved).toHaveLength(1);
     expect(S.redirects).toEqual(["/admin/payments/manual-review?chargeRepair=repaired_no_receipt"]);
+  });
+
+  it("repaired with receipt delivery uncertain: the operator is told not to resend, and the audit records it", async () => {
+    S.repairReply = { outcome: "repaired", receipt: "uncertain" };
+    await repairFailedChargeAction(good());
+    expect(S.resolved).toHaveLength(1);
+    expect(S.audit.map((a) => (a.metadata as Record<string, unknown>).receipt)).toEqual(["uncertain"]);
+    expect(S.redirects).toEqual(["/admin/payments/manual-review?chargeRepair=repaired_receipt_uncertain"]);
+  });
+
+  it("repaired with receipt delivery uncertain and the alert left open", async () => {
+    S.repairReply = { outcome: "repaired", receipt: "uncertain" };
+    S.alertRows = [];
+    await repairFailedChargeAction(good());
+    expect(S.redirects).toEqual(["/admin/payments/manual-review?chargeRepair=repaired_receipt_uncertain_alert_open"]);
   });
 
   it("an alert update that errors is recorded in the audit event, not hidden", async () => {

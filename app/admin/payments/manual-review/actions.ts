@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
 import { logAdminAction } from "@/lib/audit/admin-actions";
-import { repairFailedCharge, type RepairFailedChargeOutcome } from "@/lib/billing/repair-failed-charge";
+import { repairFailedCharge, type RepairFailedChargeOutcome, type RepairReceipt } from "@/lib/billing/repair-failed-charge";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PAGE = "/admin/payments/manual-review";
@@ -40,9 +40,9 @@ export async function repairFailedChargeAction(formData: FormData): Promise<void
   }
 
   let outcome: RepairFailedChargeOutcome;
-  let receiptSent: boolean | undefined;
+  let receipt: RepairReceipt | undefined;
   try {
-    ({ outcome, receiptSent } = await repairFailedCharge({ attemptId, operatorId: user.id, reason }));
+    ({ outcome, receipt } = await repairFailedCharge({ attemptId, operatorId: user.id, reason }));
   } catch (err) {
     await logAdminAction({
       actorUserId: user.id,
@@ -80,12 +80,12 @@ export async function repairFailedChargeAction(formData: FormData): Promise<void
     targetId: attemptId,
     action: "payment_charge_repaired",
     outcome: done ? "succeeded" : "failed",
-    metadata: { result: outcome, receipt_sent: receiptSent ?? null, alert_resolved: alertResolved },
+    metadata: { result: outcome, receipt: receipt ?? null, alert_resolved: alertResolved },
   });
   revalidatePath(PAGE);
   let code: string = outcome;
   if (outcome === "repaired") {
-    code = receiptSent === true ? "repaired" : "repaired_no_receipt";
+    code = receipt === "sent" ? "repaired" : receipt === "uncertain" ? "repaired_receipt_uncertain" : "repaired_no_receipt";
     if (alertResolved !== true) code += "_alert_open";
   }
   redirect(`${PAGE}?chargeRepair=${code}`);
