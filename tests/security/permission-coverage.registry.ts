@@ -161,8 +161,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     softDeleteSessionAction: "staff",
   },
   "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts": {
-    createSessionBlockAction: "staff",
-    updateSessionBlockAction: "staff",
     copyPreviousSessionAreasAction: "staff",
     softDeleteSessionBlockAction: "staff",
     removeSessionAreaAction: "staff",
