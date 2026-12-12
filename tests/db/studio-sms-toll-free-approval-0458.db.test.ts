@@ -234,7 +234,7 @@ describe("review P1: a STOP on the shared number carries over to a toll-free num
       };
       return f.keywords.some((k) => (k.sender === null || k.sender === e.phone) && k.stop_stands);
     };
-    return { e, client, registerAs, carried, blocked };
+    return { e, client, shared, registerAs, carried, blocked };
   };
   it("pending carries nothing; approval carries the standing STOP, which then blocks the toll-free number", async () => {
     await inTx(async (q) => {
@@ -245,6 +245,23 @@ describe("review P1: a STOP on the shared number carries over to a toll-free num
       expect(await t.carried()).toBe(1);
       expect(await t.blocked()).toBe(true);
       await t.registerAs("approved");
+      expect(await t.carried()).toBe(1);
+    });
+  });
+  it("review P2 (0427): a STOP to the shared number after the approval is not copied when the registration is refreshed", async () => {
+    await inTx(async (q) => {
+      const t = await setUp(q);
+      await t.registerAs("approved");
+      const later = randomNanpTestNumber("555");
+      expect(String((await q(`select public.record_sms_keyword($1, $2, 'stop', $3) as r`, [t.shared, later, SID()])).rows[0]!.r)).toBe("recorded");
+      await t.registerAs("approved");
+      await t.registerAs("pending");
+      await t.registerAs("approved");
+      const laterCarried = (await q(
+        `select count(*)::int as n from public.sms_keyword_events where sender_e164 = $1 and phone_e164 = $2 and source = 'carried_from_shared'`,
+        [t.e.phone, later],
+      )).rows[0]!.n as number;
+      expect(laterCarried).toBe(0);
       expect(await t.carried()).toBe(1);
     });
   });
