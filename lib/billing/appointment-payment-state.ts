@@ -8,7 +8,7 @@ import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement"
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 import { readBilledVisits, billedPaymentState } from "@/lib/billing/billed-visits";
-import { billedRefundAnswer, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
+import { billedRefundAnswer, billedRefundReviewedLabel, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 
 export type AppointmentPaymentState =
@@ -44,8 +44,9 @@ export function settlementDisplayState(s: {
   method: SettlementMethod;
   amountCents: number;
   quotedAmountCents: number | null;
+  subtotalCents?: number | null;
 }): AppointmentPaymentState {
-  const cover = settlementCoverage(s.method, s.amountCents, s.quotedAmountCents);
+  const cover = settlementCoverage(s.method, s.amountCents, s.quotedAmountCents, s.subtotalCents);
   if (cover.kind === "part" && s.amountCents <= 0) return "settled_collected_none";
   if (cover.kind === "part") return PART_STATE_BY_METHOD[s.method] ?? SETTLEMENT_STATE_BY_METHOD[s.method];
   return SETTLEMENT_STATE_BY_METHOD[s.method];
@@ -113,6 +114,10 @@ export function billedVisitPaymentState(
 ): AppointmentPaymentState {
   if (bill.reviewOpen) return "refund_review";
   return billedRefundAnswer(bill.refunds) ?? billedPaymentState(bill, cards);
+}
+
+export function billedRefundReviewedNote(bill: BilledVisitRows): string | null {
+  return billedRefundReviewedLabel(bill.refunds);
 }
 
 export function deriveAppointmentPaymentState(
@@ -227,6 +232,10 @@ const BILLED_IDS = new WeakMap<object, Set<string>>();
 export function isBilledVisit(states: ReadonlyMap<string, AppointmentPaymentState>, appointmentId: string): boolean {
   return BILLED_IDS.get(states)?.has(appointmentId) ?? false;
 }
+const REVIEWED_NOTES = new WeakMap<object, Map<string, string>>();
+export function refundReviewedNote(states: ReadonlyMap<string, AppointmentPaymentState>, appointmentId: string): string | null {
+  return REVIEWED_NOTES.get(states)?.get(appointmentId) ?? null;
+}
 
 export async function getAppointmentPaymentStates(
   studioId: string,
@@ -237,6 +246,8 @@ export async function getAppointmentPaymentStates(
   const out = new Map<string, AppointmentPaymentState>();
   const billedIds = new Set<string>();
   BILLED_IDS.set(out, billedIds);
+  const reviewedNotes = new Map<string, string>();
+  REVIEWED_NOTES.set(out, reviewedNotes);
   const ids = [...new Set(appointmentIds)].filter(Boolean);
   if (ids.length === 0) return out;
 
@@ -336,6 +347,8 @@ export async function getAppointmentPaymentStates(
     }
     if (bill) {
       billedIds.add(apptId);
+      const note = billedRefundReviewedNote(bill);
+      if (note) reviewedNotes.set(apptId, note);
       out.set(apptId, billedVisitPaymentState(bill, bill.cards ? bill.cards.map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })) : (attemptsByAppt.get(apptId) ?? [])));
       continue;
     }

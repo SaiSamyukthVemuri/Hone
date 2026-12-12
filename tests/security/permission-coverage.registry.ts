@@ -47,6 +47,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     refundCardPaymentAction: "owner?(owner)",
     recheckCardRefundAction: "owner?(owner)",
     resolveRefundReviewAction: "owner?(owner)",
+    markRefundReviewedAction: "owner?(owner)",
     sendSplitCardReceiptAction: "owner?(owner)+admin",
   },
   "app/(app)/calendar/[id]/manual-fee-actions.ts": {
@@ -242,6 +243,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     GET: "owner(self)",
   },
   "app/(app)/financials/analytics/export.csv/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/financials/analytics/sources/export.csv/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/financials/statement/export.csv/route.ts": {
     GET: "owner(self)",
   },
   "app/(app)/financials/statements/[clientId]/export.csv/route.ts": {
@@ -789,6 +796,8 @@ export const RPC_NAMES: readonly string[] = [
   "request_waitlist_withdrawal",
   "reschedule_appointment_v2",
   "resolve_payment_refund_review",
+  "mark_payment_refund_reviewed",
+  "get_payment_refund_failure_reviews",
   "resolve_active_studio_sms_sender",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
@@ -1018,6 +1027,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   request_waitlist_withdrawal: "--sD",
   reschedule_appointment_v2: "--sD",
   resolve_payment_refund_review: "-u-D",
+  mark_payment_refund_reviewed: "-u-D",
+  get_payment_refund_failure_reviews: "-u-D",
   resolve_active_studio_sms_sender: "--sD",
   resolve_new_client_waitlist_invitation: "--sD",
   resolve_waitlist_invitation_followup: "--sD",

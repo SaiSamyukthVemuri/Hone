@@ -474,3 +474,78 @@ test("11. at 390 px both bell instances are in the DOM, one request on load, and
   // exactly one of the two is the visible one
   await expect(t.page.locator('[data-testid="nav-notifications"]:visible')).toHaveCount(1);
 });
+
+test("13. a new event raises ONE dismissible toast per tab; it dismisses from the keyboard, stays gone across polls and a reload, and clears when the items are read elsewhere", async ({ browser }) => {
+  const w = await world();
+  const owner = await signedIn(browser, w.seed.ownerEmail);
+  const member = await signedIn(browser, w.memberEmail);
+  const toast = (p: Page) => p.getByTestId("notification-toast");
+  const words = (p: Page) => toast(p).locator("p");
+  for (const t of [owner, member]) await expect(toast(t.page)).toHaveCount(0);
+
+  await studioWide(w, "Synthetic toast one");
+  for (const t of [owner, member]) {
+    await pollNow(t);
+    await expect(t.page.getByTestId("notification-toast-region")).toHaveCount(1);
+    await expect(words(t.page)).toHaveText("1 new notification");
+    await pollNow(t);
+    await expect(toast(t.page)).toHaveCount(1);
+    await expect(words(t.page)).toHaveText("1 new notification");
+  }
+
+  await owner.page.getByRole("button", { name: "Dismiss new notifications" }).focus();
+  await owner.page.keyboard.press("Enter");
+  await expect(toast(owner.page)).toHaveCount(0);
+  for (let i = 0; i < 2; i++) await pollNow(owner);
+  await expect(toast(owner.page)).toHaveCount(0);
+  const before = owner.responses();
+  await owner.page.reload();
+  await expect.poll(owner.responses, { timeout: 20_000 }).toBeGreaterThan(before);
+  await pollNow(owner);
+  await expect(toast(owner.page)).toHaveCount(0);
+
+  await studioWide(w, "Synthetic toast two");
+  await pollNow(owner);
+  await expect(words(owner.page)).toHaveText("1 new notification");
+  await pollNow(member);
+  await expect(words(member.page)).toHaveText("2 new notifications");
+
+  await owner.page.locator('[data-testid="nav-notifications"]:visible').click();
+  await expect(owner.page).toHaveURL(/\/notifications$/);
+  await expect(toast(owner.page)).toHaveCount(0);
+  await studioWide(w, "Synthetic toast three");
+  await pollNow(owner);
+  await expect(owner.page.getByText("Synthetic toast three"), "an event that arrives while the list is open appears in it").toBeVisible({ timeout: 15_000 });
+  await expect(toast(owner.page)).toHaveCount(0);
+  await owner.page.getByRole("button", { name: "Mark all read" }).click();
+  await expectBoth(owner.page, 0);
+  await pollNow(member);
+  await expect(toast(member.page)).toHaveCount(0);
+  for (const t of [owner, member]) expect(t.errors).toEqual([]);
+});
+
+test("14. at 390 px a showing toast leaves the mobile calendar's add button clear and clickable", async ({ browser }) => {
+  const w = await world();
+  const owner = await signedIn(browser, w.seed.ownerEmail, { width: 390, height: 844 });
+  const settled = owner.responses();
+  await owner.page.goto("/calendar?view=week&layout=grid");
+  await expect.poll(owner.responses, { timeout: 20_000 }).toBeGreaterThan(settled);
+  const add = owner.page.getByRole("button", { name: "Add appointment or block time" });
+  await expect(add).toBeVisible();
+
+  await studioWide(w, "Synthetic phone toast");
+  await pollNow(owner);
+  const toast = owner.page.getByTestId("notification-toast");
+  await expect(toast).toBeVisible();
+
+  const a = await add.boundingBox();
+  const t = await toast.boundingBox();
+  expect(a && t, "both are laid out").toBeTruthy();
+  const overlaps = a!.x < t!.x + t!.width && t!.x < a!.x + a!.width && a!.y < t!.y + t!.height && t!.y < a!.y + a!.height;
+  expect(overlaps, "the toast does not cover the add button").toBe(false);
+
+  await add.click();
+  await expect(owner.page.getByRole("dialog", { name: "Choose action for selected time" })).toBeVisible();
+  await expect(toast).toBeVisible();
+  expect(owner.errors).toEqual([]);
+});
