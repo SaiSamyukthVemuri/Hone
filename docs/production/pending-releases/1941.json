@@ -1,10 +1,13 @@
 {
   "pr": 1941,
   "runtime": true,
-  "migrations": ["supabase/migrations/0409_sms_consent_ledger.sql", "supabase/migrations/0410_sms_stop_start_ledger.sql"],
+  "migrations": [
+    "supabase/migrations/0409_sms_consent_ledger.sql",
+    "supabase/migrations/0410_sms_stop_start_ledger.sql"
+  ],
   "release_receipt": "01-ops/1941-release-receipt.json",
   "deploy_before_apply": "deploy_first_compatible",
-  "deploy_before_apply_reason": "The application deploys first and reads the missing 0409/0410 objects as not applied, keeping today's row rules; after the apply both the old and the new application stamp every STOP on the client rows and honour each other's STOPs, and an application rollback falls back to today's row rules.",
+  "deploy_before_apply_reason": "The application deploys first and reads the missing 0409/0410 objects as not applied, keeping today's row rules; after the apply both the old and the new application stamp every STOP on the client rows and honour each other's STOPs, and an application rollback falls back to today's row rules. Rollback limits (runbook section 7, 'Rolling the application back over the texting stack'): main reads row consent only, so the operator counts ledger-narrower consents first; a START leaves row stamps, so main keeps that client stopped; bookings taken by main need a fresh opt-in when rolled forward.",
   "deploy_first_compatible_proofs": {
     "old_app_new_schema": [
       "tests/db/deploy-first-0409-0410.db.test.ts",
