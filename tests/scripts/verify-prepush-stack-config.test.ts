@@ -54,4 +54,14 @@ describe("verify:prepush stack config check", () => {
     commit(dir, "supabase/config.toml", "port = 64321\n");
     expect(run(dir, { HONE_STACK_CONFIG_CHANGE: "reviewed" })).toMatch(/✓\S* stack config is unchanged/);
   });
+
+  it("fails closed when origin/main cannot be resolved", () => {
+    const dir = repoWithMain();
+    execFileSync("git", ["update-ref", "-d", "refs/remotes/origin/main"], { cwd: dir, stdio: "pipe" });
+    commit(dir, "supabase/config.toml", "port = 64321\n");
+    const res = spawnSync("node", [SCRIPT], { cwd: dir, encoding: "utf8" });
+    expect(res.stdout).toMatch(/✗\S* stack config is unchanged/);
+    expect(res.stdout).toContain("cannot resolve origin/main");
+    expect(res.status).not.toBe(0);
+  });
 });

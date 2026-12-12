@@ -71,8 +71,7 @@ check("stack config is unchanged (supabase/config.toml, e2e/helpers/local-env.ts
   if (process.env.HONE_STACK_CONFIG_CHANGE === "reviewed") return null;
   const base = git(["merge-base", "HEAD", "origin/main"], { allowFail: true }).trim();
   if (!base) {
-    notes.push("stack-config check skipped: no origin/main to diff against");
-    return null;
+    return "cannot resolve origin/main, so this branch's stack config changes cannot be checked.\n  -> git fetch origin main, then rerun\n  -> for a reviewed config change, rerun with HONE_STACK_CONFIG_CHANGE=reviewed";
   }
   const touched = git(["diff", "--name-only", base, "HEAD", "--", "supabase/config.toml", "e2e/helpers/local-env.ts"]).trim();
   return touched
