@@ -179,7 +179,7 @@ describe("DETERMINISM — the idempotency key is a digest of these bytes", () =>
       .join("\n");
     expect(code).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
     const imports = [...code.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
-    expect(imports).toEqual(["@/lib/email/preheader", "@/lib/email/subject-reference"]);
+    expect(imports).toEqual(["@/lib/email/preheader", "@/lib/email/subject-reference", "@/lib/waitlist/sms-reconsent-copy"]);
     const reference = readFileSync(join(process.cwd(), "lib/email/subject-reference.ts"), "utf8");
     expect(reference).not.toMatch(/^import\s/m);
     const preheader = readFileSync(join(process.cwd(), "lib/email/preheader.ts"), "utf8");
@@ -188,6 +188,9 @@ describe("DETERMINISM — the idempotency key is a digest of these bytes", () =>
     expect(escape).not.toMatch(/^import\s/m);
     expect(escape).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
     expect(preheader).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
+    const reconsentCopy = readFileSync(join(process.cwd(), "lib/waitlist/sms-reconsent-copy.ts"), "utf8");
+    expect(reconsentCopy).not.toMatch(/^import\s/m);
+    expect(reconsentCopy).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
   });
   it("different inputs still render different bytes", () => {
     expect(client({ studioName: "Other Studio" }).html).not.toBe(client().html);
