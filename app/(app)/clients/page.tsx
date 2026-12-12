@@ -2,8 +2,6 @@ import { directoryHref } from "@/lib/clients/directory-query";
 import { notFound, redirect } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import { loadStudioLegacyGraceRoster, readGraceClientRows, type GraceClientRow } from "@/lib/sms/legacy-grace-roster";
-import { LegacyGraceNotice } from "@/components/sms-legacy-grace";
 import { createClient } from "@/lib/supabase/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import {
@@ -34,7 +32,6 @@ import {
   type DirectoryState,
 } from "./ClientsDirectory";
 
-
 type View = ClientListView;
 
 export default async function ClientsPage({
@@ -57,21 +54,6 @@ export default async function ClientsPage({
   }
   const supabase = await createClient();
   const db = supabase as unknown as DirectorySupabase;
-  const graceRoster = archived
-    ? null
-    : await loadStudioLegacyGraceRoster(studio.id, () =>
-        readGraceClientRows((from, to) =>
-          supabase
-            .from("clients")
-            .select("id, name, preferred_name, phone, sms_consent_at, sms_opt_out_source, sms_opted_out_at, archived_at")
-            .eq("studio_id", studio.id)
-            .is("archived_at", null)
-            .not("sms_consent_at", "is", null)
-            .order("id", { ascending: true })
-            .range(from, to)
-            .then(({ data, error }) => ({ data: (data ?? null) as GraceClientRow[] | null, error })),
-        ),
-      );
   const domain = startPerfSpan("clients.domain");
   const nowIso = new Date().toISOString();
 
@@ -154,11 +136,11 @@ export default async function ClientsPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Clients</h1>
-          {archived && (
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              Archived clients are hidden from active lists and booking pickers. Historical records are preserved.
-            </p>
-          )}
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            {archived
+              ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
+              : "Find a client and get back to their treatment history."}
+          </p>
         </div>
         <PendingLink
           href="/clients/new"
@@ -167,8 +149,6 @@ export default async function ClientsPage({
           + Add client
         </PendingLink>
       </div>
-
-      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone} />
 
       <ViewTabs current={view} />
 

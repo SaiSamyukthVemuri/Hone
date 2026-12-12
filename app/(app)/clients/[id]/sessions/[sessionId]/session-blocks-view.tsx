@@ -1,5 +1,7 @@
 "use client";
 
+import { disabledInSettings } from "@/lib/machines/enabled-machines";
+import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FAST_CHART_PARAM } from "@/lib/sessions/fast-chart-start";
@@ -87,6 +89,8 @@ type Props = {
   defaultPrimaryArea?: string | null;
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
+  openMachineForNewArea?: boolean;
+  machineSwitches?: StudioMachineSettings | null;
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
   autoEditBlockId?: string | null;
@@ -103,6 +107,8 @@ export function SessionBlocksView({
   defaultPrimaryArea = null,
   defaultMachineFrequency = null,
   multiplexOffer = null,
+  openMachineForNewArea = false,
+  machineSwitches = null,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
@@ -137,6 +143,7 @@ export function SessionBlocksView({
           nativeUnitNames={nativeUnitNames}
           multiplexConvertOffer={multiplexOffer}
           pendingTwinId={pendingConversions.get(block.id) ?? null}
+          disabledInSettings={disabledInSettings(block, machineSwitches)}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
         />
       ))}
@@ -172,6 +179,7 @@ export function SessionBlocksView({
           defaultPrimaryArea={blocks.length === 0 ? defaultPrimaryArea : null}
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
+          openMachineForNewArea={openMachineForNewArea}
           onCancel={() => setAdding(false)}
         />
       ) : (
@@ -203,7 +211,9 @@ function BlockSection({
   multiplexConvertOffer = null,
   pendingTwinId = null,
   pendingTwin = null,
+  disabledInSettings: markedDisabled = false,
 }: {
+  disabledInSettings?: boolean;
   pendingTwinId?: string | null;
   pendingTwin?: Props["blocks"][number] | null;
   multiplexConvertOffer?: { deviceId: string } | null;
@@ -333,6 +343,11 @@ function BlockSection({
               >
                 {title.text}
               </h3>
+              {markedDisabled ? (
+                <span data-testid={`area-machine-disabled-${block.id}`} className="w-fit rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                  Disabled in Settings
+                </span>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-start justify-end gap-3">
               <button

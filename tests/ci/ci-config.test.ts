@@ -692,7 +692,7 @@ describe("PR CI — path-aware lane selection", () => {
     expect(steps[restore].uses).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}$/);
     expect(steps[save].uses).toMatch(/^actions\/cache\/save@[0-9a-f]{40}$/);
     for (const ref of [steps[restore].uses, steps[save].uses]) {
-      expect(CI, `${ref} carries its # vX.Y.Z comment`).toMatch(new RegExp(`uses: ${ref!.replace(/[/.]/g, "\\$&")} # v\\d+\\.\\d+\\.\\d+\\n`));
+      expect(CI, `${ref} carries its # vX.Y.Z comment`).toMatch(new RegExp(`uses: ${ref!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} # v\\d+\\.\\d+\\.\\d+\\n`));
     }
     expect(steps[restore].with).toMatchObject({ path: "~/apt-debs", key: DEB_KEY });
     expect(steps[save].with).toMatchObject({ path: "~/apt-debs", key: DEB_KEY });
@@ -1235,7 +1235,7 @@ describe("D7b: Supabase-starting jobs pull ghcr.io images authenticated, read-on
       expect(start).toMatch(/\n        continue-on-error: true\n        shell: bash\n        run: supabase start\b[^\n]* 2>&1 \| tee "\$RUNNER_TEMP\/supabase-start\.log"\n/);
       expect(start.replace(/^\s*#.*$/gm, "")).not.toMatch(/scripts\/|\bbash scripts|\bnpm |\bnode |\.sh\b/);
       const cond = _n === "ci.yml" ? "always()" : "always() && matrix.needs_supabase";
-      expect(steps[at + 3]).toMatch(new RegExp(`^      - name: Log out of ghcr\\.io \\(D7b\\)\\n        if: ${cond.replace(/[()&.]/g, "\\$&")}\\n        run: docker logout ghcr\\.io\\n`));
+      expect(steps[at + 3]).toMatch(new RegExp(`^      - name: Log out of ghcr\\.io \\(D7b\\)\\n        if: ${cond.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n        run: docker logout ghcr\\.io\\n`));
       const retryIf = _n === "ci.yml" ? "steps.sb_start.outcome == 'failure'" : "matrix.needs_supabase && steps.sb_start.outcome == 'failure'";
       expect(steps[at + 4]).toContain(`      - name: Retry Supabase start once on a port-bind collision (no credential)\n        if: ${retryIf}\n        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start`);
     }
@@ -2052,6 +2052,28 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     const run = typeof step.run === "string" ? step.run : "";
     return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
   }
+  // Deploy before apply (#2206; Sam, 2026-12-11): the THIRD sanctioned
+  // credential. The `production apply evidence` job of the pull_request_target
+  // workflow reads, GET-only, a PR's trees, receipt, migrations and statuses. It
+  // holds the workflow's own token with exactly contents, pull-requests and
+  // statuses READ, uses no action, checks out nothing, and hands the token to ONE
+  // step through ONE env entry; that step names no write verb. Any other shape is
+  // still refused below.
+  function isSanctionedApplyEvidenceStep(job: unknown, step: unknown): boolean {
+    if (!isRecord(job) || !isRecord(step) || !isRecord(step.env)) return false;
+    const perms = job.permissions;
+    if (!isRecord(perms) || Object.keys(perms).sort().join(",") !== "contents,pull-requests,statuses") return false;
+    if (Object.values(perms).some((v) => v !== "read")) return false;
+    if (job.name !== "production apply evidence") return false;
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    if (steps.length !== 1 || steps.some((s) => isRecord(s) && s.uses !== undefined)) return false;
+    if (Object.keys(step).some((k) => !["name", "env", "run"].includes(k))) return false;
+    if (step.env.APPLY_READ_TOKEN !== "${{ github.token }}") return false;
+    const others = Object.entries(step.env).filter(([k]) => k !== "APPLY_READ_TOKEN").map(([, v]) => String(v)).join("\n");
+    if (/token/i.test(others)) return false;
+    const run = typeof step.run === "string" ? step.run : "";
+    return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
+  }
   function withoutSanctionedLogins(doc: unknown): unknown {
     if (!isRecord(doc) || !isRecord(doc.jobs)) return doc;
     const jobs: Record<string, unknown> = {};
@@ -2064,7 +2086,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
             ? { ...s, with: { ...s.with, password: "<sanctioned ghcr.io token>" } }
             : isSanctionedProofStep(job, s) && isRecord(s) && isRecord(s.env)
               ? { ...s, env: { ...s.env, PROOF_READ_TOKEN: "<sanctioned post-merge proof token>" } }
-              : s) }
+              : isSanctionedApplyEvidenceStep(job, s) && isRecord(s) && isRecord(s.env)
+                ? { ...s, env: { ...s.env, APPLY_READ_TOKEN: "<sanctioned production-apply evidence token>" } }
+                : s) }
         : job;
     }
     return { ...doc, jobs };
@@ -2186,6 +2210,61 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP.map((l) => l.replace("PROOF_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
     expect(writeCredentialViolations([wf([...IF, ...PERMS], [...STEP, "      - name: second", "        env:", "          T: ${{ github.token }}", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
     expect(writeCredentialViolations([wf([], ["      - run: echo ${{ github['token'] }}"])]).join("\n"), "index spelling").toMatch(/github\.token/);
+  });
+
+  it("deploy before apply: the production-apply evidence token is exempt only in its exact shape", () => {
+    const STEP = [
+      "      - name: evidence",
+      "        env:",
+      "          APPLY_READ_TOKEN: ${{ github.token }}",
+      "          APPLY_HEAD: ${{ github.event.pull_request.head.sha }}",
+      "        run: node --input-type=module -e 1",
+    ];
+    const PERMS = ["    permissions:", "      contents: read", "      pull-requests: read", "      statuses: read"];
+    const NAME = ["    name: production apply evidence"];
+    const wf = (head: string[], steps: string[]): Workflow => [
+      "probe.yml",
+      ["permissions:", "  contents: read", "jobs:", "  j:", "    runs-on: ubuntu-latest", ...head, "    steps:", ...steps].join("\n"),
+    ];
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP)])).toEqual([]);
+    expect(writeCredentialViolations([wf(PERMS, STEP)]).join("\n"), "another job name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf(NAME, STEP)]).join("\n"), "no job-level scopes").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS, "      checks: read"], STEP)]).join("\n"), "a fourth scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS.map((l) => l.replace("statuses: read", "statuses: write"))], STEP)]).join("\n"), "a write scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS.filter((l) => !l.includes("pull-requests"))], STEP)]).join("\n"), "a missing scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP.map((l) => l.replace("node --input-type=module -e 1", "curl -X POST https://api.github.com/x")))]).join("\n"), "a write verb").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], [...STEP, "        if: always()"])]).join("\n"), "an extra step key").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], ["      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "        with:", "          persist-credentials: false", ...STEP])]).join("\n"), "a checkout in the job").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP.map((l) => l.replace("APPLY_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], [...STEP, "      - name: second", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
+  });
+
+  it("deploy before apply: the evidence workflow runs from the base branch and never runs PR content", () => {
+    const found = parseAll(WORKFLOWS).find((w) => w.file.endsWith("production-apply-evidence.yml"));
+    expect(found, "the evidence workflow exists").toBeDefined();
+    type EvidenceJob = { name?: string; permissions?: unknown; steps: Array<{ name?: string; uses?: string; env?: Record<string, string>; run?: string }> };
+    const doc = found!.doc as { on: Record<string, unknown>; permissions: unknown; jobs: Record<string, EvidenceJob> };
+    expect(Object.keys(doc.on), "pull_request_target (base definition) plus the post-merge detector on push to main").toEqual(["pull_request_target", "push"]);
+    expect(doc.on.push, "the detector runs only on main, from the merged commit's definition").toEqual({ branches: ["main"] });
+    expect(doc.permissions).toEqual({ contents: "read" });
+    expect(Object.keys(doc.jobs)).toEqual(["evidence"]);
+    const job = doc.jobs.evidence;
+    expect(job.permissions).toEqual({ contents: "read", "pull-requests": "read", statuses: "read" });
+    expect(job.steps.map((s) => s.uses ?? null), "no action, so no checkout and no fetched code").toEqual([null]);
+    const step = job.steps[0];
+    expect(Object.keys(step.env ?? {})).toEqual(["APPLY_READ_TOKEN", "APPLY_API", "APPLY_REPO", "APPLY_EVENT", "APPLY_PR", "APPLY_BASE", "APPLY_HEAD", "APPLY_BEFORE", "APPLY_AFTER"]);
+    expect(Object.values(step.env ?? {}).filter((v) => /head\.ref|title|body|label/.test(v)), "no attacker-chosen text in env").toEqual([]);
+    const run = String(step.run);
+    expect(run.startsWith("node --input-type=module <<'APPLY_JS'\n"), "the step is one quoted heredoc").toBe(true);
+    expect(run.trimEnd().endsWith("\nAPPLY_JS")).toBe(true);
+    expect(run.includes("${{"), "no expression is spliced into the script").toBe(false);
+    expect(run.match(/^import .*$/gm), "the only import is node:crypto").toEqual(['import { createPublicKey, verify } from "node:crypto";']);
+    for (const banned of [/\bchild_process\b/, /\beval\s*\(/, /\bFunction\s*\(/, /\bimport\s*\(/, /\brequire\s*\(/, /\bgit\s+(fetch|clone|checkout)\b/, /\bwriteFile/, /\bspawn(Sync)?\b|\bexec(Sync|File|FileSync)\b/]) {
+      expect(banned.test(run), `the script must not contain ${banned}`).toBe(false);
+    }
+    expect(run.match(/^const TRUSTED_CREATORS = .*;$/gm), "the pinned trusted creators of hone/production-apply").toEqual(['const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];']);
+    expect(run.match(/^const PUBLIC_KEY = .*;$/gm)?.length, "exactly one pinned public key line").toBe(1);
+    expect(run, "the key is an ed25519 SPKI DER in base64, or the empty placeholder").toMatch(/^const PUBLIC_KEY = "(?:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=)?";$/m);
   });
 
   // 6. The Supabase CLI pin is a DB-SAFETY invariant, not a preference: a newer

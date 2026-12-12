@@ -39,7 +39,6 @@ export function classifyEmailOperationObservation(input: ObservationInput): Emai
 }
 
 type WirePayload = Parameters<MinimalEmailTransport["emails"]["send"]>[0];
-type RequestContext = Readonly<{ providerAccount: string; providerKey: string; purpose: "reminder_24h" | "reminder_2h" }>;
 
 export function isClosedEmailOperationPayload(value: unknown): value is WirePayload {
   const payload = record(value);
@@ -54,35 +53,6 @@ export function isClosedEmailOperationPayload(value: unknown): value is WirePayl
     })) return false;
   }
   return true;
-}
-
-function wireRepresentation(payload: WirePayload, context: RequestContext): string | null {
-  if (!isClosedEmailOperationPayload(payload)) return null;
-  const scope = record(context);
-  if (!scope || Object.keys(scope).some((key) => !["providerAccount", "providerKey", "purpose"].includes(key)) || typeof scope.providerAccount !== "string" || typeof scope.providerKey !== "string" || !["reminder_24h", "reminder_2h"].includes(String(scope.purpose))) return null;
-  return JSON.stringify([
-    context.providerAccount, context.providerKey, context.purpose,
-    payload.from, payload.to, payload.subject, payload.html, payload.text,
-    payload.replyTo ?? null,
-    payload.attachments?.map((a) => [a.filename, a.content.toString("base64")]) ?? null,
-  ]);
-}
-
-export function bindEmailOperationRequest(payload: WirePayload, context: RequestContext): {
-  matches: (candidate: WirePayload, candidateContext: RequestContext) => boolean;
-} {
-  const frozen = wireRepresentation(payload, context);
-  return Object.freeze({ matches: (candidate: WirePayload, candidateContext: RequestContext) => frozen !== null && frozen === wireRepresentation(candidate, candidateContext) });
-}
-
-export function retainEmailOperationObservation(
-  previous: EmailOperationObservation,
-  observation: EmailOperationObservation,
-): EmailOperationObservation {
-  if (previous.kind === "accepted") return previous;
-  if (observation.kind === "accepted") return observation;
-  if (previous.kind === "unknown") return previous;
-  return observation;
 }
 
 export type EmailOperationAuthority = Readonly<Record<"appointment" | "client" | "studio" | "intake" | "service" | "practitioner", string>>;

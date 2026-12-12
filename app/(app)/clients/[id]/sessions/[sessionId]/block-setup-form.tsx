@@ -180,6 +180,7 @@ type Props = {
   defaultPrimaryArea?: string | null;
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
+  openMachineForNewArea?: boolean;
   multiplexConvertOffer?: { deviceId: string } | null;
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
@@ -346,6 +347,7 @@ export function BlockSetupForm({
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  openMachineForNewArea = false,
   multiplexConvertOffer = null,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
@@ -382,7 +384,10 @@ export function BlockSetupForm({
         firstEntry?.thermolysis_duration_seconds != null ||
         firstEntry?.galvanic_ma != null ||
         firstEntry?.galvanic_duration_seconds != null ||
-        firstEntry?.units_of_lye != null),
+        firstEntry?.units_of_lye != null ||
+        firstEntry?.intensity != null ||
+        firstEntry?.duration_seconds != null ||
+        firstEntry?.galvanic_intensity_percent != null),
   );
   const [retainedBaseline, setRetainedBaseline] = useRetainedState<string | null>(
     retainKey ? `${retainKey}:baseline` : null,
@@ -1253,6 +1258,7 @@ export function BlockSetupForm({
         settingDraftFrozen={draftFrozen}
         onIdentityWritePending={setIdentityWritePending}
         holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        openOnMount={!block && openMachineForNewArea}
         savedIdentity={
           block
             ? {

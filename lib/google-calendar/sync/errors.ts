@@ -66,6 +66,16 @@ export function parseRetryAfter(
   return Math.min(21600, Math.floor(deltaMs / 1000));
 }
 
+const EXACT_STATUS: Partial<Record<number, { kind: GoogleErrorKind; keepRetryAfter: boolean }>> = {
+  401: { kind: "token_expired", keepRetryAfter: false },
+  404: { kind: "not_found", keepRetryAfter: false },
+  410: { kind: "not_found", keepRetryAfter: false },
+  409: { kind: "conflict", keepRetryAfter: false },
+  412: { kind: "precondition_failed", keepRetryAfter: false },
+  429: { kind: "rate_limited", keepRetryAfter: true },
+  408: { kind: "transient", keepRetryAfter: true },
+};
+
 export function classifyGoogleResponse(input: {
   status: number;
   parsedBody: unknown;
@@ -84,9 +94,6 @@ export function classifyGoogleResponse(input: {
   }
   const reason = firstErrorReason(input.parsedBody);
 
-  if (status === 401) {
-    return { kind: "token_expired", status, code: "google_http_401", retryAfterSeconds: null };
-  }
   if (status === 403) {
     if (reason && RATE_LIMIT_REASONS.has(reason)) {
       return { kind: "rate_limited", status, code: "google_rate_limited", retryAfterSeconds };
@@ -96,23 +103,9 @@ export function classifyGoogleResponse(input: {
     }
     return { kind: "insufficient_scope", status, code: "google_http_403", retryAfterSeconds: null };
   }
-  if (status === 404) {
-    return { kind: "not_found", status, code: "google_http_404", retryAfterSeconds: null };
-  }
-  if (status === 410) {
-    return { kind: "not_found", status, code: "google_http_410", retryAfterSeconds: null };
-  }
-  if (status === 409) {
-    return { kind: "conflict", status, code: "google_http_409", retryAfterSeconds: null };
-  }
-  if (status === 412) {
-    return { kind: "precondition_failed", status, code: "google_http_412", retryAfterSeconds: null };
-  }
-  if (status === 429) {
-    return { kind: "rate_limited", status, code: "google_http_429", retryAfterSeconds };
-  }
-  if (status === 408) {
-    return { kind: "transient", status, code: "google_http_408", retryAfterSeconds };
+  const exact = EXACT_STATUS[status];
+  if (exact) {
+    return { kind: exact.kind, status, code: `google_http_${status}`, retryAfterSeconds: exact.keepRetryAfter ? retryAfterSeconds : null };
   }
   if (status >= 500) {
     return { kind: "transient", status, code: `google_http_${status}`, retryAfterSeconds };

@@ -442,7 +442,8 @@ export const MATRIX: readonly MatrixRow[] = [
     when: "an appointment text is considered",
     expect: [
       "refused 'stopped' for every sender, even though the ledger is silent",
-      "lifted only by a START from the same sender LATER than the stamp; no consent lifts it, verified or not (Sam, 7 Dec 2026)",
+      "no START lifts a stamp no known-sender ledger STOP wrote (a lost ledger write stands like an unknown-sender STOP); no consent lifts it, verified or not (Sam, 7 Dec 2026)",
+      "a stamp a known-sender ledger STOP wrote (same time, to the millisecond) is lifted only by a START from the same sender LATER than the stamp",
       "a START before the stamp, a START to a different sender, or an earlier consent does not lift it; an unreadable stamp time fails closed",
     ],
     status: "executable",
