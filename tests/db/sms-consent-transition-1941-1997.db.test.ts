@@ -48,7 +48,9 @@ const book1941 = (q: UserQuery, c: { id: string; e164: string }) =>
 const adminOver = (q: UserQuery) => ({
   rpc: async (fn: string, args: Record<string, unknown>) => {
     const keys = Object.keys(args);
-    const r = await q(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as f`, keys.map((k) => args[k]));
+    const json = (v: unknown) => v !== null && typeof v === "object" && !(Array.isArray(v) && v.every((x) => typeof x === "string"));
+    const sql = `select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}${json(args[k]) ? "::jsonb" : ""}`).join(", ")}) as f`;
+    const r = await q(sql, keys.map((k) => (json(args[k]) ? JSON.stringify(args[k]) : args[k])));
     return { data: r.rows[0]!.f, error: null };
   },
 });
