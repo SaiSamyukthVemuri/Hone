@@ -577,14 +577,34 @@ export default function PrivacyPolicyPage() {
         held in any one studio&rsquo;s or client&rsquo;s file. It stays when a
         studio archives or deletes a client record, when a client record is
         erased, and when a studio closes, because it is what stops texts to
-        you again: appointment texts from that studio&rsquo;s number, and
-        waitlist texts from every studio, including if your number is later
-        added to a new client or waitlist record. Replying START to the same
-        studio number lifts the block for appointment texts from that number
-        you have already agreed to receive; it does not turn waitlist texts
-        back on, it does not delete the record, and it does not give consent
-        you did not give. Waitlist invitations then come by email only; contact
-        the studio to ask for texts.
+        you again from the number you replied to, appointment and waitlist
+        texts alike, including if your number is later added to a new client
+        or waitlist record. Replying START to that same number lifts the block
+        for texts from that number you have already agreed to receive,
+        appointment and waitlist texts alike; it does not delete the record,
+        and it does not give consent you did not give. Because the record
+        exists, we never send a verification code by text to a phone that has
+        ever replied STOP, even after a START; you can use email instead. A
+        studio&rsquo;s waitlist texts also stay off where you chose email only
+        for its waitlist; see <strong>Choosing texts or email for a waitlist</strong>{" "}
+        below.
+      </P>
+      <P>
+        <strong>Choosing texts or email for a waitlist.</strong> A
+        studio&rsquo;s waitlist emails may include a link to choose how that
+        studio reaches you about its waitlist: by text, or by email only. To
+        choose texts, you enter a code we text to the number on your waitlist
+        entry. We send a code only when you ask for one on that page, and never
+        to a phone that has ever replied STOP, even after a START: texting
+        START to the studio&rsquo;s number turns its texts back on by itself, a
+        code never does, and email only is always available. If you choose
+        email only, that studio sends its waitlist messages, including any
+        offer of an appointment, by email and not by text. Either way we keep a
+        record of your choice: a keyed fingerprint of your number (never the
+        number itself), the exact wording shown, the time, and the studio. Each
+        code request is recorded with the same fingerprint, so we can limit
+        how often codes are sent. These records are deleted with your waitlist
+        entry. They never change an opt-out or appointment texts.
       </P>
       <P>
         We keep this record for as long as Hone sends text messages and do not
@@ -618,8 +638,7 @@ export default function PrivacyPolicyPage() {
         you saw and its version, and the time. It is kept with the client
         record, so it is archived with it and removed if that record is
         permanently deleted. A log entry for each STOP we act on is kept in the
-        studio&rsquo;s activity log, showing the time and a partly hidden form
-        of your number.
+        studio&rsquo;s activity log, showing the time.
       </P>
       <P>
         A <strong>stored new-client waitlist entry</strong> &mdash; one held for

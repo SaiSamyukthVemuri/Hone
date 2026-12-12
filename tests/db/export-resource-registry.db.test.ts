@@ -616,7 +616,7 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 6,
-      platform: 18,
+      platform: 19,
       derived: 11,
       deliberate_privacy: 3,
     });

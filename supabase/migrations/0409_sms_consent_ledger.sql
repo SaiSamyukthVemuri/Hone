@@ -39,6 +39,7 @@
 -- new_client_waitlist_entries for the carry-over and changes no existing row.
 -- ROLLBACK: supabase/rollbacks/0409_sms_consent_ledger.down.sql (after 0410's down file).
 -- ===========================================================================
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 begin;
 set local lock_timeout = '5s';
 

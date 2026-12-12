@@ -17,6 +17,7 @@ import {
   appointmentSmsConsentLabel,
   FREE_TEXT_STOP_EMAIL_REPLY,
   FREE_TEXT_STOP_REPLY,
+  freeTextStopReply,
   PUBLIC_SMS_OPT_OUT_REPLY_LINES,
   PUBLIC_SMS_START_LINES,
   START_RESUMED_REPLY,
@@ -54,7 +55,7 @@ describe("the waitlist notice beside the stored v2 question", () => {
   it("names the studio as sender, frequency, rates, HELP/STOP, consent scope, the broader STOP scope and not-a-condition", () => {
     expect(n).toContain("Texts come from the studio you are joining, about this waitlist only");
     expect(n).not.toMatch(/from Hone|Hone on behalf/);
-    expect(n).toContain("A STOP sent to any studio that uses Hone also stops waitlist texts from every studio that uses Hone.");
+    expect(n).toContain("A STOP stops texts from the number you send it to, waitlist texts included. A START to that same number turns them back on.");
     expect(n).toContain("one text when you join and one for each invitation to book");
     expect(n).toContain("Msg & data rates may apply");
     expect(n).toContain("Reply HELP for help, STOP to opt out");
@@ -146,7 +147,7 @@ describe("one source: the form, the route and the evidence page use it", () => {
     expect(route).toContain("resolveHelpReplyStudio(");
     expect(route).not.toMatch(/APPOINTMENT_SMS_STOP_REPLY/);
     expect(route).toContain("const freeText = !isOptOutKeyword(body);");
-    expect(route).toContain('messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY)');
+    expect(route).toContain('choice === "start_can_lift" ? freeTextStopReply(formatSmsSenderNumber(normalizePhoneForSms(to) ?? "")) : FREE_TEXT_STOP_EMAIL_REPLY');
   });
   it("the page is public (exact middleware match) and the policies carry the anchored SMS section", () => {
     for (const r of ["/sms-consent", "/sms-terms"]) expect(read("lib/supabase/middleware.ts")).toContain(`pathname === "${r}"`);
@@ -252,7 +253,7 @@ describe("the public opt-in page describes the STOP and START replies this branc
   const page = readFileSync("app/sms-consent/page.tsx", "utf8");
   it("free-text opt-outs get the studio number's own reply, through the shared reply lines", () => {
     expect(page).toContain("...PUBLIC_SMS_OPT_OUT_REPLY_LINES");
-    expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(FREE_TEXT_STOP_REPLY);
+    expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(freeTextStopReply("[studio number]"));
     expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(FREE_TEXT_STOP_EMAIL_REPLY);
     expect(page).not.toMatch(/Hone does not send its own\./);
   });

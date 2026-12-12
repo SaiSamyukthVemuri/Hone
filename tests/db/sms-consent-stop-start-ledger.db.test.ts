@@ -486,4 +486,26 @@ describe("0410's one-time backfill: one STOP per stamp time, so a later START ca
       }),
     ).rejects.toBe(ROLLBACK);
   });
+  const checkAt = UP.indexOf("  select count(distinct", UP.lastIndexOf("do $$", UP.indexOf("0410 self-check: backfill row count")));
+  const checkEnd = UP.indexOf("  end if;", UP.indexOf("0410 self-check: backfill row count")) + "  end if;".length;
+  const SELF_CHECK = `do $$\ndeclare\n  v_expected bigint;\nbegin\n${UP.slice(checkAt, checkEnd)}\nend $$;`;
+  it("the in-file self-check accepts that backfill: one number stamped at two times passes the apply", async () => {
+    expect(checkAt).toBeGreaterThan(0);
+    const ROLLBACK = new Error("rollback");
+    await expect(
+      adminTx(async (q) => {
+        const tail = String(Math.floor(Math.random() * 1e7)).padStart(7, "0");
+        const phone = `(604) ${tail.slice(0, 3)}-${tail.slice(3)}`;
+        for (const [studio, at] of [[S, "2026-10-05T09:00:00.222Z"], [T, "2026-10-01T09:00:00.111Z"]] as const) {
+          await q(
+            `insert into public.clients (id, studio_id, name, phone, sms_opted_out_at, sms_opt_out_source) values ($1, $2, 'Self-check client', $3, $4, 'twilio_stop')`,
+            [randomUUID(), studio.studioId, phone, at],
+          );
+        }
+        await q(BACKFILL);
+        await q(SELF_CHECK);
+        throw ROLLBACK;
+      }),
+    ).rejects.toBe(ROLLBACK);
+  });
 });

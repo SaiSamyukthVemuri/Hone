@@ -61,7 +61,8 @@ export function pickerProviderKind(env: PickerEnv): "live" | "fake" | null {
   const liveArmed =
     env.HONE_SMS_PROVISIONING_LIVE === "true" && Boolean(env.TWILIO_ACCOUNT_SID) && Boolean(env.TWILIO_AUTH_TOKEN);
   if (liveArmed) return "live";
-  if (env.HONE_SMS_PROVISIONING_FAKE === "allow" && env.VERCEL_ENV !== "production") return "fake";
+  // Security: the fake provider writes sender rows; local or CI only, never a Vercel deployment.
+  if (env.HONE_SMS_PROVISIONING_FAKE === "allow" && !env.VERCEL_ENV) return "fake";
   return null;
 }
 
