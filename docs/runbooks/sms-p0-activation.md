@@ -227,7 +227,11 @@ studios that have no approved number of their own. It is enabled per studio by c
 - **An approved per-studio sender always wins** (toll-free or 10DLC, US or Canada); it is never subject to either list.
 - **Notification only:** an inbound reply other than STOP, START or HELP is dropped, as before.
 - **STOP and START are per number (0427).** A STOP to the shared number stops texts to that phone from **every** studio that uses the
-  shared number; a START to it restores them. A STOP to a studio's own number never touches the shared number, or the reverse.
+  shared number; a START to it restores them. A STOP to a studio's own number never touches the shared number.
+- **The carry (0427, 0458):** a STOP still standing on the shared number is copied onto a studio's own number when that number is
+  approved (10DLC or toll-free), so the phone stays stopped after the studio moves off the shared number; a START to the new number
+  lifts it for that number only. Once the studio's own number has a keyword row or a carry marker, the studio never falls back to
+  the shared number.
 - **HELP** to the shared number names Hone support (`support@hone.care`): the number belongs to no studio. Every outbound
   template names the studio.
 - **Consent wording** names the studio and says the texts are "Sent using Hone, the studio's booking software"; it never claims a

@@ -8,7 +8,7 @@ import { randomNanpTestNumber } from "@/e2e/helpers/nanp-test-number";
 import { send24hReminderSmsToClient, send2hReminderSmsToClient } from "@/lib/sms/send-appointment";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// HON-93 (12 Dec): Willow's texting (24-hour and 2-hour reminders) on the shared number for two listed Canadian studios, on the
+// HON-93 (12 Dec): the texting studios use today (24-hour and 2-hour reminders) on the shared number for two listed Canadian studios, on the
 // real database: the shared number sends, each text names its own studio, consent is per studio, and a STOP to the shared number
 // suppresses every studio using it until START. Only the provider call is faked.
 
@@ -99,7 +99,7 @@ const ledger = async (appointmentId: string) =>
 const keyword = (phone: string, kind: "stop" | "start") =>
   adminQuery(`select public.record_sms_keyword($1, $2, $3, $4) as r`, [SHARED_FROM, phone, kind, `SM${randomUUID().replace(/-/g, "")}`]).then((r) => String(r.rows[0]!.r));
 
-describe("Willow's texting on the shared number, for two listed Canadian studios", () => {
+describe("reminders on the shared number, for two listed Canadian studios", () => {
   it("24-hour and 2-hour reminders leave From the shared number, each naming its own studio, recorded against that studio", async () => {
     const phone = randomNanpTestNumber("604");
     for (const studio of [FIRST, SECOND]) {

@@ -197,7 +197,7 @@ test.describe.serial("HON-93 shared notification number: listed Canadian studios
   const PHONE = `+1604555${TWILIO_FAKE_ACCEPT_LAST4}`;
   const TOGGLES = ["Text a confirmation when an appointment is booked", "Send 24-hour text reminders", "Send 2-hour text reminders"];
   const toPhone = (since: ReturnType<typeof markTwilioEgress>) => messagesTo(readTwilioEgress(since), TWILIO_FAKE_ACCEPT_LAST4);
-  test("the Erika journey: the owner turns texting on in Settings, and the booking confirmation reaches a Canadian client From the shared number", async ({
+  test("Test Studio North: the owner turns texting on in Settings, and the booking confirmation reaches a Canadian client From the shared number", async ({
     page,
     browser,
   }) => {
