@@ -31,14 +31,38 @@ function rows(view: "active" | "archived"): HTMLElement {
   return host;
 }
 
-const HIDES_BELOW_LG = /^(?:(?:max-(?:sm|md|lg|xl)|sm|md):)?(?:hidden|sr-only|invisible|collapse)$/;
-const UNHIDES_AT_BASE = /^(?:block|flex|grid|inline|inline-block|contents|not-sr-only|visible)$/;
+const PHONE_RANK: Record<string, number> = { "": 5, "max-xl": 4, "max-lg": 3, "max-md": 2, "max-sm": 1 };
+const HIDERS: Record<string, string> = { hidden: "display", "sr-only": "sr", invisible: "visibility", collapse: "visibility" };
+const RESTORERS: Record<string, string> = {
+  block: "display", flex: "display", grid: "display", inline: "display", "inline-block": "display",
+  "inline-flex": "display", "inline-grid": "display", contents: "display", table: "display",
+  "not-sr-only": "sr", visible: "visibility",
+};
+
+function split(token: string): [string, string] {
+  const i = token.lastIndexOf(":");
+  return i === -1 ? ["", token] : [token.slice(0, i), token.slice(i + 1)];
+}
+
+function phoneHider(tokens: string[]): string | null {
+  for (const hider of tokens) {
+    const [variant, utility] = split(hider);
+    const property = HIDERS[utility];
+    if (!property || !(variant in PHONE_RANK || variant === "sm" || variant === "md")) continue;
+    const rank = PHONE_RANK[variant] ?? 0;
+    const restored = tokens.some((t) => {
+      const [v, u] = split(t);
+      return t !== hider && RESTORERS[u] === property && v in PHONE_RANK && PHONE_RANK[v] <= rank;
+    });
+    if (!restored) return hider;
+  }
+  return null;
+}
 
 function hiddenOnPhone(el: Element, stop: Element): string | null {
   for (let n: Element | null = el; n && n !== stop.parentElement; n = n.parentElement) {
-    const tokens = [...n.classList];
-    const hider = tokens.find((t) => HIDES_BELOW_LG.test(t));
-    if (hider && !(hider.includes(":") && tokens.some((t) => UNHIDES_AT_BASE.test(t)))) return `${n.tagName.toLowerCase()}.${hider}`;
+    const hider = phoneHider([...n.classList]);
+    if (hider) return `${n.tagName.toLowerCase()}.${hider}`;
     if (n.hasAttribute("hidden") || n.getAttribute("aria-hidden") === "true") return `${n.tagName.toLowerCase()}[hidden]`;
   }
   return null;
@@ -64,4 +88,12 @@ describe("the directory card shows contact details at phone width (HON-103 revie
       expect(hiddenOnPhone(textNode(li, "No contact on file"), li)).toBeNull();
     });
   }
+  it("the detector catches a phone hider on an element that also sets a base display", () => {
+    expect(phoneHider(["flex", "max-lg:hidden"])).toBe("max-lg:hidden");
+    expect(phoneHider(["flex", "max-md:invisible"])).toBe("max-md:invisible");
+    expect(phoneHider(["hidden", "lg:block"])).toBe("hidden");
+    expect(phoneHider(["max-lg:hidden", "max-sm:flex"])).toBeNull();
+    expect(phoneHider(["sr-only", "max-lg:not-sr-only"])).toBeNull();
+    expect(phoneHider(["flex", "lg:hidden"])).toBeNull();
+  });
 });
