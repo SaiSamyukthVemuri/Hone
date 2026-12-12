@@ -15,6 +15,7 @@ const base: Props = {
   lastChartedAt: null,
   lastChartedSessionId: null,
   next: null,
+  chartedSessions: 0,
   timezone: "America/Toronto",
   timeFormat: "12h",
 };
@@ -32,6 +33,21 @@ describe("three distinct values, none replacing another", () => {
     expect(cell(out, "profile-last-charted-treatment")).toContain("October 20, 2026");
     expect(cell(out, "profile-next-appointment")).toContain("November 12, 2026");
     expect(cell(out, "profile-last-visit")).not.toContain("October 20");
+  });
+});
+describe("the fourth cell counts charted sessions", () => {
+  it("shows the count from treatment intelligence", () => {
+    expect(cell(html({ chartedSessions: 13 }), "profile-charted-sessions")).toContain(">13<");
+  });
+  it("a failed intelligence read says Unavailable, never 0", () => {
+    const out = cell(html({ chartedSessions: 0, chartedSessionsUnavailable: true }), "profile-charted-sessions");
+    expect(out).toContain("Unavailable");
+    expect(out).not.toContain(">0<");
+  });
+  it("the page passes the intelligence count and its unavailable flag", () => {
+    const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
+    expect(page).toMatch(/chartedSessions=\{treatmentIntelligence\.overall\.chartedSessions\}/);
+    expect(page).toMatch(/chartedSessionsUnavailable=\{intelligenceUnavailable\}/);
   });
 });
 describe("an unavailable charted-treatment read is not an empty one", () => {
