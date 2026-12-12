@@ -142,13 +142,19 @@ describe("a studio team's pending invitation does not stop a purchase", () => {
       .rows[0].id as string;
     await adminQuery("update public.pending_invitations set status='accepted' where id=$1", [inv]);
     const b = await buyer();
-    const patched = await asUser(team.userId, (q) =>
-      q("update public.pending_invitations set status='pending', email=lower($2) where id=$1 returning status, operator_origin", [
-        inv,
-        b.email,
-      ]),
-    );
-    expect(patched.rows).toEqual([{ status: "pending", operator_origin: false }]);
+    // 0441 made an accepted invitation final, so the re-point is refused outright; the purchase below is the control.
+    await expect(
+      asUser(team.userId, (q) =>
+        q("update public.pending_invitations set status='pending', email=lower($2) where id=$1 returning status, operator_origin", [
+          inv,
+          b.email,
+        ]),
+      ),
+    ).rejects.toThrow(/already accepted, which is final/);
+    expect((await adminQuery("select status, email from public.pending_invitations where id=$1", [inv])).rows[0]).toEqual({
+      status: "accepted",
+      email: used,
+    });
     const a = await b.claim();
     expect(a.state).toBe("open");
     expect(await b.pay(a.id)).toBe("provisioned");
