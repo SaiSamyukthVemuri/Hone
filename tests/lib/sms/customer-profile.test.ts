@@ -19,6 +19,7 @@ const PRIMARY = `BU${"a".repeat(32)}`;
 const ENV = { HONE_TWILIO_PRIMARY_PROFILE_SID: PRIMARY, HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
 const SID = `BU${"b".repeat(32)}`;
 const CUSTOMER = `tri1.us1.trusthub.AC${"0".repeat(32)}.customer.${SID}`;
+const WAITING = { status: "awaiting_verification", phone_number: "+18445550123" };
 
 function memoryStore(initial: StudioCustomerProfile | null = null, recordResult?: string) {
   let held = initial;
@@ -39,7 +40,7 @@ describe("a registered business's own profile, verified inside Hone", () => {
   it("opens a new profile under Hone's primary profile and records it as a draft before returning the session", async () => {
     const provider = new FakeSmsProvisioningProvider();
     const m = memoryStore();
-    const out = await startCustomerProfile({ actor: OWNER, store: m.store, provider, env: ENV });
+    const out = await startCustomerProfile({ actor: OWNER, sender: WAITING, store: m.store, provider, env: ENV });
     expect(out).toEqual({ ok: true, sessionId: expect.stringMatching(/^inq_/), sessionToken: expect.any(String) });
     expect(provider.profileInquiries).toEqual([{ primaryProfileSid: PRIMARY, notificationEmail: ENV.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL, resumeCustomerId: null }]);
     expect(m.writes).toHaveLength(1);
@@ -48,7 +49,7 @@ describe("a registered business's own profile, verified inside Hone", () => {
   it.each(["draft", "rejected"] as const)("a %s profile is resumed by its own customer id, and nothing new is recorded", async (status) => {
     const provider = new FakeSmsProvisioningProvider();
     const m = memoryStore({ customerProfileSid: SID, customerId: CUSTOMER, status });
-    expect((await startCustomerProfile({ actor: OWNER, store: m.store, provider, env: ENV })).ok).toBe(true);
+    expect((await startCustomerProfile({ actor: OWNER, sender: WAITING, store: m.store, provider, env: ENV })).ok).toBe(true);
     expect(provider.profileInquiries[0]!.resumeCustomerId).toBe(CUSTOMER);
     expect(m.writes).toEqual([]);
   });
@@ -59,7 +60,7 @@ describe("a registered business's own profile, verified inside Hone", () => {
   ] as const)("a %s profile cannot be reopened", async (status, reason) => {
     const provider = new FakeSmsProvisioningProvider();
     const m = memoryStore({ customerProfileSid: SID, customerId: CUSTOMER, status });
-    expect(await startCustomerProfile({ actor: OWNER, store: m.store, provider, env: ENV })).toEqual({ ok: false, reason });
+    expect(await startCustomerProfile({ actor: OWNER, sender: WAITING, store: m.store, provider, env: ENV })).toEqual({ ok: false, reason });
     expect(provider.calls.customerProfileInquiry).toBe(0);
   });
   it.each([
@@ -69,17 +70,28 @@ describe("a registered business's own profile, verified inside Hone", () => {
     ["no notification address", OWNER, { HONE_TWILIO_PRIMARY_PROFILE_SID: PRIMARY }, "not_configured"],
   ] as const)("refuses %s without calling the provider", async (_l, actor, env, reason) => {
     const provider = new FakeSmsProvisioningProvider();
-    expect(await startCustomerProfile({ actor, store: memoryStore().store, provider, env })).toEqual({ ok: false, reason });
+    expect(await startCustomerProfile({ actor, sender: WAITING, store: memoryStore().store, provider, env })).toEqual({ ok: false, reason });
     expect(provider.calls.customerProfileInquiry).toBe(0);
   });
+  it.each([
+    ["no number", null],
+    ["a local number", { status: "active", phone_number: "+14165550123" }],
+    ["a number still being set up", { status: "provisioning", phone_number: "+18445550123" }],
+  ] as const)("refuses a studio with %s, without calling the provider or writing", async (_l, sender) => {
+    const provider = new FakeSmsProvisioningProvider();
+    const m = memoryStore();
+    expect(await startCustomerProfile({ actor: OWNER, sender, store: m.store, provider, env: ENV })).toEqual({ ok: false, reason: "no_waiting_number" });
+    expect(provider.calls.customerProfileInquiry).toBe(0);
+    expect(m.writes).toEqual([]);
+  });
   it("refuses when provisioning is off, and when the provider fails", async () => {
-    expect(await startCustomerProfile({ actor: OWNER, store: memoryStore().store, provider: null, env: ENV })).toEqual({ ok: false, reason: "provisioning_off" });
+    expect(await startCustomerProfile({ actor: OWNER, sender: WAITING, store: memoryStore().store, provider: null, env: ENV })).toEqual({ ok: false, reason: "provisioning_off" });
     const failing = new FakeSmsProvisioningProvider({ customerProfileFails: "provider_unavailable" });
-    expect(await startCustomerProfile({ actor: OWNER, store: memoryStore().store, provider: failing, env: ENV })).toEqual({ ok: false, reason: "unavailable" });
+    expect(await startCustomerProfile({ actor: OWNER, sender: WAITING, store: memoryStore().store, provider: failing, env: ENV })).toEqual({ ok: false, reason: "unavailable" });
   });
   it("a profile Hone could not record never reaches the owner, so no form is filled that Hone cannot find again", async () => {
     const m = memoryStore(null, "profile_taken");
-    expect(await startCustomerProfile({ actor: OWNER, store: m.store, provider: new FakeSmsProvisioningProvider(), env: ENV })).toEqual({ ok: false, reason: "record_failed" });
+    expect(await startCustomerProfile({ actor: OWNER, sender: WAITING, store: m.store, provider: new FakeSmsProvisioningProvider(), env: ENV })).toEqual({ ok: false, reason: "record_failed" });
   });
   it("checking the answer records the provider's status for the studio's own profile", async () => {
     const provider = new FakeSmsProvisioningProvider({ customerProfileStatuses: { [SID]: "approved" } });
@@ -90,7 +102,7 @@ describe("a registered business's own profile, verified inside Hone", () => {
     expect(await refreshCustomerProfile({ actor: OWNER, store: memoryStore().store, provider })).toEqual({ ok: false });
   });
   it("every refusal and status has owner-facing words", () => {
-    for (const r of ["not_owner", "provisioning_off", "not_configured", "unavailable", "already_approved", "in_review", "record_failed"] as const) {
+    for (const r of ["not_owner", "no_waiting_number", "provisioning_off", "not_configured", "unavailable", "already_approved", "in_review", "record_failed"] as const) {
       expect(customerProfileMessage(r).length).toBeGreaterThan(10);
     }
     for (const s of [null, "draft", "pending_review", "in_review", "approved", "rejected"] as const) {

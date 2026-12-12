@@ -5,6 +5,7 @@ import {
   type CustomerProfileProvider,
   type CustomerProfileStatus,
 } from "@/lib/sms/provider/types";
+import { verifiableTollFreeNumber } from "@/lib/sms/toll-free-verification";
 
 export type StudioCustomerProfile = { customerProfileSid: string; customerId: string; status: CustomerProfileStatus };
 
@@ -42,6 +43,7 @@ export function createCustomerProfileStore(admin: SupabaseClient): CustomerProfi
 
 export type CustomerProfileRefusal =
   | "not_owner"
+  | "no_waiting_number"
   | "provisioning_off"
   | "not_configured"
   | "unavailable"
@@ -54,11 +56,13 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function startCustomerProfile(input: {
   actor: { role: string; studioId: string };
+  sender: { status: string; phone_number: string | null } | null;
   store: CustomerProfileStore;
   provider: CustomerProfileProvider | null;
   env: Env;
 }): Promise<{ ok: true; sessionId: string; sessionToken: string } | { ok: false; reason: CustomerProfileRefusal }> {
   if (input.actor.role !== "owner") return { ok: false, reason: "not_owner" };
+  if (!verifiableTollFreeNumber(input.sender)) return { ok: false, reason: "no_waiting_number" };
   if (!input.provider) return { ok: false, reason: "provisioning_off" };
   const primaryProfileSid = input.env.HONE_TWILIO_PRIMARY_PROFILE_SID?.trim() ?? "";
   const notificationEmail = input.env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "";
@@ -103,6 +107,8 @@ export function customerProfileMessage(reason: CustomerProfileRefusal): string {
   switch (reason) {
     case "not_owner":
       return "Only studio owners can submit the business profile.";
+    case "no_waiting_number":
+      return "The business profile is for a studio whose toll-free number is waiting for verification.";
     case "provisioning_off":
     case "not_configured":
       return "The business profile is not available yet. Email reminders still go out as usual.";
