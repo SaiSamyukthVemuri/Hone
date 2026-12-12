@@ -232,42 +232,67 @@ Read it before any DB reset or DB test run, and only ever against your own isola
 - **No post-merge full CI rerun.** After merging, verify only: branch
   containment, deployment success where applicable, and a clean tree.
 - **Green CI is not merge authorization** on its own. It becomes one only
-  under the standing routine-merge authorization below.
-- **Standing routine-merge authorization** (operator, 2026-11-23). The OPS
-  coordinator merges a routine PR for approved work without asking again
-  when every one of these holds on the PR's **current head commit**:
-  the PR is ready for review (not a draft), and every required lane has
-  passed at that head, including the stable `browser e2e (local stack)`
-  aggregator (a deferred, cancelled or wrongly skipped lane is not a pass),
-  the reviews these delivery rules require for
-  that change have passed (the exact-head Codex review and the assigned
-  privacy and quality reviews), every review finding is fixed or does not
-  apply (threads handled as in *Resolving a thread* below), the release
-  records are current, and there is no outstanding hold. "Approved work"
-  means work the operator assigned or approved, directly or through a
-  recorded plan or task. The merge is pinned to the verified commit: merge
-  only if the PR head still equals it. If the head changes, including by a
-  base refresh, recheck the new commit and proceed only when it qualifies
-  again. Only the OPS coordinator holds this authorization; reviewer and
-  lane sessions never merge. After merging, verify the
-  deployment where one applies, and report the result to the operator
-  with anything they should test.
-  This authorization does **not** cover, and these still go to the
-  operator for explicit approval:
-  - a change that adds or edits a migration file, and any production
-    database migration apply;
-  - a change to authentication, accounts, access control (row-level
-    security, grants, roles), consent, or client-data handling;
-  - feature or flag activation, payment or provider changes, live sends,
-    customer or team messages, hosted data writes or deletes, and
-    infrastructure changes;
-  - force-pushes and direct pushes to the production branch;
-  - release exceptions, security exceptions, and any finding that needs a
-    product decision or an exception to a release requirement;
-  - a change to the rules that bound the merger: these delivery rules,
-    this authorization, `ENGINEERING_STANDARDS.md`, `DESIGN.md`, the
-    pstack adaptation in `docs/engineering/pstack.md`, the CI workflows,
-    branch protection, permission settings or credentials.
+  for a routine PR under the *Canonical merge authority* below.
+- **Canonical merge authority** (operator, 2026-12-12; replaces the
+  2026-11-23 standing routine-merge authorization). This section is the
+  canonical merge rule. Agent memory and handoff notes only point here, and
+  this section wins over any of them.
+  - **Routine approved PRs** merge through the OPS coordinator. The operator
+    is **not** asked to approve each routine PR. The coordinator merges one
+    when **all** of these hold on the PR's **current head commit**:
+    - the work is approved, meaning the operator assigned or approved it,
+      directly or through a recorded plan or task;
+    - the PR is ready for review, not a draft;
+    - every required lane has passed at that exact commit, including the
+      stable `browser e2e (local stack)` aggregator. A deferred, cancelled or
+      wrongly skipped lane is not a pass;
+    - the independent reviews these delivery rules require for that change
+      are complete at that commit: the exact-head Codex review and the
+      assigned privacy and quality reviews;
+    - every finding is resolved or validly dispositioned, with threads
+      handled as in *Resolving a thread* below;
+    - the release records are current;
+    - no hold applies;
+    - the merge is pinned to the verified commit: merge only if the PR head
+      still equals it.
+
+    Only the OPS coordinator holds this authorization; reviewer and lane
+    sessions never merge. After merging, verify the deployment where one
+    applies, and report the result to the operator with anything they
+    should test.
+  - **Non-routine PRs** merge only after the operator writes
+    `I sign off at <full commit SHA>` for that exact commit. A PR is
+    non-routine when it:
+    - adds or edits a migration file;
+    - changes payments;
+    - changes authentication, accounts, access control (row-level security,
+      grants, roles), consent, or client-data handling;
+    - changes infrastructure, a provider, a feature or flag activation,
+      live sends, customer or team messages, or hosted data writes or
+      deletes;
+    - changes the engineering or approval rules that bound the merger:
+      these delivery rules, this authority, `ENGINEERING_STANDARDS.md`,
+      `DESIGN.md`, the pstack adaptation in `docs/engineering/pstack.md`,
+      the CI workflows, branch protection, permission settings or
+      credentials.
+  - **A changed commit invalidates the approval**, including a change made by
+    a base refresh. Recheck the new commit and proceed only when it qualifies
+    again. A sign-off at an older commit does not carry over.
+  - **Green CI is not authorization** for a non-routine merge.
+  - **Separate authorization:** each of these needs its own explicit operator
+    authorization, and a merge sign-off never covers them:
+    - a production migration apply;
+    - live payments;
+    - live sends;
+    - provider changes;
+    - feature activation.
+  - **These still go to the operator for explicit approval:**
+    - force-pushes and direct pushes to the production branch;
+    - release exceptions and security exceptions;
+    - any finding that needs a product decision or an exception to a
+      release requirement.
+  - **No bypass:** neither Codex nor an agent using the owner's GitHub
+    identity may bypass these requirements.
 
 ### Findings and follow-ups go to Linear, never GitHub issues
 
