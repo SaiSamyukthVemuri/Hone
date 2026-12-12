@@ -72,8 +72,9 @@ describe("authority is the database's, not this module's", () => {
     const page = codeOnly(read(PAGE));
     expect(page).toContain("readOwnStudioSmsSender");
     expect(page).toMatch(/createClient\(\)\.then\(\(supabase\) =>\s*readOwnStudioSmsSender\(supabase, studio\.id\)/);
-    expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
+    expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(2);
     expect(page).toMatch(/readOwnSenderReading\(\s*createAdminClient\(\),\s*studio\.id,/);
+    expect(page).toMatch(/verificationOpen \? await createCustomerProfileStore\(createAdminClient\(\)\)\.read\(studio\.id\) : null/);
     expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
     expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
   });
