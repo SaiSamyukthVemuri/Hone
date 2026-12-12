@@ -160,7 +160,7 @@ describe("Last treatment card (Sessions tab)", () => {
   });
 
   it("the card shows date, modality, performer, per-area summary, watch/plan, and Open", () => {
-    expect(SESSIONS_TAB).toMatch(/<FormattedDateTime iso=\{lastTreatment\.started_at\}/);
+    expect(SESSIONS_TAB).toMatch(/formatStudioDateTime\(lastTreatment\.started_at, timeZone\)/);
     expect(SESSIONS_TAB).toMatch(/\{lastTreatment\.modality\}/);
     expect(SESSIONS_TAB).toMatch(/\{lastTreatmentPerformer && /);
     expect(PAGE).toMatch(/lastTreatmentPerformer=\{lastTreatmentPerformer\}/);

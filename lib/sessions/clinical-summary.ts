@@ -4,7 +4,7 @@ import { apilusModalityLabel } from "@/lib/constants";
 import { toleranceLabel } from "@/lib/sessions/clinical-response";
 import { unifiedReactionLabels } from "@/lib/sessions/reaction-unified";
 import { orderByRecency } from "@/lib/sessions/charted-session";
-import { machineSetupLine, type MachineSetupRead } from "@/lib/machines/recorded-summary";
+import { machineSetupLine, type MachineSetupRead } from "@/lib/sessions/machine-setup-line";
 
 export type ClinicalSummaryBlock = Pick<
   SessionBlock,

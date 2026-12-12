@@ -6,11 +6,8 @@ import { machineModelLabel, XCELL_ONE_CHOICE_LABEL } from "@/lib/machines/displa
 import type { MachineDb, RecordedReading } from "@/lib/machines/machine-queries";
 import { modeFields, type MachineProfile } from "@/lib/machines/profile-contract";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
-import {
-  latestMachineSetup,
-  MACHINE_SETUP_UNAVAILABLE_COPY,
-  machineSetupLine,
-} from "@/lib/machines/recorded-summary";
+import { latestMachineSetup } from "@/lib/machines/recorded-summary";
+import { MACHINE_SETUP_UNAVAILABLE_COPY, machineSetupLine } from "@/lib/sessions/machine-setup-line";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { MachineRecordedSetups } from "@/components/machines/machine-recorded-setups";
 import { AreaSummaries } from "@/components/last-session-summary";

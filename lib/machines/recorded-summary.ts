@@ -4,6 +4,7 @@ import { machineModelLabel } from "@/lib/machines/display-name";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { findMode, modeFields, recordedProfile } from "@/lib/machines/profile-contract";
 import type { MachineMode, MachineProfile } from "@/lib/machines/profile-contract";
+import type { MachineSetupReading, MachineSetupSummary } from "@/lib/sessions/machine-setup-line";
 
 export function formatRecordedValue(r: Pick<RecordedReading, "value" | "decimals">): string {
   if (r.value.kind === "absent") {
@@ -43,10 +44,6 @@ export function recordedFieldLabels(
   return { labels, stageLabels, historical, mode };
 }
 
-export type MachineSetupReading = { label: string; value: string };
-export type MachineSetupSummary = { machine: string | null; readings: MachineSetupReading[] };
-export type MachineSetupRead = MachineSetupSummary | "unavailable";
-
 export function latestMachineSetup(
   readings: readonly RecordedReading[],
   catalogue: readonly MachineProfile[],
@@ -78,15 +75,4 @@ export function latestMachineSetup(
       };
     });
   return { machine: profile ? machineModelLabel(profile) : null, readings: out };
-}
-
-export const MACHINE_SETUP_UNAVAILABLE_COPY = "Machine settings couldn't be read. Open the session to see them.";
-
-export function machineSetupLine(setup: MachineSetupRead, minutes?: number | null): string {
-  if (setup === "unavailable") return MACHINE_SETUP_UNAVAILABLE_COPY;
-  const parts: string[] = [];
-  if (setup.machine) parts.push(setup.machine);
-  for (const r of setup.readings) parts.push(`${r.label} ${r.value}`);
-  if (minutes !== null && minutes !== undefined) parts.push(`${minutes} min`);
-  return parts.join(" - ");
 }

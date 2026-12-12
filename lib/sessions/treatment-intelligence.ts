@@ -2,7 +2,7 @@ import { orderByRecency } from "@/lib/sessions/charted-session";
 import { apilusModalityLabel } from "@/lib/constants";
 import { unifiedReactionLabels } from "@/lib/sessions/reaction-unified";
 import { resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
-import type { MachineSetupRead } from "@/lib/machines/recorded-summary";
+import type { MachineSetupRead } from "@/lib/sessions/machine-setup-line";
 
 export type IntelligenceSessionInput = {
   id: string;

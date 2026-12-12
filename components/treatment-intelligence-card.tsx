@@ -1,5 +1,5 @@
 import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
-import { machineSetupLine } from "@/lib/machines/recorded-summary";
+import { machineSetupLine } from "@/lib/sessions/machine-setup-line";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import type {

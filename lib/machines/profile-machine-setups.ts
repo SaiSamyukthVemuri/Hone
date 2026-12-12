@@ -1,7 +1,8 @@
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { readingsForBlock, type MachineDb } from "@/lib/machines/machine-queries";
-import { latestMachineSetup, type MachineSetupRead } from "@/lib/machines/recorded-summary";
+import { latestMachineSetup } from "@/lib/machines/recorded-summary";
+import type { MachineSetupRead } from "@/lib/sessions/machine-setup-line";
 
 export type MachineSetupBlock = {
   id: string;
