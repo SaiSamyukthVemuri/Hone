@@ -508,6 +508,41 @@ describe("deploy-first-compatible: the production-apply evidence gate", () => {
       expect(r.code).toBe(1);
       expect(r.out).toMatch(/"0454_export_client_intake_forms\.sql" already exists at the merge base as apply-first/);
     });
+    const renamed = (sql: string, over: Fixture = {}, files = proofFiles()) => {
+      const fx = dfcPr(over, sql, files, onMain);
+      const head = { ...BASE_MIGRATIONS, "0460_sms_send_window_v2.sql": "blob-460-v2" };
+      return withFiles({ ...fx, ...trees(HEAD, head), "/git/blobs/blob-460-v2": b64(sql), "/git/blobs/blob-460-old": b64(APPLY_FIRST_460) }, files);
+    };
+    it("a rename does not escape the swap rule: apply-first re-headed deploy-first under a new name for the same version is refused", () => {
+      const r = gate(renamed(SMS, dfcReceipt({ migrations: ["supabase/migrations/0460_sms_send_window_v2.sql"] })));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0460_sms_send_window_v2\.sql" already exists at the merge base as apply-first and keeps that order/);
+    });
+    it("a rename does not escape the swap rule: apply-first re-headed app-independent and marked safe is refused", () => {
+      const safe = { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: ["supabase/migrations/0460_sms_send_window_v2.sql"], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+      const r = gate(renamed(INDEPENDENT, safe, {}));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/already exists at the merge base as apply-first and keeps that order/);
+    });
+    it("deploy-first-compatible edited to app-independent and marked safe is refused", () => {
+      const safe = { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M460], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
+      const r = gate({ ...dfcPr(safe, INDEPENDENT, {}, onMain), "/git/blobs/blob-460-old": b64(SMS) });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/already exists at the merge base as deploy-first-compatible and keeps that order/);
+    });
+    it("tightening is always allowed: an existing app-independent or deploy-first-compatible migration re-headed apply-first is held, not refused", () => {
+      const held = { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M460], deploy_before_apply: "requires_apply_first", deploy_before_apply_reason: "x" }) };
+      for (const was of [INDEPENDENT, SMS]) {
+        const r = gate({ ...dfcPr(held, APPLY_FIRST_460, {}, onMain), "/git/blobs/blob-460-old": b64(was) });
+        expect(r.code).toBe(1);
+        expect(r.out).toMatch(/no hone\/production-apply status on a{40}: 0460 must be applied/);
+      }
+    });
+    it("an existing app-independent migration cannot be re-headed deploy-first-compatible", () => {
+      const r = gate({ ...dfcPr({}, SMS, proofFiles(), onMain), "/git/blobs/blob-460-old": b64(INDEPENDENT) });
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/only a NEW migration can be deploy-first-compatible/);
+    });
     it("a header-less existing migration cannot be newly classified deploy-first-compatible", () => {
       const r = gate({ ...dfcPr({}, SMS, proofFiles(), onMain), "/git/blobs/blob-460-old": b64("-- old\nbegin;\n") });
       expect(r.code).toBe(1);

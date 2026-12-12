@@ -16,7 +16,7 @@ type MigrationText = (p: string) => string | null;
 export function isRecordOnly(changed: string[]): boolean {
   return changed.length > 0 && changed.every((f) => RECORD_ONLY.test(f));
 }
-type Trees = { baseText?: MigrationText; fileAt?: MigrationText };
+type Trees = { baseText?: MigrationText; baseVersionText?: (version: string) => string[]; fileAt?: MigrationText };
 export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null, isNew: (p: string) => boolean = () => false, trees: Trees = {}): Verdict {
   if (isRecordOnly(changed)) return { ok: true };
   const file = `docs/production/pending-releases/${pr}.json`;
@@ -337,6 +337,23 @@ describe("G1: PR-time pending-release receipt", () => {
         expect(reason(run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: proofs() }), proofFiles(), SMS))).toBe("ok");
         expect(reason(run(M460, SMS, dfc(M460), proofFiles(), SMS))).toMatch(/deploy_first_compatible_proofs/);
       });
+      it("tightening is always allowed: an existing app-independent or deploy-first-compatible migration re-headed apply-first passes as requires_apply_first", () => {
+        const ind = SMS.replace(HEADER, "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)");
+        for (const was of [ind, SMS]) expect(reason(run(M460, APPLY_FIRST_460, dfc(M460, { deploy_before_apply: "requires_apply_first" }), {}, was))).toBe("ok");
+      });
+      it("an existing app-independent migration cannot be re-headed deploy-first-compatible", () => {
+        const ind = SMS.replace(HEADER, "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)");
+        expect(reason(run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: proofs() }), proofFiles(), ind))).toMatch(/only a NEW migration can be deploy-first-compatible/);
+      });
+      it("a rename keeps the version's class: a new file name for a version already at the merge base is compared with that version's base file", () => {
+        const M460B = "supabase/migrations/0460_sms_send_window_v2.sql";
+        const v = checkPrReceipt(7, [M460B], dfc(M460B, { deploy_first_compatible_proofs: proofs() }), (p) => (p === M460B ? SMS : null), () => true, {
+          baseText: () => null,
+          baseVersionText: (version: string) => (version === "0460" ? [APPLY_FIRST_460] : []),
+          fileAt: head(proofFiles()),
+        });
+        expect(reason(v)).toMatch(/0460_sms_send_window_v2\.sql already exists at the merge base as apply-first and keeps that order/);
+      });
       it("an existing apply-first migration that stays apply-first is unchanged", () => {
         expect(reason(run(M460, APPLY_FIRST_460, dfc(M460, { deploy_before_apply: "requires_apply_first" }), {}, APPLY_FIRST_460))).toBe("ok");
       });
@@ -375,6 +392,26 @@ describe("G1: PR-time pending-release receipt", () => {
       commit("head");
       const v = preflightFromGit((...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }), 7, base, g("rev-parse", "HEAD").trim());
       expect(reason(v)).toMatch(/already exists.*keeps that order/);
+    });
+    it("records pre-flight wiring: an apply-first migration renamed and re-headed deploy-first-compatible in a real git diff is refused", () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+      const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", m); };
+      g("init", "-q");
+      mkdirSync(path.join(dir, "supabase/migrations"), { recursive: true });
+      mkdirSync(path.join(dir, "docs/production/pending-releases"), { recursive: true });
+      mkdirSync(path.join(dir, "tests/migrations"), { recursive: true });
+      writeFileSync(path.join(dir, M460), SMS.replace(HEADER, APPLY_FIRST_LINE));
+      commit("base");
+      const base = g("rev-parse", "HEAD").trim();
+      const M460B = "supabase/migrations/0460_sms_send_window_v2.sql";
+      g("rm", "-q", M460);
+      writeFileSync(path.join(dir, M460B), SMS);
+      for (const [p, t] of Object.entries(proofFiles())) writeFileSync(path.join(dir, p), t);
+      writeFileSync(path.join(dir, "docs/production/pending-releases/7.json"), dfc(M460B, { migrations: [M460, M460B], deploy_first_compatible_proofs: proofs() }));
+      commit("head");
+      const v = preflightFromGit((...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }), 7, base, g("rev-parse", "HEAD").trim());
+      expect(reason(v)).toMatch(/0460_sms_send_window_v2\.sql already exists at the merge base as apply-first and keeps that order/);
     });
     it("records pre-flight wiring: a new deploy-first-compatible migration reads its proofs from the head tree", () => {
       const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
