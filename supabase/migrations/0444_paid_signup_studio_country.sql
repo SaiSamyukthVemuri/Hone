@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- 0444 (HON-89, Sam, 7 Dec): a self-serve studio's payment country and client currency are the owner's own answer.
 -- Paid signup asks "Canada or United States" with no default; the answer is stored on the purchase (hone_signup_attempts.
 -- payment_country) before Checkout opens, and the studio the purchase pays for gets that country and its currency (CA is
