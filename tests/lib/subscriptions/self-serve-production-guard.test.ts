@@ -31,7 +31,9 @@ describe("self-serve at Hone's canonical production address", () => {
   });
 
   it("is refused with any key that is not a live key", () => {
-    expect(isSelfServeCheckoutEnabled({ ...ON, NEXT_PUBLIC_APP_ORIGIN: "https://hone.care", HONE_BILLING_STRIPE_SECRET_KEY: "rk_test_x" })).toBe(false);
+    for (const key of ["rk_test_x", "rk_live_x", "sk_x", "pk_live_x", " sk_live_x"]) {
+      expect(isSelfServeCheckoutEnabled({ ...ON, NEXT_PUBLIC_APP_ORIGIN: "https://hone.care", HONE_BILLING_STRIPE_SECRET_KEY: key }), key).toBe(false);
+    }
   });
 
   it("is allowed with a live key (when live billing is approved, the flag alone decides)", () => {
