@@ -68,7 +68,7 @@ async function sharedSenderFor(
   const pause = await readStudioSmsPauseState(admin, studioId);
   if (pause === "unknown") return { ok: false, reason: "read_failed" };
   if (pause === "paused") return { ok: false, reason: "no_active_sender" };
-  // Security: STOP is per number, so a studio whose own number has a keyword row never falls back to the shared one.
+  // Security: STOP is per number; once its own number has a keyword row, no shared fallback.
   const own = await rpcAcrossStackSignatures(admin, "studio_sms_shared_fallback_refused", [{ p_studio_id: studioId }]);
   if (!own.ok && !own.notApplied) return { ok: false, reason: "read_failed" };
   if (own.ok && own.data !== false) return own.data === true ? { ok: false, reason: "no_active_sender" } : { ok: false, reason: "read_failed" };
