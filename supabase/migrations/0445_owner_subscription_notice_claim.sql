@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- HON-203: 0387's claim_hone_subscription_notice(p_recipient) returns only notices addressed to one test inbox, so in
 -- production no owner would ever receive a renewal warning, pause email or receipt. This adds the production claim: the
 -- same claim with no recipient filter, so each due notice is claimed for its own studio owner (the view's recipient is
