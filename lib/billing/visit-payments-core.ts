@@ -187,7 +187,7 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "already_voided": return { tone: "info", message: "That transfer was already cancelled." };
     case "requested": return { tone: "ok", message: "Refund recorded." };
     case "already_requested": return { tone: "info", message: "That refund was already recorded, so nothing was added." };
-    case "reversal_undecided": return { tone: "info", message: "Refund recorded. Who owes it was not saved, so the client's balance is unchanged. Decide it under Returned money to reconcile." };
+    case "reversal_undecided": return { tone: "info", message: "Refund recorded. Who owes it may not have been saved. Check Returned money to reconcile on this visit." };
     case "decided": return { tone: "ok", message: "Decision saved." };
     case "already_decided": return { tone: "info", message: "That decision was already saved." };
     case "decision_final": return { tone: "blocked", message: "Who owes this returned money was already decided. Reload the page to see it." };

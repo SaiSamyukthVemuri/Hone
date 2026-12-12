@@ -172,12 +172,12 @@ describe("transfers and refunds", () => {
     expect(await refundExternalPaymentAction(form({ ...base, payer: "client", confirm_reopen: "yes" }))).toMatchObject({ ok: true, code: "requested" });
     expect(S.commandCalls.map((c) => [c[0], c[1].p_decision ?? c[1].p_kind])).toEqual([["request_payment_refund", "payment_reversal"], ["decide_payment_reversal", "client_owes"]]);
   });
-  it("when the payer decision does not land, the refund is still recorded and the owner is told the balance is unchanged", async () => {
+  it("when the payer decision does not land, the refund is still recorded and the owner is told to check it", async () => {
     S.command = { result: "requested", id: "r1", state: "succeeded" };
     S.decide = { result: "unavailable", id: null, state: null };
     const out = await refundExternalPaymentAction(form({ appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "x", submission_id: SUB, kind: "payment_reversal", payer: "client", confirm_reopen: "yes" }));
     expect(out).toMatchObject({ ok: true, code: "reversal_undecided" });
-    expect(out.note.message).toMatch(/balance is unchanged/);
+    expect(out.note.message).toMatch(/may not have been saved/);
   });
   it("reconciling later is owner only; client_owes needs the confirmation; nothing else is sent", async () => {
     const f = (o: Record<string, string>) => form({ appointment_id: APPT, refund_id: RID_RECONCILE, ...o });
