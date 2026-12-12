@@ -36,8 +36,19 @@
 -- (source carried_from_shared), for toll-free senders already approved.
 -- ===========================================================================
 
+-- GUARD: a preamble refuses to run unless the hosted record_studio_sms_sender_registration is exactly the 0217 body (md5 of prosrc 865a1728f5cd78d2c79a7f90e7554d8c).
 begin;
 set local lock_timeout = '5s';
+
+do $guard$
+begin
+  if not exists (select 1 from pg_catalog.pg_proc p
+                  where p.oid = pg_catalog.to_regprocedure('public.record_studio_sms_sender_registration(uuid,uuid,text,text,text,text,timestamptz)')
+                    and pg_catalog.md5(p.prosrc) = '865a1728f5cd78d2c79a7f90e7554d8c') then
+    raise exception '0458 refuses to run: record_studio_sms_sender_registration is not the 0217 body';
+  end if;
+end
+$guard$;
 
 -- ---------------------------------------------------------------------------
 -- 1. The approval rule, with the toll-free branch
