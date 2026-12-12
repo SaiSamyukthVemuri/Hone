@@ -35,7 +35,7 @@ type Event =
  * variable are expanded; any other dynamic SQL is left unread.
  */
 function expandStaticLoops(sql: string): string {
-  const loop = /\bforeach\s+(\w+)\s+in\s+array\s+array\s*\[((?:\s*'[^']*'(?:::regprocedure)?\s*,?)+)\]\s*loop\b([\s\S]*?)\bend\s+loop\s*;/gi;
+  const loop = /\bforeach\s+(\w+)\s+in\s+array\s+array\s*\[((?:\s*'[^']*'(?:::regprocedure)?\s*(?:,|(?=\])))+)\]\s*loop\b([\s\S]*?)\bend\s+loop\s*;/gi;
   return sql.replace(loop, (whole, v: string, list: string, body: string) => {
     const sigs = [...list.matchAll(/'([^']*)'/g)].map((m) => m[1]);
     const stmt = new RegExp(`\\bexecute\\s+format\\(\\s*'((?:grant|revoke)\\s+[^'%]*?\\bon\\s+function\\s+)%s(\\s+(?:to|from)\\s+[^'%]*)'\\s*,\\s*${v}\\s*\\)`, "gi");
