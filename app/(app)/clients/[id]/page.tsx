@@ -46,7 +46,6 @@ import {
   ElectrolysisEntryRow,
   LaserEntryRow,
 } from "@/components/entry-row";
-import { AddPricingForm } from "@/components/add-pricing-form";
 import { ClientPinnedNotesCard } from "@/components/client-pinned-notes-card";
 import { TreatmentPlansCard } from "@/components/treatment-plans-card";
 import { FormattedDateTime } from "@/components/formatted-date-time";
@@ -81,7 +80,6 @@ import {
 } from "@/lib/consent/queries";
 import { ConsentSignaturesCard } from "@/components/consent-signatures-card";
 import { getActiveCardForStudioClient } from "@/lib/payment-methods/queries";
-import { PaymentMethodCard } from "@/components/payment-method-card";
 import {
   archivePortalMessageAction,
   createPortalMessageAction,
@@ -147,10 +145,13 @@ import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits
 import { VisitSummary } from "./_profile/VisitSummary";
 import { ClientInformationPanel } from "./_profile/ClientInformationPanel";
 import { HealthFormsSummary } from "./_profile/HealthFormsSummary";
+import { BillingTab } from "./_profile/tabs/BillingTab";
+import { loadBillingTabView } from "./_profile/tabs/billing-data";
+import { PhotosTab } from "./_profile/tabs/PhotosTab";
+import { loadPhotosTabData } from "./_profile/tabs/photos-data";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { summarizeConsent } from "@/lib/consent/signature-status";
 import { NeedsAttention } from "./_profile/NeedsAttention";
-import { PendingButton } from "@/components/pending-button";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
@@ -272,6 +273,8 @@ export default async function ClientCheatSheetPage({
     overviewVisitAppointments,
     cardSetupKeyOk,
     noteDraftLoad,
+    billingView,
+    photosData,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -332,6 +335,8 @@ export default async function ClientCheatSheetPage({
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
+    loadBillingTabView({ activeTab, practitioner, studio, clientId: client.id, now: new Date(visitNowMs) }),
+    loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone }),
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -627,6 +632,7 @@ export default async function ClientCheatSheetPage({
       intake: needsIntake,
       consent: needsConsent,
     },
+    photos: { photos: photosData !== null },
     health: { intake: needsIntake },
     notes: {
       personalNotes: needsPersonalNotes,
@@ -634,7 +640,7 @@ export default async function ClientCheatSheetPage({
       treatmentPlans: needsTreatmentPlans,
       consultationNotes: needsConsultationNotes,
     },
-    billing: { cardOnFile: needsCard, consent: needsConsent },
+    billing: { cardOnFile: needsCard, consent: needsConsent, statement: billingView !== null },
   });
 
   const pinnedNotesCard = (
@@ -912,116 +918,23 @@ export default async function ClientCheatSheetPage({
       )}
 
       {activeTab === "billing" && isOwner && (
-        <>
-          {(() => {
-            const cardAuthTemplate = consentTemplatesAll.find(
-              (t) =>
-                t.is_live === true &&
-                t.status === "active" &&
-                t.form_type === "card_authorization",
-            );
-            const cardAuthorizationTemplateExists = cardAuthTemplate != null;
-            const matchingSignature = cardAuthTemplate
-              ? consentLatestSignatures.find(
-                  (s) => s.template_id === cardAuthTemplate.id,
-                )
-              : null;
-            const cardAuthorizationSigned = matchingSignature != null;
-            const cardAuthorizationOutOfDate =
-              cardAuthTemplate != null &&
-              matchingSignature != null &&
-              matchingSignature.template_version !== cardAuthTemplate.version;
-            const authorizationSignedAt = matchingSignature
-              ? matchingSignature.signed_at
-              : null;
-            return (
-              <PaymentMethodCard
-                clientName={clientDisplay}
-                activeCard={activeCard}
-                authorizationSignedAt={authorizationSignedAt}
-                cardAuthorizationTemplateExists={
-                  cardAuthorizationTemplateExists
-                }
-                cardAuthorizationSigned={cardAuthorizationSigned}
-                cardAuthorizationOutOfDate={cardAuthorizationOutOfDate}
-                cardSetupBlockedByEnvironment={!cardSetupKeyOk}
-              />
-            );
-          })()}
-
-          {isOwner && (
-          <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-            <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-              Pricing
-            </h2>
-            {pricing.length === 0 ? (
-              <p className="text-sm text-neutral-500">
-                No custom pricing. Studio defaults apply.
-              </p>
-            ) : (
-              <ul className="flex flex-col divide-y divide-neutral-200 dark:divide-neutral-800">
-                {pricing.map((p) => (
-                  <li
-                    key={p.id}
-                    className="flex items-start justify-between gap-3 py-2 text-sm"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="font-medium">{p.service_name}</span>
-                        <span className="tabular-nums">
-                          {formatPrice(p.price_cents)}
-                        </span>
-                      </div>
-                      {p.notes && (
-                        <div className="text-xs text-neutral-500">{p.notes}</div>
-                      )}
-                    </div>
-                    {practitioner.role === "owner" && (
-                      <form action={deleteClientPricingAction}>
-                        <input type="hidden" name="id" value={p.id} />
-                        <input type="hidden" name="client_id" value={client.id} />
-                        <PendingButton
-                          variant="secondary"
-                          size="sm"
-                          aria-label={`Delete ${p.service_name} pricing`}
-                        >
-                          ✕
-                        </PendingButton>
-                      </form>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {practitioner.role === "owner" && (
-              <div className="border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                <AddPricingForm
-                  clientId={client.id}
-                  action={addClientPricingAction}
-                />
-              </div>
-            )}
-          </section>
-          )}
-        </>
+        <BillingTab
+          clientId={client.id}
+          clientName={clientDisplay}
+          billing={billingView}
+          activeCard={activeCard}
+          consentTemplates={consentTemplatesAll}
+          latestSignatures={consentLatestSignatures}
+          cardSetupKeyOk={cardSetupKeyOk}
+          pricing={pricing}
+          canEditPricing={practitioner.role === "owner"}
+          deletePricingAction={deleteClientPricingAction}
+          addPricingAction={addClientPricingAction}
+        />
       )}
 
-      {activeTab === "photos" && (
-        <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-          <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-            Photos
-          </h2>
-          <p className="text-sm text-neutral-500">
-            Before and after photos for this client&apos;s sessions.
-          </p>
-          <PendingLink
-            href={`/clients/${client.id}/images`}
-            pendingLabel="Opening treatment photos…"
-            className={buttonClasses({ variant: "secondary", className: "w-fit" })}
-          >
-            Open treatment photos
-          </PendingLink>
-        </section>
+      {activeTab === "photos" && photosData && (
+        <PhotosTab clientId={client.id} data={photosData} />
       )}
 
       {activeTab === "health" && (

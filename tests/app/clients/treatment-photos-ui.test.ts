@@ -11,9 +11,11 @@ const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const PROFILE_PAGE = read("app/(app)/clients/[id]/page.tsx");
 describe("navigation", () => {
   it("the Photos tab surfaces a link to the images route", () => {
-    expect(PROFILE_PAGE).toMatch(/activeTab === "photos"/);
-    expect(PROFILE_PAGE).toMatch(/Open treatment photos/);
-    expect(PROFILE_PAGE).toMatch(/\/clients\/\$\{client\.id\}\/images/);
+    expect(PROFILE_PAGE).toMatch(/activeTab === "photos" && photosData && \(\s*<PhotosTab clientId=\{client\.id\}/);
+    // The Photos tab body moved into PhotosTab.
+    const tab = read("app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx");
+    expect(tab).toMatch(/Open treatment photos/);
+    expect(tab).toMatch(/const imagesHref = `\/clients\/\$\{clientId\}\/images`;/);
   });
 });
 describe("page heading + private wording", () => {

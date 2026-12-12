@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 const read = (p: string) => readFileSync(p, "utf8");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
@@ -11,10 +11,20 @@ function tabBlock(open: string): string {
 }
 describe("Billing is owner-only on the server (card, authorization, pricing)", () => {
   it("every card-on-file / authorization / pricing control sits inside the owner Billing block", () => {
+    // The controls moved into BillingTab, which the page mounts only inside the owner Billing block.
     const billing = tabBlock('{activeTab === "billing" && isOwner && (');
+    expect(PAGE.split("<BillingTab").length - 1).toBe(1);
+    expect(billing).toContain("<BillingTab");
+    const tab = read("app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx");
+    const otherTabs = ["PhotosTab", "HealthTab", "MessagesTab", "SessionsTab"]
+      .map((f) => `app/(app)/clients/[id]/_profile/tabs/${f}.tsx`)
+      .filter((f) => existsSync(f))
+      .map(read)
+      .join("\n");
     for (const needle of ["<PaymentMethodCard", "<AddPricingForm", "cardAuthTemplate"]) {
-      expect(PAGE.split(needle).length - 1, needle).toBe(billing.split(needle).length - 1);
-      expect(billing, needle).toContain(needle);
+      expect(tab, needle).toContain(needle);
+      expect(PAGE, needle).not.toContain(needle);
+      expect(otherTabs, needle).not.toContain(needle);
     }
   });
   it("the card read runs only for an owner on the Billing tab", () => {
@@ -59,13 +69,13 @@ describe("opening a profile writes nothing", () => {
   });
 });
 describe("per-tab loading (PERF2) covers every tab that reads", () => {
-  it("the deferred-read contract names each reading tab, and Photos reads nothing", () => {
+  it("the deferred-read contract names each reading tab, Photos included now that it reads its photos", () => {
     const i = PAGE.indexOf("requireLoadedForTab(activeTab, {");
     const block = PAGE.slice(i, PAGE.indexOf("\n  });", i));
-    for (const tab of ["overview", "sessions", "messages", "health", "notes", "billing"]) {
+    for (const tab of ["overview", "sessions", "photos", "messages", "health", "notes", "billing"]) {
       expect(block, tab).toMatch(new RegExp(`\\n    ${tab}: \\{`));
     }
-    expect(block).not.toMatch(/\n    photos: \{/);
+    expect(block).toMatch(/\n    photos: \{ photos: photosData !== null \}/);
   });
   it("portal access, consent and pending tasks are not read for Overview", () => {
     expect(PAGE).toMatch(/const needsPortalMessages = isMessages;/);
