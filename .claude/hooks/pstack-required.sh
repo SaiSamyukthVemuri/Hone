@@ -21,7 +21,7 @@ else
 fi
 if [ "$EVENT" = "SessionStart" ] && [ "$SOURCE" = "compact" ]; then
   if [ -n "${HONE_NOW_DIR:-}" ]; then NOWS="${HONE_NOW_DIR}/OPS.md, then your lane's file in ${HONE_NOW_DIR}/"; else NOWS="the OPS NOW file, then your lane's NOW file (paths in your brief)"; fi
-  MSG="${MSG} After this compaction, recover in this order and stop when you have enough: (1) the authority and safety rules in CLAUDE.md sections 1, 4 and 5 and the binding rules in MEMORY.md (both are reloaded); (2) read ${NOWS}; (3) re-read only the pstack playbook you named; (4) reconcile Linear, GitHub and release state where the next action needs it; (5) continue from the next action. Do not re-read the whole handoff history, every review or the full plugin docs. Never take merge authorization, production state or an exact-head review decision from the compaction summary or a NOW file: re-read it from its authority."
+  MSG="${MSG} After this compaction, recover in this order and stop when you have enough: (1) the authority and safety rules in CLAUDE.md (merge authority, test-stack isolation, production) and the binding rules in MEMORY.md (both are reloaded); (2) read ${NOWS}; (3) re-read only the pstack playbook you named; (4) reconcile Linear, GitHub and release state where the next action needs it; (5) continue from the next action. Do not re-read the whole handoff history, every review or the full plugin docs. Never take merge authorization, production state or an exact-head review decision from the compaction summary or a NOW file: re-read it from its authority."
 fi
 esc() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$EVENT" "$(esc "$MSG")"

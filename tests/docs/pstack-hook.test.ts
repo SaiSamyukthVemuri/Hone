@@ -55,7 +55,7 @@ describe("pstack-required hook", () => {
       (JSON.parse(execFileSync("bash", [HOOK, event], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: undefined, HONE_NOW_DIR: undefined, ...extra }, input: stdin, encoding: "utf8" })) as HookOut).hookSpecificOutput.additionalContext;
     try {
       const ctx = runWith("SessionStart", '{"session_id":"x","source":"compact"}');
-      const order = ["CLAUDE.md sections 1, 4 and 5", "the OPS NOW file, then your lane's NOW file", "re-read only the pstack playbook you named", "reconcile Linear, GitHub and release state", "continue from the next action"];
+      const order = ["the authority and safety rules in CLAUDE.md (merge authority, test-stack isolation, production)", "the OPS NOW file, then your lane's NOW file", "re-read only the pstack playbook you named", "reconcile Linear, GitHub and release state", "continue from the next action"];
       const at = order.map((s) => ctx.indexOf(s));
       expect(at.every((i) => i >= 0)).toBe(true);
       expect([...at].sort((x, y) => x - y)).toEqual(at);
