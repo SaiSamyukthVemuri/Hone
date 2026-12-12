@@ -57,7 +57,9 @@ Every release PR whose merge will not be record-only adds **one** file,
   each a list of test files under `tests/` or `e2e/` that exist at the PR head;
   each kind names a file that mentions the migration's version. `consent` and
   `stop_suppression` are required whenever a migration in the PR touches SMS or
-  consent objects. A migration already on main keeps its ORDER class.
+  consent objects. A migration version already on main may only tighten its
+  ORDER class (to apply-first); it never loosens, and never becomes
+  deploy-first-compatible.
   An apply-first PR then needs a signed `hone/production-apply` status on its head
   SHA before the `production apply evidence` check passes (see `CLAUDE.md` §2,
   *Deploy before apply*). Receipts merged before this field (2026-12-11) may

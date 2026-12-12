@@ -178,10 +178,12 @@ PR head, and each kind must name a file that mentions every deploy-first
 migration's version. `records pre-flight` and the evidence check both refuse the
 header beside `"safe"`, the value without the header, and missing proofs. Such a
 PR is not held for an apply. An apply-first header in the same PR still makes
-it `"requires_apply_first"` and holds it. A migration that already exists at the
-merge base keeps its ORDER class: an apply-first header is never swapped away,
-and only a new migration can take this header. The proofs are named, not run, by
-these checks: CI runs them in their own lanes, and review judges what they prove.
+it `"requires_apply_first"` and holds it. A migration version that already exists
+at the merge base (under any file name) may only tighten its ORDER class: an
+apply-first header is never swapped away, a deploy-first-compatible one becomes
+only apply-first, and only a new version can take this header. These checks
+confirm each named proof exists and mentions the version; they do not run it,
+and review judges what it proves.
 The label is self-declared, so a wrong one passes every mechanical check; for a
 wrong app-independent label, review is the only backstop (the post-merge
 detector does not see it).

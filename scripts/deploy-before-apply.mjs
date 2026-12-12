@@ -95,7 +95,7 @@ function checkProofs(file, proofs, versions, needSms, fileAt, where) {
 }
 
 
-export function checkDeployFields(file, receipt, declared, { migrationText, isNew = () => false, baseText = () => null, fileAt = () => null }) {
+export function checkDeployFields(file, receipt, declared, { migrationText, isNew = () => false, baseText = () => null, baseVersionText = () => [], fileAt = () => null }) {
   const mode = receipt.deploy_before_apply;
   const proofs = receipt.deploy_first_compatible_proofs;
   if (!declared.length) {
@@ -115,7 +115,7 @@ export function checkDeployFields(file, receipt, declared, { migrationText, isNe
     return { ok: false, reason: `${file}: deploy_first_compatible_proofs belongs only on a receipt whose deploy_before_apply is "deploy_first_compatible"` };
   }
   const classOf = new Map(declared.map((m) => [m, orderClass(migrationText(m) ?? "")]));
-  const unordered = declared.filter((m) => (versionOf(m) > ORDER_RULE_CUTOFF || isNew(m)) && !classOf.get(m));
+  const unordered = declared.filter((m) => (versionOf(m) > ORDER_RULE_CUTOFF || isNew(m)) && !classOf.get(m) && migrationText(m) !== null);
   if (unordered.length) {
     return {
       ok: false,
@@ -123,15 +123,18 @@ export function checkDeployFields(file, receipt, declared, { migrationText, isNe
     };
   }
   for (const m of declared) {
-    const before = baseText(m);
-    if (before === null || before === undefined) continue;
-    const was = orderClass(before);
     const now = classOf.get(m);
-    if (was && now !== was) {
-      return { ok: false, reason: `${file}: ${m} already exists at the merge base as ${LABEL[was]} and keeps that order; write a new migration instead; see ${RECEIPT_DOCS}` };
-    }
-    if (!was && now === "deploy_first_compatible") {
-      return { ok: false, reason: `${file}: ${m} already exists at the merge base without an ORDER header; only a NEW migration can be deploy-first-compatible` };
+    if (now === "apply_first" || migrationText(m) === null) continue;
+    const own = baseText(m);
+    const bases = own === null || own === undefined ? baseVersionText(versionOf(m)) : [own];
+    for (const before of bases) {
+      const was = orderClass(before);
+      if (was === "apply_first" || (was === "deploy_first_compatible" && now !== was)) {
+        return { ok: false, reason: `${file}: ${m} already exists at the merge base as ${LABEL[was]} and keeps that order; write a new migration instead; see ${RECEIPT_DOCS}` };
+      }
+      if (now === "deploy_first_compatible" && was !== now) {
+        return { ok: false, reason: `${file}: ${m} already exists at the merge base as ${was ? LABEL[was] : "a migration without an ORDER header"}; only a NEW migration can be deploy-first-compatible` };
+      }
     }
   }
   const applyFirst = declared.filter((m) => classOf.get(m) === "apply_first");

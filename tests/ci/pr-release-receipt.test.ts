@@ -406,6 +406,7 @@ describe("G1: PR-time pending-release receipt", () => {
       const base = g("rev-parse", "HEAD").trim();
       const M460B = "supabase/migrations/0460_sms_send_window_v2.sql";
       g("rm", "-q", M460);
+      mkdirSync(path.join(dir, "supabase/migrations"), { recursive: true });
       writeFileSync(path.join(dir, M460B), SMS);
       for (const [p, t] of Object.entries(proofFiles())) writeFileSync(path.join(dir, p), t);
       writeFileSync(path.join(dir, "docs/production/pending-releases/7.json"), dfc(M460B, { migrations: [M460, M460B], deploy_first_compatible_proofs: proofs() }));
@@ -457,8 +458,10 @@ function preflightFromGit(git: (...a: string[]) => string, number: number, baseS
       return null;
     }
   };
+  const baseMigrations = (show(`${mb}:supabase/migrations`) ?? "").split("\n").filter((f) => /^[0-9]{4}_[^/]*\.sql$/.test(f));
   return checkPrReceipt(number, changed, show(`${headSha}:docs/production/pending-releases/${number}.json`), (p) => show(`${headSha}:${p}`), (p) => show(`${mb}:${p}`) === null, {
     baseText: (p) => show(`${mb}:${p}`),
+    baseVersionText: (version) => baseMigrations.filter((f) => f.startsWith(`${version}_`)).map((f) => show(`${mb}:supabase/migrations/${f}`) ?? ""),
     fileAt: (p) => show(`${headSha}:${p}`),
   });
 }

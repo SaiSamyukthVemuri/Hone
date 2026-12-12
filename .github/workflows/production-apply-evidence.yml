@@ -55,9 +55,10 @@
 # deploy_first_compatible_proofs name, per proof kind, test files that exist at
 # the head and mention the migration's version: the four rollout kinds always,
 # consent and stop_suppression whenever a changed migration touches SMS or
-# consent objects. A migration that exists at the merge base keeps its ORDER
-# class: an apply-first header cannot be swapped for another, and only a new
-# migration can take the deploy-first-compatible header.
+# consent objects. A migration version that exists at the merge base, under
+# any file name, may only tighten its ORDER class: apply-first never changes,
+# deploy-first-compatible becomes only apply-first, and only a new version can
+# take the deploy-first-compatible header.
 
 name: production-apply-evidence
 
@@ -277,11 +278,15 @@ jobs:
             }
             if (unordered.length) fail(`${q(unordered)} has no ORDER header: every new migration, and every migration above ${ORDER_RULE_CUTOFF}, states "-- ORDER: apply this BEFORE the application change ships", "${DEPLOY_FIRST_HEADER}" or "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)"`);
             for (const [name] of changed) {
-              if (!before.has(name)) continue;
-              const was = orderClass(await blobText(before.get(name), `${JSON.stringify(name)} at ${mergeBase}`));
               const now = classes.get(name);
-              if (was && now !== was) fail(`${q([name])} already exists at the merge base as ${LABEL[was]} and keeps that order; write a new migration instead`);
-              if (!was && now === "deploy_first_compatible") fail(`${q([name])} already exists at the merge base without an ORDER header; only a NEW migration can be deploy-first-compatible`);
+              if (now === "apply_first") continue;
+              const version = MIGRATION_FILE.exec(name)[1];
+              const bases = before.has(name) ? [[name, before.get(name)]] : [...before].filter(([n]) => MIGRATION_FILE.exec(n)[1] === version);
+              for (const [baseName, baseSha] of bases) {
+                const was = orderClass(await blobText(baseSha, `${JSON.stringify(baseName)} at ${mergeBase}`));
+                if (was === "apply_first" || (was === "deploy_first_compatible" && now !== was)) fail(`${q([name])} already exists at the merge base as ${LABEL[was]} and keeps that order; write a new migration instead`);
+                if (now === "deploy_first_compatible" && was !== now) fail(`${q([name])} already exists at the merge base as ${was ? LABEL[was] : "a migration without an ORDER header"}; only a NEW migration can be deploy-first-compatible`);
+              }
             }
             const byReceipt = receipt.deploy_before_apply === "requires_apply_first";
             if (!byReceipt && !headerFirst) {
