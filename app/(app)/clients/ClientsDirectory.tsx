@@ -6,6 +6,7 @@ import { UnarchiveRowControl } from "./UnarchiveRowControl";
 import { OverviewFrame } from "./OverviewFrame";
 import { formatStudioDate, formatStudioDateTime } from "@/lib/clients/last-visit";
 import { NAME_ON_FILE_LABEL } from "@/lib/clients/directory-rules";
+import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import type { LastVisitFilter } from "@/lib/clients/last-visit-filter";
 import {
   directoryHref,
@@ -48,8 +49,8 @@ function href(state: DirectoryState, over: { page?: number; client?: string } = 
   return directoryHref({ ...state, ...over });
 }
 
-const ACTIVE_COLUMNS = "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,.9fr)_5rem]";
-const ARCHIVE_COLUMNS = "lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.5fr)_minmax(0,1fr)_12rem]";
+const ACTIVE_COLUMNS = "lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,.9fr)_5rem]";
+const ARCHIVE_COLUMNS = "lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)_12rem]";
 
 export function DirectoryResults({
   state,
@@ -127,13 +128,12 @@ export function DirectoryResults({
         </strong>
         <span className="text-neutral-600 dark:text-neutral-400"><span className="sr-only"> · </span>showing {data.firstIndex}–{data.lastIndex}</span>
       </p>
-      <div className={`hidden gap-4 border-b border-neutral-300 px-3 pb-2 text-xs font-semibold text-neutral-600 lg:grid dark:border-neutral-700 dark:text-neutral-400 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS}`} aria-hidden="true">
+      <div className={`hidden gap-4 rounded-t-md border-y border-neutral-200 bg-neutral-50 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 lg:grid dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS}`} aria-hidden="true">
         <span>Client</span>
-        <span>Contact</span>
         {archived ? <span>Archived on</span> : <><span>Last visit</span><span>Next appointment</span><span>Intake</span></>}
         <span />
       </div>
-      <ul className="-mt-3 divide-y divide-neutral-200 border-y border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+      <ul className="divide-y divide-neutral-200 border-b border-t border-neutral-200 lg:-mt-3 lg:border-t-0 dark:divide-neutral-800 dark:border-neutral-800">
         {data.rows.map((row) => (
           <DirectoryRowView
             key={row.id}
@@ -182,6 +182,18 @@ export function lastVisitCell(
   return timeZone ? { kind: "at", iso: at, label: formatStudioDate(at, timeZone) } : { kind: "at", iso: at };
 }
 
+function ClientInitials({ name }: { name: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="client-row-initials"
+      className="flex size-9 shrink-0 items-center justify-center rounded-full border border-neutral-200 bg-neutral-100 text-xs font-semibold text-neutral-600 dark:bg-neutral-800 dark:text-neutral-200"
+    >
+      {clientAvatarInitials(name)}
+    </span>
+  );
+}
+
 function IntakePill({ state }: { state: IntakeState }) {
   return (
     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${INTAKE_TONE[state]}`}>
@@ -206,56 +218,64 @@ function DirectoryRowView({
   timeZone?: string;
 }) {
   const archived = state.view === "archived";
+  const labelled = "text-[11px] font-medium uppercase tracking-wide text-neutral-500 lg:sr-only";
   return (
     <li id={`client-${row.id}`}>
-      <div className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-3 py-3 text-sm hover:bg-neutral-50 lg:gap-4 dark:hover:bg-neutral-900 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS} ${selected ? "bg-neutral-50 dark:bg-neutral-900" : ""}`}>
-        <div className="min-w-0">
-          <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="static! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset hover:underline">
-            {row.displayName}
-          </PendingLink>
-          {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}
-          {row.nameOnFile && <div className="text-xs text-neutral-500">{NAME_ON_FILE_LABEL}</div>}
-        </div>
-        <div className="hidden min-w-0 break-words text-neutral-600 lg:block dark:text-neutral-400">
-          <span className="sr-only">Contact: </span>
-          {row.email && <div className="[overflow-wrap:anywhere]">{row.email}</div>}
-          {row.phone && <div>{row.phone}</div>}
-          {!row.email && !row.phone && "No contact on file"}
+      <div className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-3 text-sm hover:bg-neutral-50 lg:gap-4 dark:hover:bg-neutral-900 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS} ${selected ? "bg-neutral-50 dark:bg-neutral-900" : ""}`}>
+        <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-3 lg:col-auto lg:row-auto">
+          <ClientInitials name={row.displayName} />
+          <div className="min-w-0">
+            <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="static! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset hover:underline">
+              {row.displayName}
+            </PendingLink>
+            {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}
+            {row.nameOnFile && <div className="text-xs text-neutral-500">{NAME_ON_FILE_LABEL}</div>}
+            <div className="text-xs text-neutral-500 [overflow-wrap:anywhere] dark:text-neutral-400">
+              <span className="sr-only">Contact: </span>
+              {row.email && <div>{row.email}</div>}
+              {row.phone && <div>{row.phone}</div>}
+              {!row.email && !row.phone && "No contact on file"}
+            </div>
+          </div>
         </div>
         {archived ? (
-          <div className="col-start-1 text-xs text-neutral-600 lg:col-start-auto dark:text-neutral-400">
-            <span className="lg:sr-only">Archived </span>
+          <div className="col-span-2 col-start-1 row-start-2 pl-12 text-xs text-neutral-600 lg:col-span-1 lg:col-start-auto lg:row-auto lg:pl-0 lg:text-sm dark:text-neutral-400">
+            <span className={labelled}>Archived </span>
             {row.archivedAt && <FormattedDateTime iso={row.archivedAt} />}
           </div>
         ) : (
-          <>
-            <div className="hidden text-neutral-600 lg:block dark:text-neutral-400">
-              <span className="sr-only">Last visit: </span>
+          <div className="col-span-2 col-start-1 row-start-2 grid grid-cols-2 gap-3 pl-12 lg:contents">
+            <div className="min-w-0 text-neutral-700 dark:text-neutral-300">
+              <div className={labelled}>Last visit</div>
               <LastVisitText cell={lastVisitCell(lastVisits, row.id, timeZone)} />
             </div>
-            <div className="col-start-1 text-neutral-700 lg:col-start-auto dark:text-neutral-300">
-              <span className="text-xs text-neutral-500 lg:sr-only">Next appointment: </span>
+            <div className="min-w-0 text-neutral-700 dark:text-neutral-300">
+              <div className={labelled}>Next appointment</div>
               <NextCell row={row} timeZone={timeZone} />
             </div>
-            <div className="col-start-1 lg:col-start-auto">
+          </div>
+        )}
+        <div className="relative col-start-2 row-start-1 flex items-center justify-end gap-1 lg:contents">
+          {!archived && (
+            <div className="lg:flex lg:items-center">
               <span className="sr-only">Intake: </span><IntakePill state={row.intake} />
             </div>
-          </>
-        )}
-        <div className="relative col-start-2 row-start-1 row-span-3 flex flex-col items-end lg:col-auto lg:row-auto lg:flex-row lg:items-center lg:justify-end">
-          <PendingLink
-            id={overviewRowLinkId(row.id)}
-            href={selected ? href(state) : href(state, { client: row.id })}
-            scroll={false}
-            pendingLabel="Opening details…"
-            aria-label={`Details for ${row.displayName}`}
-            aria-expanded={selected}
-            aria-current={selected ? "true" : undefined}
-            className="inline-flex min-h-11 items-center gap-1 rounded px-2 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-300"
-          >
-            Details <span aria-hidden="true">{selected ? "▾" : "›"}</span>
-          </PendingLink>
-          {archived && <UnarchiveRowControl client={{ id: row.id }} />}
+          )}
+          <div className="relative flex flex-col items-end lg:flex-row lg:items-center lg:justify-end">
+            <PendingLink
+              id={overviewRowLinkId(row.id)}
+              href={selected ? href(state) : href(state, { client: row.id })}
+              scroll={false}
+              pendingLabel="Opening details…"
+              aria-label={`Details for ${row.displayName}`}
+              aria-expanded={selected}
+              aria-current={selected ? "true" : undefined}
+              className="inline-flex min-h-11 items-center gap-1 rounded px-2 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-300"
+            >
+              Details <span aria-hidden="true">{selected ? "▾" : "›"}</span>
+            </PendingLink>
+            {archived && <UnarchiveRowControl client={{ id: row.id }} />}
+          </div>
         </div>
       </div>
       {overview}

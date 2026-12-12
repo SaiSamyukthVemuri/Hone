@@ -1,0 +1,35 @@
+{
+  "pr": 2015,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0428_waitlist_sms_reconsent.sql"
+  ],
+  "release_receipt": "01-ops/2015-release-receipt.json",
+  "deploy_before_apply": "deploy_first_compatible",
+  "deploy_before_apply_reason": "0428 only adds two tables and their functions and replaces nothing, so the older application never notices it. Deployed first, the application reads only 0428's missing choice readers as no choice recorded; every other consent and STOP rule still decides each waitlist text, and any other read error still skips the text. Known limit: rolling the application back past #2015 after the apply ignores recorded email-only choices, so the operator counts them first and pauses waitlist texts if any exist.",
+  "deploy_first_compatible_proofs": {
+    "old_app_new_schema": [
+      "tests/db/deploy-first-0428.db.test.ts"
+    ],
+    "new_app_old_schema": [
+      "tests/db/deploy-first-0428.db.test.ts",
+      "tests/db/sms-stack-not-applied.db.test.ts",
+      "tests/lib/sms/waitlist-text-choice-not-applied.test.ts"
+    ],
+    "partial_rollout": [
+      "tests/db/deploy-first-0428.db.test.ts"
+    ],
+    "app_rollback_after_apply": [
+      "tests/db/deploy-first-0428.db.test.ts"
+    ],
+    "consent": [
+      "tests/db/deploy-first-0428.db.test.ts",
+      "tests/db/waitlist-sms-reconsent-0428.db.test.ts"
+    ],
+    "stop_suppression": [
+      "tests/db/deploy-first-0428.db.test.ts",
+      "tests/db/waitlist-sms-reconsent-0428.db.test.ts",
+      "tests/lib/sms/waitlist-stop-start-only.test.ts"
+    ]
+  }
+}

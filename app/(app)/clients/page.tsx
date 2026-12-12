@@ -136,11 +136,11 @@ export default async function ClientsPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Clients</h1>
-          {archived && (
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              Archived clients are hidden from active lists and booking pickers. Historical records are preserved.
-            </p>
-          )}
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            {archived
+              ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
+              : "Find a client and get back to their treatment history."}
+          </p>
         </div>
         <PendingLink
           href="/clients/new"
