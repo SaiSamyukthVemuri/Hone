@@ -68,6 +68,15 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import NoAccessPage from "@/app/(auth)/no-access/page";
+const textOf = (html: string): string => {
+  let previous = "";
+  let text = html;
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, "");
+  }
+  return text;
+};
 
 const render = async (params: Record<string, string> = {}) =>
   renderToStaticMarkup(await NoAccessPage({ searchParams: Promise.resolve(params) }));
@@ -141,7 +150,7 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(box).toMatch(/type="checkbox"/);
     expect(box).toMatch(/required/);
     expect(box).not.toMatch(/checked/);
-    expect(form.replace(/<[^>]+>/g, "")).toContain("I agree to the current Terms of Service and Privacy Policy.");
+    expect(textOf(form)).toContain("I agree to the current Terms of Service and Privacy Policy.");
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
   });
