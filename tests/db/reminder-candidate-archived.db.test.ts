@@ -130,19 +130,20 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
   let T: SeededStudio;
   let K: SeededStudio;
   let O: SeededStudio;
+  let N: SeededStudio;
   let outOfScope: string;
   let noConsent: string;
   let rows: { torontoDue: string; kolkataDue: string; torontoWaiting: string; kolkataWaiting: string };
   let scopes: SmsDueScope[];
   const window = smsReminderScanWindowIso("2h", NOW);
-  async function insertAt(s: SeededStudio, startMs: number, clientId = s.clientId, minutes = 60) {
+  async function insertAt(s: SeededStudio, startMs: number, clientId = s.clientId) {
     const r = await adminQuery(
       `insert into public.appointments
          (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at,
           duration_minutes, status, cancellation_token_hash)
-       values (gen_random_uuid(), $1, $2, $3, null, $4::timestamptz, $5::timestamptz, $7, 'confirmed', $6)
+       values (gen_random_uuid(), $1, $2, $3, null, $4::timestamptz, $5::timestamptz, 60, 'confirmed', $6)
        returning id`,
-      [s.studioId, s.practitionerId, clientId, iso(startMs), iso(startMs + minutes * 60_000), hash64(), minutes],
+      [s.studioId, s.practitionerId, clientId, iso(startMs), iso(startMs + HOUR), hash64()],
     );
     return r.rows[0].id as string;
   }
@@ -150,25 +151,27 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
     T = await seedStudio("rem-due-tor");
     K = await seedStudio("rem-due-kol");
     O = await seedStudio("rem-due-off");
+    N = await seedStudio("rem-due-noc");
     await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [T.studioId]);
     await adminQuery(`update public.studios set timezone = 'Asia/Kolkata' where id = $1`, [K.studioId]);
     await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [O.studioId]);
+    await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [N.studioId]);
     outOfScope = await insertAt(O, NOW + 2 * HOUR + 5 * 60_000);
     await adminQuery(
       `update public.clients set phone = '+14165550199', sms_consent_at = now(), sms_consent_source = 'practitioner' where id = any($1::uuid[])`,
       [[T.clientId, K.clientId, O.clientId]],
     );
     const unconsented = randomUUID();
-    await adminQuery(`insert into public.clients (id, studio_id, name, phone) values ($1, $2, 'No consent', '+14165550198')`, [unconsented, T.studioId]);
-    noConsent = await insertAt(T, NOW + 2 * HOUR + 6 * 60_000, unconsented);
+    await adminQuery(`insert into public.clients (id, studio_id, name, phone) values ($1, $2, 'No consent', '+14165550198')`, [unconsented, N.studioId]);
+    noConsent = await insertAt(N, NOW + 2 * HOUR + 6 * 60_000, unconsented);
     rows = {
-      torontoDue: await insertAt(T, NOW + 2 * HOUR + 60_000, T.clientId, 5),
+      torontoDue: await insertAt(T, NOW + 2 * HOUR + 60_000),
       kolkataDue: await insertAt(K, NOW + 2 * HOUR + 2 * 60_000),
       torontoWaiting: await insertAt(T, NOW + 4 * HOUR + 3 * 60_000),
       kolkataWaiting: await insertAt(K, NOW + 4 * HOUR + 4 * 60_000),
     };
     const due = (tz: string) => dueStartRanges("2h", tz, NOW, Date.parse(window.startIso), Date.parse(window.endIso))!;
-    scopes = [{ studioIds: [T.studioId], ranges: due("America/Toronto") }, { studioIds: [K.studioId], ranges: due("Asia/Kolkata") }];
+    scopes = [{ studioIds: [T.studioId, N.studioId], ranges: due("America/Toronto") }, { studioIds: [K.studioId], ranges: due("Asia/Kolkata") }];
   });
   const mine = (data: Array<{ id: string }> | null) => (data ?? []).map((r) => r.id).filter((id) => Object.values(rows).includes(id));
   const sms = (opts: Partial<Parameters<typeof buildReminderCandidateQuery>[1]> = {}) => run({
