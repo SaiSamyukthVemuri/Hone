@@ -24,6 +24,10 @@ import {
   type SearchNumbersInput,
   type SmsProvisioningProvider,
   type TollfreeInquiryStarter,
+  type CustomerProfileProvider,
+  type CustomerProfileStatus,
+  CUSTOMER_ID,
+  PROFILE_SID,
   type TollfreeVerificationReading,
   PROVIDER_REQUEST_TIMEOUT_MS,
   TOLL_FREE_E164,
@@ -646,6 +650,7 @@ export const twilioTollfreeInquiryStarter: TollfreeInquiryStarter = {
     form.set("TollfreePhoneNumber", input.phoneNumber);
     form.set("NotificationEmail", input.notificationEmail);
     if (input.businessType === "sole_proprietor") form.set("BusinessType", "SOLE_PROPRIETOR");
+    if (input.customerProfileSid && PROFILE_SID.test(input.customerProfileSid)) form.set("CustomerProfileSid", input.customerProfileSid);
     const res = await request(creds, `${TRUSTHUB_BASE}/ComplianceInquiries/Tollfree/Initialize`, { method: "POST", form });
     if (!res.ok) return res;
     if (res.status !== 200 && res.status !== 201) return httpError(res.status);
@@ -654,5 +659,50 @@ export const twilioTollfreeInquiryStarter: TollfreeInquiryStarter = {
     const sessionToken = asString(rec?.inquiry_session_token);
     if (!inquiryId || !sessionToken) return providerError("provider_response_unparseable", false);
     return { ok: true, session: { inquiryId, sessionToken, registrationId: asString(rec?.registration_id) } };
+  },
+};
+
+const CUSTOMER_PROFILE_STATUS: Record<string, CustomerProfileStatus> = {
+  "draft": "draft",
+  "pending-review": "pending_review",
+  "in-review": "in_review",
+  "twilio-approved": "approved",
+  "twilio-rejected": "rejected",
+};
+
+export const twilioCustomerProfileProvider: CustomerProfileProvider = {
+  async startCustomerProfileInquiry(input) {
+    const creds = readCredentials();
+    if (!creds) return providerError("provider_not_configured", false);
+    if (input.resumeCustomerId !== null && !CUSTOMER_ID.test(input.resumeCustomerId)) return providerError("provider_rejected", false);
+    const form = new URLSearchParams();
+    form.set("PrimaryProfileSid", input.primaryProfileSid);
+    form.set("NotificationEmail", input.notificationEmail);
+    const path = input.resumeCustomerId
+      ? `/ComplianceInquiries/Customers/${encodeURIComponent(input.resumeCustomerId)}/Initialize`
+      : "/ComplianceInquiries/Customers/Initialize";
+    const res = await request(creds, `${TRUSTHUB_BASE}${path}`, { method: "POST", form });
+    if (!res.ok) return res;
+    if (res.status !== 200 && res.status !== 201) return httpError(res.status);
+    const rec = asRecord(res.json);
+    const inquiryId = asString(rec?.inquiry_id);
+    const sessionToken = asString(rec?.inquiry_session_token);
+    const customerId = asString(rec?.customer_id);
+    if (!inquiryId || !sessionToken || !customerId || !CUSTOMER_ID.test(customerId)) return providerError("provider_response_unparseable", false);
+    if (input.resumeCustomerId && customerId !== input.resumeCustomerId) return providerError("provider_resource_mismatch", false);
+    return { ok: true, session: { inquiryId, sessionToken, customerId } };
+  },
+
+  async readCustomerProfile(input) {
+    const creds = readCredentials();
+    if (!creds) return providerError("provider_not_configured", false);
+    if (!PROFILE_SID.test(input.customerProfileSid)) return providerError("provider_rejected", false);
+    const res = await request(creds, `${TRUSTHUB_BASE}/CustomerProfiles/${encodeURIComponent(input.customerProfileSid)}`, { method: "GET" });
+    if (!res.ok) return res;
+    if (res.status !== 200) return httpError(res.status);
+    const rec = asRecord(res.json);
+    if (!rec || asString(rec.sid) !== input.customerProfileSid) return providerError("provider_response_unparseable", false);
+    const raw = asString(rec.status);
+    return { ok: true, status: raw ? (CUSTOMER_PROFILE_STATUS[raw] ?? null) : null };
   },
 };

@@ -16,6 +16,7 @@ import { studioSmsPaused } from "@/lib/sms/studio-pause";
 import {
   fakeSmsProvisioningProvider,
   twilioCampaignStatusReader,
+  twilioCustomerProfileProvider,
   twilioProvisioningProvider,
   twilioTollfreeInquiryStarter,
 } from "@/lib/sms/provider";
@@ -32,6 +33,13 @@ import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
 import { createClient } from "@/lib/supabase/server";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/toll-free-verification";
+import {
+  approvedProfileSid,
+  createCustomerProfileStore,
+  customerProfileMessage,
+  refreshCustomerProfile,
+  startCustomerProfile,
+} from "@/lib/sms/customer-profile";
 
 
 async function context(): Promise<PickerContext | PickerActionState> {
@@ -183,6 +191,8 @@ export async function startTollFreeVerificationAction(businessType: string): Pro
     starter: kind === "live" ? twilioTollfreeInquiryStarter : kind === "fake" ? fakeSmsProvisioningProvider() : null,
     env: process.env,
     businessType,
+    approvedCustomerProfileSid:
+      businessType === "business" ? approvedProfileSid(await createCustomerProfileStore(createAdminClient()).read(studio.id)) : null,
   });
   if (!out.ok) return { ok: false, message: verificationStartMessage(out.reason) };
   return out;
@@ -199,4 +209,31 @@ export async function refreshTollFreeVerificationAction(): Promise<{ ok: boolean
   } catch {
     return { ok: false };
   }
+}
+
+export async function startCustomerProfileAction(): Promise<TollFreeVerificationStart> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return { ok: false, message: customerProfileMessage("not_owner") };
+  const out = await startCustomerProfile({
+    actor: { role: practitioner.role, studioId: studio.id },
+    store: createCustomerProfileStore(createAdminClient()),
+    provider: pickerProviderKind(process.env) === "live" ? twilioCustomerProfileProvider : null,
+    env: process.env,
+  });
+  revalidatePath("/settings/integrations/text-messaging");
+  if (!out.ok) return { ok: false, message: customerProfileMessage(out.reason) };
+  return out;
+}
+
+export async function refreshCustomerProfileAction(): Promise<{ ok: boolean }> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return { ok: false };
+  if (pickerProviderKind(process.env) !== "live") return { ok: false };
+  const out = await refreshCustomerProfile({
+    actor: { role: practitioner.role, studioId: studio.id },
+    store: createCustomerProfileStore(createAdminClient()),
+    provider: twilioCustomerProfileProvider,
+  });
+  revalidatePath("/settings/integrations/text-messaging");
+  return { ok: out.ok };
 }

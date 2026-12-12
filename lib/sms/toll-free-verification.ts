@@ -22,6 +22,7 @@ export async function startTollFreeVerification(input: {
   starter: TollfreeInquiryStarter | null;
   env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?: string };
   businessType: unknown;
+  approvedCustomerProfileSid?: string | null;
 }): Promise<StartTollFreeVerificationResult> {
   if (input.actor.role !== "owner") return { ok: false, reason: "not_owner" };
   const phone = input.sender?.phone_number ?? null;
@@ -33,7 +34,13 @@ export async function startTollFreeVerification(input: {
   if (!input.starter) return { ok: false, reason: "provisioning_off" };
   const notificationEmail = input.env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "";
   if (!EMAIL.test(notificationEmail)) return { ok: false, reason: "not_configured" };
-  const out = await input.starter.startTollfreeInquiry({ phoneNumber: phone, notificationEmail, businessType });
+  const profile = businessType === "business" ? (input.approvedCustomerProfileSid ?? null) : null;
+  const out = await input.starter.startTollfreeInquiry({
+    phoneNumber: phone,
+    notificationEmail,
+    businessType,
+    ...(profile ? { customerProfileSid: profile } : {}),
+  });
   if (!out.ok) return { ok: false, reason: "unavailable" };
   return { ok: true, sessionId: out.session.inquiryId, sessionToken: out.session.sessionToken };
 }

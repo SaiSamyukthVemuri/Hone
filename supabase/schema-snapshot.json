@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 325,
-    "last": "0463_studio_sms_toll_free_awaiting_verification.sql",
-    "sha256": "57e476c139f7defdbbb5e21f9e1610d485eeeac58f0c77ac7655b705aff3b975"
+    "count": 326,
+    "last": "0464_studio_sms_customer_profile.sql",
+    "sha256": "3ce7af852baf442a565e5e14f16153a33d3b70c268f4d591e9941507c2b80841"
   },
   "public": {
     "tables": [
@@ -141,6 +141,7 @@
       "studio_recurring_break_occurrences",
       "studio_recurring_break_rules",
       "studio_sms_campaign_sweep_attempts",
+      "studio_sms_customer_profiles",
       "studio_sms_identities",
       "studio_sms_pause_events",
       "studio_sms_sender_campaign_bindings",
@@ -596,6 +597,7 @@
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",
       "record_studio_sms_campaign_binding",
+      "record_studio_sms_customer_profile",
       "record_studio_sms_sender_owner_consent",
       "record_studio_sms_sender_registration",
       "record_studio_sms_stop_preflight",
