@@ -265,3 +265,27 @@ describe("splitMoneyFound: TRUE means refuse the outcome repair", () => {
     expect(splitMoneyFound({ owner: { error: { message: "x" } }, bill: none, external: none, card: none })).toBe(true);
   });
 });
+describe("HON-206 slice 2: the visit history shows charged, refunded, charged again", () => {
+  const corrected = ledger({
+    bill: { ...bill, totalCents: 6000, referenceFeeCents: 9000, feeAdjustmentReason: "session ran short", createdAt: "2026-12-07T12:00:00Z" },
+    cards: [{ kind: "card", id: "new", amountCents: 6000, status: "succeeded", at: "2026-12-07T12:01:00Z", platformFeeCents: null }],
+    earlier: [{ id: "old", amountCents: 9000, chargedAt: "2026-12-07T10:00:00Z", refundStatus: "succeeded", refundAmountCents: 9000, refundedAt: "2026-12-07T11:00:00Z" }],
+  });
+  it("lists the earlier charge and its refund before the new charge, in time order", () => {
+    const lines = historyLines(corrected);
+    expect(lines.map((l) => [l.label, l.direction, l.amountCents, l.status])).toEqual([
+      ["Earlier card payment (outside this bill)", "in", 9000, "received"],
+      ["Earlier card payment refunded (outside this bill)", "out", 9000, "received"],
+      ["Card", "in", 6000, "received"],
+    ]);
+  });
+  it("keeps the earlier pair out of the bill's money", () => {
+    const b = visitBalance(corrected)!;
+    expect(b).toMatchObject({ totalCents: 6000, cardCents: 6000, refundedCents: 0, owedCents: 0, collectableCents: 0 });
+    expect(visitBalance({ ...corrected, earlier: [] })).toEqual(b);
+  });
+  it("shows no refund line for an earlier charge whose refund is not confirmed", () => {
+    const lines = historyLines({ ...corrected, earlier: [{ ...corrected.earlier![0], refundStatus: "pending_stripe" }] });
+    expect(lines.map((l) => l.label)).toEqual(["Earlier card payment (outside this bill)", "Card"]);
+  });
+});

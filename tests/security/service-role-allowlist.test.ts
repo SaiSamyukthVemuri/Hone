@@ -7,7 +7,7 @@ import {
   type ServiceRoleAllowlistEntry,
 } from "./service-role-allowlist";
 
-// PR #313. Service-role (createAdminClient) inventory + drift gate.
+// Service-role (createAdminClient) inventory and drift gate.
 //
 // createAdminClient() BYPASSES RLS, so an overlooked/new usage could quietly
 // break studio isolation. This test pins EVERY runtime call site under app/ and

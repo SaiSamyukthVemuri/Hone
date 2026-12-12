@@ -223,10 +223,6 @@
     "outlineNone": 1,
     "bareFocus": 1
   },
-  "components/client-search.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 2
-  },
   "components/client-tags-card.tsx": {
     "outlineNone": 1,
     "bareFocus": 1

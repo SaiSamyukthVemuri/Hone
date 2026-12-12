@@ -354,10 +354,6 @@ describe("5: footer navigation groups keep accessible names", () => {
 // used on settings and portal anchors), not a header redesign: the target
 // carries its own scroll margin, so the browser stops short by the header's
 // height.
-//
-// THE POLICY LAYOUT IS DELIBERATELY EXEMPT. `MarketingHeader` is not sticky —
-// it scrolls away with the page — so there is nothing to clear, and giving it an
-// offset would be a gap with no cause.
 describe("7: the skip target clears the sticky header", () => {
   /** Tailwind spacing steps are 0.25rem; `h-16` is 4rem is 64px. */
   const STICKY_HEADER_CLASS = "h-16";
@@ -403,15 +399,5 @@ describe("7: the skip target clears the sticky header", () => {
       "a skip target does not clear the sticky header, so activating the skip " +
         "link hides the first main content beneath it",
     ).toEqual([]);
-  });
-
-  it("the policy layout is exempt because its header is not sticky", () => {
-    // Stated as an assertion rather than an omission: if MarketingHeader ever
-    // becomes sticky, this fails and the exemption has to be revisited.
-    const header = codeOnly(read("app/_components/MarketingHeader.tsx"));
-    expect(
-      header,
-      "MarketingHeader became sticky — the policy layout now needs a scroll offset too",
-    ).not.toMatch(/\bsticky\b/);
   });
 });

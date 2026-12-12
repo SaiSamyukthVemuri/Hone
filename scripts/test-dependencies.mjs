@@ -190,7 +190,7 @@ function directoryConstantReads(idx, file, code) {
   }
   for (const { name, end } of decls) {
     const dir = constants.get(name);
-    for (const use of code.slice(end).matchAll(new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g"))) {
+    for (const use of code.slice(end).matchAll(new RegExp(`(?<![\\w$.])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`, "g"))) {
       const at = end + use.index;
       const before = code.slice(Math.max(0, at - 40), at);
       const after = code.slice(at + name.length);

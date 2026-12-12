@@ -12,9 +12,7 @@ import {
 import { redactOpsAlertDetails } from "@/lib/ops/redact";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 
-// ===========================================================================
-// WAIT DELIVERY-01 — THE TWO SECRETS MUST NEVER REACH A LOG
-// ===========================================================================
+// WAIT DELIVERY-01: the two secrets must never reach a log.
 //
 // The secrets are the invitation's raw bearer token (inside the URL) and the
 // recipient proof code. Neither may appear in a log line, an ops alert, or any
@@ -52,25 +50,8 @@ function transportReturning(
 
 const ACCEPTED = { data: { id: "msg_123" }, error: null };
 
-// A DETERMINISTIC, MAILABLE CHALLENGE WINDOW.
-//
-// Four cases below used `issuedAt: new Date()` with
-// `expiresAt: new Date(Date.now() + 20 * 60_000)`, which reads the clock TWICE.
-// `minted` is therefore 20 minutes PLUS the gap between the two reads, and
-// `challengeMailability` refuses `minted > 20 minutes` exactly -- so ONE
-// millisecond of scheduling delay refused the send. It held together on an
-// unloaded machine, where both reads land in the same millisecond, and failed on
-// a loaded CI runner.
-//
-// THE POSITIVE CASE FAILED LOUDLY, which is how this was found: `sentText` stayed
-// "" because the transport was never called. THE THREE NEGATIVE CASES FAILED
-// SILENTLY, and that is the part worth fixing -- they assert the secret code is
-// absent from a log, and a refused send produces no log to find it in, so they
-// passed while proving nothing. That is exactly the vacuous-pass the positive
-// case's own comment was written to guard against.
-//
-// Fixed instants, 19 minutes minted and 1 second after mint, are inside every
-// bound in challengeMailability with room to spare, and race nothing.
+// Fixed instants (19 minutes minted, 1 second after mint) sit inside every challengeMailability bound. Reading the clock
+// twice refused the send on a loaded runner, and the negative cases then passed vacuously: a refused send leaves no log.
 const MINTED_AT = new Date("2026-09-07T12:00:00.000Z");
 const MINTED_EXPIRES = new Date("2026-09-07T12:19:00.000Z");
 const SENT_AT = new Date("2026-09-07T12:00:01.000Z");
@@ -158,10 +139,7 @@ describe("the proof code never reaches the log", () => {
       action: "book",
       transport: transportReturning({
         data: null,
-        // A provider error message is exactly where a leak arrives in
-        // practice — PR #285 found recordOpsAlert storing raw provider
-        // messages. The disposition must be a bounded vocabulary, never this
-        // free text.
+        // A provider error message is where a leak arrives in practice; the disposition must be a bounded vocabulary, never this free text.
         error: { name: "validation_error", message: `bad code ${SECRET_CODE}` },
       }),
     });
@@ -280,9 +258,7 @@ describe("no console sink receives a secret", () => {
   });
 });
 
-// ===========================================================================
-// THE PROVIDER IDEMPOTENCY HEADER IS A SINK TOO
-// ===========================================================================
+// The provider idempotency header is a sink too.
 //
 // Found in review, and reproduced before it was fixed. `sendWaitlistEmailIdempotent`
 // normally keys on SHA-256 of the exact payload — and the payload IS the email

@@ -13,6 +13,8 @@ const scenario = {
   role: "owner" as string,
   rows: [] as Array<{ studio_id: string; status: string }>,
   error: null as null | { code: string },
+  countCalls: 0,
+  countThrows: false,
 };
 const idOf = () => (scenario.studio === "A" ? "studio-id-a" : "studio-id-b");
 const slugOf = () => (scenario.studio === "A" ? SLUG_A : SLUG_B);
@@ -38,6 +40,8 @@ vi.mock("@/lib/supabase/server", () => ({
         eq: (c: string, v: unknown) => (filters.push(["eq", c, v]), builder),
         in: (c: string, v: unknown[]) => (filters.push(["in", c, v]), builder),
         then(resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) {
+          scenario.countCalls += 1;
+          if (scenario.countThrows) return Promise.reject(new Error("count transport failure")).then(resolve, reject);
           if (scenario.error) return Promise.resolve({ data: null, count: null, error: scenario.error }).then(resolve, reject);
           const n = scenario.rows.filter((r) => filters.every(([op, c, v]) => (op === "eq" ? (r as Record<string, unknown>)[c] === v : (v as unknown[]).includes((r as Record<string, unknown>)[c])))).length;
           return Promise.resolve({ data: null, count: n, error: null }).then(resolve, reject);
@@ -65,7 +69,7 @@ async function navShown() {
 }
 beforeEach(() => {
   saved = envKeys.map((k) => [k, process.env[k]] as const);
-  Object.assign(scenario, { studio: "A", role: "owner", rows: [], error: null });
+  Object.assign(scenario, { studio: "A", role: "owner", rows: [], error: null, countCalls: 0, countThrows: false });
   admission.value = { ok: true, mode: "open", source: "persisted" };
   setFlags(false);
 });
@@ -127,6 +131,43 @@ describe("enabled, disabled, Closed, roles, studio switching, failure", () => {
     const mod = await import("@/lib/booking/new-client-admission");
     vi.mocked(mod.getNewClientAdmissionMode).mockRejectedValueOnce(new Error("boom"));
     await expect(navShown()).resolves.toBe(false);
+  });
+});
+describe("HON-195: the admission read and the queue count run together", () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  async function withHeldAdmission(value: typeof admission.value) {
+    const mod = await import("@/lib/booking/new-client-admission");
+    let release!: () => void;
+    const held = new Promise<typeof admission.value>((r) => { release = () => r(value); });
+    vi.mocked(mod.getNewClientAdmissionMode).mockImplementationOnce(() => held as never);
+    const answer = navShown();
+    await flush();
+    const countStartedWhileAdmissionHeld = scenario.countCalls;
+    release();
+    return { countStartedWhileAdmissionHeld, shown: await answer };
+  }
+  it("the count query starts while the admission read is still pending", async () => {
+    scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
+    const { countStartedWhileAdmissionHeld, shown } = await withHeldAdmission({ ok: true, mode: "open", source: "persisted" });
+    expect(countStartedWhileAdmissionHeld).toBe(1);
+    expect(shown).toBe(true);
+  });
+  it("live waitlist: shown, with or without entries", async () => {
+    expect((await withHeldAdmission({ ok: true, mode: "waitlist", source: "persisted" })).shown).toBe(true);
+    scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
+    expect((await withHeldAdmission({ ok: true, mode: "waitlist", source: "persisted" })).shown).toBe(true);
+  });
+  it("not live: shown with an active entry, hidden without one", async () => {
+    scenario.rows = [{ studio_id: "studio-id-a", status: "invited" }];
+    expect((await withHeldAdmission({ ok: true, mode: "closed", source: "persisted" })).shown).toBe(true);
+    scenario.rows = [];
+    expect((await withHeldAdmission({ ok: true, mode: "closed", source: "persisted" })).shown).toBe(false);
+  });
+  it("a count that rejects does not hide a live waitlist, and hides a non-live one", async () => {
+    scenario.countThrows = true;
+    await expect(withHeldAdmission({ ok: true, mode: "waitlist", source: "persisted" })).resolves.toMatchObject({ shown: true });
+    scenario.rows = [{ studio_id: "studio-id-a", status: "waiting" }];
+    await expect(withHeldAdmission({ ok: true, mode: "open", source: "persisted" })).resolves.toMatchObject({ shown: false });
   });
 });
 describe("placement and target (read from the real shell source)", () => {

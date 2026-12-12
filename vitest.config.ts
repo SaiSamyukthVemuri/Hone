@@ -42,6 +42,11 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**", "tests/db/**"],
     pool: "forks",
+    // Each forked worker reuses the V8 bytecode earlier workers compiled for the
+    // same dependency files (Node's compile cache), instead of compiling vitest,
+    // react-dom, next, @sentry/nextjs and the rest again for every test file.
+    // Pool, isolation and test selection are unchanged; see the preload's header.
+    execArgv: ["--require", path.resolve(__dirname, "./tests/setup/node-compile-cache.cjs")],
     // CI also writes a JUnit report (per-test names and durations) for the timing record; which tests run is unchanged.
     reporters: process.env.CI ? ["default", "junit"] : "default",
     outputFile: { junit: "junit-results/vitest-unit.xml" },

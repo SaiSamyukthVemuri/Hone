@@ -4,6 +4,7 @@ import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
 import { statementCsv, statementCsvFileName } from "@/lib/finance/statement-csv";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
 export const dynamic = "force-dynamic";
 
@@ -14,9 +15,10 @@ const refuse = (status: number, error: string) => NextResponse.json({ error }, {
 export async function GET(request: NextRequest, { params }: { params: Promise<{ clientId: string }> }) {
   let who: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>;
   try {
-    who = await getCurrentPractitionerWithStudio();
+    who = await getCurrentPractitionerWithStudio({ pageStudioId: new URL(request.url).searchParams.get(PAGE_STUDIO_PARAM) });
   } catch (error) {
     const redirected = typeof (error as { digest?: unknown })?.digest === "string" && String((error as { digest: string }).digest).startsWith("NEXT_REDIRECT");
+    if (error instanceof IdentityRefusalError && error.kind === "studio-switched") return refuse(409, "studio_switched");
     return error instanceof IdentityRefusalError || redirected ? refuse(403, "forbidden") : refuse(503, "unavailable");
   }
   const { practitioner, studio } = who;
