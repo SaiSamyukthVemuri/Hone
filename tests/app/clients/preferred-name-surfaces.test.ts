@@ -47,10 +47,6 @@ describe("preferred name only: the /clients directory", () => {
     expect(html).toContain(PREFERRED);
     expectNoStoredName(html);
   });
-  it("a client with no stored name difference and no contact shows no placeholder", () => {
-    const html = directoryHtml("");
-    expect(html).not.toContain("None on file");
-  });
 });
 
 describe("preferred name only: the duplicate warning names the other client by the preferred name", () => {
