@@ -4,6 +4,7 @@ import { escapeHtml } from "@/lib/email/escape-html";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import type { createBillingStripeClient } from "./billing-client";
 import { isBillingLive } from "./billing-mode";
+import { formatBillingDeadline } from "./billing-deadline";
 import { hostedInvoiceUrl } from "./hosted-invoice-url";
 import { parsePlanKey, planForPriceId, PLANS, type SubscriptionEnv } from "./plans";
 
@@ -38,15 +39,12 @@ type Mail = {
   text: string;
 };
 
-function date(value: Date, zone: string, clock = false) {
+function date(value: Date, zone: string) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
     month: "short",
     day: "numeric",
     year: "numeric",
-    ...(clock
-      ? ({ hour: "numeric", minute: "2-digit", timeZoneName: "short" } as const)
-      : {}),
   }).format(value);
 }
 
@@ -114,7 +112,7 @@ export function subscriptionEmail(
       !notice.deadline
     )
       throw new Error("Unpaid invoice unavailable");
-    const deadline = date(new Date(notice.deadline), zone, true);
+    const deadline = formatBillingDeadline(notice.deadline, zone);
     if (notice.kind === "warning") {
       subject = "Your Hone subscription payment failed";
       intro =
