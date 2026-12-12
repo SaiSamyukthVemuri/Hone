@@ -10,7 +10,7 @@ const inner = (sql: string) => sql.replace(/^begin;$/m, "").replace(/^commit;$/m
 const UP = inner(read("migrations/0427_studio_sms_pause_and_shared_sender_stops.sql"));
 const DOWN = inner(read("rollbacks/0427_studio_sms_pause_and_shared_sender_stops.down.sql"));
 // Later migrations that build on 0427's objects are rolled back first, newest first, as an operator would.
-const LATER_DOWNS: string[] = [];
+const LATER_DOWNS: string[] = ["rollbacks/0458_studio_sms_toll_free_approval.down.sql"];
 const ROLLBACK = new Error("rollback");
 const inTx = async (fn: (q: UserQuery) => Promise<void>) => {
   await expect(
