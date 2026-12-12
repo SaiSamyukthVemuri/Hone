@@ -108,7 +108,7 @@ describe("pinned notes: Overview AND the notes tab, one source, no second write 
   it("the card is built once and rendered on both tabs", () => {
     expect((PAGE.match(/<ClientPinnedNotesCard\b/g) ?? []).length).toBe(1);
     expect(PAGE).toMatch(/\{activeTab === "overview" && \(\s*<>[\s\S]*?\{pinnedNotesCard\}/);
-    expect(PAGE).toMatch(/\{activeTab === "notes" && pinnedNotesCard\}/);
+    expect(PAGE).toMatch(/\{activeTab === "notes" && \(\s*<>\s*\{pinnedNotesCard\}/);
   });
   it("the three actions are passed in that one place only", () => {
     for (const a of ["addClientPinnedNoteAction", "editClientPinnedNoteAction", "removeClientPinnedNoteAction"]) {

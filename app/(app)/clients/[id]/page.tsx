@@ -20,7 +20,7 @@ import {
 } from "@/components/last-session-summary";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
 import { LastVisitCard } from "@/components/last-visit-card";
-import { BeforeTodayCard } from "@/components/before-today-card";
+import { BeforeTodayCard, RememberToday } from "@/components/before-today-card";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { buildBeforeToday } from "@/lib/sessions/before-today";
 import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-memory";
@@ -146,8 +146,10 @@ import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
 import { ContactSidebar } from "./_profile/ContactSidebar";
+import { NeedsAttention } from "./_profile/NeedsAttention";
 import { PendingButton } from "@/components/pending-button";
 import { buttonClasses } from "@/components/ui/button";
+import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
@@ -655,86 +657,91 @@ export default async function ClientCheatSheetPage({
         >
           ← Clients
         </Link>
-        <div className="mt-2 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                aria-hidden
-                data-testid="client-profile-avatar"
-                className="flex size-12 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-base font-semibold text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
-              >
-                {clientAvatarInitials(clientDisplay)}
-              </span>
-              <h1 className="min-w-0 [overflow-wrap:anywhere] text-2xl font-semibold tracking-tight md:text-3xl">
-                {clientDisplay}
-              </h1>
-              {client.archived_at && (
-                <span className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-                  Archived
-                </span>
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <span
+              aria-hidden
+              data-testid="client-profile-avatar"
+              className="flex size-14 shrink-0 items-center justify-center rounded-full border border-line bg-surface-sunken text-lg font-semibold text-fg-muted md:size-16 md:text-xl"
+            >
+              {clientAvatarInitials(clientDisplay)}
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="min-w-0 [overflow-wrap:anywhere] text-2xl font-semibold tracking-tight md:text-3xl">
+                  {clientDisplay}
+                </h1>
+                {client.archived_at && (
+                  <StatusPill>Archived</StatusPill>
+                )}
+              </div>
+              {labelAsNameOnFile && (
+                <p data-testid="client-profile-name-on-file" className="mt-1 text-xs uppercase tracking-wider text-neutral-500">
+                  Name on file
+                </p>
+              )}
+              <p data-testid="client-profile-subline" className="mt-1 text-sm text-fg-muted">
+                {client.pronouns && <span>{client.pronouns} · </span>}
+                {client.archived_at ? "Archived client" : "Client profile"}
+              </p>
+              {isOwner && sessionsWithPrice > 0 && (
+                <p className="mt-1 text-xs text-neutral-500 sm:text-sm">
+                  <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                    {formatPrice(lifetimeCents)}
+                  </span>{" "}
+                  over {sessionsWithPrice}{" "}
+                  {sessionsWithPrice === 1 ? "session" : "sessions"}
+                </p>
               )}
             </div>
-            {labelAsNameOnFile && (
-              <p data-testid="client-profile-name-on-file" className="mt-1 text-xs uppercase tracking-wider text-neutral-500">
-                Name on file
-              </p>
-            )}
-            <div className="mt-1 flex flex-col gap-y-0.5 text-sm text-neutral-500 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3">
-              {client.pronouns && <span>{client.pronouns}</span>}
-            </div>
-            {isOwner && sessionsWithPrice > 0 && (
-              <p className="mt-1.5 text-xs text-neutral-500 sm:text-sm">
-                <span className="font-medium text-neutral-700 dark:text-neutral-300">
-                  {formatPrice(lifetimeCents)}
-                </span>{" "}
-                over {sessionsWithPrice}{" "}
-                {sessionsWithPrice === 1 ? "session" : "sessions"}
-              </p>
-            )}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div
+            data-testid="client-profile-actions"
+            className="flex flex-wrap items-center gap-2 has-[>[data-booking]>div]:basis-full"
+          >
+            <PendingLink
+              href={`/clients/${client.id}/sessions/new`}
+              pendingLabel="Opening new session…"
+              className={buttonClasses({ variant: "primary" })}
+            >
+              + Log session
+            </PendingLink>
+            <div data-booking className="has-[>div]:order-last has-[>div]:basis-full">
+              <BookAppointment
+                clientId={client.id}
+                initiallyOpen={autoOpenBooking}
+                services={services}
+                defaultDate={today}
+                timezone={studio.timezone}
+                isOwner={practitioner.role === "owner"}
+                practitionerCapacityEnabled={studio.practitioner_capacity_enabled === true}
+                currentPractitionerId={practitioner.id}
+                currentPractitionerName={practitioner.display_name}
+              />
+            </div>
             {isOwner && (
-              <Link
+              <PendingLink
                 href={`/financials/statements/${encodeURIComponent(client.id)}?view=history`}
-                className="shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-sm text-neutral-600 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+                pendingLabel="Opening the statement…"
+                className={buttonClasses({ variant: "secondary" })}
               >
                 View statement
-              </Link>
+              </PendingLink>
             )}
             <PendingLink
               href={`/clients/${client.id}/edit`}
               pendingLabel="Opening the client editor…"
-              className={buttonClasses({ variant: "secondary", className: "shrink-0" })}
+              aria-label="Edit client"
+              title="Edit client"
+              className={buttonClasses({ variant: "secondary", className: "min-w-[44px] px-0" })}
             >
-              Edit
+              <PencilIcon />
             </PendingLink>
           </div>
         </div>
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <PendingLink
-            href={`/clients/${client.id}/sessions/new`}
-            pendingLabel="Opening new session…"
-            className={buttonClasses({ variant: "primary" })}
-          >
-            + Log session
-          </PendingLink>
-          <div className="min-w-0 flex-1">
-            <BookAppointment
-              clientId={client.id}
-              initiallyOpen={autoOpenBooking}
-              services={services}
-              defaultDate={today}
-              timezone={studio.timezone}
-              isOwner={practitioner.role === "owner"}
-              practitionerCapacityEnabled={studio.practitioner_capacity_enabled === true}
-              currentPractitionerId={practitioner.id}
-              currentPractitionerName={practitioner.display_name}
-            />
-          </div>
-        </div>
-        <p className="mt-1.5 text-[11px] leading-snug text-neutral-500">
-          Log session is for walk-ins without a booked appointment; otherwise
-          chart from the appointment row in Sessions.
+        <p className="mt-3 text-xs leading-snug text-fg-muted">
+          Log session is for walk-ins. For booked appointments, chart from the
+          appointment row in Sessions.
         </p>
       </section>
 
@@ -751,7 +758,27 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "overview" && (
         <>
-          {pinnedNotesCard}
+          <VisitSummary
+            clientId={client.id}
+            lastVisit={pickLastVisit({
+              sessions: sessions.map((x) => ({ id: x.id, started_at: x.started_at, record_status: x.record_status })),
+              appointments: overviewVisitAppointments,
+              nowMs: visitNowMs,
+            })}
+            lastChartedAt={lastTreatment?.started_at ?? null}
+            lastChartedSessionId={lastTreatment?.id ?? null}
+            lastChartedUnavailable={clinicalHistoryUnavailable}
+            chartedSessions={treatmentIntelligence.overall.chartedSessions}
+            chartedSessionsUnavailable={intelligenceUnavailable}
+            next={pickNextAppointment({ appointments: overviewVisitAppointments, nowMs: visitNowMs })}
+            timezone={studio.timezone}
+            timeFormat={resolveTimeFormat(studio)}
+          />
+
+          <div data-testid="profile-memory-row" className="grid gap-4 md:grid-cols-2">
+            {pinnedNotesCard}
+            <RememberToday briefing={beforeToday} className="rounded-lg p-5" />
+          </div>
 
           {client.allergies && (
             <section className="rounded-lg border border-rose-300 bg-rose-50 p-5 dark:border-rose-700 dark:bg-rose-950/30">
@@ -764,195 +791,176 @@ export default async function ClientCheatSheetPage({
             </section>
           )}
 
-          <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-            <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-              Skin
-            </h2>
-            <dl className="mt-3 flex flex-col gap-2 text-sm">
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-neutral-500">
-                  Fitzpatrick · practitioner confirmed
-                </dt>
-                <dd className="font-medium">
-                  {fitzpatrickLabel(client.fitzpatrick_type)}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-neutral-500">
-                  Fitzpatrick · self-reported intake
-                </dt>
-                <dd className="font-medium text-neutral-700 dark:text-neutral-300">
-                  {selfReportedFitzpatrick
-                    ? `Type ${selfReportedFitzpatrick.type}, score ${selfReportedFitzpatrick.score}/40`
-                    : "Not completed"}
-                </dd>
-              </div>
-            </dl>
-            {selfReportedFitzpatrick && (
-              <p className="mt-2 text-xs text-neutral-500">
-                Self-reported intake estimate. Not a clinical
-                assessment; the practitioner-confirmed value above is
-                the canonical record.
-              </p>
-            )}
-            <PendingLink
-              href={`/clients/${client.id}?tab=notes`}
-              pendingLabel="Opening consultation…"
-              className={buttonClasses({ variant: "secondary", size: "sm", className: "mt-4 uppercase tracking-wider" })}
-            >
-              Add skin &amp; hair analysis
-            </PendingLink>
+          <div data-testid="profile-overview-grid" className="grid gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
+            <div className="flex min-w-0 flex-col gap-10">
+              <LastVisitCard
+                clientId={client.id}
+                sessionId={lastTreatment?.id ?? null}
+                startedAt={lastTreatment?.started_at ?? null}
+                modality={lastTreatment?.modality ?? null}
+                performerName={lastTreatmentPerformer}
+                aftercareExplainedAt={lastTreatmentAftercareAt}
+                totalMinutes={lastTreatmentTotalMinutes}
+                isLatestSession={lastTreatment?.id === newestSession?.id}
+                summary={lastTreatmentSummary}
+                unavailable={clinicalHistoryUnavailable}
+              />
 
-            {client.skin_notes && (
-              <div className="mt-4 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                <h3 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
-                  Legacy skin notes
-                </h3>
-                <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-700 dark:text-neutral-300">
-                  {client.skin_notes}
-                </p>
-                <p className="mt-2 text-xs text-neutral-500">
-                  Historical profile text, kept for reference. It has no author
-                  or date. Use <strong>Add skin &amp; hair analysis</strong>{" "}
-                  above, or open the Consultation tab, to record new
-                  observations in the append-only clinical record.
-                </p>
-              </div>
-            )}
-          </section>
+              <BeforeTodayCard
+                briefing={beforeToday}
+                importedMemory={importedMemory}
+                showRemember={false}
+                showReminders={false}
+              />
 
-          <VisitSummary
-            clientId={client.id}
-            lastVisit={pickLastVisit({
-              sessions: sessions.map((x) => ({ id: x.id, started_at: x.started_at, record_status: x.record_status })),
-              appointments: overviewVisitAppointments,
-              nowMs: visitNowMs,
-            })}
-            lastChartedAt={lastTreatment?.started_at ?? null}
-            lastChartedSessionId={lastTreatment?.id ?? null}
-            lastChartedUnavailable={clinicalHistoryUnavailable}
-            next={pickNextAppointment({ appointments: overviewVisitAppointments, nowMs: visitNowMs })}
-            timezone={studio.timezone}
-            timeFormat={resolveTimeFormat(studio)}
-          />
-
-          <LastVisitCard
-            clientId={client.id}
-            sessionId={lastTreatment?.id ?? null}
-            startedAt={lastTreatment?.started_at ?? null}
-            modality={lastTreatment?.modality ?? null}
-            performerName={lastTreatmentPerformer}
-            aftercareExplainedAt={lastTreatmentAftercareAt}
-            totalMinutes={lastTreatmentTotalMinutes}
-            isLatestSession={lastTreatment?.id === newestSession?.id}
-            summary={lastTreatmentSummary}
-            unavailable={clinicalHistoryUnavailable}
-          />
-
-          <ConsentSignaturesCard
-            clientName={clientDisplay}
-            activeTemplates={consentTemplatesAll
-              .filter((t) => t.status === "active")
-              .map((t) => ({
-                id: t.id,
-                title: t.title,
-                form_type: t.form_type,
-                version: t.version,
-              }))}
-            latestSignatures={consentLatestSignatures}
-            unavailable={consentTemplatesUnavailable}
-          />
-
-          <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-                Client info
-              </h2>
-              <PendingLink
-                href={`/clients/${client.id}/edit`}
-              pendingLabel="Opening the client editor…"
-                className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-xs text-neutral-500 underline", TEXT_LINK_FEEDBACK)}
-              >
-                Edit
-              </PendingLink>
+              <TreatmentIntelligenceCard
+                intelligence={treatmentIntelligence}
+                unavailable={intelligenceUnavailable}
+              />
             </div>
-          <ClientBirthdayCard
-            dateOfBirth={client.date_of_birth}
-            studioToday={parseStudioToday(today)}
-            accentColor={studio.birthday_reminder_color}
-          />
 
-          {hasEmergencyContact && (
-            <section>
-              <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-                Emergency contact
-              </h2>
-              <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-                {client.emergency_contact_name && (
-                  <span className="font-medium">
-                    {client.emergency_contact_name}
-                  </span>
-                )}
-                {client.emergency_contact_name &&
-                  client.emergency_contact_phone && (
-                    <span className="text-neutral-400">·</span>
-                  )}
-                {client.emergency_contact_phone && (
-                  <a
-                    href={telHref(client.emergency_contact_phone)}
-                    className="text-neutral-700 underline decoration-neutral-300 underline-offset-2 hover:decoration-neutral-700 dark:text-neutral-300 dark:decoration-neutral-700"
+            <aside aria-label="Supporting client information" className="flex min-w-0 flex-col gap-6">
+              <NeedsAttention briefing={beforeToday} />
+
+              <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
+                    Client info
+                  </h2>
+                  <PendingLink
+                    href={`/clients/${client.id}/edit`}
+                  pendingLabel="Opening the client editor…"
+                    className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-xs text-neutral-500 underline", TEXT_LINK_FEEDBACK)}
                   >
-                    {client.emergency_contact_phone}
-                  </a>
+                    Edit
+                  </PendingLink>
+                </div>
+              <ClientBirthdayCard
+                dateOfBirth={client.date_of_birth}
+                studioToday={parseStudioToday(today)}
+                accentColor={studio.birthday_reminder_color}
+              />
+
+              {hasEmergencyContact && (
+                <section>
+                  <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
+                    Emergency contact
+                  </h2>
+                  <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+                    {client.emergency_contact_name && (
+                      <span className="font-medium">
+                        {client.emergency_contact_name}
+                      </span>
+                    )}
+                    {client.emergency_contact_name &&
+                      client.emergency_contact_phone && (
+                        <span className="text-neutral-400">·</span>
+                      )}
+                    {client.emergency_contact_phone && (
+                      <a
+                        href={telHref(client.emergency_contact_phone)}
+                        className="text-neutral-700 underline decoration-neutral-300 underline-offset-2 hover:decoration-neutral-700 dark:text-neutral-300 dark:decoration-neutral-700"
+                      >
+                        {client.emergency_contact_phone}
+                      </a>
+                    )}
+                  </p>
+                </section>
+              )}
+
+              {client.address && (
+                <section>
+                  <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
+                    Address
+                  </h2>
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-800 dark:text-neutral-200">
+                    {client.address}
+                  </p>
+                </section>
+              )}
+              </section>
+
+              <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+                <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
+                  Skin
+                </h2>
+                <dl className="mt-3 flex flex-col gap-2 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-neutral-500">
+                      Fitzpatrick · practitioner confirmed
+                    </dt>
+                    <dd className="font-medium">
+                      {fitzpatrickLabel(client.fitzpatrick_type)}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-neutral-500">
+                      Fitzpatrick · self-reported intake
+                    </dt>
+                    <dd className="font-medium text-neutral-700 dark:text-neutral-300">
+                      {selfReportedFitzpatrick
+                        ? `Type ${selfReportedFitzpatrick.type}, score ${selfReportedFitzpatrick.score}/40`
+                        : "Not completed"}
+                    </dd>
+                  </div>
+                </dl>
+                {selfReportedFitzpatrick && (
+                  <p className="mt-2 text-xs text-neutral-500">
+                    Self-reported intake estimate. Not a clinical
+                    assessment; the practitioner-confirmed value above is
+                    the canonical record.
+                  </p>
                 )}
-              </p>
-            </section>
-          )}
+                <PendingLink
+                  href={`/clients/${client.id}?tab=notes`}
+                  pendingLabel="Opening consultation…"
+                  className={buttonClasses({ variant: "secondary", size: "sm", className: "mt-4 uppercase tracking-wider" })}
+                >
+                  Add skin &amp; hair analysis
+                </PendingLink>
 
-          {client.address && (
-            <section>
-              <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-                Address
-              </h2>
-              <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-800 dark:text-neutral-200">
-                {client.address}
-              </p>
-            </section>
-          )}
-          </section>
+                {client.skin_notes && (
+                  <div className="mt-4 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+                    <h3 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
+                      Legacy skin notes
+                    </h3>
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-700 dark:text-neutral-300">
+                      {client.skin_notes}
+                    </p>
+                    <p className="mt-2 text-xs text-neutral-500">
+                      Historical profile text, kept for reference. It has no author
+                      or date. Use <strong>Add skin &amp; hair analysis</strong>{" "}
+                      above, or open the Consultation tab, to record new
+                      observations in the append-only clinical record.
+                    </p>
+                  </div>
+                )}
+              </section>
 
-          <BeforeTodayCard
-            briefing={beforeToday}
-            importedMemory={importedMemory}
-          />
+              <ConsentSignaturesCard
+                clientName={clientDisplay}
+                activeTemplates={consentTemplatesAll
+                  .filter((t) => t.status === "active")
+                  .map((t) => ({
+                    id: t.id,
+                    title: t.title,
+                    form_type: t.form_type,
+                    version: t.version,
+                  }))}
+                latestSignatures={consentLatestSignatures}
+                unavailable={consentTemplatesUnavailable}
+              />
 
-          {clinicalNotesSummary && (
-            <ClinicalNotesSummary
-              clientId={client.id}
-              consultation={clinicalNotesSummary.consultation}
-              skinHair={clinicalNotesSummary.skin_hair_analysis}
-            />
-          )}
-
-          <TreatmentIntelligenceCard
-            intelligence={treatmentIntelligence}
-            unavailable={intelligenceUnavailable}
-          />
-
+              {clinicalNotesSummary && (
+                <ClinicalNotesSummary
+                  clientId={client.id}
+                  consultation={clinicalNotesSummary.consultation}
+                  skinHair={clinicalNotesSummary.skin_hair_analysis}
+                />
+              )}
+            </aside>
+          </div>
         </>
-      )}
-
-      {activeTab === "notes" && pinnedNotesCard}
-
-      {activeTab === "notes" && (
-        <ClientPersonalNotesEditor
-          clientId={client.id}
-          initial={{
-            personal_notes: personalNotes?.personal_notes ?? "",
-            private_warnings: personalNotes?.private_warnings ?? "",
-          }}
-          action={updateClientPersonalNotesAction}
-        />
       )}
 
       {activeTab === "messages" && (
@@ -1295,62 +1303,80 @@ export default async function ClientCheatSheetPage({
         </>
       )}
 
-      {activeTab === "notes" && clinicalNoteSections && (
-        <ClinicalNotesSection
-          clientId={client.id}
-          variant="full"
-          sections={clinicalNoteSections}
-          addAction={addClinicalNoteAction}
-          reviseAction={reviseClinicalNoteAction}
-          drafts={noteDrafts}
-          draftsUnavailable={draftsUnavailable}
-          draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
-          printHref={`/clients/${client.id}/clinical-notes/print`}
-        />
-      )}
-
-      {activeTab === "notes" &&
-        budgetContext &&
-        (budgetContext.status === "available" ||
-          budgetContext.status === "empty") && (
-          <ClientBudgetCard
-            clientId={client.id}
-            initial={{
-              budgetLevel:
-                budgetContext.status === "available"
-                  ? budgetContext.budgetLevel
-                  : null,
-              budgetNotes:
-                budgetContext.status === "available"
-                  ? budgetContext.budgetNotes
-                  : "",
-            }}
-            action={updateClientBudgetContextAction}
-            draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null}
-            draftsUnavailable={draftsUnavailable}
-            draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
-          />
-        )}
-
-      {activeTab === "notes" &&
-        budgetContext?.status === "unavailable" && (
-          <ClientBudgetCardUnavailable draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null} />
-        )}
-
       {activeTab === "notes" && (
-        <TreatmentPlansCard
-          clientId={client.id}
-          plans={treatmentPlans}
-          createAction={createTreatmentPlanAction}
-          closeAction={closeTreatmentPlanAction}
-          updateNotesAction={updateTreatmentPlanNotesAction}
-          createStageAction={createTreatmentPlanStageAction}
-          updateStageAction={updateTreatmentPlanStageAction}
-          deleteStageAction={deleteTreatmentPlanStageAction}
-          practitionerNames={practitionerNames}
-          autoOpenCreate={autoOpenCreatePlan}
-          returnTo={planReturnTo}
-        />
+        <>
+          {pinnedNotesCard}
+
+          <div data-testid="profile-notes-grid" className="grid gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-6">
+            <div className="flex min-w-0 flex-col gap-10">
+            <ClientPersonalNotesEditor
+              key={client.id}
+              clientId={client.id}
+              initial={{
+                personal_notes: personalNotes?.personal_notes ?? "",
+                private_warnings: personalNotes?.private_warnings ?? "",
+              }}
+              action={updateClientPersonalNotesAction}
+            />
+
+              {clinicalNoteSections && (
+              <ClinicalNotesSection
+                clientId={client.id}
+                variant="full"
+                sections={clinicalNoteSections}
+                addAction={addClinicalNoteAction}
+                reviseAction={reviseClinicalNoteAction}
+                drafts={noteDrafts}
+                draftsUnavailable={draftsUnavailable}
+                draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
+                printHref={`/clients/${client.id}/clinical-notes/print`}
+              />
+              )}
+
+            <TreatmentPlansCard
+              clientId={client.id}
+              plans={treatmentPlans}
+              createAction={createTreatmentPlanAction}
+              closeAction={closeTreatmentPlanAction}
+              updateNotesAction={updateTreatmentPlanNotesAction}
+              createStageAction={createTreatmentPlanStageAction}
+              updateStageAction={updateTreatmentPlanStageAction}
+              deleteStageAction={deleteTreatmentPlanStageAction}
+              practitionerNames={practitionerNames}
+              autoOpenCreate={autoOpenCreatePlan}
+              returnTo={planReturnTo}
+            />
+            </div>
+
+            <aside aria-label="Budget" className="flex min-w-0 flex-col gap-6">
+              {budgetContext &&
+                (budgetContext.status === "available" ||
+                  budgetContext.status === "empty") && (
+                  <ClientBudgetCard
+                    clientId={client.id}
+                    initial={{
+                      budgetLevel:
+                        budgetContext.status === "available"
+                          ? budgetContext.budgetLevel
+                          : null,
+                      budgetNotes:
+                        budgetContext.status === "available"
+                          ? budgetContext.budgetNotes
+                          : "",
+                    }}
+                    action={updateClientBudgetContextAction}
+                    draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null}
+                    draftsUnavailable={draftsUnavailable}
+                    draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
+                  />
+                )}
+
+              {budgetContext?.status === "unavailable" && (
+                  <ClientBudgetCardUnavailable draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null} />
+                )}
+            </aside>
+          </div>
+        </>
       )}
         </div>
       </div>
@@ -1400,5 +1426,13 @@ function LastSessionEntries({
         </li>
       ))}
     </ul>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" className="size-4">
+      <path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" />
+    </svg>
   );
 }

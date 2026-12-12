@@ -1,0 +1,31 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+const PAGE = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
+const HEADER = PAGE.slice(PAGE.indexOf('<section data-testid="client-profile-header">'), PAGE.indexOf("<ProfileTabBar"));
+describe("profile header (HON-69 phase 1)", () => {
+  it("identifies the client by initials only: no image element and no photo source", () => {
+    expect(HEADER).toMatch(/data-testid="client-profile-avatar"[\s\S]{0,400}\{clientAvatarInitials\(clientDisplay\)\}/);
+    expect(HEADER).not.toMatch(/<img\b|<Image\b|portrait|signedUrl|images\//i);
+  });
+  it("actions in reference order: Log session, Book appointment, owner-only View statement, Edit client", () => {
+    const order = ["+ Log session", "<BookAppointment", "View statement", 'aria-label="Edit client"'].map((m) => HEADER.indexOf(m));
+    for (let i = 0; i < order.length; i++) expect(order[i], String(i)).toBeGreaterThan(i === 0 ? -1 : order[i - 1]!);
+    expect(HEADER.slice(HEADER.indexOf("<BookAppointment"), HEADER.indexOf("View statement"))).toMatch(/\{isOwner && \(/);
+  });
+  it("the subline says Client profile, or Archived client, after any pronouns", () => {
+    expect(HEADER).toMatch(/\{client\.pronouns && <span>\{client\.pronouns\} · <\/span>\}/);
+    expect(HEADER).toMatch(/client\.archived_at \? "Archived client" : "Client profile"/);
+  });
+});
+describe("overview shape", () => {
+  const OVERVIEW = PAGE.slice(PAGE.indexOf('{activeTab === "overview" && ('), PAGE.indexOf('{activeTab === "messages"'));
+  it("stat strip, then pinned notes beside Remember today, then allergies, then a main column and a supporting column", () => {
+    const marks = ["<VisitSummary", 'data-testid="profile-memory-row"', "{pinnedNotesCard}", "<RememberToday", "Allergies", 'data-testid="profile-overview-grid"', "<LastVisitCard", '<aside aria-label="Supporting client information"', "<NeedsAttention", "Client info", "<ConsentSignaturesCard", "<ClinicalNotesSummary"];
+    const at = marks.map((m) => OVERVIEW.indexOf(m));
+    for (let i = 1; i < at.length; i++) expect(at[i], marks[i]).toBeGreaterThan(at[i - 1]!);
+  });
+  it("private warnings never reach the overview or the header", () => {
+    expect(OVERVIEW).not.toMatch(/private_warnings|personalNotes/);
+    expect(HEADER).not.toMatch(/private_warnings|personalNotes/);
+  });
+});

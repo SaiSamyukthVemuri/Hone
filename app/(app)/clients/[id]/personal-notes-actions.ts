@@ -24,7 +24,10 @@ export async function updateClientPersonalNotesAction(
   if (!clientId) return { ok: false, error: "Missing client id." };
 
   const personalNotes = readText(formData.get("personal_notes"));
-  const privateWarnings = readText(formData.get("private_warnings"));
+  // Constraint: the editor mounts private_warnings only while open, so an absent field means unchanged, never clear.
+  const privateWarningsField = formData.get("private_warnings");
+  const privateWarnings =
+    privateWarningsField === null ? null : readText(privateWarningsField);
 
   if (personalNotes.length > MAX_NOTE_LENGTH) {
     return {
@@ -32,7 +35,7 @@ export async function updateClientPersonalNotesAction(
       error: `Personal notes must be ${MAX_NOTE_LENGTH} characters or fewer.`,
     };
   }
-  if (privateWarnings.length > MAX_NOTE_LENGTH) {
+  if (privateWarnings !== null && privateWarnings.length > MAX_NOTE_LENGTH) {
     return {
       ok: false,
       error: `Private warnings must be ${MAX_NOTE_LENGTH} characters or fewer.`,
@@ -60,7 +63,7 @@ export async function updateClientPersonalNotesAction(
         client_id: clientId,
         studio_id: studio.id,
         personal_notes: personalNotes,
-        private_warnings: privateWarnings,
+        ...(privateWarnings === null ? {} : { private_warnings: privateWarnings }),
         updated_by_practitioner_id: practitioner.id,
       },
       { onConflict: "client_id" },

@@ -46,26 +46,26 @@ describe("Overview Last visit card — placement + wiring", () => {
     );
   });
 
-  it("is placed near the top: after pinned notes / allergies / skin, before the admin cards", () => {
-    const skin = OVERVIEW.indexOf(">\n              Skin");
+  it("is placed near the top: after pinned notes / allergies, first in the main column, before the admin cards", () => {
+    const allergies = OVERVIEW.indexOf("Allergies");
     const card = OVERVIEW.indexOf("<LastVisitCard");
     const portal = OVERVIEW.indexOf("<PortalAccessCard");
     const consent = OVERVIEW.indexOf("<ConsentSignaturesCard");
-    expect(skin).toBeGreaterThan(-1);
-    expect(card).toBeGreaterThan(skin);
+    expect(allergies).toBeGreaterThan(-1);
+    expect(card).toBeGreaterThan(allergies);
     // Portal access moved to the Messages tab (Q3): it is no longer on Overview at all.
     expect(portal).toBe(-1);
     expect(consent).toBeGreaterThan(card);
   });
 
-  it("preserves the existing Overview order (pinned < allergies < skin < info < pricing)", () => {
+  it("keeps the Overview order (pinned < allergies < info < skin; no pricing)", () => {
     const pinned = OVERVIEW.indexOf("{pinnedNotesCard}");
     const allergies = OVERVIEW.indexOf("Allergies");
-    const skin = OVERVIEW.indexOf(">\n              Skin");
+    const skin = OVERVIEW.search(/>\s*Skin\s*<\/h2>/);
     const info = OVERVIEW.indexOf("Client info");
     expect(allergies).toBeGreaterThan(pinned);
-    expect(skin).toBeGreaterThan(allergies);
-    expect(info).toBeGreaterThan(skin);
+    expect(info).toBeGreaterThan(allergies);
+    expect(skin).toBeGreaterThan(info);
     // Pricing moved to the owner-only Billing tab.
     expect(OVERVIEW).not.toMatch(/>\s*Pricing\s*</);
   });

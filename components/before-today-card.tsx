@@ -1,6 +1,7 @@
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionLabel } from "@/components/ui/section-label";
+import { cx } from "@/components/ui/control-base";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import type { BeforeToday } from "@/lib/sessions/before-today";
 import {
@@ -16,12 +17,63 @@ function Chip({ children }: { children: React.ReactNode }) {
   );
 }
 
+export function RememberToday({
+  briefing,
+  className,
+}: {
+  briefing: BeforeToday;
+  className?: string;
+}) {
+  return (
+    <div data-testid="remember-today" className={cx("rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40", className)}>
+      <SectionLabel
+        as="h3"
+        tone="inherit"
+        className="text-blue-800 dark:text-blue-300"
+      >
+        Remember today
+      </SectionLabel>
+      <div className="mt-1.5 flex flex-col gap-1 text-sm text-blue-950 dark:text-blue-100">
+        {briefing.unavailable ? (
+          <ClinicalUnavailableNotice testId="remember-today-unavailable" />
+        ) : !briefing.hasHistory ? (
+          <p className="text-blue-900/70 dark:text-blue-200/70">
+            No charted treatment history yet.
+          </p>
+        ) : briefing.remember.hasNotes ? (
+          <>
+            {briefing.remember.watchLines.map((line) => (
+              <p key={line} className="break-words">
+                <span className="font-medium">Watch:</span> {line}
+              </p>
+            ))}
+            {briefing.remember.plan && (
+              <p className="whitespace-pre-wrap break-words">
+                <span className="font-medium">For next visit:</span>{" "}
+                {briefing.remember.plan}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-blue-900/70 dark:text-blue-200/70">
+            No watch or plan notes recorded from the last treatment.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function BeforeTodayCard({
   briefing,
   importedMemory,
+  showRemember = true,
+  showReminders = true,
 }: {
   briefing: BeforeToday;
   importedMemory?: ImportedMemoryList;
+  showRemember?: boolean;
+  showReminders?: boolean;
 }) {
   const last = briefing.lastTreated;
   const setup = briefing.setup;
@@ -42,7 +94,7 @@ export function BeforeTodayCard({
       {briefing.unavailable ? (
         <div className="flex flex-col gap-4">
           <ClinicalUnavailableNotice testId="before-today-unavailable" />
-          {briefing.reminders.length > 0 && (
+          {showReminders && briefing.reminders.length > 0 && (
             <div>
               <SectionLabel size="caption" as="h3">Client record reminders</SectionLabel>
               <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
@@ -62,36 +114,7 @@ export function BeforeTodayCard({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
-            <SectionLabel
-              as="h3"
-              tone="inherit"
-              className="text-blue-800 dark:text-blue-300"
-            >
-              Remember today
-            </SectionLabel>
-            <div className="mt-1.5 flex flex-col gap-1 text-sm text-blue-950 dark:text-blue-100">
-              {briefing.remember.hasNotes ? (
-                <>
-                  {briefing.remember.watchLines.map((line) => (
-                    <p key={line} className="break-words">
-                      <span className="font-medium">Watch:</span> {line}
-                    </p>
-                  ))}
-                  {briefing.remember.plan && (
-                    <p className="whitespace-pre-wrap break-words">
-                      <span className="font-medium">For next visit:</span>{" "}
-                      {briefing.remember.plan}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p className="text-blue-900/70 dark:text-blue-200/70">
-                  No watch or plan notes recorded from the last treatment.
-                </p>
-              )}
-            </div>
-          </div>
+          {showRemember && <RememberToday briefing={briefing} />}
 
           {last && (
             <div>
@@ -156,22 +179,24 @@ export function BeforeTodayCard({
             )}
           </div>
 
-          <div>
-            <SectionLabel size="caption" as="h3">Record reminders</SectionLabel>
-            {briefing.reminders.length === 0 ? (
-              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                Procedure record looks complete based on recorded fields.
-              </p>
-            ) : (
-              <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
-                {briefing.reminders.map((r) => (
-                  <li key={r} className="break-words">
-                    {r}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          {showReminders && (
+            <div>
+              <SectionLabel size="caption" as="h3">Record reminders</SectionLabel>
+              {briefing.reminders.length === 0 ? (
+                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  Procedure record looks complete based on recorded fields.
+                </p>
+              ) : (
+                <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
+                  {briefing.reminders.map((r) => (
+                    <li key={r} className="break-words">
+                      {r}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
 

@@ -4,15 +4,19 @@ import { describe, expect, it } from "vitest";
 const PAGE = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
 describe("the Notes tab holds what Treatment held", () => {
   it("renders the clinical notes, budget, treatment plans, pinned notes and personal notes, all on Notes", () => {
+    const at = PAGE.indexOf('{activeTab === "notes" && (\n        <>');
+    expect(at).toBeGreaterThan(-1);
+    expect(PAGE.indexOf('{activeTab === "notes"', at + 1)).toBe(-1);
+    const NOTES = PAGE.slice(at);
     for (const marker of [
-      '{activeTab === "notes" && clinicalNoteSections && (',
-      '{activeTab === "notes" &&\n        budgetContext &&',
-      '{activeTab === "notes" &&\n        budgetContext?.status === "unavailable" && (',
-      '{activeTab === "notes" && (\n        <TreatmentPlansCard',
-      '{activeTab === "notes" && pinnedNotesCard}',
-      '{activeTab === "notes" && (\n        <ClientPersonalNotesEditor',
+      "{pinnedNotesCard}",
+      "<ClientPersonalNotesEditor",
+      "{clinicalNoteSections && (",
+      "<TreatmentPlansCard",
+      "{budgetContext &&",
+      '{budgetContext?.status === "unavailable" && (',
     ]) {
-      expect(PAGE, marker).toContain(marker);
+      expect(NOTES, marker).toContain(marker);
     }
     expect(PAGE).not.toMatch(/activeTab === "treatment"/);
   });
