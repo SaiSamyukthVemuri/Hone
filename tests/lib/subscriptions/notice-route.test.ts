@@ -209,6 +209,10 @@ describe("who the subscription mail worker writes to", () => {
       ["owner-a@example.test", "hone-subscription/a"],
       ["owner-b@example.test", "hone-subscription/b"],
     ]);
+    for (const call of send.mock.calls) {
+      expect(call[0].subject).not.toMatch(/\[Test\]/);
+      expect(call[0].text).not.toMatch(/Sandbox billing email/);
+    }
     expect(rpc.mock.calls[2][1]).toMatchObject({ p_id: "a", p_lease: "lease-a", p_recipient: "owner-a@example.test" });
     expect(rpc.mock.calls[5][1]).toMatchObject({ p_id: "b", p_lease: "lease-b", p_recipient: "owner-b@example.test" });
   });

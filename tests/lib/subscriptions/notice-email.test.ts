@@ -215,7 +215,7 @@ describe("end-of-period cancellation emails", () => {
 
 // HON-204 (launch): a live invoice was refused outright, so with live billing no receipt, renewal, overdue or pause email
 // could ever go out. The live-billing decision is the billing account's key mode (HONE_BILLING_STRIPE_SECRET_KEY, sk_live_
-// or sk_test_), the same signal billing-client's test-mode hold reads; no new setting. An invoice is accepted only when its
+// or sk_test_), the same signal the billing client reads (lib/subscriptions/billing-mode.ts); no new setting. An invoice is accepted only when its
 // mode matches that decision, and every exact invoice, customer and subscription check stays.
 describe("live and test-mode invoices follow the billing key's mode", () => {
   const LIVE = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_unit" };
