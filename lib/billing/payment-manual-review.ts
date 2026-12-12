@@ -137,6 +137,8 @@ const CHARGE_REPAIR_NOTICES: Record<string, ChargeRepairNotice> = Object.fromEnt
     [
       ["repaired", true, "Recorded as paid. The client was sent the normal receipt and the alert is resolved."],
       ["repaired_no_receipt", true, "Recorded as paid and the alert is resolved, but no receipt was sent. Send the client a receipt by hand."],
+      ["repaired_alert_open", true, "Recorded as paid and the client was sent the normal receipt, but the alert is still open. Close it by hand."],
+      ["repaired_no_receipt_alert_open", true, "Recorded as paid, but no receipt was sent and the alert is still open. Send the client a receipt and close the alert by hand."],
       ["already_repaired", true, "This charge was already recorded as paid. Nothing changed."],
       ["collected_elsewhere", false, "Not recorded: this visit was collected another way. Refund the Stripe charge instead."],
       ["billed_after_failure", false, "Not recorded: the visit was billed after this charge failed, so the bill would not count it. Refund the Stripe charge instead."],

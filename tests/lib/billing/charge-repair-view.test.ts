@@ -37,6 +37,8 @@ describe("chargeRepairNoticeFrom", () => {
   it.each([
     ["repaired", /Recorded as paid/],
     ["repaired_no_receipt", /no receipt was sent/],
+    ["repaired_alert_open", /alert is still open/],
+    ["repaired_no_receipt_alert_open", /no receipt was sent and the alert is still open/],
     ["already_repaired", /already recorded as paid/],
     ["billed_after_failure", /billed after this charge failed/],
     ["stripe_disputed", /disputed/],

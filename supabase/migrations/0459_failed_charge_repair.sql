@@ -24,6 +24,8 @@
 --        identity_mismatch               the evidence is not exactly this charge (studio, account, mode, customer, intent, amount, currency, a charge,
 --                                        an intent status of succeeded, nothing refunded) or the row never reached Stripe;
 --        collected_elsewhere             another card attempt for the same visit is in flight or succeeded, or a non-card settlement is recorded;
+--        billed_after_failure            the visit's live bill was created after this card attempt failed, so the attempt carries no bill and the
+--                                        bill would never count it (refund instead);
 --        exceeds_balance                 the visit has a live bill and this amount no longer fits its balance (visit_payment_refusal).
 --      Otherwise it writes the audit row and moves the row to succeeded with charged_at = Stripe's charge time, so statements and the export land on
 --      the right day. A repaired row is an ordinary succeeded row: balance, refunds, receipts and the export read it unchanged.

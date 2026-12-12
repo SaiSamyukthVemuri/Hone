@@ -10,6 +10,7 @@ const S = vi.hoisted(() => ({
   repairReply: { outcome: "repaired", receiptSent: true } as Record<string, unknown>,
   repairError: null as unknown,
   alertError: null as unknown,
+  alertRows: [] as Array<{ id: string }>,
   resolved: [] as Array<{ id: string; payload: Record<string, unknown>; filters: Array<[string, unknown]> }>,
   audit: [] as Array<Record<string, unknown>>,
   redirects: [] as string[],
@@ -45,6 +46,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         payload = p;
         return q;
       };
+      q.select = () => q;
       for (const m of ["eq", "is"]) {
         q[m] = (col: string, v: unknown) => {
           filters.push([`${m}:${col}`, v]);
@@ -53,7 +55,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       }
       q.then = (resolve: (v: unknown) => void) => {
         S.resolved.push({ id: String(filters.find(([k]) => k === "eq:id")?.[1]), payload, filters });
-        resolve({ error: S.alertError });
+        resolve({ data: S.alertError ? null : S.alertRows, error: S.alertError });
       };
       return q;
     },
@@ -83,6 +85,7 @@ beforeEach(() => {
   S.repairReply = { outcome: "repaired", receiptSent: true };
   S.repairError = null;
   S.alertError = null;
+  S.alertRows = [{ id: ALERT }];
   S.resolved = [];
   S.audit = [];
   S.redirects = [];
@@ -153,6 +156,13 @@ describe("repairFailedChargeAction: what it records", () => {
     S.alertError = { code: "57014", message: "timeout" };
     await repairFailedChargeAction(good());
     expect(S.audit.map((a) => (a.metadata as Record<string, unknown>).alert_resolved)).toEqual([false]);
+  });
+
+  it("an alert update that matches no row is recorded as not resolved, and the operator is told to close it by hand", async () => {
+    S.alertRows = [];
+    await repairFailedChargeAction(good());
+    expect(S.audit.map((a) => (a.metadata as Record<string, unknown>).alert_resolved)).toEqual([false]);
+    expect(S.redirects).toEqual(["/admin/payments/manual-review?chargeRepair=repaired_alert_open"]);
   });
 
   it("already_repaired also closes the alert; it is not a failure", async () => {

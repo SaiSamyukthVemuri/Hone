@@ -60,7 +60,7 @@ export async function repairFailedChargeAction(formData: FormData): Promise<void
   let alertResolved: boolean | null = null;
   if (done) {
     const admin = createAdminClient();
-    const { error: alertError } = await admin
+    const { data: closed, error: alertError } = await admin
       .from("ops_alerts")
       .update({
         resolved_at: new Date().toISOString(),
@@ -69,8 +69,9 @@ export async function repairFailedChargeAction(formData: FormData): Promise<void
       .eq("id", alertId)
       .eq("event", MISMATCH_EVENT)
       .eq("safe_details->>attempt_id", attemptId)
-      .is("resolved_at", null);
-    alertResolved = !alertError;
+      .is("resolved_at", null)
+      .select("id");
+    alertResolved = !alertError && Array.isArray(closed) && closed.length > 0;
   }
   await logAdminAction({
     actorUserId: user.id,
@@ -82,5 +83,10 @@ export async function repairFailedChargeAction(formData: FormData): Promise<void
     metadata: { result: outcome, receipt_sent: receiptSent ?? null, alert_resolved: alertResolved },
   });
   revalidatePath(PAGE);
-  redirect(`${PAGE}?chargeRepair=${outcome === "repaired" && receiptSent !== true ? "repaired_no_receipt" : outcome}`);
+  let code: string = outcome;
+  if (outcome === "repaired") {
+    code = receiptSent === true ? "repaired" : "repaired_no_receipt";
+    if (alertResolved !== true) code += "_alert_open";
+  }
+  redirect(`${PAGE}?chargeRepair=${code}`);
 }
