@@ -3,7 +3,7 @@
   "migrations": {
     "count": 319,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "36fa90d0dbcf7d3a58afe37d71a44f45e69a0b1d67e9367ffbafcf37ca5225c3"
+    "sha256": "4ba57585a6d9130d71aa58d0d62380957603d04d13d95a22b643a73a912a3490"
   },
   "public": {
     "tables": [
@@ -708,6 +708,7 @@
       "sms_outbound_messages_server_timestamps",
       "sms_send_permission_facts",
       "sms_stop_event_state",
+      "sms_stop_holds_guard",
       "sms_trimmable_whitespace",
       "snapshot_appointment_buffer",
       "soft_delete_session",
