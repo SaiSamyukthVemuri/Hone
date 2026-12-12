@@ -1508,6 +1508,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Portal access telemetry (who opened what, when). Security-relevant observation data rather than studio content; review before export.",
   },
+  payment_charge_repairs: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The append-only audit of a card charge marked failed that an operator recorded as paid on Stripe evidence (migration 0459): the operator, the reason they wrote, the Stripe PaymentIntent and charge identifiers and the verified Stripe evidence. NOT included in this CSV export yet: field review first, with the same provider-identifier review as payment_charge_attempts.",
+  },
   ops_alerts: {
     kind: "pending",
     ticket: "TRUTH-01B",
