@@ -170,7 +170,7 @@ describe("who the subscription mail worker writes to", () => {
     subscription_id: "sub_" + id, timezone: "UTC", deadline: null, studio_id: studio,
   });
   const invoice = (id: string) => ({
-    id: "in_" + id, live: false, customer: "cus_" + id, subscription: "sub_" + id, status: "paid", amountPaid: 4900,
+    id: "in_" + id, live: (process.env.HONE_BILLING_STRIPE_SECRET_KEY ?? "").startsWith("sk_live_"), customer: "cus_" + id, subscription: "sub_" + id, status: "paid", amountPaid: 4900,
     paidAt: 1795611600, number: "N-" + id, price: SOLO_PRICE, period: { start: 1795611600, end: 1798203600 }, hostedUrl: null,
     currency: "usd", total: 4900, subtotal: 4900, tax: 0,
   });
