@@ -25,7 +25,8 @@ export const LEGACY_AREA_NATIVE_MACHINE_REFUSED =
   "This area already has xCell Pur readings. Add a new area to chart another machine.";
 
 export type MachineFirstSetupConnectedProps = {
-  multiplexReadingsHost?: HTMLDivElement | null;
+  readingsHost?: HTMLDivElement | null;
+  modeHost?: HTMLDivElement | null;
   multiplexRequest?: { seq: number; want: boolean } | null;
   onMultiplexRoute?: (route: { deviceId: string } | null) => void;
   multiplexLoadToken?: number | null;
@@ -135,7 +136,8 @@ export function MachineFirstSetupConnected({
   blockVersion,
   onBlockVersion,
   legacyReadingsLocked = false,
-  multiplexReadingsHost,
+  readingsHost,
+  modeHost,
   multiplexRequest = null,
   onMultiplexRoute,
   multiplexLoadToken = null,
@@ -469,7 +471,8 @@ export function MachineFirstSetupConnected({
       multiplexRequest={ctx.multiplexRoute ? multiplexRequest : null}
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}
       onMultiplexOutcome={onMultiplexOutcome}
-      multiplexReadingsHost={multiplexReadingsHost}
+      readingsHost={readingsHost}
+      modeHost={modeHost}
       nativeLocked={Boolean(blockId) && legacyReadingsLocked}
       savedDeviceId={blockId ? (savedIdentity?.deviceId ?? null) : null}
       savedModeKey={blockId ? (savedIdentity?.modeKey ?? null) : null}

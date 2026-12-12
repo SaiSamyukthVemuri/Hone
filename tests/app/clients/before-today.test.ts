@@ -184,17 +184,21 @@ describe("buildBeforeToday", () => {
   });
 });
 describe("placement + card", () => {
-  it("renders on Overview below Client info and above Treatment Intelligence", () => {
+  it("renders in the Overview main column below Last charted treatment and above Treatment Intelligence; Remember today sits beside pinned notes", () => {
     const overview = PAGE.slice(
       PAGE.indexOf('{activeTab === "overview"'),
       PAGE.indexOf('{activeTab === "messages"'),
     );
-    const info = overview.indexOf("Client info");
+    const pinned = overview.indexOf("{pinnedNotesCard}");
+    const remember = overview.indexOf("<RememberToday briefing={beforeToday}");
+    const last = overview.indexOf("<LastVisitCard");
     const before = overview.indexOf("<BeforeTodayCard");
     const intel = overview.indexOf("<TreatmentIntelligenceCard");
-    expect(info).toBeGreaterThan(-1);
-    expect(before).toBeGreaterThan(info);
+    expect(remember).toBeGreaterThan(pinned);
+    expect(last).toBeGreaterThan(remember);
+    expect(before).toBeGreaterThan(last);
     expect(intel).toBeGreaterThan(before);
+    expect(overview.slice(before, intel)).toMatch(/showRemember=\{false\}/);
   });
   it("not in Record Keeping or Settings", () => {
     expect(read("app/(app)/records/page.tsx")).not.toMatch(/BeforeToday/);
