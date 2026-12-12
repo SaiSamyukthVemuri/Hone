@@ -1,6 +1,10 @@
 {
   "pr": 2225,
   "runtime": true,
-  "migrations": ["supabase/migrations/0461_tax_reversal.sql"],
-  "release_receipt": "01-ops/2225-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0461_tax_reversal.sql"
+  ],
+  "release_receipt": "01-ops/2225-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The refund form shows the tax a price reduction reverses, which only 0461 records, so it must be applied first."
 }

@@ -9,6 +9,7 @@
 -- Removes 0446's tax_reduction_unsupported refusal and visit_bill_supersede's taxed-bill refusal. finish_payment_refund
 -- (0394) is unchanged: its restore goes through visit_bill_supersede, which now writes the restored split.
 -- Order: apply after 0442 and 0446. Nothing is activated: the studio_taxes rollout stays off.
+-- ORDER: apply this BEFORE the application change ships; the refund form previews the tax a reduction reverses, which only 0461 records.
 begin;
 set local lock_timeout = '5s';
 
