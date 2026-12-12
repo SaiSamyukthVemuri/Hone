@@ -232,17 +232,14 @@ describe("a downgrade stops sends through 0423", () => {
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
     expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-  });  it("verified sends; the carrier suspends the campaign; with no keyword on its own number the studio falls back to the shared sender, never its suspended number", async () => {
+  });  it("verified sends; the carrier suspends the campaign; with no studio on the shared-number allowlist nothing more is sent, never from its suspended number", async () => {
     const d = db();
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect((await send(d.admin)).ok).toBe(true);
     provider.script.campaigns = { [MG]: { campaignSid: QE, status: "SUSPENDED" } };
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
-    expect((await send(d.admin)).ok).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const second = new URLSearchParams(String((fetchMock.mock.calls[1]![1] as { body: unknown }).body));
-    expect(second.get("From")).toBe(process.env.TWILIO_FROM_NUMBER);
-    expect(second.get("MessagingServiceSid")).toBeNull();
+    expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
 });

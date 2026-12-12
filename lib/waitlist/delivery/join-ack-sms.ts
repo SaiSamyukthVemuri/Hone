@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
-import { resolveStudioSmsSender, skipReasonForSenderRefusal } from "@/lib/sms/studio-sender";
+import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope } from "@/lib/sms/studio-sender";
 import {
   claimWaitlistJoinAckSms,
   settleOutcomeForSend,
@@ -110,12 +110,12 @@ export async function sendWaitlistJoinAckSms(args: {
   const body = buildWaitlistJoinAckSms({ studioName: await resolveStudioSmsName(args.admin, args.studio) });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 
-  let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164 });
+  let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) });
   if (!result.ok && result.attempt === "refused" && result.retryable) {
     await (args.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(
       WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS,
     );
-    result = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164 });
+    result = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) });
   }
   await noteProviderOptOut(args.admin, to, result, sender.senderE164);
 

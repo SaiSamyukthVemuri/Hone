@@ -27,9 +27,9 @@ describe("parseSmsStudioAllowlist: strict, fail closed", () => {
     for (const id of [B, "", null, undefined, 7]) expect(studioMaySendSms(id, env), String(id)).toBe(false);
     expect(studioMaySendSms(A, {})).toBe(false);
   });
-  it("the shared sender: unset or empty is production's rule today (every studio); a strict list names who; malformed is nobody", () => {
+  it("the shared sender: unset or empty is nobody (HON-93, 12 Dec); a strict list names who; malformed is nobody", () => {
     for (const env of [{}, { [SMS_STUDIO_ALLOWLIST_ENV]: "" }, { [SMS_STUDIO_ALLOWLIST_ENV]: "  " }]) {
-      for (const id of [A, B]) expect(sharedSenderPermission(id, env), `${JSON.stringify(env)} ${id}`).toBe("allowed");
+      for (const id of [A, B]) expect(sharedSenderPermission(id, env), `${JSON.stringify(env)} ${id}`).toBe("unset");
     }
     expect(sharedSenderPermission(A, { [SMS_STUDIO_ALLOWLIST_ENV]: A })).toBe("allowed");
     expect(sharedSenderPermission(B, { [SMS_STUDIO_ALLOWLIST_ENV]: A })).toBe("not_listed");

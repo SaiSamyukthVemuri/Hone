@@ -61,9 +61,18 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     expect(resolver).toContain("if (!approved.ok && approved.notApplied) return sharedSenderFor(admin, studioId, env);");
     expect(resolver.match(/sharedSenderFor\(/g)).toHaveLength(3);
   });
+  it("HON-93: every provider call carries the destination scope of the sender the resolver approved", () => {
+    for (const f of CALLERS) {
+      const src = read(f);
+      const calls = [...src.matchAll(/sendSmsSafely\(\{[^}]*\}\)/g)].map((m) => m[0]);
+      expect(calls.length, f).toBeGreaterThan(0);
+      for (const call of calls) expect(call, f).toMatch(/destinations: smsDestinationScope\((args\.)?sender\)/);
+    }
+  });
   it("the test-only open gate is never imported by application code", () => {
     for (const f of [...walk("app"), ...walk("lib"), ...walk("components")]) {
       expect(read(f), f).not.toContain("sms-studio-allowlist-open");
+      expect(read(f), f).not.toContain("sms-studio-country-canada");
     }
   });
 });

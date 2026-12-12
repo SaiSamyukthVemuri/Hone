@@ -159,7 +159,7 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 - **Production must have:**
   - `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
   - the shared sender exactly as today: `TWILIO_MESSAGING_SERVICE_SID` (sends with no From) or, when it is unset, `TWILIO_FROM_NUMBER`. Neither variable turns the shared sender off;
-  - **`HONE_SMS_STUDIO_ALLOWLIST`** is optional (#1997): unset or empty keeps every studio on the shared sender, as today. Set it only to narrow the shared sender to listed studios; a malformed value refuses everyone and raises a critical ops alert;
+  - **`HONE_SMS_STUDIO_ALLOWLIST`** is **required** once HON-93's shared-number change is deployed: it fails closed (unset, empty or malformed means no studio uses the shared number), and a production build without a well-formed value fails. Set it BEFORE that deploy, as in §2b. **`HONE_SMS_SHARED_SENDER_COUNTRIES`** is optional (default `CA`);
   - **`SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY`** (0423): both unset is plaintext mode, which keeps texting and STOP working until hashed rows exist. Set both together, as a sensitive variable, before the backfill below. One without the other, or a malformed value, skips every text and answers every inbound STOP with 500. A different key in Production and in Preview; the operator generates them (`openssl rand -base64 32`), and the escrow copy is held by Sam only. After 0423 is applied, and with Sam's authorization for the target database, run `scripts/sms-keyword-hash-backfill.mjs` (dry run, then `--apply`, then `--verify`). **The database URL is a credential and never goes on the command line** (the script refuses `--db-url`): Sam types it with `read -rs HONE_BACKFILL_DB_URL`, runs `export HONE_BACKFILL_DB_URL`, runs the one command, then `unset HONE_BACKFILL_DB_URL`. The same goes for the keys: set only in that one shell; the contract migration that drops the plaintext column is proposed only when `--verify` reports `contract_allowed: true`.
   - **`TWILIO_WEBHOOK_BASE_URL`** = `https://hone.care`. Without it no delivery reports are requested: sends still work, but outcomes stop at `accepted` / `unknown`.
 - **`HONE_SMS_NON_PRODUCTION_SENDS` must be unset everywhere**, previews especially: they run against the production database.
@@ -207,6 +207,49 @@ Twilio Console, never typed from memory. This is a production write: it needs Sa
 
    Expect `{"result":"attributed","rows":<n>}` the first time and `already_attributed` on a repeat. Anything else stops here.
    Read it back with `select public.sms_legacy_stop_sender();` through `db query --linked`.
+
+## 2b. The shared Canadian notification number (HON-93, 12 Dec 2026)
+
+Hone's shared number (`TWILIO_FROM_NUMBER`, or `TWILIO_MESSAGING_SERVICE_SID` when set) is a **notification-only** sender for
+studios that have no approved number of their own. It is enabled per studio by configuration only:
+
+- **Studio eligibility:** the studio is listed in `HONE_SMS_STUDIO_ALLOWLIST`.
+- **Country eligibility:** the studio's verified payment country (`studio_payment_jurisdictions.payment_country`, the authority 0214
+  defines; never the timezone) is in `HONE_SMS_SHARED_SENDER_COUNTRIES` (default `CA`). A studio with no verified jurisdiction row
+  is refused. The same list bounds the recipient: a text from the shared number goes only to a phone with an area code in a listed
+  country (`lib/sms/ca-us-area-codes.json`). Any other phone is refused before the provider call
+  (`sms_destination_outside_sender_scope`).
+- A studio must pass **both**. A listed US studio is refused while the list is `CA`. Adding `US` (after the shared number is
+  registered for US traffic) admits US studios and US phones with no code change.
+- **An approved per-studio sender always wins** (toll-free or 10DLC, US or Canada); it is never subject to either list.
+- **Notification only:** an inbound reply other than STOP, START or HELP is dropped, as before.
+- **STOP and START are per number (0427).** A STOP to the shared number stops texts to that phone from **every** studio that uses the
+  shared number; a START to it restores them. A STOP to a studio's own number never touches the shared number, or the reverse.
+- **HELP** to the shared number names Hone support (`support@hone.care`): the number belongs to no studio. Every outbound
+  template names the studio.
+- **Consent wording** names the studio and says the texts are "Sent using Hone, the studio's booking software"; it never claims a
+  studio-owned number, so it stays truthful for a studio on the shared number.
+
+**Production value (operator; never in git or public text):** `HONE_SMS_STUDIO_ALLOWLIST` = the two Canadian studios' ids
+(the studio that texts today and the second Canadian studio), comma-separated. `HONE_SMS_SHARED_SENDER_COUNTRIES` unset (= `CA`)
+or `CA`. Listing the second studio prepares it only: its texting switches stay as they are, and turning them on is a separate owner
+step after provider verification. The US studio is not listed, and would be refused if it were.
+
+**Deployment sequence that keeps the studio texting today (in this order):**
+
+1. **Immediately before the deploy, re-verify (read-only) that every studio that texts from the shared number has a
+   `studio_payment_jurisdictions` row with `payment_country = 'CA'`.** A studio without one is refused from the shared number.
+2. **Set the environment first.** In the Vercel Production environment set `HONE_SMS_STUDIO_ALLOWLIST` to the two Canadian studios'
+   ids (and `HONE_SMS_SHARED_SENDER_COUNTRIES` unset or `CA`). Read back the names and the id count (never print the values). Main
+   and the stack's #1997 tolerate the value early: #1997 narrows the shared sender to the listed ids, which include the texting
+   studio.
+3. **Deploy the texting stack** (#1941 → #1995 → #1996 → #1997 → #2015 → #2012 → #2213) as its own runbook says.
+4. **Deploy HON-93's shared-number change.** Its production build fails if step 2 was skipped (`shared-sms-number-env` in
+   `scripts/check-production-env-gates.mjs`), and at run time an unset list raises the critical `sms_studio_allowlist_unset` alert.
+5. **Verify:** the next text from the texting studio leaves from the shared number (`sms_outbound_messages` row `accepted`), and no
+   `sms_studio_allowlist_*` or `sms_shared_sender_countries_malformed` alert exists.
+
+Rollback: revert the deploy. Do not unset the allowlist to "restore" the old rule: on this change, unset means nobody.
 
 ## 3. Controlled live test (operator's own phone, explicit approval)
 

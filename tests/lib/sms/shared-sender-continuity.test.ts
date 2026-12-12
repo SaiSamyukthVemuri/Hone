@@ -136,12 +136,9 @@ function invitation(studioId: string) {
 const sentFrom = () => posts.map((p) => ({ from: p.get("From"), service: p.get("MessagingServiceSid") }));
 
 describe("review P1 consequence: a studio whose own number has a keyword row never falls back to the shared number (STOP is per number)", () => {
-  it("own number never used (no keyword row): the studio keeps the shared sender while its approval is pending, allowlist unset or listed", async () => {
-    for (const list of [undefined, LISTED]) {
-      if (list === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
-      else process.env[SMS_STUDIO_ALLOWLIST_ENV] = list;
-      expect(await resolveStudioSmsSender(admin, LISTED), String(list)).toMatchObject({ ok: true, source: "shared", senderE164: SHARED_FROM });
-    }
+  it("own number never used (no keyword row): a listed studio keeps the shared sender while its approval is pending", async () => {
+    process.env[SMS_STUDIO_ALLOWLIST_ENV] = LISTED;
+    expect(await resolveStudioSmsSender(admin, LISTED)).toMatchObject({ ok: true, source: "shared", senderE164: SHARED_FROM });
   });
   it("own number has a keyword row (it sent, a STOP was carried to it or sent to it): no shared fallback in either allowlist mode, and nothing is posted", async () => {
     fallbackRead = { data: true, error: null };
@@ -224,12 +221,12 @@ describe("(b) a studio neither allowlisted nor holding an approved sender skips,
     expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
     expect(posts).toEqual([]);
   });
-  it("review P1 (no env var in the same deploy): an UNSET or empty allowlist is production's rule today, so every studio keeps the shared sender", async () => {
+  it("HON-93 (12 Dec): an UNSET or empty allowlist gives nobody the shared sender (fails closed); production must set it before this deploy", async () => {
     for (const value of [undefined, ""]) {
       if (value === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
       else process.env[SMS_STUDIO_ALLOWLIST_ENV] = value;
       for (const studio of [LISTED, UNLISTED]) {
-        expect(await resolveStudioSmsSender(admin, studio), `${String(value)} ${studio}`).toMatchObject({ ok: true, source: "shared", messagingServiceSid: null });
+        expect(await resolveStudioSmsSender(admin, studio), `${String(value)} ${studio}`).toEqual({ ok: false, reason: "no_active_sender" });
       }
     }
   });
@@ -355,5 +352,28 @@ describe("Sam 11 Dec 2026 (decision 1): an own approved number texts without the
     senderRead = { data: [], error: null };
     expect(await remind(LISTED)).toMatchObject({ ok: true });
     expect(sentFrom()).toEqual([{ from: SHARED_FROM, service: null }]);
+  });
+});
+
+describe("HON-93: two listed Canadian studios on the shared number; STOP and START are per number (0427)", () => {
+  const SECOND = UNLISTED;
+  beforeEach(() => {
+    process.env[SMS_STUDIO_ALLOWLIST_ENV] = `${LISTED},${SECOND}`;
+  });
+  it("a STOP to the shared number blocks both studios' texts to that phone; a later START to it restores both", async () => {
+    const stop = { sender: SHARED_FROM, last_stop_at: "2026-09-02T00:00:00Z", last_start_at: null };
+    ledgerKeywords = [stop];
+    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    expect(await reminder(SECOND)).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    expect(posts).toEqual([]);
+    ledgerKeywords = [{ ...stop, last_start_at: "2026-09-03T00:00:00Z" }];
+    expect(await reminder(LISTED)).toMatchObject({ ok: true });
+    expect(await reminder(SECOND)).toMatchObject({ ok: true });
+    expect(sentFrom()).toEqual([{ from: SHARED_FROM, service: null }, { from: SHARED_FROM, service: null }]);
+  });
+  it("a STOP to another number does not block the shared number", async () => {
+    ledgerKeywords = [{ sender: STUDIO_ROW.phone_number, last_stop_at: "2026-09-02T00:00:00Z", last_start_at: null }];
+    expect(await reminder(LISTED)).toMatchObject({ ok: true });
+    expect(await reminder(SECOND)).toMatchObject({ ok: true });
   });
 });

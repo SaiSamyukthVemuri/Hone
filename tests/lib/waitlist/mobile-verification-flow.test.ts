@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   runCheckMobileVerification,
   runStartMobileVerification,
@@ -83,6 +83,13 @@ const CONTEXT: ResolvedVerificationContext = {
   studioId: "22222222-2222-4222-8222-222222222222",
   storedPhone: STORED,
 };
+
+beforeEach(() => {
+  process.env.HONE_SMS_STUDIO_ALLOWLIST = CONTEXT.studioId;
+});
+afterEach(() => {
+  delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
+});
 
 const resolves: VerificationContextResolver = async () => CONTEXT;
 const resolvesNothing: VerificationContextResolver = async () => null;

@@ -206,11 +206,16 @@ async function answerFetch(input, init, target) {
   const request = new Request(input, init);
   const isMessages = request.method === "POST" && /\/Messages\.json$/.test(target.pathname);
   let toLast4 = null;
+  let fromLast4 = null;
+  let viaService = false;
   let bodyBytes = 0;
   if (isMessages) {
     const body = await request.text();
     bodyBytes = Buffer.byteLength(body);
-    toLast4 = last4(new URLSearchParams(body).get("To"));
+    const form = new URLSearchParams(body);
+    toLast4 = last4(form.get("To"));
+    fromLast4 = last4(form.get("From"));
+    viaService = form.has("MessagingServiceSid");
   }
   const mode = isMessages ? modeFor(toLast4) : "refuse";
   record({
@@ -220,6 +225,8 @@ async function answerFetch(input, init, target) {
     path: safePath(target.pathname),
     mode,
     toLast4,
+    fromLast4,
+    viaService,
     bodyBytes,
   });
   if (mode === "ambiguous_503") {

@@ -111,6 +111,7 @@ describe("suppression still runs, unchanged, when the ledger is not applied (wai
 
 describe("confirmation and reminder texts on a chain without 0409/0410", () => {
   const SENDER = "+15550001111";
+  const STUDIO_ID = "55555555-5555-4555-8555-555555555555";
   const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "HONE_SMS_STUDIO_ALLOWLIST"] as const;
   const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -123,7 +124,7 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
     delete process.env.TWILIO_MESSAGING_SERVICE_SID;
     delete process.env.SMS_PHONE_HASH_KEYS;
     delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
-    delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO_ID;
     fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: `SM${"0f".repeat(16)}` }), { status: 201 })));
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -137,7 +138,7 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
       else process.env[k] = saved[k];
     }
   });
-  const studio = { id: "s", name: "Studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
+  const studio = { id: STUDIO_ID, name: "Studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
   const consented = { phone: PHONE, sms_consent_at: "2026-10-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null };
   const confirm = (a: ReturnType<typeof admin>, client: Record<string, unknown> = consented) =>
     sendBookingConfirmationSmsToClient({

@@ -9,7 +9,7 @@ import { InMemoryProvisioningStore } from "./helpers/in-memory-provisioning-stor
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-const STUDIO = "studio-a";
+const STUDIO = "66666666-6666-4666-8666-666666666666";
 const OWNER = "user-owner-a";
 const CHOSEN = "+12125550123";
 const OTHER_STUDIO_NUMBER = "+16045550999";
@@ -127,7 +127,12 @@ describe("a picker-assigned sender, before and after approval", () => {
     expect(await send(admin(approvedRows(false)))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("active but not yet campaign-verified, allowlist unset: the studio keeps texting from the shared sender, never its unverified picked number", async () => {
+  it("active but not yet campaign-verified, allowlist unset: fails closed, nothing is sent", async () => {
+    expect(await send(admin(approvedRows(false)))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("active but not yet campaign-verified, studio listed: it keeps texting from the shared sender, never its unverified picked number", async () => {
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
     expect(await send(admin(approvedRows(false)))).toEqual({ ok: true, messageSid: SID });
     expect(sentForm().get("From")).toBe(process.env.TWILIO_FROM_NUMBER);
     expect(sentForm().get("From")).not.toBe(CHOSEN);

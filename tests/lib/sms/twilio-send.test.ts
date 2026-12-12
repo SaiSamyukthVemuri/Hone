@@ -35,7 +35,7 @@ afterEach(() => {
 const SERVICE = `MG${"2".repeat(32)}`;
 const STUDIO_NUMBER = "+15550002222";
 const send = (statusCallbackUrl?: string | null, messagingServiceSid: string = SERVICE, from: string = STUDIO_NUMBER) =>
-  sendSmsSafely({ to: "+16475550123", body: "hello", statusCallbackUrl, messagingServiceSid, from });
+  sendSmsSafely({ to: "+16475550123", body: "hello", statusCallbackUrl, messagingServiceSid, from, destinations: new Set(["CA", "US"] as const) });
 const sentForm = () => new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
 describe("the non-production fence", () => {
   it("a preview deployment is fenced before any request (attempt none)", async () => {
@@ -89,7 +89,7 @@ describe("configuration gaps make no request", () => {
   it("never falls back to TWILIO_FROM_NUMBER or TWILIO_MESSAGING_SERVICE_SID", async () => {
     process.env.TWILIO_FROM_NUMBER = "+15550001111";
     process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
-    expect(await sendSmsSafely({ to: "+16475550123", body: "hello" } as unknown as Parameters<typeof sendSmsSafely>[0])).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
+    expect(await sendSmsSafely({ to: "+16475550123", body: "hello", destinations: new Set(["CA", "US"] as const) } as unknown as Parameters<typeof sendSmsSafely>[0])).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it("sends through the studio's Messaging Service AND names the studio's approved number, ignoring the environment's", async () => {
@@ -103,7 +103,7 @@ describe("configuration gaps make no request", () => {
     for (const from of ["", "   ", "15550002222", "+0123", "not-a-number"]) {
       expect(await send(undefined, SERVICE, from)).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
     }
-    expect(await sendSmsSafely({ to: "+16475550123", body: "hello", messagingServiceSid: SERVICE } as unknown as Parameters<typeof sendSmsSafely>[0])).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
+    expect(await sendSmsSafely({ to: "+16475550123", body: "hello", messagingServiceSid: SERVICE, destinations: new Set(["CA", "US"] as const) } as unknown as Parameters<typeof sendSmsSafely>[0])).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -203,7 +203,7 @@ describe("destinations outside Canada and the US", () => {
     "+18005550123",
     "+15555550123",
   ])("never sends to %s and records a refusal, not a retry", async (to) => {
-    expect(await sendSmsSafely({ to, body: "hello", messagingServiceSid: SERVICE, from: STUDIO_NUMBER })).toEqual({
+    expect(await sendSmsSafely({ to, body: "hello", messagingServiceSid: SERVICE, from: STUDIO_NUMBER, destinations: new Set(["CA", "US"] as const) })).toEqual({
       ok: false,
       error: "sms_destination_unsupported",
       retryable: false,
@@ -212,7 +212,7 @@ describe("destinations outside Canada and the US", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it.each(["+16475550123", "+12125550123"])("still sends to the Canadian or US number %s", async (to) => {
-    expect(await sendSmsSafely({ to, body: "hello", messagingServiceSid: SERVICE, from: STUDIO_NUMBER })).toMatchObject({ ok: true });
+    expect(await sendSmsSafely({ to, body: "hello", messagingServiceSid: SERVICE, from: STUDIO_NUMBER, destinations: new Set(["CA", "US"] as const) })).toMatchObject({ ok: true });
     expect(sentForm().get("To")).toBe(to);
   });
 });

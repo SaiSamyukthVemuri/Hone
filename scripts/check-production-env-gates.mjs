@@ -99,6 +99,30 @@ function googleCalendarConfigGate() {
   return { pass: problems.length === 0, dormant: false, problems };
 }
 
+// Constraint: an unset shared-number allowlist silences every studio on it, so production must set it.
+const SMS_STUDIO_ALLOWLIST_ENV = "HONE_SMS_STUDIO_ALLOWLIST";
+const SMS_SHARED_SENDER_COUNTRIES_ENV = "HONE_SMS_SHARED_SENDER_COUNTRIES";
+const STUDIO_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function sharedSmsNumberGate() {
+  const problems = [];
+  const raw = process.env[SMS_STUDIO_ALLOWLIST_ENV];
+  let studios = 0;
+  if (raw === undefined || raw.trim() === "") {
+    problems.push(`${SMS_STUDIO_ALLOWLIST_ENV} (unset or empty: no studio would text from the shared number)`);
+  } else {
+    const ids = raw.split(",").map((part) => part.trim().toLowerCase());
+    if (ids.some((id) => !STUDIO_UUID_RE.test(id))) problems.push(`${SMS_STUDIO_ALLOWLIST_ENV} (malformed: must be comma-separated studio UUIDs)`);
+    else studios = new Set(ids).size;
+  }
+  const countries = process.env[SMS_SHARED_SENDER_COUNTRIES_ENV];
+  if (countries !== undefined && countries.trim() !== "") {
+    const parts = countries.split(",").map((part) => part.trim().toUpperCase());
+    if (parts.some((part) => part !== "CA" && part !== "US")) problems.push(`${SMS_SHARED_SENDER_COUNTRIES_ENV} (malformed: only CA and US)`);
+  }
+  return { pass: problems.length === 0, studios, problems };
+}
+
 function main() {
   if (!isProductionDeploy()) {
     process.stdout.write(
@@ -141,6 +165,23 @@ function main() {
         `GOOGLE_TOKEN_ENCRYPTION_KEY fails closed at runtime and a missing key version breaks ` +
         `rotation. Fix: set ALL of ${Object.values(GOOGLE_CALENDAR_ENV).join(", ")} correctly, ` +
         `or unset them all to keep the feature dormant.\n`,
+    );
+  }
+
+  const sms = sharedSmsNumberGate();
+  if (sms.pass) {
+    process.stdout.write(
+      `PASS shared-sms-number-env: ${SMS_STUDIO_ALLOWLIST_ENV} names ${sms.studios} ` +
+        `studio${sms.studios === 1 ? "" : "s"} for the shared notification number` +
+        (isMissing(SMS_SHARED_SENDER_COUNTRIES_ENV) ? ` (countries: default CA).\n` : ` (${SMS_SHARED_SENDER_COUNTRIES_ENV} well-formed).\n`),
+    );
+  } else {
+    failed = true;
+    process.stderr.write(
+      `FAIL shared-sms-number-env: ${sms.problems.join("; ")}.\n` +
+        `The shared notification number fails closed (HON-93): without a well-formed allowlist no studio texts from it, ` +
+        `which would silence the studios that text from it today. Fix: set ${SMS_STUDIO_ALLOWLIST_ENV} in the Vercel ` +
+        `Production environment to the studios approved for the shared number (docs/runbooks/sms-p0-activation.md), then redeploy.\n`,
     );
   }
 

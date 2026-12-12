@@ -73,9 +73,12 @@ describe.runIf(!applied)("before 0409/0410 are applied: the real PostgREST answe
 });
 
 describe.runIf(!senderApplied)("before 0423 is applied (#1997, with or without 0409/0410): a studio keeps production's shared sender", () => {
-  it("the resolver reads as not applied and answers the shared sender, in both of production's forms, with the allowlist unset", async () => {
-    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM })).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM });
-    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: true, source: "shared", messagingServiceSid: SERVICE, senderE164: null });
+  it("the resolver reads as not applied and answers the shared sender, in both of production's forms, for a listed studio", async () => {
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: S.studioId })).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM });
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE, HONE_SMS_STUDIO_ALLOWLIST: S.studioId })).toEqual({ ok: true, source: "shared", messagingServiceSid: SERVICE, senderE164: null });
+  });
+  it("HON-93 (12 Dec): with the allowlist unset no studio texts from the shared sender, even before 0423", async () => {
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM })).toEqual({ ok: false, reason: "no_active_sender" });
   });
   it("a SET allowlist still limits it, and a malformed one refuses (not applied never widens a set list)", async () => {
     expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: T.studioId })).toEqual({ ok: false, reason: "no_active_sender" });

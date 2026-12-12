@@ -2,7 +2,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { currentMessagingServiceSid, currentSmsSender } from "./consent-ledger";
 import { rpcAcrossStackSignatures } from "./stack-objects";
+import type { SmsDestinationScope } from "./phone";
 import { SMS_STUDIO_ALLOWLIST_ENV, sharedSenderPermission } from "./studio-allowlist";
+import { SMS_SHARED_SENDER_COUNTRIES_ENV, sharedSenderCountries } from "./shared-sender-countries";
+import { readStudioSmsCountry } from "./studio-country";
 import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
 
 export type StudioSenderRefusal =
@@ -10,7 +13,7 @@ export type StudioSenderRefusal =
   | "ambiguous_active_sender"
   | "read_failed";
 
-// Constraint: an approved row wins; with none, the shared sender (allowlist unset: every studio, as today).
+// Constraint: an approved row wins; else the shared number, for a studio both listed and in a configured country.
 export type StudioSenderResolution =
   | { ok: true; source: "studio"; messagingServiceSid: string; senderE164: string }
   | { ok: true; source: "shared"; messagingServiceSid: null; senderE164: string }
@@ -61,7 +64,19 @@ async function sharedSenderFor(
 ): Promise<StudioSenderResolution> {
   const permission = sharedSenderPermission(studioId, env);
   if (permission === "malformed") await alertMalformedAllowlist(env);
+  if (permission === "unset") await alertUnsetAllowlist(env);
   if (permission !== "allowed") return { ok: false, reason: "no_active_sender" };
+  const countries = sharedSenderCountries(env);
+  if (!countries.ok) {
+    await alertMalformedSharedCountries(env);
+    return { ok: false, reason: "no_active_sender" };
+  }
+  const country = await readStudioSmsCountry(admin, studioId);
+  if (country === "read_failed") return { ok: false, reason: "read_failed" };
+  if (country === "missing" || !countries.countries.has(country)) {
+    console.error(JSON.stringify({ event: "sms_shared_sender_not_canadian_studio", country, timestamp: new Date().toISOString() }));
+    return { ok: false, reason: "no_active_sender" };
+  }
   const service = currentMessagingServiceSid(env);
   const from = service ? null : currentSmsSender(env);
   if (!service && (from === null || !E164.test(from))) return { ok: false, reason: "no_active_sender" };
@@ -92,6 +107,56 @@ async function alertMalformedAllowlist(env: Record<string, string | undefined>):
       severity: "critical",
       event: "sms_studio_allowlist_malformed",
       message: "HONE_SMS_STUDIO_ALLOWLIST is set but malformed, so no studio texts from the shared sender. Fix it or unset it.",
+      route: "lib/sms/studio-sender",
+      safeDetails: {},
+    });
+  } catch {
+  }
+}
+
+// Security: the shared number texts only phones in its configured countries; a malformed list admits none.
+const OWN_SENDER_SCOPE: SmsDestinationScope = new Set(["CA", "US"] as const);
+const NO_DESTINATIONS: SmsDestinationScope = new Set();
+export function smsDestinationScope(
+  sender: Extract<StudioSenderResolution, { ok: true }>,
+  env: Record<string, string | undefined> = process.env,
+): SmsDestinationScope {
+  if (sender.source === "studio") return OWN_SENDER_SCOPE;
+  const countries = sharedSenderCountries(env);
+  return countries.ok ? countries.countries : NO_DESTINATIONS;
+}
+
+let alertedUnset = false;
+async function alertUnsetAllowlist(env: Record<string, string | undefined>): Promise<void> {
+  if (env.VERCEL_ENV !== "production") return;
+  console.error(JSON.stringify({ event: "sms_studio_allowlist_unset", timestamp: new Date().toISOString() }));
+  if (alertedUnset) return;
+  alertedUnset = true;
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "critical",
+      event: "sms_studio_allowlist_unset",
+      message: "HONE_SMS_STUDIO_ALLOWLIST is unset in production, so no studio texts from the shared notification number. Set it to the studios approved for it.",
+      route: "lib/sms/studio-sender",
+      safeDetails: {},
+    });
+  } catch {
+  }
+}
+
+let alertedCountries: string | undefined;
+async function alertMalformedSharedCountries(env: Record<string, string | undefined>): Promise<void> {
+  const raw = env[SMS_SHARED_SENDER_COUNTRIES_ENV];
+  console.error(JSON.stringify({ event: "sms_shared_sender_countries_malformed", timestamp: new Date().toISOString() }));
+  if (alertedCountries === raw) return;
+  alertedCountries = raw;
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "critical",
+      event: "sms_shared_sender_countries_malformed",
+      message: "HONE_SMS_SHARED_SENDER_COUNTRIES is set but malformed, so no studio texts from the shared sender. Fix it or unset it.",
       route: "lib/sms/studio-sender",
       safeDetails: {},
     });

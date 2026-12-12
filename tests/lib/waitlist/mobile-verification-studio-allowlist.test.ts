@@ -46,10 +46,10 @@ describe("Verify start is behind the SMS studio allowlist", () => {
     expect(out.ok).toBe(true);
     expect(spy).toHaveBeenCalledTimes(1);
   });
-  it("review P1: an unset allowlist is production's rule today (no gate), so Verify starts", async () => {
+  it("HON-93 (12 Dec): an unset allowlist admits no studio to the shared number, so Verify does not start", async () => {
     const { out, spy } = await startWith(undefined);
-    expect(out.ok).toBe(true);
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(out.ok).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
   });
   it("a set but malformed allowlist sends nothing (fails closed)", async () => {
     const { out, spy } = await startWith(`${RESOLVED_STUDIO},`);

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
+import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
 import {
   FREE_TEXT_CLAUSE_BREAKS,
   FREE_TEXT_STOP_PHRASES,
@@ -31,6 +31,7 @@ type SendSmsParams = {
   body: string;
   messagingServiceSid: string | null;
   from: string | null;
+  destinations: SmsDestinationScope;
   statusCallbackUrl?: string | null;
 };
 
@@ -74,6 +75,20 @@ function providerErrorCodeOf(parsed: unknown): number | undefined {
 export async function sendSmsSafely(
   params: SendSmsParams,
 ): Promise<SendSmsResult> {
+  // Security: the sender's destination scope; checked before the fence so a fenced Twin still records it.
+  const supportedDestination = isSupportedSmsDestination(params.to);
+  if (
+    !(params.destinations instanceof Set) ||
+    (supportedDestination && !isSmsDestinationInScope(params.to, params.destinations))
+  ) {
+    return {
+      ok: false,
+      error: "sms_destination_outside_sender_scope",
+      retryable: false,
+      attempt: "refused",
+    };
+  }
+
   if (!outboundSmsFence().allowed) {
     return {
       ok: false,
@@ -83,7 +98,7 @@ export async function sendSmsSafely(
     };
   }
 
-  if (!isSupportedSmsDestination(params.to)) {
+  if (!supportedDestination) {
     return {
       ok: false,
       error: "sms_destination_unsupported",
@@ -91,6 +106,7 @@ export async function sendSmsSafely(
       attempt: "refused",
     };
   }
+
 
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
   const authToken = process.env.TWILIO_AUTH_TOKEN;

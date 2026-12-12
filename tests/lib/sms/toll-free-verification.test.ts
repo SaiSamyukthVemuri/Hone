@@ -274,7 +274,7 @@ describe("the sweep checks a toll-free number's verification, not an A2P campaig
   });
 });
 
-describe("until its toll-free number is approved, a studio left off a SET allowlist sends no text; with the allowlist unset it keeps the shared sender", () => {
+describe("until its toll-free number is approved, a studio left off the allowlist sends no text (unset fails closed)", () => {
   const ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST"] as const;
   const saved: Record<string, string | undefined> = {};
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -307,13 +307,11 @@ describe("until its toll-free number is approved, a studio left off a SET allowl
       intakeUrl: null,
       manageUrl: null,
     } as never);
-  it("allowlist unset, in review: the text leaves from the shared sender, never the toll-free number under review", async () => {
+  it("allowlist unset, in review: nothing is sent, never from the toll-free number under review", async () => {
     const d = db();
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "pending" });
-    expect((await send(d.admin)).ok).toBe(true);
-    const body = new URLSearchParams(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    expect(body.get("From")).toBe("+15550001111");
-    expect(body.get("MessagingServiceSid")).toBeNull();
+    expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
   it("in review: skipped as no_approved_sender with no provider call; approved: the next text leaves from the studio's own number", async () => {
     process.env.HONE_SMS_STUDIO_ALLOWLIST = "33333333-3333-4333-8333-333333333333";

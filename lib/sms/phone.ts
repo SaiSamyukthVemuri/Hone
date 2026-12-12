@@ -41,6 +41,20 @@ export function isSupportedSmsDestination(e164: string): boolean {
   return match !== null && CA_US_AREA_CODES.has(match[1]);
 }
 
+const AREA_CODES_BY_COUNTRY = {
+  CA: new Set<string>(caUsAreaCodes.canada),
+  US: new Set<string>(caUsAreaCodes.unitedStates),
+} as const;
+
+export type SmsDestinationScope = ReadonlySet<keyof typeof AREA_CODES_BY_COUNTRY>;
+
+export function isSmsDestinationInScope(e164: string, scope: SmsDestinationScope): boolean {
+  const match = NANP_E164.exec(e164);
+  if (match === null) return false;
+  for (const country of scope) if (AREA_CODES_BY_COUNTRY[country].has(match[1])) return true;
+  return false;
+}
+
 export function isTextablePhone(raw: string | null): boolean {
   const e164 = normalizePhoneForSms(raw);
   return e164 !== null && isSupportedSmsDestination(e164);

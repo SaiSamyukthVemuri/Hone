@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
+import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./helpers/twilio-egress";
-import { TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./helpers/twilio-egress-config";
-import { E2E_SMS_STUDIO_IDS } from "./helpers/local-env";
+import { TWILIO_FAKE_ACCEPT_LAST4, TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./helpers/twilio-egress-config";
+import { E2E_SMS_STUDIO_IDS, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
 import { randomNanpTestNumber } from "./helpers/nanp-test-number";
 async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promise<void> {
   await page.goto(`/book/${s.slug}`);
@@ -79,6 +80,51 @@ async function seedSmsStudio(studioId: string): Promise<E2eSeed> {
   await seedApprovedSender(seed.studioId);
   return seed;
 }
+async function seedSharedNumberStudio(studioId: string, country: "CA" | "US", textingOn = true): Promise<E2eSeed> {
+  const existing = await sql<{ slug: string; name: string; owner_email: string }>(
+    `select slug, name, owner_email from public.studios where id = $1`,
+    [studioId],
+  );
+  const seed =
+    existing.length === 1
+      ? ({
+          studioId,
+          slug: existing[0].slug,
+          studioName: existing[0].name,
+          ownerEmail: existing[0].owner_email,
+          runId: "rerun",
+          serviceName: "",
+          clientName: `E2E SMS Client ${Math.random().toString(36).slice(2, 8)}`,
+          clientEmail: `e2e-sms-${Math.random().toString(36).slice(2, 8)}@harness.local`,
+        } as E2eSeed)
+      : await seedE2eStudio(studioId);
+  await sql(`update public.studios set send_confirmation_sms = $2 where id = $1`, [seed.studioId, textingOn]);
+  const jurisdiction = await sql<{ n: number }>(`select count(*)::int as n from public.studio_payment_jurisdictions where studio_id = $1`, [seed.studioId]);
+  if (jurisdiction[0]!.n === 0) {
+    await sql(`select * from public.set_studio_payment_jurisdiction($1, $2, $3, 'fixture:e2e', 'Synthetic verified onboarding pair', false, 'fixture:e2e-shared-number')`, [
+      seed.studioId,
+      country,
+      country === "CA" ? "cad" : "usd",
+    ]);
+  }
+  return seed;
+}
+async function confirmationLedger(studioId: string): Promise<{ status: string; skip_reason: string | null } | null> {
+  const rows = await sql<{ status: string; skip_reason: string | null }>(
+    `select status, skip_reason from public.sms_outbound_messages
+      where studio_id = $1 and purpose = 'appointment_confirmation'
+      order by created_at desc limit 1`,
+    [studioId],
+  );
+  return rows[0] ?? null;
+}
+async function confirmationCount(studioId: string): Promise<number> {
+  const rows = await sql<{ n: number }>(
+    `select count(*)::int as n from public.sms_outbound_messages where studio_id = $1 and purpose = 'appointment_confirmation'`,
+    [studioId],
+  );
+  return rows[0]!.n;
+}
 function messagesTo(records: TwilioEgressRecord[], last4: string): TwilioEgressRecord[] {
   return records.filter((r) => r.kind === "message" && r.toLast4 === last4);
 }
@@ -124,5 +170,49 @@ test.describe("TWILIO-EGRESS-FAKE: the lane's server never reaches Twilio", () =
       mode: "ambiguous_503",
     });
     await expect.poll(() => confirmationLedgerStatus(seed.studioId), { timeout: 30_000 }).toBe("unknown");
+  });
+});
+test.describe("HON-93 shared notification number: listed Canadian studios, Canadian phones only", () => {
+  test("a listed Canadian studio with no number of its own turns texting on in Settings, then texts a Canadian phone through the shared number", async ({
+    page,
+    browser,
+  }) => {
+    const seed = await seedSharedNumberStudio(E2E_SMS_STUDIO_IDS[2], "CA", false);
+    await loginAsOwner(page, seed);
+    await page.goto("/settings/studio/text-messages");
+    const toggle = page.getByRole("button", { name: "Text a confirmation when an appointment is booked" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(page.getByText("Text message settings saved.")).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const visitor = await browser.newContext();
+    const client = await visitor.newPage();
+    const mark = markTwilioEgress();
+    await bookWithSmsConsent(client, seed, `+1 604 555 ${TWILIO_FAKE_ACCEPT_LAST4}`);
+    await visitor.close();
+    await expect.poll(() => messagesTo(readTwilioEgress(mark), TWILIO_FAKE_ACCEPT_LAST4).length, { timeout: 30_000 }).toBe(1);
+    // From the shared number (the lane's TWILIO_FROM_NUMBER), with no Messaging Service of the studio's own.
+    expect(messagesTo(readTwilioEgress(mark), TWILIO_FAKE_ACCEPT_LAST4)[0]).toMatchObject({ mode: "accept", fromLast4: E2E_WEB_SERVER_ENV.TWILIO_FROM_NUMBER.slice(-4), viaService: false });
+    await expect.poll(() => confirmationLedgerStatus(seed.studioId), { timeout: 30_000 }).toBe("accepted");
+  });
+  test("the same studio never sends to a US phone from the shared number: no provider call", async ({ page }) => {
+    const seed = await seedSharedNumberStudio(E2E_SMS_STUDIO_IDS[2], "CA");
+    const before = await confirmationCount(seed.studioId);
+    const mark = markTwilioEgress();
+    await bookWithSmsConsent(page, seed, "+1 206 555 0178");
+    // The booking awaits its confirmation text before it answers: its ledger row is final, and nothing reached the provider.
+    expect(await confirmationCount(seed.studioId)).toBe(before + 1);
+    expect(await confirmationLedgerStatus(seed.studioId)).toBe("refused");
+    expect(messagesTo(readTwilioEgress(mark), "0178")).toEqual([]);
+  });
+  test("a listed US studio is refused the shared number: skipped as no_approved_sender, no provider call", async ({ page }) => {
+    const seed = await seedSharedNumberStudio(E2E_SMS_STUDIO_IDS[3], "US");
+    const mark = markTwilioEgress();
+    await bookWithSmsConsent(page, seed, "+1 604 555 0179");
+    // The booking awaits its confirmation text before it answers, so by now the send path has run and refused before any claim.
+    const consented = await sql<{ n: number }>(`select count(*)::int as n from public.sms_consent_events where studio_id = $1`, [seed.studioId]);
+    expect(consented[0]!.n).toBeGreaterThan(0);
+    expect(await confirmationLedger(seed.studioId)).toBeNull();
+    expect(messagesTo(readTwilioEgress(mark), "0179")).toEqual([]);
   });
 });

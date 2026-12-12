@@ -198,6 +198,9 @@ export const E2E_NOTE_DRAFTS_STUDIO_ID = "d0d0d0d0-1300-4130-8130-000000000130";
 export const E2E_SMS_STUDIO_IDS = [
   "d0d0d0d0-0930-4930-8930-000000000931",
   "d0d0d0d0-0930-4930-8930-000000000932",
+  // HON-93 shared notification number: a Canadian studio with no number of its own, and a US studio, both listed.
+  "d0d0d0d0-0930-4930-8930-000000000933",
+  "d0d0d0d0-0930-4930-8930-000000000934",
 ] as const;
 
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
