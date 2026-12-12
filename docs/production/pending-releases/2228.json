@@ -1,0 +1,6 @@
+{
+  "pr": 2228,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0462_reversal_reopens_balance.sql"],
+  "release_receipt": "01-ops/2228-release-receipt.json"
+}
