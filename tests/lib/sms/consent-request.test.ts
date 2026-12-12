@@ -234,10 +234,11 @@ describe("the client's own confirmation", () => {
     expect(r).toMatchObject({ ok: true, studioDisplayName: "Glow Studio" });
     expect(JSON.stringify(r)).not.toContain("6045550123");
   });
-  it("the page has one intro, and promises no continuing texts (option A: no grace window)", () => {
+  it("the page has one intro that matches the fresh-consent email, and promises no continuing texts (option A: no grace window)", () => {
     const page = readFileSync("app/text-consent/[token]/page.tsx", "utf8");
     expect(page).not.toMatch(/graceLastDay|continue through/);
-    expect(page).toMatch(/has changed, so they are asking you to agree again\. Nothing changes unless you tick the box and save; until then, appointment\s+messages come by email\./);
+    expect(page).toMatch(/They need your\s+agreement under their current wording first\. Nothing changes unless you tick the box and save; until then, appointment\s+messages come by email\./);
+    expect(page, "no client's wording changed: v2 consent stays valid and requests go only to clients with no recorded wording").not.toMatch(/has\s+changed/);
   });
   it("a link whose number no longer matches the file, an expired or a forged link loads nothing and names no studio", async () => {
     expect(await loadSmsConsentRequest(fakeAdmin({ client: client({ phone: "(604) 555-0999" }) }), token(), NOW)).toEqual({ ok: false });

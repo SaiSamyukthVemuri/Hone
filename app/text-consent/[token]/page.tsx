@@ -18,8 +18,8 @@ export default async function TextConsentPage({ params }: { params: Promise<{ to
           <>
             <StudioLinkHeader studioName={loaded.studioDisplayName} purpose="consent" />
             <p className="text-[16px] leading-relaxed">
-              {loaded.studioDisplayName} would like to text your number {loaded.maskedPhone} about your appointments. Their texting wording
-              has changed, so they are asking you to agree again. Nothing changes unless you tick the box and save; until then, appointment
+              {loaded.studioDisplayName} would like to text your number {loaded.maskedPhone} about your appointments. They need your
+              agreement under their current wording first. Nothing changes unless you tick the box and save; until then, appointment
               messages come by email.
             </p>
             <TextConsentForm token={token} studioName={loaded.studioDisplayName} />
