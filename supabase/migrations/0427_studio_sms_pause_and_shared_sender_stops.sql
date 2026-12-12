@@ -36,6 +36,7 @@
 -- PRIVILEGES. The table and the helper are revoked from public, anon, authenticated AND service_role by name. EXECUTE on the writer
 -- and the state reader, and on the redefined resolver, is revoked from all four by name and granted back to service_role only.
 -- ===========================================================================
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 
 begin;
 set local lock_timeout = '5s';
@@ -452,9 +453,27 @@ grant execute on function public.sms_legacy_stop_sender() to service_role;
 comment on function public.sms_legacy_stop_sender() is
   'HON-93 (0427). {sender}: the shared number the pre-stack STOPs were attributed to, or null before the operator names it. service_role only.';
 
+-- The once-per-sender carry marker (section 5): one row per sender and number whose move from the shared number has run.
+create table public.sms_shared_stop_carries (
+  sender_id    uuid        not null,
+  sender_e164  text        not null check (sender_e164 ~ '^\+[1-9][0-9]{7,14}$'),
+  created_at   timestamptz not null default pg_catalog.clock_timestamp(),
+  primary key (sender_id, sender_e164)
+);
+alter table public.sms_shared_stop_carries enable row level security;
+alter table public.sms_shared_stop_carries force row level security;
+revoke all on public.sms_shared_stop_carries from public, anon, authenticated, service_role;
+create trigger sms_shared_stop_carries_row_guard before update or delete on public.sms_shared_stop_carries
+  for each row execute function public.sms_platform_numbers_guard();
+create trigger sms_shared_stop_carries_truncate_guard before truncate on public.sms_shared_stop_carries
+  for each statement execute function public.sms_platform_numbers_guard();
+
 -- A studio whose own number has a keyword row (a STOP or START sent to it, or a STOP carried to it) never falls back to the shared
 -- number: STOP is per sending number, so a STOP to its own number would not block the shared one. A studio whose own number never
 -- sent or never received a keyword keeps the shared number while its approval is pending (review P1: no studio loses texting).
+-- A studio that has moved to its own number (a carry marker exists for any of its senders) never falls back either, even when that
+-- number lapses: a STOP sent to the shared number after the move is not carried at re-approval, so it must never have been possible
+-- (privacy P1, fail closed). While its own number is lapsed it sends no texts; email continues.
 create or replace function public.studio_sms_shared_fallback_refused(p_studio_id uuid)
 returns boolean
 language sql
@@ -466,6 +485,11 @@ as $$
     select 1
       from public.studio_sms_senders s
       join public.sms_keyword_events k on k.sender_e164 in (s.phone_number, s.claimed_phone_number)
+     where s.studio_id = p_studio_id)
+  or exists (
+    select 1
+      from public.studio_sms_senders s
+      join public.sms_shared_stop_carries c on c.sender_id = s.id
      where s.studio_id = p_studio_id);
 $$;
 revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from public;
@@ -474,7 +498,7 @@ revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from 
 revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from service_role;
 grant execute on function public.studio_sms_shared_fallback_refused(uuid) to service_role;
 comment on function public.studio_sms_shared_fallback_refused(uuid) is
-  'HON-93 (0427). true when any number this studio holds has a keyword row, so its texts never fall back to the shared number. service_role only.';
+  'HON-93 (0427). true when any number this studio holds has a keyword row, or the studio has moved to its own number (a carry marker), so its texts never fall back to the shared number. service_role only.';
 
 -- ---------------------------------------------------------------------------
 -- 5. A STOP carries over when a studio moves from the shared number to its own (Sam, 11 Dec 2026)
@@ -487,8 +511,9 @@ comment on function public.studio_sms_shared_fallback_refused(uuid) is
 -- Only a studio that texted before this approval carries: before its own number is approved every text it sent left from the shared
 -- number. A studio that never texted never used the shared number, and a STOP sent to Hone's number never reaches its sender. Another
 -- studio's sender is never touched. A STOP to the shared number already lifted by a START to it is not standing, so nothing carries;
--- a STOP to the shared number after the move stays the shared number's. Each (number, phone) carries once: a later re-approval never
--- re-blocks a client who has since sent START to the new number.
+-- a STOP to the shared number after the move stays the shared number's. The carry runs once per sender and number, at the move: a
+-- marker row is written with it, so a later campaign-binding refresh or re-approval carries nothing, neither a later shared-number
+-- STOP nor again a STOP the client has since lifted with a START to the new number.
 alter table public.sms_keyword_events drop constraint if exists sms_keyword_events_source_check;
 alter table public.sms_keyword_events add constraint sms_keyword_events_source_check
   check (source in ('twilio_inbound', 'legacy_row_opt_out', 'provider_21610', 'carried_from_shared'));
@@ -519,6 +544,11 @@ begin
               where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out') then
     raise exception 'sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number'
       using errcode = '55000', hint = 'legacy_stops_unattributed';
+  end if;
+  -- The move happens once per sender and number. A concurrent approval waits on the key and then carries nothing.
+  insert into public.sms_shared_stop_carries (sender_id, sender_e164) values (p_sender_id, v_phone) on conflict do nothing;
+  if not found then
+    return 0;
   end if;
   if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
     return 0;
@@ -612,7 +642,8 @@ begin
       end if;
     end loop;
   end loop;
-  foreach v_tbl in array array['public.studio_sms_pause_events', 'public.sms_platform_numbers', 'public.sms_legacy_stop_attribution'] loop
+  foreach v_tbl in array array['public.studio_sms_pause_events', 'public.sms_platform_numbers', 'public.sms_legacy_stop_attribution',
+                                'public.sms_shared_stop_carries'] loop
     foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
       if has_table_privilege(v_role, v_tbl, 'select, insert, update, delete, truncate, references, trigger') then
         raise exception '0427 self-check: % holds a privilege on %', v_role, v_tbl using errcode = 'check_violation';

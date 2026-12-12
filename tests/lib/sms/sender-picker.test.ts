@@ -78,7 +78,8 @@ describe("which provider answers: fail closed", () => {
   });
   it("the fake only when explicitly allowed, and never on a production deployment", () => {
     expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow" })).toBe("fake");
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "preview" })).toBe("fake");
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "preview" }), "a preview deployment can reach real data").toBeNull();
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "development" })).toBeNull();
     expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "production" })).toBeNull();
     expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "yes" })).toBeNull();
     expect(pickerProviderKind({})).toBeNull();

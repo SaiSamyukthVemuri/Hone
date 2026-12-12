@@ -32,7 +32,7 @@ describe("the header on a page a text links to", () => {
     expect(t).toContain("Your appointment with Northside Electro");
     expect(t).toContain(studioLinkStopLine("Northside Electro"));
     expect(studioLinkStopLine("Northside Electro")).toBe(
-      "To stop texts from Northside Electro, reply STOP to any text from Northside Electro. A STOP also stops waitlist texts from every studio that uses Hone.",
+      "To stop texts from Northside Electro, reply STOP to any text from Northside Electro. A STOP stops texts from that number only, waitlist texts included; a START to the same number turns them back on.",
     );
     expect(t).not.toContain("Northside Electrolysis");
     expect(header({ name: "Northside Electrolysis" }, "intake")).toContain("Your intake form for Northside Electrolysis");
