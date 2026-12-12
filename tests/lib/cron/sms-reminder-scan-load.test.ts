@@ -43,11 +43,11 @@ function fakeCoordinator() {
 
 const kindOf = (pass: ReminderScanPass) => (pass.endsWith("24h") ? "24h" : "2h");
 
-async function simulate(perHour: number, filterDue: boolean) {
+async function simulate(perHour: number, filterDue: boolean, zones: readonly string[] = ZONES) {
   const rows: Row[] = Array.from({ length: Math.round(48 * perHour) }, (_, i) => ({
     id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
     starts_at: new Date(T0 + Math.round((i * HOUR) / perHour)).toISOString(),
-    tz: ZONES[i % ZONES.length],
+    tz: zones[i % zones.length],
   }));
   const sends = new Map<string, number>();
   const coordinator = fakeCoordinator();
@@ -64,7 +64,7 @@ async function simulate(perHour: number, filterDue: boolean) {
         let ranges: DueStartRange[] | null = null;
         if (filterDue && pass.startsWith("sms")) {
           const key = `${pass}|${from}|${to}`;
-          if (!memo.has(key)) memo.set(key, unionDueStartRanges(ZONES.map((tz) => dueStartRanges(kindOf(pass), tz, now, from, to)!)));
+          if (!memo.has(key)) memo.set(key, unionDueStartRanges(zones.map((tz) => dueStartRanges(kindOf(pass), tz, now, from, to)!)));
           ranges = memo.get(key)!;
         }
         const or = ranges ? dueRangeFilter(ranges, q.after) : null;
@@ -118,8 +118,8 @@ describe("reminder scan under load, all four passes through the real coordinator
     const { dropped } = await simulate(50, false);
     expect(dropped.sms2h.length + dropped.sms24h.length).toBeGreaterThan(20);
   }, 120_000);
-  it("with the due-start filter, at 50 appointments an hour no due reminder in any pass is lost and none is sent twice", async () => {
-    const { due, dropped, duplicates } = await simulate(50, true);
+  it.each([["two zones", ZONES], ["one zone, so every morning and evening burst lands at once", ["America/Toronto"]]] as const)("with the due-start filter, at 50 appointments an hour (%s) no due reminder in any pass is lost and none is sent twice", async (_label, zones) => {
+    const { due, dropped, duplicates } = await simulate(50, true, zones);
     for (const pass of PASSES) expect(due[pass], pass).toBeGreaterThan(300);
     expect({ counts: counts(dropped), first: PASSES.flatMap((p) => dropped[p].slice(0, 2).map((x) => `${p} ${x}`)) }).toEqual({ counts: { email24h: 0, email2h: 0, sms24h: 0, sms2h: 0 }, first: [] });
     expect(duplicates).toEqual([]);

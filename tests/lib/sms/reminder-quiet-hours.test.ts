@@ -156,9 +156,9 @@ describe("decisions over a sequence of 15-minute scans", () => {
 });
 
 describe("every due band survives one late cron tick", () => {
-  it.each(ZONES)("%s: every reminder that is not skipped is due for at least two scans (30 minutes), unless its band runs to the appointment's start", (tz) => {
+  it.each(ZONES)("%s: every reminder that is not skipped is due for at least two scans (30 minutes), unless its band runs to the appointment's start (5-minute grid)", (tz) => {
     const short: string[] = [];
-    for (const start of sweepStarts(tz, 15)) {
+    for (const start of sweepStarts(tz, 5)) {
       for (const kind of ["24h", "2h"] as const) {
         const p = planReminderSend(kind, start, tz)!;
         if (p.reason !== "skipped_previous_evening" && p.dueUntilMs !== p.startsAtMs && p.dueUntilMs - p.dueFromMs < 30 * MIN) short.push(`${kind} ${local(start, tz)} ${p.reason} ${(p.dueUntilMs - p.dueFromMs) / MIN}m`);
