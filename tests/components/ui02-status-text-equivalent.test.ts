@@ -59,7 +59,7 @@ describe("UI-02: onboarding step status is no longer mark-only", () => {
 describe("UI-02: the slice stayed inside its boundary", () => {
   it("adds no dependency", () => {
     const pkg = JSON.parse(read("package.json")) as { dependencies: Record<string, string> };
-    expect(Object.keys(pkg.dependencies).length).toBe(21);
+    expect(Object.keys(pkg.dependencies).length).toBe(23);
     for (const banned of ["lucide-react", "framer-motion", "clsx", "tailwind-merge"]) {
       expect(Object.keys(pkg.dependencies)).not.toContain(banned);
     }

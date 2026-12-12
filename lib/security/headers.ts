@@ -13,6 +13,7 @@ const STRIPE_FRAME_SOURCES = [
   "https://hooks.stripe.com",
   "https://m.stripe.network",
 ];
+const TWILIO_COMPLIANCE_FRAME_SOURCES = ["https://inquiry.withpersona.com"];
 const STRIPE_CONNECT_SOURCES = [
   "https://api.stripe.com",
   "https://r.stripe.com",
@@ -82,7 +83,7 @@ export function buildContentSecurityPolicy(
     ...VERCEL_CONNECT_SOURCES,
   ];
 
-  const frameSrc = [...STRIPE_FRAME_SOURCES];
+  const frameSrc = [...STRIPE_FRAME_SOURCES, ...TWILIO_COMPLIANCE_FRAME_SOURCES];
 
   const workerSrc = ["'self'", "blob:"];
 

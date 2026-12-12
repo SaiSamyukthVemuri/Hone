@@ -96,6 +96,18 @@ export interface CampaignStatusReader {
   readTollfreeVerification(input: { phoneNumber: string }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>>;
 }
 
+export type TollfreeBusinessType = "sole_proprietor" | "business";
+
+export type TollfreeInquirySession = { inquiryId: string; sessionToken: string; registrationId: string | null };
+
+export interface TollfreeInquiryStarter {
+  startTollfreeInquiry(input: {
+    phoneNumber: string;
+    notificationEmail: string;
+    businessType: TollfreeBusinessType;
+  }): Promise<ProviderResult<{ session: TollfreeInquirySession }>>;
+}
+
 export type SenderNumberType = "local" | "toll_free";
 
 export type SearchNumbersInput = {

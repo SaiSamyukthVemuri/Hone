@@ -6,6 +6,7 @@ import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import type { TollfreeVerificationReading } from "@/lib/sms/provider/types";
 import { presentSenderStatus, verificationForSender, senderApproval, type StudioSmsSenderState } from "@/lib/sms/sender-status";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
+import { startTollFreeVerification } from "@/lib/sms/toll-free-verification";
 import { InMemoryProvisioningStore, type Row } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
@@ -234,6 +235,21 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(out).toMatchObject({ ok: false, result: "refused", reason: "invalid_input" });
     expect(store.live(STUDIO)).toBeUndefined();
     expect(provider.calls.purchase ?? 0).toBe(0);
+  });
+
+  it.each(["sole_proprietor", "business"] as const)("submit inside Hone (%s): the owner opens the verification form for the studio's own waiting number", async (businessType) => {
+    const chosen = await provisionTollFree();
+    const row = store.live(STUDIO)!;
+    const out = await startTollFreeVerification({
+      actor: { role: "owner", studioId: STUDIO },
+      sender: { status: row.status, phone_number: row.phoneNumber },
+      starter: provider,
+      env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
+      businessType,
+    });
+    expect(out).toMatchObject({ ok: true, sessionId: expect.any(String), sessionToken: expect.any(String) });
+    expect(provider.inquiries).toEqual([{ phoneNumber: chosen, notificationEmail: "texting-verifications@hone.test", businessType }]);
+    expect(provider.calls.testSend).toBe(0);
   });
 
   it("submit -> pending: the card says it is waiting, and a client text is skipped with no provider call", async () => {

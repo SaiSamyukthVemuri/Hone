@@ -92,6 +92,13 @@ describe("buildContentSecurityPolicy", () => {
       "https://m.stripe.network",
     );
   });
+  it("frames exactly the Twilio compliance form's production host, and adds it nowhere else", () => {
+    const csp = buildContentSecurityPolicy(PROD_ARGS);
+    expect(cspDirective(csp, "frame-src")).toBe(
+      "frame-src https://js.stripe.com https://hooks.stripe.com https://m.stripe.network https://inquiry.withpersona.com",
+    );
+    expect(csp.match(/withpersona/g)).toHaveLength(1);
+  });
   it("includes Vercel Analytics + Speed Insights for safe-route mounts", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);
     expect(cspDirective(csp, "script-src")).toContain(

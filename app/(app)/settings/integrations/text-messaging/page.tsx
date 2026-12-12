@@ -11,6 +11,8 @@ import {
 import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
 import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
+import { TollFreeVerification } from "./TollFreeVerification";
+import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility, resumableAttempt } from "@/lib/sms/sender-picker-copy";
 import { senderPricing } from "@/lib/sms/sender-pricing";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
@@ -38,6 +40,13 @@ export default async function TextMessagingSetupPage() {
     : { approval: "unknown" as const, texting: "none" as const, reason: null };
   const view = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
   const visibility = pickerVisibility(view.tone, pickerProviderKind(process.env));
+  const tollFree = smsRead.ok && smsRead.sender?.phone_number && TOLL_FREE_E164.test(smsRead.sender.phone_number) ? smsRead.sender : null;
+  const verificationOpen =
+    tollFree !== null &&
+    pickerProviderKind(process.env) !== null &&
+    (tollFree.status === "awaiting_verification" ||
+      (tollFree.status === "active" && (reading.approval === "rejected" || reading.approval === "needs_changes")));
+  const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
 
   return (
     <section className="flex flex-col gap-8">
@@ -54,6 +63,7 @@ export default async function TextMessagingSetupPage() {
         .
       </SettingsViewHeading>
       <SmsSenderStatusCard view={view} />
+      {verificationOpen ? <TollFreeVerification canSubmit={canSubmitVerification} /> : null}
       {visibility === "picker" ? <SenderPicker
           pricing={senderPricing(process.env)}
           resume={resumableAttempt(smsRead)}

@@ -351,6 +351,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     connectSenderNumberAction: "owner?(context)",
     sendTestNumberCodeAction: "owner?(context)",
     checkTestNumberCodeAction: "owner?(context)",
+    startTollFreeVerificationAction: "owner(self)",
+    refreshTollFreeVerificationAction: "owner(self)+admin",
   },
   "app/(app)/settings/studio/actions.ts": {
     setStudioManagedAppointmentsAction: "owner(self)",

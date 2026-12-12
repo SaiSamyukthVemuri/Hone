@@ -13,7 +13,12 @@ import {
 } from "@/lib/sms/test-phone-verification";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { studioSmsPaused } from "@/lib/sms/studio-pause";
-import { fakeSmsProvisioningProvider, twilioCampaignStatusReader, twilioProvisioningProvider } from "@/lib/sms/provider";
+import {
+  fakeSmsProvisioningProvider,
+  twilioCampaignStatusReader,
+  twilioProvisioningProvider,
+  twilioTollfreeInquiryStarter,
+} from "@/lib/sms/provider";
 import {
   pickerConnect,
   pickerProviderKind,
@@ -24,6 +29,9 @@ import {
 import { pickerMessage, testCodeMessage, type PickerActionState, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
 import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
+import { createClient } from "@/lib/supabase/server";
+import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
+import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/toll-free-verification";
 
 
 async function context(): Promise<PickerContext | PickerActionState> {
@@ -160,4 +168,37 @@ export async function checkTestNumberCodeAction(input: { verificationId: string;
   });
   if (!out.ok) return { ok: false, message: testCodeMessage(out) };
   return { ok: true, message: testCodeMessage({ ok: true, step: "verified" }), verificationId, verified: true };
+}
+
+export type TollFreeVerificationStart = { ok: true; sessionId: string; sessionToken: string } | { ok: false; message: string };
+
+export async function startTollFreeVerificationAction(businessType: string): Promise<TollFreeVerificationStart> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return { ok: false, message: verificationStartMessage("not_owner") };
+  const smsRead = await createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id));
+  const kind = pickerProviderKind(process.env);
+  const out = await startTollFreeVerification({
+    actor: { role: practitioner.role, studioId: studio.id },
+    sender: smsRead.ok ? smsRead.sender : null,
+    starter: kind === "live" ? twilioTollfreeInquiryStarter : kind === "fake" ? fakeSmsProvisioningProvider() : null,
+    env: process.env,
+    businessType,
+  });
+  if (!out.ok) return { ok: false, message: verificationStartMessage(out.reason) };
+  return out;
+}
+
+export async function refreshTollFreeVerificationAction(): Promise<{ ok: boolean }> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return { ok: false };
+  const kind = pickerProviderKind(process.env);
+  const reader = kind === "live" ? twilioCampaignStatusReader : kind === "fake" ? fakeSmsProvisioningProvider() : null;
+  if (!reader) return { ok: false };
+  try {
+    const out = await syncStudioCampaignBinding({ admin: createAdminClient(), provider: reader, studioId: studio.id });
+    revalidatePath("/settings/integrations/text-messaging");
+    return { ok: out.result === "recorded" };
+  } catch {
+    return { ok: false };
+  }
 }

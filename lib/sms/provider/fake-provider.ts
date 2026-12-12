@@ -5,6 +5,9 @@ import { asMessagingServiceSid } from "./types";
 import {
   type CampaignReading,
   type CampaignStatusReader,
+  type TollfreeBusinessType,
+  type TollfreeInquirySession,
+  type TollfreeInquiryStarter,
   type TollfreeVerificationReading,
   claimFriendlyName,
   providerError,
@@ -40,6 +43,7 @@ export type FakeProviderScript = {
   campaignReadFails?: ProviderErrorCode;
   tollfreeVerifications?: Record<string, TollfreeVerificationReading>;
   tollfreeReadFails?: ProviderErrorCode;
+  tollfreeInquiryFails?: ProviderErrorCode;
   searchFails?: ProviderErrorCode;
   availabilityFails?: ProviderErrorCode;
   lookupFails?: ProviderErrorCode;
@@ -86,7 +90,7 @@ const RETRYABLE: ReadonlySet<ProviderErrorCode> = new Set<ProviderErrorCode>([
   "provider_rate_limited",
 ]);
 
-export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, CampaignStatusReader {
+export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, CampaignStatusReader, TollfreeInquiryStarter {
   readonly name = "fake" as const;
 
   private readonly store = new Map<string, StoredResources>();
@@ -106,7 +110,10 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     inboundWebhook: 0,
     statusCallback: 0,
     testSend: 0,
+    tollfreeInquiry: 0,
   };
+
+  readonly inquiries: Array<{ phoneNumber: string; notificationEmail: string; businessType: TollfreeBusinessType }> = [];
 
   script: FakeProviderScript = {};
 
@@ -128,6 +135,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     for (const key of Object.keys(this.calls) as Array<keyof typeof this.calls>) {
       this.calls[key] = 0;
     }
+    this.inquiries.length = 0;
   }
 
   private fail(code: ProviderErrorCode) {
@@ -269,6 +277,18 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     this.calls.campaignRead += 1;
     if (this.script.campaignReadFails) return this.fail(this.script.campaignReadFails);
     return { ok: true, campaign: this.script.campaigns?.[input.messagingServiceSid] ?? { campaignSid: null, status: null } };
+  }
+
+  async startTollfreeInquiry(input: {
+    phoneNumber: string;
+    notificationEmail: string;
+    businessType: TollfreeBusinessType;
+  }): Promise<ProviderResult<{ session: TollfreeInquirySession }>> {
+    this.calls.tollfreeInquiry += 1;
+    if (this.script.tollfreeInquiryFails) return this.fail(this.script.tollfreeInquiryFails);
+    this.inquiries.push({ ...input });
+    const id = crypto.createHash("sha256").update(`${input.phoneNumber}:${this.calls.tollfreeInquiry}`).digest("hex").slice(0, 24);
+    return { ok: true, session: { inquiryId: `inq_fake${id}`, sessionToken: `fake-session-${id}`, registrationId: null } };
   }
 
   async readTollfreeVerification(input: {
