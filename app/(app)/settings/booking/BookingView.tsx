@@ -19,6 +19,7 @@ import {
 import { fieldControlClass } from "@/components/ui/field";
 import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
 import { studioTimezoneOptions } from "@/lib/studios/studio-timezone";
+import { timezoneOptions } from "@/lib/studios/timezone-labels";
 
 function bufferOptionLabel(minutes: number): string {
   if (minutes === 0) return "No buffer";
@@ -97,9 +98,8 @@ export async function BookingView({
             <StudioTimezoneSelect
               id="timezone-select"
               name="timezone"
-              options={studioTimezoneOptions(studio.timezone)}
+              options={timezoneOptions(studioTimezoneOptions(studio.timezone))}
               current={studio.timezone}
-              suggestBrowserTimezone
               className={fieldControlClass({ fullWidth: false })}
             />
           </div>
