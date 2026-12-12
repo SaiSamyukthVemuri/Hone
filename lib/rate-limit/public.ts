@@ -18,15 +18,19 @@ function hashId(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
 }
 
-export function clientIpFromHeaders(h: Headers): string {
-  const real = h.get("x-real-ip");
-  if (real && real.trim()) return real.trim();
-  const fwd = h.get("x-forwarded-for");
-  if (fwd) {
-    const first = fwd.split(",")[0]?.trim();
+// Security: x-forwarded-for is client-controlled; only headers the Vercel edge sets are read.
+const TRUSTED_IP_HEADERS = ["x-vercel-forwarded-for", "x-real-ip"] as const;
+
+export function clientIpFromHeaders(h: Headers): string | null {
+  for (const name of TRUSTED_IP_HEADERS) {
+    const first = h.get(name)?.split(",")[0]?.trim();
     if (first) return first;
   }
-  return "unknown_ip";
+  return null;
+}
+
+function rateLimitIp(h: Headers): string {
+  return clientIpFromHeaders(h) ?? "unknown_ip";
 }
 
 function currentEnvironment(): string {
@@ -188,7 +192,7 @@ export async function limitPublicSlots(args: {
 }): Promise<RateLimitResult> {
   const limiter = slotsLimiter();
   if (!limiter) return { allowed: true };
-  const ip = clientIpFromHeaders(args.headers);
+  const ip = rateLimitIp(args.headers);
   try {
     const { success, reset } = await limiter.limit(`${hashId(ip)}:${args.slug}`);
     if (success) return { allowed: true };
@@ -209,7 +213,7 @@ export async function limitPublicBooking(args: {
   const ipLimiter = bookIpLimiter();
   const emailLimiter = bookEmailLimiter();
   if (!ipLimiter || !emailLimiter) return { allowed: true };
-  const ip = clientIpFromHeaders(args.headers);
+  const ip = rateLimitIp(args.headers);
   try {
     const ipRes = await ipLimiter.limit(`${hashId(ip)}:${args.slug}`);
     if (!ipRes.success) {
@@ -271,7 +275,7 @@ export async function limitTokenRoute(args: {
 }): Promise<RateLimitResult> {
   const limiter = tokenLimiter(args.routeClass);
   if (!limiter) return { allowed: true };
-  const ip = clientIpFromHeaders(args.headers);
+  const ip = rateLimitIp(args.headers);
   try {
     const { success, reset } = await limiter.limit(
       `${hashId(args.token)}:${hashId(ip)}`,
@@ -360,7 +364,7 @@ async function limitIpThenEmail(
   args: { headers: Headers; email: string },
 ): Promise<RateLimitResult> {
   if (!ipLimiter || !emailLimiter) return { allowed: true };
-  const ip = clientIpFromHeaders(args.headers);
+  const ip = rateLimitIp(args.headers);
   try {
     const ipRes = await ipLimiter.limit(hashId(ip));
     if (!ipRes.success) {
@@ -503,7 +507,7 @@ export async function limitNewClientBookingWaitlist(args: {
   const ipLimiter = newClientWaitlistLimiter("ip");
   const emailLimiter = newClientWaitlistLimiter("email");
   if (!ipLimiter || !emailLimiter) return { allowed: true };
-  const ip = clientIpFromHeaders(args.headers);
+  const ip = rateLimitIp(args.headers);
   try {
     const ipRes = await ipLimiter.limit(`${hashId(ip)}:${args.studioId}`);
     if (!ipRes.success) {
@@ -547,7 +551,7 @@ async function limitPortalKey(kind: "ip" | "email", value: string): Promise<Rate
 }
 
 export function limitPortalLinkIp(headers: Headers): Promise<RateLimitResult> {
-  return limitPortalKey("ip", clientIpFromHeaders(headers));
+  return limitPortalKey("ip", rateLimitIp(headers));
 }
 
 export function limitPortalLinkRecipient(email: string): Promise<RateLimitResult> {
@@ -626,7 +630,7 @@ export async function limitWaitlistProofRequest(args: {
   const invitationLimiter = waitlistProofLimiter("invitation");
   const ipLimiter = waitlistProofLimiter("ip");
   if (!invitationLimiter || !ipLimiter) return { allowed: true };
-  const ip = clientIpFromHeaders(args.headers);
+  const ip = rateLimitIp(args.headers);
   try {
     const invRes = await invitationLimiter.limit(
       `${args.invitationId}:${args.studioId}`,
@@ -679,7 +683,7 @@ export async function limitMobileVerificationIp(
   if (!limiter) return { allowed: true };
   const routeClass = `waitlist_mobile_verification_${operation}_ip`;
   try {
-    const res = await limiter.limit(hashId(clientIpFromHeaders(args.headers)));
+    const res = await limiter.limit(hashId(rateLimitIp(args.headers)));
     if (!res.success) {
       const retry = retryAfterSeconds(res.reset);
       logRateLimitExceeded(routeClass, retry, "ip");
