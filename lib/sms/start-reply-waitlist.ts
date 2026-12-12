@@ -4,12 +4,25 @@ import { resolveHelpReplyStudio } from "./help-reply-studio";
 import { normalizePhoneForSms } from "./phone";
 import { lookupPhoneWideSuppression } from "./phone-suppression-lookup";
 import { resolveStudioSmsSender } from "./studio-sender";
+import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 
 export type WaitlistStartRead =
   | { ok: true; resumed: boolean; emailOnly: boolean; studioName: string | null }
   | { ok: false };
 
-type Row = { studio_id: unknown; phone: unknown; texts_agreed: unknown; email_only: unknown };
+type Row = { studio_id: unknown; phone: unknown; sms_consent_at: unknown; sms_opted_out_at: unknown; email_only: unknown };
+
+const timeOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
+// Constraint: the reply counts an entry as agreed by the one rule waitlist delivery uses.
+function deliveryWouldText(r: Row): boolean {
+  return (
+    waitlistSmsEligibilitySkip({
+      sms_consent_at: timeOrNull(r.sms_consent_at),
+      sms_opted_out_at: timeOrNull(r.sms_opted_out_at),
+    }) === null
+  );
+}
 
 const NOTHING: WaitlistStartRead = { ok: true, resumed: false, emailOnly: false, studioName: null };
 
@@ -25,7 +38,7 @@ export async function readWaitlistStartOutcome(admin: SupabaseClient, phone: str
         typeof r.studio_id === "string" &&
         typeof r.phone === "string" &&
         normalizePhoneForSms(r.phone) === e164 &&
-        r.texts_agreed === true,
+        deliveryWouldText(r),
     );
     if (agreed.length === 0) return NOTHING;
     const sendsFromTo = new Map<string, boolean>();
