@@ -4,18 +4,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { browserTimezone as readBrowserTimezone } from "@/lib/studios/browser-timezone";
 import { describeTimezoneChange, matchListedTimezone } from "@/lib/studios/studio-timezone";
+import { filterTimezoneOptions, type TimezoneOption } from "@/lib/studios/timezone-labels";
 
 type Props = {
   id: string;
   name: string;
-  options: string[];
+  options: TimezoneOption[];
   current: string | null;
-  suggestBrowserTimezone: boolean;
+  suggestBrowserTimezone?: boolean;
   className?: string;
 };
 
-export function StudioTimezoneSelect({ id, name, options, current, suggestBrowserTimezone, className }: Props) {
+export function StudioTimezoneSelect({ id, name, options, current, suggestBrowserTimezone = false, className }: Props) {
   const [value, setValue] = useState(current ?? "");
+  const [query, setQuery] = useState("");
   const [suggestion, setSuggestion] = useState<{ browser: string; listed: string } | null>(null);
   const select = useRef<HTMLSelectElement>(null);
   const announce = useRef(false);
@@ -23,7 +25,7 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
   useEffect(() => {
     if (!suggestBrowserTimezone) return;
     const browser = readBrowserTimezone();
-    const listed = browser ? matchListedTimezone(browser, options) : null;
+    const listed = browser ? matchListedTimezone(browser, options.map((o) => o.value)) : null;
     if (browser && listed) setSuggestion({ browser, listed });
   }, [options, suggestBrowserTimezone]);
 
@@ -33,6 +35,13 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
     select.current?.dispatchEvent(new Event("change", { bubbles: true }));
   }, [value]);
 
+  const matches = useMemo(() => filterTimezoneOptions(options, query), [options, query]);
+  const chosen = useMemo(() => options.find((o) => o.value === value) ?? null, [options, value]);
+  const listed = useMemo(
+    () => (chosen && !matches.includes(chosen) ? [chosen, ...matches] : matches),
+    [chosen, matches],
+  );
+
   const changeNotice = useMemo(
     () => (current && value && value !== current ? describeTimezoneChange(current, value, new Date()) : null),
     [current, value],
@@ -40,6 +49,20 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
 
   return (
     <div className="flex flex-col gap-1.5">
+      <input
+        type="search"
+        id={`${id}-search`}
+        aria-label="Search timezones"
+        aria-controls={id}
+        placeholder="Search by city, zone, region or abbreviation"
+        autoComplete="off"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.preventDefault();
+        }}
+        className={className}
+      />
       <select
         ref={select}
         id={id}
@@ -51,15 +74,23 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
       >
         {current ? null : (
           <option value="" disabled>
-            Choose a timezone
+            {matches.length === options.length ? "Choose a timezone" : `Choose from ${matches.length} matching`}
           </option>
         )}
-        {options.map((tz) => (
-          <option key={tz} value={tz}>
-            {tz}
+        {listed.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label} ({o.value})
           </option>
         ))}
       </select>
+      <p role="status" aria-live="polite" data-timezone-search-status className="text-xs text-muted-foreground">
+        {matches.length === 0 ? `No timezone matches \u201c${query.trim()}\u201d.` : ""}
+      </p>
+      {chosen ? (
+        <p className="text-xs text-muted-foreground">
+          Selected: {chosen.label} ({chosen.value})
+        </p>
+      ) : null}
       {suggestion && suggestion.listed !== value ? (
         <Button
           type="button"
