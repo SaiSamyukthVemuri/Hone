@@ -15,7 +15,8 @@ const PHOTOS_TAB = "app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx";
 const BILLING_TAB = "app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx";
 const HEALTH_TAB = "app/(app)/clients/[id]/_profile/tabs/HealthTab.tsx";
 const MESSAGES_TAB = "app/(app)/clients/[id]/_profile/tabs/MessagesTab.tsx";
-const TABS = [PHOTOS_TAB, BILLING_TAB, HEALTH_TAB, MESSAGES_TAB] as const;
+const SESSIONS_TAB = "app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx";
+const TABS = [PHOTOS_TAB, BILLING_TAB, HEALTH_TAB, MESSAGES_TAB, SESSIONS_TAB] as const;
 const ALL = [PROFILE, INTAKE, HISTORY, ...TABS] as const;
 const CONVERTED = [
   { file: PROFILE, href: "/sessions/new`", label: "Opening new session…", count: 1 },
@@ -25,7 +26,8 @@ const CONVERTED = [
   { file: HEALTH_TAB, href: "/edit`", label: "Opening the client editor…", count: 1 },
   { file: MESSAGES_TAB, href: "/edit`", label: "Opening the client editor…", count: 1 },
   { file: MESSAGES_TAB, href: "?tab=health`", label: "Opening Health & Forms…", count: 1 },
-  { file: PROFILE, href: "/sessions/${lastTreatment.id}`", label: "Opening session…", count: 1 },
+  { file: SESSIONS_TAB, href: "/sessions/${lastTreatment.id}`", label: "Opening session…", count: 1 },
+  { file: SESSIONS_TAB, href: "/edit`", label: "Opening the client editor…", count: 1 },
   { file: PHOTOS_TAB, href: "/images`", label: "Opening treatment photos…", count: 2 },
   { file: BILLING_TAB, href: "?view=history`", label: "Opening the statement…", count: 2 },
   { file: PROFILE, href: "/edit`", label: "Opening the client editor…", count: 2 },

@@ -41,13 +41,13 @@ export function ClientAppointmentTimeline({
 }) {
   const nowMs = Date.now();
   const groups: Group[] = [
-    { key: "upcoming", heading: "Upcoming", hint: null, rows: [] },
     {
       key: "needsCharting",
       heading: "Needs charting",
       hint: "Past appointments without a session record yet. Charting from here links the session to the appointment.",
       rows: [],
     },
+    { key: "upcoming", heading: "Upcoming", hint: null, rows: [] },
     { key: "charted", heading: "History", hint: null, rows: [] },
     { key: "cancelled", heading: "Cancelled and no-shows", hint: null, rows: [] },
     { key: "noShow", heading: "No-show", hint: null, rows: [] },

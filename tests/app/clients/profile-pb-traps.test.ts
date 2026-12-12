@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 const read = (p: string) => readFileSync(p, "utf8");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
@@ -17,9 +17,7 @@ describe("Billing is owner-only on the server (card, authorization, pricing)", (
     expect(billing).toContain("<BillingTab");
     const tab = read("app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx");
     const otherTabs = ["PhotosTab", "HealthTab", "MessagesTab", "SessionsTab"]
-      .map((f) => `app/(app)/clients/[id]/_profile/tabs/${f}.tsx`)
-      .filter((f) => existsSync(f))
-      .map(read)
+      .map((f) => read(`app/(app)/clients/[id]/_profile/tabs/${f}.tsx`))
       .join("\n");
     for (const needle of ["<PaymentMethodCard", "<AddPricingForm", "cardAuthTemplate"]) {
       expect(tab, needle).toContain(needle);
@@ -41,14 +39,19 @@ describe("Billing is owner-only on the server (card, authorization, pricing)", (
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf("getClientById("));
   });
   it("the one session price on Sessions renders only from a price the loader returned (null for a non-owner)", () => {
-    expect(tabBlock('{activeTab === "sessions" && (')).toMatch(
-      /lastTreatment\.price_paid_cents != null &&\s*` · Session price/,
+    // The Sessions body moved into SessionsTab; the sessions block mounts it with the owner flag.
+    expect(tabBlock('{activeTab === "sessions" && (')).toMatch(/^\{activeTab === "sessions" && \(\s*<SessionsTab[\s\S]*?isOwner=\{isOwner\}/);
+    expect(readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8")).toMatch(
+      /isOwner && lastTreatment\.price_paid_cents != null &&\s*` · Session price/,
     );
   });
   it("no billing control is rendered on any other tab", () => {
     for (const open of ['{activeTab === "overview" && (', '{activeTab === "messages" && (', '{activeTab === "sessions" && (']) {
       const b = tabBlock(open);
       expect(b, open).not.toMatch(/<PaymentMethodCard|<AddPricingForm|lifetimeCents/);
+    }
+    for (const f of ["MessagesTab", "SessionsTab", "HealthTab", "PhotosTab"]) {
+      expect(read(`app/(app)/clients/[id]/_profile/tabs/${f}.tsx`), f).not.toMatch(/<PaymentMethodCard|<AddPricingForm|lifetimeCents/);
     }
   });
 });

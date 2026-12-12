@@ -11,7 +11,8 @@ const CAL = read("app/(app)/calendar/page.tsx");
 const DAY = read("app/(app)/calendar/DayColumn.tsx");
 describe("3. Last session shows per-area settings (shared component)", () => {
   it("client page renders AreaSummaries (settings/probe/tolerance per area)", () => {
-    expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+    expect(readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8")).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?lastTreatmentSummary=\{lastTreatmentSummary\}/);
     const SUM = read("components/last-session-summary.tsx");
     expect(SUM).toMatch(/Settings/);
     expect(SUM).toMatch(/Probe/);

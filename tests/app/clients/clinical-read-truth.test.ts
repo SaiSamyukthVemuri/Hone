@@ -369,7 +369,9 @@ describe("the client profile preserves both session_blocks read errors", () => {
     expect(PAGE_CODE).toMatch(
       /clinicalUnavailable:\s*clinicalHistoryUnavailable \|\| intelligenceUnavailable/,
     );
-    expect(PAGE_CODE).toMatch(
+    // The Sessions block moved into SessionsTab; page.tsx hands it the same flag.
+    expect(PAGE_CODE).toMatch(/<SessionsTab[\s\S]*?clinicalHistoryUnavailable=\{clinicalHistoryUnavailable\}/);
+    expect(read("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx")).toMatch(
       /\{clinicalHistoryUnavailable \? \(\s*<ClinicalUnavailableNotice/,
     );
   });

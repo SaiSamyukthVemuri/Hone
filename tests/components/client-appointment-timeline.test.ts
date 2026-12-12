@@ -96,8 +96,10 @@ const PAGE_PATH = path.resolve(
 );
 const PAGE_SOURCE = readFileSync(PAGE_PATH, "utf8");
 describe("client profile Sessions tab embeds the appointment timeline", () => {
+  // The Sessions tab body moved into SessionsTab; page.tsx loads the rows and mounts it.
+  const TAB_SOURCE = readFileSync(path.resolve(__dirname, "../../app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx"), "utf8");
   it("imports ClientAppointmentTimeline", () => {
-    expect(PAGE_SOURCE).toMatch(
+    expect(TAB_SOURCE).toMatch(
       /import \{ ClientAppointmentTimeline \} from "@\/components\/client-appointment-timeline"/,
     );
   });
@@ -107,8 +109,11 @@ describe("client profile Sessions tab embeds the appointment timeline", () => {
     );
   });
   it("renders <ClientAppointmentTimeline> with the rows + client id", () => {
+    expect(TAB_SOURCE).toMatch(
+      /<ClientAppointmentTimeline clientId=\{clientId\} rows=\{appointmentTimeline\} \/>/,
+    );
     expect(PAGE_SOURCE).toMatch(
-      /<ClientAppointmentTimeline[\s\S]*?clientId=\{client\.id\}[\s\S]*?rows=\{appointmentTimeline\}/,
+      /<SessionsTab[\s\S]*?clientId=\{client\.id\}[\s\S]*?appointmentTimeline=\{appointmentTimeline\}/,
     );
   });
   it("no longer renders the legacy 'Visits awaiting charting' section", () => {
