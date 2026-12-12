@@ -49,7 +49,10 @@ Every release PR whose merge will not be record-only adds **one** file,
   `-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)`;
   one with neither is refused. Any schema app code uses, now or later, is
   apply-first. Migrations already on main at or below 0454 are exempt when edited,
-  even if not yet applied.
+  even if not yet applied. A file for a version that `docs/production/migration-state.json`
+  declares already applied (at or below `hosted_migration_max` at both the head and the
+  merge base, not in any `unhosted_below`, not in `hosted_without_repo_file`) is exempt too:
+  its bytes are frozen, so it cannot gain a header (operator-approved, 12 Dec 2026).
   A third value, `"deploy_first_compatible"`, goes with the header
   `-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)`
   on a NEW migration, and needs `deploy_first_compatible_proofs`:

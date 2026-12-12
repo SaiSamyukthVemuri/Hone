@@ -238,6 +238,32 @@ jobs:
             }
             return required;
           }
+          function hostedVersionsFrom(recordText, baseRecordText) {
+            const maxOf = (text) => {
+              try {
+                const max = JSON.parse(text ?? "")?.hosted_migration_max;
+                return typeof max === "string" && /^[0-9]{4}$/.test(max) ? max : null;
+              } catch {
+                return null;
+              }
+            };
+            let record;
+            try {
+              record = JSON.parse(recordText ?? "");
+            } catch {
+              return () => false;
+            }
+            const headMax = maxOf(recordText);
+            const baseMax = maxOf(baseRecordText);
+            if (!headMax || !baseMax) return () => false;
+            const max = headMax < baseMax ? headMax : baseMax;
+            const notHosted = new Set();
+            for (const entry of Array.isArray(record.hosted_out_of_order) ? record.hosted_out_of_order : []) {
+              for (const v of Array.isArray(entry?.unhosted_below) ? entry.unhosted_below : []) notHosted.add(v);
+            }
+            for (const entry of Array.isArray(record.hosted_without_repo_file) ? record.hosted_without_repo_file : []) notHosted.add(entry?.version);
+            return (version) => /^[0-9]{4}$/.test(version) && version <= max && !notHosted.has(version);
+          }
           async function checkPr(pr, base, head) {
             if (!/^[1-9][0-9]*$/.test(String(pr)) || !SHA.test(base) || !SHA.test(head) || !/^[\w.-]+\/[\w.-]+$/.test(REPO)) {
               fail("cannot identify the pull request, so the apply evidence cannot be checked");
@@ -261,6 +287,7 @@ jobs:
               fail(`${receiptFile} at ${head} is unreadable`);
             }
             if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) fail(`${receiptFile} at ${head} is not a JSON object`);
+            const isHosted = hostedVersionsFrom(await fileAt(head, "docs/production/migration-state.json"), await fileAt(mergeBase, "docs/production/migration-state.json"));
             let headerFirst = false;
             let needSms = false;
             const unordered = [];
@@ -273,7 +300,7 @@ jobs:
               if (cls === "apply_first") headerFirst = true;
               if (cls === "deploy_first_compatible") deployFirst.push(name);
               if (touchesSmsOrConsent(sql)) needSms = true;
-              if ((MIGRATION_FILE.exec(name)[1] > ORDER_RULE_CUTOFF || !before.has(name)) && !cls) unordered.push(name);
+              if ((MIGRATION_FILE.exec(name)[1] > ORDER_RULE_CUTOFF || !before.has(name)) && !isHosted(MIGRATION_FILE.exec(name)[1]) && !cls) unordered.push(name);
             }
             if (unordered.length) fail(`${q(unordered)} has no ORDER header: every new migration, and every migration above ${ORDER_RULE_CUTOFF}, states "-- ORDER: apply this BEFORE the application change ships", "${DEPLOY_FIRST_HEADER}" or "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)"`);
             for (const [name] of changed) {

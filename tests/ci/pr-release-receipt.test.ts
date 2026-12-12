@@ -16,7 +16,7 @@ type MigrationText = (p: string) => string | null;
 export function isRecordOnly(changed: string[]): boolean {
   return changed.length > 0 && changed.every((f) => RECORD_ONLY.test(f));
 }
-type Trees = { baseText?: MigrationText; baseVersionText?: (version: string) => string[]; fileAt?: MigrationText };
+type Trees = { isHosted?: (version: string) => boolean; baseText?: MigrationText; baseVersionText?: (version: string) => string[]; fileAt?: MigrationText };
 export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null, isNew: (p: string) => boolean = () => false, trees: Trees = {}): Verdict {
   if (isRecordOnly(changed)) return { ok: true };
   const file = `docs/production/pending-releases/${pr}.json`;
@@ -145,6 +145,38 @@ describe("G1: PR-time pending-release receipt", () => {
       const v = checkPrReceipt(7, [M448], r448, text("-- Late slot.\n\nbegin;\n"), () => true);
       expect(v.ok === false && v.reason).toMatch(/0448_late_slot\.sql has no ORDER header/);
       expect(checkPrReceipt(7, [M448], r448, text("-- Late slot.\n\nbegin;\n"), () => false)).toEqual({ ok: true });
+    });
+    describe("a header-less file for a version the record declares already applied (operator-approved, 12 Dec 2026)", () => {
+      const record = (over: Record<string, unknown> = {}) =>
+        JSON.stringify({
+          hosted_migration_max: "0454",
+          hosted_out_of_order: [{ version: "0454", unhosted_below: ["0447"] }],
+          hosted_without_repo_file: [{ version: "0302", apply_record: "x" }],
+          ...over,
+        });
+      const hosted = order.hostedVersionsFrom(record(), record());
+      const plain = text("-- Applied long ago.\n\nbegin;\n");
+      const verdict = (file: string, isHosted: (v: string) => boolean) =>
+        checkPrReceipt(7, [file], good({ migrations: [file], deploy_before_apply: "safe", ...why }), plain, () => true, { isHosted });
+      it("passes when its version is hosted", () => {
+        expect(verdict("supabase/migrations/0430_paid.sql", hosted)).toEqual({ ok: true });
+      });
+      it("still fails for a new file with no hosted record", () => {
+        expect(verdict("supabase/migrations/0430_paid.sql", order.hostedVersionsFrom(null, record()))).toMatchObject({ ok: false, reason: expect.stringMatching(/0430_paid\.sql has no ORDER header/) });
+      });
+      it("still fails above the hosted maximum, including the head record raising it past the merge base's", () => {
+        expect(verdict("supabase/migrations/0455_new.sql", hosted)).toMatchObject({ ok: false, reason: expect.stringMatching(/0455_new\.sql has no ORDER header/) });
+        const raised = order.hostedVersionsFrom(record({ hosted_migration_max: "0460" }), record());
+        expect(verdict("supabase/migrations/0458_new.sql", raised)).toMatchObject({ ok: false, reason: expect.stringMatching(/0458_new\.sql has no ORDER header/) });
+      });
+      it("still fails for a version declared unhosted below the maximum, or hosted without a file", () => {
+        expect(verdict("supabase/migrations/0447_pending.sql", hosted)).toMatchObject({ ok: false, reason: expect.stringMatching(/0447_pending\.sql has no ORDER header/) });
+        expect(verdict("supabase/migrations/0302_fileless.sql", hosted)).toMatchObject({ ok: false, reason: expect.stringMatching(/0302_fileless\.sql has no ORDER header/) });
+      });
+      it("an unreadable record exempts nothing", () => {
+        expect(verdict("supabase/migrations/0430_paid.sql", order.hostedVersionsFrom("{", record()))).toMatchObject({ ok: false });
+        expect(verdict("supabase/migrations/0430_paid.sql", order.hostedVersionsFrom(record(), null))).toMatchObject({ ok: false });
+      });
     });
     it("records pre-flight wiring: a new header-less 0448 in a real git diff is refused", () => {
       const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
@@ -491,6 +523,7 @@ function preflightFromGit(git: (...a: string[]) => string, number: number, baseS
   };
   const baseMigrations = (show(`${mb}:supabase/migrations`) ?? "").split("\n").filter((f) => /^[0-9]{4}_[^/]*\.sql$/.test(f));
   return checkPrReceipt(number, changed, show(`${headSha}:docs/production/pending-releases/${number}.json`), (p) => show(`${headSha}:${p}`), (p) => show(`${mb}:${p}`) === null, {
+    isHosted: order.hostedVersionsFrom(show(`${headSha}:docs/production/migration-state.json`), show(`${mb}:docs/production/migration-state.json`)),
     baseText: (p) => show(`${mb}:${p}`),
     baseVersionText: (version) => baseMigrations.filter((f) => f.startsWith(`${version}_`)).map((f) => show(`${mb}:supabase/migrations/${f}`) ?? ""),
     fileAt: (p) => show(`${headSha}:${p}`),

@@ -338,6 +338,38 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/"0455_backfill\.sql" has no ORDER header/);
   });
+  describe("a header-less file for a version the record declares already applied (operator-approved, 12 Dec 2026)", () => {
+    const M448 = "supabase/migrations/0448_late_slot.sql";
+    const state = (over: Record<string, unknown> = {}) =>
+      JSON.stringify({ hosted_migration_max: "0454", hosted_out_of_order: [], hosted_without_repo_file: [], ...over });
+    const withRecords = (headRecord: string, baseRecord: string) => ({
+      [`/git/trees/${HEAD}-prod`]: { body: { tree: [{ path: "pending-releases", type: "tree", sha: `${HEAD}-pr` }, { path: "migration-state.json", type: "blob", sha: "state-head" }] } },
+      [`/git/trees/${MB}-prod`]: { body: { tree: [{ path: "pending-releases", type: "tree", sha: `${MB}-pr` }, { path: "migration-state.json", type: "blob", sha: "state-base" }] } },
+      "/git/blobs/state-head": b64(headRecord),
+      "/git/blobs/state-base": b64(baseRecord),
+    });
+    const fx448 = (headRecord: string, baseRecord: string) => ({
+      ...pr([M448], { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M448], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }),
+      [at(M448)]: b64(PLAIN),
+      ...statusesAt(HEAD, []),
+      ...withRecords(headRecord, baseRecord),
+    });
+    it("passes when the record declares its version hosted", () => {
+      const r = gate(fx448(state(), state()));
+      expect(r.out).not.toMatch(/has no ORDER header/);
+      expect(r.code).toBe(0);
+    });
+    it("still fails when the record declares it unhosted below the maximum", () => {
+      const r = gate(fx448(state({ hosted_out_of_order: [{ version: "0454", unhosted_below: ["0448"] }] }), state()));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0448_late_slot\.sql" has no ORDER header/);
+    });
+    it("still fails above the merge base's hosted maximum", () => {
+      const r = gate(fx448(state(), state({ hosted_migration_max: "0447" })));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0448_late_slot\.sql" has no ORDER header/);
+    });
+  });
   it("a NEW header-less migration in a free slot at or below the cutoff is refused", () => {
     const M448 = "supabase/migrations/0448_late_slot.sql";
     const fx = { ...pr([M448], { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M448], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }), [at(M448)]: b64(PLAIN), ...statusesAt(HEAD, []) };

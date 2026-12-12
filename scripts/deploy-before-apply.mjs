@@ -23,6 +23,34 @@ export const APP_INDEPENDENT_HEADER = "-- ORDER: app-independent (only the datab
 export const ORDER_RULE_CUTOFF = "0454";
 const versionOf = (m) => (/(?:^|\/)([0-9]{4})_[^/]*\.sql$/.exec(m) || [])[1] ?? "9999";
 
+const hostedMaxOf = (text) => {
+  try {
+    const max = JSON.parse(text ?? "")?.hosted_migration_max;
+    return typeof max === "string" && /^[0-9]{4}$/.test(max) ? max : null;
+  } catch {
+    return null;
+  }
+};
+
+export function hostedVersionsFrom(recordText, baseRecordText) {
+  let record;
+  try {
+    record = JSON.parse(recordText ?? "");
+  } catch {
+    return () => false;
+  }
+  const headMax = hostedMaxOf(recordText);
+  const baseMax = hostedMaxOf(baseRecordText);
+  if (!headMax || !baseMax) return () => false;
+  const max = headMax < baseMax ? headMax : baseMax;
+  const notHosted = new Set();
+  for (const entry of Array.isArray(record.hosted_out_of_order) ? record.hosted_out_of_order : []) {
+    for (const v of Array.isArray(entry?.unhosted_below) ? entry.unhosted_below : []) notHosted.add(v);
+  }
+  for (const entry of Array.isArray(record.hosted_without_repo_file) ? record.hosted_without_repo_file : []) notHosted.add(entry?.version);
+  return (version) => /^[0-9]{4}$/.test(version) && version <= max && !notHosted.has(version);
+}
+
 function orderSegments(sql) {
   const text = leadingComment(sql);
   const labels = [...text.matchAll(ORDER_LABEL)];
@@ -99,7 +127,7 @@ function checkProofs(file, proofs, versions, needSms, fileAt, where) {
 }
 
 
-export function checkDeployFields(file, receipt, declared, { migrationText, isNew = () => false, baseText = () => null, baseVersionText = () => [], fileAt = () => null }) {
+export function checkDeployFields(file, receipt, declared, { migrationText, isNew = () => false, isHosted = () => false, baseText = () => null, baseVersionText = () => [], fileAt = () => null }) {
   const mode = receipt.deploy_before_apply;
   const proofs = receipt.deploy_first_compatible_proofs;
   if (!declared.length) {
@@ -119,7 +147,7 @@ export function checkDeployFields(file, receipt, declared, { migrationText, isNe
     return { ok: false, reason: `${file}: deploy_first_compatible_proofs belongs only on a receipt whose deploy_before_apply is "deploy_first_compatible"` };
   }
   const classOf = new Map(declared.map((m) => [m, orderClass(migrationText(m) ?? "")]));
-  const unordered = declared.filter((m) => (versionOf(m) > ORDER_RULE_CUTOFF || isNew(m)) && !classOf.get(m) && migrationText(m) !== null);
+  const unordered = declared.filter((m) => (versionOf(m) > ORDER_RULE_CUTOFF || isNew(m)) && !isHosted(versionOf(m)) && !classOf.get(m) && migrationText(m) !== null);
   if (unordered.length) {
     return {
       ok: false,
