@@ -11,6 +11,7 @@ drop function if exists public.record_sms_provider_stop(text, text);
 drop function if exists public.record_sms_keyword(text, text, text, text);
 drop function if exists public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[]);
 drop table if exists public.sms_stop_holds;
+drop function if exists public.sms_stop_holds_guard();
 drop table if exists public.sms_inbound_receipts;
 drop table if exists public.sms_keyword_events;
 drop function if exists public.sms_keyword_events_guard();
