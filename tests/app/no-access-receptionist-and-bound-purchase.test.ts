@@ -2,8 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // /no-access with self-serve checkout on (HON-70, Sam's rules of 6 Dec 2026).
-//  1. A receptionist always follows their role-specific invitation and Front Desk journey and is NEVER offered owner signup or payment,
-//     whatever the state of their receptionist row (active, ended, refused) or invitation (pending). A user with no studio still gets the form.
+//  1. A receptionist always follows their Front Desk journey and is NEVER offered owner signup or payment, whatever the state of their
+//     receptionist row (active, ended, refused). A pending receptionist invitation no longer blocks (Sam, 7 Dec, AUD1878-06; see below).
+//     A user with no studio still gets the form.
 //     The page reads only the signed-in user's own rows: studio_receptionists (self select, 0216) and my_pending_invitation() (0141).
 //  2. 0424 binds a first payment to the studio the operator already made for this owner (a pending OWNER invitation). The owner has no
 //     membership until they accept it, so the page stops "confirming" and sends them to /accept-invitation.
@@ -106,11 +107,13 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(await render()).not.toMatch(PURCHASE);
   });
 
-  it("a pending receptionist invitation (not yet joined, or refused by the Front Desk gate): no form", async () => {
+  // Sam, 7 Dec (AUD1878-06): a pending invitation does not block a purchase; buying cancels it (0437). Any owner can
+  // invite any address, so an invitation alone is not proof the person is a receptionist. A receptionist ROW still is.
+  it("a pending receptionist invitation: the form, with a note that buying cancels the invitation", async () => {
     S.invitation = { status: "ok", role: "receptionist", studio_name: "Twin Studio" };
     const html = await render({ plan: "solo" });
-    expect(html).not.toMatch(PURCHASE);
-    expect(html).toContain("front desk invitation");
+    expect(html).toMatch(PURCHASE);
+    expect(html).toContain("front desk invitation from a studio; buying your own studio cancels it");
   });
 
   it("several pending invitations, one of which may be a receptionist's: no form", async () => {
@@ -141,6 +144,29 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(form.replace(/<[^>]+>/g, "")).toContain("I agree to the current Terms of Service and Privacy Policy.");
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
+  });
+
+  // HON-89 (Sam, 7 Dec): the studio's country is a required choice with no default and no guess from location.
+  it("the purchase form asks Canada or United States, required, with neither chosen", async () => {
+    const html = await render({ plan: "solo" });
+    const form = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe"));
+    const radios = form.match(/<input[^>]*name="country"[^>]*>/g) ?? [];
+    expect(radios.map((r) => r.match(/value="([^"]*)"/)?.[1])).toEqual(["CA", "US"]);
+    for (const r of radios) {
+      expect(r).toMatch(/type="radio"/);
+      expect(r).toMatch(/required/);
+      expect(r).not.toMatch(/checked/);
+    }
+    const text = form.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("Where is your studio?");
+    expect(text).toContain("Canada Your clients are charged in CAD.");
+    expect(text).toContain("United States Your clients are charged in USD.");
+    expect(text).toContain("Your Hone subscription is billed in US dollars either way.");
+  });
+
+  it("a purchase refused for a missing country says why", async () => {
+    const html = await render({ plan: "solo", reason: "checkout-country" });
+    expect(html).toContain("Choose whether your studio is in Canada or the United States.");
   });
 
   it("a purchase refused for a missing acceptance says why", async () => {

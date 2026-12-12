@@ -165,6 +165,23 @@ describe("/signup for a signed-in account", () => {
 // Sam (6 Dec, #1878): the third explicit path, creating ANOTHER studio, is intentional only: a confirmation the owner must
 // tick, and a request token minted for this rendering of the choice, so a double submit or a return reuses one purchase.
 describe("/signup: create another studio", () => {
+  // HON-89 (Sam, 7 Dec): the new studio's country is asked every time, with no default; it sets the client currency.
+  it("asks Canada or United States for the new studio, required and with neither chosen", async () => {
+    S.memberships = [{ studioId: "s1", studioName: "Twin Solo Studio", role: "owner" }];
+    const html = await render({ plan: "solo" });
+    const another = html.slice(html.indexOf("Create another studio"), html.indexOf("Continue to payment for a new studio"));
+    const radios = another.match(/<input[^>]*name="country"[^>]*>/g) ?? [];
+    expect(radios.map((r) => r.match(/value="([^"]*)"/)?.[1])).toEqual(["CA", "US"]);
+    for (const r of radios) {
+      expect(r).toMatch(/type="radio"/);
+      expect(r).toMatch(/required/);
+      expect(r).not.toMatch(/checked/);
+    }
+    const text = another.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("Where is your studio?");
+    expect(text).toContain("Canada Your clients are charged in CAD.");
+    expect(text).toContain("United States Your clients are charged in USD.");
+  });
   const UUID = /name="request" value="([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})"/;
   it("offers a separate, confirmed path with its own request token and the chosen plan", async () => {
     S.memberships = [{ studioId: "s1", studioName: "Twin Solo Studio", role: "owner" }];
@@ -187,9 +204,10 @@ describe("/signup: create another studio", () => {
     ["another-confirm", "Tick the confirmation to create another studio."],
     ["another-ineligible", "This account can’t start another studio. Email hello@hone.care."],
     ["confirming-payment", "We’re confirming your payment. Your new studio appears here once it’s ready; refresh to check."],
-    ["checkout-open", "Another plan already has an open checkout. Resume that plan or try again after it expires."],
+    ["checkout-open", "You already have an open checkout for another plan or country. Resume it or try again after it expires."],
     ["checkout-unavailable", "Checkout is temporarily unavailable. Please try again."],
     ["checkout-expired", "Your previous checkout expired. Choose your plan again."],
+    ["checkout-country", "Choose whether your studio is in Canada or the United States."],
   ])("explains the %s return on the choice", async (reason, text) => {
     S.memberships = [{ studioId: "s1", studioName: "Twin Studio", role: "owner" }];
     const html = await render({ plan: "solo", reason });

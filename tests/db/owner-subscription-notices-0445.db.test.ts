@@ -16,7 +16,7 @@ async function paidOwner() {
   const user = randomUUID();
   const email = user + "@example.test";
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
-  const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','Notice studio','Test owner') as a", [user])).rows[0].a;
+  const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','Notice studio','Test owner','US') as a", [user])).rows[0].a;
   const n = randomUUID();
   const result = (
     await adminQuery("select public.apply_hone_billing_invoice($1,$2,$3,'solo',$4,$5,$6,'initial_paid',now()) as r", [

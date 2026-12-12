@@ -22,7 +22,7 @@ async function authUser() {
 
 async function attempt(plan = "solo") {
   const user = await authUser();
-  const id = (await adminQuery("select public.claim_hone_signup($1,$2,'Retention test','Owner') as r", [user, plan])).rows[0].r.id;
+  const id = (await adminQuery("select public.claim_hone_signup($1,$2,'Retention test','Owner','US') as r", [user, plan])).rows[0].r.id;
   return { user, id: id as string };
 }
 
@@ -147,7 +147,7 @@ describe("abandoned signup retention", () => {
   it("restarts the clock on a signup that is still being used", async () => {
     const a = await attempt();
     await age(a.id, 29);
-    await adminQuery("select public.claim_hone_signup($1,'solo','Retention test','Owner')", [a.user]);
+    await adminQuery("select public.claim_hone_signup($1,'solo','Retention test','Owner','US')", [a.user]);
     await purge();
     expect(await exists(a.id)).toBe(true);
     expect((await adminQuery("select last_activity_at > now()-interval '1 minute' as fresh from public.hone_signup_attempts where id=$1", [a.id])).rows[0].fresh).toBe(true);
