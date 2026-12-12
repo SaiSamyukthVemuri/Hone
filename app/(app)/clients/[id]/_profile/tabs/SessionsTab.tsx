@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import {
   AreaSummaries,
   FromLastVisitForToday,
@@ -23,6 +23,7 @@ type LastTreatment = Pick<Session, "id" | "started_at" | "modality" | "price_pai
 
 export type SessionsTabProps = {
   clientId: string;
+  timeZone: string;
   email: string | null;
   isOwner: boolean;
   formatPrice: (cents: number) => string;
@@ -40,6 +41,7 @@ export type SessionsTabProps = {
 
 export function SessionsTab({
   clientId,
+  timeZone,
   email,
   isOwner,
   formatPrice,
@@ -89,7 +91,7 @@ export function SessionsTab({
               {lastTreatment ? (
                 <>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-fg-muted">
-                    <FormattedDateTime iso={lastTreatment.started_at} />
+                    <span>{formatStudioDateTime(lastTreatment.started_at, timeZone)}</span>
                     {lastTreatmentPerformer && <span>· {lastTreatmentPerformer}</span>}
                     <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] capitalize text-fg">{lastTreatment.modality}</span>
                     {isOwner && lastTreatment.price_paid_cents != null &&
@@ -156,6 +158,7 @@ export function SessionsTab({
                 clientId={clientId}
                 sessions={walkIns}
                 practitioners={attributionRoster}
+                timeZone={timeZone}
               />
             </div>
           </details>

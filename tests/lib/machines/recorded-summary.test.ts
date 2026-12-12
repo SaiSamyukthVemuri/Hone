@@ -168,7 +168,7 @@ describe("Treatment intelligence latest setup", () => {
     const base = buildTreatmentIntelligence({ sessionsNewestFirst: sessions as never, blocks: [intelBlock("b1")] });
     const setup = latestMachineSetup(readingsFor(XCELL), MACHINE_CATALOGUE)!;
     const intel = withMachineSetups(base, new Map([["b1", setup]]));
-    const html = renderToStaticMarkup(createElement(TreatmentIntelligenceCard, { intelligence: intel, unavailable: false }));
+    const html = renderToStaticMarkup(createElement(TreatmentIntelligenceCard, { intelligence: intel, unavailable: false, timeZone: "UTC" }));
     expect(html).toContain(machineModelLabel(XCELL));
     expect(html).toContain(setup.readings[0]!.label.replace(/&/g, "&amp;"));
   });
@@ -179,7 +179,7 @@ describe("Treatment intelligence latest setup", () => {
       blocks: [intelBlock("b2", { mode: "thermo", energy_level: 11 })],
     });
     expect(withMachineSetups(base, new Map())).toBe(base);
-    const html = renderToStaticMarkup(createElement(TreatmentIntelligenceCard, { intelligence: base, unavailable: false }));
+    const html = renderToStaticMarkup(createElement(TreatmentIntelligenceCard, { intelligence: base, unavailable: false, timeZone: "UTC" }));
     expect(html).toContain("Thermolysis · EL 11");
   });
 });

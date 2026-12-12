@@ -109,6 +109,7 @@ export function HealthTab({
                     clientHasEmail={clientHasEmail}
                     linkMaybeExpired={nowMs - new Date(intake.started_at).getTime() > INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000}
                     status={computeIntakeLinkStatus(intake, nowMs)}
+                    timeZone={timeZone}
                   />
                 </div>
               )}
@@ -119,6 +120,7 @@ export function HealthTab({
               activeTemplates={consentTemplates}
               latestSignatures={latestSignatures}
               unavailable={consentUnavailable}
+              timeZone={timeZone}
             />
 
             <ProfilePanel title="Intake history" description="Previous submissions and reviews" testId="health-intake-history">

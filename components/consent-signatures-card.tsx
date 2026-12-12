@@ -6,7 +6,7 @@ import {
   consentRowState,
   summarizeConsent,
 } from "@/lib/consent/signature-status";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import { SignedConsentViewer } from "@/components/signed-consent-viewer";
 import { PROFILE_PANEL } from "@/components/profile-panel";
 import { cx } from "@/components/ui/control-base";
@@ -16,7 +16,9 @@ export function ConsentSignaturesCard({
   activeTemplates,
   latestSignatures,
   unavailable = false,
+  timeZone,
 }: {
+  timeZone: string;
   clientName: string;
   activeTemplates: Pick<
     ConsentFormTemplate,
@@ -135,7 +137,7 @@ export function ConsentSignaturesCard({
                   {sig ? (
                     <p className="text-[11px] text-neutral-500">
                       {subline}
-                      <FormattedDateTime iso={sig.signed_at} />
+                      {formatStudioDateTime(sig.signed_at, timeZone)}
                       {" · "}
                       {sig.signature_name}
                       {" · "}

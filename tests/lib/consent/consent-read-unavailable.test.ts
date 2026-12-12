@@ -52,7 +52,7 @@ describe("profile consent card", () => {
   const props = { clientName: "Synthetic", activeTemplates: [], latestSignatures: [] };
   it("unavailable shows the exact staff line and neither the empty state nor a summary", async () => {
     const { ConsentSignaturesCard } = await import("@/components/consent-signatures-card");
-    const html = renderToStaticMarkup(createElement(ConsentSignaturesCard, { ...props, unavailable: true }));
+    const html = renderToStaticMarkup(createElement(ConsentSignaturesCard, { ...props, unavailable: true, timeZone: "UTC" }));
     expect(html).toContain("consent-forms-unavailable");
     expect(html).toContain(STAFF);
     expect(html).not.toContain("No active consent forms");

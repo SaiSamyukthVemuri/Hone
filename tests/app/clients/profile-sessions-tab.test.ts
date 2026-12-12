@@ -34,6 +34,7 @@ const row = (id: string, offsetDays: number, extra: Record<string, unknown> = {}
 
 const base: Props = {
   clientId: "c1",
+  timeZone: "UTC",
   email: null,
   isOwner: true,
   formatPrice: (cents) => `$${(cents / 100).toFixed(2)}`,
