@@ -136,4 +136,10 @@ test("an old saved card is charged from Dashboard checkout before charting: one 
   await expect(page).toHaveURL(new RegExp(`/clients/${seed.clientId}/sessions/${chartId}$`));
   expect((await linkedCharts()).map((c) => c.id)).toEqual([chartId]);
   expect((await attempts()).map((a) => a.session_id)).toEqual([chartId]);
+  // The reopened chart is this client's first session, so the next visit's chart and its booking email both say session 2.
+  await expect(page.getByText(/(First electrolysis session|Electrolysis session 1) for /)).toBeVisible();
+  // One treatment-history entry for the visit: the client has exactly one live chart.
+  expect((await adminQuery(
+    `select count(*)::int n from public.sessions where studio_id = $1 and client_id = $2 and deleted_at is null`, [seed.studioId, seed.clientId],
+  )).rows[0].n).toBe(1);
 });

@@ -265,22 +265,25 @@ export async function getAppointmentPaymentStates(
     pending.catch(() => undefined);
   }
 
+  // Constraint: deleted charts are read too, so card money on a deleted chart still counts for its visit.
   const { data: sessionRows, error: sessionError } = await supabase
     .from("sessions")
-    .select("id, appointment_id")
+    .select("id, appointment_id, deleted_at")
     .eq("studio_id", studioId)
-    .in("appointment_id", ids)
-    .is("deleted_at", null);
+    .in("appointment_id", ids);
 
   const sessionToAppt = new Map<string, string>();
+  const deletedCharts = new Set<string>();
   const apptHasSession = new Set<string>();
   for (const s of (sessionRows ?? []) as Array<{
     id: string;
     appointment_id: string | null;
+    deleted_at?: string | null;
   }>) {
     if (!s.appointment_id) continue;
     sessionToAppt.set(s.id, s.appointment_id);
-    apptHasSession.add(s.appointment_id);
+    if (s.deleted_at != null) deletedCharts.add(s.id);
+    else apptHasSession.add(s.appointment_id);
   }
 
   let attemptsUntrusted = false;
@@ -311,6 +314,10 @@ export async function getAppointmentPaymentStates(
     }>) {
       const apptId = sessionToAppt.get(a.session_id);
       if (!apptId) continue;
+      if (deletedCharts.has(a.session_id)) {
+        if (a.status !== "succeeded" && a.status !== "pending_stripe") continue;
+        apptHasSession.add(apptId);
+      }
       const bucket = attemptsByAppt.get(apptId) ?? [];
       bucket.push({
         status: a.status,

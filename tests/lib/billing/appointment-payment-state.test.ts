@@ -348,3 +348,36 @@ describe("HON-65: the attempts read has a fixed order", () => {
     }
   });
 });
+describe("HON-255: a visit whose paid chart was deleted still reads paid", () => {
+  function deletedChart(over: Record<string, unknown>, newChart = false) {
+    scenario([]);
+    h.rows.sessions = [
+      { id: "chart-deleted", appointment_id: APPT, studio_id: STUDIO, deleted_at: "2026-12-12T16:00:00.000Z" },
+      ...(newChart ? [{ id: "chart-new", appointment_id: APPT, studio_id: STUDIO, deleted_at: null }] : []),
+    ];
+    h.rows.payment_charge_attempts = [{
+      id: "att-deleted", session_id: "chart-deleted", studio_id: STUDIO, charge_reason: "session_payment",
+      stripe_livemode: true, status: "succeeded", refund_status: null, amount_cents: 5000, refund_amount_cents: null, ...over,
+    }];
+  }
+  it("a succeeded card charge on a deleted chart reads paid, with or without a new chart", async () => {
+    deletedChart({});
+    expect(await state()).toBe("paid");
+    deletedChart({}, true);
+    expect(await state()).toBe("paid");
+  });
+  it("a charge in flight on a deleted chart reads processing", async () => {
+    deletedChart({ status: "pending_stripe" });
+    expect(await state()).toBe("processing");
+  });
+  it("a deleted chart holding only a prepared or failed attempt still reads as having no chart", async () => {
+    deletedChart({ status: "ready" });
+    expect(await state()).toBe("no_session");
+    deletedChart({ status: "failed" });
+    expect(await state()).toBe("no_session");
+  });
+  it("test-mode money on a deleted chart does not make a live visit paid", async () => {
+    deletedChart({ stripe_livemode: false });
+    expect(await state()).toBe("no_session");
+  });
+});
