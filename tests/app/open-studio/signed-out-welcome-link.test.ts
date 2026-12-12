@@ -24,12 +24,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (S.jar.has(name) ? { name, value: S.jar.get(name) } : undefined),
     delete: (name: string) => S.jar.delete(name),
     set: () => undefined,
   }),
-  headers: async () => new Headers(),
 }));
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: vi.fn() }));
