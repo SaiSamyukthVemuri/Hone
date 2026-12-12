@@ -38,7 +38,7 @@ export function RememberToday({
           <ClinicalUnavailableNotice testId="remember-today-unavailable" />
         ) : !briefing.hasHistory ? (
           <p className="text-blue-900/70 dark:text-blue-200/70">
-            No charted treatment history yet.
+            No next-visit reminder yet. It comes from the last charted treatment.
           </p>
         ) : briefing.remember.hasNotes ? (
           <>
