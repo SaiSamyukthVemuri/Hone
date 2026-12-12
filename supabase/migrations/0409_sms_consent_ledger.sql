@@ -13,11 +13,21 @@
 --      covered by construction: the new number has no rows.
 --   3. record_sms_consent: the ONE writer (SECURITY DEFINER, service_role only). Studio members, anon and authenticated cannot create
 --      consent (no table privilege, RLS forced, no policy; 0211's guard on clients is untouched and keeps its intent).
---   4. NO backfill (Sam, 4 Dec 2026). A consent is sendable only when it carries the phone AND the wording text and version the client
---      agreed to. A consent recorded only on clients.sms_consent_at has none of these, so it is NOT copied here and is NOT sendable: the
---      send-time verdict answers `needs_fresh_consent` for it (0410 facts, lib/sms/consent-ledger.ts). The old rows are neither deleted
---      nor rewritten. Fresh consent comes from the booking form (an existing client may tick the box again); an email re-consent request
---      is a follow-up PR.
+--   4. Existing valid recorded consent carries over, with no expiry (Sam, 11 Dec 2026, option A; replaces the 4 Dec no-backfill rule and
+--      the 60-day grace window). "Valid recorded consent" is exactly a public.clients row with:
+--        sms_consent_at IS NOT NULL and sms_consent_source = 'public_booking'  -- 0211's census: the booking form (0204 command, or the
+--                                                                               -- booking action's stamp) is the only writer of client consent;
+--                                                                               -- 'practitioner' and 'import' were never written and are not carried
+--        sms_opted_out_at IS NULL and sms_opt_out_source IS NULL               -- no STOP and no withdrawal on the row
+--        sms_normalized_phone(phone) IS NOT NULL                               -- a sendable number on the row
+--        and NO opted-out client row or waitlist entry, at any studio, for the same normalized phone (a STOP or a withdrawal anywhere
+--        for that phone blocks today, phone-wide; consent is never created over it).
+--      Each such row gets one ledger row per purpose (appointment_confirmations and appointment_reminders: both booking checkbox labels,
+--      before and after #1689, read "Text me appointment confirmations and reminders"), at the client's studio, for the phone on the row
+--      at apply time (no client phone history exists), source 'legacy_client_row', created_at = the row's sms_consent_at, unverified.
+--      The wording text says it was carried over; it does not claim to be the verbatim text the client saw. Deterministic (no now()),
+--      and idempotent (a client that already has a legacy row gets none). The client rows are neither changed nor deleted. Any other
+--      row-only consent stays unsendable (`needs_fresh_consent`).
 --
 -- Ported from draft #1718 (0368): the append-only guard pattern, the revoke-then-grant pattern and the in-file self-check. NOT ported:
 -- clients.sms_consent_phone, its binding trigger and the clients_sms_permission_guard rewrite (a ledger keyed by phone makes them
@@ -25,8 +35,8 @@
 --
 -- Reads (the send-time facts) are 0410's sms_send_permission_facts.
 --
--- OWNERSHIP. Runs as the migration owner. Creates one type, one table, two functions and two triggers; reads no existing table and
--- changes no existing row.
+-- OWNERSHIP. Runs as the migration owner. Creates one type, one table, two functions and two triggers; reads clients and
+-- new_client_waitlist_entries for the carry-over and changes no existing row.
 -- ROLLBACK: supabase/rollbacks/0409_sms_consent_ledger.down.sql (after 0410's down file).
 -- ===========================================================================
 begin;
@@ -55,7 +65,7 @@ create table if not exists public.sms_consent_events (
   client_id       uuid not null references public.clients (id) on delete cascade,
   phone_e164      text not null check (phone_e164 ~ '^\+[0123456789]{8,15}$'),
   purpose         public.sms_consent_purpose not null,
-  source          text not null check (source = 'public_booking'),
+  source          text not null check (source in ('public_booking', 'legacy_client_row')),
   -- The exact wording the client saw, and its version. Required: a consent without them is not a consent here.
   wording_text    text not null check (length(wording_text) between 1 and 4000),
   wording_version text not null check (wording_version ~ '^[a-z0-9_]{1,64}$'),
@@ -172,7 +182,37 @@ comment on function public.record_sms_consent(uuid, uuid, text, public.sms_conse
   'Records a client''s SMS consent for each purpose, bound to the studio and to the client''s own stored number (normalized), with the exact wording and version. Append-only. Server path (service_role) only.';
 
 -- ---------------------------------------------------------------------------
--- 4. In-file self-check: grants exactly as stated, and nothing was backfilled.
+-- 4. Existing valid recorded consent carries over (option A; the definition is in the header, item 4).
+-- ---------------------------------------------------------------------------
+insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version, created_at)
+select c.id_studio, c.id, c.e164, p.purpose, 'legacy_client_row',
+       'Carried over from the client record (clients.sms_consent_at, source public_booking): agreed on the booking form to appointment confirmations and reminders.',
+       'legacy_client_row_v1', c.sms_consent_at
+  from (
+    select c.id, c.studio_id as id_studio, public.sms_normalized_phone(c.phone) as e164, c.sms_consent_at
+      from public.clients c
+     where c.sms_consent_at is not null
+       and c.sms_consent_source = 'public_booking'
+       and c.sms_opted_out_at is null
+       and c.sms_opt_out_source is null
+  ) c
+  cross join (values ('appointment_confirmations'::public.sms_consent_purpose), ('appointment_reminders'::public.sms_consent_purpose)) p (purpose)
+ where c.e164 is not null
+   and not exists (
+     select 1 from public.clients o
+      where (o.sms_opted_out_at is not null or o.sms_opt_out_source is not null)
+        and public.sms_normalized_phone(o.phone) = c.e164)
+   and not exists (
+     select 1 from public.new_client_waitlist_entries w
+      where (w.sms_opted_out_at is not null or w.sms_opt_out_source is not null)
+        and public.sms_normalized_phone(w.phone) = c.e164)
+   and not exists (
+     select 1 from public.sms_consent_events e
+      where e.client_id = c.id and e.source = 'legacy_client_row')
+ order by c.id, p.purpose;
+
+-- ---------------------------------------------------------------------------
+-- 5. In-file self-check: grants exactly as stated, and the carry-over is exactly the definition.
 -- ---------------------------------------------------------------------------
 do $$
 declare
@@ -192,8 +232,37 @@ begin
       raise exception '0409 self-check: % holds a privilege on sms_consent_events', v_role using errcode = 'check_violation';
     end if;
   end loop;
-  if exists (select 1 from public.sms_consent_events) then
-    raise exception '0409 self-check: the ledger starts empty (no legacy consent is copied)' using errcode = 'check_violation';
+  if exists (select 1 from public.sms_consent_events where source <> 'legacy_client_row') then
+    raise exception '0409 self-check: the only rows before any booking are carried-over consents' using errcode = 'check_violation';
+  end if;
+  if exists (
+    select 1 from public.sms_consent_events e
+      join public.clients c on c.id = e.client_id
+     where c.sms_opted_out_at is not null or c.sms_opt_out_source is not null or c.sms_consent_source is distinct from 'public_booking'
+        or c.sms_consent_at is distinct from e.created_at or c.studio_id <> e.studio_id
+        or public.sms_normalized_phone(c.phone) is distinct from e.phone_e164
+        or exists (select 1 from public.clients o where (o.sms_opted_out_at is not null or o.sms_opt_out_source is not null)
+                                                    and public.sms_normalized_phone(o.phone) = e.phone_e164)
+        or exists (select 1 from public.new_client_waitlist_entries w where (w.sms_opted_out_at is not null or w.sms_opt_out_source is not null)
+                                                                       and public.sms_normalized_phone(w.phone) = e.phone_e164)
+  ) then
+    raise exception '0409 self-check: a carried-over consent falls outside the definition' using errcode = 'check_violation';
+  end if;
+  if exists (
+    select 1 from public.clients c
+     where c.sms_consent_at is not null and c.sms_consent_source = 'public_booking'
+       and c.sms_opted_out_at is null and c.sms_opt_out_source is null
+       and public.sms_normalized_phone(c.phone) is not null
+       and not exists (select 1 from public.clients o where (o.sms_opted_out_at is not null or o.sms_opt_out_source is not null)
+                                                       and public.sms_normalized_phone(o.phone) = public.sms_normalized_phone(c.phone))
+       and not exists (select 1 from public.new_client_waitlist_entries w where (w.sms_opted_out_at is not null or w.sms_opt_out_source is not null)
+                                                                          and public.sms_normalized_phone(w.phone) = public.sms_normalized_phone(c.phone))
+       and not exists (select 1 from public.sms_consent_events e where e.client_id = c.id)
+  ) then
+    raise exception '0409 self-check: a client with valid recorded consent was not carried over' using errcode = 'check_violation';
+  end if;
+  if exists (select e.client_id from public.sms_consent_events e group by e.client_id having count(*) <> 2) then
+    raise exception '0409 self-check: each carried-over client has exactly one row per purpose' using errcode = 'check_violation';
   end if;
 end $$;
 

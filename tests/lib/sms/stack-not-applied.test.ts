@@ -7,8 +7,9 @@ import { send24hReminderSmsToClient, sendBookingConfirmationSmsToClient } from "
 import { pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pages";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 
-// Review P1 (deploy before apply). Expected PostgREST shapes for a chain without 0409/0410, to be confirmed by capture on an owned stack at
-// main's chain; a function that exists but is called with other argument names comes back as the same code WITH a hint naming it.
+// Review P1 (deploy before apply). absentFn is the shape PostgREST 12 returned for each stack function on an owned stack at main's chain
+// (0454), captured 11 Dec. An EXISTING function called with unknown argument names returns the same shape with hint null, so absence is only
+// read for #1941's own argument set, which later migrations keep callable (tests/db/sms-stack-not-applied.db.test.ts pins both).
 const absentFn = (fn: string) => ({
   code: "PGRST202",
   details: `Searched for the function public.${fn} with parameters p_phone, p_studio_id or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.`,

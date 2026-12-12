@@ -40,7 +40,7 @@ export type SmsPermissionFacts = {
 };
 
 export type SmsVerdictReason = "invalid_phone" | "stopped" | "needs_fresh_consent" | "no_consent_for_purpose";
-export type SmsVerdict = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason };
+export type SmsVerdict = { ok: true } | { ok: false; reason: SmsVerdictReason };
 
 function ms(iso: string | null): number | null {
   if (iso === null) return null;
@@ -97,14 +97,14 @@ export function rowStopStands(keywords: ReadonlyArray<SenderKeywordFacts>, sende
 
 export function smsSendVerdict(
   facts: SmsPermissionFacts,
-  input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null; legacyGrace?: boolean },
+  input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null },
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
   if (stopBlocks(facts.keywords, input.sender)) return { ok: false, reason: "stopped" };
   if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) return { ok: true };
   if (facts.purposes.length === 0 && facts.unwordedConsent) {
-    return input.legacyGrace === true ? { ok: true, grace: true } : { ok: false, reason: "needs_fresh_consent" };
+    return { ok: false, reason: "needs_fresh_consent" };
   }
   return { ok: false, reason: "no_consent_for_purpose" };
 }

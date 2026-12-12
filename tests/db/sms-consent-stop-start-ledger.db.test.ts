@@ -434,7 +434,7 @@ describe("Sam's rulings of 4 Dec 2026 (second round)", () => {
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: true });
   });
 });
-describe("old consent is not sendable (Sam, 4 Dec 2026), and its rows are left as they were", () => {
+describe("a row-only consent the 0409 carry-over did not cover (one written after apply) is not sendable, and its rows are left as they were", () => {
   it("count impact: three row-only consents need a fresh opt-in, one worded consent sends; the rows are unchanged", async () => {
     const studio = await seedStudio("sms-ledger-legacy");
     const legacy = [await client(studio, { legacyConsent: true }), await client(studio, { legacyConsent: true }), await client(studio, { legacyConsent: true })];

@@ -2,7 +2,6 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
-import { legacyConsentGrace } from "./legacy-consent-grace";
 import { smsStackObjectAbsent } from "./stack-objects";
 import {
   SMS_CONSENT_PURPOSES,
@@ -41,7 +40,7 @@ export async function readSmsPermissionFacts(
   }
 }
 
-export type AppointmentSmsPermission = { ok: true; grace?: true; notApplied?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
+export type AppointmentSmsPermission = { ok: true; notApplied?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
 
 export function appointmentSendVerdict(
   facts: SmsPermissionFacts,
@@ -50,15 +49,12 @@ export function appointmentSendVerdict(
     purpose: SmsConsentPurpose;
     sender: string | null;
     rowStopAt: string | null;
-    rowConsentAt: string | null;
-    now?: Date;
   },
 ) {
   return smsSendVerdict(facts, {
     purpose: input.purpose,
     sender: input.sender,
     rowStopAt: input.rowStopAt,
-    legacyGrace: legacyConsentGrace(process.env, input.studioId, input.now ?? new Date(), input.rowConsentAt),
   });
 }
 
@@ -88,11 +84,9 @@ export async function checkAppointmentSmsPermission(
         purpose,
         sender: input.sender === undefined ? currentSmsSender() : input.sender,
         rowStopAt: input.rowStopAt ?? null,
-        rowConsentAt: input.rowConsentAt,
       });
   const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
   if (verdict.ok && verdict.notApplied) console.log(JSON.stringify({ event: "sms_stack_not_applied_send", ...line }));
-  if (verdict.ok && verdict.grace) console.log(JSON.stringify({ event: "sms_legacy_consent_grace_send", ...line }));
   if (!verdict.ok) console.log(JSON.stringify({ event: "sms_send_permission_skip", reason: verdict.reason, ...line }));
   return verdict;
 }
@@ -221,7 +215,7 @@ export async function readTextingResumes(
       if (!facts.ok) return { ok: false };
       if (rowStopStands(facts.facts.keywords, sender, rowStopAt)) rowStampStands = true;
       for (const purpose of SMS_CONSENT_PURPOSES) {
-        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt, rowConsentAt: row.sms_consent_at }).ok) {
+        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) {
           resumes = true;
         }
       }
