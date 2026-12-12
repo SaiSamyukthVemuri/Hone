@@ -16,9 +16,10 @@ const raw = (version: string | undefined, over: Record<string, unknown> = {}) =>
   ...over,
 });
 const verdict = (f: SmsPermissionFacts | null) => smsSendVerdict(f!, { purpose: "appointment_reminders", sender: A });
-describe("renewal of consent given under wording that named Hone as the sender", () => {
-  it("v2 is in the renewal list by default; v3 (current) is not", () => {
-    expect(RENEWAL_REQUIRED_VERSIONS).toContain(APPOINTMENT_SMS_CONSENT_VERSION_V2);
+describe("renewal of consent given under earlier wording", () => {
+  it("no version needs renewal: v2 was only #1941's booking form, and those consents stay valid", () => {
+    expect(RENEWAL_REQUIRED_VERSIONS).toEqual([]);
+    expect(RENEWAL_REQUIRED_VERSIONS).not.toContain(APPOINTMENT_SMS_CONSENT_VERSION_V2);
     expect(RENEWAL_REQUIRED_VERSIONS).not.toContain(APPOINTMENT_SMS_CONSENT_VERSION);
   });
   it("the parser reads last_version per purpose", () => {
@@ -26,12 +27,12 @@ describe("renewal of consent given under wording that named Hone as the sender",
     expect(parseSmsPermissionFacts(raw("appointment_sms_consent_v2", {}))).not.toBeNull();
     expect(parseSmsPermissionFacts(raw(42 as unknown as string)), "a non-string version is malformed").toBeNull();
   });
-  it("a latest consent under v2 pauses with needs_renewed_consent; under v3 it sends", () => {
-    expect(verdict(parseSmsPermissionFacts(raw("appointment_sms_consent_v2")))).toEqual({ ok: false, reason: "needs_renewed_consent" });
+  it("a latest consent under v2 or v3 sends", () => {
+    expect(verdict(parseSmsPermissionFacts(raw("appointment_sms_consent_v2")))).toEqual({ ok: true });
     expect(verdict(parseSmsPermissionFacts(raw("appointment_sms_consent_v3")))).toEqual({ ok: true });
   });
-  it("a facts payload without last_version (a reader older than 0426) fails closed for renewal", () => {
-    expect(verdict(parseSmsPermissionFacts(raw(undefined)))).toEqual({ ok: false, reason: "needs_renewed_consent" });
+  it("a facts payload without last_version (a reader older than 0426) is no renewal decision: it sends", () => {
+    expect(verdict(parseSmsPermissionFacts(raw(undefined)))).toEqual({ ok: true });
   });
   it("a STOP still outranks renewal", () => {
     const f = parseSmsPermissionFacts(raw("appointment_sms_consent_v2", { keywords: [{ sender: A, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null }] }));
