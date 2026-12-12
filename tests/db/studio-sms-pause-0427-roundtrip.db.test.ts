@@ -1,16 +1,14 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { adminTx, closePool, type UserQuery } from "./helpers/harness";
-const root = join(__dirname, "..", "..", "supabase");
-const read = (p: string) => readFileSync(join(root, p), "utf8");
+const read = (p: string) => readFileSync(p, "utf8");
 // Each file opens and commits its own transaction; the round trip runs inside one test transaction and rolls back, so the stack keeps
 // every migration after 0427.
 const inner = (sql: string) => sql.replace(/^begin;$/m, "").replace(/^commit;$/m, "");
-const UP = inner(read("migrations/0427_studio_sms_pause_and_shared_sender_stops.sql"));
-const DOWN = inner(read("rollbacks/0427_studio_sms_pause_and_shared_sender_stops.down.sql"));
+const UP = inner(read("supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql"));
+const DOWN = inner(read("supabase/rollbacks/0427_studio_sms_pause_and_shared_sender_stops.down.sql"));
 // Later migrations that build on 0427's objects are rolled back first, newest first, as an operator would.
-const LATER_DOWNS: string[] = ["rollbacks/0458_studio_sms_toll_free_approval.down.sql"];
+const LATER_DOWNS: string[] = ["supabase/rollbacks/0458_studio_sms_toll_free_approval.down.sql"];
 const ROLLBACK = new Error("rollback");
 const inTx = async (fn: (q: UserQuery) => Promise<void>) => {
   await expect(
