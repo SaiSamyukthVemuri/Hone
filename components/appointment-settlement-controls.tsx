@@ -38,6 +38,7 @@ type Props = {
   settledId?: string | null;
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
+  settledSubtotalCents?: number | null;
   defaultAmountCents?: number | null;
   onRecorded?: () => void | Promise<void>;
 };
@@ -58,6 +59,7 @@ export function AppointmentSettlementControls({
   settledId = null,
   settledAmountCents = null,
   settledQuotedCents = null,
+  settledSubtotalCents = null,
   defaultAmountCents = null,
   onRecorded,
 }: Props) {
@@ -95,11 +97,12 @@ export function AppointmentSettlementControls({
         )}
         {typeof settledAmountCents === "number" &&
           (() => {
-            const cover = settlementCoverage(settledMethod, settledAmountCents, settledQuotedCents);
+            const cover = settlementCoverage(settledMethod, settledAmountCents, settledQuotedCents, settledSubtotalCents);
             return cover.kind === "part" ? (
               <p className="mt-1 font-medium">
                 Part paid {"·"} {formatCadFromCents(cover.shortfallCents)} still owed of{" "}
                 {formatCadFromCents(cover.quotedCents)}
+                {cover.beforeTax ? " before tax" : ""}
               </p>
             ) : null;
           })()}

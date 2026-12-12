@@ -3,6 +3,8 @@ import { BilledPaymentEntry, billedEntryState } from "@/components/billed-paymen
 import { CheckoutButton } from "@/components/checkout-button";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
+import { REFUND_PENDING_LABEL } from "@/lib/billing/visit-money";
+import { REFUND_ACTION_HEADING, REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
 const SETTLED_LABEL: Partial<Record<AppointmentPaymentState, string>> = {
   settled_cash: "Paid \u00b7 cash",
@@ -25,10 +27,17 @@ type AppointmentCheckoutProps = {
   dashboardCardOnFile?: CardOnFileStatus | null;
   buttonClassName?: string;
   billed?: boolean;
+  refundReviewedNote?: string | null;
 };
 
-export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, buttonClassName, ...visit }: AppointmentCheckoutProps) {
-  const outcome = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} />;
+export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, buttonClassName, refundReviewedNote, ...visit }: AppointmentCheckoutProps) {
+  const decided = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} />;
+  const outcome = refundReviewedNote && visit.paymentState !== "refund_needs_review" ? (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {decided}
+      <span data-testid="appointment-payment-refund-reviewed" className="text-xs text-neutral-600 dark:text-neutral-400">{refundReviewedNote}</span>
+    </span>
+  ) : decided;
   if (dashboardStartsAt && (visit.status === "confirmed" || visit.status === "completed")) {
     return (
       <DashboardCheckoutEntry
@@ -56,7 +65,7 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
     paymentState === "refunded" ||
     paymentState === "refunded_full"
   ) {
-    const label = paymentState === "paid" ? "Paid" : "Refunded";
+    const label = paymentState === "paid" ? "Paid" : paymentState === "refunded" ? "Partly refunded" : "Refunded";
     const badge = (
       <span
         data-testid={`appointment-payment-${paymentState}`}
@@ -102,6 +111,28 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
           className={buttonClassName}
           variant="compact"
         />
+      </span>
+    );
+  }
+
+  if (paymentState === "refund_pending") {
+    return (
+      <span
+        data-testid="appointment-payment-refund_pending"
+        className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+      >
+        {REFUND_PENDING_LABEL}
+      </span>
+    );
+  }
+
+  if (paymentState === "refund_action" || paymentState === "refund_needs_review") {
+    return (
+      <span
+        data-testid={`appointment-payment-${paymentState}`}
+        className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+      >
+        {paymentState === "refund_action" ? REFUND_ACTION_HEADING : REFUND_REVIEW_HEADING}
       </span>
     );
   }

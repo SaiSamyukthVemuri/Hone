@@ -8,33 +8,13 @@ import {
   PRE_CLAIM_READS,
 } from "@/lib/sms/provider/fenced";
 
-// COMMS-01B — THE LEASE-FENCING FAMILY GUARD.
-//
-// Three consecutive reviews found the same defect wearing three faces:
-//   1. the purchase was fenced; the ADOPTED path was not;
-//   2. provider mutations were fenced; the finalize-error WRITE was not;
-//   3. a write's `lease_lost` answer was discarded and a stale provider error
-//      reported over it.
-//
-// Each was fixed where it was found, and that was the mistake: fencing was a
-// RULE THE CALLER HAD TO REMEMBER, applied by hand at each await. A rule you
-// have to remember is one that is eventually forgotten.
-//
-// An earlier revision of this file guarded that rule by measuring the LINE
-// DISTANCE between a fence and the call it protected. That guard is gone, and
-// so is what it guarded: the fence is now a TYPE (lib/sms/provider/fenced.ts).
-// The orchestration receives a provider that cannot perform an unfenced
-// effect, so there is no longer a call site at which to forget, and no
-// heuristic needed to check one.
-//
-// What remains genuinely un-structural, and is therefore guarded here:
-//
-//   A. the CLASSIFICATION must stay exhaustive -- a new port method that is
-//      neither mutating nor read-only would slip through the wrapper;
+// Lease-fencing family guard. The fence is a TYPE (lib/sms/provider/fenced.ts): the orchestration receives a provider
+// that cannot perform an unfenced effect. What remains un-structural, and is guarded here:
+//   A. the CLASSIFICATION must stay exhaustive: a new port method that is neither mutating nor read-only would slip
+//      through the wrapper;
 //   B. the orchestration must not reach PAST the wrapper to the raw provider;
-//   C. no authoritative write may DISCARD its result, because the database's
-//      `lease_lost` outranks whatever this worker was about to say. TypeScript
-//      cannot express "you must inspect this return value".
+//   C. no authoritative write may DISCARD its result, because the database's `lease_lost` outranks whatever this
+//      worker was about to say. TypeScript cannot express "you must inspect this return value".
 
 const ROOT = path.resolve(__dirname, "../..");
 const ORCHESTRATION = "lib/sms/provisioning.ts";
@@ -63,9 +43,7 @@ const LINES = SRC.split("\n");
  */
 const PROVISION_BODY = SRC.slice(SRC.indexOf("export async function provisionStudioSmsSender"));
 
-// ---------------------------------------------------------------------------
 // A. The classification is exhaustive
-// ---------------------------------------------------------------------------
 
 describe("A — every provider port method is classified", () => {
   it("the three groups are disjoint", () => {
@@ -119,9 +97,7 @@ describe("A — every provider port method is classified", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // B. The orchestration cannot reach past the fence
-// ---------------------------------------------------------------------------
 
 describe("B — the raw provider is unreachable after the fence is built", () => {
   it("builds the fenced provider exactly once", () => {
@@ -146,9 +122,7 @@ describe("B — the raw provider is unreachable after the fence is built", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
 // C. No authoritative write discards its result
-// ---------------------------------------------------------------------------
 
 describe("C — the database's verdict is always read", () => {
   const AUTHORITATIVE_WRITES = ["finalize", "fail"] as const;

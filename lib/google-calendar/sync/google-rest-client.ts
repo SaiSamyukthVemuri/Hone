@@ -60,6 +60,7 @@ export type GoogleRestClient = {
 };
 
 type RawResponse = {
+  ok: true;
   status: number;
   retryAfterHeader: string | null;
   parsedBody: unknown;
@@ -71,10 +72,11 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const now = opts.now ?? Date.now;
 
-  async function request(url: string, init: RequestInit): Promise<RawResponse> {
+  async function request(make: () => RequestInit & { url: string }): Promise<RawResponse | GoogleFailure> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const { url, ...init } = make();
       const res = await doFetch(url, { ...init, signal: controller.signal });
       const retryAfterHeader = res.headers.get("retry-after");
       let text = "";
@@ -90,7 +92,9 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
       } catch {
         bodyParseFailed = true;
       }
-      return { status: res.status, retryAfterHeader, parsedBody, bodyParseFailed };
+      return { ok: true, status: res.status, retryAfterHeader, parsedBody, bodyParseFailed };
+    } catch (err) {
+      return { ok: false, error: classifyThrown(err) };
     } finally {
       clearTimeout(timer);
     }
@@ -117,21 +121,18 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
       if (!client) {
         return { ok: false, error: { kind: "config_error", status: null, code: "oauth_client_unavailable", retryAfterSeconds: null } };
       }
-      let raw: RawResponse;
-      try {
-        raw = await request(GOOGLE_TOKEN_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            grant_type: "refresh_token",
-            refresh_token: refreshToken,
-            client_id: client.clientId,
-            client_secret: client.clientSecret,
-          }),
-        });
-      } catch (err) {
-        return { ok: false, error: classifyThrown(err) };
-      }
+      const raw = await request(() => ({
+        url: GOOGLE_TOKEN_ENDPOINT,
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          client_id: client.clientId,
+          client_secret: client.clientSecret,
+        }),
+      }));
+      if (!raw.ok) return raw;
       const error = classifyRefreshResponse({ ...raw, now: now() });
       if (error.kind !== "success") return { ok: false, error };
       const body = (raw.parsedBody ?? {}) as {
@@ -160,15 +161,12 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
       return sendEvent("PATCH", writeUrl(calendarId, eventId), accessToken, event, etag ?? undefined);
     },
     async deleteEvent({ accessToken, calendarId, eventId, etag }): Promise<DeleteSuccess | GoogleFailure> {
-      let raw: RawResponse;
-      try {
-        raw = await request(writeUrl(calendarId, eventId), {
-          method: "DELETE",
-          headers: authHeaders(accessToken, etag ?? undefined),
-        });
-      } catch (err) {
-        return { ok: false, error: classifyThrown(err) };
-      }
+      const raw = await request(() => ({
+        url: writeUrl(calendarId, eventId),
+        method: "DELETE",
+        headers: authHeaders(accessToken, etag ?? undefined),
+      }));
+      if (!raw.ok) return raw;
       const error = classifyGoogleResponse({ ...raw, now: now() });
       if (error.kind === "success") return { ok: true, status: raw.status };
       return { ok: false, error };
@@ -182,19 +180,16 @@ export function createGoogleRestClient(opts: GoogleRestClientOptions = {}): Goog
     event: GoogleEventPayload | undefined,
     etag: string | undefined,
   ): Promise<EventSuccess | GoogleFailure> {
-    let raw: RawResponse;
-    try {
-      raw = await request(url, {
-        method,
-        headers: {
-          ...authHeaders(accessToken, etag),
-          ...(event ? { "Content-Type": "application/json" } : {}),
-        },
-        body: event ? JSON.stringify(event) : undefined,
-      });
-    } catch (err) {
-      return { ok: false, error: classifyThrown(err) };
-    }
+    const raw = await request(() => ({
+      url,
+      method,
+      headers: {
+        ...authHeaders(accessToken, etag),
+        ...(event ? { "Content-Type": "application/json" } : {}),
+      },
+      body: event ? JSON.stringify(event) : undefined,
+    }));
+    if (!raw.ok) return raw;
     const error = classifyGoogleResponse({ ...raw, now: now() });
     if (error.kind !== "success") return { ok: false, error };
     const resource = extractEvent(raw);

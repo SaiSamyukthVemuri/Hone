@@ -37,7 +37,7 @@ export const UNNAMED_TEAM_MEMBER_LABEL = "Team member";
 export const EVIDENCE_NOT_READABLE_NOTE = "This kind of price evidence cannot be read yet, so it is not counted here. That is not a zero, and it does not mean no visit has it.";
 
 export const ANALYTICS_TITLE = "Analytics";
-export const ANALYTICS_TABS = ["Overview", "Clients", "Waitlist", "Capacity", "Treatments", "Team"] as const;
+export const ANALYTICS_TABS = ["Overview", "Clients", "Sources", "Waitlist", "Capacity", "Treatments", "Team"] as const;
 export const TABS_NOT_AVAILABLE_NOTE = "Capacity, Treatments and Team are not available yet.";
 export const UNFINISHED_CHARTS_UNAVAILABLE = "Not available yet. This comes from clinical records, which need their own permissions design before Analytics can show it.";
 export const NOT_ENOUGH_HISTORY_NOTE = (n: number): string => `${n} ${n === 1 ? "client has" : "clients have"} fewer than two visit dates and ${n === 1 ? "is" : "are"} not judged.`;
@@ -65,3 +65,10 @@ export const clientsRowsLine = (from: number, to: number, shown: number, seen: n
 export const CLIENTS_NOT_LISTED = (n: number): string => `${n} ${n === 1 ? "client seen in this period is" : "clients seen in this period are"} not listed because they are archived or have no name on record. They are counted in every total.`;
 export const CLIENTS_SORT_NOTE = "Sort, filters and pages change only the order and which rows show. No figure above changes.";
 export const CLIENTS_RECON_INTRO = "How the clients' money adds up to the Overview's collected on completed visits. A difference is shown, never hidden.";
+
+export const SOURCES_TITLE = "Bookings by source";
+export const SOURCES_INTRO = "How clients said they found the studio, from the question on the online booking form.";
+export const SOURCES_NOT_RECORDED_NOTE = "Not recorded means the booking has no answer: the client skipped the question, or the booking was made by the studio or rebooked from the client portal. A source the booking form no longer offers is counted as Other.";
+export const SOURCES_BOOKINGS_NOTE = "Bookings are completed visits in this period, the same count as Completed visits on the Overview. Cancelled, no-show and upcoming bookings are not counted.";
+export const SOURCES_NEW_CLIENTS_NOTE = "A new client is one whose first completed visit is in this period, the same as first-time clients on the Overview. Each is counted once, under the source of their first completed visit in the period.";
+export const SOURCES_COLLECTED_NOTE = "Collected here is the Overview's Collected (by visit date), split by each booking's source. It includes fees and payments on bookings that were not completed, and leaves out refunded money. The total is the Overview's total.";

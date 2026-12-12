@@ -49,7 +49,7 @@ async function seed(label: string): Promise<Fixture> {
     `insert into public.studios
        (id, name, owner_email, timezone, buffer_minutes, slug, public_booking_horizon_months)
      values ($1,$2,$3,'UTC',15,$4,3)`,
-    [studioId, `Conc ${label}`, email, `${label}-${studioId.slice(0, 8)}`],
+    [studioId, `Conc ${label}`, email, `${label}-${studioId.slice(0, 8)}`.toLowerCase().replace(/[^a-z0-9-]/g, "-")],
   );
   await adminQuery(
     `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active)

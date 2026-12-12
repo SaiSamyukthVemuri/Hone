@@ -26,7 +26,6 @@ describe("0183: the level vocabulary matches the application exactly", () => {
     for (const level of CLIENT_BUDGET_LEVELS) {
       expect(check).toContain(`'${level}'`);
     }
-    // And nothing else: extract the quoted values from the IN list.
     const inList = /budget_level in \(([^)]*)\)/.exec(check);
     expect(inList).not.toBeNull();
     const values = [...(inList?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map(
