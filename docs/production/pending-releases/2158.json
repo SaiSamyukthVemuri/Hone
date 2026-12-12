@@ -1,0 +1,6 @@
+{
+  "pr": 2158,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0446_sale_tax.sql"],
+  "release_receipt": "01-ops/2158-release-receipt.json"
+}

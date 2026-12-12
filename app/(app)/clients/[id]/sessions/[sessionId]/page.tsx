@@ -883,6 +883,7 @@ export default async function SessionDetailPage({
           settledId={liveSettlement?.id ?? null}
           settledAmountCents={liveSettlement?.amountCents ?? null}
           settledQuotedCents={liveSettlement?.quotedAmountCents ?? null}
+          settledSubtotalCents={liveSettlement?.subtotalCents ?? null}
           settlementQuotedAmountCents={settlementQuotedAmountCents}
           canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
           visitBilled={visitBilled}

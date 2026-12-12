@@ -147,6 +147,7 @@ export function SessionPaymentPrepareCard({
   settledId = null,
   settledAmountCents = null,
   settledQuotedCents = null,
+  settledSubtotalCents = null,
   settlementQuotedAmountCents = null,
   canRecordSettlement = true,
   visitBilled = false,
@@ -173,6 +174,7 @@ export function SessionPaymentPrepareCard({
   settledId?: string | null;
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
+  settledSubtotalCents?: number | null;
   settlementQuotedAmountCents?: number | null;
   canRecordSettlement?: boolean;
   visitBilled?: boolean;
@@ -432,6 +434,7 @@ export function SessionPaymentPrepareCard({
           settledId={settledId}
           settledAmountCents={settledAmountCents}
           settledQuotedCents={settledQuotedCents}
+          settledSubtotalCents={settledSubtotalCents}
           defaultAmountCents={
             presentation.prepareFormAmount?.amountCents ??
             settlementQuotedAmountCents
