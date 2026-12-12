@@ -11,7 +11,7 @@ import {
   type EmailOnlyStepResult,
   type ReconsentStepResult,
 } from "@/lib/waitlist/sms-reconsent";
-import { WAITLIST_SMS_RECONSENT_VERSION_FIELD } from "@/lib/waitlist/sms-reconsent-copy";
+import { WAITLIST_SMS_RECONSENT_SENDER_FIELD, WAITLIST_SMS_RECONSENT_VERSION_FIELD } from "@/lib/waitlist/sms-reconsent-copy";
 import { readReconsentStudio } from "./studio";
 
 
@@ -38,6 +38,7 @@ export async function confirmWaitlistTextsAction(token: string, formData: FormDa
     {
       ticked: formData.get("waitlist_sms_reconsent_checkbox") === "on",
       renderedVersion: formData.get(WAITLIST_SMS_RECONSENT_VERSION_FIELD),
+      renderedSender: formData.get(WAITLIST_SMS_RECONSENT_SENDER_FIELD),
       code: formData.get("code"),
     },
   );
