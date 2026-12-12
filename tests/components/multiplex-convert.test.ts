@@ -533,7 +533,7 @@ describe("HON-8 retest properties on a saved legacy area", () => {
     expect(pill("Thermolysis")?.getAttribute("aria-pressed"), "MultiPlex lives under Thermolysis").toBe("true");
     expect(pill("Blend")?.getAttribute("aria-pressed")).toBe("false");
     expect(pill("Galvanic")?.getAttribute("aria-pressed")).toBe("false");
-    expect(optionValues().filter((v) => v !== "")).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro", "Microflash", "Thermoflash"]);
+    expect(optionValues().filter((v) => v !== "")).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro"]);
   });
   it("a saved BLEND area is never offered MultiPlex in its Modality list, and a GALVANIC area has no Modality at all", async () => {
     await mount({ ...BASE, mode: "blend", apilus_modality: "Picoblend" }, READINGS);

@@ -96,7 +96,8 @@ export type MachineFirstSetupPanelProps = {
   singleMachineAsText?: boolean;
   multiplexRoute?: { deviceId: string; modeKey: string; unspecified?: boolean } | null;
   applyRequestOnMount?: boolean;
-  multiplexReadingsHost?: HTMLDivElement | null;
+  readingsHost?: HTMLDivElement | null;
+  modeHost?: HTMLDivElement | null;
   multiplexRequest?: { seq: number; want: boolean } | null;
   onMultiplexOutcome?: (seq: number, outcome: "applied" | "not_applied") => void;
   initialLegacyChosen?: boolean;
@@ -174,7 +175,8 @@ function MachineFirstSetupPanelImpl({
   singleMachineAsText = false,
   multiplexRoute = null,
   applyRequestOnMount = false,
-  multiplexReadingsHost,
+  readingsHost,
+  modeHost,
   multiplexRequest = null,
   onMultiplexOutcome,
   initialLegacyChosen = false,
@@ -419,9 +421,8 @@ function MachineFirstSetupPanelImpl({
     : [];
   const singleText = singleMachineText({ switchesOn: singleMachineAsText, creating: !blockId, options: pickerOptions, value: selectValue });
   const placeReadings = (editor: ReactNode) =>
-    multiplexReadingsHost && chosen && chosen.device.deviceId === multiplexRoute?.deviceId && mode?.key === multiplexRoute.modeKey
-      ? createPortal(editor, multiplexReadingsHost)
-      : editor;
+    readingsHost && chosen && mode ? createPortal(editor, readingsHost) : editor;
+  const placeModes = (picker: ReactNode) => (modeHost && chosen ? createPortal(picker, modeHost) : picker);
 
   return (
     <section
@@ -433,13 +434,8 @@ function MachineFirstSetupPanelImpl({
         <SectionLabel as="h3" className="!text-neutral-700 dark:!text-neutral-300">
           <span id="machine-first-heading">Machine</span>
         </SectionLabel>
-        {
-}
       </div>
 
-      {
-
-}
       {scope && (
         <FieldLabel
           label="Machine"
@@ -464,8 +460,6 @@ function MachineFirstSetupPanelImpl({
             }
             data-testid="machine-select"
           >
-            {
-}
             <option value="">Choose machine…</option>
             {pickerUnits(selectable, { legacyOffered: legacyMachine !== null, xcellRouted, currentDeviceId: deviceId })
               .map(({ device, profile }) => {
@@ -514,8 +508,6 @@ function MachineFirstSetupPanelImpl({
         </p>
       )}
 
-      {
-}
       {scope &&
         suggestedMachine &&
         !deviceId &&
@@ -547,8 +539,6 @@ function MachineFirstSetupPanelImpl({
           {selectionNote}
         </p>
       )}
-      {
-}
       {!blockId && onSettingDraft && !(chosen && mode) && (
         <MachineSettingDraftReset onSettingDraft={onSettingDraft} />
       )}
@@ -584,8 +574,6 @@ function MachineFirstSetupPanelImpl({
                 : ""}
               {mode ? ` · ${mode.nativeLabel}` : ""}
             </span>
-            {
-}
             <Button
               type="button"
               variant="secondary"
@@ -599,55 +587,45 @@ function MachineFirstSetupPanelImpl({
             </Button>
           </p>
 
-          {
-}
-          {}
-          {(modes.length > 1 || modeUnresolved) && (
-            <div className="flex flex-col gap-1.5" data-testid="machine-mode-picker">
-              <SectionLabel size="caption">Mode</SectionLabel>
-              {
-}
-              <div className="flex flex-wrap gap-2">
-                {modes.map((m) => (
-                  <Button
-                    key={m.key}
-                    type="button"
-                    variant={m.key === mode?.key ? "primary" : "secondary"}
-                    size="sm"
-                    onClick={() => void chooseMode(m.key)}
-                    disabled={selectionPending || identityFrozen}
-                    aria-pressed={m.key === mode?.key}
-                    data-testid={`machine-mode-${m.key}`}
-                  >
-                    {m.nativeLabel}
-                  </Button>
-                ))}
-              </div>
-            </div>
+          {placeModes(
+            <>
+              {(modes.length > 1 || modeUnresolved) && (
+                <div className="flex flex-col gap-1.5" data-testid="machine-mode-picker">
+                  <SectionLabel size="caption">Mode</SectionLabel>
+                  <div className="flex flex-wrap gap-2">
+                    {modes.map((m) => (
+                      <Button
+                        key={m.key}
+                        type="button"
+                        variant={m.key === mode?.key ? "primary" : "secondary"}
+                        size="sm"
+                        onClick={() => void chooseMode(m.key)}
+                        disabled={selectionPending || identityFrozen}
+                        aria-pressed={m.key === mode?.key}
+                        data-testid={`machine-mode-${m.key}`}
+                      >
+                        {m.nativeLabel}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {unsupported.length > 0 && (
+                <div className="flex flex-col gap-1" data-testid="machine-unsupported-modes">
+                  <SectionLabel size="caption">Not supported yet</SectionLabel>
+                  <ul className="flex flex-col gap-1 text-sm text-neutral-600 dark:text-neutral-400">
+                    {unsupported.map((u) => (
+                      <li key={u.key} data-testid={`machine-unsupported-${u.key}`}>
+                        <span className="font-medium text-neutral-800 dark:text-neutral-200">{u.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>,
           )}
 
-          {}
-          {unsupported.length > 0 && (
-            <div className="flex flex-col gap-1" data-testid="machine-unsupported-modes">
-              <SectionLabel size="caption">Not supported yet</SectionLabel>
-              <ul className="flex flex-col gap-1 text-sm text-neutral-600 dark:text-neutral-400">
-                {unsupported.map((u) => (
-                  <li key={u.key} data-testid={`machine-unsupported-${u.key}`}>
-                    <span className="font-medium text-neutral-800 dark:text-neutral-200">{u.label}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {
-}
-          {
-}
-          {
-}
-          {
-}
           {placeReadings(!blockId && onSettingDraft && mode ? (
             <MachineSettingDraft
               frozen={settingDraftFrozen}
@@ -689,8 +667,6 @@ function MachineFirstSetupPanelImpl({
                     key={`${group.key}:${f.key}`}
                     className="text-sm text-neutral-700 dark:text-neutral-300"
                   >
-                    {
-}
                     <span
                       className="font-medium"
                       data-testid={`field-label-${f.key}`}
@@ -729,9 +705,6 @@ function MachineFirstSetupPanelImpl({
         </div>
       )}
 
-      {
-
-}
 
       {canManageMachines && selectable.length === 0 && scope && (
         <p
@@ -743,8 +716,6 @@ function MachineFirstSetupPanelImpl({
         </p>
       )}
 
-      {
-}
       <MachineRecordedSetups
         readings={recordedSetup}
         catalogue={catalogue}
@@ -849,8 +820,6 @@ function PersistenceStatus({
       <div className="flex gap-1.5" data-testid="machine-first-status-readings">
         <dt className="font-medium">Readings from this panel:</dt>
         <dd>
-          {
-}
           {readingsSaved === null
             ? savedThisVisit
               ? "saved this visit. The count could not be read just now. The treatment fields below are separate and unchanged."
