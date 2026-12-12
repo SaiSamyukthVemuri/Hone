@@ -7,7 +7,9 @@ import { agentContext, claudeImports } from "../../scripts/agent-context.mjs";
 // evidence that the extra text changes outcomes (docs/reviews/agent-instructions-ablation-2026-12/RESULTS.md).
 // Measured 17,094 after the 2026-12 prune. About 10 KB of it is the pstack workflow (docs/engineering/pstack.md, the
 // .cursor rule and AGENTS.md), kept by standing operator rule although it did not earn its bytes in that ablation.
-const AUTO_LOADED_BUDGET_BYTES = 17_500;
+// Raised to 19,500 on 2026-12-12 (measured 19,322) for operator-ruled authority text only, not for prose an ablation
+// could test: the 7 Dec Linear rule (#2125), the 12 Dec canonical merge authority (#2226) and three safety pointers.
+const AUTO_LOADED_BUDGET_BYTES = 19_500;
 
 describe("agent context budget", () => {
   it("every @ import in CLAUDE.md resolves", () => {
