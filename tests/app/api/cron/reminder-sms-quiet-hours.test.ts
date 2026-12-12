@@ -16,6 +16,8 @@ const h = vi.hoisted(() => {
     jumpAtBeginTo: null as string | null,
     studioRead: "ok" as "ok" | "error" | "throw",
     emailReads: 0,
+    saves: [] as Array<{ pass: string; complete: boolean }>,
+    heartbeats: 0,
   };
   const orMatches = (expr: string, startsAt: string, id: string) => {
     const t = Date.parse(startsAt);
@@ -113,12 +115,13 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
   return { ...actual, createUpstashReminderScanCoordinator: () => ({
     acquire: async () => "offline-fixture", rotation: async () => ({ version: 1 as const, next: "email24h" as const, known: [] }),
-    checkpoint: async () => null, renew: async () => true, save: async () => true, release: async () => undefined,
+    checkpoint: async () => null, renew: async () => true, release: async () => undefined,
+    save: async (_t: string, pass: string, state: { complete: boolean }) => { h.state.saves.push({ pass, complete: state.complete }); return true; },
   }) };
 });
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => h.admin }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
-vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => Promise.resolve() }));
+vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => { h.state.heartbeats += 1; return Promise.resolve(); } }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: (a: { event: string; studioId?: string; safeDetails?: unknown }) => { h.state.alerts.push(a.studioId ? { event: a.event, details: a.safeDetails, studioId: a.studioId } as never : { event: a.event, details: a.safeDetails }); return Promise.resolve(); } }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
 import { GET } from "@/app/api/cron/appointment-reminders/route";
@@ -145,6 +148,8 @@ beforeEach(() => {
   h.state.jumpAtBeginTo = null;
   h.state.studioRead = "ok";
   h.state.emailReads = 0;
+  h.state.saves = [];
+  h.state.heartbeats = 0;
   twilio = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: `SM${"3c".repeat(16)}` }), { status: 201 })));
   vi.stubGlobal("fetch", twilio);
   logs = [];
@@ -168,11 +173,11 @@ function setup(pass: "24h" | "2h", timezone: string, startsAt: string) {
   h.state.timezone = timezone;
   h.state.startsAt = startsAt;
 }
-async function scanAt(nowIso: string) {
+async function scanAt(nowIso: string, status = 200) {
   vi.setSystemTime(new Date(nowIso));
   const before = twilio.mock.calls.length;
   const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
-  expect(res.status).toBe(200);
+  expect(res.status).toBe(status);
   return twilio.mock.calls.length - before;
 }
 async function firstSend(fromIso: string, untilIso: string): Promise<string | null> {
@@ -276,15 +281,29 @@ describe("HON-233: reminder texts respect 8 AM to 9 PM in the studio's own timez
     expect(await scanAt("2026-12-15T02:00:00.000Z")).toBe(0);
     expect([h.state.recorded, h.state.settled]).toEqual([[true], ["accepted"]]);
   });
-  it.each(["error", "throw"] as const)("owner, 12 Dec: a failed studio-settings read (%s) holds every SMS reminder: no send, no SMS rows read so the 200-row cap is not filled, email passes still run, and the text goes once the read recovers", async (mode) => {
+  it.each(["error", "throw"] as const)("owner, 12 Dec + Codex P2: a failed studio-settings read (%s) holds every SMS reminder and reports the run incomplete: no send, no SMS rows read, SMS checkpoints untouched, the incomplete-scan alert fires, no success heartbeat, email passes still run; the text goes once the read recovers", async (mode) => {
     setup("2h", "America/Toronto", "2026-12-14T19:00:00.000Z");
     h.state.studioRead = mode;
-    expect(await scanAt("2026-12-14T16:45:00.000Z")).toBe(0);
+    expect(await scanAt("2026-12-14T16:45:00.000Z", 500)).toBe(0);
     expect([h.state.smsRowsReturned, h.state.sentAt, h.state.claimed]).toEqual([0, null, false]);
     expect(h.state.emailReads).toBeGreaterThan(0);
+    expect(h.state.saves.filter((x) => x.pass.startsWith("sms"))).toEqual([]);
+    expect(h.state.saves.filter((x) => x.pass.startsWith("email")).length).toBeGreaterThan(0);
+    expect(h.state.heartbeats).toBe(0);
+    expect(h.state.alerts.filter((a) => a.event === "reminder_scan_incomplete")).toEqual([
+      { event: "reminder_scan_incomplete", details: expect.objectContaining({ reason: "pass_held" }) },
+    ]);
     h.state.studioRead = "ok";
     expect(await scanAt("2026-12-14T17:00:00.000Z")).toBe(1);
+    expect(h.state.heartbeats).toBe(1);
+    expect(h.state.saves.filter((x) => x.pass.startsWith("sms")).length).toBeGreaterThan(0);
     expect(await scanAt("2026-12-14T17:15:00.000Z")).toBe(0);
     expect(twilio).toHaveBeenCalledTimes(1);
+  });
+  it("control: a healthy studio read reports the run complete with one success heartbeat and no incomplete-scan alert", async () => {
+    setup("2h", "America/Toronto", "2026-12-14T19:00:00.000Z");
+    expect(await scanAt("2026-12-14T16:45:00.000Z")).toBe(1);
+    expect(h.state.heartbeats).toBe(1);
+    expect(h.state.alerts.filter((a) => a.event === "reminder_scan_incomplete")).toEqual([]);
   });
 });

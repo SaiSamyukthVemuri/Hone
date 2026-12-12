@@ -37,7 +37,7 @@ const h = vi.hoisted(() => {
   function query(table: string) {
     const filters: Filter[] = [];
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit", "abortSignal", "update"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "abortSignal", "update", "range", "or"]) b[m] = () => b;
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);
@@ -56,6 +56,7 @@ const h = vi.hoisted(() => {
       });
     b.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
       const is24 = filters.some(([op, c]) => op === "is" && c === "reminder_24h_sent_at");
+      if (table === "studios") return Promise.resolve({ data: [{ id: APPT.studio.id, timezone: APPT.studio.timezone }], error: null }).then(resolve, reject);
       return Promise.resolve({ data: table === "appointments" && is24 ? [APPT] : [], error: null }).then(resolve, reject);
     };
     return b;

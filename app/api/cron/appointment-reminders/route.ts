@@ -639,13 +639,15 @@ export async function GET(req: Request) {
       if (!smsDueRanges[kind]) safeLog.warn(JSON.stringify({ event: "sms_reminder_studio_read_failed", reminder_kind: kind }));
     }
     if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
+    const heldPasses = new Set((["24h", "2h"] as const).filter((k) => !smsDueRanges[k]).map((k) => `sms${k}` as const));
     const batch = await runReminderScanBatch({
       coordinator: createUpstashReminderScanCoordinator(),
+      held: heldPasses,
       readPage: async (pass, page, signal) => {
         const kind = pass.endsWith("24h") ? "24h" : "2h";
         const prefix = pass.startsWith("sms") ? "sms_" : "";
         const dueRanges = prefix ? smsDueRanges[kind] : undefined;
-        if (prefix && (!dueRanges || dueRanges.length === 0)) return [];
+        if (prefix && !dueRanges?.length) return [];
         return loadAppointmentsForWindow({
           ...page, signal, dueRanges,
           notSentColumn: (prefix + "reminder_" + kind + "_sent_at") as SentColumn,
@@ -693,7 +695,7 @@ export async function GET(req: Request) {
           message: "Reminder scan incomplete. Check scheduler progress before retrying work.",
           route: "/api/cron/appointment-reminders",
           safeDetails: {
-            reason: batch.reason, candidates_scanned: batch.scanned, candidate_queries: batch.queries,
+            reason: batch.reason, ...(batch.heldPasses ? { held_passes: batch.heldPasses } : {}), candidates_scanned: batch.scanned, candidate_queries: batch.queries,
             attempted: batch.attempted, coverage_unconfirmed: batch.coverageUnconfirmed,
             ...(batch.readRetry ? { read_timeouts: batch.readRetry.timeouts,
               read_retries: batch.readRetry.attempted ? 1 : 0,

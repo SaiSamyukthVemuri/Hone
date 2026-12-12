@@ -173,11 +173,12 @@ type ScanFailureStage = "acquire" | "rotation" | "checkpoint" | "renew" | "save"
 type ScanFailureCategory = "read_timeout" | "rejected_query" | "invalid_row" | "handler_error" | "invalid_handler_result" | "claim_unavailable" | "coordination_unavailable" | "coordination_error" | "coordination_timeout" | "checkpoint_invalid";
 type BatchResult = {
   kind: "complete" | "partial" | "unavailable";
-  reason: "complete" | "work_budget" | "deadline" | "checkpoint_reset" | "coverage_unconfirmed" | "coordination" | "read_or_handler" | "claim_unavailable";
+  reason: "complete" | "work_budget" | "deadline" | "checkpoint_reset" | "coverage_unconfirmed" | "pass_held" | "coordination" | "read_or_handler" | "claim_unavailable";
   scanned: number;
   attempted: number;
   queries: number;
   coverageUnconfirmed: boolean;
+  heldPasses?: ReminderScanPass[];
   readRetry?: { attempted: boolean; recovered: boolean; timeouts: 1 | 2 };
   failure?: { stage: ScanFailureStage; category: ScanFailureCategory; sqlState?: string };
 };
@@ -196,6 +197,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
   handle: (pass: ReminderScanPass, candidate: T, window: Window, deadline: number) => Promise<Handling>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  held?: ReadonlySet<ReminderScanPass>;
 }): Promise<BatchResult> {
   const now = ports.now ?? Date.now;
   const sleep = ports.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
@@ -227,6 +229,11 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
       const pass = REMINDER_SCAN_PASSES[index];
       index = (index + 1) % 4;
       if (done.has(pass)) continue;
+      if (ports.held?.has(pass)) {
+        done.add(pass);
+        (result.heldPasses ??= []).push(pass);
+        continue;
+      }
       stage = "renew";
       if (!await ports.coordinator.renew(token)) return unavailable("coordination", "coordination_unavailable");
       let pageNow = now();
@@ -325,6 +332,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
       if (exhausted) { state.complete = true; state.after = null; done.add(pass); }
       if (!await save(pass, state, rotation)) return unavailable("coordination", "coordination_unavailable");
     }
+    if (result.heldPasses) return finish("partial", "pass_held");
     if (result.coverageUnconfirmed) return finish("partial", "coverage_unconfirmed");
     return [...states.values()].every((s) => s.complete) && done.size === 4 ? finish("complete", "complete") : result;
   } catch (error) {
