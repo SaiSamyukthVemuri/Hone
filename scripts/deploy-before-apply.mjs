@@ -44,9 +44,18 @@ export function hostedVersionsFrom(recordText, baseRecordText) {
   if (!headMax || !baseMax) return () => false;
   const max = headMax < baseMax ? headMax : baseMax;
   const notHosted = new Set();
-  for (const entry of Array.isArray(record.hosted_out_of_order) ? record.hosted_out_of_order : []) {
-    for (const v of Array.isArray(entry?.unhosted_below) ? entry.unhosted_below : []) notHosted.add(v);
+  let baseRecord = null;
+  try {
+    baseRecord = JSON.parse(baseRecordText ?? "");
+  } catch {
+    baseRecord = null;
   }
+  for (const r of [record, baseRecord]) {
+    for (const entry of Array.isArray(r?.hosted_out_of_order) ? r.hosted_out_of_order : []) {
+      for (const v of Array.isArray(entry?.unhosted_below) ? entry.unhosted_below : []) notHosted.add(v);
+    }
+  }
+  notHosted.add("0158");
   for (const entry of Array.isArray(record.hosted_without_repo_file) ? record.hosted_without_repo_file : []) notHosted.add(entry?.version);
   return (version) => /^[0-9]{4}$/.test(version) && version <= max && !notHosted.has(version);
 }

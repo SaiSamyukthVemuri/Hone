@@ -364,6 +364,11 @@ describe("deploy before apply: the production-apply evidence gate", () => {
       expect(r.code).toBe(1);
       expect(r.out).toMatch(/"0448_late_slot\.sql" has no ORDER header/);
     });
+    it("still fails when the head drops it from unhosted_below while the merge base keeps it", () => {
+      const r = gate(fx448(state(), state({ hosted_out_of_order: [{ version: "0454", unhosted_below: ["0448"] }] })));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0448_late_slot\.sql" has no ORDER header/);
+    });
     it("still fails above the merge base's hosted maximum", () => {
       const r = gate(fx448(state(), state({ hosted_migration_max: "0447" })));
       expect(r.code).toBe(1);

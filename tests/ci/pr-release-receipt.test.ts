@@ -173,6 +173,14 @@ describe("G1: PR-time pending-release receipt", () => {
         expect(verdict("supabase/migrations/0447_pending.sql", hosted)).toMatchObject({ ok: false, reason: expect.stringMatching(/0447_pending\.sql has no ORDER header/) });
         expect(verdict("supabase/migrations/0302_fileless.sql", hosted)).toMatchObject({ ok: false, reason: expect.stringMatching(/0302_fileless\.sql has no ORDER header/) });
       });
+      it("still fails when the head drops a version from unhosted_below that the merge base keeps", () => {
+        const base = record({ hosted_out_of_order: [{ version: "0454", unhosted_below: ["0448"] }] });
+        const dropped = order.hostedVersionsFrom(record({ hosted_out_of_order: [] }), base);
+        expect(verdict("supabase/migrations/0448_slot.sql", dropped)).toMatchObject({ ok: false, reason: expect.stringMatching(/0448_slot\.sql has no ORDER header/) });
+      });
+      it("still fails for a permanently skipped number", () => {
+        expect(verdict("supabase/migrations/0158_skipped.sql", hosted)).toMatchObject({ ok: false, reason: expect.stringMatching(/0158_skipped\.sql has no ORDER header/) });
+      });
       it("an unreadable record exempts nothing", () => {
         expect(verdict("supabase/migrations/0430_paid.sql", order.hostedVersionsFrom("{", record()))).toMatchObject({ ok: false });
         expect(verdict("supabase/migrations/0430_paid.sql", order.hostedVersionsFrom(record(), null))).toMatchObject({ ok: false });
