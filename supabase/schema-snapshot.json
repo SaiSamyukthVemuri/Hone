@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 328,
+    "count": 329,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "9859d4f8e1b635c5745f36aff808aa5507fa18e670e0a97b77263c6dc514e122"
+    "sha256": "fe9348f35be647c4aca89b51e23f1e266280858082c8901d325c5888053b7bb0"
   },
   "public": {
     "tables": [
@@ -266,6 +266,7 @@
       "claim_email_send",
       "claim_hone_another_studio",
       "claim_hone_checkout_generation",
+      "claim_hone_owner_subscription_notice",
       "claim_hone_paid_signup_alert",
       "claim_hone_restart",
       "claim_hone_signup",

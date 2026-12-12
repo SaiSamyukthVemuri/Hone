@@ -9,6 +9,7 @@ import {
   type Notice,
 } from "@/lib/subscriptions/notice-email";
 import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
+import { subscriptionNoticeMode } from "@/lib/subscriptions/notice-mode";
 import { drainPaidSignupAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
 import { drainStudioWelcomes, studioWelcomeDeps } from "@/lib/email/send-studio-welcome";
 
@@ -32,20 +33,27 @@ export async function GET(req: Request) {
     }
   } catch {
   }
-  const recipient = process.env.HONE_BILLING_TEST_RECIPIENT?.trim();
-  if (!recipient) return Response.json({ enabled: false, alerts, welcomes });
+  let appOrigin: string | null = null;
+  try {
+    appOrigin = getRequiredAppOrigin();
+  } catch {
+  }
+  const mode = subscriptionNoticeMode(appOrigin, process.env);
+  if (mode.kind === "off") return Response.json({ enabled: false, alerts, welcomes });
   let accepted = 0;
   let failures = 0;
   try {
     const stripe = createBillingStripeClient(process.env);
     const db = createAdminClient();
+    const claim = () =>
+      mode.kind === "owners"
+        ? db.rpc("claim_hone_owner_subscription_notice")
+        : db.rpc("claim_hone_subscription_notice", { p_recipient: mode.recipient });
     const transport = getResendTransport();
     if (!transport) throw new Error("Mail unavailable");
     const origin = getRequiredAppOrigin();
     for (let count = 0; count < 20; count++) {
-      const { data, error } = await db.rpc("claim_hone_subscription_notice", {
-        p_recipient: recipient,
-      });
+      const { data, error } = await claim();
       if (error) throw new Error("Claim failed");
       if (!data) break;
       if (data.needs_review) throw new Error("Previous email delivery requires reconciliation");
