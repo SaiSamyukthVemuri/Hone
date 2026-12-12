@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { classifySmsStackError } from "@/lib/sms/stack-objects";
-import { checkAppointmentSmsPermission, readSmsPermissionFacts } from "@/lib/sms/consent-ledger-store";
+import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent } from "@/lib/sms/consent-ledger-store";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { send24hReminderSmsToClient, sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pages";
@@ -171,4 +171,33 @@ describe("confirmation and reminder texts on a chain without 0409/0410", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
   }
+});
+
+describe("the consent write steps down to 0409's form only for a booking (0409 can only record source public_booking)", () => {
+  const SIX_ARG_HINT = "Perhaps you meant to call the function public.record_sms_consent(p_agreed_phone, p_client_id, p_purposes, p_studio_id, p_wording_text, p_wording_version)";
+  const between0409And0426 = () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const client = {
+      rpc(_fn: string, args: Record<string, unknown>) {
+        calls.push(args);
+        return Promise.resolve(
+          "p_source" in args
+            ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.record_sms_consent(p_agreed_phone, p_client_id, p_purposes, p_source, p_studio_id, p_wording_text, p_wording_version) in the schema cache", hint: SIX_ARG_HINT } }
+            : { data: 2, error: null },
+        );
+      },
+    } as unknown as SupabaseClient;
+    return { client, calls };
+  };
+  const input = { studioId: "s", clientId: "c", agreedPhone: "+16475550123", purposes: ["appointment_reminders"] as const, wordingText: "w", wordingVersion: "v" };
+  it("a booking steps down and is recorded", async () => {
+    const a = between0409And0426();
+    expect(await recordSmsConsent(a.client, { ...input, source: "public_booking" })).toEqual({ ok: true, rows: 2 });
+    expect(a.calls.map((c) => "p_source" in c)).toEqual([true, false]);
+  });
+  it("a practitioner-requested renewal never steps down, so it is never recorded as a booking: it fails closed", async () => {
+    const a = between0409And0426();
+    expect(await recordSmsConsent(a.client, { ...input, source: "practitioner_requested" })).toEqual({ ok: false, code: "PGRST202" });
+    expect(a.calls.map((c) => "p_source" in c)).toEqual([true]);
+  });
 });
