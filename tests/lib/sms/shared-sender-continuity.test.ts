@@ -42,6 +42,7 @@ type SenderRead = { data: unknown; error: unknown };
 let senderRead: SenderRead;
 let pauseRead: SenderRead;
 let legacyRead: SenderRead;
+let fallbackRead: SenderRead;
 let ledgerKeywords: unknown[] = [];
 const rpcs: string[] = [];
 const posts: URLSearchParams[] = [];
@@ -61,6 +62,7 @@ const admin = {
     if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve(senderRead);
     if (fn === "studio_sms_pause_state") return Promise.resolve(pauseRead);
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
+    if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve(fallbackRead);
     const permission = permissionRpc(fn, args);
     if (permission && fn === "sms_send_permission_facts") {
       return Promise.resolve({ ...permission, data: { ...(permission.data as object), keywords: ledgerKeywords } });
@@ -81,6 +83,7 @@ beforeEach(() => {
   senderRead = { data: [], error: null };
   pauseRead = { data: { paused: false }, error: null };
   legacyRead = { data: { sender: null }, error: null };
+  fallbackRead = { data: false, error: null };
   ledgerKeywords = [];
   for (const k of ENV_KEYS) delete process.env[k];
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = LISTED;
@@ -131,6 +134,34 @@ function invitation(studioId: string) {
   });
 }
 const sentFrom = () => posts.map((p) => ({ from: p.get("From"), service: p.get("MessagingServiceSid") }));
+
+describe("review P1 consequence: a studio whose own number has a keyword row never falls back to the shared number (STOP is per number)", () => {
+  it("own number never used (no keyword row): the studio keeps the shared sender while its approval is pending, allowlist unset or listed", async () => {
+    for (const list of [undefined, LISTED]) {
+      if (list === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
+      else process.env[SMS_STUDIO_ALLOWLIST_ENV] = list;
+      expect(await resolveStudioSmsSender(admin, LISTED), String(list)).toMatchObject({ ok: true, source: "shared", senderE164: SHARED_FROM });
+    }
+  });
+  it("own number has a keyword row (it sent, a STOP was carried to it or sent to it): no shared fallback in either allowlist mode, and nothing is posted", async () => {
+    fallbackRead = { data: true, error: null };
+    for (const list of [undefined, LISTED]) {
+      if (list === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
+      else process.env[SMS_STUDIO_ALLOWLIST_ENV] = list;
+      expect(await resolveStudioSmsSender(admin, LISTED), String(list)).toEqual({ ok: false, reason: "no_active_sender" });
+    }
+    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(posts).toEqual([]);
+  });
+  it("an unreadable answer fails closed; only the named function missing reads as not applied (allow)", async () => {
+    for (const read of [{ data: null, error: { code: "08006", message: "connection" } }, { data: "x", error: null }]) {
+      fallbackRead = read;
+      expect(await resolveStudioSmsSender(admin, LISTED), JSON.stringify(read)).toEqual({ ok: false, reason: "read_failed" });
+    }
+    fallbackRead = { data: null, error: { code: "PGRST202", message: "Could not find the function public.studio_sms_shared_fallback_refused(p_studio_id) in the schema cache", hint: null } };
+    expect(await resolveStudioSmsSender(admin, LISTED)).toMatchObject({ ok: true, source: "shared" });
+  });
+});
 
 describe("(a) an allowlisted studio with no sender row keeps texting from the shared sender", () => {
   it("the resolver answers with the shared From number and no Messaging Service", async () => {

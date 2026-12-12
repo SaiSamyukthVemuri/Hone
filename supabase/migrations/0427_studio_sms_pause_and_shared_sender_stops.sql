@@ -452,6 +452,30 @@ grant execute on function public.sms_legacy_stop_sender() to service_role;
 comment on function public.sms_legacy_stop_sender() is
   'HON-93 (0427). {sender}: the shared number the pre-stack STOPs were attributed to, or null before the operator names it. service_role only.';
 
+-- A studio whose own number has a keyword row (a STOP or START sent to it, or a STOP carried to it) never falls back to the shared
+-- number: STOP is per sending number, so a STOP to its own number would not block the shared one. A studio whose own number never
+-- sent or never received a keyword keeps the shared number while its approval is pending (review P1: no studio loses texting).
+create or replace function public.studio_sms_shared_fallback_refused(p_studio_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select exists (
+    select 1
+      from public.studio_sms_senders s
+      join public.sms_keyword_events k on k.sender_e164 in (s.phone_number, s.claimed_phone_number)
+     where s.studio_id = p_studio_id);
+$$;
+revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from public;
+revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from anon;
+revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from authenticated;
+revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from service_role;
+grant execute on function public.studio_sms_shared_fallback_refused(uuid) to service_role;
+comment on function public.studio_sms_shared_fallback_refused(uuid) is
+  'HON-93 (0427). true when any number this studio holds has a keyword row, so its texts never fall back to the shared number. service_role only.';
+
 -- ---------------------------------------------------------------------------
 -- 5. A STOP carries over when a studio moves from the shared number to its own (Sam, 11 Dec 2026)
 -- ---------------------------------------------------------------------------
@@ -564,7 +588,8 @@ begin
     'public.register_sms_platform_number(text, text, text)',
     'public.attribute_legacy_sms_stops(text, text)',
     'public.sms_legacy_stop_sender()',
-    'public.resolve_approved_studio_sms_sender(uuid)'] loop
+    'public.resolve_approved_studio_sms_sender(uuid)',
+    'public.studio_sms_shared_fallback_refused(uuid)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0427 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';
