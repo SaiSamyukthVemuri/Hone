@@ -43,7 +43,7 @@ async function dropFunctions(q: UserQuery, names: string[]) {
        end loop; end $$`.replace("$1::text[]", `array[${names.map((n) => `'${n}'`).join(", ")}]`),
   );
 }
-const drop0410 = (q: UserQuery) => dropFunctions(q, ["sms_send_permission_facts", "record_sms_keyword", "sms_stop_event_state", "record_sms_provider_stop"]);
+const drop0410 = (q: UserQuery) => dropFunctions(q, ["sms_send_permission_facts", "record_sms_keyword", "sms_stop_event_state", "record_sms_provider_stop", "record_sms_stop_holds"]);
 const drop0409 = (q: UserQuery) => dropFunctions(q, ["record_sms_consent"]);
 
 describe.runIf(chainHas0410)("old_app_new_schema: main's application on a chain with 0409 and 0410 applied", () => {
