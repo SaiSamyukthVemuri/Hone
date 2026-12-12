@@ -2,9 +2,9 @@
 -- 0426 -- RENEWED SMS CONSENT: THE VERSION READ, AND THE PRACTITIONER-REQUESTED SOURCE (HON-93)
 -- ---------------------------------------------------------------------------
 --
--- The v3 opt-in wording names the STUDIO as the sender (Privacy review 1.3). A consent given under v2 ("from Hone on behalf of {studio}")
--- is kept exactly as given -- its text, version and time are never rewritten -- and the application pauses texts on it until the client
--- agrees to the current wording themselves (lib/sms/consent-ledger.ts RENEWAL_REQUIRED_VERSIONS). For that:
+-- The v3 opt-in wording names the STUDIO as the sender (Privacy review 1.3). Every stored consent is kept exactly as given -- its text,
+-- version and time are never rewritten. last_version is reported so the application can decide renewal for a future wording change;
+-- today it decides none: lib/sms/consent-ledger.ts RENEWAL_REQUIRED_VERSIONS is empty, and v2 consent stays valid (owner, 12 Dec). For that:
 --
 --   1. sms_send_permission_facts reports, per consent purpose, `last_version`: the wording version of that purpose's LATEST row. 0423's body
 --      is otherwise unchanged (tests/migrations/sms-consent-renewal-0426.test.ts pins "unchanged" against 0423's text).
