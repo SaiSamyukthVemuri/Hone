@@ -90,7 +90,7 @@ describe("who may act", () => {
       await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "50", submission_id: SUB })),
       await confirmTransferAction(form({ appointment_id: APPT, payment_id: PAY })),
       await voidTransferAction(form({ appointment_id: APPT, payment_id: PAY, reason: "x" })),
-      await refundExternalPaymentAction(form({ appointment_id: APPT, payment_id: PAY, kind: "payment_reversal", amount_dollars: "5", reason: "x", submission_id: SUB })),
+      await refundExternalPaymentAction(form({ appointment_id: APPT, payment_id: PAY, kind: "payment_reversal", confirm_reopen: "yes", amount_dollars: "5", reason: "x", submission_id: SUB })),
       await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "5", submission_id: SUB, expected_currency: "cad" })),
     ];
     for (const o of outs) expect(o).toMatchObject({ ok: false, code: "not_owner" });
@@ -140,7 +140,20 @@ describe("transfers and refunds", () => {
     expect(await refundExternalPaymentAction(form({ ...base, kind: "price_reduction" }))).toMatchObject({ ok: true });
     expect(S.commandCalls[0][1]).toMatchObject({ p_external_payment_id: PAY, p_attempt_id: null, p_amount_cents: 4000, p_kind: "price_reduction" });
     expect(await refundExternalPaymentAction(form({ ...base, kind: "discount" }))).toMatchObject({ ok: false, code: "invalid_input" });
-    expect(await refundExternalPaymentAction(form({ ...base, kind: "payment_reversal", reason: "" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await refundExternalPaymentAction(form({ ...base, kind: "payment_reversal", confirm_reopen: "yes", reason: "" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await refundExternalPaymentAction(form({ ...base, kind: "payment_reversal", confirm_reopen: "yes", reason: "   " }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(S.commandCalls).toHaveLength(1);
+  });
+  it("PRODUCT RULE (Sam, 12 Dec 2026): a payment reversal reopens the balance, so it needs the owner's explicit confirmation; without it nothing is recorded", async () => {
+    S.command = { result: "requested", id: "r1", state: "succeeded" };
+    const base = { appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, kind: "payment_reversal" };
+    for (const confirm of [undefined, "", "no", "true"]) {
+      expect(await refundExternalPaymentAction(form(confirm === undefined ? base : { ...base, confirm_reopen: confirm }))).toMatchObject({ ok: false, code: "invalid_input" });
+    }
+    expect(await refundCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY, kind: "payment_reversal", amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(S.commandCalls).toEqual([]);
+    expect(await refundExternalPaymentAction(form({ ...base, confirm_reopen: "yes" }))).toMatchObject({ ok: true });
+    expect(S.commandCalls[0][1]).toMatchObject({ p_kind: "payment_reversal", p_reason: "client unhappy" });
   });
 });
 describe("a card for reserved money never reaches Stripe", () => {
@@ -254,7 +267,7 @@ describe("a refused re-check is not proof of 'not charged' while Stripe may have
 });
 describe("partial card refund", () => {
   beforeEach(() => { S.injectAttempt = true; });
-  const f = (o: Record<string, string> = {}) => form({ appointment_id: APPT, attempt_id: PAY, kind: "payment_reversal", amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, ...o });
+  const f = (o: Record<string, string> = {}) => form({ appointment_id: APPT, attempt_id: PAY, kind: "payment_reversal", confirm_reopen: "yes", amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, ...o });
   it("a non-owner never reaches the database or Stripe", async () => {
     S.role = "staff";
     expect(await refundCardPaymentAction(f())).toMatchObject({ ok: false, code: "not_owner" });

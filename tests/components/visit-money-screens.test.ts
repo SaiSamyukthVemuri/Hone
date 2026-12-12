@@ -5,7 +5,7 @@ import { VisitMoneyBlock } from "@/components/visit-money-block";
 import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { visitBalance, type VisitLedger } from "@/lib/billing/visit-payments-core";
 import { visitMoneySummary, refundStatusLabel } from "@/lib/billing/visit-money";
-import { refundEffectCopy } from "@/components/split-visit-payments";
+import { refundEffectCopy, reopenConfirmCopy } from "@/components/split-visit-payments";
 vi.mock("@/app/(app)/visit-payment-actions", () => ({
   prepareSplitCardPaymentAction: vi.fn(), recordExternalPaymentAction: vi.fn(), refundExternalPaymentAction: vi.fn(), runSplitCardPaymentAction: vi.fn(),
   confirmTransferAction: vi.fn(), sendSplitCardReceiptAction: vi.fn(), getSplitStateAction: vi.fn(), startSplitBillAction: vi.fn(),
@@ -33,7 +33,7 @@ describe("checkout panel", () => {
     expect(labels(out)).toContain("Balance due");
     expect(labels(out)).not.toContain("Still to collect");
   });
-  it("PRODUCT RULE: a refunded, fully paid visit has Balance due $0.00 on checkout", () => {
+  it("PRODUCT RULE: a fully paid visit refunded by a reversal recorded before 0462 (not stamped reopensBalance) has Balance due $0.00 on checkout", () => {
     const out = checkout(base);
     expect(cell(out, "split-collectable")).toBe("$0.00 CAD");
   });
@@ -100,18 +100,19 @@ describe("refund status and the confirmation copy (operator, 27 Nov 2026)", () =
     expect(cell(visitPage(base), "visit-money-refund-status")).toBe("Partially refunded");
     expect(cell(checkout({ ...base, refunds: [] }), "money-refund-status")).toBeUndefined();
   });
-  it("the confirmation states the true effect and never promises a reopened balance", () => {
+  it("PRODUCT RULE (Sam, 12 Dec 2026): the confirmation states the true effect; only a payment reversal says the amount is owed again", () => {
     expect(refundEffectCopy({ kind: "payment_reversal", amount: "$40.00 CAD", card: true, method: "Card", balanceDue: "$0.00 CAD", settled: true }))
-      .toBe("Refund $40.00 CAD to the card. The visit stays paid: Balance due stays $0.00 CAD.");
+      .toBe("Refund $40.00 CAD to the card. Once the refund succeeds, the client owes $40.00 CAD again for this visit.");
     expect(refundEffectCopy({ kind: "payment_reversal", amount: "$40.00 CAD", card: false, method: "Cash", balanceDue: "$40.00 CAD", settled: false }))
-      .toBe("Refund $40.00 CAD back to the client (cash). Balance due stays $40.00 CAD.");
+      .toBe("Refund $40.00 CAD back to the client (cash). Once the refund succeeds, the client owes $40.00 CAD again for this visit.");
     expect(refundEffectCopy({ kind: "price_reduction", amount: "$40.00 CAD", card: true, method: "Card", balanceDue: "$0.00 CAD", settled: true }))
       .toBe("Reduce the bill by $40.00 CAD and refund $40.00 CAD to the card. The visit stays paid: Balance due stays $0.00 CAD.");
-    for (const kind of ["payment_reversal", "price_reduction"] as const) expect(refundEffectCopy({ kind, amount: "$1.00", card: true, method: "Card", balanceDue: "$0.00", settled: true })).not.toMatch(/due again|reopen|owed again|becomes due/i);
+    expect(refundEffectCopy({ kind: "price_reduction", amount: "$1.00", card: true, method: "Card", balanceDue: "$0.00", settled: true })).not.toMatch(/due again|reopen|owed again|owes .* again/i);
+    expect(reopenConfirmCopy("$40.00 CAD")).toBe("I confirm the client will owe $40.00 CAD again for this visit once the refund succeeds.");
   });
-  it("the form's own choices no longer say a returned payment becomes due again", () => {
+  it("the form preselects no refund kind and no longer promises that a returned payment leaves the visit paid", () => {
     const html = renderToStaticMarkup(createElement(SplitVisitPayments as never, { appointmentId: "a", currency: "cad", country: "CA", state: { ledger: base, balance: visitBalance(base) } }));
-    expect(html).not.toMatch(/becomes due again/);
+    expect(html).not.toMatch(/no balance is reopened|a paid visit stays paid/);
   });
 });
 describe("Balance due counts a pending transfer", () => {

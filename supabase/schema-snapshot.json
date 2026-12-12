@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 317,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "9c33e970d88fc5761e72111f67b0b8b4eec4e935feb34b7033219492223cb152"
+    "count": 318,
+    "last": "0462_reversal_reopens_balance.sql",
+    "sha256": "d85adc9166be59ca666b0c4692bf361de91b6df57f7636920cacd85998c47cda"
   },
   "public": {
     "tables": [
@@ -494,6 +494,7 @@
       "payment_refunds_failure_seq",
       "payment_refunds_guard",
       "payment_refunds_mirror_attempt",
+      "payment_refunds_reopens_balance",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
       "pending_invitations_final_status_guard",

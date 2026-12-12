@@ -133,8 +133,8 @@ describe("F3 a replayed webhook cannot fail on a new-flow refund", () => {
     await expect(adminQuery(`update public.payment_charge_attempts set refund_status='pending_stripe', refund_amount_cents=amount_cents where id=$1`, [a])).rejects.toThrow(/still refundable/);
   });
 });
-describe("F4 a payment_reversal never frees collectable capacity (Sam, 27 Nov 2026); only a SUCCEEDED price_reduction does", () => {
-  it("a pending reversal frees nothing; a failed one leaves collected at or below the bill; a succeeded one frees nothing either", async () => {
+describe("F4 a payment_reversal frees capacity only once it SUCCEEDS (Sam, 12 Dec 2026, superseding 27 Nov; 0462); a price_reduction frees what the bill dropped by", () => {
+  it("a pending reversal frees nothing; a failed one leaves collected at or below the bill; a succeeded one frees exactly its amount, once", async () => {
     const s = await visit();
     await ensure(s);
     const a = await cardRow(s, 22500);
@@ -148,9 +148,11 @@ describe("F4 a payment_reversal never frees collectable capacity (Sam, 27 Nov 20
     expect(Number(p.confirmed_cents) + Number(p.pending_cents) + Number(p.card_cents) - Number(p.refunded_cents)).toBeLessThanOrEqual(Number(p.total_cents));
     const r2 = await refund(s, { attempt: a }, 5000);
     await adminQuery(`select * from public.finish_payment_refund($1,'succeeded',$2,'succeeded',null,null,null)`, [r2.refund_id, `re_${tok()}`]);
-    expect((await position(s)).outstanding_cents).toBe(0);
+    expect((await position(s)).outstanding_cents).toBe(5000);
     expect((await position(s)).refunded_cents).toBe(5000);
-    await expect(pay(s, "paid_cash", 5000)).resolves.toMatchObject({ result: "exceeds_balance" });
+    await expect(pay(s, "paid_cash", 5001)).resolves.toMatchObject({ result: "exceeds_balance" });
+    await expect(pay(s, "paid_cash", 5000)).resolves.toMatchObject({ result: "recorded" });
+    await expect(pay(s, "paid_cash", 1)).resolves.toMatchObject({ result: "exceeds_balance" });
   });
   it("a succeeded card price_reduction frees exactly what the bill dropped by: the visit stays paid", async () => {
     const s = await visit();

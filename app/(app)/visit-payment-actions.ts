@@ -6,7 +6,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { callCommand, loadVisitLedger, readRefundRow, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import {
-  commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
+  commandNote, parseDollarsToCents, refundKindAccepted, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
 } from "@/lib/billing/visit-payments-core";
 
 export type SplitState = { ledger: VisitLedger; balance: VisitBalance | null };
@@ -123,7 +123,7 @@ export async function refundExternalPaymentAction(formData: FormData): Promise<S
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   const reason = str(formData.get("reason"));
   if (!UUID.test(appointmentId) || !UUID.test(paymentId) || !UUID.test(submissionId) || cents === null || reason === "" || reason.length > 500
-      || (kind !== "price_reduction" && kind !== "payment_reversal")) return refuse("invalid_input");
+      || !refundKindAccepted(kind, formData.get("confirm_reopen"))) return refuse("invalid_input");
   const row = await callCommand("request_payment_refund", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_attempt_id: null, p_external_payment_id: paymentId,
     p_amount_cents: cents, p_kind: kind, p_reason: reason, p_submission_id: submissionId,
@@ -256,7 +256,7 @@ export async function refundCardPaymentAction(formData: FormData): Promise<CardR
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   const reason = str(formData.get("reason"));
   if (!UUID.test(appointmentId) || !UUID.test(attemptId) || !UUID.test(submissionId) || cents === null || reason === "" || reason.length > 500
-      || (kind !== "price_reduction" && kind !== "payment_reversal")) return refuse("invalid_input");
+      || !refundKindAccepted(kind, formData.get("confirm_reopen"))) return refuse("invalid_input");
   const seen = await loadVisitLedger(who.studioId, appointmentId);
   const payment = seen.ok ? seen.ledger.cards.find((c) => c.id === attemptId) : undefined;
   if (!payment) return refuse("unavailable");
