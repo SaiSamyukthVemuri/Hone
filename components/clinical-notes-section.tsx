@@ -44,6 +44,7 @@ type Props = {
   reviseAction: ClinicalNoteAction;
   profileHref?: string;
   printHref?: string;
+  autoOpenAdd?: ClinicalNoteKind;
   drafts?: StoredNoteDraft[];
   draftActions?: DraftActions;
   draftsUnavailable?: boolean;
@@ -99,6 +100,7 @@ export function ClinicalNotesSection({
   drafts,
   draftActions,
   draftsUnavailable = false,
+  autoOpenAdd,
 }: Props) {
   const compact = variant === "compact";
   return (
@@ -134,6 +136,7 @@ export function ClinicalNotesSection({
           reviseAction={reviseAction}
           drafts={drafts}
           draftActions={draftActions}
+          autoOpenAdd={autoOpenAdd === section.kind}
         />
       ))}
     </div>
@@ -160,7 +163,9 @@ function KindCard({
   reviseAction,
   drafts,
   draftActions,
+  autoOpenAdd = false,
 }: {
+  autoOpenAdd?: boolean;
   clientId: string;
   section: ClinicalNoteSectionData;
   compact: boolean;
@@ -183,7 +188,8 @@ function KindCard({
     const derived = withDerivedSupersede(section.notes);
     const rev = mine.find((d) => derived.some((n) => n.id === d.key.target));
     const note = rev ? derived.find((n) => n.id === rev.key.target) : undefined;
-    return note ? { mode: "revise", note } : null;
+    if (note) return { mode: "revise", note };
+    return autoOpenAdd ? { mode: "add" } : null;
   };
   const [openForm, setOpenForm] = useState<OpenForm>(initialOpen);
   const [historyOpen, setHistoryOpen] = useState(!compact);
@@ -252,7 +258,7 @@ function KindCard({
   }, [scope, clientId, section.kind]);
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
+    <section id={`clinical-notes-${section.kind}`} className="flex scroll-mt-32 flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
       <header className="flex flex-col gap-0.5">
         <h2 className="text-lg font-semibold tracking-tight text-fg">
           {section.label}

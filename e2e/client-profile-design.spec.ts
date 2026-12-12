@@ -14,8 +14,13 @@ test.describe("client profile design", () => {
     await seedPinnedNote(seed.studioId, clientId, `Synthetic pinned ${seed.runId}`);
     await seedClientPersonalNotes(clientId, `Synthetic personal ${seed.runId}`);
     await loginAsOwner(page, seed);
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/clients/${clientId}`);
     const stats = page.getByTestId("profile-visit-stats");
+    // The reference's 1200px profile column with 32px gutters: 1136px of content, starting at x=152 on a 1440 screen.
+    const statsBox = await stats.boundingBox();
+    expect(Math.round(statsBox!.width)).toBe(1136);
+    expect(Math.round(statsBox!.x)).toBe(152);
     const row = page.getByTestId("profile-tab-row");
     await expect(stats).toBeVisible({ timeout: T });
     for (const label of [...TABS, "Billing"]) {
@@ -44,6 +49,18 @@ test.describe("client profile design", () => {
     await expect(warnings).toBeVisible({ timeout: T });
     await expect(warnings).not.toHaveAttribute("open", "");
     await expect(page.getByText(`Synthetic personal ${seed.runId}`)).toBeVisible();
+
+    // Notes reads like the reference: text first, editors behind Edit; the header opens a consultation note.
+    await expect(page.locator('textarea[name="personal_notes"]')).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit personal notes" }).click();
+    await expect(page.locator('textarea[name="personal_notes"]')).toHaveValue(`Synthetic personal ${seed.runId}`);
+    await expect(page.getByTestId("budget-summary")).toContainText("Not recorded");
+    await expect(page.locator("#client-budget-notes")).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit budget" }).click();
+    await expect(page.locator("#client-budget-notes")).toBeVisible();
+    await page.getByRole("link", { name: "+ Add consultation note" }).click();
+    await expect(page.locator("#clinical-notes-consultation textarea[name=body]")).toBeVisible({ timeout: T });
+    await expect(page.getByTestId("profile-notes-footer").getByRole("link", { name: "Print / export" })).toBeVisible();
   });
 
   test("a practitioner sees no Billing tab, and a Billing address shows them Overview", async ({ page }) => {

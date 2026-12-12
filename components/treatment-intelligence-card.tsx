@@ -19,10 +19,8 @@ function Stat({
 }) {
   return (
     <div className="flex flex-col">
-      <span className="text-[11px] uppercase tracking-wider text-neutral-500">
-        {label}
-      </span>
-      <span className="text-sm font-medium tabular-nums">{children}</span>
+      <span className="text-[22px] font-semibold leading-tight tracking-tight text-fg tabular-nums [&:has(>span.text-neutral-400)]:text-sm">{children}</span>
+      <span className="mt-0.5 text-[11px] text-fg-muted">{label}</span>
     </div>
   );
 }
@@ -99,9 +97,9 @@ export function TreatmentIntelligenceCard({
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
             <Stat label="Charted sessions">{o.chartedSessions}</Stat>
-            <Stat label="Treatment areas charted">{o.areasCharted}</Stat>
+            <Stat label="Area records">{o.areasCharted}</Stat>
             <Stat label="Minutes">
               {o.minutes != null ? num(o.minutes) : <NotRecorded />}
             </Stat>
@@ -111,20 +109,6 @@ export function TreatmentIntelligenceCard({
             <Stat label="Hairs/min">
               {o.hairsPerMinute != null ? o.hairsPerMinute : <NotRecorded />}
             </Stat>
-            <Stat label="First treated">
-              {o.firstTreated ? (
-                <FormattedDateTime iso={o.firstTreated} format="date" />
-              ) : (
-                <NotRecorded />
-              )}
-            </Stat>
-            <Stat label="Last treated">
-              {o.lastTreated ? (
-                <FormattedDateTime iso={o.lastTreated} format="date" />
-              ) : (
-                <NotRecorded />
-              )}
-            </Stat>
             <Stat label="Latest tolerance">
               {intelligence.latestToleranceRating != null ? (
                 `${intelligence.latestToleranceRating}/5`
@@ -132,6 +116,21 @@ export function TreatmentIntelligenceCard({
                 <NotRecorded />
               )}
             </Stat>
+          </div>
+
+          <div data-testid="intelligence-treated-range" className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-xs text-fg-muted">
+            <span>
+              First treated{" "}
+              <strong className="font-semibold text-fg">
+                {o.firstTreated ? <FormattedDateTime iso={o.firstTreated} format="date" /> : <NotRecorded />}
+              </strong>
+            </span>
+            <span>
+              Last treated{" "}
+              <strong className="font-semibold text-fg">
+                {o.lastTreated ? <FormattedDateTime iso={o.lastTreated} format="date" /> : <NotRecorded />}
+              </strong>
+            </span>
           </div>
 
           <div className="flex flex-col gap-1 text-xs text-neutral-600 dark:text-neutral-400">
@@ -147,8 +146,8 @@ export function TreatmentIntelligenceCard({
 
           {intelligence.areas.length > 0 && (
             <div>
-              <h3 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
-                Areas
+              <h3 className="border-t border-line pt-3 text-[13px] font-semibold text-fg">
+                Treatment areas
               </h3>
               <ul className="mt-1 flex flex-col divide-y divide-neutral-200 dark:divide-neutral-800">
                 {intelligence.areas.map((a) => (

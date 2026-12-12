@@ -2,6 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
+import { PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import {
   insertBullet,
   bulletEnter,
@@ -37,6 +38,9 @@ export function ClientPersonalNotesEditor({
   >;
 }) {
   const [warningsOpen, setWarningsOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [savedNotes, setSavedNotes] = useState<string | null>(null);
+  const shownNotes = savedNotes ?? initial.personal_notes;
   const [warningsDraft, setWarningsDraft] = useState<string | null>(null);
   const warningsDraftRef = useRef<string | null>(null);
   function editWarnings(value: string) {
@@ -55,6 +59,9 @@ export function ClientPersonalNotesEditor({
       }
       const r = await action(formData);
       if (!r.ok) return { status: "error", message: r.error };
+      const sent = formData.get("personal_notes");
+      if (typeof sent === "string") setSavedNotes(sent);
+      setEditing(false);
       return { status: "saved", at: Date.now() };
     },
     INITIAL_STATE,
@@ -98,7 +105,7 @@ export function ClientPersonalNotesEditor({
   return (
     <form
       action={formAction}
-      className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]"
     >
       <input type="hidden" name="client_id" value={clientId} />
 
@@ -109,18 +116,34 @@ export function ClientPersonalNotesEditor({
               Personal notes
             </h2>
             <p className="text-xs text-neutral-500">
-              Private relationship notes for your own memory. These are not
-              shown to clients.
+              Private relationship notes for your own memory. Not shown to clients.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={addBullet}
-            className="shrink-0 rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
-          >
-            {"•"} Add bullet
-          </button>
+          {editing ? (
+            <button
+              type="button"
+              onClick={addBullet}
+              className="shrink-0 rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+            >
+              {"•"} Add bullet
+            </button>
+          ) : (
+            <button type="button" onClick={() => setEditing(true)} className={PROFILE_TEXT_ACTION} aria-label="Edit personal notes">
+              Edit
+            </button>
+          )}
         </header>
+        {!editing ? (
+          <>
+            <input type="hidden" name="personal_notes" value={shownNotes} />
+            {shownNotes.trim() ? (
+              <p data-testid="personal-notes-text" className="whitespace-pre-wrap break-words text-sm text-fg">{shownNotes}</p>
+            ) : (
+              <p className="text-[13px] text-fg-muted">No personal notes.</p>
+            )}
+          </>
+        ) : (
+        <>
         <p className="text-[11px] text-neutral-500">
           Use bullets for quick things to remember. Press Enter to add another;
           Enter on an empty bullet exits.
@@ -128,13 +151,16 @@ export function ClientPersonalNotesEditor({
         <textarea
           ref={notesRef}
           name="personal_notes"
-          defaultValue={initial.personal_notes}
+          defaultValue={shownNotes}
+          autoFocus
           onKeyDown={onNotesKeyDown}
           rows={10}
           maxLength={MAX_NOTE_LENGTH}
           placeholder="Kids&rsquo; names, pets, partner or job, vacations, conversation follow-ups, preferences, things to ask about next time…"
           className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
         />
+        </>
+        )}
       </section>
 
       <details
@@ -183,6 +209,7 @@ export function ClientPersonalNotesEditor({
         )}
       </details>
 
+      {(editing || warningsOpen || state.status !== "idle" || (warningsDraft !== null && warningsDraft !== initial.private_warnings)) && (
       <footer className="flex items-center justify-end gap-3">
         {state.status === "error" && (
           <p
@@ -197,8 +224,14 @@ export function ClientPersonalNotesEditor({
             Saved.
           </p>
         )}
-        <SaveButton />
+        {editing && (
+          <button type="button" onClick={() => setEditing(false)} className="rounded-md px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">
+            Cancel
+          </button>
+        )}
+        {(editing || warningsOpen || (warningsDraft !== null && warningsDraft !== initial.private_warnings)) && <SaveButton />}
       </footer>
+      )}
     </form>
   );
 }
