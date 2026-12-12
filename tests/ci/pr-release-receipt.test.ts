@@ -3,19 +3,21 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
-import { checkDeployFields, declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } from "../../scripts/deploy-before-apply.mjs";
+import * as order from "../../scripts/deploy-before-apply.mjs";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
+const { checkDeployFields, declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } = order;
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_ONLY = /^docs\/production\//;
 const MIGRATION = /^supabase\/migrations\//;
-const KEYS = new Set(["pr", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason"]);
+const KEYS = new Set(["pr", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs"]);
 export type Verdict = { ok: true } | { ok: false; reason: string };
 type MigrationText = (p: string) => string | null;
 export function isRecordOnly(changed: string[]): boolean {
   return changed.length > 0 && changed.every((f) => RECORD_ONLY.test(f));
 }
-export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null, isNew: (p: string) => boolean = () => false): Verdict {
+type Trees = { baseText?: MigrationText; fileAt?: MigrationText };
+export function checkPrReceipt(pr: number, changed: string[], text: string | null, migrationText: MigrationText = () => null, isNew: (p: string) => boolean = () => false, trees: Trees = {}): Verdict {
   if (isRecordOnly(changed)) return { ok: true };
   const file = `docs/production/pending-releases/${pr}.json`;
   if (text === null) {
@@ -47,7 +49,7 @@ export function checkPrReceipt(pr: number, changed: string[], text: string | nul
       reason: `${file}: migrations ${JSON.stringify(declared)} must equal the migration paths this PR changes ${JSON.stringify(actual)}`,
     };
   }
-  return checkDeployFields(file, o, declared, { migrationText, isNew }) as Verdict;
+  return checkDeployFields(file, o, declared, { migrationText, isNew, ...trees }) as Verdict;
 }
 const good = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ pr: 7, runtime: true, migrations: [], release_receipt: "01-ops/7-release-receipt.json", ...over });
@@ -229,6 +231,174 @@ describe("G1: PR-time pending-release receipt", () => {
       }
     });
   });
+  describe("deploy-first-compatible: records pre-flight", () => {
+    const HEADER = "-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)";
+    const APPLY_FIRST_LINE = "-- ORDER: apply this BEFORE the application change ships";
+    const M460 = "supabase/migrations/0460_sms_send_window.sql";
+    const M461 = "supabase/migrations/0461_report_cache.sql";
+    const SMS = `-- Per-studio SMS send window.\n${HEADER}\n\nbegin;\ncreate table public.studio_sms_send_windows (studio_id uuid);\ncommit;\n`;
+    const REPORT = `-- Report cache.\n${HEADER}\n\nbegin;\ncreate table public.report_cache (studio_id uuid);\ncommit;\n`;
+    const T = (name: string, version = "0460") => `tests/migrations/${name}-${version}.test.ts`;
+    const proofs = (version = "0460", keys = ["old_app_new_schema", "new_app_old_schema", "partial_rollout", "app_rollback_after_apply", "consent", "stop_suppression"]) =>
+      Object.fromEntries(keys.map((k) => [k, [T(k.replace(/_/g, "-"), version)]]));
+    const FOUR = ["old_app_new_schema", "new_app_old_schema", "partial_rollout", "app_rollback_after_apply"];
+    const head = (files: Record<string, string>) => (p: string) => files[p] ?? null;
+    const proofFiles = (version = "0460") =>
+      Object.fromEntries(["old-app-new-schema", "new-app-old-schema", "partial-rollout", "app-rollback-after-apply", "consent", "stop-suppression"].map((k) => [T(k, version), `// proves ${version}\n`]));
+    const dfc = (migration: string, over: Record<string, unknown> = {}) =>
+      good({ migrations: [migration], deploy_before_apply: "deploy_first_compatible", deploy_before_apply_reason: "The app treats the new table as absent until it exists.", ...over });
+    const run = (migration: string, sql: string, receipt: string, files: Record<string, string> = proofFiles(), base: string | null = null) =>
+      checkPrReceipt(7, [migration, "lib/sms/send-window.ts"], receipt, (p) => (p === migration ? sql : null), () => base === null, { baseText: () => base, fileAt: head(files) });
+    const reason = (v: Verdict) => (v.ok ? "ok" : v.reason);
+
+    it("the header is pinned, never reads as apply-first or app-independent, and apply-first still wins beside it", () => {
+      expect(order.DEPLOY_FIRST_HEADER).toBe(HEADER);
+      expect(order.orderClass(SMS)).toBe("deploy_first_compatible");
+      expect([declaresApplyFirst(SMS), declaresAppIndependent(SMS)]).toEqual([false, false]);
+      expect(order.orderClass(`${HEADER}\n${APPLY_FIRST_LINE}\nbegin;`)).toBe("apply_first");
+      expect(order.orderClass(`${APPLY_FIRST_LINE}\n${HEADER}\nbegin;`)).toBe("apply_first");
+      expect(order.orderClass(`-- ORDER: app-independent\n${HEADER}\nbegin;`)).toBe("deploy_first_compatible");
+      expect(order.orderClass("-- ORDER: deploy first compatible\nbegin;")).toBe("deploy_first_compatible");
+      expect(order.orderClass("-- deploy-first-compatible, no label\nbegin;")).toBe(null);
+      expect(order.orderClass(`begin;\n${HEADER}\n`)).toBe(null);
+    });
+    it("a new SMS migration with the header, the receipt value and all six named proofs passes", () => {
+      expect(reason(run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: proofs() })))).toBe("ok");
+    });
+    it("a migration that touches no SMS or consent object needs only the four rollout proofs", () => {
+      const files = proofFiles("0461");
+      expect(reason(run(M461, REPORT, dfc(M461, { deploy_first_compatible_proofs: proofs("0461", FOUR) }), files))).toBe("ok");
+    });
+    it.each([
+      ["consent", ["consent"]],
+      ["stop_suppression", ["stop_suppression"]],
+    ])("an SMS migration without the %s proof is refused", (key, drop) => {
+      const p = proofs();
+      for (const k of drop) delete p[k];
+      expect(reason(run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: p })))).toMatch(new RegExp(`touches SMS or consent objects.*${key}`));
+    });
+    it.each(FOUR)("any migration without the %s proof is refused", (key) => {
+      const p = proofs("0461", FOUR);
+      delete p[key];
+      expect(reason(run(M461, REPORT, dfc(M461, { deploy_first_compatible_proofs: p }), proofFiles("0461")))).toMatch(new RegExp(`deploy_first_compatible_proofs.*${key}`));
+    });
+    it.each([
+      ["no proofs at all", undefined, /deploy_first_compatible_proofs/],
+      ["proofs that are not an object", ["tests/x.test.ts"], /deploy_first_compatible_proofs must be an object/],
+      ["an empty proof list", { ...proofs(), partial_rollout: [] }, /partial_rollout/],
+      ["an unknown proof key", { ...proofs(), vibes: [T("consent")] }, /unknown proof key.*vibes/],
+      ["a proof that is not a test file", { ...proofs(), consent: ["lib/sms/consent-gate.ts"] }, /lib\/sms\/consent-gate\.ts is not a test file/],
+      ["a proof path that climbs out", { ...proofs(), consent: ["tests/../lib/x.test.ts"] }, /is not a test file/],
+      ["a proof file missing at the head", { ...proofs(), consent: ["tests/migrations/nowhere-0460.test.ts"] }, /nowhere-0460\.test\.ts does not exist at the PR head/],
+    ])("%s is refused", (_n, p, why) => {
+      expect(reason(run(M460, SMS, dfc(M460, p === undefined ? {} : { deploy_first_compatible_proofs: p })))).toMatch(why);
+    });
+    it("a proof that never names the migration's version is refused, so an unrelated test cannot stand in", () => {
+      const files = { ...proofFiles(), "tests/sms/unrelated.test.ts": "// nothing about this migration\n" };
+      const v = run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: { ...proofs(), partial_rollout: ["tests/sms/unrelated.test.ts"] } }), files);
+      expect(reason(v)).toMatch(/partial_rollout.*0460/);
+    });
+    it("the receipt value without the header is refused", () => {
+      const plain = SMS.replace(HEADER, "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)");
+      expect(reason(run(M460, plain, dfc(M460, { deploy_first_compatible_proofs: proofs() })))).toMatch(/one of its migrations must say so in its header.*deploy-first-compatible/);
+    });
+    it("the header beside \"safe\" is refused, so the proofs cannot be skipped by calling it safe", () => {
+      expect(reason(run(M460, SMS, dfc(M460, { deploy_before_apply: "safe" })))).toMatch(/must be "deploy_first_compatible"/);
+    });
+    it("proofs on a receipt of another class are refused", () => {
+      expect(reason(run(M460, APPLY_FIRST, dfc(M460, { deploy_before_apply: "requires_apply_first", deploy_first_compatible_proofs: proofs() })))).toMatch(/deploy_first_compatible_proofs belongs only/);
+    });
+    it("an apply-first migration in the same PR keeps the whole PR apply-first: deploy_first_compatible is refused", () => {
+      const v = checkPrReceipt(7, [M460, M454], dfc(M460, { migrations: [M454, M460].sort(), deploy_first_compatible_proofs: proofs() }), (p) => (p === M460 ? SMS : APPLY_FIRST), () => true, { baseText: () => null, fileAt: head(proofFiles()) });
+      expect(reason(v)).toMatch(/must be "requires_apply_first"/);
+      expect(reason(checkPrReceipt(7, [M460, M454], dfc(M460, { migrations: [M454, M460].sort(), deploy_before_apply: "requires_apply_first" }), (p) => (p === M460 ? SMS : APPLY_FIRST), () => true, { baseText: () => null, fileAt: head(proofFiles()) }))).toBe("ok");
+    });
+    describe("no header swap on a migration that already exists at the merge base", () => {
+      const APPLY_FIRST_460 = `-- Per-studio SMS send window.\n${APPLY_FIRST_LINE}\n\nbegin;\ncreate table public.studio_sms_send_windows (studio_id uuid);\ncommit;\n`;
+      it("apply-first edited to deploy-first-compatible is refused", () => {
+        expect(reason(run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: proofs() }), proofFiles(), APPLY_FIRST_460))).toMatch(/0460_sms_send_window\.sql already exists.*apply-first.*keeps that order/);
+      });
+      it("apply-first edited to app-independent and marked safe is refused", () => {
+        const ind = SMS.replace(HEADER, "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)");
+        expect(reason(run(M460, ind, dfc(M460, { deploy_before_apply: "safe" }), {}, APPLY_FIRST_460))).toMatch(/already exists.*keeps that order/);
+      });
+      it("an already-applied apply-first migration at or below the cutoff cannot lose its header either", () => {
+        const v = checkPrReceipt(7, [M454], r454({ deploy_before_apply: "safe", ...why }), text(PLAIN.split("begin;")[0]), () => false, { baseText: () => APPLY_FIRST, fileAt: () => null });
+        expect(reason(v)).toMatch(/0454_export_client_intake_forms\.sql already exists.*keeps that order/);
+      });
+      it("deploy-first-compatible edited to app-independent is refused", () => {
+        const ind = SMS.replace(HEADER, "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)");
+        expect(reason(run(M460, ind, dfc(M460, { deploy_before_apply: "safe" }), {}, SMS))).toMatch(/already exists.*deploy-first-compatible.*keeps that order/);
+      });
+      it("a header-less existing migration cannot be newly classified deploy-first-compatible", () => {
+        expect(reason(run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: proofs() }), proofFiles(), "-- old\nbegin;\n"))).toMatch(/only a NEW migration can be deploy-first-compatible/);
+      });
+      it("an existing deploy-first-compatible migration edited in place keeps its class and still needs its proofs", () => {
+        expect(reason(run(M460, SMS, dfc(M460, { deploy_first_compatible_proofs: proofs() }), proofFiles(), SMS))).toBe("ok");
+        expect(reason(run(M460, SMS, dfc(M460), proofFiles(), SMS))).toMatch(/deploy_first_compatible_proofs/);
+      });
+      it("an existing apply-first migration that stays apply-first is unchanged", () => {
+        expect(reason(run(M460, APPLY_FIRST_460, dfc(M460, { deploy_before_apply: "requires_apply_first" }), {}, APPLY_FIRST_460))).toBe("ok");
+      });
+    });
+    it("the SMS/consent trigger fires on the texting stack's objects and on every repository migration named for SMS or consent", () => {
+      for (const sql of [
+        "create table public.sms_consent_events ();",
+        "create table public.sms_stop_start_events ();",
+        "alter table public.clients add column sms_opted_out_at timestamptz;",
+        "create table public.studio_sms_pause_events ();",
+        "create function public.resolve_approved_studio_sms_sender() returns void;",
+        "create table public.phone_suppressions ();",
+        "alter table public.studios add column twilio_messaging_service_sid text;",
+        "create type public.opt_out_source as enum ('x');",
+      ]) expect(order.touchesSmsOrConsent(sql), sql).toBe(true);
+      expect(order.touchesSmsOrConsent("create table public.report_cache (studio_id uuid);")).toBe(false);
+      const dir = path.join(ROOT, "supabase/migrations");
+      const named = readdirSync(dir).filter((f) => /sms|consent|twilio|opt_?out|suppress/i.test(f));
+      expect(named.length).toBeGreaterThan(10);
+      expect(named.filter((f) => !order.touchesSmsOrConsent(readFileSync(path.join(dir, f), "utf8")))).toEqual([]);
+    });
+    it("records pre-flight wiring: an apply-first migration on main re-headed deploy-first-compatible in a real git diff is refused", () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+      const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", m); };
+      g("init", "-q");
+      mkdirSync(path.join(dir, "supabase/migrations"), { recursive: true });
+      mkdirSync(path.join(dir, "docs/production/pending-releases"), { recursive: true });
+      mkdirSync(path.join(dir, "tests/migrations"), { recursive: true });
+      writeFileSync(path.join(dir, M460), SMS.replace(HEADER, APPLY_FIRST_LINE));
+      commit("base");
+      const base = g("rev-parse", "HEAD").trim();
+      writeFileSync(path.join(dir, M460), SMS);
+      for (const [p, t] of Object.entries(proofFiles())) writeFileSync(path.join(dir, p), t);
+      writeFileSync(path.join(dir, "docs/production/pending-releases/7.json"), dfc(M460, { deploy_first_compatible_proofs: proofs() }));
+      commit("head");
+      const v = preflightFromGit((...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }), 7, base, g("rev-parse", "HEAD").trim());
+      expect(reason(v)).toMatch(/already exists.*keeps that order/);
+    });
+    it("records pre-flight wiring: a new deploy-first-compatible migration reads its proofs from the head tree", () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+      const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", m); };
+      g("init", "-q");
+      commit("base");
+      const base = g("rev-parse", "HEAD").trim();
+      mkdirSync(path.join(dir, "supabase/migrations"), { recursive: true });
+      mkdirSync(path.join(dir, "docs/production/pending-releases"), { recursive: true });
+      mkdirSync(path.join(dir, "tests/migrations"), { recursive: true });
+      writeFileSync(path.join(dir, M460), SMS);
+      const files = proofFiles();
+      delete files[T("stop-suppression")];
+      for (const [p, t] of Object.entries(files)) writeFileSync(path.join(dir, p), t);
+      writeFileSync(path.join(dir, "docs/production/pending-releases/7.json"), dfc(M460, { deploy_first_compatible_proofs: proofs() }));
+      commit("head");
+      const v = preflightFromGit((...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }), 7, base, g("rev-parse", "HEAD").trim());
+      expect(reason(v)).toMatch(/stop-suppression-0460\.test\.ts does not exist at the PR head/);
+      writeFileSync(path.join(dir, T("stop-suppression")), "// proves 0460\n");
+      commit("fix");
+      expect(reason(preflightFromGit((...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }), 7, base, g("rev-parse", "HEAD").trim()))).toBe("ok");
+    });
+  });
   it("the live PR carries its receipt (pull_request runs only)", () => {
     const eventPath = process.env.GITHUB_EVENT_PATH;
     if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !eventPath || !existsSync(eventPath)) return;
@@ -250,5 +420,8 @@ function preflightFromGit(git: (...a: string[]) => string, number: number, baseS
       return null;
     }
   };
-  return checkPrReceipt(number, changed, show(`${headSha}:docs/production/pending-releases/${number}.json`), (p) => show(`${headSha}:${p}`), (p) => show(`${mb}:${p}`) === null);
+  return checkPrReceipt(number, changed, show(`${headSha}:docs/production/pending-releases/${number}.json`), (p) => show(`${headSha}:${p}`), (p) => show(`${mb}:${p}`) === null, {
+    baseText: (p) => show(`${mb}:${p}`),
+    fileAt: (p) => show(`${headSha}:${p}`),
+  });
 }
