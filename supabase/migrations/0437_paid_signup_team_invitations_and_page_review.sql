@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- 0437: a studio team's pending invitation never stops a self-serve purchase (AUD1878-06), and a self-serve studio's
 -- booking page is kept out of search until an operator reviews it (AUD1878-07). Sam, 7 Dec.
 --
