@@ -51,7 +51,7 @@ describe("pstack-required hook", () => {
   });
   it("SessionStart after a compaction adds the owner's recovery order, and only then", () => {
     const home = fakeInstall(docVersion()!);
-    const runWith = (event: string, stdin: string, extra: NodeJS.ProcessEnv = {}) =>
+    const runWith = (event: string, stdin: string, extra: Record<string, string> = {}) =>
       (JSON.parse(execFileSync("bash", [HOOK, event], { env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: undefined, HONE_NOW_DIR: undefined, ...extra }, input: stdin, encoding: "utf8" })) as HookOut).hookSpecificOutput.additionalContext;
     try {
       const ctx = runWith("SessionStart", '{"session_id":"x","source":"compact"}');
