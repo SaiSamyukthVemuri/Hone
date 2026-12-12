@@ -34,7 +34,7 @@ async function visit(o: { taxes?: boolean; price?: number; at?: string } = {}): 
 }
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
-  await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'studio_taxes' and studio_id = any($1::uuid[])`, [created])
+  await adminQuery(`delete from public.platform_rollout_studios where rollout_key in ('studio_taxes', 'split_payments') and studio_id = any($1::uuid[])`, [created])
     .catch(() => undefined);
   await closePool();
 });
@@ -133,6 +133,32 @@ describe("0460 the single card payment is taxed when it is prepared", () => {
     expect(await lines(r.attempt_id)).toHaveLength(1);
     await expect(prepare(s, row.subtotal_cents)).rejects.toMatchObject({ code: "23505" });
     expect(await attemptsFor(s)).toBe(1);
+  });
+
+  it("refuses more than the still-owed balance before tax, so a request carrying the taxed $88 cannot be taxed again", async () => {
+    const s = await visit();
+    await collecting(s);
+    const owed = await asOwner(s, (q) => q(`select * from public.record_appointment_settlement($1,$2,'still_owes',8800,null,false)`, [s.studioId, s.appointmentId]));
+    expect(owed.rows[0].result).toBe("recorded");
+    expect(await prepare(s, 8800)).toMatchObject({ result: "exceeds_owed_balance", attempt_id: null });
+    expect(await prepare(s, 8001)).toMatchObject({ result: "exceeds_owed_balance", attempt_id: null });
+    expect(await attemptsFor(s)).toBe(0);
+    expect((await adminQuery(`select count(*)::int as n from public.sale_tax_lines where studio_id = $1 and sale_kind = 'charge_attempt'`, [s.studioId])).rows[0].n).toBe(0);
+    expect(await prepare(s, 8000)).toMatchObject({ result: "created", amount_cents: 8800 });
+  });
+
+  it("refuses a billed visit, writing nothing: the bill already records the tax and takes the card as a split payment", async () => {
+    const s = await visit();
+    await collecting(s);
+    await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'split_payments' and mode = 'off'`);
+    await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('split_payments', $1) on conflict do nothing`, [s.studioId]);
+    const bill = await asOwner(s, (q) => q(`select * from public.ensure_visit_bill($1,$2,null,null,false)`, [s.studioId, s.appointmentId]));
+    expect(bill.rows[0].result).toBe("created");
+    const taxLines = () => adminQuery(`select sale_kind, tax_cents from public.sale_tax_lines where studio_id = $1 order by sale_kind`, [s.studioId]).then((r) => r.rows);
+    expect(await taxLines()).toEqual([{ sale_kind: "visit_bill", tax_cents: 800 }]);
+    expect(await prepare(s, 8000)).toMatchObject({ result: "visit_billed", attempt_id: null });
+    expect(await attemptsFor(s)).toBe(0);
+    expect(await taxLines()).toEqual([{ sale_kind: "visit_bill", tax_cents: 800 }]);
   });
 
   it("a visit before the tax starts is assessed with no tax and no line", async () => {

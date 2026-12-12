@@ -187,6 +187,19 @@ describe("preparing a card payment while the studio's tax is on", () => {
     expect(db.inserted).toEqual([]);
   });
 
+  it.each([
+    ["exceeds_owed_balance", /more than the recorded balance before tax/],
+    ["visit_billed", /visit's bill/],
+  ] as const)("a request sent without the form (88.00 with a reason) is refused when the command answers %s, and nothing is inserted", async (result, message) => {
+    db.taxActive = true;
+    db.command = { data: [{ result, attempt_id: null, subtotal_cents: null, tax_cents: null, amount_cents: null }], error: null };
+    const res = await prepareSessionPaymentChargeAction(form("88.00", "Collect recorded outstanding balance"));
+    expect(res).toMatchObject({ ok: false });
+    expect((res as { error: string }).error).toMatch(message);
+    expect(commandCalls()[0].args.p_subtotal_cents).toBe(8800);
+    expect(db.inserted).toEqual([]);
+  });
+
   it("refuses when it cannot tell whether tax is on", async () => {
     db.taxActive = "error";
     const res = await prepareSessionPaymentChargeAction(form("80.00"));

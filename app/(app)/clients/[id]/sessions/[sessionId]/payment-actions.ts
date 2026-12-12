@@ -76,6 +76,10 @@ const DUPLICATE_ATTEMPT_ERROR =
   "A session payment attempt is already prepared for this session.";
 const TAXED_TOTAL_TOO_LARGE_ERROR =
   "With tax added, this total is above the supported session-payment limit. Nothing was prepared.";
+const TAXED_VISIT_BILLED_ERROR =
+  "This visit has a bill, which already includes its tax. Take the card payment from the visit's bill. Nothing was prepared.";
+const TAXED_EXCEEDS_OWED_ERROR =
+  "This is more than the recorded balance before tax, and tax is added on top. Enter the balance before tax, or correct the recorded balance first. Nothing was prepared.";
 
 function logInternal(event: string, detail: unknown) {
   try {
@@ -248,6 +252,8 @@ export async function prepareSessionPaymentChargeAction(
     }
     if (taxed?.result === "tax_timezone_missing") return { ok: false, error: TAX_TIMEZONE_MISSING_MESSAGE };
     if (taxed?.result === "amount_too_large") return { ok: false, error: TAXED_TOTAL_TOO_LARGE_ERROR };
+    if (taxed?.result === "visit_billed") return { ok: false, error: TAXED_VISIT_BILLED_ERROR };
+    if (taxed?.result === "exceeds_owed_balance") return { ok: false, error: TAXED_EXCEEDS_OWED_ERROR };
     return { ok: false, error: TAX_UNAVAILABLE_MESSAGE };
   }
   const { data: inserted, error: insertErr } = await admin

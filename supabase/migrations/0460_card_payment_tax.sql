@@ -39,7 +39,10 @@ $$;
 -- p_subtotal_cents is the owner's final price before tax. Results:
 --   'created'              the attempt (and its tax line, when a named tax applies) was written;
 --   'tax_timezone_missing' the studio has no time zone; 'tax_unavailable' any other reason tax cannot be worked out;
---   'amount_too_large'     the taxed total is above the session-payment ceiling.
+--   'amount_too_large'     the taxed total is above the session-payment ceiling;
+--   'visit_billed'         the visit has a live bill: the bill records the tax, and its card payment is a split payment;
+--   'exceeds_owed_balance' a live "still owes" record is owed and p_subtotal_cents is above its pre-tax amount, which
+--                          would tax a tax-inclusive balance a second time.
 -- Nothing is written unless the result is 'created'. A second ready attempt raises 23505 as the direct insert does.
 create function public.create_taxed_session_charge_attempt(
   p_studio_id uuid, p_client_id uuid, p_appointment_id uuid, p_session_id uuid, p_practitioner_id uuid,
@@ -53,12 +56,24 @@ declare
   v_tax record;
   v_total integer;
   v_id uuid;
+  v_bill uuid;
+  v_owed integer;
 begin
   if p_studio_id is null or p_appointment_id is null or p_subtotal_cents is null or p_subtotal_cents < 1 or p_subtotal_cents > 200000 then
     return query select 'tax_unavailable'::text, null::uuid, null::integer, null::integer, null::integer; return;
   end if;
   if not exists (select 1 from public.appointments a where a.id = p_appointment_id and a.studio_id = p_studio_id) then
     return query select 'tax_unavailable'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(p_appointment_id));
+  if exists (select 1 from public.visit_bills b
+              where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id and b.superseded_at is null) then
+    return query select 'visit_billed'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  select coalesce(t.subtotal_cents, t.amount_cents) into v_owed from public.appointment_settlements t
+   where t.studio_id = p_studio_id and t.appointment_id = p_appointment_id and t.superseded_at is null and t.method = 'still_owes';
+  if v_owed is not null and p_subtotal_cents > v_owed then
+    return query select 'exceeds_owed_balance'::text, null::uuid, null::integer, null::integer, null::integer; return;
   end if;
   select * into v_tax from public.studio_sale_tax(p_studio_id, p_appointment_id, p_subtotal_cents);
   if v_tax.result = 'timezone_missing' then
@@ -79,7 +94,10 @@ begin
     p_studio_id, 'session_payment', p_client_id, p_appointment_id, p_session_id, p_practitioner_id, v_total, p_currency, 'ready',
     p_client_payment_method_id, p_card_authorization_signature_id, p_stripe_account_id, p_stripe_customer_id, p_stripe_payment_method_id,
     p_stripe_livemode, p_internal_note, v_tax.tax_settings_id, v_tax.tax_date, v_tax.subtotal_cents, v_tax.tax_cents
-  ) returning a.id into v_id;
+  ) returning a.id, a.visit_bill_id into v_id, v_bill;
+  if v_bill is not null then
+    raise exception 'create_taxed_session_charge_attempt: a billed visit takes its card payment against the bill' using errcode = '23514';
+  end if;
   if v_tax.studio_tax_id is not null then
     insert into public.sale_tax_lines (studio_id, sale_kind, sale_id, service_id, studio_tax_id, label, rate_milli_pct, pricing_mode, tax_date, taxable_cents, tax_cents)
     values (p_studio_id, 'charge_attempt', v_id, v_tax.service_id, v_tax.studio_tax_id, v_tax.label, v_tax.rate_milli_pct, v_tax.pricing_mode, v_tax.tax_date,

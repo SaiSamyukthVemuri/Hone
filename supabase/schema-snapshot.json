@@ -3,7 +3,7 @@
   "migrations": {
     "count": 318,
     "last": "0460_card_payment_tax.sql",
-    "sha256": "87b6e7049c01afac45208071ca9dfd8e31aa3de8c03e4f42544a466a261e422b"
+    "sha256": "c704b997dc5b08f69b4ceb4bb8b822bfd2999193fa31a86b07dfbab92ef69730"
   },
   "public": {
     "tables": [
