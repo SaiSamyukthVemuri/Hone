@@ -54,6 +54,7 @@
 -- 0458 and 0429, in any order relative to the others.
 -- ===========================================================================
 
+-- ORDER: apply this BEFORE the application change ships
 begin;
 set local lock_timeout = '5s';
 
