@@ -3,7 +3,6 @@ import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-not
 import { PROFILE_TEXT_ACTION, ProfilePanel } from "@/components/profile-panel";
 import type { BeforeToday } from "@/lib/sessions/before-today";
 
-// A client-record reminder is fixed on the client form; every other reminder is about the last treatment record.
 const reminderAction = (reminder: string, editHref: string, reviewHref: string | null) =>
   reminder.startsWith("Client ")
     ? { label: "Edit", href: editHref, sub: null }
