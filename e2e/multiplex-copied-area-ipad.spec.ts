@@ -11,7 +11,8 @@ const inputs = (page: Page) => page.getByTestId("machine-setting-draft").locator
 async function expectInPlaceFields(page: Page) {
   await expect(inputs(page), "the MultiPlex fields appear at once, in place").toHaveCount(7, { timeout: T });
   await expect(page.getByTestId("multiplex-convert-panel"), "there is no confirmation panel").toHaveCount(0);
-  await expect(page.getByTestId("multiplex-inplace-summary"), "a quiet line, not a gate").toBeVisible();
+  await expect(page.getByTestId("multiplex-inplace-summary"), "no switch warning: the fields appear and Save does the switch").toHaveCount(0);
+  await expect(page.getByText(/Saving switches this area|Until you save, nothing changes/), "no switch warning text").toHaveCount(0);
   await expect(page.getByTestId("reading-displayed_ul"), "no UL under MultiPlex").toHaveCount(0);
   await expect(page.locator("label", { hasText: "Thermolysis intensity" }), "no legacy thermolysis box under MultiPlex").toHaveCount(0);
 }
@@ -285,7 +286,6 @@ test("a copied area WITH a photo: the switch keeps the photo, and the new area s
   test.setTimeout(300_000);
   const p = await photoFixture(page);
   await chooseMultiplex(page);
-  await expect(page.getByTestId("multiplex-inplace-summary"), "the line says photos stay with the earlier area").toContainText(/Photos stay attached to the earlier area/);
   await fillMultiplex(page);
   await page.getByTestId(SAVE).click({ timeout: T });
   await expect.poll(async () => (await blocksOf(p.f.todaySessionId)).filter((b) => !b.deleted_at && b.machine_profile_id === XCELL).length, { timeout: T }).toBe(1);

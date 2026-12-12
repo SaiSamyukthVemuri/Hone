@@ -90,7 +90,7 @@ async function mount(block: Record<string, unknown> | null, firstEntry: Record<s
 }
 const select = () => host!.querySelector<HTMLSelectElement>('[data-testid="modality-select"]')!;
 const optionValues = () => Array.from(select().querySelectorAll("option")).map((o) => o.value);
-const summary = () => host!.querySelector('[data-testid="multiplex-inplace-summary"]');
+const switching = () => panel.props!.convertFromLegacy === true && select().value === "Multiplex";
 const save = () => host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!;
 const notes = () => host!.querySelector<HTMLTextAreaElement>("textarea")!;
 async function choose(value: string) {
@@ -115,7 +115,7 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     expect(panel.props!.blockId).toBe("b1");
     expect(panel.props!.convertFromLegacy, "the saved-area panel records a legacy model at once and refuses a native pick, as before HON-8").toBe(false);
     expect(panel.props!.onSettingDraft).toBeUndefined();
-    expect(summary()).toBeNull();
+    expect(switching()).toBe(false);
     await choose("Multiplex");
     expect(panel.props!.convertFromLegacy).toBe(true);
     expect(typeof panel.props!.onSettingDraft).toBe("function");
@@ -127,7 +127,7 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
   it("a saved area whose Modality ALREADY says MultiPlex (label only) starts the MultiPlex load on open: no change event is needed, and Save converts it", async () => {
     await mount({ ...BASE, apilus_modality: "Multiplex" }, READINGS);
     expect(panel.props!.convertFromLegacy, "convert mode starts from eligibility, not from a load phase that begins off").toBe(true);
-    expect(summary()).not.toBeNull();
+    expect(switching()).toBe(true);
     await enterReadings();
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
@@ -139,7 +139,9 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     expect(select().value).toBe("Multiplex");
     expect(host!.querySelector('[data-testid="multiplex-convert-panel"]')).toBeNull();
     expect(host!.textContent).not.toMatch(/Switch this area to MultiPlex\?/);
-    expect(summary(), "a quiet inline line, not a gate").not.toBeNull();
+    expect(switching()).toBe(true);
+    expect(host!.querySelector('[data-testid="multiplex-inplace-summary"]'), "no warning block: the fields appear and Save does the switch").toBeNull();
+    expect(host!.textContent, "no switch warning text").not.toMatch(/Saving switches this area|Until you save, nothing changes|earlier readings stay in this visit's history/);
     expect(panel.props!.convertFromLegacy, "the panel runs in new-area mode so the readings fields appear in place").toBe(true);
     expect(typeof panel.props!.onSettingDraft).toBe("function");
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
@@ -154,7 +156,7 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     expect(host!.textContent, "the legacy thermolysis fields are gone while MultiPlex is chosen").not.toMatch(/Thermolysis duration/);
     await choose("Picoflash");
     expect(select().value).toBe("Picoflash");
-    expect(summary()).toBeNull();
+    expect(switching()).toBe(false);
     expect(host!.textContent).toMatch(/Thermolysis duration/);
     expect(numbers(), "the original values are back exactly").toContain("2");
     expect(numbers()).toContain("40");
@@ -205,7 +207,7 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     await enterReadings();
     await press(save());
     expect(host!.textContent).toMatch(/Nothing was changed/);
-    expect(summary()).not.toBeNull();
+    expect(switching()).toBe(true);
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
     expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].generation).toBe(0);
@@ -288,7 +290,7 @@ describe("a form open on MultiPlex only because the saved label says so", () => 
   it("an unrelated edit alone is the ORDINARY edit: no conversion, and the saved label and legacy values are written back unchanged", async () => {
     blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
     await mount(LABEL, READINGS);
-    expect(summary()).not.toBeNull();
+    expect(switching()).toBe(true);
     await typeNotes("only a note");
     await press(save());
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
@@ -313,7 +315,7 @@ describe("a form open on MultiPlex only because the saved label says so", () => 
     panel.fail = false;
     await press(retry()!.querySelector("button")!);
     expect(retry()).toBeNull();
-    expect(summary()).not.toBeNull();
+    expect(switching()).toBe(true);
   });
   it("an explicit Modality choice ends the label-only state: choosing MultiPlex again and saving converts even with no reading entered", async () => {
     await mount(LABEL, READINGS);
@@ -472,7 +474,7 @@ describe("a BLANK saved area (no legacy readings): convert mode follows the choi
     await mount(BLANK, null);
     await press(thermolysis());
     await choose("Multiplex");
-    expect(summary()).not.toBeNull();
+    expect(switching()).toBe(true);
     expect(panel.props!.convertFromLegacy, "chosen: the panel is in create mode now").toBe(true);
     expect(panel.props!.blockId).toBe("b1");
     expect(typeof panel.props!.onSettingDraft).toBe("function");
@@ -495,7 +497,7 @@ describe("a BLANK saved area (no legacy readings): convert mode follows the choi
     await choose("Picoflash");
     expect(panel.props!.convertFromLegacy, "back to the saved-area panel").toBe(false);
     expect(panel.props!.onSettingDraft).toBeUndefined();
-    expect(summary()).toBeNull();
+    expect(switching()).toBe(false);
     expect(notes().value).toBe("kept across the choice");
     expect(select().value).toBe("Picoflash");
     await press(save());
@@ -553,7 +555,7 @@ describe("HON-8 retest properties on a saved legacy area", () => {
     expect(convert.convertAreaToMultiplexAction, "nothing converts while loading").not.toHaveBeenCalled();
     expect(blockActions.updateTreatmentAreaWithEntryAction, "and the legacy area is not saved under the old mode either").not.toHaveBeenCalled();
     await act(async () => { panel.release!(); });
-    expect(summary()).not.toBeNull();
+    expect(switching()).toBe(true);
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
     expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].initialSetup, "no reading typed yet: an identity-only switch").toBeNull();
@@ -565,7 +567,7 @@ describe("HON-8 retest properties on a saved legacy area", () => {
     await mount(BASE, READINGS);
     await typeNotes("typed before the failure");
     await choose("Multiplex");
-    expect(summary(), "not in MultiPlex: the load failed").toBeNull();
+    expect(switching(), "not in MultiPlex: the load failed").toBe(false);
     await press(save());
     expect(host!.textContent).toContain(MULTIPLEX_LOAD_FAILED_MESSAGE);
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
@@ -573,7 +575,7 @@ describe("HON-8 retest properties on a saved legacy area", () => {
     expect(notes().value).toBe("typed before the failure");
     panel.fail = false;
     await choose("Multiplex");
-    expect(summary(), "the retry loaded MultiPlex").not.toBeNull();
+    expect(switching(), "the retry loaded MultiPlex").toBe(true);
     await enterReadings();
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
@@ -597,7 +599,7 @@ describe("HON-8 retest properties on a saved legacy area", () => {
     panel.unit = "unit-b";
     await mount(BASE, READINGS, { deviceId: "placeholder-1" });
     await choose("Multiplex");
-    expect(summary()).not.toBeNull();
+    expect(switching()).toBe(true);
     await act(async () => { (panel.props!.onSettingDraft as (d: unknown) => void)({ ...SETTING, identity: { ...SETTING.identity, deviceId: "unit-b" } }); });
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
@@ -615,21 +617,21 @@ describe("where nothing converts", () => {
   it("with no MultiPlex route (not published), a saved area keeps today's behaviour: no summary, no convert", async () => {
     await mount(BASE, READINGS, null);
     await choose("Multiplex");
-    expect(summary()).toBeNull();
+    expect(switching()).toBe(false);
     expect(panel.props!.convertFromLegacy).toBe(false);
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
   });
   it("a saved area with NO legacy readings is never converted: every machine choice stays on the saved-area recording path (the panel keeps the block)", async () => {
     await mount({ ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
     expect(panel.props!.convertFromLegacy).toBe(false);
-    expect(summary()).toBeNull();
+    expect(switching()).toBe(false);
     await press(save());
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
   });
   it("a saved NATIVE area (any machine identity) is never offered the switch", async () => {
     await mount({ ...BASE, studio_machine_id: "unit-pur", machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex", mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
     expect(panel.props!.convertFromLegacy).toBe(false);
-    expect(summary()).toBeNull();
+    expect(switching()).toBe(false);
   });
 });
 describe("recovery finds an interrupted switch by the conversion's own record", () => {
