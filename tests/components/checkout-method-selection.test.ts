@@ -162,6 +162,17 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(host.querySelector('[data-testid="adjustment-reason-input"]')).toBeNull();
     expect(host.textContent).toContain("$80.00 + $8.00 HST = $88.00");
     expect(prepare).not.toHaveBeenCalled();
+    const prepareOnce = vi.fn<(fd: FormData) => Promise<{ ok: true; attemptId: string }>>(async () => ({ ok: true, attemptId: "attempt" }));
+    await show(eligible, "stripe", {
+      amountResult: { kind: "resolved", amountCents: 8000, source: "service_price", serviceName: "Treatment", durationMinutes: 30, customPricingNote: null },
+      settlementQuotedAmountCents: 8000, saleTax: { kind: "taxed", label: "HST", rateMilliPct: 10000 }, prepareAction: prepareOnce,
+      settledMethod: "still_owes", settledId: "outcome", settledAmountCents: 8800, settledQuotedCents: 8000, settledSubtotalCents: 8000,
+    });
+    const formEl = control<HTMLInputElement>("final-charge-input").form!;
+    await act(async () => { formEl.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(prepareOnce).toHaveBeenCalledTimes(1);
+    expect(prepareOnce.mock.calls[0][0].get("final_amount_dollars")).toBe("80.00");
+    expect(prepareOnce.mock.calls[0][0].get("adjustment_reason") ?? "").toBe("");
   });
   it("defaults cardless owners to e-transfer and keeps a completed $0 visit out of collection", async () => {
     await show(cardless);

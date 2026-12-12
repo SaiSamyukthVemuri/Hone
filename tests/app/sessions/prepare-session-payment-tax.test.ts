@@ -175,6 +175,18 @@ describe("preparing a card payment while the studio's tax is on", () => {
     expect((res as { error: string }).error).toMatch(/already/i);
   });
 
+  it("collects a taxed still-owes balance once: the card form's pre-tax $80.00 makes one attempt taxed once, and a second is refused", async () => {
+    db.taxActive = true;
+    expect(await prepareSessionPaymentChargeAction(form("80.00"))).toEqual({ ok: true, attemptId: "attempt-taxed" });
+    expect(commandCalls()).toHaveLength(1);
+    expect(commandCalls()[0].args.p_subtotal_cents).toBe(8000);
+    expect(db.inserted).toEqual([]);
+    db.command = { data: null, error: { code: "23505" } };
+    const again = await prepareSessionPaymentChargeAction(form("80.00"));
+    expect(again).toMatchObject({ ok: false });
+    expect(db.inserted).toEqual([]);
+  });
+
   it("refuses when it cannot tell whether tax is on", async () => {
     db.taxActive = "error";
     const res = await prepareSessionPaymentChargeAction(form("80.00"));

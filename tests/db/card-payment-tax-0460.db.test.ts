@@ -121,6 +121,20 @@ describe("0460 the single card payment is taxed when it is prepared", () => {
     }
   });
 
+  it("a taxed still-owed $88 collected by card from its recorded $80 subtotal is one $88 charge, taxed once; a second is refused", async () => {
+    const s = await visit();
+    await collecting(s);
+    const owed = await asOwner(s, (q) => q(`select * from public.record_appointment_settlement($1,$2,'still_owes',8800,null,false)`, [s.studioId, s.appointmentId]));
+    expect(owed.rows[0].result).toBe("recorded");
+    const row = (await adminQuery(`select * from public.appointment_settlements where id = $1`, [owed.rows[0].settlement_id])).rows[0];
+    expect({ amount: row.amount_cents, subtotal: row.subtotal_cents, tax: row.tax_cents }).toEqual({ amount: 8800, subtotal: 8000, tax: 800 });
+    const r = await prepare(s, row.subtotal_cents);
+    expect(r).toMatchObject({ result: "created", subtotal_cents: 8000, tax_cents: 800, amount_cents: 8800 });
+    expect(await lines(r.attempt_id)).toHaveLength(1);
+    await expect(prepare(s, row.subtotal_cents)).rejects.toMatchObject({ code: "23505" });
+    expect(await attemptsFor(s)).toBe(1);
+  });
+
   it("a visit before the tax starts is assessed with no tax and no line", async () => {
     const s = await visit({ at: "2026-12-31T17:00:00Z" });
     await collecting(s, 10000, "2027-01-01");
