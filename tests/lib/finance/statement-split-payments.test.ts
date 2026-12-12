@@ -82,7 +82,12 @@ describe("the statement itemises a visit paid in parts", () => {
     const confirmed = await build(LEDGER);
     expect(confirmed.st.visits[0].lines.some((l) => l.pendingCents !== undefined)).toBe(false);
   });
-  it("only a succeeded price reduction is carried on the bill line; a reversal never is", async () => {
+  it("a succeeded reversal the owner chose (stamped reopens_balance, 0462) is carried on the bill line; a pending or failed one is not", async () => {
+    const at = (status: string) => build({ ...LEDGER, payment_refunds: [{ appointment_id: A, amount_cents: 4000, currency: "cad", status, legacy: false, kind: "payment_reversal", reopens_balance: true }] });
+    expect((await at("succeeded")).st.visits[0].lines.find((l) => l.kind === "bill_note")?.reducedCents).toBe(4000);
+    for (const status of ["pending_stripe", "failed"]) expect((await at(status)).st.visits[0].lines.find((l) => l.kind === "bill_note")?.reducedCents).toBeUndefined();
+  });
+  it("only a succeeded price reduction is carried on the bill line; an unstamped reversal (recorded before 0462, observed or legacy) never is", async () => {
     const rev = await build({ ...LEDGER, payment_refunds: [{ appointment_id: A, amount_cents: 4000, currency: "cad", status: "succeeded", legacy: false, kind: "payment_reversal" }] });
     expect(rev.st.visits[0].lines.find((l) => l.kind === "bill_note")?.reducedCents).toBeUndefined();
     const red = await build({ ...LEDGER, payment_refunds: [{ appointment_id: A, amount_cents: 4000, currency: "cad", status: "succeeded", legacy: false, kind: "price_reduction" }] });
@@ -167,6 +172,20 @@ describe("the client document judges a visit against its bill", () => {
     expect([plain.state, plain.owedCents]).toEqual(["confirmed_unpaid", 4000]);
     const withReversal = await doc({ ...base, payment_refunds: [{ appointment_id: A, amount_cents: 2000, currency: "cad", status: "succeeded", legacy: false, kind: "payment_reversal" }] });
     expect([withReversal.state, withReversal.owedCents]).toEqual(["confirmed_unpaid", 4000]);
+  });
+  it("PRODUCT RULE (Sam, 12 Dec 2026): fully paid in parts, then a $40 reversal the owner chose succeeds: $40 is due again, as the checkout balance counts it", async () => {
+    const paid = {
+      payment_charge_attempts: [card(10000)], visit_bills: LEDGER.visit_bills, sessions: SESSIONS,
+      visit_external_payments: [{ appointment_id: A, method: "paid_cash", amount_cents: 12500, currency: "cad", state: "confirmed" }],
+    };
+    const reversal = (status: string) => doc({ ...paid, payment_refunds: [{ appointment_id: A, amount_cents: 4000, currency: "cad", status, legacy: false, kind: "payment_reversal", reopens_balance: true }] });
+    const reopened = await reversal("succeeded");
+    expect([reopened.state, reopened.owedCents]).toEqual(["confirmed_unpaid", 4000]);
+    for (const status of ["pending_stripe", "failed"]) {
+      const v = await reversal(status);
+      expect(v.state).not.toBe("confirmed_unpaid");
+      expect(v.owedCents).toBeNull();
+    }
   });
   it("a price reduction with money returned counts the same way: $60 cash on a bill reduced from $100 to $60, then $40 returned, leaves $20 retained and $40 due (Codex P1)", async () => {
     const v = await doc({

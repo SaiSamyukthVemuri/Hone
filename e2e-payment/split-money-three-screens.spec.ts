@@ -58,7 +58,7 @@ test.afterEach(async () => {
 });
 test.afterAll(async () => { await closePool(); });
 
-test("the $225 / $40 / $185 case reads the same on checkout, the visit page and the statement", async ({ page }) => {
+test("the $225 / $40 / $185 case reads the same on checkout, the visit page and the statement; the returned $40 is owed again (Sam, 12 Dec 2026)", async ({ page }) => {
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
   const modal = await openCheckout(page);
@@ -84,11 +84,14 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
   await form.getByRole("combobox").selectOption({ index: 0 });
   await form.getByLabel("Refund amount").fill("40.00");
   await form.getByLabel("Reason").fill("Client unhappy with part of the visit");
-  // The refund confirmation states the TRUE effect before staff confirm: the visit's balance is not reopened.
+  // PRODUCT RULE (Sam, 12 Dec 2026): the owner chooses the kind (none is preselected); returning the payment needs a confirmation that the amount is owed again,
+  // and the confirmation states that TRUE effect before it is recorded.
+  await expect(form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true })).toHaveCount(0);
+  await form.getByLabel(/Return the payment/).check();
   const effect = form.getByTestId("split-refund-effect");
-  await expect(effect).toContainText("Refund $40.00 CAD to the card.");
-  await expect(effect).toContainText("Balance due stays");
-  await expect(effect).not.toContainText(/owe|reopen/i);
+  await expect(effect).toHaveText("Refund $40.00 CAD to the card. Once the refund succeeds, the client owes $40.00 CAD again for this visit.");
+  await expect(form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true })).toBeDisabled();
+  await form.getByLabel(/client will owe \$40\.00 CAD again/).check();
   await shots(page, "0-refund-confirmation", form);
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();
   await expect.poll(async () => Number((await adminQuery(`select count(*)::int as n from public.payment_refunds where appointment_id = $1 and legacy = false and status = 'succeeded'`, [seed.appointmentId])).rows[0].n), { timeout: 30_000 }).toBe(1);
@@ -115,20 +118,17 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
 
   await panel.getByRole("button", { name: `Confirm ${money(7500)} transfer received`, exact: true }).click();
   await expect.poll(async () => (await adminQuery(`select state from public.visit_external_payments where appointment_id = $1 and method = 'paid_e_transfer'`, [seed.appointmentId])).rows[0]?.state, { timeout: 30_000 }).toBe("confirmed");
-  // PRODUCT RULE (Sam, 27 Nov 2026): refunding a fully paid visit does not reopen a balance. The database says nothing is owed.
-  expect(Number((await adminQuery(`select outstanding_cents from public.visit_payment_position((select studio_id from public.visit_bills where appointment_id = $1 and superseded_at is null), $1)`, [seed.appointmentId])).rows[0].outstanding_cents)).toBe(0);
+  // PRODUCT RULE (Sam, 12 Dec 2026, superseding 27 Nov): the payment reversal the owner confirmed reopens the $40 it returned. The database says $40 is owed.
+  expect(Number((await adminQuery(`select outstanding_cents from public.visit_payment_position((select studio_id from public.visit_bills where appointment_id = $1 and superseded_at is null), $1)`, [seed.appointmentId])).rows[0].outstanding_cents)).toBe(4000);
 
-  // The roster says Paid for a visit that is paid after the refund, and still offers ONE way back into the payment panel (Manage payments), never a charge button.
+  // The roster offers Checkout again for the reopened $40, and the panel shows the refund and the $40 still to collect.
   await page.goto("/dashboard");
-  await expect(page.getByTestId("appointment-payment-paid")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Checkout", exact: true })).toHaveCount(0);
-  const manage = page.getByRole("button", { name: "Manage payments", exact: true });
-  await expect(manage).toHaveCount(1);
-  await manage.click();
-  const reopened = page.getByTestId("split-visit-payments");
+  await expect(page.getByTestId("checkout-button")).toHaveCount(1);
+  const m2 = await openCheckout(page);
+  const reopened = m2.getByTestId("split-visit-payments");
   await expect(reopened).toBeVisible();
   await expect(reopened.getByTestId("money-refund-status")).toHaveText("Partially refunded");
-  await expect(reopened.getByTestId("split-collectable")).toHaveText(money(0));
+  await expect(reopened.getByTestId("split-collectable")).toHaveText(money(4000));
   await page.keyboard.press("Escape");
 
   // 2. VISIT page (owner only), in place of the single card payment's "Paid".
@@ -137,9 +137,8 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
   await expect(region.getByTestId("visit-money-collected")).toHaveText(money(22500));
   await expect(region.getByTestId("visit-money-refunded")).toHaveText(money(4000));
   await expect(region.getByTestId("visit-money-net")).toHaveText(money(18500));
-  await expect(region.getByTestId("visit-money-still_to_collect")).toHaveText(money(0));
+  await expect(region.getByTestId("visit-money-still_to_collect")).toHaveText(money(4000));
   await expect(region.getByText(/^Paid ·/)).toHaveCount(0);
-  await expect(region.getByText(/Not paid/i)).toHaveCount(0);
   await shots(page, "2-visit");
 
   // 3. STATEMENT (the card was marked live above).
@@ -148,7 +147,7 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
   await expect(page.getByTestId("statement-money-refunded")).toHaveText("$40.00");
   await expect(page.getByTestId("statement-money-net")).toHaveText("$185.00");
   await expect(page.locator("main")).not.toContainText("Total paid");
-  await expect(page.locator("main")).not.toContainText("Not paid"); // the refund did not reopen the visit
+  await expect(page.locator("main")).toContainText("Not paid"); // the confirmed reversal reopened the $40
   await shots(page, "3-statement");
 });
 
@@ -227,6 +226,8 @@ test("a Stripe TEST card payment and its refund add nothing to the studio statem
   await form.getByRole("combobox").selectOption({ index: 0 });
   await form.getByLabel("Refund amount").fill("40.00");
   await form.getByLabel("Reason").fill("Client unhappy with part of the visit");
+  await form.getByLabel(/Return the payment/).check();
+  await form.getByLabel(/client will owe/).check();
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();
   await expect.poll(async () => Number((await adminQuery(`select count(*)::int as n from public.payment_refunds where appointment_id = $1 and legacy = false and status = 'succeeded'`, [seed.appointmentId])).rows[0].n), { timeout: 30_000 }).toBe(1);
 

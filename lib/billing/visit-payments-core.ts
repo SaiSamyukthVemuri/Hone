@@ -27,9 +27,14 @@ export type LedgerRefund = {
   id: string; amountCents: number; kind: "price_reduction" | "payment_reversal"; status: "pending_stripe" | "succeeded" | "failed";
   attemptId: string | null; externalPaymentId: string | null; reason: string; at: string; platformFeeReturnedCents: number | null;
   observed?: boolean;
+  reopensBalance?: boolean;
   test?: boolean;
   reviewed?: RefundReviewMark;
 };
+// Constraint: mirrors visit_payment_position (0462).
+export function addsBackToBalance(r: { status: string; kind?: string; reopensBalance?: boolean }): boolean {
+  return r.status === "succeeded" && (r.kind === "price_reduction" || r.reopensBalance === true);
+}
 export type RefundReviewMark = { by: string; on: string };
 export const refundReviewedLabel = (m: RefundReviewMark) => `Refund reviewed by ${m.by} on ${m.on}`;
 export type LedgerReview = { id: string; amountCents: number; settled: boolean };
@@ -70,9 +75,9 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   const countsCard = (c: { test?: boolean }) => !(studioLive && c.test === true);
   const cardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && countsCard(c)).map((c) => c.amountCents));
   const refundedCents = sum(l.refunds.filter((r) => r.status === "succeeded").map((r) => r.amountCents));
-  const reducedCents = sum(l.refunds.filter((r) => r.status === "succeeded" && r.kind === "price_reduction" && countsCard(r)).map((r) => r.amountCents));
+  const reducedCents = sum(l.refunds.filter((r) => addsBackToBalance(r) && countsCard(r)).map((r) => r.amountCents));
   const liveCardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && c.test !== true).map((c) => c.amountCents));
-  const reducedRealCents = sum(l.refunds.filter((r) => r.status === "succeeded" && r.kind === "price_reduction" && r.test !== true).map((r) => r.amountCents));
+  const reducedRealCents = sum(l.refunds.filter((r) => addsBackToBalance(r) && r.test !== true).map((r) => r.amountCents));
   const collectableCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - liveCardCents + reducedRealCents);
   const testCardRoomCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - cardCents + reducedCents);
   const receivedCardCents = sum(l.cards.filter((c) => c.status === "succeeded" && c.test !== true).map((c) => c.amountCents));
@@ -349,6 +354,12 @@ export function reconcileRefundSelection(selected: string, options: ReadonlyArra
   if (options.some((o) => o.id === selected && o.cents > 0)) return selected;
   return options.find((o) => o.cents > 0)?.id ?? "";
 }
+export const REOPEN_CONFIRMED = "yes";
+// Security: a reversal reopens the balance, so it needs explicit confirmation.
+export function refundKindAccepted(kind: string | null, confirmReopen: unknown): kind is "price_reduction" | "payment_reversal" {
+  return kind === "price_reduction" || (kind === "payment_reversal" && confirmReopen === REOPEN_CONFIRMED);
+}
+
 export function refundSendable(selected: { cents: number } | undefined, cents: number | null, reason: string): boolean {
   return !!selected && cents !== null && cents > 0 && cents <= selected.cents && reason.trim() !== "";
 }
@@ -362,7 +373,7 @@ export type BilledVisitRows = {
   totalCents: number;
   currency: string;
   externals: ReadonlyArray<{ amountCents: number; state: string }>;
-  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;
+  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; reopensBalance?: boolean; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;
   cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
   reviewOpen?: boolean;
 };
@@ -404,7 +415,7 @@ export function billedOutstanding(
   }
   if (bill.refunds.some((r) => r.status === "pending_stripe")) return { kind: "amount_unavailable" };
   const collected = bill.externals.filter((e) => e.state === "confirmed").reduce((n, e) => n + e.amountCents, 0);
-  const handedBack = bill.refunds.filter((r) => r.status === "succeeded" && r.kind === "price_reduction" && !r.uncounted).reduce((n, r) => n + r.amountCents, 0);
+  const handedBack = bill.refunds.filter((r) => addsBackToBalance(r) && !r.uncounted).reduce((n, r) => n + r.amountCents, 0);
   const owed = bill.totalCents - collected - cardKept + handedBack;
   if (owed <= 0) return { kind: "paid" };
   return { kind: "owed", outstandingCents: owed, currency: cur, quoteCents: bill.totalCents, cardKeptCents: cardKept, collectedCents: collected };

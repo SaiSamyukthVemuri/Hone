@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readInChunks } from "@/lib/dashboard/in-chunks";
-import { aggregateRefundGaps } from "@/lib/billing/visit-payments-core";
+import { addsBackToBalance, aggregateRefundGaps } from "@/lib/billing/visit-payments-core";
 
 import type { MoneyVia, StatementCardRow, StatementLegacyFeeRow } from "./statement";
 import type { AssembleAppointment, AssembleSettlementRow } from "./statement-document-assemble";
@@ -118,10 +118,10 @@ export async function readMoneyForAppointments(
     readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; state: string }>(ids, (chunk) =>
       supabase.from("visit_external_payments").select("id, appointment_id, method, amount_cents, currency, state").eq("studio_id", studioId).in("appointment_id", chunk),
     ),
-    readInChunks<{ id: string; stripe_refund_id: string | null; external_payment_id: string | null; appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null; status: string; legacy: boolean; kind: string }>(ids, (chunk) =>
+    readInChunks<{ id: string; stripe_refund_id: string | null; external_payment_id: string | null; appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null; status: string; legacy: boolean; kind: string; reopens_balance: boolean }>(ids, (chunk) =>
       supabase
         .from("payment_refunds")
-        .select("id, stripe_refund_id, external_payment_id, appointment_id, attempt_id, amount_cents, currency, status, legacy, kind")
+        .select("id, stripe_refund_id, external_payment_id, appointment_id, attempt_id, amount_cents, currency, status, legacy, kind, reopens_balance")
         .eq("studio_id", studioId)
         .in("appointment_id", chunk),
     ),
@@ -163,7 +163,7 @@ export async function readMoneyForAppointments(
   const sessionCards = { rows: [...new Map([...sessionCardsBySession.rows, ...sessionCardsByAppt.rows].map((r) => [r.id, r] as const)).values()] };
 
   const liveAttempt = new Set<string>([...feeCards.rows, ...sessionCards.rows].filter((r) => r.stripe_livemode === true).map((r) => r.id));
-  const reducedOf = (appointmentId: string) => refunds.rows.filter((r) => r.appointment_id === appointmentId && !r.legacy && !(r.attempt_id && !liveAttempt.has(r.attempt_id)) && r.kind === "price_reduction" && r.status === "succeeded").reduce((n, r) => n + (r.amount_cents ?? 0), 0);
+  const reducedOf = (appointmentId: string) => refunds.rows.filter((r) => r.appointment_id === appointmentId && !r.legacy && !(r.attempt_id && !liveAttempt.has(r.attempt_id)) && addsBackToBalance({ status: r.status, kind: r.kind, reopensBalance: r.reopens_balance })).reduce((n, r) => n + (r.amount_cents ?? 0), 0);
   for (const b of bills.rows) ledgerRows.push({ appointmentId: b.appointment_id, method: "bill_total", amountCents: null, currency: b.currency, quotedAmountCents: b.total_cents, reducedCents: reducedOf(b.appointment_id) });
   const splitRefundedAttempts = new Set<string>();
   for (const r of refunds.rows) if (!r.legacy && r.attempt_id && r.status !== "failed") splitRefundedAttempts.add(r.attempt_id);

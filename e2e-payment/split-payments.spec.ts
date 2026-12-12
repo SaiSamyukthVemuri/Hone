@@ -257,6 +257,9 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   await expect(form.getByRole("combobox")).toContainText(`up to ${money(10000)} refundable`);
   await form.getByLabel("Refund amount").fill("40.00");
   await form.getByLabel("Reason").fill("Client unhappy with part of the visit");
+  // PRODUCT RULE (Sam, 12 Dec 2026): no kind is preselected, and returning the payment needs the owner's confirmation that the amount is owed again.
+  await form.getByLabel(/Return the payment/).check();
+  await form.getByLabel(/client will owe/).check();
   const restore = await loseResponses(page, 0); // the refund reaches Stripe; the answer is lost
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();
   await expect(panel.getByTestId("split-note")).toContainText("Checking refund status", { timeout: 30_000 });
@@ -269,11 +272,13 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   // Retry with the same details: still ONE refund, in Stripe and in Hone.
   await form.getByLabel("Refund amount").fill("40.00");
   await form.getByLabel("Reason").fill("Client unhappy with part of the visit");
+  await form.getByLabel(/Return the payment/).check();
+  await form.getByLabel(/client will owe/).check();
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();
   await page.reload();
   const modal = await openCheckout(page);
   const panel2 = modal.getByTestId("split-visit-payments");
-  // PRODUCT RULE (Sam, 27 Nov 2026): returning money does not reopen a balance. CHANGED (Sam, 28 Nov 2026): the card is a TEST payment, so Still to collect is the full $225 (was $125).
+  // The card is a TEST payment (Sam, 28 Nov 2026), so neither it nor its refund counts: Still to collect is the full $225.
   await expect(panel2.getByTestId("split-collectable")).toHaveText(money(22500));
   await panel2.getByRole("button", { name: "Refund or reduce a payment" }).click();
   await expect(panel2.getByRole("combobox")).toContainText(`up to ${money(6000)} refundable`);

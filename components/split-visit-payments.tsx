@@ -7,7 +7,7 @@ import { PendingLink } from "@/components/pending-link";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
   canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
-  TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, type Submissions, type CardPhase, type ExternalMethod, type VisitCurrency,
+  TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, refundKindAccepted, REOPEN_CONFIRMED, type Submissions, type CardPhase, type ExternalMethod, type VisitCurrency,
 } from "@/lib/billing/visit-payments-core";
 import {
   confirmTransferAction, sendSplitCardReceiptAction, prepareSplitCardPaymentAction, refundCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
@@ -311,11 +311,11 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
             let done = false;
             try {
               if (v.card) {
-                const r = await refundCardPaymentAction(form({ attempt_id: v.paymentId, amount_dollars: v.amount, kind: v.kind, reason: v.reason, submission_id: sid }));
+                const r = await refundCardPaymentAction(form({ attempt_id: v.paymentId, amount_dollars: v.amount, kind: v.kind, reason: v.reason, submission_id: sid, confirm_reopen: v.kind === "payment_reversal" ? REOPEN_CONFIRMED : "" }));
                 apply(r, fp); done = r.ok && idDisposition(r) === "release";
                 if (r.checking) setNote({ tone: "info", message: "Checking refund status" });
               } else {
-                const r = await refundExternalPaymentAction(form({ payment_id: v.paymentId, amount_dollars: v.amount, kind: v.kind, reason: v.reason, submission_id: sid }));
+                const r = await refundExternalPaymentAction(form({ payment_id: v.paymentId, amount_dollars: v.amount, kind: v.kind, reason: v.reason, submission_id: sid, confirm_reopen: v.kind === "payment_reversal" ? REOPEN_CONFIRMED : "" }));
                 apply(r, fp); done = r.ok && idDisposition(r) === "release";
               }
             } catch {
@@ -353,9 +353,12 @@ function PendingTransfer(props: { id: string; label: string; amount: string; bus
   );
 }
 
+export const reopenConfirmCopy = (amount: string) => `I confirm the client will owe ${amount} again for this visit once the refund succeeds.`;
+
 export function refundEffectCopy(v: { kind: "price_reduction" | "payment_reversal"; amount: string; card: boolean; method: string; balanceDue: string | null; settled: boolean }): string {
   const where = v.card ? "to the card" : `back to the client (${v.method.toLowerCase()})`;
   const verb = v.kind === "price_reduction" ? `Reduce the bill by ${v.amount} and refund ${v.amount}` : `Refund ${v.amount}`;
+  if (v.kind === "payment_reversal") return `${verb} ${where}. Once the refund succeeds, the client owes ${v.amount} again for this visit.`;
   const tail = v.balanceDue === null ? "" : v.settled ? ` The visit stays paid: ${BALANCE_DUE_LABEL} stays ${v.balanceDue}.` : ` ${BALANCE_DUE_LABEL} stays ${v.balanceDue}.`;
   return `${verb} ${where}.${tail}`;
 }
@@ -369,7 +372,8 @@ function RefundForm(props: {
   const paymentId = reconcileRefundSelection(picked, props.received);
   const selected = props.received.find((r) => r.id === paymentId);
   const [amount, setAmount] = useState("");
-  const [kind, setKind] = useState<"price_reduction" | "payment_reversal">("payment_reversal");
+  const [kind, setKind] = useState<"price_reduction" | "payment_reversal" | null>(null);
+  const [reopenConfirmed, setReopenConfirmed] = useState(false);
   const [reason, setReason] = useState("");
   if (props.received.length === 0) return null;
   const cents = parseDollarsToCents(amount);
@@ -385,9 +389,9 @@ function RefundForm(props: {
           </label>
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium">What is this refund?</legend>
-            <label className="flex items-start gap-2 text-sm"><input type="radio" name="refund-kind" checked={kind === "payment_reversal"} onChange={() => setKind("payment_reversal")} />
-              <span><b>Return the payment.</b> The bill stays the same and no balance is reopened: a paid visit stays paid.</span></label>
-            <label className="flex items-start gap-2 text-sm"><input type="radio" name="refund-kind" checked={kind === "price_reduction"} onChange={() => setKind("price_reduction")} />
+            <label className="flex items-start gap-2 text-sm"><input type="radio" name="refund-kind" checked={kind === "payment_reversal"} onChange={() => { setKind("payment_reversal"); setReopenConfirmed(false); }} />
+              <span><b>Return the payment.</b> The bill stays the same. Once the refund succeeds, the amount returned is owed again.</span></label>
+            <label className="flex items-start gap-2 text-sm"><input type="radio" name="refund-kind" checked={kind === "price_reduction"} onChange={() => { setKind("price_reduction"); setReopenConfirmed(false); }} />
               <span><b>Reduce the price.</b> The bill goes down by this amount; the balance due is unchanged.</span></label>
           </fieldset>
           <label className="text-sm font-medium">Refund amount
@@ -397,10 +401,16 @@ function RefundForm(props: {
             <input className={input} value={reason} maxLength={500} aria-describedby="split-refund-reason-help" onChange={(e) => setReason(e.target.value)} />
             <span id="split-refund-reason-help" className="mt-1 block text-xs font-normal text-neutral-600 dark:text-neutral-400">{REASON_HELP}</span>
           </label>
-          {cents ? <p className="text-sm font-medium" role="status" data-testid="split-refund-effect">{refundEffectCopy({ kind, amount: props.fmt(cents), card: selected?.card ?? false, method: selected?.label ?? "", balanceDue: props.balanceDueCents === null ? null : props.fmt(props.balanceDueCents), settled: props.balanceDueCents === 0 })}</p> : null}
-          <button type="button" className={primary} disabled={props.busy || !refundSendable(selected, cents, reason)}
-            onClick={() => void props.onSubmit({ paymentId, amount, kind, reason: reason.trim(), card: selected?.card ?? false }).then((done) => { if (done) { setAmount(""); setReason(""); } })}>
-            {cents ? `Record ${props.fmt(cents)} ${kind === "price_reduction" ? "price reduction" : "refund"}` : "Record refund"}
+          {kind === "payment_reversal" && (
+            <label className="flex items-start gap-2 text-sm" data-testid="split-refund-reopen-confirm">
+              <input type="checkbox" checked={reopenConfirmed} onChange={(e) => setReopenConfirmed(e.target.checked)} />
+              <span>{reopenConfirmCopy(cents ? props.fmt(cents) : "the amount returned")}</span>
+            </label>
+          )}
+          {cents && kind ? <p className="text-sm font-medium" role="status" data-testid="split-refund-effect">{refundEffectCopy({ kind, amount: props.fmt(cents), card: selected?.card ?? false, method: selected?.label ?? "", balanceDue: props.balanceDueCents === null ? null : props.fmt(props.balanceDueCents), settled: props.balanceDueCents === 0 })}</p> : null}
+          <button type="button" className={primary} disabled={props.busy || !refundSendable(selected, cents, reason) || !refundKindAccepted(kind, reopenConfirmed ? REOPEN_CONFIRMED : null)}
+            onClick={() => { if (kind) void props.onSubmit({ paymentId, amount, kind, reason: reason.trim(), card: selected?.card ?? false }).then((done) => { if (done) { setAmount(""); setReason(""); setReopenConfirmed(false); } }); }}>
+            {cents && kind ? `Record ${props.fmt(cents)} ${kind === "price_reduction" ? "price reduction" : "refund"}` : "Record refund"}
           </button>
         </div>
       )}

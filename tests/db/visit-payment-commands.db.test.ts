@@ -208,19 +208,19 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
   });
 });
 describe("0394 refunds against a selected payment", () => {
-  it("an external refund is recorded at once; a payment_reversal does NOT reopen a balance (Sam, 27 Nov 2026); the cap is per payment", async () => {
+  it("an external refund is recorded at once; an owner-chosen payment_reversal reopens what it returned (Sam, 12 Dec 2026, superseding 27 Nov; 0462); the cap is per payment", async () => {
     const s = await visit();
     await ensure(s);
     const cash = (await pay(s, "paid_cash", 10000)).payment_id as string;
     const r = await refund(s, { external: cash }, 4000);
     expect(r).toMatchObject({ result: "requested", status: "succeeded" });
-    expect((await position(s)).outstanding_cents).toBe(22500 - 10000);
+    expect((await position(s)).outstanding_cents).toBe(22500 - 10000 + 4000);
     expect((await position(s)).refunded_cents).toBe(4000);
     expect((await refund(s, { external: cash }, 6001)).result).toBe("exceeds_refundable");
     expect((await refund(s, { external: cash }, 6000)).result).toBe("requested");
     expect((await refund(s, { external: cash }, 1)).result).toBe("exceeds_refundable");
   });
-  it("$225 fully paid, then a $40 reversal: nothing is outstanding and a $40 charge is refused as exceeds_balance", async () => {
+  it("$225 fully paid, then a $40 reversal (0462): $40 is outstanding again, $40.01 is refused, $40 is accepted once", async () => {
     const s = await visit();
     await ensure(s);
     await card(s, 10000);
@@ -231,9 +231,11 @@ describe("0394 refunds against a selected payment", () => {
     const cash = (await adminQuery(`select id from public.visit_external_payments where studio_id=$1 and method='paid_cash'`, [s.studioId])).rows[0].id as string;
     expect((await refund(s, { external: cash }, 4000)).result).toBe("requested");
     const p = await position(s);
-    expect([p.outstanding_cents, p.refunded_cents]).toEqual([0, 4000]);
-    expect((await pay(s, "paid_cash", 4000)).result).toBe("exceeds_balance");
-    await expect(card(s, 4000, "ready")).rejects.toMatchObject({ code: "PY002" });
+    expect([p.outstanding_cents, p.refunded_cents]).toEqual([4000, 4000]);
+    expect((await pay(s, "paid_cash", 4001)).result).toBe("exceeds_balance");
+    await expect(card(s, 4001, "ready")).rejects.toMatchObject({ code: "PY002" });
+    expect((await pay(s, "paid_cash", 4000)).result).toBe("recorded");
+    expect((await pay(s, "paid_cash", 1)).result).toBe("exceeds_balance");
   });
   it("$225 bill with $185 received: $40 is outstanding and a $40 charge is accepted", async () => {
     const s = await visit();
@@ -245,14 +247,14 @@ describe("0394 refunds against a selected payment", () => {
     expect((await pay(s, "paid_cash", 4000)).result).toBe("recorded");
     expect((await position(s)).outstanding_cents).toBe(0);
   });
-  it("an unpaid bill with a reversal: outstanding is unchanged by the reversal", async () => {
+  it("an unpaid bill with a reversal (0462): outstanding grows by exactly what was returned", async () => {
     const s = await visit();
     await ensure(s);
     const cash = (await pay(s, "paid_cash", 18500)).payment_id as string;
     expect((await position(s)).outstanding_cents).toBe(4000);
     expect((await refund(s, { external: cash }, 2000)).result).toBe("requested");
     const p = await position(s);
-    expect([p.outstanding_cents, p.refunded_cents]).toEqual([4000, 2000]);
+    expect([p.outstanding_cents, p.refunded_cents]).toEqual([6000, 2000]);
   });
   it("a $40 price reduction on a fully paid visit: the bill drops to $185 and outstanding follows today's rule (still 0)", async () => {
     const s = await visit();

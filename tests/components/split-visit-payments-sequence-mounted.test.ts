@@ -144,6 +144,7 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     mount(stateOf({ ...ledgerOf([]), externals: [ext] }));
     await click(button(/Refund or reduce a payment/));
     await pick(kindLabel);
+    if (kindLabel.source.includes("Return")) await pick(/client will owe/);
     const [refundAmount, reason] = [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
     type(refundAmount, "20.00"); type(reason, "Customer asked for it back");
     S.lose = true;
@@ -187,11 +188,30 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
   it("a BLOCKED card refund (code requested, ok:false: a pending row exists, Stripe was not asked) keeps its id", async () => {
     mount(stateOf(ledgerOf([card("att-1", "succeeded")])));
     await click(button(/Refund or reduce a payment/));
+    await pick(/Return the payment/);
+    await pick(/client will owe/);
     const [refundAmount, reason] = [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
     type(refundAmount, "20.00"); type(reason, "Customer asked for it back");
     await click(button(/Record \$20\.00/));
     await click(button(/Record \$20\.00/));
     expect(S.sids).toHaveLength(2);
     expect(S.sids[1]).toBe(S.sids[0]);
+  });  it("PRODUCT RULE (Sam, 12 Dec 2026): no kind is preselected, and a payment reversal is recorded only after the owner confirms the amount is owed again", async () => {
+    const ext = { kind: "external" as const, id: "ex-1", method: "paid_cash" as const, amountCents: 5000, state: "confirmed" as const, at: "2026-11-27T00:00:00Z", note: null };
+    mount(stateOf({ ...ledgerOf([]), externals: [ext] }));
+    await click(button(/Refund or reduce a payment/));
+    expect([...host!.querySelectorAll<HTMLInputElement>('input[name="refund-kind"]')].some((r) => r.checked)).toBe(false);
+    const [refundAmount, reason] = [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
+    type(refundAmount, "20.00"); type(reason, "Customer asked for it back");
+    expect((button(/Record refund/) as HTMLButtonElement).disabled).toBe(true);
+    await pick(/Return the payment/);
+    expect(host!.querySelector('[data-testid="split-refund-reopen-confirm"]')?.textContent).toBe("I confirm the client will owe $20.00 CAD again for this visit once the refund succeeds.");
+    expect((button(/Record \$20\.00/) as HTMLButtonElement).disabled).toBe(true);
+    await click(button(/Record \$20\.00/));
+    expect(S.refunds.size).toBe(0);
+    await pick(/client will owe/);
+    expect((button(/Record \$20\.00/) as HTMLButtonElement).disabled).toBe(false);
+    await click(button(/Record \$20\.00/));
+    expect(S.refunds.size).toBe(1);
   });
 });
