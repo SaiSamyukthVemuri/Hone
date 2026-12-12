@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 
 type CalendarRow = { id: string; starts_at: string; studio_id: string; practitioner: unknown; client: unknown; service: unknown };
-const calendar = vi.hoisted(() => ({ rows: [] as CalendarRow[], cap: 1000, missingColor: false, failFrom: Infinity, onRead: null as null | ((page: number) => void), ignoreCursor: false, requests: [] as Array<{ from: number; studio: unknown; orders: string[]; start: string; end: string; columns: string }> }));
+const calendar = vi.hoisted(() => ({ rows: [] as CalendarRow[], cap: 1000, noCount: false, counted: [] as boolean[], missingColor: false, failFrom: Infinity, onRead: null as null | ((page: number) => void), ignoreCursor: false, requests: [] as Array<{ from: number; studio: unknown; orders: string[]; start: string; end: string; columns: string }> }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("privileged client must not be used"); } }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => {
-  let studio: unknown; let start = ""; let end = ""; let from = 0; let to = Infinity; let columns = "";
+  let studio: unknown; let start = ""; let end = ""; let from = 0; let to = Infinity; let columns = ""; let wantsCount = false;
   const orders: string[] = [];
   let cursor: { key: keyof CalendarRow; value: string } | null = null;
   const run = () => {
@@ -20,10 +20,12 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () 
       for (const key of orders) { const x = a[key as "id" | "starts_at"]; const y = b[key as "id" | "starts_at"]; if (x !== y) return x < y ? -1 : 1; }
       return 0;
     });
-    return { data: rows.slice(from, Math.min(to + 1, from + calendar.cap)).map((row) => ({ ...row })), error: null };
+    calendar.counted.push(wantsCount);
+    const count = wantsCount && !calendar.noCount ? rows.length : null;
+    return { data: rows.slice(from, Math.min(to + 1, from + calendar.cap)).map((row) => ({ ...row })), error: null, count };
   };
   const query: Record<string, unknown> = {
-    select: (value: string) => { columns = value; return query; },
+    select: (value: string, opts?: { count?: string }) => { columns = value; wantsCount = opts?.count === "exact"; return query; },
     eq: (key: string, value: unknown) => { if (key === "studio_id") studio = value; return query; },
     gte: (key: string, value: string) => { if (key === "starts_at") start = value; return query; },
     lt: (key: string, value: string) => { if (key === "starts_at") end = value; return query; },
@@ -36,7 +38,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () 
 } }) }));
 import { getAppointmentsForRange } from "@/lib/booking/queries";
 
-beforeEach(() => { calendar.rows = []; calendar.cap = 1000; calendar.missingColor = false; calendar.failFrom = Infinity; calendar.requests = []; calendar.onRead = null; calendar.ignoreCursor = false; });
+beforeEach(() => { calendar.rows = []; calendar.cap = 1000; calendar.noCount = false; calendar.counted = []; calendar.missingColor = false; calendar.failFrom = Infinity; calendar.requests = []; calendar.onRead = null; calendar.ignoreCursor = false; });
 
 const START = "2026-10-20T00:00:00Z";
 const END = "2026-10-21T00:00:00Z";
@@ -58,6 +60,32 @@ describe("SCH-005 calendar range completeness", () => {
   it("continues paging even when the server returns fewer rows than requested", async () => {
     seedAppointments(23); calendar.cap = 7;
     expect(await getAppointmentsForRange("A", START, END)).toHaveLength(23);
+  });
+  it("a range that fits in one page costs one request: the first page's exact count ends the read", async () => {
+    seedAppointments(40);
+    expect(await getAppointmentsForRange("A", START, END)).toHaveLength(40);
+    expect(calendar.requests).toHaveLength(1);
+    expect(calendar.counted).toEqual([true]);
+  });
+  it("without a count it still pages until a page comes back empty", async () => {
+    seedAppointments(40); calendar.noCount = true;
+    expect(await getAppointmentsForRange("A", START, END)).toHaveLength(40);
+    expect(calendar.requests).toHaveLength(2);
+  });
+  it("a short page below the count keeps paging (a lower server row cap never truncates)", async () => {
+    seedAppointments(23); calendar.cap = 7;
+    expect(await getAppointmentsForRange("A", START, END)).toHaveLength(23);
+    expect(calendar.requests).toHaveLength(5);
+    expect(calendar.counted).toEqual([true, false, false, false, false]);
+  });
+  it("a row inserted between pages of a multi-page range is still returned", async () => {
+    seedAppointments(2000);
+    calendar.onRead = (page) => {
+      if (page === 1) calendar.rows.push({ ...calendar.rows[0], id: "01500x" });
+    };
+    const rows = await getAppointmentsForRange("A", START, END);
+    expect(rows.map((r) => r.id)).toEqual(expect.arrayContaining(["01500x", "01999"]));
+    expect(rows).toHaveLength(2001);
   });
   it("retains pre-0153 color fallback across every page", async () => {
     seedAppointments(1305); calendar.missingColor = true;

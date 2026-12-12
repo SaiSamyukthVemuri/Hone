@@ -203,11 +203,64 @@ export async function getPracticeDashboardMetrics(
   const windowStartIso = new Date(
     Date.now() - CHARTED_WINDOW_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();
+  const loadChartTimes = async () => {
+    const { data: completedAppts, error: completedError } = await supabase
+      .from("appointments")
+      .select("id, ends_at")
+      .eq("studio_id", studioId)
+      .eq("status", "completed")
+      .gte("ends_at", windowStartIso)
+      .lte("ends_at", nowIso);
+    if (completedError) throw new Error("Failed to load practice metrics");
+    const completedRows = (completedAppts ?? []) as Array<{
+      id: string;
+      ends_at: string;
+    }>;
+    const firstChartedByAppointment = new Map<string, string>();
+    if (completedRows.length > 0) {
+      const linkedRead = await readInChunks<{ id: string; appointment_id: string }>(
+        completedRows.map((r) => r.id),
+        (chunk) =>
+          supabase
+            .from("sessions")
+            .select("id, appointment_id")
+            .eq("studio_id", studioId)
+            .in("appointment_id", chunk)
+            .is("deleted_at", null),
+      );
+      if (!linkedRead.ok) throw new Error("Failed to load practice metrics");
+      const sessionToAppointment = new Map(
+        linkedRead.rows.map((s) => [s.id, s.appointment_id]),
+      );
+      if (sessionToAppointment.size > 0) {
+        const blocksRead = await readInChunks<{ session_id: string; created_at: string }>(
+          [...sessionToAppointment.keys()],
+          (chunk) =>
+            supabase
+              .from("session_blocks")
+              .select("session_id, created_at")
+              .eq("studio_id", studioId)
+              .in("session_id", chunk)
+              .is("deleted_at", null),
+        );
+        if (!blocksRead.ok) throw new Error("Failed to load practice metrics");
+        for (const b of blocksRead.rows) {
+          const apptId = sessionToAppointment.get(b.session_id);
+          if (!apptId) continue;
+          const existing = firstChartedByAppointment.get(apptId);
+          if (!existing || b.created_at < existing) {
+            firstChartedByAppointment.set(apptId, b.created_at);
+          }
+        }
+      }
+    }
+    return { completedRows, firstChartedByAppointment };
+  };
   const [
     { data: apptRows, error: appointmentsError },
     { data: paymentRows, error: paymentsError },
     procedureRecords,
-    { data: completedAppts, error: completedError },
+    { completedRows, firstChartedByAppointment },
   ] = await Promise.all([
       supabase
         .from("appointments")
@@ -229,59 +282,10 @@ export async function getPracticeDashboardMetrics(
             .lt("created_at", endUtc.toISOString())
         : Promise.resolve({ data: null, error: null }),
       getClientProcedureRecords(studioId, { limit: PROCEDURE_RECORD_WINDOW }),
-      supabase
-        .from("appointments")
-        .select("id, ends_at")
-        .eq("studio_id", studioId)
-        .eq("status", "completed")
-        .gte("ends_at", windowStartIso)
-        .lte("ends_at", nowIso),
+      loadChartTimes(),
     ]);
-  if (appointmentsError || paymentsError || completedError) {
+  if (appointmentsError || paymentsError) {
     throw new Error("Failed to load practice metrics");
-  }
-
-  const completedRows = (completedAppts ?? []) as Array<{
-    id: string;
-    ends_at: string;
-  }>;
-  const firstChartedByAppointment = new Map<string, string>();
-  if (completedRows.length > 0) {
-    const linkedRead = await readInChunks<{ id: string; appointment_id: string }>(
-      completedRows.map((r) => r.id),
-      (chunk) =>
-        supabase
-          .from("sessions")
-          .select("id, appointment_id")
-          .eq("studio_id", studioId)
-          .in("appointment_id", chunk)
-          .is("deleted_at", null),
-    );
-    if (!linkedRead.ok) throw new Error("Failed to load practice metrics");
-    const sessionToAppointment = new Map(
-      linkedRead.rows.map((s) => [s.id, s.appointment_id]),
-    );
-    if (sessionToAppointment.size > 0) {
-      const blocksRead = await readInChunks<{ session_id: string; created_at: string }>(
-        [...sessionToAppointment.keys()],
-        (chunk) =>
-          supabase
-            .from("session_blocks")
-            .select("session_id, created_at")
-            .eq("studio_id", studioId)
-            .in("session_id", chunk)
-            .is("deleted_at", null),
-      );
-      if (!blocksRead.ok) throw new Error("Failed to load practice metrics");
-      for (const b of blocksRead.rows) {
-        const apptId = sessionToAppointment.get(b.session_id);
-        if (!apptId) continue;
-        const existing = firstChartedByAppointment.get(apptId);
-        if (!existing || b.created_at < existing) {
-          firstChartedByAppointment.set(apptId, b.created_at);
-        }
-      }
-    }
   }
   const chartedWithin24h = summarizeChartedWithin24h(
     completedRows.map((r) => ({
