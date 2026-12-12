@@ -1,0 +1,1 @@
+{"extends":"<repo>/tsconfig.json","compilerOptions":{"incremental":false,"noImplicitOverride":true,"noFallthroughCasesInSwitch":true,"noImplicitReturns":true,"noUnusedLocals":true,"noUnusedParameters":true,"noPropertyAccessFromIndexSignature":true}}

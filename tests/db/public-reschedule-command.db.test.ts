@@ -87,7 +87,7 @@ async function seed(
       email,
       opts.tz ?? "UTC",
       opts.buffer ?? 15,
-      `${label}-${studioId.slice(0, 8)}`,
+      `${label}-${studioId.slice(0, 8)}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"),
       opts.capacity ?? false,
       opts.cancellationPolicy ?? null,
       opts.noShowPolicy ?? null,

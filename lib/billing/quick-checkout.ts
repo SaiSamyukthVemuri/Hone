@@ -19,6 +19,7 @@ export type AppointmentSettlementContext = {
   settledId: string | null;
   settledAmountCents: number | null;
   settledQuotedCents: number | null;
+  settledSubtotalCents?: number | null;
   quotedAmountCents: number | null;
   currency?: PaymentCurrency | null;
 };
@@ -116,6 +117,7 @@ export async function resolveQuickCheckoutContext(
     settledId: live?.id ?? null,
     settledAmountCents: live?.amountCents ?? null,
     settledQuotedCents: live?.quotedAmountCents ?? null,
+    settledSubtotalCents: live?.subtotalCents ?? null,
     quotedAmountCents: await resolveAppointmentQuotedAmountCents(
       args.studioId,
       args.appointmentId,

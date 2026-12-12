@@ -100,7 +100,7 @@ describe("read failure is UNAVAILABLE, never an affirmative payment fact", () =>
         error: null,
       };
       responses.payment_charge_attempts = {
-        data: [{ session_id: "sess-1", status, refund_status: refund }],
+        data: [{ session_id: "sess-1", status, refund_status: refund, amount_cents: 10_000, refund_amount_cents: refund ? 4_000 : null }],
         error: null,
       };
       expect(await stateFor(), status + String(refund)).toBe(expected);
@@ -194,7 +194,7 @@ describe("read failure is UNAVAILABLE, never an affirmative payment fact", () =>
         error: null,
       };
       responses.payment_charge_attempts = {
-        data: [{ session_id: "sess-1", status: "succeeded", refund_status: refund }],
+        data: [{ session_id: "sess-1", status: "succeeded", refund_status: refund, amount_cents: 10_000, refund_amount_cents: refund ? 4_000 : null }],
         error: null,
       };
       responses.client_pricing = { data: null, error: { message: "boom" } };

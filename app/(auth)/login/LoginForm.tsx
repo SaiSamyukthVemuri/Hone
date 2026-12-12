@@ -24,9 +24,13 @@ type Status =
 const CONFIRM_INVITED_EMAIL_MESSAGE =
   "Confirm that you're using the email address your studio invitation was sent to.";
 
-export type LoginFormProps = { googleEnabled: boolean; codeEntryEnabled: boolean };
+// Security: one message whatever refused the sign-in, so the page never says whether an account exists.
+export const SIGN_IN_REFUSED_MESSAGE =
+  "We couldn't sign you in with that account. If you were invited, use the email address your invitation was sent to.";
 
-export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginFormProps) {
+export type LoginFormProps = { googleEnabled: boolean; codeEntryEnabled: boolean; signInRefused: boolean };
+
+export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefused }: LoginFormProps) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [agreed, setAgreed] = useState(false);
@@ -123,6 +127,15 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
           <SentNotice email={email} />
         ) : (
           <>
+            {signInRefused && status.kind === "idle" && (
+              <p
+                role="alert"
+                className="mb-6 text-center text-[13px] leading-[1.55]"
+                style={{ color: "#B91C1C" }}
+              >
+                {SIGN_IN_REFUSED_MESSAGE}
+              </p>
+            )}
             <label className="mb-6 flex items-start gap-3 text-left text-[13px] leading-[1.55]">
               <input
                 type="checkbox"

@@ -6,16 +6,6 @@ import type {
   ClinicalNoteWithAuthor,
 } from "@/lib/types/database";
 
-export const CLINICAL_NOTE_KINDS: ReadonlyArray<ClinicalNoteKind> = [
-  "consultation",
-  "skin_hair_analysis",
-];
-
-export const CLINICAL_NOTE_KIND_LABEL: Record<ClinicalNoteKind, string> = {
-  consultation: "Consultation notes",
-  skin_hair_analysis: "Skin & hair analysis",
-};
-
 const SELECT_COLS =
   "id, client_id, studio_id, practitioner_id, kind, body, areas, occurred_at, supersedes_note_id, created_at";
 
