@@ -29,6 +29,7 @@ vi.mock("next/headers", () => ({
     delete: (name: string) => S.jar.delete(name),
     set: () => undefined,
   }),
+  headers: async () => new Headers(),
 }));
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: vi.fn() }));
@@ -57,6 +58,7 @@ const query = (rows: () => unknown[]) => {
 const client = {
   auth: {
     getUser: async () => ({ data: { user: S.user } }),
+    getClaims: async () => ({ data: S.user ? { claims: { sub: S.user.id, email: S.user.email ?? null } } : null, error: null }),
     exchangeCodeForSession: async () => {
       S.user = { id: "u1", email: "owner@example.test" };
       return { data: { user: S.user }, error: null };

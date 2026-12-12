@@ -15,7 +15,7 @@ export default async function AcceptInvitationPage({
   searchParams,
 }: {
   searchParams?: Promise<{ studio?: string | string[] }>;
-}) {
+} = {}) {
   const sp = (await searchParams) ?? {};
   const studio = typeof sp.studio === "string" && STUDIO_ID_SHAPE.test(sp.studio) ? sp.studio : undefined;
   const supabase = await createClient();
