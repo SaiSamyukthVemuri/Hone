@@ -487,8 +487,9 @@ describe("0410's one-time backfill: one STOP per stamp time, so a later START ca
       }),
     ).rejects.toBe(ROLLBACK);
   });
-  const checkAt = UP.lastIndexOf("do $$", UP.indexOf("0410 self-check: backfill row count"));
-  const SELF_CHECK = UP.slice(checkAt, UP.indexOf("end $$;", checkAt) + "end $$;".length);
+  const checkAt = UP.indexOf("  select count(distinct", UP.lastIndexOf("do $$", UP.indexOf("0410 self-check: backfill row count")));
+  const checkEnd = UP.indexOf("  end if;", UP.indexOf("0410 self-check: backfill row count")) + "  end if;".length;
+  const SELF_CHECK = `do $$\ndeclare\n  v_expected bigint;\nbegin\n${UP.slice(checkAt, checkEnd)}\nend $$;`;
   it("the in-file self-check accepts that backfill: one number stamped at two times passes the apply", async () => {
     expect(checkAt).toBeGreaterThan(0);
     const ROLLBACK = new Error("rollback");
