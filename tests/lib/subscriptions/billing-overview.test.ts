@@ -20,7 +20,7 @@ describe("owner billing overview", () => {
     vi.spyOn(Object.getPrototypeOf(stripe.invoices), "list").mockResolvedValue({ data: [invoice], has_more: false });
   });
   afterEach(() => vi.restoreAllMocks());
-  const profile = () => readBillingProfile(stripe, customer.id, sub.id);
+  const profile = () => readBillingProfile(stripe, customer.id, sub.id, false);
   it("returns only masked identifiers and the effective card and renewal", async () => {
     expect(await profile()).toEqual({ hasMethod: true, card: { brand: "visa", last4: "4242", expires: "03/2030" },
       ends: null, renews: 1900000000, taxIds: [{ type: "US EIN", last4: "4567" }] });
@@ -43,7 +43,7 @@ describe("owner billing overview", () => {
     const list = vi.mocked(Object.getPrototypeOf(stripe.invoices).list);
     list.mockResolvedValue({ data: [invoice, { ...invoice, id: "in_2", status: "draft" },
       { ...invoice, id: "in_3", status: "open", amount_remaining: 4900, invoice_pdf: "https://other.example/pdf" }], has_more: true });
-    const page = await readBillingInvoices(stripe, customer.id, sub.id, "in_last");
+    const page = await readBillingInvoices(stripe, customer.id, sub.id, false, "in_last");
     expect(list).toHaveBeenCalledWith({ customer: "cus_1", subscription: "sub_1", starting_after: "in_last", limit: 6 });
     expect(page.rows.map(row => row.id)).toEqual(["in_1", "in_3"]);
     expect(page.rows[0].pdf).toBe(invoice.invoice_pdf);
@@ -51,7 +51,7 @@ describe("owner billing overview", () => {
     expect(page.next).toBe("in_3");
     for (const patch of [{ livemode: true }, { customer: "cus_other" }, { parent: { subscription_details: { subscription: "sub_other" } } }]) {
       list.mockResolvedValue({ data: [{ ...invoice, ...patch }], has_more: false });
-      await expect(readBillingInvoices(stripe, customer.id, sub.id)).rejects.toThrow();
+      await expect(readBillingInvoices(stripe, customer.id, sub.id, false)).rejects.toThrow();
     }
   });
 });

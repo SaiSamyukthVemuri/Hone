@@ -3,6 +3,7 @@ import type { CancelChange, TierChange } from "./subscription-change";
 import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
 import { readBillingInvoices, readBillingProfile } from "./billing-overview";
+import { isBillingLive } from "./billing-mode";
 
 export interface BillingPrice {
   id: string;
@@ -78,15 +79,6 @@ export interface BillingStripeClient {
 
 export const BILLING_STRIPE_API_VERSION = "2026-04-22.dahlia" as const;
 
-export function assertBillingKeyIsTestMode(raw: string): void {
-  if (!raw.startsWith("sk_test_")) {
-    throw new Error(
-      "HONE_BILLING_STRIPE_SECRET_KEY must be a Stripe test-mode key (sk_test_). " +
-        "Live subscription billing is not approved.",
-    );
-  }
-}
-
 function str(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -136,7 +128,7 @@ export function createBillingStripeClient(
   if (!secret) {
     throw new Error("HONE_BILLING_STRIPE_SECRET_KEY is not set.");
   }
-  assertBillingKeyIsTestMode(secret);
+  const live = isBillingLive(env);
   const webhookSecret = env.HONE_BILLING_WEBHOOK_SECRET;
   const stripe = new Stripe(secret, {
     apiVersion: BILLING_STRIPE_API_VERSION,
@@ -152,7 +144,7 @@ export function createBillingStripeClient(
 
   async function ownedSubscription(change: TierChange | CancelChange) {
     const sub = await stripe.subscriptions.retrieve(change.subscription);
-    if (sub.id !== change.subscription || sub.livemode || idOf(sub.customer) !== change.customer ||
+    if (sub.id !== change.subscription || sub.livemode !== live || idOf(sub.customer) !== change.customer ||
         sub.metadata.hone_attempt_id !== change.attempt || sub.metadata.hone_user_id !== change.user) {
       throw new Error("Unexpected billing subscription");
     }
@@ -160,8 +152,8 @@ export function createBillingStripeClient(
   }
 
   return {
-    billingProfile: (customer: string, subscription: string) => readBillingProfile(stripe, customer, subscription),
-    billingInvoices: (customer: string, subscription: string, after?: string) => readBillingInvoices(stripe, customer, subscription, after),
+    billingProfile: (customer: string, subscription: string) => readBillingProfile(stripe, customer, subscription, live),
+    billingInvoices: (customer: string, subscription: string, after?: string) => readBillingInvoices(stripe, customer, subscription, live, after),
 
     async applyOwnerChange(change: TierChange): Promise<"applied" | "refused"> {
       const sub = await ownedSubscription(change);
@@ -177,12 +169,12 @@ export function createBillingStripeClient(
       const item = sub.items.data[0];
       const current = parsePlanKey(sub.metadata.hone_plan);
       if (!current || sub.items.has_more || sub.items.data.length !== 1 || item.quantity !== 1 ||
-          item.price.id !== resolvePlanPriceId(current, env) || item.price.livemode) return "refused";
+          item.price.id !== resolvePlanPriceId(current, env) || item.price.livemode !== live) return "refused";
       if (current === target) return "applied";
       if (sub.status !== "active" || sub.cancel_at || sub.cancel_at_period_end || sub.pending_update || sub.schedule ||
           current !== change.plan) return "refused";
       const price = await stripe.prices.retrieve(priceId);
-      if (priceRefusal(price, priceId, PLANS[target])) throw new Error("Unexpected tier price");
+      if (priceRefusal(price, priceId, PLANS[target], live)) throw new Error("Unexpected tier price");
       const updated = await updateSubscription(sub.id, {
         items: [{ id: item.id, price: priceId, quantity: 1 }],
         proration_behavior: "none", payment_behavior: "error_if_incomplete",
@@ -217,7 +209,7 @@ export function createBillingStripeClient(
     async canEditTaxId(configuration: string) {
       const config = await stripe.billingPortal.configurations.retrieve(configuration);
       const feature = config.features.customer_update;
-      return config.active && !config.livemode && feature.enabled && feature.allowed_updates.includes("tax_id");
+      return config.active && config.livemode === live && feature.enabled && feature.allowed_updates.includes("tax_id");
     },
 
     async readInvoice(id: string) {
@@ -297,7 +289,7 @@ export function createBillingStripeClient(
       let useCardFlow = false;
       if (cardUpdate) {
         const sub = await stripe.subscriptions.retrieve(cardUpdate.subscription);
-        if (sub.livemode || sub.id !== cardUpdate.subscription || idOf(sub.customer) !== customer) {
+        if (sub.livemode !== live || sub.id !== cardUpdate.subscription || idOf(sub.customer) !== customer) {
           throw new Error("Unexpected billing subscription");
         }
         useCardFlow = !sub.default_payment_method && !sub.default_source;

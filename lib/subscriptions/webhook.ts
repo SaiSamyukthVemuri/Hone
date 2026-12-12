@@ -1,3 +1,4 @@
+import { matchesBillingMode } from "./billing-mode";
 import type {
   BillingEvent,
   BillingStripeClient,
@@ -49,8 +50,8 @@ export function isUserId(value: string): boolean {
 }
 
 export type RefusalReason =
-  | "livemode_event"
-  | "subscription_livemode"
+  | "event_mode_mismatch"
+  | "subscription_mode_mismatch"
   | "no_single_item"
   | "price_not_allowlisted"
   | "currency"
@@ -92,9 +93,9 @@ export function decideBillingEvent(input: {
   const { event, subscription, known, env } = input;
 
   if (known.eventProcessed) return { kind: "duplicate" };
-  if (event.livemode) return { kind: "refused", reason: "livemode_event" };
-  if (subscription.livemode) {
-    return { kind: "refused", reason: "subscription_livemode" };
+  if (!matchesBillingMode(env, event.livemode)) return { kind: "refused", reason: "event_mode_mismatch" };
+  if (!matchesBillingMode(env, subscription.livemode)) {
+    return { kind: "refused", reason: "subscription_mode_mismatch" };
   }
   if (event.type === "checkout.session.completed" && event.object.mode !== "subscription") {
     return { kind: "refused", reason: "not_subscription_checkout" };
@@ -189,8 +190,8 @@ export async function handleBillingWebhook(input: {
   if (!SUPPORTED_EVENT_TYPES.has(event.type)) {
     return { http: 200, decision: { kind: "ignored", reason: "unsupported_event" } };
   }
-  if (event.livemode) {
-    return { http: 200, decision: { kind: "refused", reason: "livemode_event" } };
+  if (!matchesBillingMode(input.env, event.livemode)) {
+    return { http: 200, decision: { kind: "refused", reason: "event_mode_mismatch" } };
   }
   const subscriptionId = subscriptionIdOf(event);
   if (!subscriptionId) {

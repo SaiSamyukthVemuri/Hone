@@ -114,7 +114,7 @@ describe("createSubscriptionCheckout", () => {
     ["wrong amount", { unit_amount: 4800 }, "price_amount"],
     ["inactive price", { active: false }, "price_inactive"],
     ["one-time price", { type: "one_time", recurring: null }, "price_not_recurring"],
-    ["live-mode price", { livemode: true }, "price_livemode"],
+    ["live-mode price under a test key", { livemode: true }, "price_mode_mismatch"],
     ["different price id returned", { id: "price_other" }, "price_mismatch"],
   ];
   it.each(bad)("refuses %s", async (_name, over, reason) => {

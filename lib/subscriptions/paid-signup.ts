@@ -4,6 +4,7 @@ import {
   type SubscriptionEnv,
 } from "./plans";
 import { isUserId, decideBillingEvent } from "./webhook";
+import { matchesBillingMode } from "./billing-mode";
 import type { BillingStripeClient, createBillingStripeClient } from "./billing-client";
 
 type Client = ReturnType<typeof createBillingStripeClient>;
@@ -50,14 +51,14 @@ export async function acceptBillingInvoice(
     return 400;
   }
   if (
-    event.livemode ||
+    !matchesBillingMode(env, event.livemode) ||
     (event.account && event.account !== env.HONE_BILLING_ACCOUNT_ID)
   )
     return 200;
   if (event.type === "customer.subscription.deleted" && event.object.id && recordCancellation) {
     const sub = await client.retrieveSubscription(event.object.id);
     const { hone_attempt_id: attempt, hone_user_id: user } = sub.metadata;
-    if (sub.id === event.object.id && !sub.livemode && sub.status === "canceled" && isUserId(attempt) && isUserId(user)) {
+    if (sub.id === event.object.id && matchesBillingMode(env, sub.livemode) && sub.status === "canceled" && isUserId(attempt) && isUserId(user)) {
       const recorded = await recordCancellation({ p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user });
       if (recorded === false) unmatched("billing_subscription_cancel_unmatched", attempt, sub.id);
     }
@@ -66,7 +67,7 @@ export async function acceptBillingInvoice(
   if (event.type === "customer.subscription.updated" && event.object.id && recordSchedule) {
     const sub = await client.retrieveSubscription(event.object.id);
     const { hone_attempt_id: attempt, hone_user_id: user } = sub.metadata;
-    if (sub.id === event.object.id && !sub.livemode && sub.status !== "canceled" && isUserId(attempt) && isUserId(user)) {
+    if (sub.id === event.object.id && matchesBillingMode(env, sub.livemode) && sub.status !== "canceled" && isUserId(attempt) && isUserId(user)) {
       const recorded = await recordSchedule({
         p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user,
         p_cancel_at: scheduledEnd(sub),
@@ -82,7 +83,7 @@ export async function acceptBillingInvoice(
   if (!invoiceId) return 200;
   const invoice = await client.readInvoice(invoiceId);
   if (
-    invoice.live ||
+    !matchesBillingMode(env, invoice.live) ||
     !invoice.subscription ||
     invoice.id !== invoiceId ||
     invoice.subscription !== event.object.subscription
@@ -112,7 +113,7 @@ export async function acceptBillingInvoice(
       userStudioCreationUnlocked: false,
     },
   });
-  if (decision.kind !== "apply" || subscription.items[0].price.livemode ||
+  if (decision.kind !== "apply" || !matchesBillingMode(env, subscription.items[0].price.livemode) ||
       (invoice.reason === "subscription_create" && decision.entitlement.plan !== plan))
     return 200;
   const paid =
@@ -152,7 +153,7 @@ export async function acceptBillingInvoice(
   if (result === "retry_after_initial") return 503;
   if (kind === "initial_paid" && (recordSchedule || recordCancellation)) {
     const current = await client.retrieveSubscription(subscription.id);
-    if (current.id !== subscription.id || current.livemode) return 200;
+    if (current.id !== subscription.id || !matchesBillingMode(env, current.livemode)) return 200;
     if (current.status === "canceled") {
       if (recordCancellation) {
         await recordCancellation({
