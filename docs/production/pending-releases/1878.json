@@ -12,5 +12,7 @@
     "supabase/migrations/0424_paid_signup_one_studio_rules.sql",
     "supabase/migrations/0430_paid_signup_another_studio_and_period_end_cancel.sql"
   ],
-  "release_receipt": "01-ops/1878-release-receipt.json"
+  "release_receipt": "01-ops/1878-release-receipt.json",
+  "deploy_before_apply": "safe",
+  "deploy_before_apply_reason": "Every migration in this change is already applied in production at these exact bytes, so the application it deploys runs on the schema production already has."
 }
