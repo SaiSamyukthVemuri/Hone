@@ -1,8 +1,0 @@
-{
-  "pr": 2205,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0453_refund_review_per_failure.sql"],
-  "release_receipt": "01-ops/2205-release-receipt.json",
-  "deploy_before_apply": "safe",
-  "deploy_before_apply_reason": "The merge ships no application code that reads the new failure count, so the deployed app works the same before and after the apply."
-}

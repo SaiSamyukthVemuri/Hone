@@ -19,6 +19,7 @@ import {
   failedPageFrom,
   LeadAlertCell,
   LeadAlertsCard,
+  leadAlertRetryNoticeFrom,
   loadLeadAlerts,
   type LeadAlertsView,
 } from "./lead-alerts";
@@ -259,7 +260,11 @@ export default async function AdminIndexPage({
       <AuditLogCard />
       <OverviewCards overview={overview} />
       <ReminderSchedulerCard status={reminderScheduler} />
-      <LeadAlertsCard config={leadAlertConfig} view={leadAlerts} />
+      <LeadAlertsCard
+        config={leadAlertConfig}
+        view={leadAlerts}
+        retryNotice={leadAlertRetryNoticeFrom(params.leadAlertRetry)}
+      />
       <StudiosSection studios={studios} lastSignIns={lastSignIns} />
       <QuickLinks />
 

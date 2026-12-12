@@ -14,6 +14,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
 import { STUDIO_SLUG_RE, isReservedStudioSlug } from "@/lib/studios/reserved-identity";
+import { parseStudioTimezone } from "@/lib/studios/studio-timezone";
 
 function trimmed(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
@@ -57,6 +58,7 @@ function parsePublicBookingHorizonMonths(
 async function assertOwner(): Promise<{
   studioId: string;
   currentSlug: string | null;
+  currentTimezone: string | null;
 }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -65,6 +67,7 @@ async function assertOwner(): Promise<{
   return {
     studioId: studio.id,
     currentSlug: typeof studio.slug === "string" ? studio.slug : null,
+    currentTimezone: typeof studio.timezone === "string" ? studio.timezone : null,
   };
 }
 
@@ -75,11 +78,15 @@ export async function updateStudioBookingPrefsAction(
   const view = parseBookingSettingsView(formData.get("view"));
 
   try {
-    const { studioId, currentSlug } = await assertOwner();
+    const { studioId, currentSlug, currentTimezone } = await assertOwner();
 
     const update: Record<string, string | number | null> = {};
     if (formData.has("timezone")) {
-      update.timezone = trimmed(formData.get("timezone")) || "America/Toronto";
+      const tz = parseStudioTimezone(formData.get("timezone"), currentTimezone);
+      if (!tz.ok) {
+        throw new BookingSettingsError(tz.reason === "required" ? "timezone_required" : "timezone_invalid");
+      }
+      update.timezone = tz.value;
     }
     if (formData.has("default_appointment_duration_minutes")) {
       const defaultDuration = parseInteger(
