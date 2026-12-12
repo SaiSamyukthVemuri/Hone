@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { buttonClasses } from "@/components/ui/button";
+import { cx } from "@/components/ui/control-base";
+import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
@@ -45,6 +47,7 @@ type Props = {
   profileHref?: string;
   printHref?: string;
   autoOpenAdd?: ClinicalNoteKind;
+  lead?: Partial<Record<ClinicalNoteKind, ReactNode>>;
   drafts?: StoredNoteDraft[];
   draftActions?: DraftActions;
   draftsUnavailable?: boolean;
@@ -101,6 +104,7 @@ export function ClinicalNotesSection({
   draftActions,
   draftsUnavailable = false,
   autoOpenAdd,
+  lead,
 }: Props) {
   const compact = variant === "compact";
   return (
@@ -137,6 +141,7 @@ export function ClinicalNotesSection({
           drafts={drafts}
           draftActions={draftActions}
           autoOpenAdd={autoOpenAdd === section.kind}
+          lead={lead?.[section.kind]}
         />
       ))}
     </div>
@@ -164,8 +169,10 @@ function KindCard({
   drafts,
   draftActions,
   autoOpenAdd = false,
+  lead,
 }: {
   autoOpenAdd?: boolean;
+  lead?: ReactNode;
   clientId: string;
   section: ClinicalNoteSectionData;
   compact: boolean;
@@ -264,31 +271,37 @@ function KindCard({
 
   return (
     <section id={`clinical-notes-${section.kind}`} className="flex scroll-mt-32 flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
-      <header className="flex flex-col gap-0.5">
-        <h2 className="text-lg font-semibold tracking-tight text-fg">
-          {section.label}
-        </h2>
-        <p className="text-xs text-neutral-500">{section.description}</p>
-      </header>
-
-      {latest ? (
-        <NoteBlock note={latest} areaEnabled={areaEnabled} current />
-      ) : (
-        <p className="rounded-md border border-dashed border-neutral-300 px-3 py-4 text-sm text-neutral-500 dark:border-neutral-700">
-          No {section.label.toLowerCase()} recorded yet.
-        </p>
-      )}
-
-      {openForm === null && (
-        <div className="flex flex-wrap items-center gap-2">
+      <header className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-lg font-semibold tracking-tight text-fg">
+            {section.label}
+          </h2>
+          <p className="text-xs text-neutral-500">{section.description}</p>
+        </div>
+        {openForm === null && (
           <button
             type="button"
             onClick={() => setOpenForm({ mode: "add" })}
             disabled={busy}
-            className="min-h-[44px] rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+            className={cx(buttonClasses({ variant: "secondary", size: "sm" }), "shrink-0")}
           >
             Add note
           </button>
+        )}
+      </header>
+
+      {lead}
+
+      {latest ? (
+        <NoteBlock note={latest} areaEnabled={areaEnabled} current />
+      ) : (
+        <p className="text-[13px] text-fg-muted">
+          No {section.label.toLowerCase()} recorded yet.
+        </p>
+      )}
+
+      {openForm === null && latest && (
+        <div className="flex flex-wrap items-center gap-2">
           {latest && (
             <button
               type="button"

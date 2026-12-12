@@ -662,6 +662,20 @@ export default async function ClientCheatSheetPage({
         .join(" · ")
     : null;
   const firstTreated = treatmentIntelligence.overall.firstTreated;
+  const fitzpatrickFields = (
+    <div>
+      <dl className="flex flex-col gap-2.5">
+        <ProfileKeyValue label="Fitzpatrick · confirmed">{fitzpatrickConfirmed}</ProfileKeyValue>
+        <ProfileKeyValue label="Self-reported intake">{fitzpatrickSelfReported}</ProfileKeyValue>
+      </dl>
+      {selfReportedFitzpatrick && (
+        <p className="mt-2 text-[11px] text-fg-muted">
+          Self-reported intake estimate. Not a clinical assessment; the
+          practitioner-confirmed value is the canonical record.
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <div className="flex flex-col">
@@ -778,9 +792,8 @@ export default async function ClientCheatSheetPage({
         />
       </div>
 
-      <div className="mt-[15px] md:mt-5">
-        <ProfileTabBar active={activeTab} tabs={profileTabsFor({ isOwner })} />
-      </div>
+      <div aria-hidden="true" className="h-[15px] md:h-5" />
+      <ProfileTabBar active={activeTab} tabs={profileTabsFor({ isOwner })} />
 
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
 
@@ -1279,7 +1292,7 @@ export default async function ClientCheatSheetPage({
                 <ClinicalNotesSection
                   clientId={client.id}
                   variant="full"
-                  sections={clinicalNoteSections}
+                  sections={clinicalNoteSections.filter((section) => section.kind !== "skin_hair_analysis")}
                   addAction={addClinicalNoteAction}
                   reviseAction={reviseClinicalNoteAction}
                   drafts={noteDrafts}
@@ -1323,18 +1336,24 @@ export default async function ClientCheatSheetPage({
                 )}
               </ProfilePanel>
 
-              <ProfilePanel side testId="notes-skin-type" title="Skin type" description="Fitzpatrick assessment">
-                <dl className="flex flex-col gap-2.5">
-                  <ProfileKeyValue label="Fitzpatrick · confirmed">{fitzpatrickConfirmed}</ProfileKeyValue>
-                  <ProfileKeyValue label="Self-reported intake">{fitzpatrickSelfReported}</ProfileKeyValue>
-                </dl>
-                {selfReportedFitzpatrick && (
-                  <p className="mt-2 text-[11px] text-fg-muted">
-                    Self-reported intake estimate. Not a clinical assessment; the
-                    practitioner-confirmed value is the canonical record.
-                  </p>
-                )}
-              </ProfilePanel>
+              {clinicalNoteSections?.some((section) => section.kind === "skin_hair_analysis") ? (
+                <div data-testid="notes-skin-hair">
+                  <ClinicalNotesSection
+                    clientId={client.id}
+                    variant="full"
+                    sections={clinicalNoteSections.filter((section) => section.kind === "skin_hair_analysis")}
+                    addAction={addClinicalNoteAction}
+                    reviseAction={reviseClinicalNoteAction}
+                    drafts={noteDrafts}
+                    draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
+                    lead={{ skin_hair_analysis: fitzpatrickFields }}
+                  />
+                </div>
+              ) : (
+                <ProfilePanel side testId="notes-skin-hair" title="Skin & hair analysis" description="Dated practitioner assessment">
+                  {fitzpatrickFields}
+                </ProfilePanel>
+              )}
 
               {budgetContext &&
                 (budgetContext.status === "available" ||

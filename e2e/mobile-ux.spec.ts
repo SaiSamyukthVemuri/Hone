@@ -387,7 +387,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       page.getByRole("link", { name: "+ Log session" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "+ Book appointment" }),
+      page.getByRole("button", { name: "Book appointment", exact: true }),
     ).toBeVisible();
 
     // The approved profile design: one tab row at every width; on phones it

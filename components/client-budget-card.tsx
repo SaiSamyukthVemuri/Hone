@@ -85,11 +85,18 @@ export function ClientBudgetCard({
   }
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(start !== null);
+  const committed = useRef<{ level: ClientBudgetLevel | null; notes: string }>({ level: initial.budgetLevel, notes: initial.budgetNotes });
+  function cancelEdit() {
+    setYourVersion(null);
+    resetBudgetText(committed.current.notes);
+    setLevel(committed.current.level);
+    setEditing(false);
+  }
   const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }) }, Boolean(draftActions), resetAfterDiscard);
   function resetAfterDiscard() {
     setRestoredAt(null);
-    resetBudgetText(initial.budgetNotes);
-    setLevel(initial.budgetLevel);
+    resetBudgetText(committed.current.notes);
+    setLevel(committed.current.level);
   }
   const locked = busy || draft.opBusy;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
@@ -116,7 +123,9 @@ export function ClientBudgetCard({
         const r = await action(formData);
         if (!r.ok) return { status: "error", message: r.error };
         draft.settle();
-        resetBudgetText(String(formData.get("budget_notes") ?? ""));
+        const savedNotes = String(formData.get("budget_notes") ?? "");
+        committed.current = { level: (String(formData.get("budget_level") ?? "") || null) as ClientBudgetLevel | null, notes: savedNotes };
+        resetBudgetText(savedNotes);
         setEditing(false);
         return { status: "saved", at: Date.now() };
       } finally {
@@ -292,7 +301,7 @@ export function ClientBudgetCard({
             Saved.
           </p>
         )}
-        <button type="button" disabled={locked} onClick={() => setEditing(false)} className="min-h-11 rounded-md px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">
+        <button type="button" disabled={locked} onClick={cancelEdit} className="min-h-11 rounded-md px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">
           Cancel
         </button>
         <SaveButton busy={locked} />

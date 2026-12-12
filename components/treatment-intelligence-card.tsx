@@ -47,24 +47,36 @@ function AreaCard({ area }: { area: AreaIntelligence }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <li className="flex flex-col gap-0.5 py-2.5 text-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-medium">{area.name}</span>
-        <span className="text-xs text-neutral-500">
-          First <FormattedDateTime iso={area.firstTreated} format="date" /> · Last{" "}
-          <FormattedDateTime iso={area.lastTreated} format="date" />
-        </span>
-      </div>
-      <p className="text-neutral-700 dark:text-neutral-300">{statsLine}</p>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Latest recorded setup: {setupLine || <NotRecorded />}
-      </p>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Commonly recorded reaction:{" "}
-        {area.commonReactionLabel ?? <NotRecorded />}
-      </p>
+    <li className="text-sm">
+      <details className="group" data-testid="intelligence-area">
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0">
+            <span className="block font-medium">{area.name}</span>
+            <span className="block text-xs text-fg-muted">{statsLine}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-fg-muted">
+            <FormattedDateTime iso={area.lastTreated} format="date" />
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 transition-transform group-open:rotate-90 [stroke-linecap:round] [stroke-linejoin:round]">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </span>
+        </summary>
+        <div className="flex flex-col gap-0.5 pb-3">
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            First <FormattedDateTime iso={area.firstTreated} format="date" /> · Last{" "}
+            <FormattedDateTime iso={area.lastTreated} format="date" />
+          </p>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Latest recorded setup: {setupLine || <NotRecorded />}
+          </p>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Commonly recorded reaction:{" "}
+            {area.commonReactionLabel ?? <NotRecorded />}
+          </p>
+        </div>
+      </details>
       {area.latestWatchNote && (
-        <p className="text-xs text-blue-900 dark:text-blue-200">
+        <p className="pb-2.5 text-xs text-blue-900 dark:text-blue-200">
           Watch note: {area.latestWatchNote}
         </p>
       )}

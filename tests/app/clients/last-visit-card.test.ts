@@ -83,7 +83,7 @@ describe("Overview Last visit card — reuses existing summary, no parallel logi
     expect(CARD).toMatch(
       /from "@\/components\/last-session-summary"/,
     );
-    expect(CARD).toMatch(/<AreaSummaries summary=\{summary\}/);
+    expect(CARD).toMatch(/summary\.areas\.map\(\(area\) => \(\s*<AreaTreatmentFields key=\{area\.name\} area=\{area\}/);
     expect(CARD).toMatch(/<FromLastVisitForToday summary=\{summary\} attached/);
     // The component defines/calls NO summary builder of its own — it
     // receives the already-built summary as a prop.
@@ -117,11 +117,11 @@ describe("Overview Last visit card — content", () => {
     expect(CARD).toMatch(/Aftercare not marked/);
   });
 
-  it("links to the correct session detail route via Open session", () => {
+  it("links to the correct session detail route via Open treatment record", () => {
     expect(CARD).toMatch(
       /href=\{`\/clients\/\$\{clientId\}\/sessions\/\$\{sessionId\}`\}/,
     );
-    expect(CARD).toMatch(/Open session/);
+    expect(CARD).toMatch(/Open treatment record/);
   });
 
   it("page derives duration + aftercare from already-loaded last-session data (no new query)", () => {

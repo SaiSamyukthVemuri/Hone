@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
+import { cx } from "@/components/ui/control-base";
 import { useRouter } from "next/navigation";
 import type { TreatmentPlanWithStages } from "@/lib/treatment-plans/queries";
 import { FormattedDateTime } from "@/components/formatted-date-time";
@@ -155,16 +156,15 @@ export function TreatmentPlansCard({
 
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
-      <h2 className="text-lg font-semibold tracking-tight text-fg">
-        Treatment plans
-      </h2>
+      <header className="flex flex-col gap-0.5">
+        <h2 className="text-lg font-semibold tracking-tight text-fg">
+          Treatment plans
+        </h2>
+        <p className="text-xs text-neutral-500">Goals and agreed treatment plan</p>
+      </header>
 
       {plans.length === 0 && !adding && (
-        <p className="text-sm text-neutral-500">
-          Track multi-session treatments with a plan. Electrolysis plans
-          often run over months and depend on session length, consistency,
-          area, hormones, density, and tolerance.
-        </p>
+        <p className="text-[13px] text-fg-muted">No treatment plans recorded.</p>
       )}
 
       {active.length > 0 && (
@@ -334,9 +334,9 @@ export function TreatmentPlansCard({
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="self-start rounded-md border border-dashed border-neutral-300 px-3 py-2 text-sm font-medium text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+          className={cx(buttonClasses({ variant: "secondary", size: "sm" }), "self-start")}
         >
-          + New plan
+          Create plan
         </button>
       )}
     </section>

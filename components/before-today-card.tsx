@@ -65,6 +65,12 @@ export function RememberToday({
           </p>
         )}
       </div>
+      {!briefing.unavailable && briefing.lastTreated && (
+        <p data-testid="remember-today-source" className="mt-auto text-[11px] text-info-fg/80 dark:text-blue-300/80">
+          {briefing.remember.hasNotes ? "From the previous treatment" : "Recorded in the previous treatment"} ·{" "}
+          <FormattedDateTime iso={briefing.lastTreated.startedAt} format="date" />
+        </p>
+      )}
     </div>
   );
 }

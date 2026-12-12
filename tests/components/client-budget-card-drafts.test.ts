@@ -256,3 +256,37 @@ describe("one busy flag: Discard cannot run while Save budget is pending", () =>
     await act(async () => root.unmount());
   });
 });
+describe("Codex P2 (#2242): Cancel puts back the saved budget", () => {
+  it("after changing the level and the notes, Cancel shows the saved values in the summary, the hidden level and the reopened editor, and deletes no draft", async () => {
+    for (const withDrafts of [true, false]) {
+      const discard = vi.fn(async () => ({ ok: true }));
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const root = createRoot(host);
+      await act(async () =>
+        root.render(createElement(ClientBudgetCard, {
+          clientId: C, initial: { budgetLevel: "no_stated_limit", budgetNotes: "SAVED NOTES" }, action: (async () => ({ ok: true as const })) as never,
+          ...(withDrafts ? { draft: null, draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 1, savedAt: "t", generation: G1 })) as never, discard: discard as never } } : {}),
+        })),
+      );
+      await openEdit(host);
+      const area = () => host.querySelector("textarea") as HTMLTextAreaElement;
+      await act(async () => { btn(host, "Somewhat limited")?.click(); });
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area(), "UNSAVED TEXT");
+        area().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { btn(host, "Cancel")?.click(); });
+      const summary = host.querySelector('[data-testid="budget-summary"]')?.textContent ?? "";
+      expect(summary).toContain("No stated limit");
+      expect(summary).toContain("SAVED NOTES");
+      expect(summary).not.toContain("UNSAVED TEXT");
+      expect((host.querySelector('input[name="budget_level"]') as HTMLInputElement).value).toBe("no_stated_limit");
+      await openEdit(host);
+      expect(area().value).toBe("SAVED NOTES");
+      expect(btn(host, "No stated limit")?.getAttribute("aria-pressed")).toBe("true");
+      expect(discard).not.toHaveBeenCalled();
+      await act(async () => root.unmount());
+    }
+  });
+});
