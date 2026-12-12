@@ -342,7 +342,6 @@ export async function POST(req: Request): Promise<Response> {
         source: "twilio_stop",
         suppression_scope: HONE_SUPPRESSION_SCOPE,
         twilio_message_sid: messageSid,
-        from: maskedPhone(from),
         to: maskedPhone(to),
       },
     }));
@@ -369,7 +368,6 @@ export async function POST(req: Request): Promise<Response> {
         source: "twilio_stop",
         suppression_scope: HONE_SUPPRESSION_SCOPE,
         twilio_message_sid: messageSid,
-        from: maskedPhone(from),
         to: maskedPhone(to),
       },
     }));
