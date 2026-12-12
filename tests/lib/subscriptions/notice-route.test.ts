@@ -179,6 +179,7 @@ describe("who the subscription mail worker writes to", () => {
     setup();
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", origin);
     vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", testRecipient);
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_live_fixture");
     readInvoice.mockImplementation(async (id: string) => invoice(id.replace(/^in_/, "")));
     send.mockResolvedValue({ data: { id: "mail" }, error: null });
   }
