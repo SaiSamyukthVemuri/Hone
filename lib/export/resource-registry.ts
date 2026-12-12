@@ -1690,6 +1690,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Platform-owned, append-only, single-row record (0427) of the shared number an operator named for the STOPs received before per-studio senders existed: that number, how many ledger rows took it, who named it and when. No studio_id and no client data.",
   },
+  sms_shared_stop_carries: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only marker (0427): one row per studio sender and its own number once the shared-number STOPs were carried to it at the move, with the time. No studio_id and no client data. It makes the carry run once and keeps a studio that has moved off the shared number from falling back to it.",
+  },
   sms_keyword_backfill_runs: {
     kind: "excluded",
     category: "platform",
