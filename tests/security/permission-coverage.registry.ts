@@ -875,6 +875,9 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  appointment_sale_tax_rate: "--sD",
+  create_taxed_session_charge_attempt: "--sD",
+  studio_tax_active: "--sD",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
