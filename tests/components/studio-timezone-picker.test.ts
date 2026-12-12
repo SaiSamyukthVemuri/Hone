@@ -147,6 +147,8 @@ describe("the picker everywhere", () => {
     expect(region).not.toBeNull();
     expect(region!.getAttribute("role")).toBe("status");
     expect(region!.getAttribute("aria-live")).toBe("polite");
+    expect(region!.hidden).toBe(false);
+    expect(region!.className.split(/\s+/).some((c) => /(^|:)hidden$|^sr-only$|^invisible$/.test(c))).toBe(false);
     expect(region!.textContent).toBe("");
     await type("atlantis");
     expect(shown()).toEqual([]);

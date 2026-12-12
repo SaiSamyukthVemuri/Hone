@@ -83,7 +83,7 @@ export function StudioTimezoneSelect({ id, name, options, current, suggestBrowse
           </option>
         ))}
       </select>
-      <p role="status" aria-live="polite" data-timezone-search-status className="text-xs text-muted-foreground empty:hidden">
+      <p role="status" aria-live="polite" data-timezone-search-status className="text-xs text-muted-foreground">
         {matches.length === 0 ? `No timezone matches \u201c${query.trim()}\u201d.` : ""}
       </p>
       {chosen ? (
