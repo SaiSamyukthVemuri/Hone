@@ -86,19 +86,25 @@ describe("HON-103: portrait held, so no image is rendered and no portrait is rea
   });
 });
 
-describe("HON-103: phone rows are labelled; desktop columns keep their headers", () => {
+describe("HON-103: phone cards are labelled; desktop columns match the approved layout", () => {
   const row = rowHtml(render(active), "c2");
 
-  it.each(["Last visit: ", "Next appointment: ", "Intake: "])("%s is a visible label on phone, screen-reader-only on desktop", (label) => {
-    expect(row).toContain(`<span class="text-xs text-neutral-500 lg:sr-only">${label}</span>`);
+  it.each(["Last visit", "Next appointment"])("%s is a visible label on phone and screen-reader-only on desktop", (label) => {
+    expect(row).toContain(`<div class="text-[11px] font-medium uppercase tracking-wide text-neutral-500 lg:sr-only">${label}</div>`);
   });
 
-  it("the desktop header names each column in data order", () => {
+  it("contact sits under the client's name, inside the Client column", () => {
+    const client = row.slice(0, row.indexOf("Last visit"));
+    expect(client).toContain("alex@example.test");
+    expect(rowHtml(render(active), "c1")).toContain("No contact on file");
+  });
+
+  it("the desktop header names each column in data order, with no separate Contact column", () => {
     const html = render(active);
     const header = html.match(/<div class="hidden gap-4[^"]*lg:grid[^"]*" aria-hidden="true">([\s\S]*?)<\/div>/);
     expect(header).not.toBeNull();
     expect([...header![1].matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])).toEqual([
-      "Client", "Contact", "Last visit", "Next appointment", "Intake",
+      "Client", "Last visit", "Next appointment", "Intake",
     ]);
   });
 });
