@@ -92,12 +92,26 @@ describe("buildContentSecurityPolicy", () => {
       "https://m.stripe.network",
     );
   });
-  it("frames exactly the Twilio compliance form's production host, and adds it nowhere else", () => {
+  it("frames Twilio's compliance form host (per Twilio's Compliance Embed docs), and adds it nowhere else", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);
     expect(cspDirective(csp, "frame-src")).toBe(
-      "frame-src https://js.stripe.com https://hooks.stripe.com https://m.stripe.network https://inquiry.withpersona.com",
+      "frame-src https://js.stripe.com https://hooks.stripe.com https://m.stripe.network https://*.withpersona.com",
     );
     expect(csp.match(/withpersona/g)).toHaveLength(1);
+  });
+  it("the camera is delegated to the compliance form on the texting page only, and every other permission stays off", async () => {
+    const { buildTollFreeVerificationRouteHeaders, TOLL_FREE_VERIFICATION_ROUTE } = await import("@/lib/security/headers");
+    const route = buildTollFreeVerificationRouteHeaders();
+    expect(route).toHaveLength(1);
+    expect(route[0]!.key).toBe("Permissions-Policy");
+    expect(route[0]!.value).toContain('camera=(self "https://*.withpersona.com")');
+    const global = buildGlobalSecurityHeaders(PROD_ARGS).find((h) => h.key === "Permissions-Policy")!.value;
+    expect(global).toContain("camera=()");
+    expect(route[0]!.value.replace('camera=(self "https://*.withpersona.com")', "camera=()")).toBe(global);
+    expect(TOLL_FREE_VERIFICATION_ROUTE).toBe("/settings/integrations/text-messaging");
+    const { readFileSync } = await import("node:fs");
+    const cfg = readFileSync("next.config.ts", "utf8");
+    expect(cfg.indexOf("source: TOLL_FREE_VERIFICATION_ROUTE")).toBeGreaterThan(cfg.indexOf('source: "/:path*"'));
   });
   it("includes Vercel Analytics + Speed Insights for safe-route mounts", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);

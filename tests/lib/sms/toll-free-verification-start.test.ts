@@ -114,3 +114,15 @@ describe("the session token stays out of storage and logs", () => {
     }
   });
 });
+
+describe("checking the carrier's answer reads the live provider only", () => {
+  it("returns before any sync unless provisioning is live, and never reads the fake (previews share the production database)", () => {
+    const src = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");
+    const fn = src.slice(src.indexOf("export async function refreshTollFreeVerificationAction"));
+    const gate = fn.indexOf('if (pickerProviderKind(process.env) !== "live") return { ok: false };');
+    expect(gate).toBeGreaterThan(0);
+    expect(gate).toBeLessThan(fn.indexOf("syncStudioCampaignBinding("));
+    expect(fn).not.toContain("fakeSmsProvisioningProvider");
+    expect(fn).toContain("provider: twilioCampaignStatusReader");
+  });
+});

@@ -13,7 +13,7 @@ const STRIPE_FRAME_SOURCES = [
   "https://hooks.stripe.com",
   "https://m.stripe.network",
 ];
-const TWILIO_COMPLIANCE_FRAME_SOURCES = ["https://inquiry.withpersona.com"];
+const TWILIO_COMPLIANCE_FRAME_SOURCES = ["https://*.withpersona.com"];
 const STRIPE_CONNECT_SOURCES = [
   "https://api.stripe.com",
   "https://r.stripe.com",
@@ -136,5 +136,16 @@ export function buildTokenRoutePrivacyHeaders(): SecurityHeader[] {
   return [
     { key: "X-Robots-Tag", value: "noindex, nofollow" },
     { key: "Referrer-Policy", value: "no-referrer" },
+  ];
+}
+
+export const TOLL_FREE_VERIFICATION_ROUTE = "/settings/integrations/text-messaging";
+
+export function buildTollFreeVerificationRouteHeaders(): SecurityHeader[] {
+  return [
+    {
+      key: "Permissions-Policy",
+      value: PERMISSIONS_POLICY_VALUE.replace("camera=()", 'camera=(self "https://*.withpersona.com")'),
+    },
   ];
 }

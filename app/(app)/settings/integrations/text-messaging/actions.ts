@@ -191,11 +191,9 @@ export async function startTollFreeVerificationAction(businessType: string): Pro
 export async function refreshTollFreeVerificationAction(): Promise<{ ok: boolean }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false };
-  const kind = pickerProviderKind(process.env);
-  const reader = kind === "live" ? twilioCampaignStatusReader : kind === "fake" ? fakeSmsProvisioningProvider() : null;
-  if (!reader) return { ok: false };
+  if (pickerProviderKind(process.env) !== "live") return { ok: false };
   try {
-    const out = await syncStudioCampaignBinding({ admin: createAdminClient(), provider: reader, studioId: studio.id });
+    const out = await syncStudioCampaignBinding({ admin: createAdminClient(), provider: twilioCampaignStatusReader, studioId: studio.id });
     revalidatePath("/settings/integrations/text-messaging");
     return { ok: out.result === "recorded" };
   } catch {
