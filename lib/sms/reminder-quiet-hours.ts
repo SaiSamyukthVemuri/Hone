@@ -145,10 +145,7 @@ export function decideReminderSend(kind: QuietHoursReminderKind, startsAtMs: num
   if (plan.reason === "skipped_previous_evening") {
     return { action: "skip", reason: "previous_evening_only", log: nowMs >= plan.nominalMs && nowMs < plan.nominalMs + SCAN_TICK, plan };
   }
-  const f = formatter(timeZone)!;
-  const m = minuteOfDay(nowMs, f);
-  const nowAllowed = m >= ALLOWED_FROM_MINUTE && m < ALLOWED_UNTIL_MINUTE;
-  if (nowMs >= plan.dueFromMs && nowMs < plan.dueUntilMs && nowAllowed) return { action: "send", plan };
+  if (nowMs >= plan.dueFromMs && nowMs < plan.dueUntilMs) return { action: "send", plan };
   if (nowMs < plan.dueUntilMs) return { action: "wait", plan };
   const logAt = Math.max(plan.dueUntilMs, plan.nominalMs);
   return { action: "skip", reason: "no_allowed_time_left", log: nowMs >= logAt && nowMs < logAt + SCAN_TICK, plan };
