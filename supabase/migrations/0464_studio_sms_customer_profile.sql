@@ -9,6 +9,7 @@
 -- Service role only: no browser role reads or writes this table, and the one
 -- writer below never replaces a studio's profile with a different one.
 
+-- ORDER: apply this BEFORE the application change ships
 begin;
 set local lock_timeout = '5s';
 
