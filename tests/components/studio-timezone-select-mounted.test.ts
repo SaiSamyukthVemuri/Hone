@@ -6,6 +6,7 @@ const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { StudioTimezoneSelect } = await import("@/components/studio-timezone-select");
+const { timezoneOptions } = await import("@/lib/studios/timezone-labels");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: ReturnType<typeof createRoot> | null = null;
@@ -28,7 +29,7 @@ async function mount(options: string[], current: string | null): Promise<HTMLFor
       createElement(StudioTimezoneSelect, {
         id: "tz",
         name: "timezone",
-        options,
+        options: timezoneOptions(options),
         current,
         suggestBrowserTimezone: true,
       }),
