@@ -519,11 +519,13 @@ describe("approved, not merely active", () => {
   it("the setup page reads the lookup's answer for every readable view and passes approval and texting to the card", () => {
     const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
     expect(page).toMatch(/const reading = smsRead\.ok\s*\?\s*await readOwnSenderReading\(\s*createAdminClient\(\),\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \? smsRead\.sender\.phone_number : null,\s*\)/);
-    expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting\)/);
+    expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting, reading\.reason\)/);
     const reader = readFileSync(path.join(process.cwd(), "lib/sms/sender-approval-read.ts"), "utf8");
     expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
     expect(reader).toContain("readStudioSmsPauseState(admin, studioId)");
-    expect(reader).toContain('senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber), pause === "paused")');
+    expect(reader).toContain('senderApproval(resolution, phoneNumber, evidence, pause === "paused")');
+    expect(reader).toContain("isTollFreeNumber(phoneNumber) ? (verification?.status ?? null) : campaignStatusForSender(state, phoneNumber)");
+    expect(reader).toContain("isTollFreeNumber(phoneNumber) ? verificationForSender(state, phoneNumber) : null");
     expect(reader).toContain('texting: senderTexting(resolution, pause === "paused")');
   });
 });
@@ -598,5 +600,35 @@ describe("an operator pause is shown as a pause, not as waiting for the carrier"
   it("not paused: the recorded campaign state still decides", () => {
     expect(senderApproval(NONE, "+15555550123", "verified", false)).toBe("pending");
     expect(senderApproval(NONE, "+15555550123", "failed", false)).toBe("rejected");
+  });
+});
+describe("Sam 11 Dec 2026: the four verification labels, for a toll-free and a local number", () => {
+  const LABEL = {
+    not_filed: "Verification required",
+    pending: "Waiting for approval",
+    approved: "Verified — texting active",
+    rejected: "Action required",
+    needs_changes: "Action required",
+    suspended: "Action required",
+  } as const;
+  for (const phone of ["+18885550123", "+16045550123"]) {
+    for (const [approval, label] of Object.entries(LABEL)) {
+      for (const texting of ["shared", "none"] as const) {
+        it(`${phone.startsWith("+1888") ? "toll-free" : "local"} ${approval} (${texting}): ${label}`, () => {
+          const view = presentSenderStatus(
+            ok(row({ status: "active", phone_number: phone })),
+            approval as keyof typeof LABEL,
+            texting,
+          );
+          expect(view.headline).toBe(label);
+        });
+      }
+    }
+  }
+  it("paused and unreadable approvals keep their own wording, never a verification label", () => {
+    const active = ok(row({ status: "active", phone_number: "+16045550123" }));
+    for (const approval of ["paused", "unknown"] as const) {
+      expect(Object.values(LABEL)).not.toContain(presentSenderStatus(active, approval, "none").headline);
+    }
   });
 });

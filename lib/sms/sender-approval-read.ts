@@ -1,10 +1,10 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { campaignStatusForSender, senderApproval, senderTexting, type SenderApproval, type SenderTexting } from "./sender-status";
+import { campaignStatusForSender, isTollFreeNumber, senderApproval, senderTexting, verificationForSender, type SenderApproval, type SenderTexting } from "./sender-status";
 import { resolveStudioSmsSender } from "./studio-sender";
 import { readStudioSmsPauseState } from "./studio-pause";
 
-export type OwnSenderReading = { approval: SenderApproval; texting: SenderTexting };
+export type OwnSenderReading = { approval: SenderApproval; texting: SenderTexting; reason: string | null };
 
 export async function readOwnSenderReading(admin: SupabaseClient, studioId: string, phoneNumber: string | null): Promise<OwnSenderReading> {
   const [resolution, state, pause] = await Promise.all([
@@ -15,8 +15,11 @@ export async function readOwnSenderReading(admin: SupabaseClient, studioId: stri
     ),
     readStudioSmsPauseState(admin, studioId),
   ]);
+  const verification = isTollFreeNumber(phoneNumber) ? verificationForSender(state, phoneNumber) : null;
+  const evidence = isTollFreeNumber(phoneNumber) ? (verification?.status ?? null) : campaignStatusForSender(state, phoneNumber);
   return {
-    approval: senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber), pause === "paused"),
+    approval: senderApproval(resolution, phoneNumber, evidence, pause === "paused"),
     texting: senderTexting(resolution, pause === "paused"),
+    reason: verification?.reason ?? null,
   };
 }

@@ -1,0 +1,254 @@
+-- 0458 DOWN: restore 0427's resolve_approved_studio_sms_sender, and 0217's registration check and writer, byte for byte. IDEMPOTENT.
+--
+-- REFUSES while any rejected registration carries a reason: 0217's check forbids it, and clearing the reason would delete what the
+-- owner was told. Clear or correct those rows through the writer first.
+--
+-- AFTER THIS ROLLBACK an approved toll-free verification no longer approves a sender: a studio texting from its own toll-free number
+-- stops texting (or moves to Hone's shared number if it is allowlisted) until 0458 is applied again.
+begin;
+set local lock_timeout = '5s';
+
+do $down$
+begin
+  if exists (select 1 from public.studio_sms_sender_registrations
+              where status = 'rejected' and missing_information is not null) then
+    raise exception '0458 down refused: a rejected registration carries a reason; clear it through the writer first' using errcode = '55000';
+  end if;
+end;
+$down$;
+
+-- 0427's resolver.
+create or replace function public.resolve_approved_studio_sms_sender(
+  p_studio_id uuid
+)
+returns table (messaging_service_sid text, phone_number text)
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select s.messaging_service_sid, s.phone_number
+    from public.studio_sms_senders s
+    join public.studio_sms_sender_campaign_bindings b
+      on b.sender_id = s.id
+     and b.studio_id = s.studio_id
+   where s.studio_id = p_studio_id
+     and s.status = 'active'
+     and s.phone_number is not null
+     and s.messaging_service_sid is not null
+     and b.campaign_status = 'verified'
+     and b.phone_number = s.phone_number
+     and b.messaging_service_sid = s.messaging_service_sid
+     -- 0427: an operator pause (set_studio_sms_pause) takes the sender away until resumed.
+     and not public.studio_sms_paused(p_studio_id);
+$$;
+
+comment on function public.resolve_approved_studio_sms_sender(uuid) is
+  'HON-93. The APPROVED sender a studio''s outbound SMS must leave from: its messaging_service_sid AND its number. Approved = status active AND the sender''s 0229 campaign binding is verified for the same number and Messaging Service AND (0427) the studio is not paused by an operator. Zero rows means no approved sender; this function never falls back, and only an allowlisted, unpaused studio then texts from Hone''s shared number (decided in the application). Returns a set so a broken one-live-sender invariant surfaces as ambiguity. service_role only.';
+
+revoke execute on function public.resolve_approved_studio_sms_sender(uuid) from public;
+revoke execute on function public.resolve_approved_studio_sms_sender(uuid) from anon;
+revoke execute on function public.resolve_approved_studio_sms_sender(uuid) from authenticated;
+revoke execute on function public.resolve_approved_studio_sms_sender(uuid) from service_role;
+grant execute on function public.resolve_approved_studio_sms_sender(uuid) to service_role;
+
+-- 0217's check and writer.
+alter table public.studio_sms_sender_registrations
+  drop constraint if exists studio_sms_sender_registrations_missing_ck;
+alter table public.studio_sms_sender_registrations
+  add constraint studio_sms_sender_registrations_missing_ck
+    check ((status = 'requires_information') = (missing_information is not null)
+           and (missing_information is null or length(btrim(missing_information)) between 1 and 300));
+
+create or replace function public.record_studio_sms_sender_registration(
+  p_studio_id          uuid,
+  p_expected_sender_id uuid,
+  p_expected_phone     text,
+  p_status             text,
+  p_missing            text,
+  p_provider_reference text,
+  -- The record the operator's form was showing: its updated_at, or NULL for
+  -- "there was no record" (Codex P2 4266275222).
+  p_expected_updated_at timestamptz
+) returns table (result text, registration_id uuid, kind text, previous_status text)
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '5s'
+as $$
+-- The output column `kind` shares its name with the table's: SQL names mean columns.
+#variable_conflict use_column
+declare
+  v_live    uuid[];
+  v_phones  text[];
+  v_kind    text;
+  v_missing text := nullif(btrim(p_missing), '');
+  v_id      uuid;
+  v_prev    text;
+  v_prev_at timestamptz;
+  v_exists  boolean;
+begin
+  if p_studio_id is null or p_expected_sender_id is null
+     or p_expected_phone is null or p_expected_phone !~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$'
+     or p_status is null or p_status not in ('pending', 'requires_information', 'approved', 'rejected', 'suspended')
+     or ((p_status = 'requires_information') <> (v_missing is not null))
+     or (v_missing is not null and length(v_missing) > 300)
+     or (p_provider_reference is not null and p_provider_reference !~ '^[A-Za-z0-9_-]{1,64}$') then
+    return query select 'invalid_input'::text, null::uuid, null::text, null::text;
+    return;
+  end if;
+
+  -- The studio's LIVE sender, LOCKED until this transaction ends: a release
+  -- or replacement waits for this write, or this write sees it and refuses.
+  -- FOR UPDATE, not FOR SHARE (Codex P2 on #844, "serialize concurrent
+  -- registration writes"): two operators recording at once now take turns,
+  -- so the status each write replaces, and audits, is the one actually there.
+  select array_agg(l.id), array_agg(l.phone_number)
+    into v_live, v_phones
+    from (select s.id, s.phone_number
+            from public.studio_sms_senders s
+           where s.studio_id = p_studio_id
+             and s.status <> 'released'
+             for update) l;
+  if v_live is null then
+    return query select 'no_live_sender'::text, null::uuid, null::text, null::text;
+    return;
+  end if;
+  if cardinality(v_live) > 1 then
+    -- 0191's one-live-sender index makes this impossible; refuse, never guess.
+    return query select 'ambiguous_live_sender'::text, null::uuid, null::text, null::text;
+    return;
+  end if;
+  -- COMPARE-AND-SET: only the sender the operator verified.
+  if v_live[1] <> p_expected_sender_id then
+    return query select 'sender_changed'::text, null::uuid, null::text, null::text;
+    return;
+  end if;
+  -- No number yet (off, selecting, provisioning): nothing has been verified.
+  if v_phones[1] is null then
+    return query select 'sender_has_no_number'::text, null::uuid, null::text, null::text;
+    return;
+  end if;
+  -- ... and only the NUMBER the operator verified, on that same sender.
+  if v_phones[1] <> p_expected_phone then
+    return query select 'sender_changed'::text, null::uuid, null::text, null::text;
+    return;
+  end if;
+
+  -- ONLY A NUMBER HONE SERVES (Codex P2 4274747633): an other-NANP member or an
+  -- N11 code has no registration kind (lib/sms/nanp.ts, registrationKindFor).
+  -- Refused here as well as by the table, for any service-role caller.
+  if v_phones[1] ~ '^\+1(242|246|264|268|284|345|441|473|649|658|664|721|758|767|784|809|829|849|868|869|876)' or v_phones[1] ~ '^\+1[2-9]11' then
+    return query select 'unsupported_number'::text, null::uuid, null::text, null::text;
+    return;
+  end if;
+
+  -- The kind is the number's, never the caller's.
+  v_kind := case when v_phones[1] ~ '^\+1(800|833|844|855|866|877|888)'
+                 then 'toll_free_verification' else 'us_10dlc' end;
+
+  -- The record this write replaces, for the audit trail (Codex P2 4253770080).
+  select r.status, r.updated_at into v_prev, v_prev_at
+    from public.studio_sms_sender_registrations r
+   where r.sender_id = v_live[1] and r.phone_number = v_phones[1] and r.kind = v_kind;
+  v_exists := found;
+
+  -- NO LOST UPDATE (Codex P2 4266275222). The sender lock above makes writers
+  -- take turns; this makes each one replace only the record its form showed.
+  -- A form loaded before another operator's write (or before the first
+  -- record, or showing none when one now exists) is refused, not merged: it
+  -- would otherwise restore the decision that write replaced.
+  if (v_exists and p_expected_updated_at is distinct from v_prev_at)
+     or (not v_exists and p_expected_updated_at is not null) then
+    return query select 'stale_record'::text, null::uuid, v_kind, v_prev;
+    return;
+  end if;
+
+  insert into public.studio_sms_sender_registrations as r
+    (studio_id, sender_id, phone_number, kind, status, missing_information, provider_reference)
+  values
+    (p_studio_id, v_live[1], v_phones[1], v_kind, p_status, v_missing, p_provider_reference)
+  on conflict (sender_id, phone_number, kind) do update
+    set status              = excluded.status,
+        missing_information = excluded.missing_information,
+        -- EXACTLY what was submitted: an emptied reference CLEARS it
+        -- (Codex P2 4253653241). The form prefills the current reference, so
+        -- an untouched field keeps it.
+        provider_reference  = excluded.provider_reference,
+        updated_at          = now()
+  returning r.id into v_id;
+
+  return query select 'recorded'::text, v_id, v_kind, v_prev;
+end;
+$$;
+
+revoke execute on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) from public;
+revoke execute on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) from anon;
+revoke execute on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) from authenticated;
+revoke execute on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) from service_role;
+grant execute on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) to service_role;
+
+comment on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) is
+  'SMS-SENDER-REG-01 (0217): records the registration state of the studio''s live sender''s number, compare-and-set on the sender AND number the operator verified (sender_changed otherwise; sender_has_no_number before one is assigned), with the sender row locked; the kind is derived from the number. service_role only.';
+
+-- 0427's carry, restored (it approves through the campaign binding only); the toll-free trigger goes first. STOPs already carried to
+-- a toll-free number stay (the ledger is append-only), so they keep blocking that number: fail closed.
+drop trigger if exists studio_sms_sender_registrations_carry_shared_stops on public.studio_sms_sender_registrations;
+create or replace function public.sms_carry_shared_stops(p_sender_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_studio uuid;
+  v_phone  text;
+  v_rows   integer;
+begin
+  select s.studio_id, s.phone_number into v_studio, v_phone
+    from public.studio_sms_senders s
+    join public.studio_sms_sender_campaign_bindings b on b.sender_id = s.id and b.studio_id = s.studio_id
+   where s.id = p_sender_id
+     and s.status = 'active' and s.phone_number is not null and s.messaging_service_sid is not null
+     and b.campaign_status = 'verified' and b.phone_number = s.phone_number and b.messaging_service_sid = s.messaging_service_sid;
+  if v_phone is null then
+    return 0;
+  end if;
+  -- Order (review P1): until the operator names the shared number (attribute_legacy_sms_stops), a pre-stack STOP has no sender and
+  -- blocks every number, this one included, so no studio number is approved before it. The refusal fails the approval transaction.
+  if exists (select 1 from public.sms_keyword_events k
+              where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out') then
+    raise exception 'sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number'
+      using errcode = '55000', hint = 'legacy_stops_unattributed';
+  end if;
+  if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
+    return 0;
+  end if;
+  -- Keyword writers wait, so no STOP or START on the shared number lands between the read and the copy.
+  lock table public.sms_keyword_events in share row exclusive mode;
+  insert into public.sms_keyword_events (sender_e164, phone_e164, phone_hash, hash_key_id, kind, source, message_sid, occurred_at)
+  select v_phone, st.phone_e164, st.phone_hash, st.hash_key_id, 'stop', 'carried_from_shared', null, st.occurred_at
+    from (
+      -- One phone is one identity: its hash under a key when it has one (a backfilled row keeps its plaintext too), else the plaintext.
+      -- A plaintext row and a hash-only row of the same phone cannot be matched here, so each is read on its own: at worst a STOP its
+      -- START lifted under the other spelling is carried, which blocks (fail closed), never sends.
+      select distinct on (k.sender_e164, ident)
+             k.sender_e164, k.phone_e164, k.hash_key_id, k.phone_hash, k.kind, k.occurred_at,
+             coalesce(k.hash_key_id || ':' || pg_catalog.encode(k.phone_hash, 'hex'), k.phone_e164) as ident
+        from public.sms_keyword_events k
+       where k.sender_e164 in (select x.phone_e164 from public.sms_platform_numbers x where x.phone_e164 is not null)
+       order by k.sender_e164, ident, k.seq desc
+    ) st
+   where st.kind = 'stop'
+     and not exists (
+       select 1 from public.sms_keyword_events c
+        where c.sender_e164 = v_phone and c.source = 'carried_from_shared'
+          and coalesce(c.hash_key_id || ':' || pg_catalog.encode(c.phone_hash, 'hex'), c.phone_e164) = st.ident)
+   order by st.occurred_at;
+  get diagnostics v_rows = row_count;
+  return v_rows;
+end;
+$$;
+revoke all privileges on function public.sms_carry_shared_stops(uuid) from public, anon, authenticated, service_role;
+
+commit;

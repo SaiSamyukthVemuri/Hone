@@ -35,8 +35,8 @@ export default async function TextMessagingSetupPage() {
         studio.id,
         smsRead.sender?.status === "active" ? smsRead.sender.phone_number : null,
       )
-    : { approval: "unknown" as const, texting: "none" as const };
-  const view = presentSenderStatus(smsRead, reading.approval, reading.texting);
+    : { approval: "unknown" as const, texting: "none" as const, reason: null };
+  const view = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
   const visibility = pickerVisibility(view.tone, pickerProviderKind(process.env));
 
   return (

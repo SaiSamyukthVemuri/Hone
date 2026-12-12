@@ -5,6 +5,7 @@ import { asMessagingServiceSid } from "./types";
 import {
   type CampaignReading,
   type CampaignStatusReader,
+  type TollfreeVerificationReading,
   claimFriendlyName,
   providerError,
   type AvailableNumberCandidate,
@@ -36,6 +37,8 @@ export function fakeMessagingServiceSid(claimKey: string): string {
 export type FakeProviderScript = {
   campaigns?: Record<string, CampaignReading>;
   campaignReadFails?: ProviderErrorCode;
+  tollfreeVerifications?: Record<string, TollfreeVerificationReading>;
+  tollfreeReadFails?: ProviderErrorCode;
   searchFails?: ProviderErrorCode;
   availabilityFails?: ProviderErrorCode;
   lookupFails?: ProviderErrorCode;
@@ -94,6 +97,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     ownedLookup: 0,
     serviceConfigRead: 0,
     campaignRead: 0,
+    tollfreeRead: 0,
     servicePages: 0,
     createService: 0,
     purchase: 0,
@@ -263,6 +267,17 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     this.calls.campaignRead += 1;
     if (this.script.campaignReadFails) return this.fail(this.script.campaignReadFails);
     return { ok: true, campaign: this.script.campaigns?.[input.messagingServiceSid] ?? { campaignSid: null, status: null } };
+  }
+
+  async readTollfreeVerification(input: {
+    phoneNumber: string;
+  }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>> {
+    this.calls.tollfreeRead += 1;
+    if (this.script.tollfreeReadFails) return this.fail(this.script.tollfreeReadFails);
+    return {
+      ok: true,
+      verification: this.script.tollfreeVerifications?.[input.phoneNumber] ?? { verificationSid: null, status: null, editAllowed: false, errorCodes: [], numberOwned: true },
+    };
   }
 
   async readMessagingServiceConfig(input: {
