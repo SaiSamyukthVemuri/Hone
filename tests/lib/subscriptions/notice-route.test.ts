@@ -43,6 +43,16 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 describe("subscription mail worker", () => {
+  it("a test billing key at the production origin claims and sends nothing", async () => {
+    setup();
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.care");
+    vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", "");
+    rpc.mockResolvedValue({ data: null });
+    expect(await (await GET(request())).json()).toMatchObject({ enabled: false });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("requires scheduler authorization, an enabled sandbox and a configured test owner", async () => {
     setup();
     expect((await GET(new Request("http://localhost/"))).status).toBe(401);
