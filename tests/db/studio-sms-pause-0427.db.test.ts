@@ -636,11 +636,7 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
       expect(await blocked(q, C, after, own.phone)).toBe(false);
       expect(await blocked(q, C, after, sh)).toBe(true);
       expect(await blocked(q, C, before, own.phone)).toBe(true);
-      const carried = (await q(
-        `select count(*)::int as n from public.sms_keyword_events where sender_e164 = $1 and source = 'carried_from_shared'`,
-        [own.phone],
-      )).rows[0]!.n;
-      expect(carried).toBe(1);
+      expect((await q(`select count(*)::int as n from public.sms_shared_stop_carries where sender_id = $1`, [own.id])).rows[0]!.n).toBe(1);
     });
   });
   it("a STOP the client lifted on the shared number before the move does not carry", async () => {
