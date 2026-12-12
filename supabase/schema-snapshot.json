@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "bcdedce4addae059b1007fe8ae454557fb6d8b3ae0acf45026461c71875c7bba"
+    "sha256": "0592bf4d8e8fb0c165d126396eb883354533ba590faf38c6e39d8bdc01c7f6ca"
   },
   "public": {
     "tables": [
@@ -111,6 +111,7 @@
       "sms_outbound_messages",
       "sms_platform_numbers",
       "sms_shared_stop_carries",
+      "sms_stop_holds",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
@@ -595,6 +596,7 @@
       "record_sms_keyword",
       "record_sms_provider_stop",
       "record_sms_result",
+      "record_sms_stop_holds",
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",
       "record_studio_sms_campaign_binding",
@@ -738,6 +740,7 @@
       "sms_platform_numbers_guard",
       "sms_send_permission_facts",
       "sms_stop_event_state",
+      "sms_stop_holds_guard",
       "sms_trimmable_whitespace",
       "snapshot_appointment_buffer",
       "soft_delete_session",
