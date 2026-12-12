@@ -38,6 +38,7 @@ const h = vi.hoisted(() => {
     emailResults: [] as Array<{ id: string; ok: boolean }>,
     rpcs: [] as string[],
     keywords: null as null | Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>,
+    factsReads: 0,
     consents: null as null | Array<{ purpose: string; last_at: string; last_verified_at: string | null; last_version?: string }>,
     freshClient,
   };
@@ -82,6 +83,7 @@ const h = vi.hoisted(() => {
     let limitN = 1000;
     const hasIs = (col: string) => filters.some(([op, c]) => op === "is" && c === col);
     const answer = () => {
+      if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       if (table !== "appointments") return { data: [], error: null };
       const wants =
         hasIs("reminder_24h_sent_at") ? "email24" : hasIs("sms_reminder_24h_sent_at") ? "sms24" : null;
@@ -116,12 +118,13 @@ const h = vi.hoisted(() => {
       select = s;
       return b;
     };
-    for (const m of ["order", "abortSignal"]) b[m] = () => b;
+    for (const m of ["order", "abortSignal", "not", "filter", "range"]) b[m] = () => b;
     b.limit = (n: number) => {
       limitN = n;
       return b;
     };
-    b.or = (c: string) => {
+    b.or = (c: string, opts?: { referencedTable?: string }) => {
+      if (opts?.referencedTable === "client") return b;
       orClause = c;
       return b;
     };
@@ -171,6 +174,7 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args?: Record<string, unknown>) => {
+      if (fn === "sms_send_permission_facts") state.factsReads += 1;
       if (fn === "sms_send_permission_facts" && (state.keywords || state.consents)) {
         const base = permissionRpc(fn, args)!.data as Record<string, unknown>;
         return Promise.resolve({
@@ -258,6 +262,7 @@ beforeEach(() => {
   const s = h.state;
   s.client = s.freshClient();
   s.keywords = null;
+  s.factsReads = 0;
   s.consents = null;
   s.archiveAfterDiscovery = false;
   s.stopAfterDiscovery = false;
@@ -414,6 +419,14 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     twilioStop("2026-09-19T00:00:00Z");
     await run();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("#1941 after #2222: a Twilio STOP with no later START passes the early check and is refused by the per-number ledger; nothing is claimed or sent", async () => {
+    twilioStop();
+    await run();
+    expect(h.state.factsReads).toBeGreaterThan(0);
+    expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
   it("START to the same number lifts it: the reminder SMS goes (the row stamp is not the authority)", async () => {
     twilioStop("2026-09-21T00:00:00Z");
