@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 317,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "9c33e970d88fc5761e72111f67b0b8b4eec4e935feb34b7033219492223cb152"
+    "count": 318,
+    "last": "0460_card_payment_tax.sql",
+    "sha256": "0029c7e61d6c9d82600122c863dc8d13c67ae6857c5ac6109e65f625c77fa8e2"
   },
   "public": {
     "tables": [
@@ -206,6 +206,7 @@
       "appointment_has_live_card_money",
       "appointment_participates_in_capacity",
       "appointment_quoted_amount_cents",
+      "appointment_sale_tax_rate",
       "appointment_settlement_lock_key",
       "appointment_settlements_append_only",
       "appointment_settlements_currency_from_jurisdiction",
@@ -329,6 +330,7 @@
       "create_recurring_break_rule_and_materialize",
       "create_session_block_with_areas",
       "create_studio_tax",
+      "create_taxed_session_charge_attempt",
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",

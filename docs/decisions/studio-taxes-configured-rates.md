@@ -63,3 +63,18 @@ What replaces it (migration `0442`):
 - Turning collection on stays an operator step for the pilot. There is no owner screen for it.
 - Collection can be turned on only when at least one service has a named tax.
 - Everything stays behind the `studio_taxes` per-studio rollout, which is off by default.
+
+## 12 December 2026: tax on the single card payment and the settlement form (HON-137, PR 4b)
+
+Sam's decisions of 11 December 2026 (HON-137): checkout shows the breakdown, for example "$80.00 + $8.00 HST = $88.00"; the single card payment is taxed; card and cash collect the same total. Tax activation stays held.
+
+What `0460` and the application change:
+
+- **One computation, written once.** The single card payment is prepared by `create_taxed_session_charge_attempt`, a service-role command. It computes the tax with `studio_sale_tax` (the same function as bills and settlements), then writes the attempt and its `sale_tax_lines` row in one transaction. `amount_cents` is the taxed total, `subtotal_cents` is the owner's final price before tax, and `tax_cents` is the tax, so `0432`'s `subtotal + tax = amount` holds. The refusals match `0446`: `tax_timezone_missing` and `tax_unavailable`.
+- **Stripe moves the stored total.** Run charge already sends the attempt's `amount_cents` to Stripe and checks Stripe's amount against it, so an $80 visit at 10% is charged $88.00. A retry reuses the stored amount and never recomputes the tax.
+- **Deploy before apply.** The prepare action asks `studio_tax_active` (from `0432`, already in production) first. While tax is off, it writes the attempt exactly as before, with no tax columns and no line. While tax is on, it uses the command, and if the command is missing it refuses the charge rather than charging without tax.
+- **What the screen shows.** `appointment_sale_tax_rate` (service role) returns the rate and label `studio_sale_tax` would use for the visit. The checkout and the settlement form show the price, the tax and the total. They work out the tax with the same half-up rule (`lib/billing/tax/engine.ts`), and a database test pins that both give the same cents. The figure that is recorded always comes from the database.
+- **Settlement form.** A received amount is the money collected, tax included, as `0446` expects. The amount offered by default is the taxed total. The upper limit is the taxed total of the final price. "Still owes" with an adjusted fee records the taxed total of that fee.
+- **Change amount.** Cancelling a prepared taxed charge to change its amount gives back the price before tax, so preparing it again does not tax the tax.
+- **Refunds.** A single card payment is refunded in full only, so a refund reverses all of its recorded tax. Recording the reversed tax, and partial refunds, are HON-236's.
+- **Unchanged.** Split payments carry no tax of their own: their bill carries it. Cancellation and no-show fees stay untaxed.

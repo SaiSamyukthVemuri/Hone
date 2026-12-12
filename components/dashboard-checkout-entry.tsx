@@ -4,7 +4,11 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import { getDashboardCheckoutQuoteAction, getDashboardCheckoutStateAction } from "@/app/(app)/quick-checkout-actions";
-import { CheckoutFeeFields, checkoutDraftAmount, createCheckoutFeeDraft, isReceivedMethod, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
+import {
+  CheckoutFeeFields, checkoutDraftAmount, checkoutReceivedCents, checkoutTaxedFinalCents, createCheckoutFeeDraft, isReceivedMethod,
+  type CheckoutFeeDraft,
+} from "@/components/checkout-fee-fields";
+import type { AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
@@ -51,6 +55,7 @@ export function DashboardCheckoutEntry({
   const [open, setOpen] = useState(false);
   const [feeDraft, setFeeDraft] = useState<CheckoutFeeDraft | undefined>();
   const [currency, setCurrency] = useState<PaymentCurrency | null>(null);
+  const [saleTax, setSaleTax] = useState<AppointmentSaleTax | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [fresh, setFresh] = useState<{ paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null } | null>(null);
   const quoteRequest = useRef(0);
@@ -98,6 +103,7 @@ export function DashboardCheckoutEntry({
     const request = ++quoteRequest.current;
     setFeeDraft(undefined);
     setCurrency(null);
+    setSaleTax(null);
     setLoadingQuote(newPayment);
     setFresh(null);
     methodChosen.current = false;
@@ -111,6 +117,7 @@ export function DashboardCheckoutEntry({
         if (request !== quoteRequest.current || !quote) return;
         setFeeDraft(createCheckoutFeeDraft(quote.referenceCents));
         setCurrency(quote.currency);
+        setSaleTax(quote.saleTax ?? null);
       }).catch(() => {
       }).finally(() => {
         if (request === quoteRequest.current) setLoadingQuote(false);
@@ -124,14 +131,15 @@ export function DashboardCheckoutEntry({
   }
 
   const finalCents = feeDraft ? checkoutDraftAmount(feeDraft.finalFee) : null;
+  const dueCents = feeDraft ? checkoutTaxedFinalCents(feeDraft, saleTax) : null;
   const confirmationCents = feeDraft && isReceivedMethod(method)
-    ? checkoutDraftAmount(feeDraft.received ?? feeDraft.finalFee)
-    : finalCents;
+    ? checkoutReceivedCents(feeDraft, saleTax)
+    : dueCents;
   const freeVisit = feeDraft?.referenceCents === 0;
   const reviewCard = method === "stripe" && !freeVisit && finalCents !== 0;
-  const reviewCardLabel = finalCents === null
+  const reviewCardLabel = dueCents === null
     ? "Finish visit and review card charge"
-    : `Finish visit and review card charge · ${formatMoney(finalCents, currency)}`;
+    : `Finish visit and review card charge · ${formatMoney(dueCents, currency)}`;
   const confirmLabel = method === "waived" || finalCents === 0
     ? "Confirm fee waiver"
     : method === "still_owes" ? "Record amount owed"
@@ -161,7 +169,7 @@ export function DashboardCheckoutEntry({
               <div className="mt-4">
                 {feeDraft ? (
                   <CheckoutFeeFields draft={feeDraft} currency={currency} onChange={setFeeDraft}
-                    showReceived={isReceivedMethod(method) && finalCents !== 0} disabled={busy} />
+                    showReceived={isReceivedMethod(method) && finalCents !== 0} disabled={busy} saleTax={saleTax} />
                 ) : (
                   <p role="status" className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                     {loadingQuote ? "Loading visit fee…" : "No fee could be confirmed for this visit, so nothing is treated as free. Check the fee before you finish the visit."}

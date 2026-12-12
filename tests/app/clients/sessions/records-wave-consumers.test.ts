@@ -42,6 +42,7 @@ const PAIRING: Array<[string, RegExp]> = [
   ["previousVisit", /"session-chart\.previous-note", readPreviousVisit/],
   ["lastTreatment", /loadLastChartedTreatment/],
   ["copyDescriptorResult", /"session-chart\.copy-descriptor", readCopyDescriptor/],
+  ["checkoutSaleTax", /"session-chart\.sale-tax", \(\) => getAppointmentSaleTax/],
 ];
 describe("Records wave: each consumer gets its own result", () => {
   it("destructured names and wave elements are the same length and pair up one to one, in order", () => {

@@ -9,6 +9,7 @@ vi.mock("@/lib/billing/appointment-settlement", () => ({
   getAppointmentSettlements: async () => ({ ok: true, byAppointmentId: new Map() }),
   resolveAppointmentQuotedAmountCents: async () => 9000,
 }));
+vi.mock("@/lib/billing/tax/sale-tax-rate-server", () => ({ getAppointmentSaleTax: async () => ({ kind: "off" }) }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
   getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { currency: "cad" } }),
 }));

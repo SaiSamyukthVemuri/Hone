@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const sent = vi.hoisted(() => ({ forms: [] as Array<Record<string, string>> }));
+const keep = (fd: FormData) => sent.forms.push(Object.fromEntries([...fd.entries()].map(([k, v]) => [k, String(v)])));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
+vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
+  recordAppointmentSettlementAction: async (fd: FormData) => (keep(fd), { ok: true }),
+  waiveAppointmentFeeAction: async (fd: FormData) => (keep(fd), { ok: true }),
+  supersedeAppointmentSettlementAction: async (fd: FormData) => (keep(fd), { ok: true }),
+}));
+const { createElement, act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { AppointmentSettlementControls } = await import("@/components/appointment-settlement-controls");
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TEN_PERCENT = { kind: "taxed", label: "HST", rateMilliPct: 10000 } as const;
+let root: ReturnType<typeof createRoot> | null = null;
+let host: HTMLElement | null = null;
+beforeEach(() => {
+  sent.forms.length = 0;
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = host = null;
+});
+
+async function mount(props: Record<string, unknown>) {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(
+      createElement(AppointmentSettlementControls, {
+        appointmentId: "appt-1",
+        isOwner: true,
+        currency: "cad",
+        defaultAmountCents: 8000,
+        saleTax: TEN_PERCENT,
+        ...props,
+      } as never),
+    );
+  });
+}
+
+const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+async function open(method: string) {
+  await act(async () => byTestId(`settlement-open-${method}`)!.click());
+}
+async function setInput(id: string, value: string) {
+  const input = byTestId(id) as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function confirm(method: string) {
+  await act(async () => byTestId(`settlement-confirm-${method}`)!.click());
+}
+const amountField = () => byTestId("settlement-amount") as HTMLInputElement;
+
+describe("recording money received for a taxed visit", () => {
+  it("an $80 visit at 10% offers, shows and records $88.00", async () => {
+    await mount({});
+    await open("paid_cash");
+    expect(amountField().value).toBe("88.00");
+    expect(document.body.textContent).toContain("$80.00 + $8.00 HST = $88.00");
+    await confirm("paid_cash");
+    expect(sent.forms).toHaveLength(1);
+    expect(sent.forms[0]).toMatchObject({ method: "paid_cash", amount_cents: "8800" });
+    expect(byTestId("settlement-error")).toBeNull();
+  });
+
+  it("an adjusted fee records the amount including tax", async () => {
+    await mount({});
+    await open("paid_e_transfer");
+    await setInput("checkout-final-fee", "70.00");
+    await setInput("checkout-fee-reason", "Loyalty discount");
+    expect(amountField().value).toBe("77.00");
+    await confirm("paid_e_transfer");
+    expect(sent.forms[0]).toMatchObject({ amount_cents: "7700", reference_fee_cents: "8000", final_fee_cents: "7000" });
+  });
+
+  it("accepts the taxed total and refuses more than it", async () => {
+    await mount({});
+    await open("paid_cash");
+    await setInput("settlement-amount", "88.01");
+    await confirm("paid_cash");
+    expect(sent.forms).toEqual([]);
+    expect(byTestId("settlement-error")?.textContent).toMatch(/up to/);
+    await setInput("settlement-amount", "88.00");
+    await confirm("paid_cash");
+    expect(sent.forms[0]).toMatchObject({ amount_cents: "8800" });
+  });
+
+  it("a part payment below the taxed total is still allowed", async () => {
+    await mount({});
+    await open("paid_cash");
+    await setInput("settlement-amount", "50.00");
+    await confirm("paid_cash");
+    expect(sent.forms[0]).toMatchObject({ amount_cents: "5000" });
+  });
+});
+
+describe("recording an amount still owed on a taxed visit", () => {
+  it("records the taxed total of the booked fee", async () => {
+    await mount({});
+    await open("still_owes");
+    await confirm("still_owes");
+    expect(sent.forms[0]).toMatchObject({ method: "still_owes", amount_cents: "8800" });
+  });
+
+  it("with an adjusted fee, records the taxed total of that fee", async () => {
+    await mount({});
+    await open("still_owes");
+    await setInput("checkout-final-fee", "70.00");
+    await setInput("checkout-fee-reason", "Loyalty discount");
+    await confirm("still_owes");
+    expect(sent.forms[0]).toMatchObject({ method: "still_owes", amount_cents: "7700", final_fee_cents: "7000" });
+  });
+});
+
+describe("a staff member without the fee fields", () => {
+  it("is offered the taxed total", async () => {
+    await mount({ isOwner: false });
+    await open("paid_cash");
+    expect(amountField().value).toBe("88.00");
+  });
+});
+
+describe("a visit with no tax", () => {
+  it("is unchanged: the price is offered and recorded, and no tax line is shown", async () => {
+    await mount({ saleTax: { kind: "off" } });
+    await open("paid_cash");
+    expect(amountField().value).toBe("80.00");
+    expect(document.body.textContent).not.toMatch(/HST|\+ \$/);
+    await confirm("paid_cash");
+    expect(sent.forms[0]).toMatchObject({ amount_cents: "8000" });
+  });
+
+  it("is unchanged when no tax is passed at all", async () => {
+    await mount({ saleTax: undefined });
+    await open("still_owes");
+    await confirm("still_owes");
+    expect(sent.forms[0]).toMatchObject({ amount_cents: "8000" });
+  });
+});
