@@ -179,9 +179,9 @@ describe("per-studio senders: the wording describes the scope the code enforces 
   });
   it("HON-93: the public pages say texts may come from Hone's shared notification number, which names the studio, and how STOP, START and HELP work on it", () => {
     expect(PUBLIC_SMS_SHARED_NUMBER_LINE).toBe(
-      "Some studios that have no approved number of their own send their appointment texts from a shared notification number that Hone " +
+      "Some studios that have no approved number of their own send their texts from a shared notification number that Hone " +
         "operates; each text from it names the studio it is from. For that number, the lines above work the same way: a STOP to it stops " +
-        "appointment texts from it, for every studio that uses it; a START to it turns them back on; and HELP to it is answered with " +
+        "texts from it, appointment and waitlist texts alike, for every studio that uses it; a START to it turns them back on; and HELP to it is answered with " +
         "Hone's support address.",
     );
     const terms = flat("app/sms-terms/page.tsx");

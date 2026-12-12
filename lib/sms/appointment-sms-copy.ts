@@ -141,9 +141,9 @@ export const PUBLIC_SMS_STOP_SCOPE =
   "tell which number a STOP went to, it stops texts from every number and START cannot undo it.";
 
 export const PUBLIC_SMS_SHARED_NUMBER_LINE =
-  "Some studios that have no approved number of their own send their appointment texts from a shared notification number that Hone " +
+  "Some studios that have no approved number of their own send their texts from a shared notification number that Hone " +
   "operates; each text from it names the studio it is from. For that number, the lines above work the same way: a STOP to it stops " +
-  "appointment texts from it, for every studio that uses it; a START to it turns them back on; and HELP to it is answered with " +
+  "texts from it, appointment and waitlist texts alike, for every studio that uses it; a START to it turns them back on; and HELP to it is answered with " +
   "Hone's support address.";
 
 export function studioLinkStopLine(studioName: string): string {
