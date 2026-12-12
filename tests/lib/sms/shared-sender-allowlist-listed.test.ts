@@ -8,9 +8,9 @@ import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 vi.unmock("@/lib/sms/studio-allowlist");
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 
-// HON-93 (OPS, 12 Dec): #1998 is folded into #1997 and never deployed on its own. With HONE_SMS_STUDIO_ALLOWLIST unset, a studio
-// that texts today from the shared sender (Willow's shape: no approved sender row of its own) must keep its reminders and waitlist
-// texts on the fully applied stack, in both of production's shared-sender forms.
+// HON-93 (owner, 12 Dec): the allowlist fails closed. A listed studio that texts today from the shared sender (no approved sender
+// row of its own) keeps its reminders and waitlist texts on the fully applied stack, in both of production's shared-sender forms;
+// with the allowlist unset, nobody texts from it.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const SHARED_FROM = "+15550001111";
@@ -86,8 +86,9 @@ const sendAll = async (studioId: string) => {
 };
 const forms = () => fetchMock.mock.calls.map((c) => new URLSearchParams(String((c[1] as RequestInit).body)));
 
-describe("allowlist unset: a studio on the shared sender keeps texting (no strict-allowlist window)", () => {
+describe("a listed studio on the shared sender keeps texting; unset silences everyone", () => {
   it("From form: the reminder, the waitlist invitation and the join text all leave from the shared number", async () => {
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
     const r = await sendAll(STUDIO);
     expect(r.reminder).toMatchObject({ ok: true });
     expect(r.invitation.state).toBe("accepted");
@@ -96,6 +97,7 @@ describe("allowlist unset: a studio on the shared sender keeps texting (no stric
   });
   it("Messaging Service form (production's): all three go through the service with no From", async () => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = SERVICE;
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
     const r = await sendAll(STUDIO);
     expect([r.reminder.ok, r.invitation.state, r.joinAck.state]).toEqual([true, "accepted", "accepted"]);
     expect(forms().map((f) => [f.get("MessagingServiceSid"), f.get("From")])).toEqual([[SERVICE, null], [SERVICE, null], [SERVICE, null]]);
@@ -107,6 +109,32 @@ describe("allowlist unset: a studio on the shared sender keeps texting (no stric
     fetchMock.mockClear();
     const other = await sendAll(OTHER);
     expect([other.reminder.ok, other.invitation.state, other.joinAck.state]).toEqual([false, "skipped", "skipped"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("two listed studios on the one shared number: each text names its own studio", async () => {
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = `${STUDIO},${OTHER}`;
+    const named = async (id: string, name: string) => {
+      fetchMock.mockClear();
+      const s = { ...studio, id, name };
+      await send24hReminderSmsToClient({
+        admin: admin(), appointmentId: "00000000-0000-4000-8000-000000000001",
+        window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" }, timezone: "America/Toronto",
+        studio: s as never, client: client as never, manageUrlFor: () => null,
+      });
+      await sendWaitlistInvitationSms({ admin: admin(), studio: s, invitationId: "inv-1", invitationUrl: "https://hone.care/invitation/x", sleep: () => Promise.resolve() });
+      return forms();
+    };
+    const first = await named(STUDIO, "Cedar Room");
+    const second = await named(OTHER, "Maple Hall");
+    expect(first.map((f) => f.get("From"))).toEqual([SHARED_FROM, SHARED_FROM]);
+    expect(second.map((f) => f.get("From"))).toEqual([SHARED_FROM, SHARED_FROM]);
+    for (const f of first) expect(f.get("Body")).toContain("Cedar Room");
+    for (const f of second) expect(f.get("Body")).toContain("Maple Hall");
+    for (const f of [...first, ...second]) expect(f.get("Body")).not.toMatch(first.includes(f) ? /Maple Hall/ : /Cedar Room/);
+  });
+  it("unset: no studio texts from the shared number", async () => {
+    const r = await sendAll(STUDIO);
+    expect([r.reminder.ok, r.invitation.state, r.joinAck.state]).toEqual([false, "skipped", "skipped"]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it("control: a malformed value silences everyone", async () => {
