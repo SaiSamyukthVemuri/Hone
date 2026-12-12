@@ -163,6 +163,25 @@ included), is apply-first. A migration with neither header fails `records
 pre-flight` and the evidence check. Migrations already on main at or below 0454
 are exempt when edited, even if not yet applied.
 Only an app-independent migration may be `"safe"` and merge before its apply.
+
+**Deploy-first-compatible** (Sam, 2026-12-12) is the third class: app code uses
+what the migration changes, yet the old and the new application both work
+whether or not it is applied. A NEW migration states it in its leading comment
+block, spelled exactly
+`-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)`,
+and its receipt says `"deploy_first_compatible"` with
+`deploy_first_compatible_proofs`: test files under `tests/` or `e2e/`, keyed by
+`old_app_new_schema`, `new_app_old_schema`, `partial_rollout` and
+`app_rollback_after_apply`, plus `consent` and `stop_suppression` whenever any
+migration in the PR touches SMS or consent objects. Each file must exist at the
+PR head, and each kind must name a file that mentions every deploy-first
+migration's version. `records pre-flight` and the evidence check both refuse the
+header beside `"safe"`, the value without the header, and missing proofs. Such a
+PR is not held for an apply. An apply-first header in the same PR still makes
+it `"requires_apply_first"` and holds it. A migration that already exists at the
+merge base keeps its ORDER class: an apply-first header is never swapped away,
+and only a new migration can take this header. The proofs are named, not run, by
+these checks: CI runs them in their own lanes, and review judges what they prove.
 The label is self-declared, so a wrong one passes every mechanical check; for a
 wrong app-independent label, review is the only backstop (the post-merge
 detector does not see it).

@@ -349,7 +349,7 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     const edited = { ...pr([]), ...trees(HEAD, { "0453_refund_review_per_failure.sql": "blob-edited" }), "/git/blobs/blob-edited": b64(PLAIN), [at("docs/production/pending-releases/7.json")]: receipt({ migrations: ["supabase/migrations/0453_refund_review_per_failure.sql"], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) };
     expect(gate(edited).code).toBe(0);
     const base454 = { ...BASE_MIGRATIONS, "0454_export_client_intake_forms.sql": "blob-454-old" };
-    expect(gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN, base454), ...statusesAt(HEAD, []) }).code).toBe(0);
+    expect(gate({ ...pr(SHIPS, { [at("docs/production/pending-releases/7.json")]: receipt({ deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }, PLAIN, base454), "/git/blobs/blob-454-old": b64("-- Additive column, no header yet.\n\nbegin;\n"), ...statusesAt(HEAD, []) }).code).toBe(0);
   });
   it("migration names reach the log JSON-escaped, so a newline in a name cannot start a workflow command", () => {
     const evil = "0455_x\n::warning::injected.sql";

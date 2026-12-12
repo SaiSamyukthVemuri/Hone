@@ -50,6 +50,14 @@ Every release PR whose merge will not be record-only adds **one** file,
   one with neither is refused. Any schema app code uses, now or later, is
   apply-first. Migrations already on main at or below 0454 are exempt when edited,
   even if not yet applied.
+  A third value, `"deploy_first_compatible"`, goes with the header
+  `-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)`
+  on a NEW migration, and needs `deploy_first_compatible_proofs`:
+  `{"old_app_new_schema": [...], "new_app_old_schema": [...], "partial_rollout": [...], "app_rollback_after_apply": [...], "consent": [...], "stop_suppression": [...]}`,
+  each a list of test files under `tests/` or `e2e/` that exist at the PR head;
+  each kind names a file that mentions the migration's version. `consent` and
+  `stop_suppression` are required whenever a migration in the PR touches SMS or
+  consent objects. A migration already on main keeps its ORDER class.
   An apply-first PR then needs a signed `hone/production-apply` status on its head
   SHA before the `production apply evidence` check passes (see `CLAUDE.md` §2,
   *Deploy before apply*). Receipts merged before this field (2026-12-11) may
