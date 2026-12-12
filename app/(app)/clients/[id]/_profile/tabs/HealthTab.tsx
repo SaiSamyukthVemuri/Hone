@@ -132,7 +132,7 @@ export function HealthTab({
                       Health intake · {submittedIntake.status === "reviewed" ? "reviewed" : "submitted, awaiting review"}
                     </p>
                   </div>
-                  <PendingLink href={intakeHref} pendingLabel="Opening intake…" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  <PendingLink href={`${intakeHref}?intake=${encodeURIComponent(submittedIntake.id)}`} pendingLabel="Opening intake…" className={buttonClasses({ variant: "secondary", size: "sm" })}>
                     View
                   </PendingLink>
                 </ListRow>

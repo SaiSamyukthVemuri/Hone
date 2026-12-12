@@ -52,9 +52,18 @@ export function latestMachineSetup(
   const entries = chronology(readings);
   const latest = entries[entries.length - 1];
   if (!latest) return null;
-  const current = new Map<string, RecordedReading>();
+  const latestByGroup = new Map<string, (typeof entries)[number]>();
   for (const entry of entries) {
-    if (entry.profileId !== latest.profileId || entry.modeKey !== latest.modeKey) continue;
+    if (
+      entry.deviceId !== latest.deviceId
+      || entry.profileId !== latest.profileId
+      || entry.profileVersion !== latest.profileVersion
+      || entry.modeKey !== latest.modeKey
+    ) continue;
+    latestByGroup.set(entry.groupKey, entry);
+  }
+  const current = new Map<string, RecordedReading>();
+  for (const entry of latestByGroup.values()) {
     for (const r of entry.readings) current.set(`${r.groupKey}::${r.stageKey ?? ""}::${r.fieldKey}`, r);
   }
   const groups = [...new Set([...current.values()].map((r) => r.groupKey))];

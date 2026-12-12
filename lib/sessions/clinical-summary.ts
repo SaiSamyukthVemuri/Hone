@@ -38,6 +38,7 @@ export type AreaSummary = {
   mode: string | null;
   technique: string | null;
   intensity: string | null;
+  machineSetup?: MachineSetupRead;
 };
 
 export type LastSessionSummary = {
@@ -121,6 +122,7 @@ export function buildLastSessionSummary(input: {
     mode: b.mode && MODE_LABELS[b.mode] ? MODE_LABELS[b.mode] : null,
     technique: b.apilus_modality ? apilusModalityLabel(b.apilus_modality) : null,
     intensity: b.energy_level !== null && b.energy_level !== undefined ? `EL ${b.energy_level}` : null,
+    ...(machineSetupFor(b) ? { machineSetup: machineSetupFor(b) } : {}),
   }));
 
   const watchLines: string[] = [];

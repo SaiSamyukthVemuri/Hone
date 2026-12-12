@@ -64,6 +64,20 @@ function PhotoVisual({ clientId, photo }: { clientId: string; photo: ProfilePhot
   );
 }
 
+function FullPhoto({ clientId, photo, alt, className }: { clientId: string; photo: ProfilePhoto; alt: string; className: string }) {
+  const { state, imgRef, onError } = useGridPhotoRecovery({
+    previewUrl: photo.previewUrl,
+    thumbUrl: null,
+    clientId,
+    imageId: photo.id,
+  });
+  if (state.stage === "broken" || !state.src) return <span className="text-xs text-fg-muted">Image not available</span>;
+  return (
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img ref={imgRef} src={state.src} alt={alt} onError={onError} data-stage={state.stage} className={className} />
+  );
+}
+
 export const COMPARE_MAX = 2;
 
 export function toggleSelection(selected: readonly string[], id: string): string[] {
@@ -245,12 +259,12 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
                 Close
               </button>
             </div>
-            {open.previewUrl ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={open.previewUrl} alt={`Treatment photo${open.areaLabel ? `, ${open.areaLabel}` : ""}`} className="max-h-[65vh] w-full rounded-md object-contain" />
-            ) : (
-              <p className="text-sm text-fg-muted">Image not available.</p>
-            )}
+            <FullPhoto
+              clientId={clientId}
+              photo={open}
+              alt={`Treatment photo${open.areaLabel ? `, ${open.areaLabel}` : ""}`}
+              className="max-h-[65vh] w-full rounded-md object-contain"
+            />
             {open.note && <p className="text-sm">{open.note}</p>}
           </div>
         )}
@@ -277,12 +291,12 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
               {pair.map((p) => (
                 <figure key={p.id} className="min-w-0">
                   <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[7px] border border-line bg-surface-sunken text-fg-muted">
-                    {p.previewUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img src={p.previewUrl} alt={`Treatment photo${p.areaLabel ? `, ${p.areaLabel}` : ""}, ${p.dateLabel}`} className="size-full object-contain" />
-                    ) : (
-                      <span className="text-xs">Image not available</span>
-                    )}
+                    <FullPhoto
+                      clientId={clientId}
+                      photo={p}
+                      alt={`Treatment photo${p.areaLabel ? `, ${p.areaLabel}` : ""}, ${p.dateLabel}`}
+                      className="size-full object-contain"
+                    />
                     {p.captureStage && (
                       <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-white px-2 py-1 text-[11px] font-semibold text-fg">
                         {STAGE_BADGE[p.captureStage]}

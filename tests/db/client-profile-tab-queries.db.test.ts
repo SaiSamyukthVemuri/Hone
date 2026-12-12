@@ -229,8 +229,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     consent_form_templates: 1,
     client_consent_signatures: 1,
     // HON-90: the card form's publishable key is the key of the platform that owns the studio's account, resolved from the studio's own
-    // payment jurisdiction. ONE read, only here (the card block renders on Billing only); every other tab is still held to zero.
-    studio_payment_jurisdictions: 1,
+    // payment jurisdiction: one read for the card block. HON-69's statement loader below makes the second (counted there).
     // 0402 (Codex P1): the platform that owns the studio's account is RECORDED on its studio_payment_settings row, so resolving the key's platform
     // (resolveStudioPlatform -> readAccountBinding, via studio-publishable-key) reads that table ONCE as well: a studio created before #1821 can be
     // US-stamped with a CA-owned account, and its card form needs the CA key. One bounded read of one studio's rows, Billing only.
@@ -240,7 +239,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     appointments: 3,
     clients: 2,
     sessions: 2,
-    studio_payment_jurisdictions: 2,
+    studio_payment_jurisdictions: 2, // the card block's key read (HON-90, above) + the statement loader's currency read
     appointment_settlements: 1,
     manual_fee_charge_attempts: 1,
     payment_charge_attempts: 3,

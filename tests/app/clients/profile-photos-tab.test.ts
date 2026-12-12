@@ -9,9 +9,12 @@ vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
     createElement("a", { href: rest.href, className: rest.className }, children as never),
 }));
+const recoveryCalls: Array<{ imageId: string; thumbUrl: string | null }> = [];
 vi.mock("@/lib/images/use-grid-photo-recovery", () => ({
-  useGridPhotoRecovery: (i: { previewUrl: string | null; thumbUrl: string | null }) => ({
-    state: { stage: i.thumbUrl ? "thumb" : i.previewUrl ? "preview" : "broken", src: i.thumbUrl ?? i.previewUrl },
+  // A full-size image (no thumbnail) gets a "#recovered" marker, so a dialog image that bypasses the
+  // signed-URL recovery hook shows the raw URL and fails the assertions below.
+  useGridPhotoRecovery: (i: { previewUrl: string | null; thumbUrl: string | null; imageId: string }) => (recoveryCalls.push({ imageId: i.imageId, thumbUrl: i.thumbUrl }), {
+    state: { stage: i.thumbUrl ? "thumb" : i.previewUrl ? "original" : "broken", src: i.thumbUrl ?? (i.previewUrl ? `${i.previewUrl}#recovered` : null) },
     imgRef: { current: null },
     onError: () => {},
   }),
@@ -118,7 +121,9 @@ describe("the Photos tab matches the reference", () => {
     const dialog = q("dialog:not([data-testid])")!;
     expect(dialog.querySelector("h2")!.textContent).toBe("Chin");
     expect(dialog.textContent).toContain("After · Dec 11, 2026");
-    expect(dialog.querySelector("img")!.getAttribute("src")).toBe("https://storage.invalid/p2.jpg");
+    // The full photo goes through the same signed-URL recovery as the grid (60 s URLs), original variant.
+    expect(dialog.querySelector("img")!.getAttribute("src")).toBe("https://storage.invalid/p2.jpg#recovered");
+    expect(recoveryCalls).toContainEqual({ imageId: "p2", thumbUrl: null });
   });
 
   it("shows the empty state when there are no photos", () => {
@@ -164,7 +169,8 @@ describe("compare two photos (owner decision 12 Dec 2026)", () => {
     click(compareBtn());
     const dialog = q('[data-testid="photos-compare-dialog"]')!;
     const imgs = [...dialog.querySelectorAll("img")].map((i) => i.getAttribute("src"));
-    expect(imgs).toEqual(["https://storage.invalid/p1.jpg", "https://storage.invalid/p2.jpg"]);
+    expect(imgs).toEqual(["https://storage.invalid/p1.jpg#recovered", "https://storage.invalid/p2.jpg#recovered"]);
+    expect(recoveryCalls).toContainEqual({ imageId: "p1", thumbUrl: null });
     expect([...dialog.querySelectorAll("figcaption")].map((f) => f.textContent)).toEqual(["Chin · Oct 14, 2026", "Chin · Dec 11, 2026"]);
     expect(dialog.textContent).toContain("Display only. Nothing is saved.");
   });
@@ -200,7 +206,10 @@ describe("the Photos tab stays inside the photo scope boundary", () => {
 
   it("compares only photos this client's tab already loaded and signed", () => {
     expect(exec).toMatch(/\.map\(\(id\) => data\.photos\.find\(\(p\) => p\.id === id\)\)/);
-    expect(exec).toMatch(/src=\{p\.previewUrl\}/);
+    // The compare figure shows the loaded photo's own signed URL; an expired one is re-minted only through the
+    // grid's existing recovery hook (same per-client signed-url route), never a new signing path.
+    expect(exec).toMatch(/<FullPhoto\s+clientId=\{clientId\}\s+photo=\{p\}/);
+    expect(exec).toMatch(/function FullPhoto[\s\S]{0,300}useGridPhotoRecovery\(\{\s*previewUrl: photo\.previewUrl,\s*thumbUrl: null,/);
   });
 
   it("signs only through the shared, path-validating signer and never touches storage paths or the admin client", () => {

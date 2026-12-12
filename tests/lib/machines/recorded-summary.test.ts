@@ -12,6 +12,7 @@ import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { MachineRecordedSetups } from "@/components/machines/machine-recorded-setups";
 import { AreaSummaries } from "@/components/last-session-summary";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
+import { LastVisitCard } from "@/components/last-visit-card";
 import { buildLastSessionSummary, type ClinicalSummaryBlock } from "@/lib/sessions/clinical-summary";
 import { buildTreatmentIntelligence, withMachineSetups } from "@/lib/sessions/treatment-intelligence";
 
@@ -92,12 +93,23 @@ describe("old-style charts are unchanged", () => {
 });
 
 describe("capture history", () => {
-  it("shows each field's latest value when a later capture changed a setting", () => {
+  it("shows a group's latest capture intact, never carrying forward a field the re-recording left blank", () => {
     const first = readingsFor(SENIOR_3G, { capture: "cap-1", at: "2026-11-02T10:00:00Z" });
-    const second = readingsFor(SENIOR_3G, { capture: "cap-2", at: "2026-11-02T10:20:00Z", bump: 2 }).slice(0, 1);
+    expect(first.length).toBeGreaterThan(1);
+    const second = readingsFor(SENIOR_3G, { capture: "cap-2", at: "2026-11-02T10:20:00Z", bump: 2 })
+      .slice(0, 1)
+      .map((r) => ({ ...r, revision: 2 }));
     const setup = latestMachineSetup([...first, ...second], MACHINE_CATALOGUE)!;
-    expect(setup.readings.length).toBe(first.length);
-    expect(setup.readings.some((r) => r.value.startsWith("5"))).toBe(true);
+    expect(setup.readings).toHaveLength(1);
+    expect(setup.readings[0]!.value.startsWith("5")).toBe(true);
+  });
+
+  it("ignores captures from an earlier machine or mode in the same block", () => {
+    const xcell = readingsFor(XCELL, { capture: "cap-x", at: "2026-11-02T09:00:00Z" });
+    const g = readingsFor(SENIOR_3G, { capture: "cap-3g", at: "2026-11-02T10:00:00Z" });
+    const setup = latestMachineSetup([...xcell, ...g], MACHINE_CATALOGUE)!;
+    expect(setup.machine).toBe("Apilus Senior 3G");
+    expect(setup.readings).toHaveLength(g.length);
   });
 
   it("keeps two channel groups apart instead of merging them", () => {
@@ -178,5 +190,33 @@ describe("Treatment intelligence latest setup", () => {
     expect(withMachineSetups(base, new Map())).toBe(base);
     const html = renderToStaticMarkup(createElement(TreatmentIntelligenceCard, { intelligence: base, unavailable: false, timeZone: "UTC" }));
     expect(html).toContain("Thermolysis · EL 11");
+  });
+});
+
+describe("the Overview last-treatment card shows the machine setup", () => {
+  const card = (summary: ReturnType<typeof buildLastSessionSummary>) =>
+    renderToStaticMarkup(createElement(LastVisitCard, {
+      clientId: "c", sessionId: "s", startedAt: "2026-11-02T10:00:00Z", modality: "electrolysis", performerName: null,
+      aftercareExplainedAt: null, totalMinutes: 25, isLatestSession: true, summary, unavailable: false, timeZone: "UTC",
+    }));
+  const b = block({ id: "blk-native", minutes_performed: 25 });
+
+  it("renders the machine name and each reading for a machine-charted area", () => {
+    const setup = latestMachineSetup(readingsFor(XCELL), MACHINE_CATALOGUE)!;
+    const html = card(buildLastSessionSummary({ blocks: [b], nextSessionNote: null, machineSetups: new Map([["blk-native", setup]]) }));
+    expect(html).toContain(XCELL_ONE_CHOICE_LABEL);
+    for (const r of setup.readings) expect(html).toContain(r.label.replace(/&/g, "&amp;"));
+  });
+
+  it("says the settings could not be read when the read failed", () => {
+    const html = card(buildLastSessionSummary({ blocks: [b], nextSessionNote: null, machineSetups: new Map([["blk-native", "unavailable" as const]]) }));
+    expect(html).toContain(MACHINE_SETUP_UNAVAILABLE_COPY.replace(/'/g, "&#x27;"));
+  });
+
+  it("keeps the old-style fields for an old-style area", () => {
+    const html = card(buildLastSessionSummary({ blocks: [block({ id: "blk-old", mode: "thermo", energy_level: 11 })], nextSessionNote: null }));
+    expect(html).toContain("Thermolysis");
+    expect(html).toContain("EL 11");
+    expect(html).not.toContain("Machine settings");
   });
 });

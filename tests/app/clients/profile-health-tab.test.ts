@@ -131,3 +131,13 @@ describe("Health reads what it renders, and never private warnings", () => {
     expect(tab).not.toMatch(/private_warnings|privateWarnings/);
   });
 });
+
+describe("intake history opens the submission it shows", () => {
+  it("links View to the displayed submitted intake, not the newer in-progress one", () => {
+    const out = section(html({
+      intake: intake("in_progress"),
+      submittedIntake: { id: "older-submitted", status: "submitted", submitted_at: "2026-10-01T15:00:00Z", reviewed_at: null },
+    }), "health-intake-history");
+    expect(out).toMatch(/href="\/clients\/c1\/intake\?intake=older-submitted"[^>]*>View</);
+  });
+});
