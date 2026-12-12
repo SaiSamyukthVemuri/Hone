@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildReceiptDocument, type ReceiptFacts } from "@/lib/billing/receipt-document";
+import { extractPdfText } from "./helpers/pdf-text";
 const FACTS: ReceiptFacts = {
   studioName: "Willow",
   studioContactEmail: "hello@example.test",
-  clientName: "Margaret Nowak",
+  clientName: "Mia Bern",
   reasonLabel: "Session payment",
   amountCents: 6000,
   currencyCode: "cad",
@@ -13,16 +14,14 @@ const FACTS: ReceiptFacts = {
 };
 const rowLabels = (doc: ReturnType<typeof buildReceiptDocument>) => doc.detailRows.map((r) => r.label);
 describe("receipt document: the Client row", () => {
-  it.each([true, false])("livemode=%s: a recorded legal name adds ONE Client row, straight after Studio", (livemode) => {
-    const doc = buildReceiptDocument({ ...FACTS, livemode, documentClientName: "Margaret Anne Okafor" });
+  it.each([true, false])("livemode=%s: a document client name adds ONE Client row, straight after Studio", (livemode) => {
+    const doc = buildReceiptDocument({ ...FACTS, livemode, documentClientName: "Mia Bern" });
     const labels = rowLabels(doc);
     expect(labels.filter((l) => l === "Client")).toHaveLength(1);
     expect(labels.indexOf("Client")).toBe(labels.indexOf("Studio") + 1);
-    expect(doc.detailRows.find((r) => r.label === "Client")).toEqual({
-      label: "Client", value: "Margaret Anne Okafor", monospace: false,
-    });
+    expect(doc.detailRows.find((r) => r.label === "Client")).toEqual({ label: "Client", value: "Mia Bern", monospace: false });
   });
-  it.each([[undefined], [null], [""], ["   "]])("no legal name (%j) adds NO row: the document is exactly the pre-HON-58 one", (documentClientName) => {
+  it.each([[undefined], [null], [""], ["   "]])("no document client name (%j) adds NO row", (documentClientName) => {
     for (const livemode of [true, false]) {
       const before = buildReceiptDocument({ ...FACTS, livemode });
       const after = buildReceiptDocument({ ...FACTS, livemode, documentClientName });
@@ -30,13 +29,8 @@ describe("receipt document: the Client row", () => {
       expect(rowLabels(after)).not.toContain("Client");
     }
   });
-  it("the greeting is the preferred name, the Client row is the legal name, and the two are independent", () => {
-    const doc = buildReceiptDocument({ ...FACTS, clientName: "Maggie", documentClientName: "Margaret Anne Okafor" });
-    expect(doc.greeting).toBe("Hi Maggie,");
-    expect(doc.detailRows.find((r) => r.label === "Client")?.value).toBe("Margaret Anne Okafor");
-  });
   it("the approved wording is untouched: with the Client row removed, the document equals the one without it (no claimability wording added)", () => {
-    const withRow = buildReceiptDocument({ ...FACTS, documentClientName: "Margaret Anne Okafor" });
+    const withRow = buildReceiptDocument({ ...FACTS, documentClientName: "Mia Bern" });
     const without = buildReceiptDocument(FACTS);
     expect({ ...withRow, detailRows: withRow.detailRows.filter((r) => r.label !== "Client") }).toEqual(without);
     expect(JSON.stringify(withRow.detailRows.find((r) => r.label === "Client"))).not.toMatch(/claim|reimburs|insurance|eligible/i);
@@ -44,10 +38,13 @@ describe("receipt document: the Client row", () => {
 });
 const h = vi.hoisted(() => ({
   hasPreferredColumn: true,
-  preferred: "Maggie" as string | null,
+  preferred: "Mia Bern" as string | null,
+  stored: "Zachary Quill",
   sends: [] as Array<Record<string, unknown>>,
   selects: [] as string[],
+  legalReads: 0,
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => true }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 vi.mock("@/lib/email/send-appointment", () => ({
@@ -56,9 +53,12 @@ vi.mock("@/lib/email/send-appointment", () => ({
     return { ok: true };
   },
 }));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => {
-    throw new Error("no request scope");
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/clients/legal-identity", async (orig) => ({
+  ...(await orig<typeof import("@/lib/clients/legal-identity")>()),
+  readLegalIdentity: async () => {
+    h.legalReads += 1;
+    return { ok: true, value: { legal_given_name: "Theodore", legal_middle_name: null, legal_family_name: "Vance" } };
   },
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -88,7 +88,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           }
           return {
             data: {
-              id: "client-1", studio_id: "studio-1", name: "Margaret Nowak", email: "c@example.test",
+              id: "client-1", studio_id: "studio-1", name: h.stored, email: "c@example.test",
               ...(cols.includes("preferred_name") ? { preferred_name: h.preferred } : {}),
             },
             error: null,
@@ -113,74 +113,89 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 import { sendPaymentChargeReceipt } from "@/lib/billing/payment-receipt";
-const send = (legalNameReader?: (id: string) => Promise<string | null>) =>
-  sendPaymentChargeReceipt({ attemptId: "att-1", studioId: "studio-1", practitionerId: "p-1", legalNameReader });
+import { loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
+const send = () => sendPaymentChargeReceipt({ attemptId: "att-1", studioId: "studio-1", practitionerId: "p-1" });
+const STORED = /Zachary|Quill/;
+const LEGAL = /Theodore|Vance/;
+async function sentSurfaces(): Promise<string[]> {
+  const mail = h.sends[0];
+  const attachments = mail.attachments as Array<{ content: Buffer }>;
+  return [String(mail.subject), String(mail.html), String(mail.text), await extractPdfText(attachments[0].content)];
+}
 beforeEach(() => {
   h.hasPreferredColumn = true;
-  h.preferred = "Maggie";
+  h.preferred = "Mia Bern";
+  h.stored = "Zachary Quill";
   h.sends = [];
   h.selects = [];
+  h.legalReads = 0;
 });
-describe("sendPaymentChargeReceipt: names", () => {
-  it("legal recorded: the greeting is the preferred name and the receipt block carries the legal name, in the email AND the PDF attachment", async () => {
-    const reader = vi.fn(async () => "Margaret Anne Okafor");
-    const res = await send(reader);
-    expect(res.ok).toBe(true);
-    expect(reader).toHaveBeenCalledWith("client-1");
-    const mail = h.sends[0];
-    expect(String(mail.text)).toContain("Hi Maggie,");
-    expect(String(mail.text)).toContain("Client: Margaret Anne Okafor");
-    expect(String(mail.html)).toContain("Margaret Anne Okafor");
-    expect(String(mail.text)).not.toContain("Margaret Nowak");
-    expect(Array.isArray(mail.attachments) ? (mail.attachments as unknown[]).length : 1).toBeGreaterThan(0);
-  });
-  it("legal absent: no Client row, the greeting is the preferred name, the receipt is otherwise unchanged", async () => {
-    await send(async () => null);
-    const text = String(h.sends[0].text);
-    expect(text).toContain("Hi Maggie,");
-    expect(text).not.toContain("Client:");
-  });
-  it("legal read FAILS CLOSED: a throwing reader is not caught by the sender, the DEFAULT reader is: no request scope means no legal name and the receipt still goes", async () => {
+describe("sendPaymentChargeReceipt: the preferred name everywhere (D1)", () => {
+  it("greets with the preferred name and names the client by it, in the email AND the PDF; neither the stored nor the legal name appears", async () => {
     const res = await send();
     expect(res.ok).toBe(true);
-    const text = String(h.sends[0].text);
-    expect(text).toContain("Hi Maggie,");
-    expect(text).not.toContain("Client:");
+    const [subject, html, text, pdf] = await sentSurfaces();
+    expect(text).toContain("Hi Mia Bern,");
+    expect(text).toContain("Client: Mia Bern");
+    expect(pdf).toContain("Mia Bern");
+    for (const surface of [subject, html, text, pdf]) {
+      expect(surface).not.toMatch(STORED);
+      expect(surface).not.toMatch(LEGAL);
+    }
   });
-  it("no preferred name: the greeting is the stored name, exactly as before", async () => {
+  it("reads no legal name at all", async () => {
+    await send();
+    expect(h.legalReads).toBe(0);
+    expect(h.selects.join(" ")).not.toMatch(/legal/);
+  });
+  it("no preferred name: the stored name greets and names the client; the legal name still never appears", async () => {
     h.preferred = null;
-    await send(async () => null);
-    expect(String(h.sends[0].text)).toContain("Hi Margaret Nowak,");
+    await send();
+    const [, html, text, pdf] = await sentSurfaces();
+    expect(text).toContain("Hi Zachary Quill,");
+    expect(text).toContain("Client: Zachary Quill");
+    for (const surface of [html, text, pdf]) expect(surface).not.toMatch(LEGAL);
   });
-  it("before 0258 (no preferred_name column): the read retries without it and the receipt is the pre-HON-58 one", async () => {
+  it("before 0258 (no preferred_name column): the read retries without it and the stored name is used", async () => {
     h.hasPreferredColumn = false;
-    await send(async () => null);
+    await send();
     expect(h.selects).toHaveLength(2);
     expect(h.selects[0]).toContain("preferred_name");
     expect(h.selects[1]).not.toContain("preferred_name");
-    const text = String(h.sends[0].text);
-    expect(text).toContain("Hi Margaret Nowak,");
-    expect(text).not.toContain("Client:");
+    expect(String(h.sends[0].text)).toContain("Hi Zachary Quill,");
   });
-  it("the preferred name is never the receipt block's name", async () => {
-    await send(async () => null);
-    expect(String(h.sends[0].text)).not.toMatch(/Client: Maggie/);
-  });
-  it("FAIL CLOSED on a name the fonts cannot draw: a preferred name with a CJK character the bundled fonts lack falls back to the stored name and the receipt still goes", async () => {
-    h.preferred = "Maggie \u7530\u4e2d";
-    const res = await send(async () => null);
+  it("a preferred name the bundled fonts cannot draw falls back to no name, never the stored name, and the receipt still goes", async () => {
+    h.preferred = "Mia 田中";
+    const res = await send();
     expect(res.ok).toBe(true);
-    const text = String(h.sends[0].text);
-    expect(text).toContain("Hi Margaret Nowak,");
-    expect(text).not.toContain("\u7530");
+    const [subject, html, text, pdf] = await sentSurfaces();
+    expect(text).toContain("Hi there,");
     expect(text).not.toContain("Client:");
+    expect(text).not.toContain("田");
+    for (const surface of [subject, html, text, pdf]) {
+      expect(surface).not.toMatch(STORED);
+      expect(surface).not.toMatch(LEGAL);
+    }
   });
-  it("FAIL CLOSED on a legal name the fonts cannot draw: no Client row, the stored/preferred greeting is used, and the email and PDF still agree", async () => {
-    const res = await send(async () => "\u7530\u4e2d Okafor");
-    expect(res.ok).toBe(true);
-    const text = String(h.sends[0].text);
-    expect(text).not.toContain("Client:");
-    expect(text).not.toContain("Okafor");
-    expect(text).toContain("Hi Margaret Nowak,");
+  it("a stored name the fonts cannot draw, with no preferred name, is refused exactly as before", async () => {
+    h.preferred = null;
+    h.stored = "田中";
+    const res = await send();
+    expect(res.ok).toBe(false);
+    expect(h.sends).toHaveLength(0);
+  });
+});
+describe("loadPaymentReceiptView: the owner's on-screen receipt matches (D1)", () => {
+  const view = () =>
+    loadPaymentReceiptView({ viewer: { role: "owner" }, studioId: "studio-1", clientId: "client-1", attemptId: "att-1" });
+  it("names the client by the preferred name; neither the stored nor the legal name appears", async () => {
+    const r = await view();
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.document.greeting).toBe("Hi Mia Bern,");
+    expect(r.document.detailRows.find((row) => row.label === "Client")?.value).toBe("Mia Bern");
+    const all = JSON.stringify(r.document);
+    expect(all).not.toMatch(STORED);
+    expect(all).not.toMatch(LEGAL);
+    expect(h.legalReads).toBe(0);
   });
 });

@@ -831,7 +831,6 @@ export default async function SessionDetailPage({
                 }
                 reviewUrl={studio.postcare_review_url}
                 reviewPromptText={studio.postcare_review_prompt_text}
-                clientName={clientData.client.name}
                 serviceName={apptContext?.serviceName ?? null}
                 serviceModality={apptContext?.serviceModality ?? null}
                 startsAt={apptContext?.startsAt ?? ""}

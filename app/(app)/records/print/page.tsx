@@ -28,7 +28,7 @@ import { todayInTz } from "@/lib/booking/tz";
 import type { RecordKeepingAuditEvent } from "@/lib/types/database";
 import { PrintButton } from "./print-button";
 import { createClient } from "@/lib/supabase/server";
-import { clinicalPacketName } from "@/lib/clients/identity";
+import { clientClinicalName } from "@/lib/clients/identity";
 import { readPrintIdentities } from "@/lib/clients/print-identity";
 import { recoverRecordsRead } from "@/lib/record-keeping/section-recovery";
 import { RefreshRetryButton } from "../refresh-retry-button";
@@ -145,12 +145,20 @@ export default async function RecordKeepingPrintPage({
     procedureFilter.to ? `&to=${procedureFilter.to}` : "",
   ].join("");
   const loaded = await recoverRecordsRead("records_print", section, async () => {
-    const filteredClient =
+    const directoryClient =
       section === "procedures" && procedureFilter.clientId
         ? ((await getClientsForStudio(studio.id)).find(
             (c) => c.id === procedureFilter.clientId,
           ) ?? null)
         : null;
+    const filteredClient = directoryClient
+      ? {
+          name: clientClinicalName({
+            name: directoryClient.name,
+            legal_name: (await readPrintIdentities(await createClient(), [directoryClient.id])).byClient.get(directoryClient.id)?.legal_name,
+          }),
+        }
+      : null;
     let body: React.ReactNode;
     switch (section) {
       case "sterile":
@@ -482,7 +490,7 @@ async function ProceduresPrint({
   const identities = await readPrintIdentities(await createClient(), records.map((r) => r.clientId));
   const printedName = (r: { clientId: string; clientName: string }) => {
     const id = identities.byClient.get(r.clientId);
-    return clinicalPacketName({ name: r.clientName, preferred_name: id?.preferred_name, legal_name: id?.legal_name });
+    return clientClinicalName({ name: r.clientName, legal_name: id?.legal_name });
   };
   const photoCounts = filter.clientId
     ? await loadLinkedPhotoCounts(

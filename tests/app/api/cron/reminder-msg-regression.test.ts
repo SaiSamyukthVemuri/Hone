@@ -188,6 +188,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 describe("MSG-006: an exhausted email reminder raises an ops alert (route behaviour)", () => {
+  it("the reminder email is handed no client name: the template renders none", async () => {
+    seedRow();
+    await fire();
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect((h.send.mock.calls as unknown as Array<[Record<string, unknown>]>)[0][0]).not.toHaveProperty("clientName");
+  });
   it.each([0, 1])("a failing attempt %i+1 below the cap records unsent and raises no exhaustion alert", async (prior) => {
     seedRow({ reminder_24h_send_attempts: prior });
     h.send.mockResolvedValue({ ok: false, error: "synthetic refusal", retryable: true });

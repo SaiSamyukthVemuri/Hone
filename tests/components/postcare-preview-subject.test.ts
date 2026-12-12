@@ -22,7 +22,6 @@ function previewText(studioName: string): string {
 function sentSubject(studioName: string): string {
   return buildPostcareEmail({
     bookingReference: POSTCARE_PREVIEW_REFERENCE,
-    clientName: "Synthetic Client",
     studioName,
     studioEmail: null,
     practitionerName: null,
@@ -47,7 +46,7 @@ describe("postcare preview opening matches the sent opening", () => {
   it("shows the email's own opening line", () => {
     const sentBody = buildPostcareEmail({
       bookingReference: "K3M9QX",
-      clientName: "Synthetic Client", studioName: "Studio Synthetica", studioEmail: null,
+      studioName: "Studio Synthetica", studioEmail: null,
       practitionerName: null, serviceName: null, startsAt: null, timezone: "America/Toronto",
       aftercareText: null, warningSignsText: null, productRecommendationsText: null, reviewUrl: null,
     }).preview;
@@ -62,7 +61,7 @@ describe("postcare opening names the studio only", () => {
   const sent = () =>
     buildPostcareEmail({
       bookingReference: "K3M9QX",
-      clientName: "Synthetic Client", studioName: "Studio Synthetica", studioEmail: null,
+      studioName: "Studio Synthetica", studioEmail: null,
       practitionerName: "Synthetic Practitioner", serviceName: null, startsAt: null,
       timezone: "America/Toronto", aftercareText: null, warningSignsText: null,
       productRecommendationsText: null, reviewUrl: null,

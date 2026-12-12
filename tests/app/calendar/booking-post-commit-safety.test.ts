@@ -26,6 +26,7 @@ const booking = vi.hoisted(() => ({
   practitionerEmail: vi.fn(async () => ({ ok: true })),
   rpc: vi.fn(async () => ({ data: [{ result: booking.rpcResult, appointment_id: "appointment" }], error: booking.rpcError })),
   event: vi.fn(),
+  clientRow: null as Record<string, unknown> | null,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({
@@ -41,7 +42,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (ta
     eq: (key: string, value: unknown) => { filters[key] = value; return query; },
     maybeSingle: async () => {
       if (table === "services") return { data: { id: "service", default_duration_minutes: 60 }, error: null };
-      if (table === "clients") return { data: { id: "client", name: "Synthetic Client", email: "client@example.test", phone: null }, error: null };
+      if (table === "clients") return { data: booking.clientRow ?? { id: "client", name: "Synthetic Client", email: "client@example.test", phone: null }, error: null };
       if (table === "appointments") return { data: { id: "appointment", client_id: "client", practitioner_id: booking.assignedId, starts_at: "2099-01-01T15:00:00.000Z" }, error: null };
       if (booking.lookupError) return { data: null, error: { message: "synthetic private lookup detail" } };
       const assigned = booking.assigned as Record<string, unknown>;
@@ -79,7 +80,7 @@ beforeEach(() => {
   booking.onSlotsRead = null;
   booking.capacityEnabled = true;
   booking.slotError = null; booking.emptySlots = false; booking.rpcResult = "created"; booking.rpcError = null;
-  vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false;
+  vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false; booking.clientRow = null;
   booking.assigned = { id: "B", studio_id: "studio", active: true, display_name: "Assigned B", email: "b@example.test" };
 });
 
@@ -234,5 +235,15 @@ describe("HON-48 internal booking: the client confirmation never names the pract
     expect(payload.practitionerDisplayName).toBe(CLIENT_FALLBACK);
     expectNoPractitionerEmail(renderClientConfirmation(payload.practitionerDisplayName as string));
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerEmail: PRACTITIONER_EMAIL }));
+  });
+});
+
+describe("booking emails are handed the preferred name, never the stored one", () => {
+  it("the client confirmation (calendar attendee) and the practitioner notice both get the display name", async () => {
+    booking.clientRow = { id: "client", name: "Zachary Quill", preferred_name: "Mia Bern", email: "client@example.test", phone: null };
+    expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment" });
+    expect(booking.clientEmail).toHaveBeenCalledWith(expect.objectContaining({ clientName: "Mia Bern" }));
+    expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ clientName: "Mia Bern" }));
+    expect(JSON.stringify([booking.clientEmail.mock.calls, booking.practitionerEmail.mock.calls])).not.toMatch(/Zachary|Quill/);
   });
 });

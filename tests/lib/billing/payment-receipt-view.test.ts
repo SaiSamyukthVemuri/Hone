@@ -109,7 +109,6 @@ const view = async (role: string | null, over: Partial<{ clientId: string; attem
     studioId: over.studioId ?? STUDIO,
     clientId: over.clientId ?? CLIENT,
     attemptId: over.attemptId ?? ATTEMPT,
-    legalNameReader: async () => null,
   });
 };
 const rowsOf = (r: Awaited<ReturnType<typeof view>>) => {
@@ -122,6 +121,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(r.ok).toBe(true);
     expect(rowsOf(r)).toEqual({
       Studio: "Maple Test Studio",
+      Client: "Avery Tremblay",
       Reason: "Session payment",
       Amount: "$225.00 CAD",
       Charged: "2026-11-30 22:09 UTC",
@@ -131,7 +131,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(ledger()).toHaveLength(0);
     expect(h.writes).toEqual([]);
     const { sendPaymentChargeReceipt } = await import("@/lib/billing/payment-receipt");
-    const sent = await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p-owner", legalNameReader: async () => null });
+    const sent = await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p-owner" });
     expect(sent).toMatchObject({ ok: true, status: "sent" });
     const lines = ledger();
     expect(lines).toHaveLength(1);
@@ -139,13 +139,17 @@ describe("HON-140 viewing a card payment receipt", () => {
   });
   it("is the same document the email is built from (one renderer)", async () => {
     const r = await view("owner");
-    const { buildPaymentReceiptEmail } = await import("@/lib/email/templates/payment-receipt");
-    const email = buildPaymentReceiptEmail({
-      studioName: "Maple Test Studio", studioContactEmail: "owner@harness.local", clientName: "Avery Tremblay",
-      chargeReasonLabel: "Session payment", amountCents: 22500, currencyCode: "cad",
-      chargedAt: new Date("2026-11-30T22:09:00.000Z"), stripePaymentIntentId: "pi_test_view_1",
-      stripeChargeId: "ch_test_view_1", last4: "4242", livemode: false,
-    });
+    const { toReceiptFacts, renderReceiptEmail } = await import("@/lib/email/templates/payment-receipt");
+    const { buildReceiptDocument } = await import("@/lib/billing/receipt-document");
+    const email = renderReceiptEmail(buildReceiptDocument({
+      ...toReceiptFacts({
+        studioName: "Maple Test Studio", studioContactEmail: "owner@harness.local", clientName: "Avery Tremblay",
+        chargeReasonLabel: "Session payment", amountCents: 22500, currencyCode: "cad",
+        chargedAt: new Date("2026-11-30T22:09:00.000Z"), stripePaymentIntentId: "pi_test_view_1",
+        stripeChargeId: "ch_test_view_1", last4: "4242", livemode: false,
+      }),
+      documentClientName: "Avery Tremblay",
+    }));
     if (!r.ok) throw new Error(r.reason);
     expect(email.subject).toBe(r.document.subject);
     for (const row of r.document.detailRows) expect(email.text).toContain(`${row.label}: ${row.value}`);

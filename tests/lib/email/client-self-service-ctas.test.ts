@@ -77,7 +77,6 @@ function reminder(kind: "24h" | "2h", s: Studio) {
     service: { name: "Synthetic Service", default_duration_minutes: 45, pre_care_instructions: null },
     studio: s,
     practitionerDisplayName: null,
-    clientName: "Synthetic Client",
     clientEmail: "client@example.invalid",
     cancellationUrl: CANCEL,
     rescheduleUrl: RESCHEDULE,
@@ -174,7 +173,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
   it("postcare delivers unchanged: it never carried a self-service CTA", async () => {
     for (const s of [studio(), studio(ALL_OFF)]) {
       const r = await sendPostcareToClient({
-        clientName: "Synthetic Client",
         clientEmail: "client@example.invalid",
         studio: s,
         practitionerName: null,
@@ -199,7 +197,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
     const send = (s: Studio) =>
       sendCancellationEmail({
         to: "client@example.invalid",
-        recipientName: "Synthetic Client",
         clientName: "Synthetic Client",
         studio: s,
         serviceName: "Synthetic Service",

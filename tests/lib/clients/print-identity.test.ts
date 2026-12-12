@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { clinicalPacketName } from "@/lib/clients/identity";
 import { readPrintIdentities } from "@/lib/clients/print-identity";
 type Opts = { hasPreferredColumn?: boolean; failClients?: boolean; failLegal?: boolean; legalTableMissing?: boolean; legalMissingOtherTable?: boolean };
 function fake(opts: Opts = {}) {
@@ -81,18 +80,12 @@ describe("readPrintIdentities", () => {
     expect(selects).toHaveLength(0);
   });
 });
-describe("the printed name (Q2)", () => {
-  it("legal with the preferred in parentheses; stored name when neither is held", () => {
-    expect(clinicalPacketName({ name: "Stored c1", preferred_name: "Maggie", legal_name: "Margaret Okafor" })).toBe("Margaret Okafor (Maggie)");
-    expect(clinicalPacketName({ name: "Stored c2", preferred_name: null, legal_name: null })).toBe("Stored c2");
-    expect(clinicalPacketName({ name: "Stored c3", preferred_name: "Cee" })).toBe("Stored c3 (Cee)");
-  });
-});
 describe("the records print page", () => {
   const page = readFileSync("app/(app)/records/print/page.tsx", "utf8");
-  it("prints the clinical packet name and says so when legal names could not be loaded", () => {
+  it("prints the legal name (else the stored name) and says so when legal names could not be loaded", () => {
     expect(page).toMatch(/readPrintIdentities/);
-    expect(page).toMatch(/clinicalPacketName/);
+    expect(page).toMatch(/clientClinicalName/);
+    expect(page).not.toMatch(/preferred_name|clientDisplayName|clientCommunicationName/);
     expect(page).toMatch(/Legal names could not be loaded; this printout shows the names on file\./);
     expect(page).toMatch(/<FieldLine label="Client" value=\{notRecorded\(printedName\(r\)\)\} \/>/);
   });

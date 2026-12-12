@@ -402,7 +402,6 @@ export async function sendBookingConfirmationToClient(params: {
   const serviceName = params.service?.name ?? "Appointment";
   const links = selfServiceLinksFor(params.studio, params);
   const { subject, html, text } = buildClientConfirmationEmail({
-    clientName: params.clientName,
     studioName: params.studio.name,
     studioAddress: params.studio.address,
     studioEmail: params.studio.owner_email,
@@ -489,7 +488,6 @@ export async function sendBookingNotificationToPractitioner(params: {
 
 export async function sendCancellationEmail(params: {
   to: string;
-  recipientName: string;
   clientName: string | null;
   studio: Studio;
   serviceName: string;
@@ -506,7 +504,6 @@ export async function sendCancellationEmail(params: {
   if (!params.to) return { ok: false, error: "no_recipient", retryable: false };
   const { subject, html, text } = buildCancellationEmail({
     bookingReference: emailBookingReference(params.appointmentId),
-    recipientName: params.recipientName,
     clientName: await communicationNameForAppointmentAtSendBoundary(params.nameReader, params.studio.id, params.appointmentId, params.clientName),
     studioName: params.studio.name,
     serviceName: params.serviceName,
@@ -538,7 +535,6 @@ type ReminderInput = {
   > | null;
   studio: Studio;
   practitionerDisplayName: string | null;
-  clientName: string;
   clientEmail: string;
   cancellationUrl: string;
   rescheduleUrl: string | null;
@@ -558,7 +554,6 @@ export async function send24hReminderToClient(
   const end = new Date(p.appointment.ends_at);
   const { subject, html, text } = build24hReminderEmail({
     bookingReference: emailBookingReference(p.appointment.id),
-    clientName: p.clientName,
     studioName: p.studio.name,
     studioAddress: p.studio.address,
     practitionerName: p.practitionerDisplayName,
@@ -588,7 +583,6 @@ export async function send2hReminderToClient(
   const end = new Date(p.appointment.ends_at);
   const { subject, html, text } = build2hReminderEmail({
     bookingReference: emailBookingReference(p.appointment.id),
-    clientName: p.clientName,
     studioName: p.studio.name,
     studioAddress: p.studio.address,
     practitionerName: p.practitionerDisplayName,
@@ -649,7 +643,6 @@ export async function sendNoShowFollowupToClient(params: {
 }
 
 export async function sendPostcareToClient(params: {
-  clientName: string;
   clientEmail: string;
   studio: Studio;
   practitionerName: string | null;
@@ -668,7 +661,6 @@ export async function sendPostcareToClient(params: {
   const studioContactEmail = postcareContactEmail(params.studio);
   const { subject, html, text } = buildPostcareEmail({
     bookingReference: emailBookingReference(params.appointmentId),
-    clientName: params.clientName,
     studioName: params.studio.name,
     studioEmail: studioContactEmail,
     practitionerName: params.practitionerName,
@@ -769,7 +761,7 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
   const token = generateCancellationToken(p.appointment.id, new Date(p.appointment.starts_at));
   if (!token) return null;
   const content = (kind === "24h" ? build24hReminderEmail : build2hReminderEmail)({
-    clientName: p.client.name, studioName: p.studio.name,
+    studioName: p.studio.name,
     studioAddress: appointmentEmailAddress({ address: p.studio.address, address_visibility: addressVisibility }),
     practitionerName: clientFacingPractitionerName(p.practitioner),
     serviceName: p.service?.name ?? "Appointment", preCareInstructions: p.service?.pre_care_instructions ?? null,

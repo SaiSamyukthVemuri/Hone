@@ -82,7 +82,6 @@ const cases: Array<[string, () => { subject: string; text: string }]> = [
     () =>
       buildCancellationEmail({
         bookingReference: "K3M9QX",
-        recipientName: CLIENT,
         clientName: CLIENT,
         studioName: STUDIO,
         serviceName: SERVICE,
@@ -100,7 +99,6 @@ const cases: Array<[string, () => { subject: string; text: string }]> = [
     () =>
       buildCancellationEmail({
         bookingReference: "K3M9QX",
-        recipientName: "Synthetic Practitioner",
         clientName: CLIENT,
         studioName: STUDIO,
         serviceName: SERVICE,
@@ -132,7 +130,6 @@ const subjectOnlyCases: Array<[string, () => { subject: string }]> = [
     () =>
       buildPostcareEmail({
         bookingReference: "K3M9QX",
-        clientName: CLIENT,
         studioName: STUDIO,
         studioEmail: null,
         practitionerName: null,

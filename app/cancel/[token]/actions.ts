@@ -7,6 +7,7 @@ import { verifyCancellationToken } from "@/lib/booking/tokens";
 import { hashAppointmentToken } from "@/lib/booking/appointment-token";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { sendCancellationEmail } from "@/lib/email/send-appointment";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
 import { limitTokenRoute, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit/public";
 import {
@@ -202,10 +203,11 @@ export async function publicCancelAppointmentAction(
     const { data: apptRaw } = await admin
       .from("appointments")
       .select(
-        "studio_id, client_id, practitioner_id, starts_at, duration_minutes, service:services(name), studio:studios(*), client:clients(name)",
+        "studio_id, client_id, practitioner_id, starts_at, duration_minutes, service:services(name), studio:studios(*), client:clients(name, preferred_name)",
       )
       .eq("id", resolved.appointment_id)
       .maybeSingle();
+    type CancelClient = { name: string; preferred_name?: string | null };
     type CancelAppt = {
       studio_id: string;
       client_id: string;
@@ -214,7 +216,7 @@ export async function publicCancelAppointmentAction(
       duration_minutes: number;
       service: { name: string } | { name: string }[] | null;
       studio: import("@/lib/types/database").Studio | import("@/lib/types/database").Studio[] | null;
-      client: { name: string } | { name: string }[] | null;
+      client: CancelClient | CancelClient[] | null;
     };
     const apptRow = apptRaw as CancelAppt | null;
     if (apptRow) {
@@ -224,6 +226,7 @@ export async function publicCancelAppointmentAction(
       const apptStudio = pickOne(apptRow.studio);
       const apptService = pickOne(apptRow.service);
       const apptClient = pickOne(apptRow.client);
+      const apptClientName = apptClient ? clientDisplayName(apptClient) : null;
 
       const { data: owners, error: ownersError } = await admin
         .from("practitioners")
@@ -245,9 +248,8 @@ export async function publicCancelAppointmentAction(
             nameReader: admin,
             appointmentId: resolved.appointment_id,
             to,
-            recipientName: owner.display_name?.trim() || to,
-            clientName: apptClient?.name ?? null,
-            actorName: apptClient?.name ?? null,
+            clientName: apptClientName,
+            actorName: apptClientName,
             actorRole: "client",
             studio: apptStudio,
             serviceName: apptService?.name ?? "Appointment",

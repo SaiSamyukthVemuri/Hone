@@ -29,7 +29,9 @@ const scenario = {
   ownersError: false,
   actorNoName: false,
   insertDelayMs: 0,
+  joinedClient: { name: "Test Client" } as Record<string, unknown>,
 };
+const cancellationEmails: Array<Record<string, unknown>> = [];
 function studioRow() {
   return { id: STUDIO, name: "Test Studio", slug: "test-studio", timezone: "America/New_York", cancellation_policy_text: null, no_show_policy_text: null, send_confirmation_emails: false };
 }
@@ -71,7 +73,7 @@ function makeQuery(table: string) {
         if (columns.includes("studio:studios")) {
           return scenario.joinedReadNull
             ? { data: null, error: null }
-            : { data: { studio_id: STUDIO, client_id: CLIENT, practitioner_id: null, starts_at: STARTS_AT, duration_minutes: 45, service: { name: "Full Face" }, studio: studioRow(), client: { name: "Test Client" } }, error: null };
+            : { data: { studio_id: STUDIO, client_id: CLIENT, practitioner_id: null, starts_at: STARTS_AT, duration_minutes: 45, service: { name: "Full Face" }, studio: studioRow(), client: scenario.joinedClient }, error: null };
         }
         if (columns.startsWith("studio_id, client_id")) {
           return scenario.appointmentReadNull
@@ -103,7 +105,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({ limitTokenRoute: async () => ({ allowed: true }), RATE_LIMIT_MESSAGE: "rate limited" }));
 vi.mock("@/lib/booking/appointment-token", () => ({ hashAppointmentToken: () => "a".repeat(64) }));
 vi.mock("@/lib/booking/tokens", () => ({ verifyCancellationToken: () => ({ ok: false, error: "invalid" }) }));
-vi.mock("@/lib/email/send-appointment", () => ({ sendCancellationEmail: async () => ({ ok: true }) }));
+vi.mock("@/lib/email/send-appointment", () => ({ sendCancellationEmail: async (p: Record<string, unknown>) => { cancellationEmails.push(p); return { ok: true }; } }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: unknown) => { alerts.push(a); } }));
 const { publicCancelAppointmentAction } = await import("@/app/cancel/[token]/actions");
 const { recordPractitionerNotification } = await import("@/lib/notifications/practitioner-notifications");
@@ -133,7 +135,9 @@ beforeEach(() => {
     ownersError: false,
     actorNoName: false,
     insertDelayMs: 0,
+    joinedClient: { name: "Test Client" },
   });
+  cancellationEmails.length = 0;
 });
 describe("a client cancel through the link", () => {
   it("creates exactly one appointment_cancelled row with the right fields", async () => {
@@ -351,5 +355,16 @@ describe("the in-app cancel action", () => {
     expect(src.slice(call, call + 300)).toContain("actorPractitionerId: practitioner.id");
     expect(src.slice(call, call + 300)).toContain("reasonLabel: null");
     expect(src.indexOf('rpcResult === "already_cancelled"')).toBeLessThan(call);
+  });
+});
+describe("the owner's cancellation email names the client by the preferred name", () => {
+  it("passes the display name as the client and the actor, never the stored name, and no recipientName", async () => {
+    scenario.joinedClient = { name: "Zachary Quill", preferred_name: "Mia Bern" };
+    await publicCancelAppointmentAction(cancelForm());
+    await flush();
+    expect(cancellationEmails).toHaveLength(1);
+    expect(cancellationEmails[0]).toMatchObject({ clientName: "Mia Bern", actorName: "Mia Bern" });
+    expect(cancellationEmails[0]).not.toHaveProperty("recipientName");
+    expect(JSON.stringify(cancellationEmails)).not.toMatch(/Zachary|Quill/);
   });
 });

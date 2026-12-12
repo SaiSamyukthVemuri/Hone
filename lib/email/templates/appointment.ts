@@ -18,7 +18,6 @@ function rangeLabel(start: Date, end: Date, tz: string): string {
 }
 
 type ConfirmationToClient = {
-  clientName: string;
   studioName: string;
   studioAddress: string | null;
   studioEmail: string;
@@ -289,7 +288,6 @@ export function cancellationActorSummary(
 }
 
 type CancellationEmail = {
-  recipientName: string;
   clientName: string | null;
   studioName: string;
   serviceName: string;

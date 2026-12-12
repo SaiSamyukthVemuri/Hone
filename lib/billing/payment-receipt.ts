@@ -15,9 +15,7 @@ import {
   toReceiptFacts,
   chargeReasonLabel,
 } from "@/lib/email/templates/payment-receipt";
-import { createClient as createSignedInClient } from "@/lib/supabase/server";
-import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity";
-import { readLegalIdentity } from "@/lib/clients/legal-identity";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
 
@@ -229,17 +227,6 @@ type ClientRow = {
   email: string | null;
 };
 
-// Security: legal names are read with the signed-in session; no service role has a grant.
-async function readSignedInLegalName(clientId: string): Promise<string | null> {
-  try {
-    const read = await readLegalIdentity(await createSignedInClient(), clientId);
-    if (!read.ok || !read.value) return null;
-    return clientLegalName(read.value);
-  } catch {
-    return null;
-  }
-}
-
 function resolveStudioContactEmail(studio: StudioRow): string | null {
   return studioClientContactEmail(studio);
 }
@@ -251,7 +238,6 @@ export async function sendPaymentChargeReceipt(args: {
   studioId: string;
   practitionerId: string;
   claimPolicy?: ReceiptClaimPolicy;
-  legalNameReader?: (clientId: string) => Promise<string | null>;
 }): Promise<SendPaymentChargeReceiptResult> {
   const claimPolicy: ReceiptClaimPolicy = args.claimPolicy ?? "manual";
   const admin = createAdminClient();
@@ -442,16 +428,15 @@ export async function sendPaymentChargeReceipt(args: {
     cardLast4 = raw ? raw : null;
   }
 
-  const greetingName = clientCommunicationName({
+  const displayName = clientDisplayName({
     name: client.name,
     preferred_name: client.preferred_name,
   });
-  const legalName = await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
 
   const baseFacts = toReceiptFacts({
     studioName: studio.name,
     studioContactEmail: resolveStudioContactEmail(studio),
-    clientName: client.name,
+    clientName: displayName,
     chargeReasonLabel: chargeReasonLabel(attempt.charge_reason),
     amountCents: attempt.amount_cents,
     currencyCode: attempt.currency,
@@ -461,19 +446,20 @@ export async function sendPaymentChargeReceipt(args: {
     last4: cardLast4,
     livemode: attempt.stripe_livemode,
   });
-  const hon58Facts = { ...baseFacts, clientName: greetingName, documentClientName: legalName };
-  const hon58NamesInPlay = greetingName !== client.name || legalName !== null;
+  const namedFacts = { ...baseFacts, documentClientName: displayName };
+  const unnamedFacts = { ...baseFacts, clientName: "", documentClientName: null };
+  const preferredNameInPlay = displayName !== client.name;
 
   let receiptPdf: Buffer;
   let pdfFileName: string;
   let receiptDoc: ReturnType<typeof buildReceiptDocument>;
   try {
     try {
-      receiptDoc = buildReceiptDocument(hon58Facts);
+      receiptDoc = buildReceiptDocument(namedFacts);
       receiptPdf = Buffer.from(await renderReceiptPdf(receiptDoc));
     } catch (err) {
-      if (!(hon58NamesInPlay && err instanceof UnsupportedReceiptCharacterError)) throw err;
-      receiptDoc = buildReceiptDocument(baseFacts);
+      if (!(preferredNameInPlay && err instanceof UnsupportedReceiptCharacterError)) throw err;
+      receiptDoc = buildReceiptDocument(unnamedFacts);
       receiptPdf = Buffer.from(await renderReceiptPdf(receiptDoc));
     }
     pdfFileName = receiptDoc.pdfFileName;

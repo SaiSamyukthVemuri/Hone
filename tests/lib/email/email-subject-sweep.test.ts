@@ -120,7 +120,6 @@ const reminderProps = (studio: string, ref: string) => ({
 
 const cancellation = (isClient: boolean) => (studio: string, ref: string) =>
   buildCancellationEmail({
-    recipientName: isClient ? CLIENT : "Synthetic Practitioner",
     clientName: CLIENT,
     studioName: studio,
     serviceName: SERVICE,
@@ -174,7 +173,7 @@ const DECISIONS: Record<string, Decision[]> = {
   buildPostcareEmail: [{
     kind: "PER_EVENT", event: "each completed visit",
     build: (s, ref) => buildPostcareEmail({
-      clientName: CLIENT, studioName: s, studioEmail: null, practitionerName: "Synthetic Practitioner",
+      studioName: s, studioEmail: null, practitionerName: "Synthetic Practitioner",
       serviceName: SERVICE, startsAt: START, timezone: TZ, aftercareText: "Synthetic aftercare text.",
       warningSignsText: null, productRecommendationsText: null, reviewUrl: null, bookingReference: ref,
     }),

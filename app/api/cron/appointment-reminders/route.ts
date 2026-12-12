@@ -347,7 +347,6 @@ async function sendReminderPass(opts: {
       service: appt.service,
       studio: appt.studio,
       practitionerDisplayName: practitionerName,
-      clientName: appt.client.name,
       clientEmail: appt.client.email,
       cancellationUrl,
       rescheduleUrl,

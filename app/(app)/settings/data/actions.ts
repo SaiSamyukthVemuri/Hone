@@ -131,7 +131,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       supabase
         .from("clients")
         .select(
-          "id, name, pronouns, date_of_birth, fitzpatrick_type, allergies, skin_notes, emergency_contact_name, emergency_contact_phone, email, phone, created_at, address, contraindications, photo_consent, sms_consent_at, sms_consent_source, sms_opted_out_at, sms_opt_out_source, archived_at",
+          "id, name, preferred_name, pronouns, date_of_birth, fitzpatrick_type, allergies, skin_notes, emergency_contact_name, emergency_contact_phone, email, phone, created_at, address, contraindications, photo_consent, sms_consent_at, sms_consent_source, sms_opted_out_at, sms_opt_out_source, archived_at",
         )
         .eq("studio_id", studio.id)
         .order("name", { ascending: true })
@@ -660,9 +660,16 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
   writeCsv("client_pricing", pricingRes);
 
   const clientNameById = new Map<string, string>();
-  for (const c of (clientsRes.data ?? []) as { id: string; name: string }[]) {
+  const clientPreferredNameById = new Map<string, string>();
+  for (const c of (clientsRes.data ?? []) as { id: string; name: string; preferred_name?: string | null }[]) {
     clientNameById.set(c.id, c.name);
+    const preferred = c.preferred_name?.trim();
+    if (preferred) clientPreferredNameById.set(c.id, preferred);
   }
+  const clientNameColumns = (clientId: string | null | undefined) => ({
+    client_name: clientId ? clientNameById.get(clientId) ?? null : null,
+    client_preferred_name: clientId ? clientPreferredNameById.get(clientId) ?? null : null,
+  });
   const practitionerNameById = new Map<string, string>();
   for (const p of (allPractitionersRes.data ?? []) as {
     id: string;
@@ -685,7 +692,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
   const appointmentRows = mapExportRows(appointmentsRes, (rows) =>
     (rows as AppointmentExportRow[]).map((a) => ({
       ...a,
-      client_name: a.client_id ? clientNameById.get(a.client_id) ?? null : null,
+      ...clientNameColumns(a.client_id),
       practitioner_name: a.practitioner_id
         ? practitionerNameById.get(a.practitioner_id) ?? null
         : null,
@@ -719,7 +726,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
           : null;
       return {
         ...p,
-        client_name: p.client_id ? clientNameById.get(p.client_id) ?? null : null,
+        ...clientNameColumns(p.client_id),
         treatment_areas: treatment_areas_joined,
       };
     }),
@@ -740,9 +747,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         ...st,
         plan_name: plan?.name ?? null,
         client_id: planClientId,
-        client_name: planClientId
-          ? clientNameById.get(planClientId) ?? null
-          : null,
+        ...clientNameColumns(planClientId),
       };
     }),
   );
@@ -794,6 +799,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     mapExportRows(clinicalNotesRes, (rows) =>
       buildClinicalNoteExportRows(rows as ClinicalNoteExportSource[], {
         clientNameById,
+        clientPreferredNameById,
         practitionerNameById,
       }),
     ),
@@ -803,10 +809,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     const budgetContextRows = mapExportRows(budgetContextRes, (rows) =>
       (rows as typeof budgetDecision.rows).map((row) => ({
         ...row,
-        client_name:
-          typeof row.client_id === "string"
-            ? clientNameById.get(row.client_id) ?? null
-            : null,
+        ...clientNameColumns(typeof row.client_id === "string" ? row.client_id : null),
       })),
     );
     writeCsv("client_budget_context", budgetContextRows);

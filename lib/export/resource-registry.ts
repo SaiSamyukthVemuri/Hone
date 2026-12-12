@@ -104,6 +104,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     csvHeaders: [
       "id",
       "name",
+      "preferred_name",
       "pronouns",
       "date_of_birth",
       "fitzpatrick_type",
@@ -126,6 +127,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     includedColumns: [
       "id",
       "name",
+      "preferred_name",
       "pronouns",
       "date_of_birth",
       "fitzpatrick_type",
@@ -153,14 +155,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "sms_phone", reason: "internal_state", note: "Generated from exported `phone`; carries no additional customer fact and exists to support canonical SMS routing/eligibility. Same call as normalized_email: the export preserves the AUTHORED customer value, never a second generated copy of it. Migration 0199 added the column as `generated always as (public.sms_normalized_phone(phone)) stored`." },
       { column: "archived_by", reason: "pending_review", note: "Archive attribution; see archived_at." },
       { column: "portrait_image_id", reason: "pending_review", note: "0231 identification-portrait pointer to one of the client's own treatment_images rows; it travels with the treatment-photo export decision, not as a bare id." },
-      { column: "preferred_name", reason: "pending_review", note: "0258: the name the client goes by. Studio-owned client data that belongs in this file; adding a CSV column changes the export contract (0242 file map), so it is decided with the legal identity work, not as a side effect of the migration." },
       { column: "name_revision", reason: "internal_state", note: "0281: a counter that rises when the client's name changes, used only to detect a stale save; it is not a customer fact." },
       { column: "preferred_name_revision", reason: "internal_state", note: "0281: the same stale-save counter for the preferred name; not a customer fact." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     rowScope: "Every client row this studio holds is exported, archived clients included — the read does not filter on archived_at — and archived_at IS emitted, so archived state stays distinguishable from active.",
     description:
-      "Client master list with names, contact info, allergies, skin notes, Fitzpatrick type, emergency contacts.",
+      "Client master list with names (the stored name and, separately, the preferred name the client goes by), contact info, allergies, skin notes, Fitzpatrick type, emergency contacts.",
   },
 
   sessions: {
@@ -439,6 +440,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "id",
       "client_id",
       "client_name",
+      "client_preferred_name",
       "practitioner_id",
       "practitioner_name",
       "service_id",
@@ -530,6 +532,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     sourceCountCheck: { kind: "studio_scoped" },
     derivedHeaders: {
       client_name: "clients.name, resolved from an in-memory map",
+      client_preferred_name: "clients.preferred_name, resolved from an in-memory map; empty when the client has no preferred name",
       practitioner_name: "practitioners.display_name, resolved from an in-memory map",
       service_name: "services.name, resolved from an in-memory map",
     },
@@ -545,6 +548,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "id",
       "client_id",
       "client_name",
+      "client_preferred_name",
       "name",
       "primary_area",
       "treatment_areas",
@@ -584,6 +588,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database. Adding the check is later work; declaring the gap here is what stops the manifest reading as though every file were verified." },
     derivedHeaders: {
       client_name: "clients.name, resolved from an in-memory map",
+      client_preferred_name: "clients.preferred_name, resolved from an in-memory map; empty when the client has no preferred name",
     },
     rowScope: "Every plan this studio holds, open and closed.",
     description:
@@ -599,6 +604,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "plan_name",
       "client_id",
       "client_name",
+      "client_preferred_name",
       "sort_order",
       "name",
       "how_often_unit",
@@ -630,6 +636,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       plan_name: "treatment_plans.name for the parent plan",
       client_id: "treatment_plans.client_id for the parent plan",
       client_name: "clients.name for the parent plan's client",
+      client_preferred_name: "clients.preferred_name for the parent plan's client; empty when the client has no preferred name",
     },
     rowScope: "Every stage of every exported plan.",
     description:
@@ -814,6 +821,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     sourceCountCheck: { kind: "studio_scoped" },
     derivedHeaders: {
       client_name: "clients.name, resolved by buildClinicalNoteExportRows",
+      client_preferred_name: "clients.preferred_name, resolved by buildClinicalNoteExportRows; empty when the client has no preferred name",
       practitioner_display_name: "practitioners.display_name, resolved by buildClinicalNoteExportRows",
     },
     rowScope: "Every clinical note this studio holds, INCLUDING superseded revisions: the table is append-only and a correction is its own row.",
@@ -827,6 +835,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     csvHeaders: [
       "client_id",
       "client_name",
+      "client_preferred_name",
       "budget_level",
       "budget_notes",
       "updated_by_practitioner_id",
@@ -847,6 +856,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database. Adding the check is later work; declaring the gap here is what stops the manifest reading as though every file were verified." },
     derivedHeaders: {
       client_name: "clients.name, resolved from an in-memory map",
+      client_preferred_name: "clients.preferred_name, resolved from an in-memory map; empty when the client has no preferred name",
     },
     rowScope: "One row per client for whom budget context was recorded.",
     description:

@@ -131,7 +131,6 @@ export async function autoSendPostcareOnComplete(
     const result = await timed("session-start.postcare", () =>
       send({
         appointmentId,
-        clientName: client?.name ?? "",
         clientEmail: client!.email as string,
         studio: studio as unknown as Studio,
         practitionerName: clientFacingPractitionerName(performer),

@@ -4,9 +4,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { buildReceiptDocument, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { toReceiptFacts, chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
-import { createClient as createSignedInClient } from "@/lib/supabase/server";
-import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity";
-import { readLegalIdentity } from "@/lib/clients/legal-identity";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 
 export type PaymentReceiptViewer = { role: string | null };
@@ -29,22 +27,11 @@ type AttemptRow = {
   client_payment_method_id: string | null;
 };
 
-async function readSignedInLegalName(clientId: string): Promise<string | null> {
-  try {
-    const read = await readLegalIdentity(await createSignedInClient(), clientId);
-    if (!read.ok || !read.value) return null;
-    return clientLegalName(read.value);
-  } catch {
-    return null;
-  }
-}
-
 export async function loadPaymentReceiptView(args: {
   viewer: PaymentReceiptViewer;
   studioId: string;
   clientId: string;
   attemptId: string;
-  legalNameReader?: (clientId: string) => Promise<string | null>;
 }): Promise<PaymentReceiptViewResult> {
   if (args.viewer.role !== "owner") return { ok: false, reason: "not_authorized" };
 
@@ -102,10 +89,11 @@ export async function loadPaymentReceiptView(args: {
     last4 = raw ? raw : null;
   }
 
+  const displayName = clientDisplayName({ name: client.name, preferred_name: client.preferred_name });
   const facts = toReceiptFacts({
     studioName: studio.name,
     studioContactEmail: studioClientContactEmail(studio),
-    clientName: client.name,
+    clientName: displayName,
     chargeReasonLabel: chargeReasonLabel(attempt.charge_reason),
     amountCents: attempt.amount_cents,
     currencyCode: attempt.currency,
@@ -115,11 +103,6 @@ export async function loadPaymentReceiptView(args: {
     last4,
     livemode: attempt.stripe_livemode,
   });
-  const legalName = await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
-  const document = buildReceiptDocument({
-    ...facts,
-    clientName: clientCommunicationName({ name: client.name, preferred_name: client.preferred_name }),
-    documentClientName: legalName,
-  });
+  const document = buildReceiptDocument({ ...facts, documentClientName: displayName });
   return { ok: true, document };
 }

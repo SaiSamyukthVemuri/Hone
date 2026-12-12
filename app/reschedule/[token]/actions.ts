@@ -4,6 +4,7 @@ import { clientFacingPractitionerName } from "@/lib/email/client-facing-practiti
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { notificationClientName } from "@/lib/notifications/client-name";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
@@ -818,7 +819,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
           service: serviceRow,
           studio: studioRow,
           practitionerDisplayName,
-          clientName: clientRow.name,
+          clientName: clientDisplayName(clientRow),
           clientEmail: clientRow.email,
           cancellationUrl,
           rescheduleUrl,

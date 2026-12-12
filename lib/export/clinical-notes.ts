@@ -14,6 +14,7 @@ export const CLINICAL_NOTES_CSV_HEADERS = [
   "id",
   "client_id",
   "client_name",
+  "client_preferred_name",
   "practitioner_id",
   "practitioner_display_name",
   "kind",
@@ -30,6 +31,7 @@ export function buildClinicalNoteExportRows(
   notes: ReadonlyArray<ClinicalNoteExportSource>,
   maps: {
     clientNameById: ReadonlyMap<string, string>;
+    clientPreferredNameById: ReadonlyMap<string, string>;
     practitionerNameById: ReadonlyMap<string, string>;
   },
 ): Record<string, unknown>[] {
@@ -37,6 +39,7 @@ export function buildClinicalNoteExportRows(
     id: n.id,
     client_id: n.client_id,
     client_name: maps.clientNameById.get(n.client_id) ?? null,
+    client_preferred_name: maps.clientPreferredNameById.get(n.client_id) ?? null,
     practitioner_id: n.practitioner_id,
     practitioner_display_name:
       maps.practitionerNameById.get(n.practitioner_id) ?? null,

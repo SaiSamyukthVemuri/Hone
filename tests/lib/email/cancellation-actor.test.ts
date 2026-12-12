@@ -14,7 +14,6 @@ function studioFacing(
 ) {
   return buildCancellationEmail({
     bookingReference: "K3M9QX",
-    recipientName: "Willow Electrolysis",
     clientName: "Chloe Vemuri LE",
     studioName: "Willow Electrolysis",
     serviceName: "90 minute session",
@@ -116,7 +115,8 @@ describe("wiring guard: actor is derived server-side, never from the request", (
   const PRACT = read("app/(app)/calendar/actions.ts");
   it("public token cancel: actorRole 'client', name from the server-resolved client record", () => {
     expect(PUBLIC).toMatch(/actorRole:\s*"client"/);
-    expect(PUBLIC).toMatch(/actorName:\s*apptClient\?\.name/);
+    expect(PUBLIC).toMatch(/actorName:\s*apptClientName/);
+    expect(PUBLIC).toMatch(/const apptClientName = apptClient \? clientDisplayName\(apptClient\) : null/);
     expect(PUBLIC).not.toMatch(/actorName:\s*(formData|reasonValue|noteValue|p_note)/);
   });
   it("practitioner cancel: actor is the authenticated practitioner (client-facing name, never the email), role from the live row", () => {
