@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 317,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "9c33e970d88fc5761e72111f67b0b8b4eec4e935feb34b7033219492223cb152"
+    "count": 318,
+    "last": "0461_tax_reversal.sql",
+    "sha256": "3747561ea0b0e830fdbea7829dbf0529f95d48af6ebfb79c11ba53ac8e178557"
   },
   "public": {
     "tables": [
@@ -763,6 +763,7 @@
       "validate_public_booking_slot_v2",
       "validate_public_reschedule_slot",
       "validate_schedule_scope",
+      "visit_bill_reduction_tax",
       "visit_bill_supersede",
       "visit_bills_guard",
       "visit_external_payments_guard",

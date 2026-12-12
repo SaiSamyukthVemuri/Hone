@@ -1,4 +1,5 @@
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
+import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import { TAX_REDUCTION_UNSUPPORTED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
@@ -13,7 +14,10 @@ export function parseDollarsToCents(raw: unknown, maxCents = 200_000): number | 
   return cents >= 1 && cents <= maxCents ? cents : null;
 }
 
-export type LedgerBill = { id: string; totalCents: number; currency: VisitCurrency; referenceFeeCents: number | null; feeAdjustmentReason: string | null; createdAt: string };
+export type LedgerBill = {
+  id: string; totalCents: number; currency: VisitCurrency; referenceFeeCents: number | null; feeAdjustmentReason: string | null; createdAt: string;
+  tax?: BillTax | null;
+};
 export type LedgerCard = {
   kind: "card"; id: string; amountCents: number; status: "ready" | "pending_stripe" | "succeeded" | "failed" | string; at: string;
   platformFeeCents: number | null;
