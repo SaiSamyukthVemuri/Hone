@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ ensure: vi.fn(), states: vi.fn(), cards: vi.fn(), role: "owner" }));
+const m = vi.hoisted(() => ({ ensure: vi.fn(), states: vi.fn(), cards: vi.fn(), role: "owner", appt: {} as Record<string, unknown> }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -9,18 +9,19 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     const q: Record<string, unknown> = {};
     q.from = () => q; q.select = () => q; q.eq = () => q;
-    q.maybeSingle = async () => ({ data: { client_id: "client" }, error: null });
+    q.maybeSingle = async () => ({ data: { id: "visit", client_id: "client", ...m.appt }, error: null });
     return q;
   },
 }));
 vi.mock("@/lib/payment-methods/card-on-file", () => ({ loadCardOnFileForStudio: m.cards, resolveCardOnFileStatus: () => "card_on_file" }));
 vi.mock("@/lib/billing/appointment-payment-state", () => ({ getAppointmentPaymentStates: m.states }));
 vi.mock("@/lib/billing/checkout-chart", () => ({ ensureCheckoutChart: m.ensure }));
-import { openCheckoutChartAction } from "@/app/(app)/quick-checkout-actions";
+import { getDashboardCheckoutStateAction, openCheckoutChartAction } from "@/app/(app)/quick-checkout-actions";
 
 beforeEach(() => {
   vi.clearAllMocks();
   m.role = "owner";
+  m.appt = { practitioner_id: "owner", service: { modality: "electrolysis" } };
   m.cards.mockResolvedValue({ ok: true });
   m.ensure.mockResolvedValue({ ok: true, sessionId: "chart", created: false });
 });
@@ -43,5 +44,21 @@ describe("HON-11: the server re-checks the visit before checkout opens its chart
     m.role = "practitioner";
     await expect(openCheckoutChartAction("visit")).resolves.toMatchObject({ ok: false });
     expect(m.ensure).not.toHaveBeenCalled();
+  });
+});
+
+describe("HON-11: the dialog's fresh read uses the same rule as the server", () => {
+  it.each([
+    ["the owner's own electrolysis visit", { practitioner_id: "owner", service: { modality: "electrolysis" } }, true],
+    ["the owner's own laser visit (service as an array)", { practitioner_id: "owner", service: [{ modality: "laser" }] }, true],
+    ["another practitioner's visit", { practitioner_id: "someone-else", service: { modality: "electrolysis" } }, false],
+    ["an unassigned visit", { practitioner_id: null, service: { modality: "electrolysis" } }, false],
+    ["a consultation", { practitioner_id: "owner", service: { modality: "consultation" } }, false],
+    ["a visit with no client", { client_id: null, practitioner_id: "owner", service: { modality: "electrolysis" } }, false],
+  ] as const)("chartOpenable for %s is %s", async (_label, appt, openable) => {
+    m.appt = appt as Record<string, unknown>;
+    m.states.mockResolvedValue(new Map([["visit", "no_session"]]));
+    const state = await getDashboardCheckoutStateAction("visit");
+    expect(state?.chartOpenable).toBe(openable);
   });
 });

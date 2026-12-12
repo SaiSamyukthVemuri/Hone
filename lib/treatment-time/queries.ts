@@ -222,7 +222,7 @@ export async function getTreatmentTimeContextForEmail(
   const { data, error } = await admin
     .from("sessions")
     .select(
-      `id, started_at, blocks:session_blocks(minutes_performed, deleted_at), ${ENTRY_EMBEDS}`,
+      "id, started_at, blocks:session_blocks(minutes_performed, deleted_at)",
     )
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
@@ -232,13 +232,9 @@ export async function getTreatmentTimeContextForEmail(
     throw new Error(`Failed to load treatment time context: ${dbErrorCode(error)}`);
   }
   let totalMinutes = 0;
-  const all = (data ?? []) as unknown as Array<{
-    id: string;
-    started_at: string;
+  const rows = (data ?? []) as unknown as Array<{
     blocks: Array<{ minutes_performed: number | null; deleted_at: string | null }>;
   }>;
-  const counted = countedSessionIds(all);
-  const rows = all.filter((r) => counted.has(r.id));
   for (const r of rows) {
     for (const b of r.blocks ?? []) {
       if (b.deleted_at != null) continue;

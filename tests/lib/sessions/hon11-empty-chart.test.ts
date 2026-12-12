@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => fakeCli
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ href, children }: { href: string; children: unknown }) => createElement("a", { href }, children as never),
 }));
-import { getActualMinutesForPlans, getSessionNumberForClient, getTotalTreatmentTime, getTreatmentTimeContextForEmail } from "@/lib/treatment-time/queries";
+import { buildTreatmentTimeLine, getActualMinutesForPlans, getSessionNumberForClient, getTotalTreatmentTime, getTreatmentTimeContextForEmail } from "@/lib/treatment-time/queries";
 import { pickLastTreatment } from "@/lib/sessions/clinical-summary";
 import { hasChartedContent, pickNewestChartedSession } from "@/lib/sessions/charted-session";
 import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
@@ -59,12 +59,31 @@ async function snapshot(...ids: string[]) {
 beforeEach(() => { db.rows = newestFirst(empty, charted); db.tables = {}; });
 
 describe("the empty chart never counts as a completed treatment", () => {
-  it("real, real, empty-from-checkout: the empty chart is left out of every count, and the email's next number is that chart's title", async () => {
+  it("real, real, empty-from-checkout: the empty chart is left out of the total and plan progress, and chart titles do not change", async () => {
     db.rows = newestFirst(charted, session("second", 5, [block(10)]), empty);
-    const now = await snapshot("charted", "second", "paid-empty");
-    expect(now).toEqual({ count: 2, minutes: 30, emailNext: 3, planCount: 2, titles: [1, 2, 3] });
-    expect(now.emailNext).toBe(now.titles[2]);
+    await expect(snapshot("charted", "second", "paid-empty")).resolves.toEqual({ count: 2, minutes: 30, emailNext: 4, planCount: 2, titles: [1, 2, 3] });
     await expect(getTotalTreatmentTime("studio", "client")).resolves.toMatchObject({ lastSessionAt: at(5) });
+  });
+  it("the client rebooks before the empty chart is charted: the email's 'This will be session N' equals the next visit's chart title", async () => {
+    db.rows = newestFirst(charted, session("second", 5, [block(10)]), empty);
+    const line = buildTreatmentTimeLine({ enabled: true, client: { name: "Ada Client" } as never, context: await getTreatmentTimeContextForEmail("studio", "client") });
+    db.rows = newestFirst(charted, session("second", 5, [block(10)]), empty, session("next-visit", 26, []));
+    const nextTitle = (await getSessionNumberForClient("studio", "client", "next-visit"))?.sessionNumber;
+    expect(nextTitle).toBe(4);
+    expect(line).toContain(`This will be session ${nextTitle}.`);
+  });
+  it.each([
+    ["booking", "app/book/[slug]/actions.ts"],
+    ["portal rebook", "app/portal/rebook-actions.ts"],
+    ["the reminder cron", "app/api/cron/appointment-reminders/route.ts"],
+    ["the calendar", "app/(app)/calendar/actions.ts"],
+    ["reschedule", "app/reschedule/[token]/actions.ts"],
+  ])("%s takes the 'session N' number from that same email context, so it gets the same next number", async (_path, file) => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(file, "utf8");
+    const lines = [...src.matchAll(/buildTreatmentTimeLine\(\{[\s\S]*?context:\s*await\s+(\w+)\(/g)].map((m) => m[1]);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(new Set(lines)).toEqual(new Set(["getTreatmentTimeContextForEmail"]));
   });
   it("real, empty, real: an empty chart with a later charted chart keeps every number and count it had before", async () => {
     db.rows = newestFirst(charted, empty, session("later", 20, [block(15)]));
