@@ -6,5 +6,43 @@
     "supabase/migrations/0426_sms_consent_renewal.sql",
     "supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql"
   ],
-  "release_receipt": "01-ops/1997-release-receipt.json"
+  "release_receipt": "01-ops/1997-release-receipt.json",
+  "deploy_before_apply": "deploy_first_compatible",
+  "deploy_before_apply_reason": "The application deploys first and reads each missing 0423/0426/0427 object as not applied (shared sender by allowlist, no pause, a renewal refused), #1941's calls keep resolving after the apply, every STOP stays on the client rows for main, and a rollback below #1997 loses only the operator pause, never a STOP.",
+  "deploy_first_compatible_proofs": {
+    "old_app_new_schema": [
+      "tests/db/deploy-first-0423-0426-0427.db.test.ts",
+      "tests/db/sms-consent-transition-1941-1997.db.test.ts",
+      "tests/db/sms-stack-not-applied.db.test.ts",
+      "tests/db/studio-sms-sender.db.test.ts",
+      "tests/db/studio-sms-sender-outbound-lookup.db.test.ts"
+    ],
+    "new_app_old_schema": [
+      "tests/db/deploy-first-0423-0426-0427.db.test.ts",
+      "tests/db/sms-stack-not-applied.db.test.ts",
+      "tests/lib/sms/stack-not-applied.test.ts",
+      "tests/db/sms-consent-transition-1941-1997.db.test.ts",
+      "tests/lib/sms/consent-transition-1941-1997.test.ts"
+    ],
+    "partial_rollout": [
+      "tests/db/deploy-first-0423-0426-0427.db.test.ts",
+      "tests/db/sms-consent-transition-1941-1997.db.test.ts",
+      "tests/db/studio-sms-pause-0427.db.test.ts"
+    ],
+    "app_rollback_after_apply": [
+      "tests/db/deploy-first-0423-0426-0427.db.test.ts",
+      "tests/db/sms-consent-transition-1941-1997.db.test.ts"
+    ],
+    "consent": [
+      "tests/db/deploy-first-0423-0426-0427.db.test.ts",
+      "tests/db/sms-consent-renewal-0426.db.test.ts",
+      "tests/db/sms-consent-transition-1941-1997.db.test.ts",
+      "tests/db/studio-sms-pause-0427.db.test.ts"
+    ],
+    "stop_suppression": [
+      "tests/db/deploy-first-0423-0426-0427.db.test.ts",
+      "tests/db/studio-sms-pause-0427.db.test.ts",
+      "tests/lib/sms/stack-not-applied.test.ts"
+    ]
+  }
 }
