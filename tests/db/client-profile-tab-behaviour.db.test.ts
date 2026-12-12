@@ -224,7 +224,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.overview).toContain(T.pinned);
     expect(rendered.notes).toContain(T.pinned);
     expect(rendered.notes).toContain(T.personal);
-    expect(rendered.notes).toContain(T.warning);
+    expect(rendered.notes, "private warnings stay unmounted until opened").not.toContain(T.warning);
     expect(rendered.notes).toContain(T.plan);
     expect(rendered.messages).toContain(T.messageSubject);
     expect(rendered.messages).toContain(T.messageBody);

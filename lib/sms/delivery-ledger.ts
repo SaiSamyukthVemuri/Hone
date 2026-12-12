@@ -22,7 +22,9 @@ export const SMS_SKIP_REASONS = [
   "non_production_deployment",
   "provider_not_configured",
   "suppression_check_failed",
+  "quiet_hours",
 ] as const;
+export const SMS_QUIET_HOURS_DEFERRED = "sms_quiet_hours_deferred";
 export type SmsSkipReason = (typeof SMS_SKIP_REASONS)[number];
 
 export type SmsSettleOutcome =
@@ -106,7 +108,9 @@ export function settleOutcomeForSend(result: SendSmsResult): SmsSettleOutcome {
         skipReason:
           result.error === "sms_fenced_non_production"
             ? "non_production_deployment"
-            : "provider_not_configured",
+            : result.error === SMS_QUIET_HOURS_DEFERRED
+              ? "quiet_hours"
+              : "provider_not_configured",
       };
     case "refused":
       return { outcome: "refused", providerErrorCode: result.providerErrorCode ?? null };
