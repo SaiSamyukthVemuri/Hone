@@ -89,11 +89,8 @@ For those, remove the studio from the allowlist (2b), which gates both for every
 
 `HONE_SMS_STUDIO_ALLOWLIST` (`lib/sms/studio-allowlist.ts`) is a strict, comma-separated list of studio UUIDs. It is fail-closed:
 
-- unset, empty or malformed means no studio is on the list.
-- **But never leave it unset, empty or malformed in production to stop texts.** Since HON-93 the production build gate
-  (`shared-sms-number-env` in `scripts/check-production-env-gates.mjs`) fails the next production build in all three cases, and an
-  unset or malformed value raises a critical ops alert at run time. To list no studio on purpose, set it to the well-formed
-  "no studio" value `00000000-0000-0000-0000-000000000000` (a UUID no studio has).
+- unset, empty or malformed means no studio is on the list. To list no studio on purpose, use the all-zero value in 2c, never an
+  empty or unset value.
 
 It ships with the studio allowlist change (#1998). Until that change is deployed, this lever does not exist.
 
@@ -104,7 +101,8 @@ What the list decides depends on the kind of studio:
   kind of studio.
 - **A studio with no approved row** texts only if it is on the list and its verified payment country is in
   `HONE_SMS_SHARED_SENDER_COUNTRIES` (default `CA`). It then texts from Hone's shared number (`TWILIO_FROM_NUMBER`), to phones in
-  those countries only (`docs/runbooks/sms-p0-activation.md` §2b). Removing it from the list (or, for every such studio at once, setting the list to the "no studio" value above) stops those texts after a redeploy. Its emails are
+  those countries only (`docs/runbooks/sms-p0-activation.md` §2b). Removing it from the list stops those texts after a redeploy; to
+  stop them for every such studio, see the table in 2c. Its emails are
   unaffected. A pause (2a) also stops them, without a deploy.
 - **Every studio**: the list still gates provisioning test texts (`adoptExistingStudioSmsSender`, `provisionStudioSmsSender`), and
   Twilio Verify starts (`runStartMobileVerification`) for a studio without its own approved number. A studio with its own approved
@@ -124,10 +122,16 @@ The global stop is a pause of every studio with an approved row (2a, no deploy),
 
 | Stops | Change |
 |---|---|
-| Texts from Hone's shared number for studios with no approved row, Verify, test texts | pause each of those studios (2a, no deploy), or set `HONE_SMS_STUDIO_ALLOWLIST` to `00000000-0000-0000-0000-000000000000` and redeploy. Never empty or unset it: the production build fails and the critical alert fires |
+| Texts from Hone's shared number for studios with no approved row, Verify, test texts | set `HONE_SMS_STUDIO_ALLOWLIST` to `00000000-0000-0000-0000-000000000000` (a list naming no real studio) and redeploy, or pause each of those studios (2a, no deploy) |
 | Texts from a studio's own approved number | pause that studio (2a); the allowlist does not stop them |
 | Waitlist phone verification | unset `HONE_MOBILE_VERIFICATION_LIVE` |
 | Owner sender setup (number purchase and adoption, test texts) | unset `HONE_SMS_PROVISIONING_LIVE` |
+
+**Never empty or unset `HONE_SMS_STUDIO_ALLOWLIST` to stop texts.** Before the shared-sender change (HON-93) is deployed, unset or
+empty keeps every studio on the shared number. After it, unset or empty refuses every studio, but the production build gate
+(`shared-sms-number-env` in `scripts/check-production-env-gates.mjs`) then fails the next production build, and an unset value
+raises a critical ops alert at run time. The all-zero value is a well-formed list that names no studio, so it stops shared-number
+texts both before and after that change, with no alert and a passing build.
 
 **Do not unset `TWILIO_AUTH_TOKEN` or `TWILIO_ACCOUNT_SID` to stop sending.**
 

@@ -191,7 +191,7 @@ grant execute on function public.record_studio_sms_sender_registration(uuid, uui
 comment on function public.record_studio_sms_sender_registration(uuid, uuid, text, text, text, text, timestamptz) is
   'SMS-SENDER-REG-01 (0217): records the registration state of the studio''s live sender''s number, compare-and-set on the sender AND number the operator verified (sender_changed otherwise; sender_has_no_number before one is assigned), with the sender row locked; the kind is derived from the number. service_role only.';
 
--- 0427's carry, restored (it approves through the campaign binding only); the toll-free trigger goes first. STOPs already carried to
+-- 0427's carry, restored byte for byte (campaign binding only, with its once-per-sender marker); the toll-free trigger goes first. STOPs already carried to
 -- a toll-free number stay (the ledger is append-only), so they keep blocking that number: fail closed.
 drop trigger if exists studio_sms_sender_registrations_carry_shared_stops on public.studio_sms_sender_registrations;
 create or replace function public.sms_carry_shared_stops(p_sender_id uuid)
@@ -220,6 +220,11 @@ begin
               where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out') then
     raise exception 'sms_carry_shared_stops: run attribute_legacy_sms_stops before approving a studio number'
       using errcode = '55000', hint = 'legacy_stops_unattributed';
+  end if;
+  -- The move happens once per sender and number. A concurrent approval waits on the key and then carries nothing.
+  insert into public.sms_shared_stop_carries (sender_id, sender_e164) values (p_sender_id, v_phone) on conflict do nothing;
+  if not found then
+    return 0;
   end if;
   if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
     return 0;
