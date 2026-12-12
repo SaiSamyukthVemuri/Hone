@@ -257,32 +257,27 @@ describe("Junior and Senior are exactly what they were", () => {
     expect(pillLabels()).toEqual([]);
   });
 });
-describe("the readings placement is for MultiPlex only", () => {
+describe("every machine's readings are placed under Treatment readings, below the areas (HON-81)", () => {
   const inReadings = () => host!.querySelector('section[aria-label="Treatment readings"] [data-testid="machine-setting-draft"]');
   const inPanel = () => host!.querySelector('[data-testid="machine-first-panel"] [data-testid="machine-setting-draft"]');
-  it("a Senior 3G unit's structured settings stay in the Machine panel and nothing is placed under Treatment readings", async () => {
+  it("a Senior 3G unit's structured settings are placed under Treatment readings, once, and none in the Machine panel", async () => {
     await mount(null);
     await openPanel();
     await pick("unit-senior");
-    expect(inReadings()).toBeNull();
-    expect(inPanel()).toBeTruthy();
+    expect(inReadings()).toBeTruthy();
+    expect(inPanel()).toBeNull();
     expect(host!.querySelectorAll('[data-testid="machine-setting-draft"]')).toHaveLength(1);
   });
-  it("the SAME MODE KEY (a Senior flash mode) on another unit is not placed (the unit condition alone holds it back)", async () => {
-    ctxBox.ctx = { ...CTX, multiplexRoute: { deviceId: "unit-pur", modeKey: "flash" } };
-    await mount(null);
-    await openPanel();
-    await pick("unit-senior");
-    expect(inReadings()).toBeNull();
-    expect(inPanel()).toBeTruthy();
-  });
-  it("the SAME UNIT in another mode is not placed (the mode condition alone holds it back)", async () => {
-    ctxBox.ctx = { ...CTX, multiplexRoute: { deviceId: "unit-senior", modeKey: "multiplex" } };
-    await mount(null);
-    await openPanel();
-    await pick("unit-senior");
-    expect(inReadings()).toBeNull();
-    expect(inPanel()).toBeTruthy();
+  it("a MultiPlex route on another unit or mode does not change where the Senior 3G settings go", async () => {
+    for (const route of [{ deviceId: "unit-pur", modeKey: "flash" }, { deviceId: "unit-senior", modeKey: "multiplex" }]) {
+      ctxBox.ctx = { ...CTX, multiplexRoute: route };
+      await mount(null);
+      await openPanel();
+      await pick("unit-senior");
+      expect(inReadings()).toBeTruthy();
+      expect(inPanel()).toBeNull();
+      act(() => root?.unmount()); host?.remove(); root = host = null;
+    }
   });
   it("the MultiPlex pick places the editor under Treatment readings, once, and none in the Machine panel", async () => {
     await mount(null);
