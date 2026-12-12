@@ -32,7 +32,6 @@ export type RepairReceipt = "sent" | "not_sent" | "uncertain";
 
 export type RepairFailedChargeResult = { outcome: RepairFailedChargeOutcome; receipt?: RepairReceipt };
 
-// Constraint: these hold the receipt claim because the email may have gone; never invite a resend (duplicate receipt).
 const UNCERTAIN_RECEIPT_REASONS: ReadonlySet<string> = new Set(["send_ambiguous_state_not_recorded", "sent_but_record_update_failed", "in_flight"]);
 
 type AttemptRow = {
