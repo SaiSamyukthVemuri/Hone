@@ -99,7 +99,7 @@ What the list decides depends on the kind of studio:
   or join-acknowledgement texts. To stop them, pause the studio (2a): the pause is the only stop that needs no deploy for this
   kind of studio.
 - **A studio with no approved row** texts only if it is on the list. It then texts from Hone's shared number
-  (`TWILIO_FROM_NUMBER`). Removing it from the list, or emptying the list, stops those texts after a redeploy. Its emails are
+  (`TWILIO_FROM_NUMBER`). Removing it from the list stops those texts after a redeploy; to stop them for every such studio, see the table in 2c. Its emails are
   unaffected. A pause (2a) also stops them, without a deploy.
 - **Every studio**: the list still gates provisioning test texts (`adoptExistingStudioSmsSender`, `provisionStudioSmsSender`), and
   Twilio Verify starts (`runStartMobileVerification`) for a studio without its own approved number. A studio with its own approved
@@ -119,10 +119,15 @@ The global stop is a pause of every studio with an approved row (2a, no deploy),
 
 | Stops | Change |
 |---|---|
-| Texts from Hone's shared number for studios with no approved row, Verify, test texts | set `HONE_SMS_STUDIO_ALLOWLIST` to empty |
+| Texts from Hone's shared number for studios with no approved row, Verify, test texts | set `HONE_SMS_STUDIO_ALLOWLIST` to `00000000-0000-0000-0000-000000000000` (a list naming no real studio) |
 | Texts from a studio's own approved number | pause that studio (2a); the allowlist does not stop them |
 | Waitlist phone verification | unset `HONE_MOBILE_VERIFICATION_LIVE` |
 | Owner sender setup (number purchase and adoption, test texts) | unset `HONE_SMS_PROVISIONING_LIVE` |
+
+**Never empty or unset `HONE_SMS_STUDIO_ALLOWLIST` to stop texts.** Today, unset or empty keeps every studio on the shared
+number (production's rule until the shared-sender change). After that change, unset will refuse every studio instead. The
+all-zero value is a well-formed list that names no studio, so it stops shared-number texts both before and after that change,
+with no malformed-list alert.
 
 **Do not unset `TWILIO_AUTH_TOKEN` or `TWILIO_ACCOUNT_SID` to stop sending.**
 
