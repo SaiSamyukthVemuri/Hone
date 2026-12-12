@@ -1,4 +1,4 @@
--- 0411 (HON-8, #1935; local draft, NOT applied anywhere hosted): retire a legacy treatment area for the MultiPlex switch in ONE transaction.
+-- 0411 (HON-8, #1935; NOT applied to production; applied out of order, after 0454): retire a legacy treatment area for the MultiPlex switch in ONE transaction.
 -- ORDER: apply this BEFORE the application change ships
 --
 -- THE GAP. The switch's retire (convert-multiplex-actions.ts `retireLegacyArea`) read the earlier area's version and its live pass ids, refused
@@ -59,7 +59,7 @@
 -- with the practitioner's own session; auth.uid() is required).
 --
 -- Rollback: supabase/rollbacks/0411_retire_multiplex_legacy_area.down.sql (drops the function; the app's earlier non-atomic route is the
--- previous application version). Hosted migration max is 0408 (docs/production/migration-state.json); 0409 and 0410 are claimed by #1941.
+-- previous application version). Hosted state is declared in docs/production/migration-state.json; 0411 sits below the hosted maximum, so its apply needs --include-all.
 
 begin;
 
