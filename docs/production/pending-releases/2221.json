@@ -1,0 +1,10 @@
+{
+  "pr": 2221,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0459_failed_charge_repair.sql"
+  ],
+  "release_receipt": "01-ops/2221-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The admin Record as paid action calls repair_failed_charge_as_paid, which 0459 creates, so 0459 must be on production before this application change ships."
+}

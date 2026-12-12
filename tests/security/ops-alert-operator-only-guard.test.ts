@@ -176,6 +176,7 @@ describe("ops_alerts is written operator-only when it carries money or a client 
     expect(files).toEqual([
       "app/admin/ops-alerts/actions.ts",
       "app/admin/ops-alerts/page.tsx",
+      "app/admin/payments/manual-review/actions.ts",
       "app/admin/payments/manual-review/page.tsx",
       "lib/billing/stuck-fee-sweep.ts",
       "lib/cron/reminder-heartbeat.ts",

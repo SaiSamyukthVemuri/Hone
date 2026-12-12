@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { AdminModeBadge } from "@/app/admin/mode-badge";
+import { repairFailedChargeAction } from "@/app/admin/payments/manual-review/actions";
 import { isAdmin } from "@/lib/admin";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import {
   STUCK_PENDING_THRESHOLD_MINUTES,
   MANUAL_REVIEW_NEXT_STEP,
   selectPaymentReviewAlerts,
+  chargeRepairNoticeFrom,
   toStuckAttemptView,
   type StuckAttemptRow,
   type ReviewAlertRow,
@@ -23,7 +25,11 @@ const ATTEMPT_SELECT =
 const ALERT_SELECT =
   "id, created_at, severity, event, message, studio_id, client_id, appointment_id, stripe_payment_intent_id, route, safe_details";
 
-export default async function PaymentManualReviewPage() {
+export default async function PaymentManualReviewPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const rls = await createClient();
   const {
     data: { user },
@@ -59,6 +65,7 @@ export default async function PaymentManualReviewPage() {
   if (alertErr) {
     throw new Error("Could not load the payment manual-review queue.");
   }
+  const repairNotice = chargeRepairNoticeFrom(((await searchParams) ?? {}).chargeRepair);
   const alerts = selectPaymentReviewAlerts(
     (alertRows ?? []) as unknown as ReviewAlertRow[],
   );
@@ -76,7 +83,7 @@ export default async function PaymentManualReviewPage() {
           Payment manual review
         </h1>
         <p className="max-w-prose text-sm text-neutral-600 dark:text-neutral-400">
-          Read-only queue of payment attempts that need operator review: charges
+          Queue of payment attempts that need operator review: charges
           stuck in <span className="font-mono">pending_stripe</span> past{" "}
           {STUCK_PENDING_THRESHOLD_MINUTES} minutes, and unresolved{" "}
           <strong>critical</strong> payment alerts (e.g. Stripe succeeded but
@@ -89,6 +96,15 @@ export default async function PaymentManualReviewPage() {
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
           {MANUAL_REVIEW_NEXT_STEP}
         </p>
+        {repairNotice && (
+          <p
+            role="status"
+            data-testid="charge-repair-notice"
+            className={`rounded-md border px-4 py-3 text-sm ${repairNotice.ok ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" : "border-red-300 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200"}`}
+          >
+            {repairNotice.text}
+          </p>
+        )}
       </header>
 
       <section className="flex flex-col gap-3">
@@ -217,6 +233,35 @@ function ReviewAlertCard({ alert }: { alert: ReviewAlertView }) {
         <IdLine label="appointment" value={alert.appointmentId} />
         <IdLine label="route" value={alert.route} />
       </div>
+      {alert.repairableAttemptId && <RecordAsPaidForm alertId={alert.alertId} attemptId={alert.repairableAttemptId} />}
     </li>
+  );
+}
+
+function RecordAsPaidForm({ alertId, attemptId }: { alertId: string; attemptId: string }) {
+  return (
+    <form action={repairFailedChargeAction} className="mt-2 flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">
+        Record as paid only after checking Stripe: the charge succeeded, nothing was refunded, and the visit was not collected another way.
+        Otherwise refund the charge in Stripe. Hone re-checks Stripe and the visit before recording anything.
+      </p>
+      <input type="hidden" name="alert_id" value={alertId} />
+      <input type="hidden" name="attempt_id" value={attemptId} />
+      <label className="flex flex-col gap-1 text-xs text-neutral-600 dark:text-neutral-400">
+        Reason (kept in the audit record)
+        <input
+          name="reason"
+          required
+          maxLength={500}
+          className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+        />
+      </label>
+      <button
+        type="submit"
+        className="self-start rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-neutral-100 dark:text-neutral-900"
+      >
+        Record as paid
+      </button>
+    </form>
   );
 }
