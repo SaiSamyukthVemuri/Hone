@@ -291,6 +291,25 @@ describe("0459 a billed visit (split payments): the repair must fit the balance"
     await unchanged(f, "exceeds_balance", () => repair(f));
   });
 
+  it("billed_after_failure: the card failed BEFORE the visit had a bill, so the bill would never count the repaired money", async () => {
+    const s = await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: true, attempt: "none", bookedService: { name: "Synthetic service", priceCents: 22500 } });
+    studios.push(s.studioId);
+    await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'split_payments' and mode = 'off'`);
+    await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('split_payments', $1) on conflict do nothing`, [s.studioId]);
+    const [row] = await q<{ id: string }>(
+      `insert into public.payment_charge_attempts (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode)
+       values ($1, 'session_payment', $2, $3, $4, $5, 22500, 'cad', 'ready', false) returning id`,
+      [s.studioId, s.clientId, s.sessionId, s.appointmentId, s.practitionerId],
+    );
+    await adminQuery(`update public.payment_charge_attempts set status = 'failed' where id = $1`, [row.id]);
+    const f = await failedAttempt({ ...s, expectedAmountMinor: 22500 }, row.id);
+    const bill = await asUser(s.practitionerUserId, (u) => u(`select * from public.ensure_visit_bill($1,$2,null,null,false)`, [s.studioId, s.appointmentId]));
+    expect(bill.rows[0].result).toBe("created");
+    const [link] = await q<{ visit_bill_id: string | null }>(`select visit_bill_id from public.payment_charge_attempts where id = $1`, [row.id]);
+    expect(link.visit_bill_id, "the failed attempt predates the bill, so it carries no bill").toBeNull();
+    await unchanged(f, "billed_after_failure", () => repair(f));
+  });
+
   it("control: with the balance still open the repair lands and the visit is paid", async () => {
     const f = await billed();
     const before = await asUser(f.practitionerUserId, (u) => u(`select * from public.get_visit_payment_position($1,$2)`, [f.studioId, f.appointmentId]));

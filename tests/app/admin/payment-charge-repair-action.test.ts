@@ -9,6 +9,7 @@ const S = vi.hoisted(() => ({
   repairs: [] as Array<Record<string, unknown>>,
   repairReply: { outcome: "repaired", receiptSent: true } as Record<string, unknown>,
   repairError: null as unknown,
+  alertError: null as unknown,
   resolved: [] as Array<{ id: string; payload: Record<string, unknown>; filters: Array<[string, unknown]> }>,
   audit: [] as Array<Record<string, unknown>>,
   redirects: [] as string[],
@@ -52,7 +53,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       }
       q.then = (resolve: (v: unknown) => void) => {
         S.resolved.push({ id: String(filters.find(([k]) => k === "eq:id")?.[1]), payload, filters });
-        resolve({ error: null });
+        resolve({ error: S.alertError });
       };
       return q;
     },
@@ -81,6 +82,7 @@ beforeEach(() => {
   S.repairs = [];
   S.repairReply = { outcome: "repaired", receiptSent: true };
   S.repairError = null;
+  S.alertError = null;
   S.resolved = [];
   S.audit = [];
   S.redirects = [];
@@ -132,11 +134,25 @@ describe("repairFailedChargeAction: what it records", () => {
     expect(S.resolved[0].id).toBe(ALERT);
     expect(S.resolved[0].filters).toContainEqual(["is:resolved_at", null]);
     expect(S.resolved[0].filters).toContainEqual(["eq:event", "payment_intent_succeeded_local_terminal_mismatch"]);
+    expect(S.resolved[0].filters, "the alert closed must be the one for the repaired attempt").toContainEqual(["eq:safe_details->>attempt_id", ATTEMPT]);
     expect(String(S.resolved[0].payload.resolution_note)).toMatch(/Recorded as paid/);
     expect(S.audit).toEqual([
       expect.objectContaining({ action: "payment_charge_repaired", outcome: "succeeded", targetType: "payment_charge_attempt", targetId: ATTEMPT, actorUserId: ADMIN.id }),
     ]);
     expect(S.redirects).toEqual(["/admin/payments/manual-review?chargeRepair=repaired"]);
+  });
+
+  it("repaired but no receipt sent: the operator is told to send it by hand, never that it was sent", async () => {
+    S.repairReply = { outcome: "repaired", receiptSent: false };
+    await repairFailedChargeAction(good());
+    expect(S.resolved).toHaveLength(1);
+    expect(S.redirects).toEqual(["/admin/payments/manual-review?chargeRepair=repaired_no_receipt"]);
+  });
+
+  it("an alert update that errors is recorded in the audit event, not hidden", async () => {
+    S.alertError = { code: "57014", message: "timeout" };
+    await repairFailedChargeAction(good());
+    expect(S.audit.map((a) => (a.metadata as Record<string, unknown>).alert_resolved)).toEqual([false]);
   });
 
   it("already_repaired also closes the alert; it is not a failure", async () => {
@@ -146,7 +162,7 @@ describe("repairFailedChargeAction: what it records", () => {
     expect(S.redirects).toEqual(["/admin/payments/manual-review?chargeRepair=already_repaired"]);
   });
 
-  it.each(["not_failed", "identity_mismatch", "collected_elsewhere", "exceeds_balance", "stripe_not_paid", "stripe_refunded", "stripe_unreadable", "not_found", "refused"])(
+  it.each(["not_failed", "identity_mismatch", "collected_elsewhere", "billed_after_failure", "exceeds_balance", "stripe_not_paid", "stripe_refunded", "stripe_disputed", "stripe_unreadable", "not_found", "refused"])(
     "%s: the alert stays open, the audit says failed, and the operator is told which",
     async (outcome) => {
       S.repairReply = { outcome };

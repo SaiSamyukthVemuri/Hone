@@ -182,6 +182,11 @@ begin
     return query select 'collected_elsewhere'::text, v_row.id, v_row.studio_id, v_appointment; return;
   end if;
 
+  if v_row.charge_reason = 'session_payment' and v_row.visit_bill_id is null and v_appointment is not null
+     and exists (select 1 from public.visit_bills b where b.studio_id = v_row.studio_id and b.appointment_id = v_appointment and b.superseded_at is null) then
+    return query select 'billed_after_failure'::text, v_row.id, v_row.studio_id, v_appointment; return;
+  end if;
+
   if v_row.charge_reason = 'session_payment' and v_appointment is not null
      and exists (select 1 from public.visit_bills b where b.studio_id = v_row.studio_id and b.appointment_id = v_appointment and b.superseded_at is null) then
     v_refusal := public.visit_payment_refusal(v_row.studio_id, v_appointment, v_row.amount_cents, v_row.stripe_livemode is true);
@@ -209,7 +214,7 @@ end;
 $$;
 
 comment on function public.repair_failed_charge_as_paid(uuid, uuid, text, jsonb) is
-  '0459 (HON-196). Service-role only. Records a FAILED card attempt as succeeded when the caller supplies Stripe evidence that exactly this charge succeeded, unrefunded, and the visit was not collected another way. Writes one append-only audit row. Results: repaired, already_repaired, not_failed, not_found, invalid_input, identity_mismatch, collected_elsewhere, exceeds_balance.';
+  '0459 (HON-196). Service-role only. Records a FAILED card attempt as succeeded when the caller supplies Stripe evidence that exactly this charge succeeded, unrefunded, and the visit was not collected another way. Writes one append-only audit row. Results: repaired, already_repaired, not_failed, not_found, invalid_input, identity_mismatch, collected_elsewhere, billed_after_failure, exceeds_balance.';
 
 revoke all privileges on function public.repair_failed_charge_as_paid(uuid, uuid, text, jsonb) from public, anon, authenticated;
 grant execute on function public.repair_failed_charge_as_paid(uuid, uuid, text, jsonb) to service_role;

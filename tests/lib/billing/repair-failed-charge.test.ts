@@ -158,6 +158,12 @@ describe("repairFailedCharge: Stripe is the source of truth", () => {
     expect(h.rpcCalls).toEqual([]);
   });
 
+  it("a disputed charge goes to manual handling: nothing is recorded", async () => {
+    h.chargeReply = charge({ disputed: true });
+    expect((await run()).outcome).toBe("stripe_disputed");
+    expect(h.rpcCalls).toEqual([]);
+  });
+
   it("a charge that belongs to another intent is an identity mismatch", async () => {
     h.chargeReply = charge({ payment_intent: "pi_other" });
     expect((await run()).outcome).toBe("identity_mismatch");

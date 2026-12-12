@@ -16,6 +16,7 @@ const COMMAND_RESULTS = [
   "invalid_input",
   "identity_mismatch",
   "collected_elsewhere",
+  "billed_after_failure",
   "exceeds_balance",
 ] as const;
 
@@ -23,6 +24,7 @@ export type RepairFailedChargeOutcome =
   | (typeof COMMAND_RESULTS)[number]
   | "stripe_not_paid"
   | "stripe_refunded"
+  | "stripe_disputed"
   | "stripe_unreadable"
   | "refused";
 
@@ -105,6 +107,7 @@ export async function repairFailedCharge(args: {
     return { outcome: "identity_mismatch" };
   }
   if (charge.refunded || charge.amount_refunded !== 0) return { outcome: "stripe_refunded" };
+  if (charge.disputed) return { outcome: "stripe_disputed" };
 
   const outcome = await command({
     studio_id: row.studio_id,

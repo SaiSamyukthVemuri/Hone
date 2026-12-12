@@ -136,11 +136,14 @@ const CHARGE_REPAIR_NOTICES: Record<string, ChargeRepairNotice> = Object.fromEnt
   (
     [
       ["repaired", true, "Recorded as paid. The client was sent the normal receipt and the alert is resolved."],
+      ["repaired_no_receipt", true, "Recorded as paid and the alert is resolved, but no receipt was sent. Send the client a receipt by hand."],
       ["already_repaired", true, "This charge was already recorded as paid. Nothing changed."],
       ["collected_elsewhere", false, "Not recorded: this visit was collected another way. Refund the Stripe charge instead."],
+      ["billed_after_failure", false, "Not recorded: the visit was billed after this charge failed, so the bill would not count it. Refund the Stripe charge instead."],
       ["exceeds_balance", false, "Not recorded: the charge is more than the visit's balance. Refund the Stripe charge instead."],
       ["stripe_not_paid", false, "Not recorded: Stripe does not show this charge as succeeded."],
       ["stripe_refunded", false, "Not recorded: the Stripe charge was refunded in part or in full. Handle it by hand."],
+      ["stripe_disputed", false, "Not recorded: the Stripe charge is disputed. Handle it by hand."],
       ["identity_mismatch", false, "Not recorded: what Stripe shows does not match this charge (amount, currency, customer, account or mode)."],
       ["not_failed", false, "Not recorded: this charge is no longer failed."],
       ["stripe_unreadable", false, "Not recorded: Stripe could not be read. Try again later."],

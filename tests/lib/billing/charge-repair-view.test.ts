@@ -36,7 +36,10 @@ describe("toReviewAlertView: repairableAttemptId", () => {
 describe("chargeRepairNoticeFrom", () => {
   it.each([
     ["repaired", /Recorded as paid/],
+    ["repaired_no_receipt", /no receipt was sent/],
     ["already_repaired", /already recorded as paid/],
+    ["billed_after_failure", /billed after this charge failed/],
+    ["stripe_disputed", /disputed/],
     ["collected_elsewhere", /collected another way/],
     ["exceeds_balance", /more than the visit's balance/],
     ["stripe_not_paid", /Stripe does not show/],
