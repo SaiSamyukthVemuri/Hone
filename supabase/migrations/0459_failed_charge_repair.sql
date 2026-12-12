@@ -1,8 +1,8 @@
 -- 0459 (HON-196): the one audited way to record a card charge Hone marked FAILED that Stripe later shows as PAID.
 --
 -- APPLY AFTER 0438. This file replaces 0438's guard function (public.payment_charge_attempts_status_transition_guard), so 0438 must already be on
--- production. A preamble refuses to run without it. Deploy-before-apply: the application code that calls the command ships with this migration and
--- refuses cleanly (the command is missing) until it is applied; nothing else in the application calls it.
+-- production. A preamble refuses to run without it.
+-- ORDER: apply this BEFORE the application change ships
 --
 -- WHY. Hone never re-confirms an intent and every success writer acts only on a waiting charge, so no Hone path causes this (#2128). It can still
 -- happen from outside Hone (someone confirms the intent again in the studio's Stripe account). A Stripe success on a failed row raises the critical
