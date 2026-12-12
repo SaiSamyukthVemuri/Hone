@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runReminderScanBatch, type ReminderScanCursor, type ReminderScanPass } from "@/lib/cron/reminder-scan-coordinator";
 import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
 import { smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
+import { passesConsentGate } from "@/lib/sms/consent-gate";
 import { applySmsClientPrefilter, clientMayReceiveSmsReminder, SMS_CLIENT_REQUIREMENTS, type SmsClientFields } from "@/lib/cron/sms-reminder-eligibility";
 
 const MIN = 60_000;
@@ -58,31 +59,46 @@ describe("email passes keep their checkpoints; SMS passes start fresh every run"
 });
 
 describe("the SMS read pre-filter never excludes a row the send path would send", () => {
-  type Value = string | null;
-  const values: Value[] = [null, "", "2026-09-01T00:00:00Z", "604-555-0199"];
-  function excludedByPrefilter(client: SmsClientFields): boolean {
-    const checks: Array<(c: SmsClientFields) => boolean> = [];
+  type Client = SmsClientFields & { sms_opt_out_source: string | null };
+  const studio = { id: "synthetic-studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
+  // The real send rule: the route's archived check plus the consent gate the send path runs, fed every column (sms_opt_out_source included).
+  const sendable = (c: Client) => c.archived_at == null && passesConsentGate({ studio, client: c, smsType: "reminder_2h" }).ok;
+  function excludedByPrefilter(client: Client): boolean {
+    const checks: Array<(c: Client) => boolean> = [];
+    const field = (column: string) => column.slice("client.".length) as keyof Client;
     const q = {
-      is: (column: string, value: null) => { const f = column.slice("client.".length) as keyof SmsClientFields; checks.push((c) => c[f] === value); return q; },
-      not: (column: string, op: string, value: null) => { if (op !== "is") throw new Error(op); const f = column.slice("client.".length) as keyof SmsClientFields; checks.push((c) => c[f] !== value); return q; },
+      is: (column: string, value: null) => { const f = field(column); checks.push((c) => c[f] === value); return q; },
+      not: (column: string, op: string, value: null) => { if (op !== "is") throw new Error(op); const f = field(column); checks.push((c) => c[f] !== value); return q; },
+      filter: (column: string, op: string, value: string) => { if (op !== "match") throw new Error(op); const f = field(column); checks.push((c) => typeof c[f] === "string" && new RegExp(value).test(c[f] as string)); return q; },
     };
     applySmsClientPrefilter(q);
-    expect(checks).toHaveLength(SMS_CLIENT_REQUIREMENTS.length);
+    expect(checks).toHaveLength(SMS_CLIENT_REQUIREMENTS.length + 1);
     return !checks.every((check) => check(client));
   }
-  it("for every combination of null, empty and set values on the client fields the send path reads", () => {
-    const bad: string[] = [];
-    for (const phone of values) for (const consent of values) for (const opted of values) for (const archived of values) {
-      const client: SmsClientFields = { phone, sms_consent_at: consent, sms_opted_out_at: opted, archived_at: archived };
-      if (excludedByPrefilter(client) && clientMayReceiveSmsReminder(client)) bad.push(JSON.stringify(client));
-    }
-    expect(bad).toEqual([]);
+  const phones = [null, "", "12", "abc", "1234567", "12345678", "123456789", "604-555-0199", "+1 (604) 555-0199", "16045550199", " +44 20 7946 0958 ", "+1234567890123456", "1 604 555 0199 ext"];
+  // Timestamp columns hold null or a time; only the text column phone can be empty.
+  const stamps = [null, "2026-09-01T00:00:00Z"];
+  const sources = [null, "twilio_stop", "practitioner"];
+  const clients: Client[] = [];
+  for (const phone of phones) for (const consent of stamps) for (const opted of stamps) for (const archived of [null, "2026-10-01T00:00:00Z"]) for (const source of sources) {
+    clients.push({ phone, sms_consent_at: consent, sms_opted_out_at: opted, archived_at: archived, sms_opt_out_source: source });
+  }
+  it("for every generated client (phones, consent, opt-out and its source, archive), neither the read nor the route's early check drops a client the send gate would text", () => {
+    expect(clients.some(sendable)).toBe(true);
+    const bad = clients.filter((c) => sendable(c) && (excludedByPrefilter(c) || !clientMayReceiveSmsReminder(c)));
+    expect(bad.map((c) => JSON.stringify(c))).toEqual([]);
   });
-  it("and it does exclude the rows that can never send (no phone, no consent, opted out), so they cannot sit at the head of a fresh scan", () => {
-    const ok: SmsClientFields = { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, archived_at: null };
+  it("and it does exclude the rows that can never send (no phone, no consent, opted out, fewer than 8 digits), so they cannot sit at the head of a fresh scan", () => {
+    const ok: Client = { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, archived_at: null, sms_opt_out_source: null };
     expect(excludedByPrefilter(ok)).toBe(false);
-    for (const change of [{ phone: null }, { sms_consent_at: null }, { sms_opted_out_at: "2026-10-01T00:00:00Z" }]) {
+    for (const change of [{ phone: null }, { phone: "12" }, { phone: "1234567" }, { sms_consent_at: null }, { sms_opted_out_at: "2026-10-01T00:00:00Z" }]) {
       expect(excludedByPrefilter({ ...ok, ...change })).toBe(true);
     }
+  });
+  it("merge-order pin with #1941: on main a client opted out by a Twilio STOP is refused by the send gate AND by the read; #1941 exempts twilio_stop, so whichever of #2222 and #1941 merges second must make the read honour that exemption", () => {
+    const stoppedThenStarted: Client = { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: "2026-10-01T00:00:00Z", archived_at: null, sms_opt_out_source: "twilio_stop" };
+    expect(sendable(stoppedThenStarted)).toBe(false);
+    expect(excludedByPrefilter(stoppedThenStarted)).toBe(true);
+    expect(clientMayReceiveSmsReminder(stoppedThenStarted)).toBe(false);
   });
 });

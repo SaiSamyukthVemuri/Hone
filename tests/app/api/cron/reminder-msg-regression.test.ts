@@ -102,6 +102,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         order: () => b,
         abortSignal: () => b,
         not: () => b,
+        filter: () => b,
         range: () => b,
         limit: (n: number) => { limit = n; return b; },
         or: (filter: string) => {

@@ -166,7 +166,7 @@ export function reminderDispatchAllowed(kind: QuietHoursReminderKind, startsAtMs
   const plan = cachedPlan(kind, startsAtMs, timeZone);
   const f = formatter(timeZone);
   if (!plan || !f || plan.reason === "skipped_previous_evening") return false;
-  if (nowMs < plan.dueFromMs || nowMs >= startsAtMs) return false;
+  if (nowMs < plan.dueFromMs || nowMs >= plan.dueUntilMs || nowMs >= startsAtMs) return false;
   const m = minuteOfDay(nowMs, f);
   return m >= ALLOWED_FROM_MINUTE && m < ALLOWED_UNTIL_MINUTE;
 }

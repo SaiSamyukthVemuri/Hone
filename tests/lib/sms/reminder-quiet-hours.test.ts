@@ -351,6 +351,17 @@ describe("window boundaries in the studio's own zone, at selection and at the re
     expect(reminderDispatchAllowed("2h", Date.parse("2026-12-14T13:15:00Z"), TZ, Date.parse("2026-12-14T13:14:59Z"))).toBe(true);
     expect(reminderDispatchAllowed("2h", Date.parse("2026-12-14T13:15:00Z"), TZ, Date.parse("2026-12-14T13:15:00Z"))).toBe(false);
   });
+  it("Codex 4899749520: the recheck refuses at the END of a moved band that closes before 9 PM and before the appointment", () => {
+    const start2h = Date.parse("2026-12-14T09:30:00Z");
+    expect(decideReminderSend("2h", start2h, "UTC", Date.parse("2026-12-14T09:00:00Z")).action).toBe("skip");
+    expect(reminderDispatchAllowed("2h", start2h, "UTC", Date.parse("2026-12-14T08:59:59Z"))).toBe(true);
+    expect(reminderDispatchAllowed("2h", start2h, "UTC", Date.parse("2026-12-14T09:00:00Z"))).toBe(false);
+    expect(reminderDispatchAllowed("2h", start2h, "UTC", Date.parse("2026-12-14T09:15:00Z"))).toBe(false);
+    const start24 = Date.parse("2026-12-15T06:00:00Z");
+    expect(decideReminderSend("24h", start24, "UTC", Date.parse("2026-12-14T11:00:00Z")).action).toBe("skip");
+    expect(reminderDispatchAllowed("24h", start24, "UTC", Date.parse("2026-12-14T10:59:59Z"))).toBe(true);
+    expect(reminderDispatchAllowed("24h", start24, "UTC", Date.parse("2026-12-14T11:00:00Z"))).toBe(false);
+  });
   it("the recheck refuses an unrecognised zone and a reminder whose only allowed time is the evening before", () => {
     expect(reminderDispatchAllowed("2h", Date.parse("2026-12-14T15:00:00Z"), "Not/AZone", Date.parse("2026-12-14T13:00:00Z"))).toBe(false);
     expect(reminderDispatchAllowed("2h", Date.parse("2026-12-14T12:30:00Z"), TZ, Date.parse("2026-12-14T01:00:00Z"))).toBe(false);

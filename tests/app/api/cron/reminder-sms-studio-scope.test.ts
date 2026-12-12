@@ -44,6 +44,7 @@ const h = vi.hoisted(() => {
         const field = c[col.slice(7)];
         if (op === "is") return v === null ? field === null : true;
         if (op === "not") return v === "is" && extra === null ? field !== null : true;
+        if (op === "match") return typeof field === "string" && new RegExp(String(v)).test(field);
         return true;
       });
     };
@@ -72,6 +73,7 @@ const h = vi.hoisted(() => {
     b.limit = (n: number) => { limit = n; return b; };
     b.or = (expr: string) => { ors.push(expr); return b; };
     b.not = (column: string, op: string, value: unknown) => { filters.push(["not", column, op, value]); return b; };
+    b.filter = (column: string, op: string, value: unknown) => { filters.push([op, column, value]); return b; };
     for (const op of ["eq", "is", "lt", "gte", "lte"]) b[op] = (column: string, value: unknown) => { filters.push([op, column, value]); return b; };
     b.maybeSingle = () => {
       const a = state.appts.find((x) => x.id === val("eq", "id"));
@@ -287,6 +289,26 @@ describe("Codex P2 (4899401488): no persisted SMS cursor; every due reminder is 
     for (const s of studios.filter((x) => !x.valid || (!x.on["24h"] && !x.on["2h"]))) expect(h.state.returnedByStudio.get(s.id) ?? 0).toBe(0);
   }, 120_000);
 
+  it("Codex 4899611941: 250 rows with an unusable phone (\"12\") at the head of the band are excluded by the read, so the valid text is sent once and every run succeeds", async () => {
+    const utc = uuid(900_301);
+    studio(utc, "UTC");
+    book(utc, "2026-12-14T09:00:00.000Z", 250, true, "12");
+    const [due] = book(utc, "2026-12-14T10:00:00.000Z");
+    const statuses = await scans("2026-12-14T08:00:00.000Z", "2026-12-14T08:45:00.000Z");
+    expect(statuses).toEqual([200]);
+    expect(sendCount(due, "2h")).toBe(1);
+    expect(h.state.sends).toHaveLength(1);
+  });
+  it("residual is visible: 250 rows whose phone has 8 digits but no country code pass the read and are refused at send, so every run reports incomplete, never a silent success", async () => {
+    const utc = uuid(900_401);
+    studio(utc, "UTC");
+    book(utc, "2026-12-14T09:00:00.000Z", 250, true, "12345678");
+    book(utc, "2026-12-14T10:00:00.000Z");
+    const statuses = await scans("2026-12-14T08:00:00.000Z", "2026-12-14T08:45:00.000Z");
+    expect(statuses).toEqual([500]);
+    expect(h.state.alerts.filter((a) => a.event === "reminder_scan_incomplete")).toHaveLength(4);
+    expect(h.state.sends).toEqual([]);
+  });
   it("residual is visible: 250 phone-wide-STOP rows at the head of the band make every run report incomplete, never a silent success", async () => {
     const utc = uuid(900_201);
     studio(utc, "UTC");
@@ -307,6 +329,9 @@ describe("the due-filter size limit", () => {
     expect(h.state.candidateReads).toBe(0);
     expect(h.state.sends).toEqual([]);
     expect(h.state.alerts.find((a) => a.event === "reminder_scan_incomplete")?.details).toMatchObject({ reason: "pass_held" });
+    const warned = vi.mocked(console.warn).mock.calls.map((c) => String(c[0]));
+    expect(warned.filter((w) => w.includes('"sms_reminder_due_filter_too_large"')).length).toBeGreaterThan(0);
+    expect(warned.filter((w) => w.includes('"sms_reminder_studio_read_failed"'))).toEqual([]);
   });
   it("control: 100 enabled studios stay under the limit and the due text is sent", async () => {
     for (let i = 0; i < 100; i++) studio(uuid(930_000 + i), "UTC");

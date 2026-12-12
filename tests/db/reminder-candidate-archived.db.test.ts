@@ -131,6 +131,8 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
   let K: SeededStudio;
   let O: SeededStudio;
   let N: SeededStudio;
+  let P: SeededStudio;
+  let badPhone: string;
   let outOfScope: string;
   let noConsent: string;
   let rows: { torontoDue: string; kolkataDue: string; torontoWaiting: string; kolkataWaiting: string };
@@ -152,18 +154,25 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
     K = await seedStudio("rem-due-kol");
     O = await seedStudio("rem-due-off");
     N = await seedStudio("rem-due-noc");
+    P = await seedStudio("rem-due-bad");
     await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [T.studioId]);
     await adminQuery(`update public.studios set timezone = 'Asia/Kolkata' where id = $1`, [K.studioId]);
     await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [O.studioId]);
-    await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [N.studioId]);
+    await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = any($1::uuid[])`, [[N.studioId, P.studioId]]);
     outOfScope = await insertAt(O, NOW + 2 * HOUR + 5 * 60_000);
     await adminQuery(
-      `update public.clients set phone = '+14165550199', sms_consent_at = now(), sms_consent_source = 'practitioner' where id = any($1::uuid[])`,
+      `update public.clients set phone = '+1 (416) 555-0199', sms_consent_at = now(), sms_consent_source = 'practitioner' where id = any($1::uuid[])`,
       [[T.clientId, K.clientId, O.clientId]],
     );
     const unconsented = randomUUID();
     await adminQuery(`insert into public.clients (id, studio_id, name, phone) values ($1, $2, 'No consent', '+14165550198')`, [unconsented, N.studioId]);
     noConsent = await insertAt(N, NOW + 2 * HOUR + 6 * 60_000, unconsented);
+    const shortPhone = randomUUID();
+    await adminQuery(
+      `insert into public.clients (id, studio_id, name, phone, sms_consent_at, sms_consent_source) values ($1, $2, 'Short phone', '12', now(), 'practitioner')`,
+      [shortPhone, P.studioId],
+    );
+    badPhone = await insertAt(P, NOW + 2 * HOUR + 7 * 60_000, shortPhone);
     rows = {
       torontoDue: await insertAt(T, NOW + 2 * HOUR + 60_000),
       kolkataDue: await insertAt(K, NOW + 2 * HOUR + 2 * 60_000),
@@ -171,7 +180,7 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
       kolkataWaiting: await insertAt(K, NOW + 4 * HOUR + 4 * 60_000),
     };
     const due = (tz: string) => dueStartRanges("2h", tz, NOW, Date.parse(window.startIso), Date.parse(window.endIso))!;
-    scopes = [{ studioIds: [T.studioId, N.studioId], ranges: due("America/Toronto") }, { studioIds: [K.studioId], ranges: due("Asia/Kolkata") }];
+    scopes = [{ studioIds: [T.studioId, N.studioId, P.studioId], ranges: due("America/Toronto") }, { studioIds: [K.studioId], ranges: due("Asia/Kolkata") }];
   });
   const mine = (data: Array<{ id: string }> | null) => (data ?? []).map((r) => r.id).filter((id) => Object.values(rows).includes(id));
   const sms = (opts: Partial<Parameters<typeof buildReminderCandidateQuery>[1]> = {}) => run({
@@ -203,6 +212,15 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
     expect((data ?? []).map((r) => r.id)).not.toContain(noConsent);
     const unfiltered = await sms({ dueScopes: undefined });
     expect((unfiltered.data ?? []).map((r) => r.id)).toContain(noConsent);
+  });
+  it("Codex 4899611941: the SMS pre-filter's phone pattern runs on the real chain: an in-scope due row whose phone is \"12\" is excluded, a formatted valid phone is kept", async () => {
+    const { data, error } = await sms();
+    expect(error).toBeNull();
+    const ids = (data ?? []).map((r) => r.id);
+    expect(ids).not.toContain(badPhone);
+    expect(ids).toContain(rows.torontoDue);
+    const unfiltered = await sms({ dueScopes: undefined });
+    expect((unfiltered.data ?? []).map((r) => r.id)).toContain(badPhone);
   });
   it("pages with the cursor inside a range, and returns nothing once the cursor is past the last range", async () => {
     const first = await sms({ limit: 1 });

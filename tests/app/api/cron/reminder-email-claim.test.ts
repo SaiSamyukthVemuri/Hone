@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { phonePassesSmsReadPattern } from "@/lib/cron/sms-reminder-eligibility";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
@@ -141,7 +142,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       let candidateColumn = "";
       let cursor: string | null = null;
       let scope: string | null = null;
-      const clientFilters: Array<["is" | "not", string]> = [];
+      const clientFilters: Array<[string, string]> = [];
       let limit = 50;
       const orders: string[] = [];
       const row = (id: string, skipped = false) => {
@@ -172,6 +173,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         ) : [row("00000000-0000-4000-8000-000000000001")];
         const clientOk = (r: ReturnType<typeof row>) => clientFilters.every(([op, f]) => {
           const v = (r.client as Record<string, unknown>)[f] ?? null;
+          if (op === "match") return phonePassesSmsReadPattern(typeof v === "string" ? v : null);
           return op === "is" ? v === null : v !== null;
         });
         return { data: rows.filter((r) => !race.sent.has(r.id) && (!cursor || r.id > cursor) && clientOk(r) && (!scope || matchesPostgrestOr(scope, r))).slice(0, limit), error: null };
@@ -181,6 +183,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         eq: () => b,
         is: (column: string) => { if (column.startsWith("client.")) clientFilters.push(["is", column.slice("client.".length)]); else candidateColumn = column; return b; },
         not: (column: string) => { clientFilters.push(["not", column.slice("client.".length)]); return b; },
+        filter: (column: string, op: string) => { clientFilters.push([op, column.slice("client.".length)]); return b; },
         lt: () => b, gte: () => b, lte: () => b, abortSignal: () => b, range: () => b,
         order: (column: string) => { orders.push(column); return b; },
         limit: (n: number) => { limit = n; return b; },

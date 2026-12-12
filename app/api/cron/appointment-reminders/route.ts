@@ -62,7 +62,7 @@ const STUDIO_ZONE_PAGE = 1000;
 const STUDIO_ZONE_MAX_PAGES = 20;
 const INVALID_ZONE_EVENT = "sms_reminder_studio_timezone_invalid";
 
-async function loadSmsDueScopes(kind: "24h" | "2h", nowMs: number, signal: AbortSignal): Promise<{ scopes: SmsDueScope[] | undefined; invalidStudioIds: string[] }> {
+async function loadSmsDueScopes(kind: "24h" | "2h", nowMs: number, signal: AbortSignal): Promise<{ scopes: SmsDueScope[] | undefined; invalidStudioIds: string[]; filterTooLarge?: true }> {
   const window = smsReminderScanWindowIso(kind, nowMs);
   const admin = createAdminClient();
   const toggle = kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
@@ -90,7 +90,7 @@ async function loadSmsDueScopes(kind: "24h" | "2h", nowMs: number, signal: Abort
   const scopes = [...byRanges.values()];
   if ((scopedDueFilter(scopes, null)?.length ?? 0) > SMS_DUE_FILTER_MAX_CHARS) {
     safeLog.warn(JSON.stringify({ event: "sms_reminder_due_filter_too_large", reminder_kind: kind, studio_count: scopes.reduce((n, s) => n + s.studioIds.length, 0) }));
-    return { scopes: undefined, invalidStudioIds };
+    return { scopes: undefined, invalidStudioIds, filterTooLarge: true };
   }
   return { scopes, invalidStudioIds };
 }
@@ -639,12 +639,14 @@ export async function GET(req: Request) {
     const smsDueScopes: Record<"24h" | "2h", SmsDueScope[] | undefined> = { "24h": undefined, "2h": undefined };
     const invalidZoneStudios = new Set<string>();
     for (const kind of ["24h", "2h"] as const) {
+      let filterTooLarge = false;
       try {
         const loaded = await loadSmsDueScopes(kind, Date.now(), AbortSignal.timeout(5_000));
         smsDueScopes[kind] = loaded.scopes;
+        filterTooLarge = loaded.filterTooLarge === true;
         loaded.invalidStudioIds.forEach((id) => invalidZoneStudios.add(id));
       } catch { }
-      if (!smsDueScopes[kind]) safeLog.warn(JSON.stringify({ event: "sms_reminder_studio_read_failed", reminder_kind: kind }));
+      if (!smsDueScopes[kind] && !filterTooLarge) safeLog.warn(JSON.stringify({ event: "sms_reminder_studio_read_failed", reminder_kind: kind }));
     }
     if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
     const heldPasses = new Set((["24h", "2h"] as const).filter((k) => !smsDueScopes[k]).map((k) => `sms${k}` as const));
