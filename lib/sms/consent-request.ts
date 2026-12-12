@@ -63,7 +63,7 @@ export type SmsConsentRequestEmailKind = "renewal" | "fresh";
 export function smsConsentRequestEmail(
   studioName: string,
   link: string,
-  kind: SmsConsentRequestEmailKind = "renewal",
+  kind: SmsConsentRequestEmailKind = "fresh",
 ): { subject: string; text: string; html: string } {
   const subject = `${studioName} asks: may they text you about your appointments?`;
   const expires = `The link expires in ${SMS_CONSENT_REQUEST_TTL_DAYS} days.`;
