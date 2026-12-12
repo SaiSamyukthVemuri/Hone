@@ -14,12 +14,15 @@ import {
   parsePlanKey,
   isSelfServeCheckoutEnabled,
 } from "@/lib/subscriptions/plans";
+import { parseStudioCountry } from "@/lib/billing/signup-country";
+import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
 
 type Attempt = {
   id: string;
   state: string;
   email: string;
   plan: string;
+  country?: string | null;
   created: number;
   session: string | null;
   url: string | null;
@@ -31,10 +34,11 @@ type SessionStep =
   | { kind: "wait"; reason: string }
   | { kind: "open" };
 
-function existingSessionStep(session: FoundSession, attempt: Attempt, plan: string): SessionStep {
+function existingSessionStep(session: FoundSession, attempt: Attempt, plan: string, country: PaymentCountry): SessionStep {
   if (session?.status === "complete") return { kind: "wait", reason: "confirming-payment" };
   if (session?.status !== "open") return { kind: "open" };
-  if (attempt.plan !== plan || (session.metadata?.hone_plan ?? attempt.plan) !== plan)
+  if (attempt.plan !== plan || (session.metadata?.hone_plan ?? attempt.plan) !== plan ||
+      attempt.country !== country || (session.metadata?.hone_payment_country ?? attempt.country) !== country)
     return { kind: "wait", reason: "checkout-open" };
   if (session.url && (session.expires_at ?? 0) > Date.now() / 1000 + 60) return { kind: "reuse", id: session.id, destination: session.url };
   return { kind: "wait", reason: "checkout-unavailable" };
@@ -50,7 +54,8 @@ function starterOwnerName(user: NamedUser): string {
 
 type CheckoutMode = {
   admin: () => ReturnType<typeof createAdminClient>;
-  claim: (db: ReturnType<typeof createAdminClient>, user: string, plan: string, studio: string, owner: string) =>
+  claim: (db: ReturnType<typeof createAdminClient>, user: string, plan: string, studio: string, owner: string,
+    country: PaymentCountry) =>
     PromiseLike<{ data: unknown; error: unknown }>;
   at: (reason: string) => string;
   done: string;
@@ -62,7 +67,8 @@ export async function beginStudioCheckout(form: FormData) {
   const plan = parsePlanKey(form.get("plan"));
   return runStudioCheckout(form, {
     admin: () => createAdminClient(),
-    claim: (db, user, p, studio, owner) => db.rpc("claim_hone_signup", { p_user: user, p_plan: p, p_studio: studio, p_owner: owner }),
+    claim: (db, user, p, studio, owner, country) =>
+      db.rpc("claim_hone_signup", { p_user: user, p_plan: p, p_studio: studio, p_owner: owner, p_country: country }),
     at: (reason) => "/no-access?reason=" + reason + (plan && reason.startsWith("checkout-") ? "&plan=" + plan : ""),
     done: "/dashboard",
     starterStudio: (owner) => clip(owner.slice(0, 89) + "'s studio") || "My studio",
@@ -80,8 +86,10 @@ export async function beginAnotherStudioCheckout(form: FormData) {
     redirect(back + "&reason=another-confirm");
   return runStudioCheckout(form, {
     admin: () => createAdminClient(),
-    claim: (db, user, p, studio, owner) =>
-      db.rpc("claim_hone_another_studio", { p_user: user, p_plan: p, p_request: request, p_studio: studio, p_owner: owner }),
+    claim: (db, user, p, studio, owner, country) =>
+      db.rpc("claim_hone_another_studio", {
+        p_user: user, p_plan: p, p_request: request, p_studio: studio, p_owner: owner, p_country: country,
+      }),
     at: (reason) => back + "&reason=" + reason,
     done: back + "&reason=confirming-payment",
     returnPaths: { success: back + "&reason=confirming-payment", cancel: back },
@@ -94,6 +102,8 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
   const plan = parsePlanKey(form.get("plan"));
   if (!plan) redirect(mode.at("checkout-input"));
   if (!policyConsentGiven(form.get("consent"))) redirect(mode.at("checkout-consent"));
+  const country = parseStudioCountry(form.get("country"));
+  if (!country) redirect(mode.at("checkout-country"));
   const auth = await createClient();
   const {
     data: { user },
@@ -101,7 +111,8 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
   if (!user?.email_confirmed_at || !user.email) redirect("/login");
   const owner = starterOwnerName(user);
   const studio = mode.starterStudio(owner);
-  if ((await readGateAccount(auth as unknown as GateSupabase, user.id)).receptionist) redirect("/no-access");
+  const gateAccount = await readGateAccount(auth as unknown as GateSupabase, user.id);
+  if (gateAccount.receptionist && gateAccount.receptionistKind !== "invitation") redirect("/no-access");
 
   let destination = mode.at("checkout-unavailable");
   let claimedGeneration: number | null = null;
@@ -116,9 +127,13 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
   try {
     const client = createBillingStripeClient(process.env);
     admin = mode.admin();
-    const { data, error } = await mode.claim(admin, user.id, plan, studio, owner);
+    const { data, error } = await mode.claim(admin, user.id, plan, studio, owner, country);
     if (error || !data) throw new Error("claim_failed");
     const a = data as Attempt;
+    if (a.state === "country_required") {
+      destination = mode.at("checkout-country");
+      throw new Error("country_required");
+    }
     if (a.state === "ineligible") {
       destination = mode.at("another-ineligible");
       throw new Error("ineligible");
@@ -142,7 +157,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
         destination = mode.at("confirming-payment");
       } else {
         const previous = await client.findAttemptSession(a);
-        const step = existingSessionStep(previous, a, plan);
+        const step = existingSessionStep(previous, a, plan, country);
         if (step.kind !== "open") {
           await releaseLease();
           destination = step.kind === "wait" ? mode.at(step.reason) : step.destination;
@@ -159,17 +174,17 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
           destination = mode.at(release.data === false ? "confirming-payment" : "checkout-expired");
         }
       }
-    } else if (a.plan !== plan) {
+    } else if (a.plan !== plan || a.country !== country) {
       destination = mode.at("checkout-open");
     } else if (a.url) {
       destination = a.url;
     } else {
-      let step = existingSessionStep(await client.findAttemptSession(a), a, plan);
+      let step = existingSessionStep(await client.findAttemptSession(a), a, plan, country);
       let generation: number | null = null;
       if (step.kind === "open") {
         generation = await claimLease();
         if (generation !== null && generation > 1) {
-          step = existingSessionStep(await client.findAttemptSession(a), a, plan);
+          step = existingSessionStep(await client.findAttemptSession(a), a, plan, country);
           if (step.kind !== "open") await releaseLease();
         }
       }
@@ -188,6 +203,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
                 origin: getRequiredAppOrigin(),
                 user: { id: user.id, email: a.email },
                 attemptId: a.id,
+                country,
                 generation,
                 nowSeconds: requestSeconds,
                 ...(mode.returnPaths ? { returnPaths: mode.returnPaths } : {}),

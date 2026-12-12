@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { PLANS, type PlanKey } from "@/lib/subscriptions/plans";
 import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
+import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
+import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
 import { openOwnedStudio } from "./existing-actions";
 
 type Owned = { studioId: string; studioName: string };
@@ -14,10 +16,11 @@ const REASONS: Record<string, string> = {
   "another-ineligible": "This account can’t start another studio. Email hello@hone.care.",
   "confirming-payment": "We’re confirming your payment. Your new studio appears here once it’s ready; refresh to check.",
   "checkout-input": "Choose Solo or Studio.",
-  "checkout-open": "Another plan already has an open checkout. Resume that plan or try again after it expires.",
+  "checkout-open": "You already have an open checkout for another plan or country. Resume it or try again after it expires.",
   "checkout-unavailable": "Checkout is temporarily unavailable. Please try again.",
   "checkout-expired": "Your previous checkout expired. Choose your plan again.",
   "checkout-consent": POLICY_CONSENT_REQUIRED,
+  "checkout-country": STUDIO_COUNTRY_REQUIRED,
 };
 
 export async function ExistingStudioChoice({ plan, studios, reason }: { plan: PlanKey; studios: Owned[]; reason?: string }) {
@@ -86,6 +89,7 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
             <input type="checkbox" name="confirm_another" value="yes" required />
             <span>I want a separate, additional studio on the {label} plan, with its own subscription.</span>
           </label>
+          <StudioCountryChoice />
           <PolicyConsentCheckbox />
           <Button type="submit">Continue to payment for a new studio</Button>
         </form>

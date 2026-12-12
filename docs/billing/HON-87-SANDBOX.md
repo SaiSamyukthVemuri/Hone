@@ -54,16 +54,16 @@ Staff can always document care already given and finish sessions already under w
 
 A second studio is always an explicit action. There is no limit on how many studios one owner may have, and different email addresses are never linked.
 
-- **Paid signup.** One signup attempt pays for at most one studio. A paid self-serve studio is recorded as United States, USD.
+- **Paid signup.** One signup attempt pays for at most one studio. Before Checkout the owner answers "Canada or United States" (required, no default, never guessed from location); since 0444 the studio gets that payment country and its clients are charged in its currency (Canada CAD, United States USD). The answer is stored on the signup attempt, so a webhook replay and "another studio" use it exactly, and is mirrored in the Checkout metadata as `hone_payment_country`. Hone's own subscription is billed in USD either way. Self-serve Checkout cannot open before 0444 is applied: the purchase commands that take the country exist only in 0444, so the app reports checkout unavailable and never calls Stripe.
 - **Admin creation.** Admin → New studio requires the payment country (its currency follows: US means USD), the billing arrangement (pilot agreement or complimentary) and the plan. When the owner's email already owns a studio or has an open, held or paid signup, the form refuses unless the operator ticks "Create a second studio for this owner".
-- **Checkout already open when the operator creates the studio.** When the first invoice is paid, Hone finds the studio the operator made for this owner (an active owner membership, or a pending owner invitation for the verified email, that no paid signup already pays for). If there is exactly one, it is in USD or has no currency yet, and its clinical seats fit the plan, the payment **pays for that studio** and no new studio is created. Otherwise the purchase is **held**: no studio is created, the subscription stays recorded on the signup attempt, an operator alert is logged, and Stripe's replays leave it held.
+- **Checkout already open when the operator creates the studio.** When the first invoice is paid, Hone finds the studio the operator made for this owner (an active owner membership, or a pending owner invitation for the verified email, that no paid signup already pays for). If there is exactly one, its payment country matches the owner's answer or is not set yet, and its clinical seats fit the plan, the payment **pays for that studio** and no new studio is created. Otherwise the purchase is **held**: no studio is created, the subscription stays recorded on the signup attempt, an operator alert is logged, and Stripe's replays leave it held.
 - **Resolving a held purchase** (service role, `resolve_held_hone_signup`): `bind` it to one of the owner's candidate studios, `new_studio` to create a second studio on purpose, or `release` it after cancelling and refunding the subscription in Stripe. Resolve within three days, because renewal events for a held purchase are retried by Stripe until then.
 
 | Situation | Studio | Subscription |
 | --- | --- | --- |
-| Plain paid signup | one new studio (US/USD) | kept, pays for it |
+| Plain paid signup | one new studio in the owner's chosen country (CA/CAD or US/USD) | kept, pays for it |
 | Webhook replay or second event | unchanged | unchanged |
-| Operator studio made while Checkout was open (one candidate, USD or unset, seats fit) | the operator's studio, no new one | kept, bound to it |
-| Several candidates, another currency, seats exceeded, or the owner works elsewhere | none until resolved | kept on the attempt (held) |
+| Operator studio made while Checkout was open (one candidate, the owner's country or unset, seats fit) | the operator's studio, no new one | kept, bound to it |
+| Several candidates, another country, seats exceeded, or the owner works elsewhere | none until resolved | kept on the attempt (held) |
 | Held, resolved `bind` / `new_studio` | the chosen studio / a second studio on purpose | kept, bound |
 | Held, resolved `release` | none | cancelled and refunded in Stripe by the operator |

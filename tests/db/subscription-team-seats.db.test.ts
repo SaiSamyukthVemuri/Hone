@@ -34,7 +34,7 @@ async function signup(plan: PlanKey) {
   const owner = await authUser();
   const attempt = (
     await adminQuery(
-      "select public.claim_hone_signup($1,$2,'Seat test','Owner') as result",
+      "select public.claim_hone_signup($1,$2,'Seat test','Owner','US') as result",
       [owner, plan],
     )
   ).rows[0].result.id;
