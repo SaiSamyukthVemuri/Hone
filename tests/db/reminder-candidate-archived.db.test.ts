@@ -135,14 +135,14 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
   let rows: { torontoDue: string; kolkataDue: string; torontoWaiting: string; kolkataWaiting: string };
   let scopes: SmsDueScope[];
   const window = smsReminderScanWindowIso("2h", NOW);
-  async function insertAt(s: SeededStudio, startMs: number, clientId = s.clientId) {
+  async function insertAt(s: SeededStudio, startMs: number, clientId = s.clientId, minutes = 60) {
     const r = await adminQuery(
       `insert into public.appointments
          (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at,
           duration_minutes, status, cancellation_token_hash)
-       values (gen_random_uuid(), $1, $2, $3, null, $4::timestamptz, $5::timestamptz, 60, 'confirmed', $6)
+       values (gen_random_uuid(), $1, $2, $3, null, $4::timestamptz, $5::timestamptz, $7, 'confirmed', $6)
        returning id`,
-      [s.studioId, s.practitionerId, clientId, iso(startMs), iso(startMs + HOUR), hash64()],
+      [s.studioId, s.practitionerId, clientId, iso(startMs), iso(startMs + minutes * 60_000), hash64(), minutes],
     );
     return r.rows[0].id as string;
   }
@@ -162,7 +162,7 @@ describe("HON-233: the SMS due-start filter, through PostgREST on the real chain
     await adminQuery(`insert into public.clients (id, studio_id, name, phone) values ($1, $2, 'No consent', '+14165550198')`, [unconsented, T.studioId]);
     noConsent = await insertAt(T, NOW + 2 * HOUR + 6 * 60_000, unconsented);
     rows = {
-      torontoDue: await insertAt(T, NOW + 2 * HOUR + 60_000),
+      torontoDue: await insertAt(T, NOW + 2 * HOUR + 60_000, T.clientId, 5),
       kolkataDue: await insertAt(K, NOW + 2 * HOUR + 2 * 60_000),
       torontoWaiting: await insertAt(T, NOW + 4 * HOUR + 3 * 60_000),
       kolkataWaiting: await insertAt(K, NOW + 4 * HOUR + 4 * 60_000),
