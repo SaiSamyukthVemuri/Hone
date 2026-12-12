@@ -18,7 +18,7 @@
  * while granting the function to every role in the database. `postgres` and
  * `authenticator` (the PostgREST login role) are the same shape.
  *
- * CLAUDE.md section 5 records this class going wrong twice already in the
+ * This class has gone wrong twice already in the
  * product -- 0129 missed `anon`, 0164 missed `service_role` -- so the guard
  * against it should not itself depend on remembering a list.
  *

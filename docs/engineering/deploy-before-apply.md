@@ -1,7 +1,7 @@
 # Deploy before apply
 
 Binding operator rule after #2206 (2026-12-11), delivered by #2215. `CLAUDE.md`
-(*Production*) states the rule in short and points here for the full procedure.
+(*Deploy before apply*) states the rule in short and points here for the full procedure.
 This file holds the text that `CLAUDE.md` carried when #2215 merged, unchanged.
 
 A PR that adds or changes a migration sets `deploy_before_apply` in its

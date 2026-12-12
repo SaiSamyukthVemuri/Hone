@@ -10,5 +10,6 @@ operator's current authorization take precedence over upstream defaults.
 
 ## Repository rules
 
-Delivery authority, local test-stack isolation and production safety are in
+Delivery authority (including `DRAFT-DEFERRED`), local test-stack isolation and
+production safety are in
 [CLAUDE.md](CLAUDE.md). They bind every agent, not only Claude Code.

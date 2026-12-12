@@ -63,8 +63,8 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   Substantive bugs should have a reproducer before the fix when feasible.
 - **Types and scope.** Name the data shape before changing logic across a
   boundary. Prefer one clear owner and the smallest complete, correct change:
-  add no unrequested tests (a fix keeps its regression test), docs,
-  abstractions, refactors or unrelated edits. Delete obsolete paths when the
+  add no docs, abstractions, refactors or unrelated edits nobody asked for, and
+  no tests beyond what the risk tier requires (a fix keeps its regression test). Delete obsolete paths when the
   intended change permits it.
 - **Comments (no-comments).** Run the no-comments skill as a cleanup step on the
   files a PR already touches, never as a repo-wide sweep (operator decision,
@@ -101,11 +101,12 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   the session's own model unless the operator authorizes it; a model panel is
   not used without that authorization. Review comments and threads (including
   Codex) remain evidence: never edit, delete, hide or minimize one. Resolving a
-  thread follows `CLAUDE.md` §4 *Resolving a thread*: the coordinator resolves
+  thread follows `CLAUDE.md` *Resolving a thread*: the coordinator resolves
   it only after verifying the fix on the current head and replying with the
   commit and evidence; otherwise it stays open. An upstream playbook's
   review-resolution steps never go beyond that rule. Merges follow the
-  canonical merge authority in `CLAUDE.md` §4.
+  standing routine-merge authorization in `CLAUDE.md` *Delivery authority*
+  and its exclusions.
 - **Delivery.** Keep Hone's `.github/pull_request_template.md` instead of
   replacing it with upstream headings. Preserve existing release records and
   one-watcher-per-head rules. Workflow adoption adds no new runtime release gate.

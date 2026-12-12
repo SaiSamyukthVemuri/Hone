@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 // service_role (Supabase's ALTER DEFAULT PRIVILEGES). A function granted to service_role
 // and not to authenticated is a service-role-only command, so every migration set must
 // revoke it from public, anon AND authenticated by name. The authenticated-only half of
-// this rule is tests/security/clinical-rpc-grant-guard.test.ts.
+// this rule is tests/security/clinical-rpc-grant-guard.test.ts. A function of neither shape
+// (granted to no role and not requiring auth.uid()) keeps every default unchecked.
 
 const MIG_DIR = join(process.cwd(), "supabase/migrations");
 const MUST_REVOKE = ["public", "anon", "authenticated"] as const;

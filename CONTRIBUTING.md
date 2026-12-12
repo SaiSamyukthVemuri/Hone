@@ -83,7 +83,7 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 
 - Migration number: take `next free` from `npm run migration:state`.
 - Strictly additive. Idempotent. `drop constraint if exists` before `add constraint`.
-- **Never apply a migration to production as part of a change or a merge.** A production apply needs the operator's explicit per-change authorization (CLAUDE.md §4 and §5) and is recorded in `docs/production/migration-state.json`. Code that reads a new column or table must not deploy before its migration is applied, or it produces a 500, so state that ordering in the PR and let the operator sequence the apply.
+- **Never apply a migration to production as part of a change or a merge.** A production apply needs the operator's explicit per-change authorization (CLAUDE.md *Delivery authority* and *Production*) and is recorded in `docs/production/migration-state.json`. Code that reads a new column or table must not deploy before its migration is applied, or it produces a 500, so state that ordering in the PR and let the operator sequence the apply.
 - For mixed `UPDATE` + `ALTER CONSTRAINT` migrations, post the row count from the `UPDATE` before applying the constraint (so the operator can see what got backfilled).
 
 ## Security review expectations
@@ -91,7 +91,7 @@ Reviewers should block a behavior-changing PR that leaves docs stale.
 - Server resolves `studio_id`, `client_id`, `appointment_id`, `practitioner_id` from the session or from token resolution. **Never trust those ids from the form.**
 - RLS posture: studio-member SELECT only on every studio-scoped table unless explicitly justified.
 - Service-role writes only from server actions or webhook routes. Never in a `"use client"` component.
-- `SECURITY DEFINER` functions must explicitly set `search_path = pg_catalog, pg_temp`. Grants: revoke EXECUTE by name from every role that must not call the function, then grant the caller (enforced by `tests/security/clinical-rpc-grant-guard.test.ts` and `tests/security/service-role-rpc-grant-guard.test.ts`).
+- `SECURITY DEFINER` functions must explicitly set `search_path = pg_catalog, pg_temp`. Grants: revoke EXECUTE by name from every role that must not call the function, then grant the caller (`tests/security/clinical-rpc-grant-guard.test.ts` checks functions that require `auth.uid()`; `tests/security/service-role-rpc-grant-guard.test.ts` checks functions granted to `service_role` and not `authenticated`; other functions are not checked).
 - Token routes are the prefixes in `lib/security/token-routes.ts`. Each gets noindex/no-referrer headers (`tests/lib/security/token-route-parity.test.ts`) and loads no analytics (`tests/lib/security/token-route-no-analytics.test.ts`).
 
 ## Payment review expectations
