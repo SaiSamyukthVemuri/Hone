@@ -40,7 +40,7 @@ const stoppedThenStarted = (stopOn: string, startOn: string): Keyword[] =>
 const send = (admin: SupabaseClient, sender: string, entryStamp: string | null = null) =>
   lookupPhoneWideSuppression(admin, TARGET, { scope: "waitlist_send", sender, entryStamp });
 
-describe("only a real START lifts a waitlist STOP, for the number it was sent to (Sam, 7 Dec; per number, Sam, 11 Dec)", () => {
+describe("only a real START lifts a waitlist STOP, for the number it was sent to; 0428 lifts none (Sam, 7 Dec; per number, Sam, 11 Dec)", () => {
   it("a STOP to the studio's number suppresses its waitlist texts until START reaches that number", async () => {
     expect(await send(fakeAdmin({ keywords: [{ sender: X, last_stop_at: T1, last_start_at: null, stop_stands: true }] }), X)).toEqual({
       ok: true,

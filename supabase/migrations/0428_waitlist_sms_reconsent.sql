@@ -26,6 +26,7 @@
 -- and the guard: no EXECUTE for anyone. The six service_role functions are revoked from all four roles by name and granted back to
 -- service_role only.
 -- ===========================================================================
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 
 begin;
 
