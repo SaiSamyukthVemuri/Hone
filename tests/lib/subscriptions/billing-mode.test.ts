@@ -151,7 +151,7 @@ describe("paid invoice provisioning", () => {
       id: "evt_a", type: "invoice.paid", created: 1_800_000_000, livemode: live,
       object: { id: "in_a", mode: null, client_reference_id: null, subscription: "sub_a", metadata: {} },
     };
-    const apply = vi.fn(async (_c: PaidInvoiceCommand) => "provisioned");
+    const apply = vi.fn<(command: PaidInvoiceCommand) => Promise<string>>(async () => "provisioned");
     const client = {
       constructEvent: () => evt,
       readInvoice: async () => invoice,

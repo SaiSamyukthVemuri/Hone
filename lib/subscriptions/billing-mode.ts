@@ -2,8 +2,7 @@ import type { SubscriptionEnv } from "./plans";
 
 export type BillingMode = "test" | "live";
 
-// The one place Hone subscription billing decides test or live: the configured secret key's prefix.
-// Anything else, including a restricted key or a missing key, fails closed.
+// Security: only the key prefix decides test or live; any other or missing key fails closed.
 export function billingMode(env: SubscriptionEnv): BillingMode {
   const key = env.HONE_BILLING_STRIPE_SECRET_KEY ?? "";
   if (key.startsWith("sk_test_")) return "test";
