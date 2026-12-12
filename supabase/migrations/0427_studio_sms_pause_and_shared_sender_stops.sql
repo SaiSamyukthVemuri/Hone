@@ -453,9 +453,27 @@ grant execute on function public.sms_legacy_stop_sender() to service_role;
 comment on function public.sms_legacy_stop_sender() is
   'HON-93 (0427). {sender}: the shared number the pre-stack STOPs were attributed to, or null before the operator names it. service_role only.';
 
+-- The once-per-sender carry marker (section 5): one row per sender and number whose move from the shared number has run.
+create table public.sms_shared_stop_carries (
+  sender_id    uuid        not null,
+  sender_e164  text        not null check (sender_e164 ~ '^\+[1-9][0-9]{7,14}$'),
+  created_at   timestamptz not null default pg_catalog.clock_timestamp(),
+  primary key (sender_id, sender_e164)
+);
+alter table public.sms_shared_stop_carries enable row level security;
+alter table public.sms_shared_stop_carries force row level security;
+revoke all on public.sms_shared_stop_carries from public, anon, authenticated, service_role;
+create trigger sms_shared_stop_carries_row_guard before update or delete on public.sms_shared_stop_carries
+  for each row execute function public.sms_platform_numbers_guard();
+create trigger sms_shared_stop_carries_truncate_guard before truncate on public.sms_shared_stop_carries
+  for each statement execute function public.sms_platform_numbers_guard();
+
 -- A studio whose own number has a keyword row (a STOP or START sent to it, or a STOP carried to it) never falls back to the shared
 -- number: STOP is per sending number, so a STOP to its own number would not block the shared one. A studio whose own number never
 -- sent or never received a keyword keeps the shared number while its approval is pending (review P1: no studio loses texting).
+-- A studio that has moved to its own number (a carry marker exists for any of its senders) never falls back either, even when that
+-- number lapses: a STOP sent to the shared number after the move is not carried at re-approval, so it must never have been possible
+-- (privacy P1, fail closed). While its own number is lapsed it sends no texts; email continues.
 create or replace function public.studio_sms_shared_fallback_refused(p_studio_id uuid)
 returns boolean
 language sql
@@ -467,6 +485,11 @@ as $$
     select 1
       from public.studio_sms_senders s
       join public.sms_keyword_events k on k.sender_e164 in (s.phone_number, s.claimed_phone_number)
+     where s.studio_id = p_studio_id)
+  or exists (
+    select 1
+      from public.studio_sms_senders s
+      join public.sms_shared_stop_carries c on c.sender_id = s.id
      where s.studio_id = p_studio_id);
 $$;
 revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from public;
@@ -475,7 +498,7 @@ revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from 
 revoke execute on function public.studio_sms_shared_fallback_refused(uuid) from service_role;
 grant execute on function public.studio_sms_shared_fallback_refused(uuid) to service_role;
 comment on function public.studio_sms_shared_fallback_refused(uuid) is
-  'HON-93 (0427). true when any number this studio holds has a keyword row, so its texts never fall back to the shared number. service_role only.';
+  'HON-93 (0427). true when any number this studio holds has a keyword row, or the studio has moved to its own number (a carry marker), so its texts never fall back to the shared number. service_role only.';
 
 -- ---------------------------------------------------------------------------
 -- 5. A STOP carries over when a studio moves from the shared number to its own (Sam, 11 Dec 2026)
@@ -494,20 +517,6 @@ comment on function public.studio_sms_shared_fallback_refused(uuid) is
 alter table public.sms_keyword_events drop constraint if exists sms_keyword_events_source_check;
 alter table public.sms_keyword_events add constraint sms_keyword_events_source_check
   check (source in ('twilio_inbound', 'legacy_row_opt_out', 'provider_21610', 'carried_from_shared'));
-
-create table public.sms_shared_stop_carries (
-  sender_id    uuid        not null,
-  sender_e164  text        not null check (sender_e164 ~ '^\+[1-9][0-9]{7,14}$'),
-  created_at   timestamptz not null default pg_catalog.clock_timestamp(),
-  primary key (sender_id, sender_e164)
-);
-alter table public.sms_shared_stop_carries enable row level security;
-alter table public.sms_shared_stop_carries force row level security;
-revoke all on public.sms_shared_stop_carries from public, anon, authenticated, service_role;
-create trigger sms_shared_stop_carries_row_guard before update or delete on public.sms_shared_stop_carries
-  for each row execute function public.sms_platform_numbers_guard();
-create trigger sms_shared_stop_carries_truncate_guard before truncate on public.sms_shared_stop_carries
-  for each statement execute function public.sms_platform_numbers_guard();
 
 create or replace function public.sms_carry_shared_stops(p_sender_id uuid)
 returns integer

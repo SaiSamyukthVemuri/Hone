@@ -578,6 +578,30 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
     }
     expect((await asRole("service_role", (q) => q(`select public.studio_sms_shared_fallback_refused($1) as r`, [C.studioId]))).rows[0]!.r).toBe(false);
   });
+  it.each([
+    ["never texted before the move", false],
+    ["texted before the move, with no STOP standing on the shared number", true],
+  ])("privacy P1: once moved with nothing to carry (%s), a lapsed own number never falls back to the shared number", async (_label, texted) => {
+    await inTx(async (q) => {
+      const s = texted ? C : N;
+      const refused = async () => (await q(`select public.studio_sms_shared_fallback_refused($1) as r`, [s.studioId])).rows[0]!.r as boolean;
+      const sh = await shared(q);
+      if (texted) await textedBefore(q, s);
+      expect(await refused()).toBe(false);
+      const own = await approve(q, s);
+      expect((await q(`select count(*)::int as n from public.sms_keyword_events where sender_e164 = $1`, [own.phone])).rows[0]!.n).toBe(0);
+      expect((await q(`select count(*)::int as n from public.sms_shared_stop_carries where sender_id = $1`, [own.id])).rows[0]!.n).toBe(1);
+      await setStatus(q, own.id, "pending");
+      expect((await q(`select * from public.resolve_approved_studio_sms_sender($1)`, [s.studioId])).rows).toHaveLength(0);
+      expect(await refused()).toBe(true);
+      const client = randomNanpTestNumber("555");
+      expect(await keyword(q, sh, client, "stop")).toBe("recorded");
+      expect(await refused()).toBe(true);
+      await setStatus(q, own.id, "verified");
+      expect((await q(`select * from public.resolve_approved_studio_sms_sender($1)`, [s.studioId])).rows).toHaveLength(1);
+      expect(await blocked(q, s, client, sh)).toBe(true);
+    });
+  });
   it("review P1 (order): while a pre-stack STOP has no sender, approving a studio's own number refuses and leaves no sender", async () => {
     await inTx(async (q) => {
       const sh = await shared(q);
