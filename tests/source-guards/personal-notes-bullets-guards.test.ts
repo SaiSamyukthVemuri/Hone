@@ -26,7 +26,9 @@ describe("personal-notes bullets — editor wiring", () => {
     const i = e.indexOf('name="private_warnings"');
     const pw = e.slice(i - 200, i + 300);
     expect(pw).not.toMatch(/onNotesKeyDown|notesRef|addBullet|onKeyDown/);
-    expect(e).toMatch(/open=\{false\}/);
+    expect(e).toMatch(/const \[warningsOpen, setWarningsOpen\] = useState\(false\)/);
+    expect(e).toMatch(/open=\{warningsOpen\}/);
+    expect(e.slice(e.indexOf("{warningsOpen && ("), i)).toMatch(/^\{warningsOpen && \(/);
   });
   it("reuses the existing action + the 20000 max unchanged", () => {
     expect(e).toMatch(/const MAX_NOTE_LENGTH = 20000/);

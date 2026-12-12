@@ -368,8 +368,8 @@ describe("client page mobile polish (PR #233)", () => {
   it("client header is compact on phones with paired actions", () => {
     const CLIENT_PAGE = read("app/(app)/clients/[id]/page.tsx");
     expect(CLIENT_PAGE).toMatch(/text-2xl font-semibold tracking-tight md:text-3xl/);
-    // Actions sit together in one row (stacked on phones).
-    expect(CLIENT_PAGE).toMatch(/flex flex-col gap-2 sm:flex-row sm:items-center/);
+    // Actions sit together in one wrapping cluster beside the name.
+    expect(CLIENT_PAGE).toMatch(/data-testid="client-profile-actions"\s*className="flex flex-wrap items-center gap-2/);
     expect(CLIENT_PAGE).toMatch(/\+ Log session/);
     expect(CLIENT_PAGE).toMatch(/<BookAppointment/);
     // The oversized centered button + detached booking block are gone.
