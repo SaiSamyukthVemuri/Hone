@@ -37,6 +37,7 @@
 -- ===========================================================================
 
 -- GUARD: a preamble refuses to run unless the hosted record_studio_sms_sender_registration is exactly the 0217 body (md5 of prosrc 865a1728f5cd78d2c79a7f90e7554d8c).
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 begin;
 set local lock_timeout = '5s';
 
