@@ -1,6 +1,12 @@
 {
   "pr": 2153,
   "runtime": true,
-  "migrations": ["supabase/migrations/0445_owner_subscription_notice_claim.sql"],
-  "release_receipt": "01-ops/2153-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0437_paid_signup_team_invitations_and_page_review.sql",
+    "supabase/migrations/0444_paid_signup_studio_country.sql",
+    "supabase/migrations/0445_owner_subscription_notice_claim.sql"
+  ],
+  "release_receipt": "01-ops/2153-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The notice cron route calls the claim command 0445 adds (and the change carries 0437 and 0444), so all three are applied before this change ships."
 }

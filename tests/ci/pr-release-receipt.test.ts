@@ -214,10 +214,10 @@ describe("G1: PR-time pending-release receipt", () => {
     ])("header: %s -> %s", (_n, sql, want) => {
       expect(declaresApplyFirst(sql)).toBe(want);
     });
-    it("the header rule matches exactly 0213, 0386, 0404, 0437, 0444 and 0454 among the repository's migrations", () => {
+    it("the header rule matches exactly 0213, 0386, 0404, 0437, 0444, 0445 and 0454 among the repository's migrations", () => {
       const dir = path.join(ROOT, "supabase/migrations");
       const hits = readdirSync(dir).filter((f) => f.endsWith(".sql") && declaresApplyFirst(readFileSync(path.join(dir, f), "utf8"))).map((f) => f.slice(0, 4));
-      expect(hits.filter((v) => v <= "0454")).toEqual(["0213", "0386", "0404", "0437", "0444", "0454"]);
+      expect(hits.filter((v) => v <= "0454")).toEqual(["0213", "0386", "0404", "0437", "0444", "0445", "0454"]);
     });
     it("every receipt in this checkout that declares deploy_before_apply agrees with its migration headers", () => {
       const dir = path.join(ROOT, "docs/production/pending-releases");
