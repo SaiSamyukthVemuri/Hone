@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, appendFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DOCS, isDocsPath } from "./docs-paths.mjs";
+import { GOLDEN_PATHS, goldenPathsFor } from "./golden-paths.mjs";
 import { scanTestDependencies } from "./test-dependencies.mjs";
 import { dbHelperReach, forwardClosure, reverseClosure } from "./import-graph.mjs";
 
@@ -165,6 +166,8 @@ export function classify(files, deps = dependenciesFor()) {
     webkit_surface: false,
     docs_consistency: false,
     docs_reader_tests: [],
+    golden_paths: [],
+    golden_db: false,
     changed_file_count: list.length,
     baselineRiskTier: "T3",
     riskReasons: [],
@@ -215,6 +218,12 @@ export function classify(files, deps = dependenciesFor()) {
     }
   }
 
+  out.golden_paths = goldenPathsFor(list);
+  for (const id of goldenPathsFor(list, { codeOnly: true })) {
+    const golden = GOLDEN_PATHS.find((p) => p.id === id);
+    if (golden.lane === "payment") out.payment = true;
+    if (golden.dbWrites) out.golden_db = true;
+  }
   if (out.ci_workflows) out.full_matrix_required = true;
 
   if (out.full_matrix_required) {

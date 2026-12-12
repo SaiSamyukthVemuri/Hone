@@ -51,6 +51,9 @@ const LATER_EDITS: Record<string, (inner: string) => string> = {
   "storage-photos": (s) => s.replace(EXTENDED_TERM, `(github.event_name != 'pull_request' && needs.changes.outputs.browser_run == 'true' && ${EXTENDED_TERM}) || needs.changes.outputs.storage_photos == 'true'`) + " || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-labels.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-privacy.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-upload-retry.spec.ts')",
   "webkit-hon-62": (s) => s.replace(EXTENDED_TERM, `(github.event_name != 'pull_request' && needs.changes.outputs.browser_run == 'true' && ${EXTENDED_TERM})`).replace("needs.changes.outputs.payment == 'true'", "needs.changes.outputs.webkit_surface == 'true'"),
 };
+const GOLDEN_DB_EDIT: Record<string, (inner: string) => string> = {
+  "db-integration": (s) => s.replace("needs.changes.outputs.database == 'true'", "needs.changes.outputs.database == 'true' || needs.changes.outputs.golden_db == 'true'"),
+};
 describe("CI-DRAFT-01 job conditions", () => {
   const base = baseCi();
   it("every Supabase-starting job is one of the gated heavy jobs (none missed)", () => {
@@ -70,6 +73,7 @@ describe("CI-DRAFT-01 job conditions", () => {
         expect(inner.split(EXTENDED_TERM).length - 1, `${job}: the base has exactly one extended term`).toBe(1);
         inner = LATER_EDITS[job](inner);
       }
+      if (GOLDEN_DB_EDIT[job]) inner = GOLDEN_DB_EDIT[job](inner);
       expect(ifLine(CI, job)).toBe(`\${{ ${VALIDATE_GATE} && github.event.pull_request.draft != true && ( ${inner} ) }}`);
     });
   }
@@ -106,7 +110,7 @@ const GREEN = {
   CHANGES_RESULT: "success", SHARD_RESULT: "skipped", RECORD_RESULT: "skipped",
   BROWSER_RUN: "false", FULL_MATRIX: "false", EXTENDED: "false", SHARDS: "[]",
   DOCS_ONLY: "false", PRODUCTION_RECORD: "false", DOCS_CONSISTENCY: "false",
-  IS_DRAFT: "true", DATABASE: "false", SECURITY: "false", PAYMENT: "false",
+  IS_DRAFT: "true", DATABASE: "false", GOLDEN_DB: "false", SECURITY: "false", PAYMENT: "false",
   MOBILE: "false", GOOGLE_CALENDAR: "false", BROWSER_SPECS: "",
 };
 function run(over: Record<string, string>) {
@@ -119,6 +123,7 @@ describe("CI-DRAFT-01 aggregator on a draft", () => {
   const needs: Array<[string, Record<string, string>]> = [
     ["application/browser (browser_run)", { BROWSER_RUN: "true", SHARDS: "[1]" }],
     ["database-only, every browser flag false", { DATABASE: "true" }],
+    ["golden-path DB-write proofs only", { GOLDEN_DB: "true" }],
     ["security-only", { SECURITY: "true" }],
     ["payment", { PAYMENT: "true" }],
     ["mobile", { MOBILE: "true" }],

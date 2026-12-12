@@ -240,6 +240,7 @@ export const BROWSER_GROUPS = {
   },
 };
 
+import { GOLDEN_PATHS, goldenPathsFor } from "./golden-paths.mjs";
 import { fileURLToPath } from "node:url";
 import { buildImportGraph, reachingEntries } from "./import-graph.mjs";
 
@@ -368,14 +369,29 @@ export function deriveGroupsFromGraph(file, root = REPO_ROOT) {
   return groups;
 }
 
+export function goldenGroups(files, root = REPO_ROOT) {
+  const out = new Map();
+  for (const id of goldenPathsFor(files, { codeOnly: true, root })) {
+    const p = GOLDEN_PATHS.find((x) => x.id === id);
+    if (p.lane !== "browser") continue;
+    const spec = p.e2e.replace(/^e2e\//, "");
+    const group = Object.entries(BROWSER_GROUPS).find(([, def]) => def.specs.includes(spec))?.[0];
+    if (!group) throw new Error(`golden path ${id}: ${p.e2e} is in no browser group. FIX: add it to a group in BROWSER_GROUPS.`);
+    if (!out.has(group)) out.set(group, `${group} <- golden path ${id}`);
+  }
+  return out;
+}
+
 export function selectBrowserGroups(files, opts = {}) {
   const list = (files ?? []).map((f) => f.trim()).filter(Boolean);
   if (list.length === 0) {
     return { groups: [EXTENDED], extended: true, reason: "no detectable diff: failing safe to extended coverage" };
   }
 
+  const golden = goldenGroups(list, opts.root ?? REPO_ROOT);
   const NON_BROWSER = [/^docs\//, /\.md$/, /^supabase\/migrations\//, /^tests\/(db|migrations|security|audits|scripts|ci)\//, VITEST_TEST_FILE];
   if (list.every((f) => NON_BROWSER.some((re) => re.test(f)))) {
+    if (golden.size > 0) return { groups: [...new Set([...golden.keys(), "smoke"])].sort(), extended: false, reason: [...golden.values()].join("; ") };
     return { groups: [], extended: false, reason: "docs / ledger / migration / unit-test-only, no browser coverage needed" };
   }
   const pathList = list.filter((f) => !VITEST_TEST_FILE.test(f));
@@ -419,6 +435,11 @@ export function selectBrowserGroups(files, opts = {}) {
         groups.add(g);
       }
     }
+  }
+
+  for (const [g, reason] of golden) {
+    if (!groups.has(g)) why.push(reason);
+    groups.add(g);
   }
 
   const unattributed = list.filter((f) => {

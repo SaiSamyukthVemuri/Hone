@@ -6,7 +6,9 @@ import {
   getAppointmentsForClient,
   getOwnerPractitionerId,
   getStudioTimezone,
+  getAppointmentAuditActions,
   seedFutureAppointmentAt,
+  sql,
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
@@ -14,6 +16,7 @@ test.describe.configure({ mode: "serial" });
 let seed: E2eSeed;
 let clientId: string;
 let firstAppointmentId: string;
+let sessionPath: string;
 test("core memory loop: booking to next-appointment memory", async ({
   page,
   browser,
@@ -123,8 +126,11 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(
       page.getByRole("link", { name: "Review appointment & billing" }),
     ).toHaveCount(0);
-    expect(firstAppointmentId).toBeTruthy();
-    expect(true).toBe(true);
+    await expect(page.getByTestId("finish-completion-status")).toHaveText(
+      "Available once the appointment has started",
+    );
+    await expect(page.getByTestId("mark-appointment-complete")).toBeDisabled();
+    sessionPath = new URL(page.url()).pathname;
   });
   await test.step("dashboard Today row knows the appointment is charted (PR #236)", async () => {
     await page.goto("/dashboard");
@@ -134,6 +140,40 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(
       page.getByText("Charted", { exact: true }).first(),
     ).toBeVisible();
+  });
+  await test.step("the charted appointment is completed from Finish appointment", async () => {
+    await sql(
+      `update public.appointments a
+          set starts_at = greatest(date_trunc('minute', now()) - interval '1 minute',
+                                   (date_trunc('day', now() at time zone s.timezone)) at time zone s.timezone),
+              ends_at   = greatest(date_trunc('minute', now()) - interval '1 minute',
+                                   (date_trunc('day', now() at time zone s.timezone)) at time zone s.timezone)
+                          + make_interval(mins => a.duration_minutes)
+         from public.studios s
+        where a.id = $1 and s.id = a.studio_id and a.status = 'confirmed'`,
+      [firstAppointmentId],
+    );
+    await page.goto(sessionPath);
+    await expect(page.getByTestId("finish-completion-status")).toHaveText(
+      "Ready to mark completed",
+      { timeout: 20_000 },
+    );
+    await page.getByTestId("mark-appointment-complete").click();
+    await page.getByTestId("confirm-dialog-confirm").click();
+    await expect(page.getByTestId("finish-completion-status")).toHaveText(
+      "Completed",
+      { timeout: 20_000 },
+    );
+    await expect(page.getByTestId("mark-appointment-complete")).toHaveCount(0);
+    const appointments = await getAppointmentsForClient(seed.studioId, clientId);
+    expect(
+      appointments.find((a) => a.id === firstAppointmentId)?.status,
+    ).toBe("completed");
+    expect(
+      (await getAppointmentAuditActions(firstAppointmentId)).filter(
+        (a) => a === "marked_complete",
+      ),
+    ).toHaveLength(1);
   });
   await test.step("book a second appointment for the same client", async () => {
     await seedFutureAppointmentAt(

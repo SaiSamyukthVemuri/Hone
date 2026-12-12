@@ -19,14 +19,12 @@ describe("A. collapse the Add settings block by default (no auto-open, no writes
   it("(#2/#3) opening and cancelling are pure state toggles — neither calls a server action", () => {
     expect(VIEW).toMatch(/onClick=\{\(\) => setAdding\(true\)\}/);
     expect(VIEW).toMatch(/onCancel=\{\(\) => setAdding\(false\)\}/);
-    expect(VIEW).not.toMatch(/createSessionBlockAction|createTreatmentAreaWithEntryAction/);
+    expect(VIEW).not.toMatch(/createTreatmentAreaWithEntryAction/);
   });
   it("(#4) saving still flows through the existing trusted create action (one block)", () => {
-    expect(FORM).toMatch(/createTreatmentAreaWithEntryAction|createSessionBlockAction/);
     const creates =
       FORM.match(/createTreatmentAreaWithEntryAction\(/g)?.length ?? 0;
-    const createsAlt = FORM.match(/createSessionBlockAction\(/g)?.length ?? 0;
-    expect(creates + createsAlt).toBeGreaterThanOrEqual(1);
+    expect(creates).toBeGreaterThanOrEqual(1);
   });
   it("(#5) existing blocks stay summarized + editable (unchanged)", () => {
     expect(VIEW).toMatch(/blocks\.map\(\(block\) => \(/);

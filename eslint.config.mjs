@@ -4,6 +4,7 @@ import { FlatCompat } from "@eslint/eslintrc";
 import { readFileSync } from "fs";
 import { readsPlugin } from "./scripts/eslint/no-dropped-read-error.mjs";
 import { commentsPlugin } from "./scripts/eslint/no-comments.mjs";
+import { goldenPlugin } from "./scripts/eslint/golden-one-owner.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -386,6 +387,12 @@ const eslintConfig = [
     files: ["{app,components,lib,scripts}/**/*.{ts,tsx,js,jsx,mjs,cjs}"],
     plugins: { "hone-comments": commentsPlugin },
     rules: { "hone-comments/no-comments": "error" },
+  },
+  {
+    files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "middleware.ts"],
+    plugins: { "hone-golden": goldenPlugin },
+    linterOptions: { reportUnusedDisableDirectives: "error" },
+    rules: { "hone-golden/one-owner": "error" },
   },
 ];
 
