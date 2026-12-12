@@ -348,6 +348,15 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
   Rolling the application back after `0208` is safe: the earlier application calls neither command. The ledger holds no body or phone number. The consent backfill's records are a separate, approved write, and consent evidence is write-once.
 - **`0210` writes no data either.** Rolling the SMS-04 application back is safe: the earlier application calls `0208`'s signup command, which `0210` leaves in place, and never calls the join-text claim. Turning the waitlist switch off stops join texts at once.
 
+### Rolling the application back over the texting stack (HON-93, deploy first)
+
+Every STOP keeps working in every direction: the stack's inbound route stamps every matching client row on every STOP, exactly as main does, so an older application refuses those clients. These limits remain. Each one leaves texting stricter, or needs the operator check named here before the rollback:
+
+- **Back to main (below #1941) after `0409`/`0410` are applied: row-consent rules return** (documented, not changed). Main reads only the client row: row consent and no row stamp means texts. Consent recorded only in the ledger (per purpose, per wording version) is not read. Before this rollback, the operator counts (read-only) the clients whose row shows consent but whose latest ledger consent covers fewer purposes than main would text. If any exist, turn the confirmation and reminder switches off for their studios first.
+- **START does not clear row stamps** (documented, fails closed). A START lifts the STOP in the ledger only. After a rollback to main, a client who sent START stays stopped there until they opt in again.
+- **Bookings taken by main during a rollback need a fresh opt-in afterwards** (documented, fails closed). Main records consent on the row only. Rolled forward, the stack reads such a consent as needing renewal, so those clients get email until they agree again on the renewal page.
+- **Below #1997 after `0427` is applied: the operator pause is not read** (documented, not changed). The older application does not call `studio_sms_pause_state`. Before this rollback, turn off every switch (§4) for each paused studio; a paused studio's switches stay off until it is unpaused.
+
 ## 8. Willow acceptance (real device, the Willow owner)
 
 - [ ] A 24h and a 2h reminder arrive for a real appointment, in Willow's local time, with a working manage link.
