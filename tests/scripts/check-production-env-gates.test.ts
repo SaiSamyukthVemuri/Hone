@@ -908,6 +908,12 @@ describe("HON-93: the shared notification number's allowlist must be set and wel
       expect(r.stdout + r.stderr).not.toContain("c0de");
     }
   });
+  it("PASSES with the runbook's well-formed \"no studio\" value, the supported way to stop every shared-number text", () => {
+    const r = run({ ...PRODUCTION_BASELINE, HONE_SMS_STUDIO_ALLOWLIST: "00000000-0000-0000-0000-000000000000" });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(readFileSync("docs/runbooks/sms-account-suspension.md", "utf8")).toContain("`00000000-0000-0000-0000-000000000000`");
+    expect(readFileSync("docs/runbooks/sms-account-suspension.md", "utf8")).not.toMatch(/set `HONE_SMS_STUDIO_ALLOWLIST` to empty/);
+  });
   it("is not checked off production", () => {
     expect(run({ VERCEL_ENV: "preview" }).status).toBe(0);
   });
