@@ -36,7 +36,7 @@
    - The tax covered so far is `round_half_up(amount refunded so far × sale tax / sale total)`.
    - This step's share is that figure minus what earlier steps already took, spread across the lines in proportion to the tax each line still has, using the same largest-remainder rule.
    - When the refunds reach the sale total, all the tax has been reversed. The tax reversed can never exceed what the sale carried, and the subtotal of a share is never negative.
-   - Not built yet: until a refund records its reversed tax and a reduced bill keeps its tax split, migration `0446` refuses a price reduction on a bill with tax recorded (`tax_reduction_unsupported`). Returning a payment without changing the price is still allowed. The tax reversal is tracked in Linear (HON-236).
+   - A price reduction of a taxed bill follows this rule from `0461` (HON-236; see 12 December 2026 below). Before `0461`, `0446` refuses one (`tax_reduction_unsupported`).
 5. **Which taxes apply.** A tax applies when its period covers the sale's tax date, with both the from and to dates counted, and the item is assigned to it. A date that cannot be read means no tax applies. Choosing which date counts as the tax date is up to the caller.
 6. **With no tax lines** the total is exactly the price minus the discount, which is today's behaviour.
 
@@ -63,3 +63,22 @@ What replaces it (migration `0442`):
 - Turning collection on stays an operator step for the pilot. There is no owner screen for it.
 - Collection can be turned on only when at least one service has a named tax.
 - Everything stays behind the `studio_taxes` per-studio rollout, which is off by default.
+
+## 12 December 2026: reversing tax when a taxed bill is reduced (HON-236, migration 0461)
+
+Sam's decisions of 11 December 2026, as built.
+
+- **The owner enters the total refunded, tax included** (option A). For an $80 visit at 10%, billed at $88, a reduction of $11 leaves a bill of $70 + $7 = $77 and records $1 of tax reversed.
+- **The breakdown is shown before confirming.** The refund form shows the pre-tax amount, the tax reversed and the total for a price reduction, and the bill it leaves. It is worked out with the engine (`computeRefundReversal`) from the recorded figures, and a database test proves the command records the same cents.
+- **The sale is the bill chain's first version**, the one `ensure_visit_bill` taxed. Its recorded total and tax, and so its recorded rate, decide every reversal; the studio's current rate is never read.
+- **Rule 4's running totals apply to the reductions of one visit.**
+  - A reduction's tax is `round_half_up(total reduced so far × sale tax / sale total)`, less the tax already reversed by earlier reductions that have not failed, kept between 0 and the tax still on the bill.
+  - The reduced bill version carries the split: its tax is the sale's tax less the tax reversed, and its pre-tax amount is the rest. It copies the sale's tax settings and tax date, and gets no tax line of its own. The sale's tax line is never edited.
+  - The refund records its share in `reversed_tax_cents`. 0432's guard keeps the reversals of one sale within the sale's tax; 0461 makes that guard count every version of the bill as the one sale.
+  - A full reduction reverses exactly the recorded tax. The pre-tax amounts reduced never add up to more than the recorded pre-tax amount.
+- **A failed card refund restores the bill and its split exactly**: the failed refund's reversal no longer counts, so the restored version's tax is what it was before.
+- **A payment reversal does not reverse tax.** The price is unchanged, the bill keeps its tax and its tax line, and `reversed_tax_cents` stays empty. Whether a reversal reopens a balance is `0394`'s rule and is not changed here.
+- **Tax is added on top for this release.** A database test proves tax-included pricing cannot be set up.
+- **Records first.** Receipts, statements, analytics and the QuickBooks export will read this recorded breakdown later; none of them computes its own.
+- `0446`'s `tax_reduction_unsupported` refusal and `visit_bill_supersede`'s taxed-bill refusal are removed. The app keeps its message for `tax_reduction_unsupported` until `0461` is applied.
+- Nothing is activated. Tax stays off for every studio, Willow included.
