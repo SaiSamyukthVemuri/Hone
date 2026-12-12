@@ -118,20 +118,20 @@ describe("the record, after the provider approved the code", () => {
   it("Sam 7 Dec: the stored wording names the studio AND its sending number", async () => {
     const t = token();
     const target = await reconsentCheckResolver(db, readStudio, NOW)({ capability: t, studioId: STUDIO });
-    expect(await reconsentPromote(db, readStudio, t, NOW)(target!)).toBe("verified");
+    expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target!)).toBe("verified");
     const wording = String(db.calls.find((c) => c.fn === "record_waitlist_sms_reconsent")!.args.p_wording_text);
     expect(wording).toContain("Glow Studio");
     expect(wording).toContain(SENDER_SHOWN);
     expect(wording.replace(/\D/g, "")).toContain(SENDER.slice(2));
     db.calls = [];
     db.senders = [];
-    expect(await reconsentPromote(db, readStudio, t, NOW)(target!)).toBe("refused");
+    expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target!)).toBe("refused");
     expect(db.calls.map((c) => c.fn)).not.toContain("record_waitlist_sms_reconsent");
   });
   it("stores the exact wording and version, and is the only thing an approval does", async () => {
     const t = token();
     const target = await reconsentCheckResolver(db, readStudio, NOW)({ capability: t, studioId: STUDIO });
-    expect(await reconsentPromote(db, readStudio, t, NOW)(target!)).toBe("verified");
+    expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target!)).toBe("verified");
     const rec = db.calls.find((c) => c.fn === "record_waitlist_sms_reconsent")!.args;
     expect(rec).toMatchObject({
       p_studio_id: STUDIO,
@@ -147,14 +147,45 @@ describe("the record, after the provider approved the code", () => {
     const target = { entryId: ENTRY, storedPhone: STORED };
     for (const r of ["used", "number_changed", "no_attempt", "stopped_since", "not_found", "no_sender", "sender_changed", "invalid_input"]) {
       db.record = r;
-      expect(await reconsentPromote(db, readStudio, t, NOW)(target), r).toBe("refused");
+      expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target), r).toBe("refused");
     }
     db.record = "not_liftable";
-    expect(await reconsentPromote(db, readStudio, t, NOW)(target)).toBe("unavailable");
+    expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target)).toBe("unavailable");
     db.record = "surprise";
-    expect(await reconsentPromote(db, readStudio, t, NOW)(target)).toBe("unavailable");
+    expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target)).toBe("unavailable");
     db.record = "recorded";
-    expect(await reconsentPromote(db, readStudio, t, NOW)({ entryId: ENTRY, storedPhone: "(604) 555-0100" })).toBe("refused");
+    expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)({ entryId: ENTRY, storedPhone: "(604) 555-0100" })).toBe("refused");
+  });
+});
+describe("review: the consent recorded names the number the page showed", () => {
+  it("a sending number changed between viewing the page and entering the code records nothing", async () => {
+    const t = token();
+    const target = await reconsentCheckResolver(db, readStudio, NOW)({ capability: t, studioId: STUDIO });
+    db.senders = [{ messaging_service_sid: `MG${"2".repeat(32)}`, phone_number: "+16045550199" }];
+    expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target!)).toBe("refused");
+    expect(db.calls.map((c) => c.fn)).not.toContain("record_waitlist_sms_reconsent");
+  });
+  it("the wording sent to 0428 is built from the number shown, so 0428's sender_changed check reads what the client saw", async () => {
+    const t = token();
+    const target = await reconsentCheckResolver(db, readStudio, NOW)({ capability: t, studioId: STUDIO });
+    expect(await reconsentPromote(db, readStudio, t, NOW, SENDER_SHOWN)(target!)).toBe("verified");
+    const call = db.calls.find((c) => c.fn === "record_waitlist_sms_reconsent")!;
+    expect(call.args.p_wording_text).toBe(waitlistSmsReconsentWording("Glow Studio", SENDER_SHOWN));
+  });
+  it("a confirm without the shown number is an out-of-date page, and checks no code", async () => {
+    let ran = 0;
+    const runCheck = (async () => (ran++, { ok: true })) as never;
+    for (const renderedSender of [undefined, null, ""]) {
+      expect(
+        await confirmWaitlistReconsentCode({ db, readStudio, headers: new Headers(), now: NOW, runCheck }, token(), {
+          ticked: true,
+          renderedVersion: WAITLIST_SMS_RECONSENT_VERSION,
+          renderedSender,
+          code: "123456",
+        }),
+      ).toEqual({ ok: false, reason: "stale_page" });
+    }
+    expect(ran).toBe(0);
   });
 });
 describe("the email link", () => {
@@ -181,7 +212,7 @@ describe("the email link", () => {
 });
 describe("the two steps", () => {
   const deps = () => ({ db, readStudio, headers: new Headers(), now: NOW });
-  const ok = { ticked: true, renderedVersion: WAITLIST_SMS_RECONSENT_VERSION };
+  const ok = { ticked: true, renderedVersion: WAITLIST_SMS_RECONSENT_VERSION, renderedSender: SENDER_SHOWN };
   it("an unticked box or an out-of-date page sends no code and records nothing", async () => {
     let ran = 0;
     const runStart = (async () => (ran++, { ok: true })) as never;
