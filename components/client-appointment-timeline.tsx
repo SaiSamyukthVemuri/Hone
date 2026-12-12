@@ -41,13 +41,13 @@ export function ClientAppointmentTimeline({
 }) {
   const nowMs = Date.now();
   const groups: Group[] = [
+    { key: "upcoming", heading: "Upcoming", hint: null, rows: [] },
     {
       key: "needsCharting",
       heading: "Needs charting",
       hint: "Past appointments without a session record yet. Charting from here links the session to the appointment.",
       rows: [],
     },
-    { key: "upcoming", heading: "Upcoming", hint: null, rows: [] },
     { key: "charted", heading: "History", hint: null, rows: [] },
     { key: "cancelled", heading: "Cancelled and no-shows", hint: null, rows: [] },
     { key: "noShow", heading: "No-show", hint: null, rows: [] },
@@ -68,17 +68,17 @@ export function ClientAppointmentTimeline({
   const nonEmpty = groups.filter((g) => g.rows.length > 0);
 
   return (
-    <section className="flex flex-col gap-3">
+    <section data-testid="client-appointment-timeline" className="grid gap-[13px]">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-medium">Appointments</h2>
-        <p className="text-xs text-neutral-500">
+        <h2 className="text-lg font-semibold tracking-tight text-fg">Appointments</h2>
+        <p className="text-xs text-fg-muted">
           {rows.length === 0
             ? "No appointments on file."
             : `${rows.length} ${rows.length === 1 ? "appointment" : "appointments"}`}
         </p>
       </div>
       {nonEmpty.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+        <div className="rounded-[7px] border border-dashed border-line-strong bg-surface-sunken px-5 py-8 text-sm text-fg-muted">
           When this client books, their appointments will show up here. You can
           chart from each row.
         </div>
@@ -105,30 +105,43 @@ function TimelineGroup({
   clientId: string;
   nowMs: number;
 }) {
+  const list = (
+    <ul className="mt-[9px] flex flex-col divide-y divide-line overflow-hidden rounded-[7px] border border-line bg-surface">
+      {group.rows.map((row) => (
+        <TimelineRow
+          key={row.id}
+          row={row}
+          bucket={group.key}
+          clientId={clientId}
+          nowMs={nowMs}
+        />
+      ))}
+    </ul>
+  );
+  if (group.key === "upcoming") {
+    return (
+      <div data-testid="appointment-group-upcoming">
+        <h3 className="sr-only">
+          {group.heading} ({group.rows.length})
+        </h3>
+        {list}
+      </div>
+    );
+  }
   const openByDefault = group.key === "needsCharting";
   return (
-    <details open={openByDefault} className="flex flex-col gap-2">
-      <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-2 pt-1 [&::-webkit-details-marker]:hidden">
-        <h3 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-          <span className="mr-1 text-neutral-400">▸</span>
+    <details open={openByDefault} data-testid={`appointment-group-${group.key}`} className="group/appt py-[9px]">
+      <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 text-[13px] font-medium text-fg-muted [&::-webkit-details-marker]:hidden">
+        <h3 className="text-[13px] font-medium">
+          <span aria-hidden className="mr-1 inline-block transition-transform group-open/appt:rotate-90">▸</span>
           {group.heading}
-          <span className="ml-2 text-neutral-400">({group.rows.length})</span>
+          <span className="ml-1">({group.rows.length})</span>
         </h3>
-        {group.hint && (
-          <p className="text-xs text-neutral-500">{group.hint}</p>
-        )}
       </summary>
-      <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-        {group.rows.map((row) => (
-          <TimelineRow
-            key={row.id}
-            row={row}
-            bucket={group.key}
-            clientId={clientId}
-            nowMs={nowMs}
-          />
-        ))}
-      </ul>
+      {group.hint && (
+        <p className="text-xs text-fg-muted">{group.hint}</p>
+      )}
+      {list}
     </details>
   );
 }
@@ -149,18 +162,18 @@ function TimelineRow({
   const startMs = new Date(row.starts_at).getTime();
   const isPast = Number.isFinite(startMs) && startMs <= nowMs;
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+    <li className="flex flex-wrap items-center justify-between gap-[14px] p-3">
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">
+        <div className="text-sm font-semibold text-fg">
           <FormattedDateTime iso={row.starts_at} />
           {row.ends_at && (
             <>
-              <span className="text-neutral-400"> to </span>
+              <span className="font-normal text-fg-muted"> to </span>
               <FormattedDateTime iso={row.ends_at} format="time" />
             </>
           )}
         </div>
-        <div className="text-xs text-neutral-500">
+        <div className="mt-0.5 text-xs text-fg-muted">
           {serviceLabel}
           {modalitySuffix}
           <StatusBadge bucket={bucket} isPast={isPast} />
@@ -236,7 +249,7 @@ function StatusBadge({
   const v = variants[bucket];
   return (
     <span
-      className={`ml-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider ${v.classes}`}
+      className={`ml-2 inline-flex items-center rounded-full px-2 py-[3px] text-[11px] font-medium ${v.classes}`}
     >
       {v.label}
     </span>

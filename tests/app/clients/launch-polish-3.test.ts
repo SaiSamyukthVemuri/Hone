@@ -42,7 +42,11 @@ describe("6. Messages tab", () => {
     expect(TABBAR).toMatch(/\{ value: "messages", label: "Messages" \}/);
     const overview = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
     expect(overview).not.toMatch(/<PortalMessagesCard/);
-    expect(PAGE.slice(PAGE.indexOf('{activeTab === "messages"'))).toMatch(/<PortalMessagesCard/);
+    expect(PAGE).not.toMatch(/<PortalMessagesCard/);
+    const messagesBlock = PAGE.slice(PAGE.indexOf('{activeTab === "messages"'));
+    expect(messagesBlock).toMatch(/^\{activeTab === "messages" && \(\s*<MessagesTab/);
+    const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/MessagesTab.tsx", "utf8");
+    expect(tab).toMatch(/<PortalMessagesCard \{\.\.\.portalMessages\} \/>/);
   });
 });
 describe("7. overview order", () => {

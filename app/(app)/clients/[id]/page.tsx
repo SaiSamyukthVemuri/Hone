@@ -13,15 +13,9 @@ import {
   type ClinicalSummaryBlock,
   type LastSessionSummary,
 } from "@/lib/sessions/clinical-summary";
-import {
-  AreaSummaries,
-  FromLastVisitForToday,
-  hasFromLastVisitContent,
-} from "@/components/last-session-summary";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
 import { LastVisitCard } from "@/components/last-visit-card";
 import { ImportedTreatmentMemoryPanel, RememberToday } from "@/components/before-today-card";
-import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { buildBeforeToday } from "@/lib/sessions/before-today";
 import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-memory";
 import { attachStructuredAreas } from "@/lib/supabase/queries";
@@ -39,16 +33,9 @@ import {
   sessionPerformerName,
 } from "@/lib/supabase/queries";
 import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-notice";
-import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
-import { SessionTimeline } from "@/components/session-timeline";
-import {
-  ElectrolysisEntryRow,
-  LaserEntryRow,
-} from "@/components/entry-row";
 import { ClientPinnedNotesCard } from "@/components/client-pinned-notes-card";
 import { TreatmentPlansCard } from "@/components/treatment-plans-card";
-import { FormattedDateTime } from "@/components/formatted-date-time";
 import { getActiveServices } from "@/lib/booking/queries";
 import { formatLocalDateLabel, resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
 import {
@@ -83,7 +70,6 @@ import {
   getTreatmentTimeByArea,
   getTreatmentGoal,
 } from "@/lib/treatment-time/queries";
-import { TreatmentTimeCard } from "@/components/treatment-time-card";
 import { upsertTreatmentGoalAction } from "./treatment-time-actions";
 import { ProfileTabBar } from "@/components/profile-tab-bar";
 import { sanitizeAppointmentReturnTo } from "@/lib/nav/appointment-return";
@@ -143,6 +129,7 @@ import { loadBillingTabView } from "./_profile/tabs/billing-data";
 import { PhotosTab } from "./_profile/tabs/PhotosTab";
 import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
+import { SessionsTab } from "./_profile/tabs/SessionsTab";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { summarizeConsent } from "@/lib/consent/signature-status";
@@ -955,7 +942,14 @@ export default async function ClientCheatSheetPage({
           fitzpatrickConfirmed={fitzpatrickConfirmed}
           fitzpatrickSelfReported={fitzpatrickSelfReported}
           clinicalNotes={clinicalNotesSummary}
-          consentTemplates={consentTemplatesAll.filter((t) => t.status === "active")}
+          consentTemplates={consentTemplatesAll
+            .filter((t) => t.status === "active")
+            .map((t) => ({
+              id: t.id,
+              title: t.title,
+              form_type: t.form_type,
+              version: t.version,
+            }))}
           latestSignatures={consentLatestSignatures}
           consentUnavailable={consentTemplatesUnavailable}
           nowMs={visitNowMs}
@@ -963,116 +957,30 @@ export default async function ClientCheatSheetPage({
       )}
 
       {activeTab === "sessions" && (
-        <>
-          <TreatmentTimeCard
-            clientId={client.id}
-            totals={treatmentTotals}
-            breakdown={treatmentByArea}
-            goal={treatmentGoal}
-            upsertGoalAction={upsertTreatmentGoalAction}
-          />
-
-          <section className="flex flex-col gap-3">
-            <h2 className="text-lg font-medium">Last treatment</h2>
-            {clinicalHistoryUnavailable ? (
-              <ClinicalUnavailableNotice testId="sessions-last-treatment-unavailable" />
-            ) : lastTreatment ||
-              (preClientWatchPlan &&
-                hasFromLastVisitContent(preClientWatchPlan)) ? (
-              <div className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-                {lastTreatment ? (
-                  <>
-                    <div className="flex flex-wrap items-baseline justify-between gap-3">
-                      <div>
-                        <div className="text-sm font-medium">
-                          <FormattedDateTime iso={lastTreatment.started_at} />
-                        </div>
-                        <div className="text-xs text-neutral-500">
-                          {lastTreatment.modality}
-                          {lastTreatmentPerformer && ` · ${lastTreatmentPerformer}`}
-                          {isOwner && lastTreatment.price_paid_cents != null &&
-                            ` · Session price ${formatPrice(lastTreatment.price_paid_cents)}`}
-                        </div>
-                        {lastTreatment.id !== newestSession?.id && (
-                          <p className="mt-1 text-xs text-neutral-500">
-                            Most recent charted treatment. A newer session has no
-                            treatment details yet.
-                          </p>
-                        )}
-                      </div>
-                      <PendingLink
-                        href={`/clients/${client.id}/sessions/${lastTreatment.id}`}
-                        pendingLabel="Opening session…"
-                        className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-xs font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
-                      >
-                        Open session
-                      </PendingLink>
-                    </div>
-                    {lastTreatmentSummary &&
-                    lastTreatmentSummary.areas.length > 0 ? (
-                      <div className="mt-3">
-                        <AreaSummaries summary={lastTreatmentSummary} />
-                      </div>
-                    ) : (
-                      <LastSessionEntries
-                        modality={lastTreatment.modality}
-                        electrolysisEntries={lastTreatment.electrolysis_entries}
-                        laserEntries={lastTreatment.laser_entries}
-                      />
-                    )}
-                  </>
-                ) : (
-                  <p className="text-sm text-neutral-500">No charted treatments yet.</p>
-                )}
-                {preClientWatchPlan &&
-                  hasFromLastVisitContent(preClientWatchPlan) && (
-                    <div className="-mx-5 -mb-5 mt-4">
-                      <FromLastVisitForToday
-                        summary={preClientWatchPlan}
-                        attached
-                      />
-                    </div>
-                  )}
-              </div>
-            ) : (
-              <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
-                No charted treatments yet.
-              </div>
-            )}
-          </section>
-
-          <ClientAppointmentTimeline
-            clientId={client.id}
-            rows={appointmentTimeline}
-          />
-
-          {(() => {
-            const walkIns = sessions.filter(
-              (sess) => !!sess && sess.appointment_id == null,
-            );
-            if (walkIns.length === 0) return null;
-            return (
-              <details className="flex flex-col gap-3">
-                <summary className="cursor-pointer [&::-webkit-details-marker]:hidden">
-                  <h2 className="inline text-lg font-medium">
-                    <span className="mr-1 text-sm text-neutral-400">▸</span>
-                    Sessions without an appointment
-                    <span className="ml-2 text-sm font-normal text-neutral-500">
-                      ({walkIns.length})
-                    </span>
-                  </h2>
-                </summary>
-                <div className="mt-3">
-                  <SessionTimeline
-                    clientId={client.id}
-                    sessions={walkIns}
-                    practitioners={attributionRoster}
-                  />
-                </div>
-              </details>
-            );
-          })()}
-        </>
+        <SessionsTab
+          clientId={client.id}
+          email={client.email}
+          isOwner={isOwner}
+          formatPrice={formatPrice}
+          treatmentTime={{
+            clientId: client.id,
+            totals: treatmentTotals,
+            breakdown: treatmentByArea,
+            goal: treatmentGoal,
+            upsertGoalAction: upsertTreatmentGoalAction,
+          }}
+          clinicalHistoryUnavailable={clinicalHistoryUnavailable}
+          lastTreatment={lastTreatment}
+          lastTreatmentPerformer={lastTreatmentPerformer}
+          lastTreatmentSummary={lastTreatmentSummary}
+          newestSessionId={newestSession?.id ?? null}
+          preClientWatchPlan={preClientWatchPlan}
+          appointmentTimeline={appointmentTimeline}
+          walkIns={sessions.filter(
+            (sess) => !!sess && sess.appointment_id == null,
+          )}
+          attributionRoster={attributionRoster}
+        />
       )}
 
       {activeTab === "notes" && (
@@ -1223,51 +1131,6 @@ function ClinicalCautionBox({ text, bare = false }: { text: string; bare?: boole
       <h2 className="text-[13px] font-semibold text-rose-800 dark:text-rose-300">Clinical caution · Allergies</h2>
       <p className="mt-1.5 whitespace-pre-wrap text-sm text-rose-900 dark:text-rose-100">{text}</p>
     </section>
-  );
-}
-
-function LastSessionEntries({
-  modality,
-  electrolysisEntries,
-  laserEntries,
-}: {
-  modality: "electrolysis" | "laser";
-  electrolysisEntries: import("@/lib/types/database").ElectrolysisEntry[];
-  laserEntries: import("@/lib/types/database").LaserEntry[];
-}) {
-  if (modality === "electrolysis") {
-    if (electrolysisEntries.length === 0) {
-      return null;
-    }
-    const sorted = [...electrolysisEntries].sort(
-      (a, b) =>
-        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-    );
-    return (
-      <ul className="mt-4 flex flex-col gap-2">
-        {sorted.map((e) => (
-          <li key={e.id}>
-            <ElectrolysisEntryRow entry={e} />
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  if (laserEntries.length === 0) {
-    return null;
-  }
-  const sorted = [...laserEntries].sort(
-    (a, b) =>
-      new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-  );
-  return (
-    <ul className="mt-4 flex flex-col gap-2">
-      {sorted.map((e) => (
-        <li key={e.id}>
-          <LaserEntryRow entry={e} />
-        </li>
-      ))}
-    </ul>
   );
 }
 

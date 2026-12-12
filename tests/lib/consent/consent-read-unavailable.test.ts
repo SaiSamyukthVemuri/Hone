@@ -87,7 +87,9 @@ describe("portal and page wiring (source pins)", () => {
     expect(settings.indexOf('practitioner.role !== "owner"')).toBeGreaterThan(-1);
     expect(settings.indexOf('practitioner.role !== "owner"')).toBeLessThan(settings.indexOf("checkConsentTemplatesForStudio("));
     expect(profile).toMatch(/needsConsent\s*\?\s*checkConsentTemplatesForStudio\(/);
-    expect(profile).toContain("unavailable={consentTemplatesUnavailable}");
+    // The consent card moved into HealthTab; page.tsx hands it the same unavailable flag.
+    expect(profile).toContain("consentUnavailable={consentTemplatesUnavailable}");
+    expect(readFileSync("app/(app)/clients/[id]/_profile/tabs/HealthTab.tsx", "utf8")).toContain("unavailable={consentUnavailable}");
   });
 });
 describe("staff profile: pending portal tasks never read as 'nothing pending' when consent is unknown", () => {
