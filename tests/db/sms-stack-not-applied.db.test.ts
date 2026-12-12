@@ -85,7 +85,7 @@ const probe = async (fn: string, args: Record<string, unknown>) => (await admin.
 // The real answer for a name that is not in the chain, re-keyed to the stack function it stands for: PostgREST builds the message from the
 // called name and the sorted argument names alone, and a fuzzy hint names another function without an argument list.
 const rekey = (e: { code: string; message: string; hint: string | null }, from: string, to: string) => ({
-  ...e, message: e.message.replace(`public.${from}(`, `public.${to}(`), hint: e.hint,
+  ...e, message: e.message.replace(`public.${from}(`, `public.${to}(`).replace(`public.${from} without parameters`, `public.${to} without parameters`), hint: e.hint,
 });
 async function drop0409And0410(q: UserQuery) {
   await q(
@@ -96,6 +96,8 @@ async function drop0409And0410(q: UserQuery) {
        end loop; end $$`,
   );
 }
+// #1997's consent write steps down to 0409's form only for a booking, so the not-applied read is proved with that source.
+const BOOKING = { source: "public_booking" as const };
 const ARGS_1941: Record<string, Record<string, unknown>> = {
   sms_send_permission_facts: { p_studio_id: null, p_phone: "+16475550123" },
   record_sms_keyword: { p_sender: "+16045550100", p_phone: "+16475550123", p_kind: "stop", p_message_sid: "SMprobe" },
@@ -137,7 +139,7 @@ describe("every chain (CI): before 0409/0410, built in a rolled-back transaction
       expect(await readSmsPermissionFacts(db, null, "+16475550123")).toEqual({ ok: false, notApplied: true });
       expect(await recordSmsKeyword(db, { sender: "+16045550100", phone: "+16475550123", kind: "stop", messageSid: "SMnotapplied" })).toBe("not_applied");
       expect(
-        await recordSmsConsent(db, { studioId: S.studioId, clientId: randomUUID(), agreedPhone: "+16475550123", purposes: ["appointment_reminders"], wordingText: "x", wordingVersion: "x" }),
+        await recordSmsConsent(db, { studioId: S.studioId, clientId: randomUUID(), agreedPhone: "+16475550123", purposes: ["appointment_reminders"], wordingText: "x", wordingVersion: "x", ...BOOKING }),
       ).toMatchObject({ ok: false, notApplied: true });
     });
   });
