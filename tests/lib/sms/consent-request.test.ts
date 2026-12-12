@@ -58,7 +58,6 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_APP_ORIGIN = "https://app.example.test";
 });
 const paused = async () => "needs_renewed_consent" as const;
-const noGrace = async () => false;
 describe("the practitioner's request", () => {
   it("is refused on the SERVER unless the client is in a paused state with no standing STOP (Privacy C.2 item 2)", async () => {
     const sent: unknown[] = [];
@@ -182,7 +181,7 @@ describe("the practitioner's request", () => {
   it("emails the client a link naming the studio, and writes nothing", async () => {
     const admin = fakeAdmin({ client: client() });
     const sent: Array<{ to: string; subject: string; text: string; html: string; studioIdentity?: unknown }> = [];
-    const r = await issueSmsConsentRequest(admin, { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state: paused, grace: noGrace });
+    const r = await issueSmsConsentRequest(admin, { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state: paused });
     expect(r).toEqual({ ok: true });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.to).toBe("client@example.test");
@@ -206,49 +205,26 @@ describe("the practitioner's request", () => {
 describe("the email's wording, chosen per client when it is sent (Sam, 6 Dec 2026)", () => {
   const RENEWAL_LINE_2 = "The wording of their texting agreement has changed, so they are asking you to agree again before any more texts are sent.";
   const FRESH_LINE_2 = "They need your agreement to text you under their current wording before any more texts are sent.";
-  const GRACE_LINE_2 = "They need your agreement to text you under their current wording.";
   const PAUSED_LINE_4 = "Nothing changes unless you agree. Until then, appointment messages come by email. The link expires in 14 days.";
-  const GRACE_LINE_4 = "Your appointment texts continue for a limited time. Nothing changes unless you agree. The link expires in 14 days.";
-  const issue = async (state: () => Promise<"needs_renewed_consent" | "needs_fresh_consent">, grace: () => Promise<boolean>) => {
+  const issue = async (state: () => Promise<"needs_renewed_consent" | "needs_fresh_consent">) => {
     const sent: Array<{ text: string; html: string }> = [];
-    const r = await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state, grace });
+    const r = await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send: async (m) => (sent.push(m), { ok: true }), state });
     expect(r).toEqual({ ok: true });
     return sent[0]!;
   };
   const lines = (m: { text: string }) => m.text.split("\n\n");
-  it("on the renewal list (an earlier recorded wording), not on the grace: the shipped wording", async () => {
-    const m = await issue(paused, noGrace);
+  it("on the renewal list (an earlier recorded wording): the shipped wording", async () => {
+    const m = await issue(paused);
     expect(lines(m)[1]).toBe(RENEWAL_LINE_2);
     expect(lines(m)[3]).toBe(PAUSED_LINE_4);
     expect(m.text).not.toMatch(/continue/i);
   });
-  it("no recorded wording, not on the grace: never says the wording 'has changed' (it was never recorded), and promises no texts", async () => {
-    const m = await issue(async () => "needs_fresh_consent", noGrace);
+  it("no recorded wording: never says the wording 'has changed' (it was never recorded), and promises no texts", async () => {
+    const m = await issue(async () => "needs_fresh_consent");
     expect(lines(m)[1]).toBe(FRESH_LINE_2);
     expect(lines(m)[3]).toBe(PAUSED_LINE_4);
     expect(m.text).not.toMatch(/has changed|continue/i);
     expect(m.html).not.toMatch(/has changed|continue/i);
-  });
-  it("on the grace (the shared whole gate sends one of its appointment texts as a grace send): Privacy's lines 2 and 4, and no date", async () => {
-    for (const state of [paused, async () => "needs_fresh_consent" as const]) {
-      const m = await issue(state, async () => true);
-      expect(lines(m)[1]).toBe(GRACE_LINE_2);
-      expect(lines(m)[3]).toBe(GRACE_LINE_4);
-      expect(m.html).toContain("Your appointment texts continue for a limited time.");
-      expect(m.text).not.toMatch(/has changed|through|\b20\d\d\b/);
-    }
-  });
-  it("a failed grace read promises nothing", async () => {
-    const m = await issue(paused, async () => {
-      throw new Error("read failed");
-    });
-    expect(m.text).not.toMatch(/continue/i);
-  });
-  it("the grace is read through the chart's whole-gate check with the studio's own switches, for the client being emailed", () => {
-    const src = readFileSync("lib/sms/consent-request.ts", "utf8");
-    const body = src.slice(src.indexOf("export async function issueSmsConsentRequest"));
-    expect(body).toMatch(/readClientTextConsent\(db as never, gateStudio\(args\.studio\), c\)\)\.graceUntil !== null/);
-    expect(body.indexOf("args.grace ??")).toBeLessThan(body.indexOf("smsConsentRequestEmail("));
   });
 });
 describe("the client's own confirmation", () => {
@@ -258,24 +234,9 @@ describe("the client's own confirmation", () => {
     expect(r).toMatchObject({ ok: true, studioDisplayName: "Glow Studio" });
     expect(JSON.stringify(r)).not.toContain("6045550123");
   });
-  it("on grace when the page is opened, it carries the grace's last day in the studio's time zone; otherwise none (Sam, 6 Dec)", async () => {
-    const until = new Date("2027-02-08T05:00:00Z");
-    const seen: unknown[] = [];
-    const onGrace = async (s: unknown, c: unknown) => (seen.push([s, c]), until);
-    const r = await loadSmsConsentRequest(fakeAdmin({ client: client(), studio: { ...STUDIO, timezone: "America/Toronto" } }), token(), NOW, onGrace);
-    expect(r).toMatchObject({ ok: true, graceLastDay: "February 7, 2027" });
-    expect(seen[0]).toMatchObject([{ id: STUDIO.id }, { id: CLIENT_ID, phone: "(604) 555-0123" }]);
-    expect(await loadSmsConsentRequest(fakeAdmin({ client: client() }), token(), NOW, async () => null)).toMatchObject({ ok: true, graceLastDay: null });
-  });
-  it("by default the page reads the grace through the chart's whole-gate check, at the moment it is opened", () => {
-    const lib = readFileSync("lib/sms/consent-request.ts", "utf8");
-    expect(lib).toContain("grace: GraceReader = async (studio, c) => (await readClientTextConsent(db as never, gateStudio(studio), c)).graceUntil");
-    expect(readFileSync("app/text-consent/[token]/page.tsx", "utf8")).toContain("loadSmsConsentRequest(createAdminClient(), token, new Date())");
-  });
-  it("the page shows the grace's last day only while on grace; otherwise the shipped intro is unchanged", () => {
+  it("the page has one intro, and promises no continuing texts (option A: no grace window)", () => {
     const page = readFileSync("app/text-consent/[token]/page.tsx", "utf8");
-    expect(page).toContain("Your appointment texts continue through {loaded.graceLastDay}. After that they stop, and appointment messages come by email, until you tick the box and save.");
-    expect(page).toContain("{loaded.graceLastDay ? (");
+    expect(page).not.toMatch(/graceLastDay|continue through/);
     expect(page).toMatch(/has changed, so they are asking you to agree again\. Nothing changes unless you tick the box and save; until then, appointment\s+messages come by email\./);
   });
   it("a link whose number no longer matches the file, an expired or a forged link loads nothing and names no studio", async () => {

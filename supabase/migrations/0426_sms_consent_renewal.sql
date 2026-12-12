@@ -8,8 +8,8 @@
 --
 --   1. sms_send_permission_facts reports, per consent purpose, `last_version`: the wording version of that purpose's LATEST row. 0423's body
 --      is otherwise unchanged (tests/migrations/sms-consent-renewal-0426.test.ts pins "unchanged" against 0423's text).
---   2. sms_consent_events.source accepts 'practitioner_requested' beside 'public_booking': the client's own submit on a signed, expiring
---      link their practitioner sent. A practitioner never records consent for a client; the row is written only by the client's submit.
+--   2. sms_consent_events.source accepts 'practitioner_requested' beside 'public_booking' and 0409's 'legacy_client_row' (option A, kept):
+--      the client's own submit on a signed, expiring link their practitioner sent. A practitioner never records consent for a client; the row is written only by the client's submit.
 --   3. record_sms_consent takes the source as an explicit argument. The 6-argument form is DROPPED, not left as an overload, so no caller can
 --      write a row without naming its source. Still service_role only.
 --   4. sms_help_studio_for_number: what a HELP reply to a studio's number may say (Privacy addenda C.5 and D). 0191 revoked every
@@ -27,7 +27,7 @@ set local lock_timeout = '5s';
 -- 1. The source check, under 0409's stored (column-derived) name
 -- ---------------------------------------------------------------------------
 alter table public.sms_consent_events drop constraint if exists sms_consent_events_source_check;
-alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'practitioner_requested'));
+alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'legacy_client_row', 'practitioner_requested'));
 
 -- ---------------------------------------------------------------------------
 -- 2. record_sms_consent with an explicit source (0409's body otherwise)

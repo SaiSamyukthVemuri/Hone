@@ -4,7 +4,7 @@ import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ledgerPhoneArgs } from "./phone-hash";
 import { resolveStudioSmsSender } from "./studio-sender";
-import { legacyConsentGrace } from "./legacy-consent-grace";
+import { smsStackObjectAbsent } from "./stack-objects";
 import {
   SMS_CONSENT_PURPOSES,
   rowStopStands,
@@ -18,7 +18,7 @@ import {
 } from "./consent-ledger";
 
 
-export type FactsRead = { ok: true; facts: SmsPermissionFacts } | { ok: false };
+export type FactsRead = { ok: true; facts: SmsPermissionFacts } | { ok: false; notApplied?: true };
 
 export async function readSmsPermissionFacts(
   admin: SupabaseClient,
@@ -36,7 +36,7 @@ export async function readSmsPermissionFacts(
       p_phone_hashes: hashes.args.p_phone_hashes,
       p_key_ids: hashes.args.p_key_ids,
     });
-    if (error) return { ok: false };
+    if (error) return smsStackObjectAbsent(error, "sms_send_permission_facts") ? { ok: false, notApplied: true } : { ok: false };
     const facts = parseSmsPermissionFacts(data);
     if (!facts || facts.keyringGap === true) return { ok: false };
     return { ok: true, facts };
@@ -45,7 +45,7 @@ export async function readSmsPermissionFacts(
   }
 }
 
-export type AppointmentSmsPermission = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
+export type AppointmentSmsPermission = { ok: true; notApplied?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
 
 export function appointmentSendVerdict(
   facts: SmsPermissionFacts,
@@ -54,15 +54,12 @@ export function appointmentSendVerdict(
     purpose: SmsConsentPurpose;
     sender: string | null;
     rowStopAt: string | null;
-    rowConsentAt: string | null;
-    now?: Date;
   },
 ) {
   return smsSendVerdict(facts, {
     purpose: input.purpose,
     sender: input.sender,
     rowStopAt: input.rowStopAt,
-    legacyGrace: legacyConsentGrace(process.env, input.studioId, input.now ?? new Date(), input.rowConsentAt),
   });
 }
 
@@ -80,17 +77,21 @@ export async function checkAppointmentSmsPermission(
 ): Promise<AppointmentSmsPermission> {
   const purpose = purposeForSmsType(input.smsType);
   const read = await readSmsPermissionFacts(admin, input.studioId, input.phone, input.rowStopAt ?? null);
+  // Constraint: before 0410 is applied, production's rule; a row STOP stamp still refuses.
   const verdict: AppointmentSmsPermission = !read.ok
-    ? { ok: false, reason: "permission_read_failed" }
+    ? read.notApplied
+      ? input.rowStopAt
+        ? { ok: false, reason: "stopped" }
+        : { ok: true, notApplied: true }
+      : { ok: false, reason: "permission_read_failed" }
     : appointmentSendVerdict(read.facts, {
         studioId: input.studioId,
         purpose,
         sender: input.sender === undefined ? null : input.sender,
         rowStopAt: input.rowStopAt ?? null,
-        rowConsentAt: input.rowConsentAt,
       });
   const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
-  if (verdict.ok && verdict.grace) console.log(JSON.stringify({ event: "sms_legacy_consent_grace_send", ...line }));
+  if (verdict.ok && verdict.notApplied) console.log(JSON.stringify({ event: "sms_stack_not_applied_send", ...line }));
   if (!verdict.ok) console.log(JSON.stringify({ event: "sms_send_permission_skip", reason: verdict.reason, ...line }));
   return verdict;
 }
@@ -100,12 +101,12 @@ export async function ledgerAnyStopExists(
   phone: string,
 ): Promise<{ ok: true; stopped: boolean } | { ok: false }> {
   const read = await readSmsPermissionFacts(admin, null, phone);
-  if (!read.ok) return { ok: false };
+  if (!read.ok) return read.notApplied ? { ok: true, stopped: false } : { ok: false };
   if (!read.facts.phone) return { ok: true, stopped: false };
   return { ok: true, stopped: read.facts.keywords.some((k) => k.lastStopAt !== null) };
 }
 
-export type KeywordRecord = "recorded" | "restored" | "duplicate" | "nothing_to_stop" | "noop" | "error";
+export type KeywordRecord = "recorded" | "restored" | "duplicate" | "nothing_to_stop" | "noop" | "not_applied" | "error";
 const KEYWORD_RECORDS: ReadonlySet<string> = new Set(["recorded", "restored", "duplicate", "nothing_to_stop", "noop"]);
 
 export async function recordSmsKeyword(
@@ -122,7 +123,7 @@ export async function recordSmsKeyword(
       p_message_sid: input.messageSid,
       ...hashes.args,
     });
-    if (error) return "error";
+    if (error) return smsStackObjectAbsent(error, "record_sms_keyword") ? "not_applied" : "error";
     return typeof data === "string" && KEYWORD_RECORDS.has(data) ? (data as KeywordRecord) : "error";
   } catch {
     return "error";
@@ -140,7 +141,7 @@ export async function recordSmsConsent(
     wordingVersion: string;
     source: "public_booking" | "practitioner_requested";
   },
-): Promise<{ ok: true; rows: number } | { ok: false; code: string | null }> {
+): Promise<{ ok: true; rows: number } | { ok: false; code: string | null; notApplied?: true }> {
   try {
     const { data, error } = await admin.rpc("record_sms_consent", {
       p_studio_id: input.studioId,
@@ -151,7 +152,9 @@ export async function recordSmsConsent(
       p_wording_version: input.wordingVersion,
       p_source: input.source,
     });
-    if (error) return { ok: false, code: error.code ?? null };
+    if (error) {
+      return smsStackObjectAbsent(error, "record_sms_consent") ? { ok: false, code: error.code ?? null, notApplied: true } : { ok: false, code: error.code ?? null };
+    }
     return { ok: true, rows: typeof data === "number" ? data : 0 };
   } catch {
     return { ok: false, code: null };
@@ -235,7 +238,7 @@ export async function readTextingResumes(
       }
       if (!sendsFromThisNumber.get(row.studio_id)) continue;
       for (const purpose of SMS_CONSENT_PURPOSES) {
-        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt, rowConsentAt: row.sms_consent_at }).ok) {
+        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) {
           resumes = true;
         }
       }

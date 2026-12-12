@@ -38,7 +38,7 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     const s = sql();
     expect(s).toContain("alter table public.sms_consent_events drop constraint if exists sms_consent_events_source_check;");
     expect(s).toContain(
-      "alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'practitioner_requested'));",
+      "alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'legacy_client_row', 'practitioner_requested'));",
     );
   });
   it("record_sms_consent: 0409's body with the source as an explicit, validated argument; the 6-argument form is dropped", () => {
@@ -105,7 +105,7 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(fnBody(d, "sms_send_permission_facts")).toBe(
       fnBody(readFileSync(`${DIR}/0423_studio_sms_sender_for_send.sql`, "utf8"), "sms_send_permission_facts"),
     );
-    expect(d).toContain("check (source = 'public_booking')");
+    expect(d).toContain("check (source in ('public_booking', 'legacy_client_row'))");
     for (const fn of [FACTS, RECORD6]) expect(d).toContain(`grant execute on function ${fn} to service_role;`);
   });
 });

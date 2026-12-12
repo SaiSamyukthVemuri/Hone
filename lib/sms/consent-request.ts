@@ -5,7 +5,6 @@ import type { recordSmsConsent } from "./consent-ledger-store";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
 import { normalizePhoneForSms } from "./phone";
 import { optOutConsentCannotUndo, readClientTextConsent, readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
-import { formatGraceLastDay } from "./legacy-grace-format";
 import { studioSmsDisplayName } from "./studio-display-name";
 
 
@@ -59,7 +58,7 @@ export type SendEmail = (m: {
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export type SmsConsentRequestEmailKind = "renewal" | "fresh" | "grace";
+export type SmsConsentRequestEmailKind = "renewal" | "fresh";
 
 export function smsConsentRequestEmail(
   studioName: string,
@@ -70,15 +69,11 @@ export function smsConsentRequestEmail(
   const expires = `The link expires in ${SMS_CONSENT_REQUEST_TTL_DAYS} days.`;
   const lines = [
     `${studioName} would like to send you appointment confirmations and reminders by text message.`,
-    kind === "grace"
-      ? "They need your agreement to text you under their current wording."
-      : kind === "fresh"
-        ? "They need your agreement to text you under their current wording before any more texts are sent."
-        : "The wording of their texting agreement has changed, so they are asking you to agree again before any more texts are sent.",
+    kind === "fresh"
+      ? "They need your agreement to text you under their current wording before any more texts are sent."
+      : "The wording of their texting agreement has changed, so they are asking you to agree again before any more texts are sent.",
     `Open this link to read the wording and agree: ${link}`,
-    kind === "grace"
-      ? `Your appointment texts continue for a limited time. Nothing changes unless you agree. ${expires}`
-      : `Nothing changes unless you agree. Until then, appointment messages come by email. ${expires}`,
+    `Nothing changes unless you agree. Until then, appointment messages come by email. ${expires}`,
     `Sent by ${studioName} using Hone, their booking software.`,
   ];
   const html = lines
@@ -112,7 +107,6 @@ export async function issueSmsConsentRequest(
     send: SendEmail;
     requesterId?: string | null;
     state?: (c: ClientRow) => Promise<ClientTextConsentState>;
-    grace?: (c: ClientRow) => Promise<boolean>;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const refuse = (reason: SmsConsentRequestRefusal, error: string) => {
@@ -140,14 +134,7 @@ export async function issueSmsConsentRequest(
     issuedAt: args.now,
     requesterId: args.requesterId ?? null,
   });
-  const grace = args.grace ?? (async (c: ClientRow) => (await readClientTextConsent(db as never, gateStudio(args.studio), c)).graceUntil !== null);
-  let onGrace = false;
-  try {
-    onGrace = await grace(c);
-  } catch {
-    onGrace = false;
-  }
-  const kind: SmsConsentRequestEmailKind = onGrace ? "grace" : s === "needs_fresh_consent" ? "fresh" : "renewal";
+  const kind: SmsConsentRequestEmailKind = s === "needs_fresh_consent" ? "fresh" : "renewal";
   const name = studioSmsDisplayName(args.studio);
   const message = smsConsentRequestEmail(name, `${getRequiredAppOrigin()}/text-consent/${token}`, kind);
   const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
@@ -160,7 +147,7 @@ export async function issueSmsConsentRequest(
 }
 
 export type LoadedSmsConsentRequest =
-  | { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string; graceLastDay: string | null }
+  | { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string }
   | { ok: false };
 type Resolved =
   | {
@@ -183,24 +170,14 @@ const gateStudio = (s: StudioRow) => ({
   send_2h_sms_reminders: s.send_2h_sms_reminders === true,
 });
 
-type GraceReader = (studio: StudioRow, c: ClientRow) => Promise<Date | null>;
-
 export async function loadSmsConsentRequest(
   db: Db,
   token: string,
   now: Date,
-  grace: GraceReader = async (studio, c) => (await readClientTextConsent(db as never, gateStudio(studio), c)).graceUntil,
 ): Promise<LoadedSmsConsentRequest> {
   const r = await resolveRequest(db, token, now);
   if (!r.ok) return { ok: false };
-  let graceUntil: Date | null = null;
-  try {
-    graceUntil = await grace(r.studio, r.client);
-  } catch {
-    graceUntil = null;
-  }
-  const graceLastDay = graceUntil ? formatGraceLastDay(graceUntil, r.studio.timezone || "UTC") : null;
-  return { ok: true, studioId: r.studioId, clientId: r.clientId, studioDisplayName: r.studioDisplayName, maskedPhone: r.maskedPhone, graceLastDay };
+  return { ok: true, studioId: r.studioId, clientId: r.clientId, studioDisplayName: r.studioDisplayName, maskedPhone: r.maskedPhone };
 }
 
 async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolved> {

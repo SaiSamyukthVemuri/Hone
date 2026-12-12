@@ -7,14 +7,9 @@ describe(".env.local.example matches the shared-sender rule (docs/10_DEPLOYMENT_
     expect(example).not.toMatch(/MessagingServiceSid wins/i);
     expect(example).toMatch(/Keep\s*#?\s*TWILIO_MESSAGING_SERVICE_SID UNSET/);
   });
-  it("lists the allowlist and the three grace variables, all empty", () => {
-    for (const name of [
-      "HONE_SMS_STUDIO_ALLOWLIST",
-      "HONE_SMS_LEGACY_CONSENT_GRACE_STUDIOS",
-      "HONE_SMS_LEGACY_CONSENT_GRACE_STARTED",
-      "HONE_SMS_LEGACY_CONSENT_GRACE_UNTIL",
-    ]) {
-      expect(example).toMatch(new RegExp(`^${name}=$`, "m"));
-    }
+  it("lists the allowlist, empty, and no grace variable (option A removed the grace window)", () => {
+    expect(example).toMatch(/^HONE_SMS_STUDIO_ALLOWLIST=$/m);
+    expect(example).not.toMatch(/HONE_SMS_LEGACY_CONSENT_GRACE/);
   });
+
 });
