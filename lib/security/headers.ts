@@ -59,6 +59,7 @@ function supabaseConnectSrcTokens(supabaseUrl: string | null): string[] {
 
 export function buildContentSecurityPolicy(
   args: BuildSecurityHeadersArgs,
+  extraFrameSources: readonly string[] = [],
 ): string {
   const isDev = args.env === "development";
 
@@ -83,7 +84,7 @@ export function buildContentSecurityPolicy(
     ...VERCEL_CONNECT_SOURCES,
   ];
 
-  const frameSrc = [...STRIPE_FRAME_SOURCES, ...TWILIO_COMPLIANCE_FRAME_SOURCES];
+  const frameSrc = [...STRIPE_FRAME_SOURCES, ...extraFrameSources];
 
   const workerSrc = ["'self'", "blob:"];
 
@@ -141,11 +142,15 @@ export function buildTokenRoutePrivacyHeaders(): SecurityHeader[] {
 
 export const TOLL_FREE_VERIFICATION_ROUTE = "/settings/integrations/text-messaging";
 
-export function buildTollFreeVerificationRouteHeaders(): SecurityHeader[] {
+export function buildTollFreeVerificationRouteHeaders(args: BuildSecurityHeadersArgs): SecurityHeader[] {
   return [
     {
       key: "Permissions-Policy",
       value: PERMISSIONS_POLICY_VALUE.replace("camera=()", 'camera=(self "https://*.withpersona.com")'),
+    },
+    {
+      key: "Content-Security-Policy",
+      value: buildContentSecurityPolicy(args, TWILIO_COMPLIANCE_FRAME_SOURCES),
     },
   ];
 }

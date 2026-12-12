@@ -98,10 +98,10 @@ const nextConfig: NextConfig = {
         source,
         headers: TOKEN_ROUTE_PRIVACY_HEADERS,
       })),
-      // Twilio's toll-free verification form may capture an identity document, on this page only.
+      // Twilio's toll-free verification form (a framed page that may capture an identity document) is allowed on this page only.
       {
         source: TOLL_FREE_VERIFICATION_ROUTE,
-        headers: buildTollFreeVerificationRouteHeaders(),
+        headers: buildTollFreeVerificationRouteHeaders({ env: SECURITY_ENV, supabaseUrl: SUPABASE_URL }),
       },
     ];
   },

@@ -92,26 +92,29 @@ describe("buildContentSecurityPolicy", () => {
       "https://m.stripe.network",
     );
   });
-  it("frames Twilio's compliance form host (per Twilio's Compliance Embed docs), and adds it nowhere else", () => {
+  it("the global policy frames no compliance form", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);
-    expect(cspDirective(csp, "frame-src")).toBe(
+    expect(cspDirective(csp, "frame-src")).toBe("frame-src https://js.stripe.com https://hooks.stripe.com https://m.stripe.network");
+    expect(csp).not.toContain("withpersona");
+  });
+  it("on the texting page only, the form's host may be framed and given the camera; everything else equals the global policy", async () => {
+    const { buildTollFreeVerificationRouteHeaders, TOLL_FREE_VERIFICATION_ROUTE } = await import("@/lib/security/headers");
+    const route = buildTollFreeVerificationRouteHeaders(PROD_ARGS);
+    const global = buildGlobalSecurityHeaders(PROD_ARGS);
+    const value = (hs: { key: string; value: string }[], key: string) => hs.find((h) => h.key === key)!.value;
+    expect(route.map((h) => h.key).sort()).toEqual(["Content-Security-Policy", "Permissions-Policy"]);
+    expect(value(route, "Permissions-Policy")).toContain('camera=(self "https://*.withpersona.com")');
+    expect(value(global, "Permissions-Policy")).toContain("camera=()");
+    expect(value(route, "Permissions-Policy").replace('camera=(self "https://*.withpersona.com")', "camera=()")).toBe(value(global, "Permissions-Policy"));
+    expect(cspDirective(value(route, "Content-Security-Policy"), "frame-src")).toBe(
       "frame-src https://js.stripe.com https://hooks.stripe.com https://m.stripe.network https://*.withpersona.com",
     );
-    expect(csp.match(/withpersona/g)).toHaveLength(1);
-  });
-  it("the camera is delegated to the compliance form on the texting page only, and every other permission stays off", async () => {
-    const { buildTollFreeVerificationRouteHeaders, TOLL_FREE_VERIFICATION_ROUTE } = await import("@/lib/security/headers");
-    const route = buildTollFreeVerificationRouteHeaders();
-    expect(route).toHaveLength(1);
-    expect(route[0]!.key).toBe("Permissions-Policy");
-    expect(route[0]!.value).toContain('camera=(self "https://*.withpersona.com")');
-    const global = buildGlobalSecurityHeaders(PROD_ARGS).find((h) => h.key === "Permissions-Policy")!.value;
-    expect(global).toContain("camera=()");
-    expect(route[0]!.value.replace('camera=(self "https://*.withpersona.com")', "camera=()")).toBe(global);
+    expect(value(route, "Content-Security-Policy").replace(" https://*.withpersona.com", "")).toBe(value(global, "Content-Security-Policy"));
     expect(TOLL_FREE_VERIFICATION_ROUTE).toBe("/settings/integrations/text-messaging");
     const { readFileSync } = await import("node:fs");
     const cfg = readFileSync("next.config.ts", "utf8");
     expect(cfg.indexOf("source: TOLL_FREE_VERIFICATION_ROUTE")).toBeGreaterThan(cfg.indexOf('source: "/:path*"'));
+    expect(cfg).toContain("buildTollFreeVerificationRouteHeaders({ env: SECURITY_ENV, supabaseUrl: SUPABASE_URL })");
   });
   it("includes Vercel Analytics + Speed Insights for safe-route mounts", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);
