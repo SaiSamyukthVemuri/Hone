@@ -110,6 +110,17 @@ export function prospectMayReceiveSms(record: {
   return Boolean(record.sms_consent_at);
 }
 
+export function waitlistSmsEligibilitySkip(record: {
+  sms_consent_at: string | null;
+  sms_opted_out_at: string | null;
+  mobile_verified_at?: string | null;
+}): "opted_out" | "no_consent" | null {
+  if (record.sms_consent_at && record.sms_opted_out_at) return null;
+  if (prospectMayReceiveSms(record)) return null;
+  if (record.sms_opted_out_at) return "opted_out";
+  return "no_consent";
+}
+
 
 export const SMS_CONSENT_ANSWER_FIELD = "sms_consent_answer";
 export const SMS_CONSENT_ANSWER_YES = "yes";
