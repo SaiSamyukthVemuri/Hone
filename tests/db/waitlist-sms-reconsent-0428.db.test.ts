@@ -343,12 +343,11 @@ describe("EMAIL ONLY (Sam, 7 Dec 2026)", () => {
   });
 });
 describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happened)", () => {
-  type Row = { studio_id: string; phone: string; sms_consent_at: Date | null; sms_opted_out_at: Date | null; mobile_verified_at: Date | null; email_only: boolean };
+  type Row = { studio_id: string; phone: string; sms_consent_at: Date | null; sms_opted_out_at: Date | null; email_only: boolean };
   const agreed = (r: Row) =>
     waitlistSmsEligibilitySkip({
       sms_consent_at: r.sms_consent_at?.toISOString() ?? null,
       sms_opted_out_at: r.sms_opted_out_at?.toISOString() ?? null,
-      mobile_verified_at: r.mobile_verified_at?.toISOString() ?? null,
     }) === null;
   const read = async (q: UserQuery, sender: string) =>
     (await q(`select * from public.waitlist_start_reply_entries($1)`, [sender])).rows as Row[];
@@ -375,7 +374,7 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       expect(byPhone[PHONE]).toMatchObject({ email_only: false });
       expect(agreed(byPhone[PHONE]!)).toBe(true);
       expect(agreed(byPhone["+16045550612"]!)).toBe(true);
-      expect(byPhone["+16045550612"]!.mobile_verified_at).toBeNull();
+      expect(Object.keys(byPhone["+16045550612"]!).sort()).toEqual(["email_only", "phone", "sms_consent_at", "sms_opted_out_at", "studio_id"]);
       expect(agreed(byPhone["+16045550613"]!)).toBe(false);
       expect(byPhone["+16045550614"]).toBeUndefined();
       expect(unverified).toBeTruthy();

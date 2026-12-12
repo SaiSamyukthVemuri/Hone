@@ -10,7 +10,7 @@ export type WaitlistStartRead =
   | { ok: true; resumed: boolean; emailOnly: boolean; studioName: string | null }
   | { ok: false };
 
-type Row = { studio_id: unknown; phone: unknown; sms_consent_at: unknown; sms_opted_out_at: unknown; mobile_verified_at: unknown; email_only: unknown };
+type Row = { studio_id: unknown; phone: unknown; sms_consent_at: unknown; sms_opted_out_at: unknown; email_only: unknown };
 
 const timeOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
@@ -20,7 +20,6 @@ function deliveryWouldText(r: Row): boolean {
     waitlistSmsEligibilitySkip({
       sms_consent_at: timeOrNull(r.sms_consent_at),
       sms_opted_out_at: timeOrNull(r.sms_opted_out_at),
-      mobile_verified_at: timeOrNull(r.mobile_verified_at),
     }) === null
   );
 }
