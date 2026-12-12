@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("@/components/pending-link", () => ({
-  PendingLink: ({ children, pendingLabel: _p, ...rest }: Record<string, unknown> & { children: unknown }) =>
-    createElement("a", rest, children as never),
+  PendingLink: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
+    createElement("a", { href: rest.href, className: rest.className }, children as never),
 }));
 vi.mock("@/lib/images/use-grid-photo-recovery", () => ({
   useGridPhotoRecovery: (i: { previewUrl: string | null; thumbUrl: string | null }) => ({

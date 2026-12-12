@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("@/components/pending-link", () => ({
-  PendingLink: ({ children, pendingLabel: _p, ...rest }: Record<string, unknown> & { children: unknown }) =>
-    createElement("a", rest, children as never),
+  PendingLink: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
+    createElement("a", { href: rest.href, className: rest.className }, children as never),
 }));
 vi.mock("@/app/(app)/clients/[id]/portal-link-actions", () => ({ sendPortalLinkAction: async () => ({ ok: false, error: "x" }) }));
 

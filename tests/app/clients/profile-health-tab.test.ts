@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/pending-link", () => ({
-  PendingLink: ({ children, pendingLabel: _p, ...rest }: Record<string, unknown> & { children: unknown }) =>
-    createElement("a", rest, children as never),
+  PendingLink: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
+    createElement("a", { href: rest.href, className: rest.className }, children as never),
 }));
 vi.mock("@/app/(app)/clients/[id]/intake/IntakeResendCard", () => ({
   IntakeResendCard: () => createElement("div", { "data-testid": "intake-resend-card" }),

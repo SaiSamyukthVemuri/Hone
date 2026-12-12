@@ -11,8 +11,8 @@ vi.mock("next/link", () => ({
   useLinkStatus: () => ({ pending: false }),
 }));
 vi.mock("@/components/pending-link", () => ({
-  PendingLink: ({ children, pendingLabel: _p, ...rest }: Record<string, unknown> & { children: unknown }) =>
-    createElement("a", rest, children as never),
+  PendingLink: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
+    createElement("a", { href: rest.href, className: rest.className }, children as never),
 }));
 vi.mock("@/components/pending-button", () => ({
   PendingButton: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
