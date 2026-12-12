@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 324,
-    "last": "0458_studio_sms_toll_free_approval.sql",
-    "sha256": "124ea78b3ff1ce43d0ecafa05bc5bd9c173dc6654dcea4a5bc18314fc238b5ff"
+    "count": 325,
+    "last": "0463_studio_sms_toll_free_awaiting_verification.sql",
+    "sha256": "57e476c139f7defdbbb5e21f9e1610d485eeeac58f0c77ac7655b705aff3b975"
   },
   "public": {
     "tables": [
@@ -196,6 +196,7 @@
       "ack_client_id_photo_object_deletion",
       "acknowledge_waitlist_times_feedback",
       "acquire_studio_capacity_lock",
+      "activate_verified_studio_sms_sender",
       "add_client_clinical_note",
       "add_electrolysis_pass",
       "add_platform_rollout_studio",
@@ -492,6 +493,7 @@
       "own_practitioner_in_studio",
       "owner_delivery_concerns",
       "owner_delivery_incidents",
+      "park_studio_sms_toll_free_for_verification",
       "payment_charge_attempts_calc_basis_immutable",
       "payment_charge_attempts_claimed_at_guard",
       "payment_charge_attempts_jurisdiction_guard",

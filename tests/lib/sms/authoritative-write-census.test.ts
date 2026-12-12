@@ -8,6 +8,7 @@ import {
   type FailResult,
   type FinalizeResult,
   type ProvisioningStore,
+  type ParkResult,
 } from "@/lib/sms/provisioning";
 import {
   CLAIM_RESULTS,
@@ -241,6 +242,12 @@ class CensusStore implements ProvisioningStore {
     return this.words.fail ?? "failed";
   }
 
+  async parkForVerification(): Promise<ParkResult> {
+
+    return "not_toll_free";
+
+  }
+
   async renewLease(): Promise<boolean> {
     return true;
   }
@@ -456,6 +463,9 @@ describe("the selected number is canonicalized once", () => {
     async fail(): Promise<FailResult> {
       return "failed";
     }
+    async parkForVerification(): Promise<ParkResult> {
+      return "not_toll_free";
+    }
     async renewLease(input: { phoneNumber: string }): Promise<boolean> {
       this.seen.renew.push(input.phoneNumber);
       // THE DATABASE'S RULE, MODELLED: the row stores btrim(...), so the fence
@@ -550,6 +560,9 @@ describe("identifiersRecorded reflects DB acknowledgement, never inference", () 
     async fail(): Promise<FailResult> {
       return "failed";
     }
+    async parkForVerification(): Promise<ParkResult> {
+      return "not_toll_free";
+    }
     async renewLease(): Promise<boolean> {
       return true;
     }
@@ -617,6 +630,9 @@ describe("a parking write that finds the row ACTIVE reports success", () => {
     async fail(): Promise<FailResult> {
       this.failCalls += 1;
       return this.failVerdict;
+    }
+    async parkForVerification(): Promise<ParkResult> {
+      return "not_toll_free";
     }
     async renewLease(): Promise<boolean> {
       return true;

@@ -23,6 +23,7 @@ export const SENDER_STATUSES = [
   "off",
   "selecting",
   "provisioning",
+  "awaiting_verification",
   "active",
   "suspended",
   "error",
@@ -107,6 +108,7 @@ export function senderApproval(
   if (resolution.ok && resolution.source === "studio") return phoneNumber !== null && resolution.senderE164 === phoneNumber ? "approved" : "unknown";
   if (paused) return "paused";
   if (!resolution.ok && resolution.reason !== "no_active_sender") return "unknown";
+  if (campaignStatus === "approved") return "approved";
   if (campaignStatus === "failed" || campaignStatus === "rejected") return "rejected";
   if (campaignStatus === "requires_information") return "needs_changes";
   if (campaignStatus === "suspended") return "suspended";
@@ -144,7 +146,7 @@ export function verificationForSender(state: unknown, phoneNumber: string | null
   const { senders, registrations } = state as { senders?: unknown; registrations?: unknown };
   if (!Array.isArray(senders) || !Array.isArray(registrations)) return null;
   const live = senders as Array<{ id?: unknown; status?: unknown; phone_number?: unknown }>;
-  if (live.length !== 1 || live[0].status !== "active" || live[0].phone_number !== phoneNumber || typeof live[0].id !== "string") return null;
+  if (live.length !== 1 || (live[0].status !== "active" && live[0].status !== "awaiting_verification") || live[0].phone_number !== phoneNumber || typeof live[0].id !== "string") return null;
   const reg = (
     registrations as Array<{ sender_id?: unknown; phone_number?: unknown; kind?: unknown; status?: unknown; missing_information?: unknown; provider_reference?: unknown }>
   ).find((r) => r.sender_id === live[0].id && r.phone_number === phoneNumber && r.kind === "toll_free_verification");
@@ -199,6 +201,52 @@ function tollFreeCopy(approval: SenderApproval, texting: SenderTexting): { headl
       };
     default:
       return null;
+  }
+}
+
+function awaitingCopy(approval: SenderApproval, texting: SenderTexting): { headline: string; detail: string } {
+  const until =
+    texting === "shared"
+      ? "Until then texts to clients leave from Hone's shared number."
+      : texting === "paused"
+        ? PAUSED_BY_HONE
+        : "Until then this studio sends no texts, and email reminders still go out as usual.";
+  switch (approval) {
+    case "approved":
+      return {
+        headline: "Approved \u2014 turn texting on",
+        detail: `The carrier approved this number. Verify your mobile number below and send one test text from it to turn texting on. ${until}`,
+      };
+    case "pending":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.waiting,
+        detail: `Hone holds this toll-free number for your studio, and the carrier is reviewing its toll-free verification. ${until}`,
+      };
+    case "needs_changes":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.action,
+        detail: `The carrier asked for changes to this number's toll-free verification. Correct the details it flagged (the codes below) and submit the verification again. ${until}`,
+      };
+    case "rejected":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.action,
+        detail: `The carrier did not approve this number's toll-free verification. Correct the details it flagged (the codes below) and submit the verification again, or contact Hone support for help. ${until}`,
+      };
+    case "suspended":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.action,
+        detail: `The carrier suspended this number's toll-free verification. ${until} Contact Hone support to have it reviewed.`,
+      };
+    case "not_filed":
+      return {
+        headline: SENDER_VERIFICATION_LABEL.required,
+        detail: `Hone holds this toll-free number for your studio. It can text clients once its toll-free verification is submitted and approved. ${until}`,
+      };
+    default:
+      return {
+        headline: "Waiting for verification",
+        detail: `Hone holds this toll-free number for your studio. Its verification could not be read just now. ${until}`,
+      };
   }
 }
 
@@ -334,6 +382,19 @@ export function presentSenderStatus(
         errorCode: null,
         lastTestOkAt: null,
       };
+    case "awaiting_verification": {
+      const copy = awaitingCopy(approval, texting);
+      return {
+        status: row.status,
+        tone: "working",
+        headline: copy.headline,
+        detail: copy.detail,
+        phoneNumber: row.phone_number,
+        recovery: approval === "rejected" || approval === "needs_changes" || approval === "suspended" ? "support" : "none",
+        errorCode: approval === "rejected" || approval === "needs_changes" ? reason : null,
+        lastTestOkAt: null,
+      };
+    }
     case "active": {
       const copy = (isTollFreeNumber(row.phone_number) ? tollFreeCopy(approval, texting) : null) ?? activeCopy(approval, texting);
       return {

@@ -14,7 +14,7 @@ import { normalizePhoneForSms } from "./phone";
 import { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
 import type { OwnerConsentRecorder } from "./owner-consent";
 import { senderPricing } from "./sender-pricing";
-import type { SmsProvisioningProvider } from "./provider/types";
+import { TOLL_FREE_E164, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
 
 
 export const SENDER_PICKER_COUNTRIES = ["US", "CA"] as const;
@@ -130,6 +130,11 @@ async function preClaimGate(
   return written.ok ? null : "consent_record_failed";
 }
 
+// Constraint: a US studio's own number is toll-free (verified in Hone); US local numbers wait for 10DLC.
+export function senderNumberTypeFor(country: SenderPickerCountry): SenderNumberType {
+  return country === "US" ? "toll_free" : "local";
+}
+
 export async function pickerSearch(
   ctx: PickerContext,
   input: { country: string; areaCode: string | null },
@@ -138,7 +143,7 @@ export async function pickerSearch(
   if (refused) return { ok: false, reason: refused };
   const country = input.country.trim().toUpperCase();
   if (!isCountry(country)) return { ok: false, reason: "invalid_input" };
-  return searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: input.areaCode });
+  return searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: input.areaCode, numberType: senderNumberTypeFor(country) });
 }
 
 export async function pickerSelect(
@@ -152,6 +157,10 @@ export async function pickerSelect(
   const country = input.country.trim().toUpperCase();
   const testDestination = normalizePhoneForSms(input.testDestination);
   if (!isCountry(country) || !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
+  const chosen = normalizePhoneForSms(input.phoneNumber);
+  if (!chosen || (senderNumberTypeFor(country) === "toll_free") !== TOLL_FREE_E164.test(chosen)) {
+    return { ok: false, result: "refused", reason: "invalid_input" };
+  }
   const noConsent = await preClaimGate(ctx, input.consent, "select", { destination: testDestination, verificationId: input.testVerificationId }, input.identity);
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return provisionStudioSmsSender({

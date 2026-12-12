@@ -96,11 +96,16 @@ export interface CampaignStatusReader {
   readTollfreeVerification(input: { phoneNumber: string }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>>;
 }
 
+export type SenderNumberType = "local" | "toll_free";
+
 export type SearchNumbersInput = {
   country: string;
   areaCode?: string | null;
   limit: number;
+  numberType?: SenderNumberType;
 };
+
+export const TOLL_FREE_E164 = /^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$/;
 
 export const SEARCH_LIMITS = { min: 3, max: 10 } as const;
 

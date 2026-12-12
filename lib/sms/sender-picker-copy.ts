@@ -45,6 +45,7 @@ type AnyOutcome = { ok: boolean; result?: string; reason?: string };
 export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING_FOR_APPROVAL = "none"): string {
   if (outcome.ok) {
     if (outcome.result === "already_active") return `This studio already has a sending number. ${WAITING_FOR_APPROVAL[texting]}`;
+    if (outcome.result === "awaiting_verification") return `Toll-free number reserved for your studio. No test text was sent, because a toll-free number cannot text until its verification is approved. ${WAITING_FOR_APPROVAL[texting]}`;
     return `Number set up and test text sent. ${WAITING_FOR_APPROVAL[texting]}`;
   }
   switch (outcome.reason) {

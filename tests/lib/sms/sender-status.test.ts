@@ -45,11 +45,11 @@ describe("the status vocabulary matches migration 0191, not a restatement", () =
   const migration = read(
     "supabase/migrations/0191_studio_sms_sender_provisioning.sql",
   );
-  it("covers exactly the eight statuses the CHECK constraint allows", () => {
-    const check = migration.match(
+  it("covers exactly the statuses the latest CHECK constraint allows (0463 adds awaiting_verification)", () => {
+    const check = read("supabase/migrations/0463_studio_sms_toll_free_awaiting_verification.sql").match(
       /studio_sms_senders_status_check[\s\S]*?check \(status in \(([\s\S]*?)\)\)/,
     );
-    expect(check, "status CHECK not found in 0191").not.toBeNull();
+    expect(check, "status CHECK not found in 0463").not.toBeNull();
     const fromSql = [...check![1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     expect(fromSql.length).toBeGreaterThan(0);
     expect([...fromSql].sort()).toEqual([...SENDER_STATUSES].sort());
@@ -201,7 +201,7 @@ describe("#677 stays load-bearing: provider_configuration_required is not a dead
 describe("the status type stays aligned with the DB status domain", () => {
   it("SenderStatus accepts only migration statuses", () => {
     const statuses: SenderStatus[] = [...SENDER_STATUSES];
-    expect(statuses).toHaveLength(8);
+    expect(statuses).toHaveLength(9);
   });
 });
 describe("a route may not promise more than the orchestration allows (#749 review)", () => {
@@ -518,7 +518,7 @@ describe("approved, not merely active", () => {
   });
   it("the setup page reads the lookup's answer for every readable view and passes approval and texting to the card", () => {
     const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
-    expect(page).toMatch(/const reading = smsRead\.ok\s*\?\s*await readOwnSenderReading\(\s*createAdminClient\(\),\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \? smsRead\.sender\.phone_number : null,\s*\)/);
+    expect(page).toMatch(/const reading = smsRead\.ok\s*\?\s*await readOwnSenderReading\(\s*createAdminClient\(\),\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \|\| smsRead\.sender\?\.status === "awaiting_verification" \? smsRead\.sender\.phone_number : null,\s*\)/);
     expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting, reading\.reason\)/);
     const reader = readFileSync(path.join(process.cwd(), "lib/sms/sender-approval-read.ts"), "utf8");
     expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");

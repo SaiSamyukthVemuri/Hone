@@ -11,7 +11,7 @@ const APPROVING_VERIFY = { start: async () => "started" as const, check: async (
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 const STUDIO = "studio-a";
 const OWNER = "user-owner-a";
-const CHOSEN = "+12125550123";
+const CHOSEN = "+14165550123";
 const OTHER_STUDIO_NUMBER = "+16045550999";
 const SID = `SM${"0f".repeat(16)}`;
 const BOTH = ["appointment_confirmations", "appointment_reminders"];
@@ -103,8 +103,8 @@ beforeEach(async () => {
   provider = new FakeSmsProvisioningProvider();
   store = new InMemoryProvisioningStore([{ userId: OWNER, studioId: STUDIO, role: "owner" }]);
   const out = await pickerSelect(ctx(), {
-    country: "US",
-    areaCode: "212",
+    country: "CA",
+    areaCode: "416",
     phoneNumber: CHOSEN,
     testDestination: "+14165559999",
     testVerificationId: await verified(),
@@ -170,9 +170,9 @@ describe("STOP and START on the picked number", () => {
 describe("one approved sender per studio", () => {
   it("a second number cannot be picked while the first is live", async () => {
     const again = await pickerSelect(ctx(), {
-      country: "US",
-      areaCode: "212",
-      phoneNumber: "+12125550456",
+      country: "CA",
+      areaCode: "416",
+      phoneNumber: "+14165550456",
       testDestination: "+14165559999",
       testVerificationId: await verified(),
       identity: { displayName: "Willow", helpContact: "help@willow.example", confirmed: true },
@@ -182,7 +182,7 @@ describe("one approved sender per studio", () => {
     expect(store.live(STUDIO)!.phoneNumber).toBe(CHOSEN);
   });
   it("an ambiguous answer (two approved senders) sends nothing", async () => {
-    const two = approvedRows(true, [{ messaging_service_sid: `MG${"8".repeat(32)}`, phone_number: "+12125550456" }]);
+    const two = approvedRows(true, [{ messaging_service_sid: `MG${"8".repeat(32)}`, phone_number: "+14165550456" }]);
     expect(await send(admin(two))).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
     expect(fetchMock).not.toHaveBeenCalled();
   });

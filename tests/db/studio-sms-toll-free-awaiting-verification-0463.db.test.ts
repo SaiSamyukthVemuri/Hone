@@ -1,0 +1,119 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+
+type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
+const digits = () => String(parseInt(randomUUID().replace(/-/g, "").slice(0, 8), 16) % 10000).padStart(4, "0");
+const ev = (areaAndExchange: string): Ev => {
+  const hex = randomUUID().replace(/-/g, "");
+  return { phone: `+1${areaAndExchange}${digits()}`, pnSid: `PN${hex}`, msgSid: `MG${hex}`, claimKey: `hone-sms-${hex}` };
+};
+const studios: SeededStudio[] = [];
+
+async function seedProvisioning(s: SeededStudio, e: Ev): Promise<string> {
+  const r = await adminQuery(
+    `insert into public.studio_sms_senders
+       (studio_id, provider, status, country, claimed_phone_number, provisioning_claim_key, provisioning_claim_at,
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation)
+     values ($1,'twilio','provisioning','US',$2,$3,now(),$4,1)
+     returning id`,
+    [s.studioId, e.phone, e.claimKey, s.practitionerId],
+  );
+  return r.rows[0].id as string;
+}
+const park = async (s: SeededStudio, e: Ev, generation = 1) =>
+  (
+    await asRole("service_role", (q) =>
+      q(`select public.park_studio_sms_toll_free_for_verification($1, $2, $3, $4, $5, $6) as r`, [s.studioId, e.claimKey, generation, e.phone, e.pnSid, e.msgSid]),
+    )
+  ).rows[0].r as string;
+const activate = async (s: SeededStudio, senderId: string, phone: string) =>
+  (await asRole("service_role", (q) => q(`select public.activate_verified_studio_sms_sender($1, $2, $3) as r`, [s.studioId, senderId, phone]))).rows[0].r as string;
+const register = (s: SeededStudio, senderId: string, phone: string, status: string) =>
+  adminQuery(
+    `insert into public.studio_sms_sender_registrations (studio_id, sender_id, phone_number, kind, status)
+     values ($1,$2,$3,'toll_free_verification',$4)
+     on conflict (sender_id, phone_number, kind) do update set status = excluded.status`,
+    [s.studioId, senderId, phone, status],
+  );
+const sender = async (id: string) =>
+  (await adminQuery(`select status, last_test_ok_at, carrier_verified_at, phone_number from public.studio_sms_senders where id = $1`, [id])).rows[0];
+const resolve = async (s: SeededStudio) =>
+  (await asRole("service_role", (q) => q(`select * from public.resolve_approved_studio_sms_sender($1)`, [s.studioId]))).rows;
+
+let FLOW: SeededStudio, LOCAL_S: SeededStudio, FENCE: SeededStudio;
+const TF = ev("844555");
+const LOCAL = ev("212555");
+const TF_FENCE = ev("855555");
+let flowId: string;
+
+beforeAll(async () => {
+  [FLOW, LOCAL_S, FENCE] = await Promise.all(["flow", "local", "fence"].map((n) => seedStudio(`hon219-0463-${n}`)));
+  studios.push(FLOW, LOCAL_S, FENCE);
+  flowId = await seedProvisioning(FLOW, TF);
+  await seedProvisioning(LOCAL_S, LOCAL);
+  await seedProvisioning(FENCE, TF_FENCE);
+});
+afterAll(async () => {
+  await adminQuery(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [studios.map((s) => s.studioId)]).catch(() => {});
+  await closePool();
+});
+
+describe("0463: a toll-free number waits for its verification, then starts on its approval", () => {
+  it("only service_role may call the two writers", async () => {
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select public.park_studio_sms_toll_free_for_verification(null, null, null, null, null, null)`))).rejects.toThrow(/permission denied/);
+      await expect(asRole(role, (q) => q(`select public.activate_verified_studio_sms_sender(null, null, null)`))).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it("a local number cannot be parked, and a stale lease generation is refused without writing", async () => {
+    expect(await park(LOCAL_S, LOCAL)).toBe("not_toll_free");
+    expect(await park(FENCE, TF_FENCE, 2)).toBe("lease_lost");
+  });
+
+  it("park records the resources and moves to awaiting_verification with no test text; a replay is idempotent", async () => {
+    expect(await park(FLOW, TF)).toBe("awaiting_verification");
+    const row = await sender(flowId);
+    expect(row).toMatchObject({ status: "awaiting_verification", last_test_ok_at: null, carrier_verified_at: null, phone_number: TF.phone });
+    expect(await park(FLOW, TF)).toBe("already_awaiting");
+  });
+
+  it("the sweep batch hands out a studio waiting for verification", async () => {
+    const picked = (await asRole("service_role", (q) => q(`select studio_id from public.studio_sms_campaign_sweep_batch(500)`))).rows.map((r) => r.studio_id);
+    expect(picked).toContain(FLOW.studioId);
+  });
+
+  it("no direct write can make it active without proof", async () => {
+    await expect(adminQuery(`update public.studio_sms_senders set status = 'active' where id = $1`, [flowId])).rejects.toThrow(/active_readiness_check/);
+  });
+
+  it("pending: activation refuses, and the resolver returns nothing", async () => {
+    await register(FLOW, flowId, TF.phone, "pending");
+    expect(await activate(FLOW, flowId, TF.phone)).toBe("not_approved");
+    expect(await resolve(FLOW)).toEqual([]);
+  });
+
+  it("activation refuses another sender or number", async () => {
+    expect(await activate(FLOW, randomUUID(), TF.phone)).toBe("sender_changed");
+    expect(await activate(FLOW, flowId, ev("866555").phone)).toBe("sender_changed");
+  });
+
+  it("approved: activation stamps carrier_verified_at, the sender is active, and the resolver returns its number", async () => {
+    await register(FLOW, flowId, TF.phone, "approved");
+    expect(await activate(FLOW, flowId, TF.phone)).toBe("activated");
+    const row = await sender(flowId);
+    expect(row.status).toBe("active");
+    expect(row.carrier_verified_at).not.toBeNull();
+    expect(row.last_test_ok_at).toBeNull();
+    expect(await resolve(FLOW)).toEqual([{ messaging_service_sid: TF.msgSid, phone_number: TF.phone }]);
+    expect(await activate(FLOW, flowId, TF.phone)).toBe("already_active");
+  });
+
+  it("carrier_verified_at is write-once, and a later rejection takes the sender away without changing it", async () => {
+    await expect(adminQuery(`update public.studio_sms_senders set carrier_verified_at = now() + interval '1 day' where id = $1`, [flowId])).rejects.toThrow(/recorded once/);
+    await register(FLOW, flowId, TF.phone, "rejected");
+    expect(await resolve(FLOW)).toEqual([]);
+    expect((await sender(flowId)).status).toBe("active");
+  });
+});

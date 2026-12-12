@@ -5,6 +5,7 @@ import type {
   ClaimRow,
   FailResult,
   FinalizeResult,
+  ParkResult,
   ProvisioningStore,
 } from "./provisioning";
 
@@ -28,6 +29,18 @@ export const FINALIZE_RESULTS: readonly FinalizeResult[] = [
   "lease_lost",
   "claim_not_found",
   "not_provisioning",
+  "invalid_input",
+];
+
+export const PARK_RESULTS: readonly ParkResult[] = [
+  "awaiting_verification",
+  "already_awaiting",
+  "already_active",
+  "conflict",
+  "lease_lost",
+  "claim_not_found",
+  "not_provisioning",
+  "not_toll_free",
   "invalid_input",
 ];
 
@@ -119,6 +132,19 @@ export function createProvisioningStore(
         return "invalid_input";
       }
       return data as FinalizeResult;
+    },
+
+    async parkForVerification(input): Promise<ParkResult> {
+      const { data, error } = await admin.rpc("park_studio_sms_toll_free_for_verification", {
+        p_studio_id: input.studioId,
+        p_claim_key: input.claimKey,
+        p_lease_generation: input.leaseGeneration,
+        p_phone_number: input.phoneNumber,
+        p_phone_number_sid: input.phoneNumberSid,
+        p_messaging_service_sid: input.messagingServiceSid,
+      });
+      if (error || typeof data !== "string" || !(PARK_RESULTS as readonly string[]).includes(data)) return "invalid_input";
+      return data as ParkResult;
     },
 
     async fail(input): Promise<FailResult> {

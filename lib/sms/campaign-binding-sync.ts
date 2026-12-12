@@ -66,10 +66,10 @@ export function mapTollfreeVerification(
 }
 
 export type CampaignSyncOutcome =
-  | { result: "recorded"; status: BindingStatus | RegistrationStatus }
+  | { result: "recorded"; status: BindingStatus | RegistrationStatus; activated?: true }
   | { result: "refused"; reason: string }
   | { result: "skipped"; reason: "no_active_sender" | "no_verification" | "number_not_owned" | "unknown_status" }
-  | { result: "failed"; reason: "state_read_failed" | "provider_read_failed" | "write_failed" };
+  | { result: "failed"; reason: "state_read_failed" | "provider_read_failed" | "write_failed" | "activation_failed" };
 
 type LiveSender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
 type LiveBinding = { sender_id: string; checked_at: string | null };
@@ -110,13 +110,15 @@ export async function syncStudioCampaignBinding(args: {
     return { result: "failed", reason: "state_read_failed" };
   }
   const sender = senders[0];
-  if (!sender || sender.status !== "active") return { result: "skipped", reason: "no_active_sender" };
+  if (!sender || (sender.status !== "active" && !(sender.status === "awaiting_verification" && TOLL_FREE.test(sender.phone_number ?? "")))) {
+    return { result: "skipped", reason: "no_active_sender" };
+  }
   if (!sender.phone_number || !NANP.test(sender.phone_number) || !sender.messaging_service_sid || !MESSAGING_SERVICE_SID.test(sender.messaging_service_sid)) {
     await alert(studioId, "sender_shape", null);
     return { result: "failed", reason: "state_read_failed" };
   }
   if (TOLL_FREE.test(sender.phone_number)) {
-    return syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number }, registrations: state.registrations });
+    return syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
   }
   const expectedCheckedAt = (state.campaign_bindings as LiveBinding[]).find((b) => b.sender_id === sender.id)?.checked_at ?? null;
 
@@ -154,7 +156,7 @@ async function syncTollfreeVerification(args: {
   admin: SupabaseClient;
   provider: CampaignStatusReader;
   studioId: string;
-  sender: { id: string; phone_number: string };
+  sender: { id: string; phone_number: string; status: string };
   registrations: unknown;
 }): Promise<CampaignSyncOutcome> {
   const { admin, provider, studioId, sender } = args;
@@ -201,7 +203,18 @@ async function syncTollfreeVerification(args: {
     return { result: "failed", reason: "write_failed" };
   }
   if (row.result !== "recorded") return { result: "refused", reason: row.result };
-  return { result: "recorded", status: mapped.status };
+  if (mapped.status !== "approved" || sender.status !== "awaiting_verification") return { result: "recorded", status: mapped.status };
+  // Constraint: owner decision (12 Dec), texting starts on its own once the toll-free number is approved.
+  const activation = await admin.rpc("activate_verified_studio_sms_sender", {
+    p_studio_id: studioId,
+    p_expected_sender_id: sender.id,
+    p_expected_phone: sender.phone_number,
+  });
+  if (activation.error || (activation.data !== "activated" && activation.data !== "already_active")) {
+    await alert(studioId, "tollfree_activate", activation.error?.code ?? (typeof activation.data === "string" ? activation.data : null));
+    return { result: "failed", reason: "activation_failed" };
+  }
+  return { result: "recorded", status: mapped.status, activated: true };
 }
 
 const SWEEP_MAX_PER_RUN = 200;

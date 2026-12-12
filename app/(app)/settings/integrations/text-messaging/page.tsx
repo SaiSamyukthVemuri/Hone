@@ -14,10 +14,22 @@ import { PickerUnavailableNotice } from "./SenderPickerSteps";
 import { pickerVisibility, resumableAttempt } from "@/lib/sms/sender-picker-copy";
 import { senderPricing } from "@/lib/sms/sender-pricing";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
+import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
+import { twilioCampaignStatusReader } from "@/lib/sms/provider";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
 } from "@/lib/sms/sender-status";
+
+async function refreshTollFreeVerification(studioId: string): Promise<boolean> {
+  if (pickerProviderKind(process.env) !== "live") return false;
+  try {
+    const out = await syncStudioCampaignBinding({ admin: createAdminClient(), provider: twilioCampaignStatusReader, studioId });
+    return out.result === "recorded";
+  } catch {
+    return false;
+  }
+}
 
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -25,15 +37,17 @@ export default async function TextMessagingSetupPage() {
     return <OwnerOnlyNotice>Only studio owners can view the text-message sending number.</OwnerOnlyNotice>;
   }
 
-  const smsRead = await createClient().then((supabase) =>
-    readOwnStudioSmsSender(supabase, studio.id),
-  );
+  const readSender = () => createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id));
+  let smsRead = await readSender();
+  if (smsRead.ok && smsRead.sender?.status === "awaiting_verification" && (await refreshTollFreeVerification(studio.id))) {
+    smsRead = await readSender();
+  }
 
   const reading = smsRead.ok
     ? await readOwnSenderReading(
         createAdminClient(),
         studio.id,
-        smsRead.sender?.status === "active" ? smsRead.sender.phone_number : null,
+        smsRead.sender?.status === "active" || smsRead.sender?.status === "awaiting_verification" ? smsRead.sender.phone_number : null,
       )
     : { approval: "unknown" as const, texting: "none" as const, reason: null };
   const view = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
