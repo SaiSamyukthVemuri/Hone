@@ -64,12 +64,41 @@ function PhotoVisual({ clientId, photo }: { clientId: string; photo: ProfilePhot
   );
 }
 
+export const COMPARE_MAX = 2;
+
+export function toggleSelection(selected: readonly string[], id: string): string[] {
+  if (selected.includes(id)) return selected.filter((x) => x !== id);
+  if (selected.length >= COMPARE_MAX) return [...selected];
+  return [...selected, id];
+}
+
 export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTabData }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<ProfilePhoto | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [comparing, setComparing] = useState(false);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const compareRef = useRef<HTMLDialogElement | null>(null);
   const shown = data.photos.filter((p) => matchesFilter(p, filter));
   const imagesHref = `/clients/${clientId}/images`;
+  const pair = selected
+    .map((id) => data.photos.find((p) => p.id === id))
+    .filter((p): p is ProfilePhoto => p !== undefined);
+
+  const openCompare = () => {
+    if (pair.length !== COMPARE_MAX) return;
+    setComparing(true);
+    const d = compareRef.current;
+    if (d && typeof d.showModal === "function" && !d.open) d.showModal();
+  };
+  const closeCompare = () => {
+    compareRef.current?.close?.();
+    setComparing(false);
+  };
+  const clearSelection = () => {
+    closeCompare();
+    setSelected([]);
+  };
 
   const openPhoto = (p: ProfilePhoto) => {
     setOpen(p);
@@ -85,7 +114,7 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
     <TabContent testId="profile-photos-tab">
       <TabTop
         title="Photos"
-        description="Document changes over time in the same treatment area."
+        description="Document changes over time. Compare the same treatment area."
         action={
           <PendingLink href={imagesHref} pendingLabel="Opening treatment photos…" className={buttonClasses({ variant: "primary" })}>
             <TabIcon name="image" className="size-[15px]" />
@@ -99,7 +128,8 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
         </p>
       )}
       <ProfilePanel title="Treatment photos" testId="photos-panel">
-        <div role="group" aria-label="Show photos" className="mb-4 flex flex-wrap items-center gap-[9px]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Show photos" className="flex flex-wrap items-center gap-[9px]">
           {FILTERS.map((f) => (
             <button
               key={f.key}
@@ -117,6 +147,27 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
             </button>
           ))}
         </div>
+        <div className="flex items-center gap-2">
+          {selected.length > 0 && (
+            <button
+              type="button"
+              onClick={clearSelection}
+              className={cx("inline-flex items-center rounded-[5px] px-2 text-xs font-medium text-fg-muted", CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, FOCUS_RING)}
+            >
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="photos-compare"
+            onClick={openCompare}
+            disabled={pair.length !== COMPARE_MAX}
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
+          >
+            Compare ({selected.length}/{COMPARE_MAX})
+          </button>
+        </div>
+        </div>
         {shown.length === 0 ? (
           <EmptyState icon={<TabIcon name="image" className="size-5" />} title="No photos">
             Add a photo to build the client&apos;s visual history.
@@ -124,7 +175,15 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
         ) : (
           <ul data-testid="photos-grid" className="grid grid-cols-1 gap-[13px] min-[391px]:grid-cols-2 min-[1001px]:grid-cols-3">
             {shown.map((p) => (
-              <li key={p.id} data-testid="photo-card" className="min-w-0 overflow-hidden rounded-[9px] border border-line bg-surface">
+              <li
+                key={p.id}
+                data-testid="photo-card"
+                data-selected={selected.includes(p.id) ? "true" : undefined}
+                className={cx(
+                  "min-w-0 overflow-hidden rounded-[9px] border border-line bg-surface",
+                  selected.includes(p.id) && "outline-2 outline-offset-2 outline-accent [outline-style:solid]",
+                )}
+              >
                 <PhotoVisual clientId={clientId} photo={p} />
                 <div className="p-2.5 md:p-3">
                   <div className="flex items-baseline justify-between gap-3">
@@ -132,7 +191,16 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
                     <time dateTime={p.takenAt} className="shrink-0 text-[11px] text-fg-muted">{p.dateLabel}</time>
                   </div>
                   <p className="mb-2 mt-[3px] text-xs text-fg-muted [overflow-wrap:anywhere]">{p.note || "No note"}</p>
-                  <div className="flex justify-end">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={selected.includes(p.id)}
+                      onClick={() => setSelected((s) => toggleSelection(s, p.id))}
+                      disabled={!selected.includes(p.id) && selected.length >= COMPARE_MAX}
+                      className={buttonClasses({ variant: "secondary", size: "sm" })}
+                    >
+                      {selected.includes(p.id) ? "Selected ✓" : "Select for compare"}
+                    </button>
                     <button
                       type="button"
                       onClick={() => openPhoto(p)}
@@ -183,6 +251,49 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
               <p className="text-sm text-fg-muted">Image not available.</p>
             )}
             {open.note && <p className="text-sm">{open.note}</p>}
+          </div>
+        )}
+      </dialog>
+      <dialog
+        ref={compareRef}
+        data-testid="photos-compare-dialog"
+        aria-label="Compare two photos"
+        onClose={() => setComparing(false)}
+        className="m-auto max-h-[92vh] w-[min(1000px,94vw)] rounded-lg border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
+      >
+        {comparing && pair.length === COMPARE_MAX && (
+          <div className="flex flex-col gap-3 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold">Compare photos</h2>
+                <p className="text-xs text-fg-muted">Display only. Nothing is saved.</p>
+              </div>
+              <button type="button" onClick={closeCompare} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2 min-[391px]:grid-cols-2 md:gap-[14px]">
+              {pair.map((p) => (
+                <figure key={p.id} className="min-w-0">
+                  <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[7px] border border-line bg-surface-sunken text-fg-muted">
+                    {p.previewUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img src={p.previewUrl} alt={`Treatment photo${p.areaLabel ? `, ${p.areaLabel}` : ""}, ${p.dateLabel}`} className="size-full object-contain" />
+                    ) : (
+                      <span className="text-xs">Image not available</span>
+                    )}
+                    {p.captureStage && (
+                      <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-white px-2 py-1 text-[11px] font-semibold text-fg">
+                        {STAGE_BADGE[p.captureStage]}
+                      </span>
+                    )}
+                  </div>
+                  <figcaption className="mt-1.5 text-xs text-fg-muted">
+                    {(p.areaLabel ?? "Client photo") + " · " + p.dateLabel}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
           </div>
         )}
       </dialog>

@@ -54,13 +54,9 @@ import { formatLocalDateLabel, resolveTimeFormat, todayInTz } from "@/lib/bookin
 import {
   getLatestIntakeForClient,
   getLatestSubmittedOrReviewedIntakeForClient,
-  INTAKE_LINK_TTL_DAYS,
 } from "@/lib/intake/queries";
 import { computeFitzpatrickEstimate } from "@/lib/intake/fitzpatrick";
 import { questionnaireForRow } from "@/lib/intake/questionnaire";
-import { IntakeResendCard } from "./intake/IntakeResendCard";
-import { StartAssistedIntakeButton } from "./intake/StartAssistedIntakeButton";
-import { PortalAccessCard } from "./PortalAccessCard";
 import {
   getPortalAccessSummary,
   getRecentPortalAccessEvents,
@@ -68,17 +64,14 @@ import {
 import { computePortalPendingTasks } from "@/lib/portal/pending-tasks";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { computeIntakeLinkStatus } from "@/lib/intake/link-status";
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
 import { getPortalMessagesForPractitionerView } from "@/lib/portal-messages/queries";
 import { getPortalMessageRepliesForPractitionerView } from "@/lib/portal-messages/replies-queries";
-import { PortalMessagesCard } from "@/components/portal-messages-card";
 import {
   checkConsentTemplatesForStudio,
   getLatestSignaturesForPractitionerView,
 } from "@/lib/consent/queries";
-import { ConsentSignaturesCard } from "@/components/consent-signatures-card";
 import { getActiveCardForStudioClient } from "@/lib/payment-methods/queries";
 import {
   archivePortalMessageAction,
@@ -148,6 +141,8 @@ import { HealthFormsSummary } from "./_profile/HealthFormsSummary";
 import { BillingTab } from "./_profile/tabs/BillingTab";
 import { loadBillingTabView } from "./_profile/tabs/billing-data";
 import { PhotosTab } from "./_profile/tabs/PhotosTab";
+import { HealthTab } from "./_profile/tabs/HealthTab";
+import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { summarizeConsent } from "@/lib/consent/signature-status";
@@ -286,7 +281,7 @@ export default async function ClientCheatSheetPage({
     isMessages
       ? getPortalAccessSummary(studio.id, client.id)
       : Promise.resolve({ lastLinkSentAt: null, lastSeenAt: null }),
-    isOverview || activeTab === "notes"
+    isOverview || activeTab === "notes" || activeTab === "health"
       ? getLatestSubmittedOrReviewedIntakeForClient(studio.id, client.id)
       : Promise.resolve(null),
     needsPinnedNotes
@@ -422,7 +417,7 @@ export default async function ClientCheatSheetPage({
 
   await Promise.all([
     (async () => {
-      if (isOverview) {
+      if (isOverview || activeTab === "health") {
         clinicalNotesSummary = await getClinicalNotesSummary(client.id);
       }
     })().catch((err: unknown) => {
@@ -633,7 +628,12 @@ export default async function ClientCheatSheetPage({
       consent: needsConsent,
     },
     photos: { photos: photosData !== null },
-    health: { intake: needsIntake },
+    health: {
+      intake: needsIntake,
+      consent: needsConsent,
+      submittedIntake: isOverview || activeTab === "notes" || activeTab === "health",
+      clinicalNotesSummary: isOverview || activeTab === "health",
+    },
     notes: {
       personalNotes: needsPersonalNotes,
       pinnedNotes: needsPinnedNotes,
@@ -892,33 +892,35 @@ export default async function ClientCheatSheetPage({
       )}
 
       {activeTab === "messages" && (
-        <>
-
-          <PortalAccessCard
-            clientId={client.id}
-            portalLoginUrl={portalLoginUrl}
-            clientHasEmail={!!client.email && client.email.length > 0}
-            lastLinkSentAt={portalAccess.lastLinkSentAt}
-            lastSeenAt={portalAccess.lastSeenAt}
-            pendingTasks={portalPendingTasks}
-            recentEvents={portalAccessEvents}
-            portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
-          />
-
-          <PortalMessagesCard
-            clientId={client.id}
-            clientName={clientDisplay}
-            clientHasEmail={!!client.email && client.email.length > 0}
-            clientIsArchived={client.archived_at != null}
-            messages={portalMessages}
-            replies={portalMessageReplies}
-            createAction={createPortalMessageAction}
-            archiveAction={archivePortalMessageAction}
-            markReplySeenAction={markPortalReplySeenAction}
-            practitionerNames={practitionerNames}
-            portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
-          />
-        </>
+        <MessagesTab
+          clientId={client.id}
+          email={client.email}
+          phone={client.phone}
+          intakeStatus={intake ? intake.status : "none"}
+          portalAccess={{
+            clientId: client.id,
+            portalLoginUrl,
+            clientHasEmail: !!client.email && client.email.length > 0,
+            lastLinkSentAt: portalAccess.lastLinkSentAt,
+            lastSeenAt: portalAccess.lastSeenAt,
+            pendingTasks: portalPendingTasks,
+            recentEvents: portalAccessEvents,
+            portalEnabled: clientSelfServicePolicyFromStudio(studio).portal,
+          }}
+          portalMessages={{
+            clientId: client.id,
+            clientName: clientDisplay,
+            clientHasEmail: !!client.email && client.email.length > 0,
+            clientIsArchived: client.archived_at != null,
+            messages: portalMessages,
+            replies: portalMessageReplies,
+            createAction: createPortalMessageAction,
+            archiveAction: archivePortalMessageAction,
+            markReplySeenAction: markPortalReplySeenAction,
+            practitionerNames,
+            portalEnabled: clientSelfServicePolicyFromStudio(studio).portal,
+          }}
+        />
       )}
 
       {activeTab === "billing" && isOwner && (
@@ -942,102 +944,22 @@ export default async function ClientCheatSheetPage({
       )}
 
       {activeTab === "health" && (
-        <>
-        <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-              Health intake
-            </h2>
-            {intake?.status === "reviewed" && (
-              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-                Reviewed
-              </span>
-            )}
-            {intake?.status === "submitted" && (
-              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-950 dark:text-blue-200">
-                Awaiting review
-              </span>
-            )}
-          </div>
-          {!intake && (
-            <div className="mt-2 flex flex-col gap-3">
-              <p className="text-sm text-neutral-500">
-                No intake on file for this client. A link is sent automatically
-                with each booking confirmation.
-              </p>
-              <StartAssistedIntakeButton clientId={client.id} />
-            </div>
-          )}
-          {intake?.status === "in_progress" && (
-            <div className="mt-2 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-neutral-600">
-                  Intake started <FormattedDateTime iso={intake.started_at} />,
-                  not yet submitted.
-                </p>
-                <PendingLink
-                  href={`/clients/${client.id}/intake`}
-                  pendingLabel="Opening intake…"
-                  className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
-                >
-                  View intake
-                </PendingLink>
-              </div>
-              <IntakeResendCard
-                clientId={client.id}
-                intakeId={intake.id}
-                clientHasEmail={!!client.email}
-                linkMaybeExpired={
-                  Date.now() - new Date(intake.started_at).getTime() >
-                  INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000
-                }
-                status={computeIntakeLinkStatus(intake, Date.now())}
-              />
-            </div>
-          )}
-          {intake?.status === "submitted" && intake.submitted_at && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-neutral-600">
-                Submitted <FormattedDateTime iso={intake.submitted_at} />
-              </p>
-              <PendingLink
-                href={`/clients/${client.id}/intake`}
-                pendingLabel="Opening intake…"
-                className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
-              >
-                View intake
-              </PendingLink>
-            </div>
-          )}
-          {intake?.status === "reviewed" && intake.reviewed_at && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-neutral-600">
-                Reviewed <FormattedDateTime iso={intake.reviewed_at} />
-              </p>
-              <PendingLink
-                href={`/clients/${client.id}/intake`}
-                pendingLabel="Opening intake…"
-                className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
-              >
-                View intake
-              </PendingLink>
-            </div>
-          )}
-        </section>
-        <ConsentSignaturesCard
+        <HealthTab
+          clientId={client.id}
           clientName={clientDisplay}
-          activeTemplates={consentTemplatesAll
-            .filter((t) => t.status === "active")
-            .map((t) => ({
-              id: t.id,
-              title: t.title,
-              form_type: t.form_type,
-              version: t.version,
-            }))}
+          clientHasEmail={!!client.email}
+          timeZone={studio.timezone}
+          intake={intake}
+          submittedIntake={submittedIntake}
+          cautions={client.allergies}
+          fitzpatrickConfirmed={fitzpatrickConfirmed}
+          fitzpatrickSelfReported={fitzpatrickSelfReported}
+          clinicalNotes={clinicalNotesSummary}
+          consentTemplates={consentTemplatesAll.filter((t) => t.status === "active")}
           latestSignatures={consentLatestSignatures}
-          unavailable={consentTemplatesUnavailable}
+          consentUnavailable={consentTemplatesUnavailable}
+          nowMs={visitNowMs}
         />
-        </>
       )}
 
       {activeTab === "sessions" && (

@@ -94,7 +94,7 @@ describe("the Photos tab matches the reference", () => {
     expect(first.querySelector("h3")!.textContent).toBe("Chin");
     expect(first.querySelector("time")!.textContent).toBe("Oct 14, 2026");
     expect(first.textContent).toContain("Baseline documentation");
-    expect(first.querySelector("button")!.textContent).toBe("Open");
+    expect([...first.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Select for compare", "Open"]);
     expect(cards()[2]!.querySelector("h3")!.textContent).toBe("Client photo");
     expect(cards()[2]!.textContent).toContain("No note");
   });
@@ -114,8 +114,8 @@ describe("the Photos tab matches the reference", () => {
 
   it("Open shows the full photo in a dialog", () => {
     mount();
-    click(cards()[1]!.querySelector("button")!);
-    const dialog = q("dialog")!;
+    click([...cards()[1]!.querySelectorAll("button")].find((b) => b.textContent === "Open")!);
+    const dialog = q("dialog:not([data-testid])")!;
     expect(dialog.querySelector("h2")!.textContent).toBe("Chin");
     expect(dialog.textContent).toContain("After · Dec 11, 2026");
     expect(dialog.querySelector("img")!.getAttribute("src")).toBe("https://storage.invalid/p2.jpg");
@@ -128,15 +128,79 @@ describe("the Photos tab matches the reference", () => {
   });
 });
 
+describe("compare two photos (owner decision 12 Dec 2026)", () => {
+  const compareBtn = () => q('[data-testid="photos-compare"]') as HTMLButtonElement;
+  const selectBtn = (i: number) =>
+    [...cards()[i]!.querySelectorAll("button")].find((b) => /Select for compare|Selected/.test(b.textContent ?? ""))! as HTMLButtonElement;
+
+  it("starts at Compare (0/2), disabled", () => {
+    mount();
+    expect(compareBtn().textContent).toBe("Compare (0/2)");
+    expect(compareBtn().disabled).toBe(true);
+  });
+
+  it("selects at most two, then blocks a third until one is cleared", () => {
+    mount();
+    click(selectBtn(0));
+    expect(selectBtn(0).textContent).toBe("Selected ✓");
+    expect(selectBtn(0).getAttribute("aria-pressed")).toBe("true");
+    expect(compareBtn().textContent).toBe("Compare (1/2)");
+    expect(compareBtn().disabled).toBe(true);
+    click(selectBtn(1));
+    expect(compareBtn().textContent).toBe("Compare (2/2)");
+    expect(compareBtn().disabled).toBe(false);
+    expect(selectBtn(2).disabled).toBe(true);
+    click(selectBtn(2));
+    expect(compareBtn().textContent).toBe("Compare (2/2)");
+    click(selectBtn(0));
+    expect(compareBtn().textContent).toBe("Compare (1/2)");
+    expect(selectBtn(2).disabled).toBe(false);
+  });
+
+  it("opens the two photos side by side, full size, labelled", () => {
+    mount();
+    click(selectBtn(0));
+    click(selectBtn(1));
+    click(compareBtn());
+    const dialog = q('[data-testid="photos-compare-dialog"]')!;
+    const imgs = [...dialog.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(imgs).toEqual(["https://storage.invalid/p1.jpg", "https://storage.invalid/p2.jpg"]);
+    expect([...dialog.querySelectorAll("figcaption")].map((f) => f.textContent)).toEqual(["Chin · Oct 14, 2026", "Chin · Dec 11, 2026"]);
+    expect(dialog.textContent).toContain("Display only. Nothing is saved.");
+  });
+
+  it("Clear empties the selection and closes the comparison", () => {
+    mount();
+    click(selectBtn(0));
+    click(selectBtn(1));
+    click(compareBtn());
+    const clear = [...host!.querySelectorAll("button")].find((b) => b.textContent === "Clear")!;
+    click(clear);
+    expect(compareBtn().textContent).toBe("Compare (0/2)");
+    expect(q('[data-testid="photos-compare-dialog"] img')).toBeNull();
+    expect(cards().some((c) => c.getAttribute("data-selected") === "true")).toBe(false);
+  });
+});
+
 describe("the Photos tab stays inside the photo scope boundary", () => {
   const src = readFileSync("app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx", "utf8");
   const data = readFileSync("app/(app)/clients/[id]/_profile/tabs/photos-data.ts", "utf8");
   const exec = src.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
 
-  it("has no comparison, slider or drawing UI (comparison is deferred)", () => {
-    expect(exec).not.toMatch(/side-by-side|\bcompar(e|es|ed|ing|ison)\b|slider|<input[^>]*type="range"|<canvas/i);
-    expect(exec).not.toMatch(/before\s*[/-]\s*after/i);
+  // Owner decision 12 Dec 2026: the Photos tab may show ONE display-only comparison of two
+  // already-signed photos of this client, side by side. Anything that saves, edits, draws on,
+  // exports or uploads a comparison is still outside the boundary.
+  it("allows only a display-only comparison: nothing persists, draws, exports or uploads", () => {
+    expect(exec).not.toMatch(/slider|<input[^>]*type="range"|<canvas|getContext\(|toDataURL|toBlob/i);
     expect(exec).not.toMatch(/annotat|sketch|drawing|\bOCR\b/i);
+    expect(exec).not.toMatch(/localStorage|sessionStorage|indexedDB|\bfetch\(|FormData|download=|createObjectURL|navigator\.share/);
+    expect(exec).not.toMatch(/from "[^"]*actions"|from "[^"]*images\/actions"|"use server"/);
+    expect(exec).toContain("Display only. Nothing is saved.");
+  });
+
+  it("compares only photos this client's tab already loaded and signed", () => {
+    expect(exec).toMatch(/\.map\(\(id\) => data\.photos\.find\(\(p\) => p\.id === id\)\)/);
+    expect(exec).toMatch(/src=\{p\.previewUrl\}/);
   });
 
   it("signs only through the shared, path-validating signer and never touches storage paths or the admin client", () => {
