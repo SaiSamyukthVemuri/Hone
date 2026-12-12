@@ -9,8 +9,9 @@ import { agentContext, claudeImports } from "../../scripts/agent-context.mjs";
 // .cursor rule and AGENTS.md), kept by standing operator rule although it did not earn its bytes in that ablation.
 // Raised to 20,000 on 2026-12-12 (measured 19,667; about 19,760 with #2227) for operator-ruled authority text only, not prose an ablation
 // could test: the Linear rule (#2125), the canonical merge authority (#2226), three safety pointers and two migration rules
-// that no repo-wide guard checks.
-const AUTO_LOADED_BUDGET_BYTES = 20_000;
+// that no repo-wide guard checks. Raised to 20,700 on 2026-12-12 (measured 20,618) for the short binding deploy-before-apply
+// statement (#2206/#2215); its full procedure lives in docs/engineering/deploy-before-apply.md, which is not auto-loaded.
+const AUTO_LOADED_BUDGET_BYTES = 20_700;
 
 describe("agent context budget", () => {
   it("every @ import in CLAUDE.md resolves", () => {

@@ -164,3 +164,16 @@ never a blanket reset or email-domain deletion.
 - A new function is executable by `public`, `anon`, `authenticated` and
   `service_role` by default: revoke by name from every role that must not call
   it, then grant the caller.
+
+### Deploy before apply
+
+Operator rule after #2206 (2026-12-11); the binding procedure and the third
+sanctioned credential are in `docs/engineering/deploy-before-apply.md`.
+- A migration PR's receipt sets `deploy_before_apply` to `"safe"` or
+  `"requires_apply_first"`. Every new migration, and one above 0454 a PR edits,
+  states its order in its leading comments: `-- ORDER: apply this BEFORE the application change ships`
+  or `-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)`.
+- An apply-first PR merges only after the operator applies the migration and
+  its head carries a signed `hone/production-apply` status.
+- The evidence job holds its workflow's token with exactly `contents`,
+  `pull-requests` and `statuses: read`, in one step through one env entry.

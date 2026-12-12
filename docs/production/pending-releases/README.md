@@ -37,6 +37,23 @@ Every release PR whose merge will not be record-only adds **one** file,
 - `release_receipt`: the operator's release receipt (READY deployment, alias,
   smoke), written at release time exactly as before. CI cannot check Vercel, so
   the guard only checks that this pointer has the conventional shape.
+- `deploy_before_apply` and `deploy_before_apply_reason`: required when
+  `migrations` is not empty, absent otherwise. `"safe"` means the application the
+  merge deploys works before the migration is applied; `"requires_apply_first"`
+  means it does not. The reason is one sentence. `records pre-flight`
+  (`tests/ci/pr-release-receipt.test.ts`) refuses `"safe"` when a migration's
+  leading comment block orders its apply before the application, even in a
+  migration-only PR, and refuses `"requires_apply_first"` when no header says so.
+  The canonical header is `-- ORDER: apply this BEFORE the application change ships`.
+  Every new migration, and every migration above 0454 that a PR edits, must carry it or
+  `-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)`;
+  one with neither is refused. Any schema app code uses, now or later, is
+  apply-first. Migrations already on main at or below 0454 are exempt when edited,
+  even if not yet applied.
+  An apply-first PR then needs a signed `hone/production-apply` status on its head
+  SHA before the `production apply evidence` check passes (see
+  `docs/engineering/deploy-before-apply.md`). Receipts merged before this field (2026-12-11) may
+  lack it.
 
 A merge that has **already landed** without a receipt is covered by a *late*
 receipt, which must also name the exact merge commit in `merge` (40 characters).
