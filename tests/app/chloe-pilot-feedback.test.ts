@@ -229,7 +229,7 @@ describe("safety", () => {
   it("e2e coverage exists for the fixes", () => {
     const spec = read("e2e/mobile-ux.spec.ts");
     expect(spec).toMatch(/fontSize/);
-    expect(spec).toMatch(/selectOption/);
+    expect(spec).toMatch(/getByRole\("tablist", \{ name: "Client profile sections" \}\)/);
     expect(spec).toMatch(/Done, back to client/);
     const core = read("e2e/core-memory-loop.spec.ts");
     expect(core).toMatch(/Procedure records|procedure record for one client/);

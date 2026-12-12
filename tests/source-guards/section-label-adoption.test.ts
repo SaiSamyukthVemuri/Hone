@@ -382,7 +382,6 @@ const LEGACY_BASELINE: ReadonlyArray<readonly [string, number]> = [
   ["components/portal-messages-card.tsx", 2],
   ["components/probe-picker.tsx", 3],
   ["components/selected-observations.tsx", 1],
-  ["components/treatment-intelligence-card.tsx", 1],
   ["components/treatment-plans-card.tsx", 3],
 ];
 

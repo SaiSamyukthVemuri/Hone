@@ -33,10 +33,10 @@ describe("AppMain: which pages get the wider contained column", () => {
     expect(layoutAt("/clients/groups")).toEqual({ width: "contained", wideColumn: false });
     expect(layoutAt("/clients/some-client-id/edit")).toEqual({ width: "contained", wideColumn: false });
   });
-  it("the client profile uses the approved 1290px column", () => {
+  it("the client profile uses the approved 1200px profile column (the reference final CSS: .profile{max-width:1200px})", () => {
     route.pathname = "/clients/some-client-id";
     const html = renderToStaticMarkup(AppMain({ children: null }) as React.ReactElement);
-    expect(html).toContain("max-w-[1290px]");
+    expect(html).toContain("max-w-[1200px]");
     expect(html).toContain('data-width="contained"');
   });
 });

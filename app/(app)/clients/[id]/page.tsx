@@ -195,7 +195,7 @@ export default async function ClientCheatSheetPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; create_plan?: string; returnTo?: string; book?: string }>;
+  searchParams: Promise<{ tab?: string; create_plan?: string; returnTo?: string; book?: string; note?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -820,7 +820,11 @@ export default async function ClientCheatSheetPage({
               <ClinicalCautionBox text={client.allergies} />
             )}
 
-            <NeedsAttention briefing={beforeToday} />
+            <NeedsAttention
+              briefing={beforeToday}
+              editHref={`/clients/${client.id}/edit`}
+              reviewHref={lastTreatment ? `/clients/${client.id}/sessions/${lastTreatment.id}` : null}
+            />
 
             <ClientInformationPanel
               clientId={client.id}
@@ -1238,6 +1242,22 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "notes" && (
         <>
+          <div data-testid="profile-notes-header" className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[22px] font-semibold tracking-tight text-fg">Notes</h2>
+              <p className="mt-1 text-[13px] text-fg-muted">Treatment memory, consultation and planning — together.</p>
+            </div>
+            {clinicalNoteSections && (
+              <PendingLink
+                href={`/clients/${client.id}?tab=notes&note=consultation#clinical-notes-consultation`}
+                pendingLabel="Opening a consultation note…"
+                className={buttonClasses({ variant: "primary", size: "md" })}
+              >
+                + Add consultation note
+              </PendingLink>
+            )}
+          </div>
+
           <div data-testid="profile-memory-row" className="grid gap-2.5 md:grid-cols-2 md:gap-3.5">
             {pinnedNotesCard}
             <RememberToday briefing={beforeToday} />
@@ -1265,7 +1285,7 @@ export default async function ClientCheatSheetPage({
                   drafts={noteDrafts}
                   draftsUnavailable={draftsUnavailable}
                   draftActions={noteDraftsEnabledFor(studio.id) && !draftsUnavailable ? { scope: draftScope(practitioner.id, studio.id), save: saveNoteDraftAction, discard: discardNoteDraftAction } : undefined}
-                  printHref={`/clients/${client.id}/clinical-notes/print`}
+                  autoOpenAdd={sp.note === "consultation" ? "consultation" : undefined}
                 />
               )}
 
@@ -1342,6 +1362,13 @@ export default async function ClientCheatSheetPage({
                   <ClientBudgetCardUnavailable draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null} />
                 )}
             </aside>
+          </div>
+
+          <div data-testid="profile-notes-footer" className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-fg-muted">
+            <span>Clinical note history and treatment plans stay in Notes.</span>
+            <PendingLink href={`/clients/${client.id}/clinical-notes/print`} pendingLabel="Opening the printable notes…" className={PROFILE_TEXT_ACTION}>
+              Print / export
+            </PendingLink>
           </div>
         </>
       )}

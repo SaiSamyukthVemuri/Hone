@@ -26,7 +26,7 @@ export function AppMain({ children }: { children: React.ReactNode }) {
   );
 }
 
-export const CLIENT_PROFILE_MAIN = "mx-auto max-w-[1290px] px-4 py-6 md:px-8 md:py-8";
+export const CLIENT_PROFILE_MAIN = "mx-auto max-w-[1200px] px-4 py-6 md:px-8 md:py-8";
 
 const CLIENT_PROFILE_RE = /^\/clients\/(?!(?:new|groups)$)[^/]+$/;
 

@@ -25,7 +25,13 @@ async function mount(draft: unknown, save: (i: unknown) => Promise<unknown>, dis
       }),
     ),
   );
+  await openEdit(host);
   return { host, root };
+}
+// The card reads as a compact summary until Edit (the approved profile design); a restored draft opens it already editing.
+async function openEdit(host: HTMLElement) {
+  const edit = host.querySelector<HTMLButtonElement>('button[aria-label="Edit budget"]');
+  if (edit) await act(async () => edit.click());
 }
 const btn = (host: HTMLElement, text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLElement | undefined;
 describe("thread 5: a discard does not start an autosave", () => {
@@ -101,6 +107,8 @@ describe("r4 (Codex P2): the card cannot be edited while its Save is pending", (
     const sent = save.mock.calls.map((c) => JSON.stringify(c[0]));
     expect(sent.some((x) => x.includes("edit made after submit"))).toBe(false);
     await act(async () => { answer({ ok: true }); });
+    expect(host.querySelector('[data-testid="budget-summary"]')).not.toBeNull();
+    await openEdit(host);
     expect((host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false);
     vi.useRealTimers();
     await act(async () => root.unmount());
@@ -163,6 +171,7 @@ describe("r4 (Codex P2): the budget card when drafts could not be loaded", () =>
     document.body.appendChild(host);
     const root = createRoot(host);
     await act(async () => root.render(createElement(ClientBudgetCard, { clientId: C, initial: { budgetLevel: null, budgetNotes: "" }, action: action as never, draftsUnavailable: true })));
+    await openEdit(host);
     expect(host.querySelector('[data-testid="note-drafts-unavailable"]')?.textContent).toMatch(/Reload this page before you write/);
     const area = host.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => {
@@ -198,6 +207,8 @@ describe("r4 (Codex P2): the saved text stays in the box after a successful Save
         })),
       );
       const area = () => host.querySelector("textarea") as HTMLTextAreaElement;
+      expect(host.querySelector('[data-testid="budget-summary"]')?.textContent).toContain("OPENED WITH");
+      await openEdit(host);
       expect(area().value).toBe("OPENED WITH");
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area(), "NEWLY SAVED TEXT");
@@ -205,6 +216,8 @@ describe("r4 (Codex P2): the saved text stays in the box after a successful Save
       });
       await act(async () => { host.querySelector("form")!.requestSubmit(); });
       expect(action).toHaveBeenCalledTimes(1);
+      expect(host.querySelector('[data-testid="budget-summary"]')?.textContent).toContain("NEWLY SAVED TEXT");
+      await openEdit(host);
       expect(area().value).toBe("NEWLY SAVED TEXT");
       await act(async () => root.unmount());
     }

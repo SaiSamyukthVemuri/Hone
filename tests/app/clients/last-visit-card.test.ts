@@ -168,7 +168,7 @@ describe("Overview Last visit card — empty + legacy safety", () => {
 describe("BeforeToday remains a separate forward-looking prep card", () => {
   it("the Before today content stays on Overview: Remember for today, record reminders, and the latest response in Treatment intelligence", () => {
     expect(OVERVIEW).toMatch(/<RememberToday briefing=\{beforeToday\}/);
-    expect(OVERVIEW).toMatch(/<NeedsAttention briefing=\{beforeToday\}/);
+    expect(OVERVIEW).toMatch(/<NeedsAttention\s+briefing=\{beforeToday\}/);
     expect(OVERVIEW).toMatch(/<TreatmentIntelligenceCard/);
   });
 
