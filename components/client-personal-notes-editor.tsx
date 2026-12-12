@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef } from "react";
+import { useActionState, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import {
   insertBullet,
@@ -36,11 +36,23 @@ export function ClientPersonalNotesEditor({
     { ok: true } | { ok: false; error: string }
   >;
 }) {
+  const [warningsOpen, setWarningsOpen] = useState(false);
+  const [warningsDraft, setWarningsDraft] = useState<string | null>(null);
+  const warningsDraftRef = useRef<string | null>(null);
+  function editWarnings(value: string) {
+    warningsDraftRef.current = value;
+    setWarningsDraft(value);
+  }
+
   const [state, formAction] = useActionState(
     async (
       _prev: PersonalNotesActionState,
       formData: FormData,
     ): Promise<PersonalNotesActionState> => {
+      const draft = warningsDraftRef.current;
+      if (!formData.has("private_warnings") && draft !== null) {
+        formData.set("private_warnings", draft);
+      }
       const r = await action(formData);
       if (!r.ok) return { status: "error", message: r.error };
       return { status: "saved", at: Date.now() };
@@ -127,9 +139,11 @@ export function ClientPersonalNotesEditor({
 
       <details
         className="group rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 open:bg-white dark:border-neutral-700 dark:bg-neutral-900 dark:open:bg-neutral-950"
-        open={false}
+        open={warningsOpen}
+        onToggle={(e) => setWarningsOpen(e.currentTarget.open)}
+        data-testid="private-warnings"
       >
-        <summary className="flex cursor-pointer items-baseline justify-between gap-2 text-sm">
+        <summary className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 text-sm">
           <span className="font-medium text-neutral-800 dark:text-neutral-200">
             Private warnings
           </span>
@@ -140,25 +154,33 @@ export function ClientPersonalNotesEditor({
             Tap to close
           </span>
         </summary>
-        <div className="mt-3 flex flex-col gap-2">
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            Sensitive practitioner-only notes. Keep this closed when a
-            client can see your screen.
-          </p>
-          <textarea
-            name="private_warnings"
-            defaultValue={initial.private_warnings}
-            rows={6}
-            maxLength={MAX_NOTE_LENGTH}
-            placeholder="Repeated lateness, ignored aftercare, uncomfortable interaction, boundaries, safety notes…"
-            className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
-          />
-          {hasWarnings && (
-            <p className="text-[11px] text-neutral-500">
-              Existing private warnings are saved on this client.
+        {warningsOpen && (
+          <div className="mt-3 flex flex-col gap-2">
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">
+              Sensitive practitioner-only notes. Keep this closed when a
+              client can see your screen.
             </p>
-          )}
-        </div>
+            <textarea
+              name="private_warnings"
+              value={warningsDraft ?? initial.private_warnings}
+              onChange={(e) => editWarnings(e.target.value)}
+              rows={6}
+              maxLength={MAX_NOTE_LENGTH}
+              placeholder="Repeated lateness, ignored aftercare, uncomfortable interaction, boundaries, safety notes…"
+              className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
+            />
+            {hasWarnings && (
+              <p className="text-[11px] text-neutral-500">
+                Existing private warnings are saved on this client.
+              </p>
+            )}
+          </div>
+        )}
+        {!warningsOpen && warningsDraft !== null && warningsDraft !== initial.private_warnings && (
+          <p className="mt-1 text-[11px] text-neutral-500">
+            Unsaved changes. They are kept and saved with Save.
+          </p>
+        )}
       </details>
 
       <footer className="flex items-center justify-end gap-3">
