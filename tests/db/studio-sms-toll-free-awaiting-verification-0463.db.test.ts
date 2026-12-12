@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 
 type Ev = { phone: string; pnSid: string; msgSid: string; claimKey: string };
 const digits = () => String(parseInt(randomUUID().replace(/-/g, "").slice(0, 8), 16) % 10000).padStart(4, "0");
@@ -12,8 +12,15 @@ const ev = (areaAndExchange: string): Ev => {
 const studios: SeededStudio[] = [];
 const UP = readFileSync("supabase/migrations/0463_studio_sms_toll_free_awaiting_verification.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0463_studio_sms_toll_free_awaiting_verification.down.sql", "utf8");
-const fnExists = async (name: string) =>
-  (await adminQuery(`select count(*)::int as n from pg_proc where pronamespace = 'public'::regnamespace and proname = $1`, [name])).rows[0].n as number;
+const inner = (sql: string) => sql.replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+const fnExists = async (q: UserQuery, name: string) =>
+  (await q(`select count(*)::int as n from pg_proc where pronamespace = 'public'::regnamespace and proname = $1`, [name])).rows[0].n as number;
+const asService = <T>(fn: (q: UserQuery) => Promise<T>): Promise<T> =>
+  adminTx(async (q) => {
+    await q("set local role service_role");
+    return fn(q);
+  });
+const ROLLBACK = new Error("rollback");
 
 async function seedProvisioning(s: SeededStudio, e: Ev): Promise<string> {
   const r = await adminQuery(
@@ -28,12 +35,12 @@ async function seedProvisioning(s: SeededStudio, e: Ev): Promise<string> {
 }
 const park = async (s: SeededStudio, e: Ev, generation = 1) =>
   (
-    await asRole("service_role", (q) =>
+    await asService((q) =>
       q(`select public.park_studio_sms_toll_free_for_verification($1, $2, $3, $4, $5, $6) as r`, [s.studioId, e.claimKey, generation, e.phone, e.pnSid, e.msgSid]),
     )
   ).rows[0].r as string;
 const activate = async (s: SeededStudio, senderId: string, phone: string) =>
-  (await asRole("service_role", (q) => q(`select public.activate_verified_studio_sms_sender($1, $2, $3) as r`, [s.studioId, senderId, phone]))).rows[0].r as string;
+  (await asService((q) => q(`select public.activate_verified_studio_sms_sender($1, $2, $3) as r`, [s.studioId, senderId, phone]))).rows[0].r as string;
 const register = (s: SeededStudio, senderId: string, phone: string, status: string) =>
   adminQuery(
     `insert into public.studio_sms_sender_registrations (studio_id, sender_id, phone_number, kind, status)
@@ -122,15 +129,23 @@ describe("0463: a toll-free number waits for its verification, then starts on it
     expect((await sender(flowId)).status).toBe("active");
   });
 
-  it("the rollback refuses while a sender depends on 0463, and runs down and up cleanly once none does", async () => {
-    await expect(adminQuery(DOWN)).rejects.toThrow(/0463 down refused: a sender is active on its carrier approval alone/);
-    expect(await fnExists("activate_verified_studio_sms_sender")).toBe(1);
-    await adminQuery(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [studios.map((x) => x.studioId)]);
-    await adminQuery(DOWN);
-    expect(await fnExists("activate_verified_studio_sms_sender")).toBe(0);
-    expect(await fnExists("park_studio_sms_toll_free_for_verification")).toBe(0);
-    await adminQuery(UP);
-    expect(await fnExists("activate_verified_studio_sms_sender")).toBe(1);
-    expect(await fnExists("park_studio_sms_toll_free_for_verification")).toBe(1);
+  it("the rollback refuses while a sender depends on 0463, and runs down and up cleanly once none does (in one rolled-back transaction)", async () => {
+    await expect(
+      adminTx(async (q) => {
+        await q("savepoint refused");
+        await expect(q(inner(DOWN))).rejects.toThrow(/0463 down refused: a sender is active on its carrier approval alone/);
+        await q("rollback to savepoint refused");
+        expect(await fnExists(q, "activate_verified_studio_sms_sender")).toBe(1);
+        await q(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [studios.map((x) => x.studioId)]);
+        await q(inner(DOWN));
+        expect(await fnExists(q, "activate_verified_studio_sms_sender")).toBe(0);
+        expect(await fnExists(q, "park_studio_sms_toll_free_for_verification")).toBe(0);
+        await q(inner(UP));
+        expect(await fnExists(q, "activate_verified_studio_sms_sender")).toBe(1);
+        expect(await fnExists(q, "park_studio_sms_toll_free_for_verification")).toBe(1);
+        throw ROLLBACK;
+      }),
+    ).rejects.toBe(ROLLBACK);
+    expect(await adminTx((q) => fnExists(q, "activate_verified_studio_sms_sender"))).toBe(1);
   });
 });
