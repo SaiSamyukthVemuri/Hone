@@ -255,3 +255,22 @@ describe("every chain (CI): before 0429, built in a rolled-back transaction, the
     });
   });
 });
+
+describe("every chain (CI): before 0428, the two choice readers' real missing-function answers match rpcOver's", () => {
+  const READERS = {
+    waitlist_sms_reconsent_entry: { p_studio_id: null, p_entry_id: null, p_invitation_id: null },
+    waitlist_sms_reconsent_state: { p_studio_id: null, p_entry_id: null, p_nonce_hash: null },
+  } as const;
+  for (const [fn, args] of Object.entries(READERS)) {
+    it(`${fn}: both classify as absent, with the same code and message; the app's own argument set resolves on this chain`, async () => {
+      const name = `${fn}_absent_probe`;
+      const real = await probe(name, args);
+      expect(classifySmsStackError(rekey(real, name, fn), fn as never)).toBe("absent");
+      await inRolledBackTx(async (q) => {
+        const emulated = (await rpcOver(q).rpc(name, args)).error as { code: string; message: string };
+        expect({ code: emulated.code, message: emulated.message }).toEqual({ code: real.code, message: real.message });
+      });
+      expect((await admin.rpc(fn, args)).error).toBeNull();
+    });
+  }
+});

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 324,
+    "count": 325,
     "last": "0458_studio_sms_toll_free_approval.sql",
-    "sha256": "34a63129ff210ad3bc1b3597605edf030fdedbd664f73b4c5318815255116d19"
+    "sha256": "f9370aa30e83ffdffcf0d9a1d2110f78a560c7eefb45aadc883f0a52175fa382"
   },
   "public": {
     "tables": [
@@ -178,6 +178,8 @@
       "waitlist_invitation_bookings",
       "waitlist_invitation_followups",
       "waitlist_retention_runs",
+      "waitlist_sms_reconsent_attempts",
+      "waitlist_sms_reconsent_events",
       "waitlist_times_feedback"
     ],
     "functions": [
@@ -241,6 +243,7 @@
       "begin_appointment_email_message",
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
+      "begin_waitlist_sms_reconsent",
       "block_holds_legacy_readings",
       "build_session_snapshot",
       "bump_appointment_sync_version",
@@ -605,6 +608,8 @@
       "record_waitlist_invitation_followup",
       "record_waitlist_retention_failure",
       "record_waitlist_sms_consent_by_practitioner",
+      "record_waitlist_sms_email_only",
+      "record_waitlist_sms_reconsent",
       "record_welcome_email_result",
       "recurring_break_horizon_days",
       "redeem_and_book_waitlist_invitation",
@@ -820,6 +825,11 @@
       "waitlist_invitation_booking_state",
       "waitlist_prospect_suppression_candidates",
       "waitlist_retention_health",
+      "waitlist_sms_reconsent_assess",
+      "waitlist_sms_reconsent_entry",
+      "waitlist_sms_reconsent_guard",
+      "waitlist_sms_reconsent_state",
+      "waitlist_start_reply_entries",
       "waive_appointment_fee",
       "whole_session_copy_source_descriptor",
       "withdraw_client_id_photo_consent",
