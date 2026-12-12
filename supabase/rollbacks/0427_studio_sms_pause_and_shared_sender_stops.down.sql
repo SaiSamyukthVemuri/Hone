@@ -72,6 +72,8 @@ drop trigger if exists studio_sms_senders_carry_shared_stops on public.studio_sm
 drop trigger if exists studio_sms_sender_campaign_bindings_carry_shared_stops on public.studio_sms_sender_campaign_bindings;
 drop function if exists public.sms_carry_shared_stops_on_approval();
 drop function if exists public.sms_carry_shared_stops(uuid);
+-- The carry marker goes before sms_platform_numbers_guard(), which its append-only triggers use; the triggers go with the table.
+drop table if exists public.sms_shared_stop_carries;
 -- A carried STOP already written stays (the ledger is append-only), so the source it needs stays allowed; with none, 0410's list returns.
 do $src$
 begin
