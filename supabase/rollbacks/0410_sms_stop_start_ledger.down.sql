@@ -9,6 +9,8 @@ drop function if exists public.sms_send_permission_facts(uuid, text, timestamptz
 drop function if exists public.sms_stop_event_state(text);
 drop function if exists public.record_sms_provider_stop(text, text);
 drop function if exists public.record_sms_keyword(text, text, text, text);
+drop function if exists public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[]);
+drop table if exists public.sms_stop_holds;
 drop table if exists public.sms_inbound_receipts;
 drop table if exists public.sms_keyword_events;
 drop function if exists public.sms_keyword_events_guard();

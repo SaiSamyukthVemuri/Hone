@@ -47,3 +47,30 @@ describe("0410: every STOP writer serializes on the same per-phone lock", () => 
     expect(writer.indexOf("pg_advisory_xact_lock")).toBeLessThan(writer.indexOf("from public.sms_keyword_events"));
   });
 });
+describe("0410: STOP holds (Codex 4900936200)", () => {
+  const up = read("supabase/migrations/0410_sms_stop_start_ledger.sql");
+  const down = read("supabase/rollbacks/0410_sms_stop_start_ledger.down.sql");
+  const SIG = "public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[])";
+  it("the holds table stores no number, is RLS-forced, revoked from every API role, and goes with its row on erasure", () => {
+    const table = up.slice(up.indexOf("create table if not exists public.sms_stop_holds ("), up.indexOf("create index if not exists sms_stop_holds_client_idx"));
+    expect(table).not.toMatch(/phone/);
+    expect(table).toContain("references public.clients (id) on delete cascade");
+    expect(table).toContain("references public.new_client_waitlist_entries (id) on delete cascade");
+    expect(up).toContain("alter table public.sms_stop_holds force row level security;");
+    expect(up).toContain("revoke all on public.sms_stop_holds from public, anon, authenticated, service_role;");
+  });
+  it("the writer is revoked from every role by name and granted to service_role only", () => {
+    expect(up).toContain(`revoke all privileges on function ${SIG} from public, anon, authenticated, service_role;`);
+    expect(up).toContain(`grant execute on function ${SIG} to service_role;`);
+    expect(up).toContain(`'${SIG}'`);
+  });
+  it("the facts reader counts a hold until the ledger records its MessageSid, and a hold explains the stamp it wrote", () => {
+    expect(up).toContain("and not exists (select 1 from public.sms_keyword_events k where k.kind = 'stop' and k.message_sid = h.message_sid)");
+    expect(up).toContain("'sender', null, 'last_stop_at', hh.held_at, 'last_start_at', null, 'stop_stands', true,");
+    expect(up).toContain("where h.message_sid = s.message_sid\n                                            and date_trunc('milliseconds', h.held_at) = date_trunc('milliseconds', p_row_stop_at)");
+  });
+  it("the down file drops the writer and the table", () => {
+    expect(down).toContain("drop function if exists public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[]);");
+    expect(down).toContain("drop table if exists public.sms_stop_holds;");
+  });
+});
