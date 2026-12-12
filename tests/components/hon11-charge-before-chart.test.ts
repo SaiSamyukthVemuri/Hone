@@ -45,7 +45,7 @@ describe("HON-11: Dashboard checkout charges a saved card before the visit is ch
     complete.mockResolvedValue({ ok: true });
     await act(async () => root.render(createElement(AppointmentCheckoutCell, {
       appointmentId: "appointment", status: "confirmed", paymentState: "no_session",
-      dashboardStartsAt: new Date(Date.now() - 60_000).toISOString(), dashboardCardOnFile: "card_on_file",
+      dashboardStartsAt: new Date(Date.now() - 60_000).toISOString(), dashboardCardOnFile: "card_on_file", dashboardChartOpenable: true,
     })));
     await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent === "Checkout")!.click());
     const stripe = [...host.querySelectorAll("button")].find(b => b.textContent === "Stripe")!;
@@ -73,6 +73,24 @@ describe("HON-11: Dashboard checkout charges a saved card before the visit is ch
     await flush();
     await flush();
     expect(openChart).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the server for the chart once per open, even when the re-read still shows no chart", async () => {
+    let reread!: (v: unknown) => void;
+    getContext.mockResolvedValueOnce(noChart);
+    getContext.mockImplementationOnce(() => new Promise(r => { reread = r; }));
+    getContext.mockResolvedValue(noChart);
+    openChart.mockResolvedValue({ ok: true, sessionId: "chart", created: true });
+    await modal("stripe");
+    for (let i = 0; i < 4; i += 1) await flush();
+    expect(getContext).toHaveBeenCalledTimes(2);
+    await act(async () => reread(noChart));
+    for (let i = 0; i < 4; i += 1) await flush();
+    expect(openChart).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(createElement(QuickCheckoutModal, { appointmentId: "appointment", open: false, initialMethod: "stripe", onClose: vi.fn() })));
+    await modal("stripe");
+    for (let i = 0; i < 4; i += 1) await flush();
+    expect(openChart).toHaveBeenCalledTimes(2);
   });
 
   it("never opens a chart on its own when the owner did not choose the card", async () => {

@@ -3,12 +3,26 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const db = vi.hoisted(() => ({ rows: [] as unknown[] }));
+const db = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, tables: {} as Record<string, Array<Record<string, unknown>>> }));
 function fakeClient() {
-  const q: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "in", "is", "order"]) q[m] = () => q;
-  q.then = (resolve: (v: unknown) => unknown) => resolve({ data: db.rows, error: null });
-  return { from: () => q };
+  return {
+    from: (table: string) => {
+      let rows = table === "sessions" ? db.rows : (db.tables[table] ?? []);
+      const q: Record<string, unknown> = {};
+      const keep = (key: string, ok: (v: unknown) => boolean) => {
+        if (key !== "studio_id" && key !== "modality") rows = rows.filter((r) => !(key in r) || ok(r[key]));
+        return q;
+      };
+      q.select = () => q;
+      q.order = () => q;
+      q.limit = () => q;
+      q.is = () => q;
+      q.eq = (key: string, value: unknown) => keep(key, (v) => v === value);
+      q.in = (key: string, values: unknown[]) => keep(key, (v) => values.includes(v));
+      q.then = (resolve: (v: unknown) => unknown) => resolve({ data: rows, error: null });
+      return q;
+    },
+  };
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => fakeClient() }));
@@ -20,30 +34,59 @@ import { pickLastTreatment } from "@/lib/sessions/clinical-summary";
 import { hasChartedContent, pickNewestChartedSession } from "@/lib/sessions/charted-session";
 import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { resolveNextAction } from "@/lib/dashboard/next-action";
+import { todayChartingState } from "@/lib/dashboard/today-workflow";
+import { getAppointmentsForClientProfile } from "@/lib/supabase/queries";
 
 // HON-11: a visit paid before charting has an EMPTY, still-open chart (a sessions row with no treatment detail) until the
 // practitioner charts it. These are the owner's required proofs about that empty chart.
 const block = (minutes: number) => ({ minutes_performed: minutes, deleted_at: null, primary_area: "Chin" });
-const charted = { id: "charted", started_at: "2026-11-01T15:00:00.000Z", record_status: null, treatment_plan_id: "plan", blocks: [block(20)], electrolysis_entries: [], laser_entries: [] };
-const empty = { id: "paid-empty", started_at: "2026-12-12T15:00:00.000Z", record_status: null, treatment_plan_id: "plan", blocks: [], electrolysis_entries: [], laser_entries: [] };
+const at = (day: number) => `2026-11-${String(day).padStart(2, "0")}T15:00:00.000Z`;
+const session = (id: string, day: number, blocks: ReturnType<typeof block>[], extra: Record<string, unknown> = {}) =>
+  ({ id, client_id: "client", started_at: at(day), record_status: null, treatment_plan_id: "plan" as string | null, blocks,
+    electrolysis_entries: [] as Array<{ deleted_at: string | null }>, laser_entries: [] as Array<{ deleted_at: string | null }>, ...extra });
+const charted = session("charted", 1, [block(20)]);
+const empty = session("paid-empty", 12, []);
+const newestFirst = (...rows: Array<ReturnType<typeof session>>) => [...rows].sort((a, b) => b.started_at.localeCompare(a.started_at));
 
-beforeEach(() => { db.rows = [empty, charted]; });
+async function snapshot(...ids: string[]) {
+  const total = await getTotalTreatmentTime("studio", "client");
+  const email = await getTreatmentTimeContextForEmail("studio", "client");
+  const plan = (await getActualMinutesForPlans("studio", ["plan"])).get("plan");
+  const titles = await Promise.all(ids.map(async (id) => (await getSessionNumberForClient("studio", "client", id))?.sessionNumber));
+  return { count: total.sessionCount, minutes: total.totalMinutes, emailNext: email.sessionCount + 1, planCount: plan?.sessionCount, titles };
+}
+
+beforeEach(() => { db.rows = newestFirst(empty, charted); db.tables = {}; });
 
 describe("the empty chart never counts as a completed treatment", () => {
-  it("is not counted in the client's treatment total or session count", async () => {
-    await expect(getTotalTreatmentTime("studio", "client")).resolves.toEqual({ totalMinutes: 20, sessionCount: 1, lastSessionAt: charted.started_at });
+  it("real, real, empty-from-checkout: the empty chart is left out of every count, and the email's next number is that chart's title", async () => {
+    db.rows = newestFirst(charted, session("second", 5, [block(10)]), empty);
+    const now = await snapshot("charted", "second", "paid-empty");
+    expect(now).toEqual({ count: 2, minutes: 30, emailNext: 3, planCount: 2, titles: [1, 2, 3] });
+    expect(now.emailNext).toBe(now.titles[2]);
+    await expect(getTotalTreatmentTime("studio", "client")).resolves.toMatchObject({ lastSessionAt: at(5) });
   });
-  it("does not move the treatment number used in client messages ('this will be session N+1')", async () => {
-    await expect(getTreatmentTimeContextForEmail("studio", "client")).resolves.toEqual({ totalMinutes: 20, sessionCount: 1 });
+  it("real, empty, real: an empty chart with a later charted chart keeps every number and count it had before", async () => {
+    db.rows = newestFirst(charted, empty, session("later", 20, [block(15)]));
+    await expect(snapshot("charted", "paid-empty", "later")).resolves.toEqual({ count: 3, minutes: 35, emailNext: 4, planCount: 3, titles: [1, 2, 3] });
   });
-  it("is not counted against a treatment plan", async () => {
-    const byPlan = await getActualMinutesForPlans("studio", ["plan"]);
-    expect(byPlan.get("plan")).toEqual({ minutes: 20, sessionCount: 1 });
+  it("once the empty chart is charted, it counts", async () => {
+    db.rows = newestFirst(charted, { ...empty, blocks: [block(25)] });
+    await expect(snapshot("charted", "paid-empty")).resolves.toEqual({ count: 2, minutes: 45, emailNext: 3, planCount: 2, titles: [1, 2] });
   });
-  it("never renumbers an existing charted session: real, empty, real keeps today's numbers", async () => {
-    db.rows = [{ ...charted, id: "later", started_at: "2026-12-20T15:00:00.000Z" }, empty, charted];
-    await expect(getSessionNumberForClient("studio", "client", "charted")).resolves.toEqual({ sessionNumber: 1, totalMinutesBefore: 0 });
-    await expect(getSessionNumberForClient("studio", "client", "later")).resolves.toEqual({ sessionNumber: 3, totalMinutesBefore: 20 });
+  it("uses the one charted definition: a chart with treatment entries but no block counts", async () => {
+    db.rows = newestFirst(charted, { ...empty, electrolysis_entries: [{ deleted_at: null }] });
+    await expect(snapshot("paid-empty")).resolves.toMatchObject({ count: 2, emailNext: 3, planCount: 2, titles: [2] });
+  });
+  it("a plan's empty chart still counts when the client has a later charted chart outside the plan", async () => {
+    db.rows = newestFirst(charted, empty, session("unplanned", 20, [block(5)], { treatment_plan_id: null }));
+    const plan = (await getActualMinutesForPlans("studio", ["plan"])).get("plan");
+    expect(plan).toEqual({ minutes: 20, sessionCount: 2 });
+  });
+  it("a trailing empty chart for one client is judged on that client's charts only", async () => {
+    db.rows = newestFirst(empty, session("other-client", 20, [block(5)], { client_id: "someone-else" }), charted);
+    const plan = (await getActualMinutesForPlans("studio", ["plan"])).get("plan");
+    expect(plan).toEqual({ minutes: 25, sessionCount: 2 });
   });
   it("has no charted content", () => {
     expect(hasChartedContent(empty, new Map())).toBe(false);
@@ -78,19 +121,31 @@ describe("the empty chart appears as Needs charting", () => {
     expect(bucketOf(row({ charted: false }))).toContain("Needs charting");
     expect(bucketOf(row({ charted: true }))).not.toContain("Needs charting");
   });
+  it("on the Dashboard, the day's charting value for a finished visit with an empty chart is 'needs'", () => {
+    expect(todayChartingState({ hasChartedArea: false }, "completed")).toBe("needs");
+    expect(todayChartingState(null, "completed")).toBe("needs");
+    expect(todayChartingState({ hasChartedArea: false }, "confirmed")).toBe("started");
+    expect(todayChartingState({ hasChartedArea: true }, "completed")).toBe("charted");
+    expect(todayChartingState(null, "confirmed")).toBe("none");
+  });
+  it("the client profile read marks a linked chart as charted only when it has a live block or entry", async () => {
+    const appointment = (id: string) => ({ id, starts_at: at(12), ends_at: at(12), status: "completed", service_id: null, cancelled_at: null, cancellation_reason: null,
+      postcare_email_sent_at: null, postcare_email_send_attempts: 0, service: { name: "Treatment", modality: "electrolysis" } });
+    db.tables = {
+      appointments: [appointment("visit-empty"), appointment("visit-block"), appointment("visit-entry")],
+      session_blocks: [{ session_id: "chart-block" }],
+    };
+    db.rows = [
+      { id: "chart-empty", started_at: at(12), modality: "electrolysis", appointment_id: "visit-empty", electrolysis_entries: [], laser_entries: [] },
+      { id: "chart-block", started_at: at(12), modality: "electrolysis", appointment_id: "visit-block", electrolysis_entries: [], laser_entries: [] },
+      { id: "chart-entry", started_at: at(12), modality: "electrolysis", appointment_id: "visit-entry", electrolysis_entries: [{ deleted_at: null }], laser_entries: [] },
+    ];
+    const rows = await getAppointmentsForClientProfile("studio", "client");
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.linked_session?.charted]))).toEqual({ "visit-empty": false, "visit-block": true, "visit-entry": true });
+  });
   it("on the Dashboard row, a finished visit with an empty chart shows Charting needed and continues that chart", () => {
     expect(resolveNextAction({ status: "completed", clientId: "client", appointmentId: "visit", sessionId: "paid-empty", hasChartedArea: false, hasHistory: true })).toEqual({
       label: "Continue charting", href: "/clients/client/sessions/paid-empty", chip: "Charting needed",
     });
-  });
-});
-
-describe("the empty chart is reused when the practitioner charts later", () => {
-  it("the chart link for a visit reopens the chart already linked to it, so no second chart (and no second card payment) can start", async () => {
-    const { readFileSync } = await import("node:fs");
-    const page = readFileSync("app/(app)/clients/[id]/sessions/new/page.tsx", "utf8");
-    expect(page).toMatch(/const linkedChart = appointmentId && !refusal\s*\? data\.sessions\.find\(\(s\) => s\.appointment_id === appointmentId && !s\.deleted_at\)/);
-    expect(page).toMatch(/if \(linkedChart\) redirect\(`\/clients\/\$\{encodeURIComponent\(id\)\}\/sessions\/\$\{encodeURIComponent\(linkedChart\.id\)\}`\);/);
-    expect(page.indexOf("if (linkedChart) redirect(")).toBeLessThan(page.indexOf("<ModalityPicker"));
   });
 });

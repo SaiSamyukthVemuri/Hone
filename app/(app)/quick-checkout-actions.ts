@@ -7,6 +7,7 @@ import { loadCardOnFileForStudio, resolveCardOnFileStatus, type CardOnFileStatus
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { ensureCheckoutChart, type CheckoutChartResult } from "@/lib/billing/checkout-chart";
+import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import {
   resolveQuickCheckoutContext,
@@ -50,6 +51,12 @@ export async function openCheckoutChartAction(appointmentId: string): Promise<Ch
   // Constraint: a chart is opened from checkout only for a client whose saved card is on file.
   const card = clientId ? resolveCardOnFileStatus(await loadCardOnFileForStudio(studio.id, [clientId]), clientId) : null;
   if (card !== "card_on_file") return { ok: false, reason: card === "no_card" ? "This client has no saved card." : "Card status could not be verified." };
+  const viewerIsOwner = practitioner.role === "owner";
+  const state = (await getAppointmentPaymentStates(studio.id, [appointmentId], studio.timezone, viewerIsOwner)).get(appointmentId);
+  // Constraint: only a priced visit that still owes payment gets a chart from checkout.
+  if (state !== "no_session" && state !== "chargeable" && state !== "settled_owing") {
+    return { ok: false, reason: "This visit has no card payment left to take." };
+  }
   const result = await ensureCheckoutChart({ studioId: studio.id, practitionerId: practitioner.id, appointmentId });
   if (result.ok && result.created) {
     revalidatePath("/dashboard");
@@ -75,6 +82,7 @@ export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
 export type DashboardCheckoutState = {
   paymentState: AppointmentPaymentState;
   cardOnFile: CardOnFileStatus | null;
+  chartOpenable: boolean;
 };
 
 export async function getDashboardCheckoutStateAction(appointmentId: string): Promise<DashboardCheckoutState | null> {
@@ -85,12 +93,18 @@ export async function getDashboardCheckoutStateAction(appointmentId: string): Pr
   const supabase = await createClient();
   const { data: appt, error } = await supabase
     .from("appointments")
-    .select("id, client_id")
+    .select("id, client_id, practitioner_id, service:services(modality)")
     .eq("studio_id", studio.id)
     .eq("id", appointmentId)
     .maybeSingle();
   if (error || !appt) return null;
-  const clientId = (appt as { client_id: string | null }).client_id;
+  const row = appt as {
+    client_id: string | null;
+    practitioner_id?: string | null;
+    service?: { modality?: string | null } | Array<{ modality?: string | null }> | null;
+  };
+  const clientId = row.client_id;
+  const svc = Array.isArray(row.service) ? row.service[0] : row.service;
   const [states, cardLoad] = await Promise.all([
     getAppointmentPaymentStates(studio.id, [appointmentId], studio.timezone, viewerIsOwner),
     clientId ? loadCardOnFileForStudio(studio.id, [clientId]) : Promise.resolve(null),
@@ -98,5 +112,6 @@ export async function getDashboardCheckoutStateAction(appointmentId: string): Pr
   return {
     paymentState: states.get(appointmentId) ?? "unavailable",
     cardOnFile: clientId ? resolveCardOnFileStatus(cardLoad, clientId) : null,
+    chartOpenable: checkoutChartOpenable({ clientId, practitionerId: row.practitioner_id, modality: svc?.modality }, practitioner.id),
   };
 }

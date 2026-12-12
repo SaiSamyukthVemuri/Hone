@@ -9,6 +9,7 @@ import type {
   TotalTreatmentTime,
 } from "./format";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { countedSessionIds } from "./counted-sessions";
 
 export type {
   AreaBreakdownRow,
@@ -39,7 +40,11 @@ type Row = {
       id: string | null;
     }> | null;
   }>;
+  electrolysis_entries?: Array<{ deleted_at: string | null }> | null;
+  laser_entries?: Array<{ deleted_at: string | null }> | null;
 };
+
+const ENTRY_EMBEDS = "electrolysis_entries(deleted_at), laser_entries(deleted_at)";
 
 async function loadElectrolysisRows(
   studioId: string,
@@ -49,7 +54,7 @@ async function loadElectrolysisRows(
   const { data, error } = await supabase
     .from("sessions")
     .select(
-      "id, started_at, studio_id, blocks:session_blocks(block_name, primary_area, minutes_performed, deleted_at, structured_areas:session_block_areas(id, area, display_order, created_at))",
+      `id, started_at, studio_id, blocks:session_blocks(block_name, primary_area, minutes_performed, deleted_at, structured_areas:session_block_areas(id, area, display_order, created_at)), ${ENTRY_EMBEDS}`,
     )
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
@@ -73,8 +78,9 @@ export async function getTotalTreatmentTime(
   studioId: string,
   clientId: string,
 ): Promise<TotalTreatmentTime> {
-  // Constraint: an empty chart is not a treatment, so it is not counted.
-  const rows = (await loadElectrolysisRows(studioId, clientId)).filter((r) => r.blocks.length > 0);
+  const all = await loadElectrolysisRows(studioId, clientId);
+  const counted = countedSessionIds(all);
+  const rows = all.filter((r) => counted.has(r.id));
   let totalMinutes = 0;
   for (const r of rows) totalMinutes += sumMinutesForRow(r);
   const lastSessionAt = rows.length > 0 ? rows[0].started_at : null;
@@ -114,10 +120,12 @@ export async function getSessionNumberForClient(
   sessionId: string,
 ): Promise<SessionRunningTotal | null> {
   const rows = await loadElectrolysisRows(studioId, clientId);
+  const counted = countedSessionIds(rows, { chartedAnchorId: sessionId });
   const ascending = [...rows].reverse();
   let totalMinutesBefore = 0;
   let index = 0;
   for (const r of ascending) {
+    if (!counted.has(r.id)) continue;
     index += 1;
     if (r.id === sessionId) {
       return { sessionNumber: index, totalMinutesBefore };
@@ -141,7 +149,7 @@ export async function getActualMinutesForPlans(
   const { data, error } = await supabase
     .from("sessions")
     .select(
-      "id, treatment_plan_id, blocks:session_blocks(minutes_performed, deleted_at)",
+      `id, client_id, started_at, treatment_plan_id, blocks:session_blocks(minutes_performed, deleted_at), ${ENTRY_EMBEDS}`,
     )
     .eq("studio_id", studioId)
     .in("treatment_plan_id", planIds as string[])
@@ -153,19 +161,25 @@ export async function getActualMinutesForPlans(
     );
   }
 
-  type Row = {
+  type PlanRow = {
     id: string;
+    client_id: string;
+    started_at: string;
     treatment_plan_id: string | null;
     blocks: Array<{
       minutes_performed: number | null;
       deleted_at: string | null;
     }>;
+    electrolysis_entries?: Array<{ deleted_at: string | null }> | null;
+    laser_entries?: Array<{ deleted_at: string | null }> | null;
   };
-  for (const r of (data ?? []) as unknown as Row[]) {
+  const planRows = (data ?? []) as unknown as PlanRow[];
+  const counted = await countedPlanSessionIds(studioId, planRows);
+  for (const r of planRows) {
     if (!r.treatment_plan_id) continue;
     const cur = result.get(r.treatment_plan_id);
     if (!cur) continue;
-    if (!(r.blocks ?? []).some((b) => b.deleted_at == null)) continue;
+    if (!counted.has(r.id)) continue;
     cur.sessionCount += 1;
     for (const b of r.blocks ?? []) {
       if (b.deleted_at != null) continue;
@@ -173,6 +187,31 @@ export async function getActualMinutesForPlans(
     }
   }
   return result;
+}
+
+type CountRow = { id: string; client_id: string; started_at: string };
+
+function countedPerClient(rows: ReadonlyArray<CountRow>): Set<string> {
+  const byClient = new Map<string, CountRow[]>();
+  for (const r of rows) {
+    const list = byClient.get(r.client_id) ?? [];
+    list.push(r);
+    byClient.set(r.client_id, list);
+  }
+  const counted = new Set<string>();
+  for (const list of byClient.values()) for (const id of countedSessionIds(list)) counted.add(id);
+  return counted;
+}
+
+async function countedPlanSessionIds(
+  studioId: string,
+  planRows: ReadonlyArray<CountRow>,
+): Promise<Set<string>> {
+  const counted = countedPerClient(planRows);
+  const uncertainClients = [...new Set(planRows.filter((r) => !counted.has(r.id)).map((r) => r.client_id))];
+  const clientRows = await Promise.all(uncertainClients.map((clientId) => loadElectrolysisRows(studioId, clientId)));
+  for (const rows of clientRows) for (const id of countedSessionIds(rows)) counted.add(id);
+  return counted;
 }
 
 export async function getTreatmentTimeContextForEmail(
@@ -183,7 +222,7 @@ export async function getTreatmentTimeContextForEmail(
   const { data, error } = await admin
     .from("sessions")
     .select(
-      "id, started_at, blocks:session_blocks(minutes_performed, deleted_at)",
+      `id, started_at, blocks:session_blocks(minutes_performed, deleted_at), ${ENTRY_EMBEDS}`,
     )
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
@@ -193,9 +232,13 @@ export async function getTreatmentTimeContextForEmail(
     throw new Error(`Failed to load treatment time context: ${dbErrorCode(error)}`);
   }
   let totalMinutes = 0;
-  const rows = ((data ?? []) as unknown as Array<{
+  const all = (data ?? []) as unknown as Array<{
+    id: string;
+    started_at: string;
     blocks: Array<{ minutes_performed: number | null; deleted_at: string | null }>;
-  }>).filter((r) => (r.blocks ?? []).some((b) => b.deleted_at == null));
+  }>;
+  const counted = countedSessionIds(all);
+  const rows = all.filter((r) => counted.has(r.id));
   for (const r of rows) {
     for (const b of r.blocks ?? []) {
       if (b.deleted_at != null) continue;

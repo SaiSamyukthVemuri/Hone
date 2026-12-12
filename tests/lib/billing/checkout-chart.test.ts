@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 import { createClient } from "@/lib/supabase/server";
 import { CHECKOUT_CHART_REFUSED, ensureCheckoutChart } from "@/lib/billing/checkout-chart";
+import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 
 type Appt = { client_id: string | null; practitioner_id: string | null; status: string; service: { modality: string | null } | null };
 const owner = "practitioner-owner";
@@ -88,6 +89,20 @@ describe("HON-11: opening a chart so a visit can be charged before it is charted
     const { rpc } = fake({ appt: { ...base, ...patch } as Appt, rpc: { session_id: "chart", reused: false } });
     await expect(run()).resolves.toEqual({ ok: false, reason: CHECKOUT_CHART_REFUSED });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the visit's own practitioner on a chartable visit", {}, true],
+    ["booked with another practitioner", { practitioner_id: "someone-else" }, false],
+    ["unassigned", { practitioner_id: null }, false],
+    ["a consultation", { service: { modality: "consultation" } }, false],
+    ["a service with no modality", { service: null }, false],
+    ["a visit with no client", { client_id: null }, false],
+  ] as const)("the Dashboard offers the card before charting exactly when the server would open the chart: %s", async (_label, patch, openable) => {
+    const appt = { ...base, ...patch } as Appt;
+    expect(checkoutChartOpenable({ clientId: appt.client_id, practitionerId: appt.practitioner_id, modality: appt.service?.modality }, owner)).toBe(openable);
+    fake({ appt, rpc: { session_id: "chart", reused: false } });
+    await expect(run()).resolves.toMatchObject({ ok: openable });
   });
 
   it("opens no chart for a visit outside this studio", async () => {

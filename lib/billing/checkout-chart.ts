@@ -1,12 +1,12 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { mapSessionCommandError } from "@/lib/sessions/session-command-errors";
+import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 
 export type CheckoutChartResult =
   | { ok: true; sessionId: string; created: boolean }
   | { ok: false; reason: string };
 
-const CHARTABLE = new Set(["electrolysis", "laser"]);
 const COALESCE_MINUTES = 90;
 
 export const CHECKOUT_CHART_REFUSED =
@@ -34,14 +34,10 @@ export async function ensureCheckoutChart(args: {
   };
   const svc = Array.isArray(row.service) ? row.service[0] : row.service;
   const modality = svc?.modality ?? null;
-  // Constraint: only the visit's own practitioner opens its chart.
   if (
     row.status !== "completed" ||
-    !row.client_id ||
-    !row.practitioner_id ||
-    row.practitioner_id !== args.practitionerId ||
     !modality ||
-    !CHARTABLE.has(modality)
+    !checkoutChartOpenable({ clientId: row.client_id, practitionerId: row.practitioner_id, modality }, args.practitionerId)
   ) {
     return { ok: false, reason: CHECKOUT_CHART_REFUSED };
   }
@@ -60,7 +56,7 @@ export async function ensureCheckoutChart(args: {
 
   // Constraint: start_session holds the per-visit advisory lock, so a double tap reuses one chart.
   const { data: rows, error: startErr } = await supabase.rpc("start_session", {
-    p_client_id: row.client_id,
+    p_client_id: row.client_id as string,
     p_modality: modality,
     p_appointment_id: args.appointmentId,
     p_coalesce_minutes: COALESCE_MINUTES,

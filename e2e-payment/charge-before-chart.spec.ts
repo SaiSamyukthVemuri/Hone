@@ -50,6 +50,12 @@ test.beforeAll(async () => {
     `update public.client_payment_methods set created_at = now() - interval '200 days' where studio_id = $1 and client_id = $2`,
     [seed.studioId, seed.clientId],
   );
+  // The card was saved before #1821: its binding carries no recorded platform.
+  const platforms = (await adminQuery(
+    `select stripe_platform from public.studio_payment_settings where studio_id = $1 and stripe_account_id is not null`, [seed.studioId],
+  )).rows as Array<{ stripe_platform: string | null }>;
+  expect(platforms.length).toBeGreaterThan(0);
+  for (const row of platforms) expect(row.stripe_platform).toBeNull();
 });
 
 test.afterAll(async () => {
