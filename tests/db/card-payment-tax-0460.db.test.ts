@@ -103,6 +103,24 @@ describe("0460 the single card payment is taxed when it is prepared", () => {
       .toEqual({ amount: card.amount_cents, subtotal: card.subtotal_cents, tax: card.tax_cents });
   });
 
+  it("accepts exactly what the settlement form sends: adjusted $70 paid as $77, still owed $77 and still owed $88", async () => {
+    const cases: Array<[string, string, { amount: number; subtotal: number; tax: number }]> = [
+      ["adjusted paid", `select * from public.record_adjusted_appointment_settlement($1,$2,'paid_cash',7700,null,false,8000,7000,'Synthetic price')`,
+        { amount: 7700, subtotal: 7000, tax: 700 }],
+      ["adjusted owed", `select * from public.record_adjusted_appointment_settlement($1,$2,'still_owes',7700,null,false,8000,7000,'Synthetic price')`,
+        { amount: 7700, subtotal: 7000, tax: 700 }],
+      ["owed", `select * from public.record_appointment_settlement($1,$2,'still_owes',8800,null,false)`, { amount: 8800, subtotal: 8000, tax: 800 }],
+    ];
+    for (const [name, sql, want] of cases) {
+      const t = await visit();
+      await collecting(t);
+      const r = await asOwner(t, (q) => q(sql, [t.studioId, t.appointmentId]));
+      expect(r.rows[0].result, name).toBe("recorded");
+      const row = (await adminQuery(`select * from public.appointment_settlements where id = $1`, [r.rows[0].settlement_id])).rows[0];
+      expect({ amount: row.amount_cents, subtotal: row.subtotal_cents, tax: row.tax_cents }, name).toEqual(want);
+    }
+  });
+
   it("a visit before the tax starts is assessed with no tax and no line", async () => {
     const s = await visit({ at: "2026-12-31T17:00:00Z" });
     await collecting(s, 10000, "2027-01-01");
