@@ -3,8 +3,9 @@ import { openStudioPath } from "@/lib/auth/return-to";
 import { escapeHtml } from "@/lib/email/escape-html";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import type { createBillingStripeClient } from "./billing-client";
+import { isBillingLive } from "./billing-mode";
 import { hostedInvoiceUrl } from "./hosted-invoice-url";
-import { isBillingKeyLive, parsePlanKey, planForPriceId, PLANS, type SubscriptionEnv } from "./plans";
+import { parsePlanKey, planForPriceId, PLANS, type SubscriptionEnv } from "./plans";
 
 export type Notice = {
   id: string;
@@ -56,7 +57,7 @@ export function subscriptionEmail(
   billingUrl: string,
   from: string,
 ): Mail | null {
-  const live = isBillingKeyLive(env);
+  const live = isBillingLive(env);
   if (notice.kind === "cancel_scheduled") return cancellationEmail(notice, billingUrl, from, live);
   if (
     !invoice ||

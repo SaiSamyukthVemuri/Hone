@@ -35,6 +35,7 @@ function setup() {
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", owner);
   vi.stubEnv("HONE_STRIPE_PRICE_SOLO", ENV_ON.HONE_STRIPE_PRICE_SOLO);
+  vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
   vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.example.test");
 }
 afterEach(() => {
