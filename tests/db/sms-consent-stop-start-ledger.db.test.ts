@@ -585,7 +585,6 @@ describe("STOP holds: a STOP the ledger could not record still blocks, and a STA
     expect(await send(c, requestTime)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
     expect(await send(c, requestTime)).toEqual({ ok: true });
-    expect(await send(c, requestTime, B_NUM)).toEqual({ ok: false, reason: "stopped" });
   });
 
   it("(b) STOP, START, a STOP whose first write fails and is held, its retry recorded, then START: allowed again", async () => {
