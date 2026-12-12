@@ -39,16 +39,15 @@ describe("the look-alike offer", () => {
     expect(acts.convertAreaToMultiplexAction, "the offer can never create an area").not.toHaveBeenCalled();
     expect(nav.refresh).toHaveBeenCalled();
   });
-  it("a late pass that was set aside is told to the practitioner before the page refreshes", async () => {
-    acts.finishMultiplexSwitchAction.mockResolvedValue({ ok: true, notice: "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it." });
+  it("a late pass (another tab added one) is refused with the genuine changed-elsewhere error; no set-aside notice is shown", async () => {
+    const CHANGED = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
+    acts.finishMultiplexSwitchAction.mockResolvedValue({ ok: false, error: CHANGED });
     await mount();
     await act(async () => { byId("multiplex-convert-pending-finish")!.click(); });
     await act(async () => { await Promise.resolve(); });
     await act(async () => { byId("multiplex-finish-confirm")!.click(); });
-    expect(host!.querySelector('[data-testid="multiplex-finish-notice"]')!.textContent).toMatch(/A pass added while switching was set aside/);
-    expect(nav.refresh, "not refreshed away until it is read").not.toHaveBeenCalled();
-    await act(async () => { byId("multiplex-finish-continue")!.click(); });
-    expect(nav.refresh).toHaveBeenCalled();
+    expect(byId("multiplex-convert-pending-error")!.textContent).toBe(CHANGED);
+    expect(host!.querySelector('[data-testid="multiplex-finish-notice"]')).toBeNull();
   });
   it("Keep both areas dismisses the offer, calls nothing, and stays dismissed on remount", async () => {
     await mount();

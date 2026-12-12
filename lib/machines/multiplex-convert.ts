@@ -30,7 +30,6 @@ export const MULTIPLEX_CONVERT_UNKNOWN =
   "The answer was lost, so we cannot tell whether the switch finished. Reload the chart. If a MultiPlex area is there, use Finish switching on the earlier area. If not, press Save again.";
 export const MULTIPLEX_CONVERT_CHANGED =
   "This area was changed after you pressed Save, so that attempt cannot be repeated. Press Save again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
-export const MULTIPLEX_CONVERT_LATE_PASS = "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it.";
 
 export const MULTIPLEX_PENDING_TITLE = "A MultiPlex area was made from this one in this visit.";
 export const MULTIPLEX_PENDING_BODY =

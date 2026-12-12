@@ -517,7 +517,6 @@ export function BlockSetupForm({
   const router = useRouter();
   const [convertGeneration, setConvertGeneration] = useState(0);
   const [replacementToken, setReplacementToken] = useState<string | null>(null);
-  const [convertNotice, setConvertNotice] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
     isEdit ? null : readAreaOperationIdAtMount(searchParams),
@@ -976,11 +975,6 @@ export function BlockSetupForm({
         parkedLegacyRef.current = null;
         setReplacementToken(null);
         setSaveConfirmed(true);
-        if (res.notice) {
-          setConvertNotice(res.notice);
-          setSaveUnresolved(true);
-          return { status: "saved" };
-        }
         closeForm();
         router.refresh();
         return { status: "saved" };
@@ -1551,9 +1545,6 @@ export function BlockSetupForm({
           <p className="text-xs text-neutral-600">You can still save this area as it is.</p>
         </div>
       )}
-      {convertNotice && (
-        <SwitchNotice notice={convertNotice} onContinue={() => { setConvertNotice(null); closeForm(); router.refresh(); }} />
-      )}
 
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Probe</span>
@@ -2021,11 +2012,3 @@ export function BlockSetupForm({
 
 const CONVERT_KEY_PLACEHOLDER = "replaced-by-the-server";
 
-function SwitchNotice({ notice, onContinue }: { notice: string; onContinue: () => void }) {
-  return (
-    <div className="flex flex-col gap-2 text-sm text-neutral-900 dark:text-neutral-100">
-      <p role="status" data-testid="multiplex-convert-notice" className="font-medium">{notice}</p>
-      <button type="button" data-testid="multiplex-convert-continue" onClick={onContinue} className="min-h-11 self-start rounded-md border border-neutral-400 px-4 text-sm font-medium">OK</button>
-    </div>
-  );
-}

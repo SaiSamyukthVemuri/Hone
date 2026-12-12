@@ -30,7 +30,7 @@ export type ConvertSharedFields = Partial<Pick<Parameters<typeof createTreatment
   "toleranceRating" | "reactionType" | "reactionNotes" | "cautionForNextSession" | "cautionNote" | "numbingStatus" | "numbingNotes">>;
 
 export type ConvertToMultiplexResult =
-  | { ok: true; newBlockId: string; notice?: string }
+  | { ok: true; newBlockId: string }
   | {
       ok: false;
       error: string;
@@ -500,7 +500,7 @@ async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof cre
   return { ok: false };
 }
 
-export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string; legacyUpdatedAt: string; legacyPassIds: string[] }): Promise<{ ok: true; notice?: string } | { ok: false; error: string }> {
+export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string; legacyUpdatedAt: string; legacyPassIds: string[] }): Promise<{ ok: true } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
   try {

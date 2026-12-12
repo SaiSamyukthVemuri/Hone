@@ -56,7 +56,7 @@ const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingVisitSaveProvider } = await import("@/components/charting-visit-save");
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
-const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, MULTIPLEX_CONVERT_LATE_PASS, pendingMultiplexConversions, convertClaimOldId, pairsWith } = await import("@/lib/machines/multiplex-convert");
+const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED, pendingMultiplexConversions, convertClaimOldId, pairsWith } = await import("@/lib/machines/multiplex-convert");
 const { isCanonicalRetryKey } = await import("@/lib/machines/retry-key");
 const { MULTIPLEX_LOAD_FAILED_MESSAGE } = await import("@/lib/machines/multiplex-load");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -247,16 +247,19 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     await press(save());
     expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].generation).toBe(1);
   });
-  it("a late pass set aside is told before the form closes, and OK then refreshes", async () => {
-    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: true, newBlockId: "n1", notice: MULTIPLEX_CONVERT_LATE_PASS });
+  it("a late pass (another tab added one, so the retire is refused) shows the genuine changed-elsewhere error; nothing is claimed saved and the draft stays", async () => {
+    const CHANGED = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: CHANGED });
     await mount(BASE, READINGS);
     await choose("Multiplex");
+    await typeNotes("kept after the refusal");
     await enterReadings();
     await press(save());
-    expect(host!.querySelector('[data-testid="multiplex-convert-notice"]')?.textContent).toBe(MULTIPLEX_CONVERT_LATE_PASS);
-    expect(nav.refresh).not.toHaveBeenCalled();
-    await press(host!.querySelector<HTMLButtonElement>('[data-testid="multiplex-convert-continue"]')!);
-    expect(nav.refresh).toHaveBeenCalled();
+    expect(host!.textContent).toContain(CHANGED);
+    expect(host!.querySelector('[data-testid="multiplex-convert-notice"]'), "no set-aside notice: no pass was voided").toBeNull();
+    expect(nav.refresh, "the form is not closed away as if saved").not.toHaveBeenCalled();
+    expect(notes().value).toBe("kept after the refusal");
+    expect(select().value).toBe("Multiplex");
   });
   it("an area with readings but nothing typed in the MultiPlex fields is converted with identity only (initialSetup null)", async () => {
     await mount(BASE, READINGS);
