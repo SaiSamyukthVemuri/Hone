@@ -12,7 +12,7 @@ import {
   smsStatusCallbackUrl,
   type SmsSkipReason,
 } from "@/lib/sms/delivery-ledger";
-import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
+import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 import {
   lookupPhoneWideSuppression,
   type PhoneSuppressionAnswer,
@@ -35,15 +35,11 @@ function eligibilitySkip(target: {
   mobileVerifiedAt: string | null;
   smsConsentAt: string | null;
 }): SmsSkipReason | null {
-  const record = {
+  return waitlistSmsEligibilitySkip({
     sms_opted_out_at: target.smsOptedOutAt,
     mobile_verified_at: target.mobileVerifiedAt,
     sms_consent_at: target.smsConsentAt,
-  };
-  if (record.sms_consent_at && record.sms_opted_out_at) return null;
-  if (prospectMayReceiveSms(record)) return null;
-  if (record.sms_opted_out_at) return "opted_out";
-  return "no_consent";
+  });
 }
 
 function log(fields: Record<string, unknown>): void {

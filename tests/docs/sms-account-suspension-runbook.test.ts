@@ -22,6 +22,17 @@ describe("the suspension runbook's shared-number stop", () => {
     expect(sharedSenderPermission(STUDIO, env)).toBe("not_listed");
     expect(studioMaySendSms(STUDIO, env)).toBe(false);
   });
+  it("says what unset means for each gate: with the shared-sender change (HON-93) unset refuses every studio for the shared number", () => {
+    const flat = RUNBOOK.replace(/\s+/g, " ");
+    expect(flat).not.toMatch(/unset or malformed means no studio is on the list/i);
+    expect(flat).toContain("since the shared-sender change (HON-93), unset, empty or malformed refuses every studio.");
+    expect(flat).toContain("unset, empty or malformed means no studio is on the list");
+  });
+  it("waitlist STOP is per number, like every other text", () => {
+    const flat = RUNBOOK.replace(/\s+/g, " ");
+    expect(flat).not.toMatch(/stops? (them|waitlist texts) from every studio/i);
+    expect(flat).toContain("Waitlist texts follow the same rule: a STOP stops them from that number only");
+  });
   it("why the runbook avoids empty: with the shared-sender change (HON-93) unset or empty lists nobody, but fails the production build", () => {
     expect(sharedSenderPermission(STUDIO, {})).toBe("unset");
     expect(sharedSenderPermission(STUDIO, { HONE_SMS_STUDIO_ALLOWLIST: "" })).toBe("unset");
