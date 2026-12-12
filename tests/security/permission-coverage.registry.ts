@@ -1220,7 +1220,6 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   // The Welcome to Hone sender's injected rpc port (studioWelcomeDeps): it forwards claim_studio_welcome_email,
   // freeze_studio_welcome_email and finish_studio_welcome_email, all named literally in deliverStudioWelcome and listed above.
   "lib/email/send-studio-welcome.ts",
-    },
   // Read: runs as the SIGNED-IN user; the machine switches settings code (lib/machines/studio-machine-settings.ts) names get_studio_machine_choices / set_studio_machine_model / set_studio_machine_default through it, and the database re-checks an active owner (or practitioner for the read).
   "lib/machines/studio-machine-rpc.ts",
   "lib/platform-leads/alert-delivery.ts",
