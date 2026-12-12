@@ -25,6 +25,7 @@ function briefing(over: Partial<BeforeToday> = {}): BeforeToday {
       watchLines: ["start lower next time"],
       plan: "Start lower on upper lip.",
       hasNotes: true,
+      sourceStartedAt: null,
     },
     response: {
       toleranceRating: 3,
@@ -62,6 +63,7 @@ describe("compactBeforeToday", () => {
           watchLines: [],
           plan: "Start lower on upper lip.",
           hasNotes: true,
+          sourceStartedAt: null,
         },
       }),
     );
@@ -72,6 +74,7 @@ describe("compactBeforeToday", () => {
           watchLines: [],
           plan: null,
           hasNotes: false,
+          sourceStartedAt: null,
         },
       }),
     );

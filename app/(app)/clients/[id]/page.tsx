@@ -373,6 +373,7 @@ export default async function ClientCheatSheetPage({
   let lastTreatmentSummary: LastSessionSummary | null = null;
   let lastTreatmentBlocks: ClinicalSummaryBlock[] = [];
   let preClientWatchPlan: LastSessionSummary | null = null;
+  let preClientWatchPlanAt: string | null = null;
   const needsLastTreatment = true;
   let clinicalHistoryUnavailable = false as boolean;
   type SummaryBlockRow = ClinicalSummaryBlock & {
@@ -526,6 +527,7 @@ export default async function ClientCheatSheetPage({
       blocksBySession,
     );
     if (watchPlanSource) {
+      preClientWatchPlanAt = watchPlanSource.started_at;
       preClientWatchPlan = buildLastSessionSummary({
         blocks: blocksBySession.get(watchPlanSource.id) ?? [],
         nextSessionNote: watchPlanSource.next_session_note ?? null,
@@ -619,6 +621,7 @@ export default async function ClientCheatSheetPage({
         }
       : null,
     watchPlan: preClientWatchPlan,
+    watchPlanStartedAt: preClientWatchPlanAt,
     intelligence: treatmentIntelligence,
     client: {
       dateOfBirth: client.date_of_birth,
@@ -1092,6 +1095,7 @@ export default async function ClientCheatSheetPage({
                 updateStageAction={updateTreatmentPlanStageAction}
                 deleteStageAction={deleteTreatmentPlanStageAction}
                 practitionerNames={practitionerNames}
+                timeZone={studio.timezone}
                 autoOpenCreate={autoOpenCreatePlan}
                 returnTo={planReturnTo}
               />

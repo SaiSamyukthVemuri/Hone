@@ -28,7 +28,7 @@ describe("one session shows one date across the profile (studio time zone)", () 
     const briefing = {
       unavailable: false, hasHistory: true,
       lastTreated: { startedAt: AT, modality: "electrolysis", areasLine: null, minutes: 15, probeLot: null },
-      remember: { watchLines: [], plan: null, hasNotes: false },
+      remember: { watchLines: ["Chin: start lower"], plan: null, hasNotes: true, sourceStartedAt: AT },
       response: { toleranceRating: null, reactionLabel: null, reactionNotes: null, hasAny: false },
     } as unknown as BeforeToday;
     const remember = text(createElement(RememberToday, { briefing, timeZone: TZ }));
@@ -50,5 +50,14 @@ describe("one session shows one date across the profile (studio time zone)", () 
     const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
     expect(page).not.toMatch(/firstTreated\.slice\(0, 10\)/);
     expect(page).toMatch(/First treated \{formatStudioDate\(firstTreated, studio\.timezone\)\}/);
+  });
+
+  it("treatment plan created and closed dates use the studio formatter", () => {
+    const card = readFileSync("components/treatment-plans-card.tsx", "utf8");
+    expect(card).toMatch(/formatStudioDateTime\(plan\.created_at, timeZone\)/);
+    expect(card).toMatch(/formatStudioDateTime\(plan\.closed_at, timeZone\)/);
+    expect(card).not.toMatch(/<FormattedDateTime iso=\{plan\./);
+    const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
+    expect(page.slice(page.indexOf("<TreatmentPlansCard"), page.indexOf("<TreatmentPlansCard") + 900)).toMatch(/timeZone=\{studio\.timezone\}/);
   });
 });

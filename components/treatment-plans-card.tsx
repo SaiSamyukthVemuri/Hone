@@ -6,7 +6,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
 import { useRouter } from "next/navigation";
 import type { TreatmentPlanWithStages } from "@/lib/treatment-plans/queries";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import {
   TreatmentScheduleEditor,
   type TreatmentScheduleAction,
@@ -45,6 +45,7 @@ type Props = {
   updateStageAction: TreatmentScheduleAction;
   deleteStageAction: TreatmentScheduleAction;
   practitionerNames: Record<string, string>;
+  timeZone: string;
   autoOpenCreate?: boolean;
   returnTo?: string | null;
 };
@@ -59,6 +60,7 @@ export function TreatmentPlansCard({
   updateStageAction,
   deleteStageAction,
   practitionerNames,
+  timeZone,
   autoOpenCreate = false,
   returnTo = null,
 }: Props) {
@@ -175,6 +177,7 @@ export function TreatmentPlansCard({
               plan={p}
               clientId={clientId}
               practitionerNames={practitionerNames}
+              timeZone={timeZone}
               pending={pending}
               onClose={() => submitClose(p.id)}
               updateNotesAction={updateNotesAction}
@@ -198,6 +201,7 @@ export function TreatmentPlansCard({
                 plan={p}
                 clientId={clientId}
                 practitionerNames={practitionerNames}
+              timeZone={timeZone}
                 pending={pending}
                 onClose={null}
                 updateNotesAction={updateNotesAction}
@@ -347,6 +351,7 @@ function PlanCard({
   plan,
   clientId,
   practitionerNames,
+  timeZone,
   pending,
   onClose,
   updateNotesAction,
@@ -357,6 +362,7 @@ function PlanCard({
   plan: TreatmentPlanWithStages;
   clientId: string;
   practitionerNames: Record<string, string>;
+  timeZone: string;
   pending: boolean;
   onClose: (() => void) | null;
   updateNotesAction: ActionFn;
@@ -427,12 +433,12 @@ function PlanCard({
 
       <div className="flex flex-col gap-0.5 text-xs text-neutral-500">
         <span>
-          Created <FormattedDateTime iso={plan.created_at} />
+          Created <time dateTime={plan.created_at}>{formatStudioDateTime(plan.created_at, timeZone)}</time>
           {createdBy ? ` by ${createdBy}` : ""}
         </span>
         {isClosed && plan.closed_at && (
           <span>
-            Closed <FormattedDateTime iso={plan.closed_at} />
+            Closed <time dateTime={plan.closed_at}>{formatStudioDateTime(plan.closed_at, timeZone)}</time>
             {closedBy ? ` by ${closedBy}` : ""}
           </span>
         )}
