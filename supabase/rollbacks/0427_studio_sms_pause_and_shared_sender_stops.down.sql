@@ -100,6 +100,7 @@ begin
    where k.kind = 'stop' and k.source = 'legacy_row_opt_out' and k.sender_e164 = v_named;
   alter table public.sms_keyword_events enable trigger sms_keyword_events_row_guard;
 end $$;
+drop function if exists public.studio_sms_shared_fallback_refused(uuid);
 drop function if exists public.sms_legacy_stop_sender();
 drop function if exists public.attribute_legacy_sms_stops(text, text);
 drop table if exists public.sms_legacy_stop_attribution;

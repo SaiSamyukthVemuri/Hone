@@ -56,9 +56,10 @@ function admin(facts: "absent" | "signature" | "other" | "timeout" | "throws", r
         return Promise.resolve({ data: null, error });
       }
       if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
-      if (["resolve_approved_studio_sms_sender", "studio_sms_pause_state", "sms_legacy_stop_sender"].includes(fn)) {
+      if (["resolve_approved_studio_sms_sender", "studio_sms_pause_state", "sms_legacy_stop_sender", "studio_sms_shared_fallback_refused"].includes(fn)) {
         if (facts === "absent") return Promise.resolve({ data: null, error: absentFn(fn) });
-        const data = fn === "resolve_approved_studio_sms_sender" ? [] : fn === "studio_sms_pause_state" ? { paused: false } : { sender: null };
+        const data =
+          fn === "resolve_approved_studio_sms_sender" ? [] : fn === "studio_sms_pause_state" ? { paused: false } : fn === "studio_sms_shared_fallback_refused" ? false : { sender: null };
         return Promise.resolve({ data, error: null });
       }
       if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });

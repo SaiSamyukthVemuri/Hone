@@ -90,6 +90,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         }
         if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
         if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
+        if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
         if (fn === "suppress_waitlist_prospects") {
           h.suppressArgs.push(args);

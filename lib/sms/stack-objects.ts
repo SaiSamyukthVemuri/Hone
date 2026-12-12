@@ -8,6 +8,7 @@ export const SMS_STACK_FUNCTIONS = [
   "resolve_approved_studio_sms_sender",
   "studio_sms_pause_state",
   "sms_legacy_stop_sender",
+  "studio_sms_shared_fallback_refused",
 ] as const;
 
 export const SMS_STACK_TABLES = ["sms_keyword_events", "sms_inbound_receipts", "sms_consent_events"] as const;

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 322,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "27c8d7594720a7fc522c0efd0b838cdc260d5d82523123957d9da2d5cb03b6e1"
+    "sha256": "4b3300bdb3564c108a9153757b15f2696c76a485484fc9eef19bd3c1a20562de"
   },
   "public": {
     "tables": [
@@ -752,6 +752,7 @@
       "studio_sms_senders_refuse_platform_number",
       "studio_sms_senders_server_timestamps",
       "studio_sms_senders_transition_guard",
+      "studio_sms_shared_fallback_refused",
       "studio_tax_active",
       "studio_tax_current",
       "studio_tax_settings_guard",

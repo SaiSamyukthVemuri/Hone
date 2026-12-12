@@ -562,6 +562,22 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
     await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [n]);
     return n;
   };
+  it("review P1 consequence: the shared fallback is refused only once the studio's own number has a keyword row; service_role only", async () => {
+    await inTx(async (q) => {
+      const refused = async (st: SeededStudio) =>
+        (await q(`select public.studio_sms_shared_fallback_refused($1) as r`, [st.studioId])).rows[0]!.r as boolean;
+      expect(await refused(D)).toBe(false);
+      const own = await approve(q, D, "pending");
+      expect(await refused(D)).toBe(false);
+      expect(await keyword(q, own.phone, randomNanpTestNumber("555"), "stop")).toBe("recorded");
+      expect(await refused(D)).toBe(true);
+      expect(await refused(C)).toBe(false);
+    });
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select public.studio_sms_shared_fallback_refused($1)`, [C.studioId]))).rejects.toMatchObject({ code: "42501" });
+    }
+    expect((await asRole("service_role", (q) => q(`select public.studio_sms_shared_fallback_refused($1) as r`, [C.studioId]))).rows[0]!.r).toBe(false);
+  });
   it("review P1 (order): while a pre-stack STOP has no sender, approving a studio's own number refuses and leaves no sender", async () => {
     await inTx(async (q) => {
       const sh = await shared(q);
