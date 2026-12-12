@@ -167,6 +167,26 @@ export async function readStopEventState(
   }
 }
 
+export type StopHoldWrite = { ok: true; held: number } | { ok: false; notApplied?: true };
+
+export async function recordSmsStopHolds(
+  admin: SupabaseClient,
+  input: { messageSid: string | null; heldAt: string; clientIds: ReadonlyArray<string>; entryIds: ReadonlyArray<string> },
+): Promise<StopHoldWrite> {
+  try {
+    const { data, error } = await admin.rpc("record_sms_stop_holds", {
+      p_message_sid: input.messageSid,
+      p_held_at: input.heldAt,
+      p_client_ids: [...input.clientIds],
+      p_entry_ids: [...input.entryIds],
+    });
+    if (error) return smsStackObjectAbsent(error, "record_sms_stop_holds") ? { ok: false, notApplied: true } : { ok: false };
+    return typeof data === "number" ? { ok: true, held: data } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export const PROVIDER_UNSUBSCRIBED_ERROR = 21610;
 
 export async function noteProviderOptOut(
