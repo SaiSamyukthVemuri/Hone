@@ -37,8 +37,5 @@ describe("renewal of consent given under wording that named Hone as the sender",
     const f = parseSmsPermissionFacts(raw("appointment_sms_consent_v2", { keywords: [{ sender: A, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null }] }));
     expect(verdict(f)).toEqual({ ok: false, reason: "stopped" });
   });
-  it("the legacy grace never sends a v2 consent (it covers only row-only consent)", () => {
-    const f = parseSmsPermissionFacts(raw("appointment_sms_consent_v2"));
-    expect(smsSendVerdict(f!, { purpose: "appointment_reminders", sender: A, legacyGrace: true })).toEqual({ ok: false, reason: "needs_renewed_consent" });
-  });
+
 });

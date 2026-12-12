@@ -12,28 +12,17 @@ export function TextConsentRequestCard({
   clientId,
   state,
   clientHasEmail,
-  graceUntilLabel = null,
 }: {
   clientId: string;
   state: keyof typeof STATE_TEXT | null;
   clientHasEmail: boolean;
-  graceUntilLabel?: string | null;
 }) {
   const [result, formAction, pending] = useActionState(requestSmsConsentFormAction, null);
   if (!state) return null;
   return (
     <section id="text-consent" data-testid="text-consent-request" className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
-      {graceUntilLabel ? (
-        <>
-          <p className="font-medium">Appointment texts continue through {graceUntilLabel} under this client&rsquo;s earlier consent.</p>
-          <p className="mt-1 text-neutral-600 dark:text-neutral-400">After that, appointment messages go by email until the client agrees.</p>
-        </>
-      ) : (
-        <>
-          <p className="font-medium">{STATE_TEXT[state]}</p>
-          <p className="mt-1 text-neutral-600 dark:text-neutral-400">Appointment messages go by email until the client agrees.</p>
-        </>
-      )}
+      <p className="font-medium">{STATE_TEXT[state]}</p>
+      <p className="mt-1 text-neutral-600 dark:text-neutral-400">Appointment messages go by email until the client agrees.</p>
       {result?.ok ? (
         <p className="mt-3">Request sent. Nothing changes until the client agrees on their own page.</p>
       ) : clientHasEmail ? (

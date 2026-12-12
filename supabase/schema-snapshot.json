@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
+    "count": 323,
     "last": "0454_export_client_intake_forms.sql",
-    "sha256": "f5ae7621d9601424af0419c32d2a3f17597afa3a44a45c5166c1035168ffc57a"
+    "sha256": "b810f9a964f861c54a634bc4347d6c8bf2b49ef961ddb1dd777c1e44571d6aa1"
   },
   "public": {
     "tables": [
@@ -95,6 +95,7 @@
       "record_keeping_disinfectants",
       "record_keeping_exposure_incidents",
       "record_keeping_sterile_items",
+      "sale_tax_lines",
       "service_practitioners",
       "services",
       "session_audit",
@@ -658,6 +659,7 @@
       "revoke_waitlist_preference_grant",
       "run_waitlist_retention_cleanup",
       "sale_tax_columns_guard",
+      "sale_tax_lines_guard",
       "save_cancellation_fee_rules",
       "save_client_card_on_file",
       "save_client_card_on_file_ordered",
@@ -750,6 +752,8 @@
       "studio_named_stripe_accounts",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
+      "studio_sale_tax",
+      "studio_sale_tax_from_collected",
       "studio_sms_campaign_sweep_batch",
       "studio_sms_lease_window",
       "studio_sms_pause_events_guard",

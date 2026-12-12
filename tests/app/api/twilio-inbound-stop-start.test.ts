@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   validSignature: true,
   keywordAnswer: "recorded" as string | null,
   keywordError: false,
+  ledgerAbsent: false,
   calls: [] as string[],
   keywordArgs: [] as Array<Record<string, unknown>>,
   alerts: [] as Array<Record<string, unknown>>,
@@ -31,7 +32,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
   const listed = (id: unknown) => typeof id === "string" && !h.notAllowlisted.has(id);
-  return { ...real, studioMaySendSms: listed, studioUsesSharedSender: listed };
+  return { ...real, studioMaySendSms: listed, sharedSenderPermission: (id: unknown) => (listed(id) ? "allowed" : "not_listed") };
 });
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
@@ -108,6 +109,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             error: null,
           });
         }
+        if (h.ledgerAbsent && ["record_sms_keyword", "sms_send_permission_facts", "sms_stop_event_state"].includes(fn)) {
+          return Promise.resolve({
+            data: null,
+            error: { code: "PGRST202", message: `Could not find the function public.${fn}(p_kind, p_message_sid, p_phone, p_sender) in the schema cache`, hint: null, details: "Searched for the function public." + fn },
+          });
+        }
         if (fn === "record_sms_keyword") {
           h.keywordArgs.push(args);
           return Promise.resolve(h.keywordError ? { data: null, error: { code: "XX" } } : { data: h.keywordAnswer, error: null });
@@ -135,6 +142,7 @@ beforeEach(() => {
   h.validSignature = true;
   h.keywordAnswer = "recorded";
   h.keywordError = false;
+  h.ledgerAbsent = false;
   h.calls = [];
   h.keywordArgs = [];
   h.alerts = [];
@@ -155,22 +163,32 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
-describe("no usable phone-hash key (fails closed)", () => {
-  const withoutKey = async (run: () => Promise<void>) => {
-    const keys = process.env.SMS_PHONE_HASH_KEYS;
-    const active = process.env.SMS_PHONE_HASH_ACTIVE_KEY;
-    delete process.env.SMS_PHONE_HASH_KEYS;
-    delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+describe("phone-hash keys (review P1: no env var in the same deploy)", () => {
+  const withEnv = async (keys: string | undefined, active: string | undefined, run: () => Promise<void>) => {
+    const saved = [process.env.SMS_PHONE_HASH_KEYS, process.env.SMS_PHONE_HASH_ACTIVE_KEY];
+    if (keys === undefined) delete process.env.SMS_PHONE_HASH_KEYS;
+    else process.env.SMS_PHONE_HASH_KEYS = keys;
+    if (active === undefined) delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
+    else process.env.SMS_PHONE_HASH_ACTIVE_KEY = active;
     try {
       await run();
     } finally {
-      process.env.SMS_PHONE_HASH_KEYS = keys;
-      process.env.SMS_PHONE_HASH_ACTIVE_KEY = active;
+      process.env.SMS_PHONE_HASH_KEYS = saved[0];
+      process.env.SMS_PHONE_HASH_ACTIVE_KEY = saved[1];
     }
   };
-  it("a STOP answers 500 (the provider retries it) and calls no ledger command, but still stamps the matching rows", async () => {
+  it("no key at all is plaintext mode: a STOP is recorded with #1941's arguments only and answers 200", async () => {
     h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
-    await withoutKey(async () => {
+    await withEnv(undefined, undefined, async () => {
+      const res = await say("STOP");
+      expect(res.status).toBe(200);
+      expect(h.keywordArgs).toEqual([{ p_sender: TO, p_phone: FROM, p_kind: "stop", p_message_sid: "SM1" }]);
+      expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
+    });
+  });
+  it("half a key: a STOP answers 500 (the provider retries it) and calls no ledger command, but still stamps the matching rows", async () => {
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    await withEnv(process.env.SMS_PHONE_HASH_KEYS, undefined, async () => {
       const res = await say("STOP");
       expect(res.status).toBe(500);
       expect(h.keywordArgs).toEqual([]);
@@ -178,14 +196,14 @@ describe("no usable phone-hash key (fails closed)", () => {
       expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
     });
   });
-  it("a free-text opt-out is the same: 500, nothing recorded", async () => {
-    await withoutKey(async () => {
+  it("half a key: a free-text opt-out is the same, 500 and nothing recorded", async () => {
+    await withEnv(process.env.SMS_PHONE_HASH_KEYS, undefined, async () => {
       expect((await say("Stop texting me")).status).toBe(500);
       expect(h.keywordArgs).toEqual([]);
     });
   });
-  it("a START is not recorded (the person stays stopped, fail closed), raises an alert, and lifts nothing", async () => {
-    await withoutKey(async () => {
+  it("half a key: a START is not recorded (the person stays stopped, fail closed), raises an alert, and lifts nothing", async () => {
+    await withEnv(undefined, process.env.SMS_PHONE_HASH_ACTIVE_KEY, async () => {
       const res = await say("START", "SM9");
       expect(res.status).toBe(200);
       expect(h.keywordArgs).toEqual([]);
@@ -488,5 +506,43 @@ describe("START", () => {
     h.validSignature = false;
     expect((await say("START")).status).toBe(403);
     expect(h.calls).toEqual([]);
+  });
+});
+
+describe("deploy before apply: 0410 not applied yet (review P1 / P3)", () => {
+  it("STOP still stamps every matching client and waitlist row and answers 200, exactly as production does today", async () => {
+    h.ledgerAbsent = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    h.prospects = [{ id: "p1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("STOP");
+    expect(res.status).toBe(200);
+    expect(h.stamps).toEqual([expect.objectContaining({ sms_opt_out_source: "twilio_stop" })]);
+    expect(h.suppressArgs.map((a) => a.p_entry_ids)).toEqual([["p1"]]);
+  });
+  it("a free-text opt-out is honoured the same way, with the email line (START cannot lift it yet)", async () => {
+    h.ledgerAbsent = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("Stop texting me");
+    expect(res.status).toBe(200);
+    expect(h.stamps).toHaveLength(1);
+    expect(await res.text()).toContain(FREE_TEXT_STOP_EMAIL_REPLY);
+  });
+  it("START changes nothing and answers 200 with no reply, as production does today", async () => {
+    h.ledgerAbsent = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: "2026-12-01T00:00:00Z", sms_opt_out_source: "twilio_stop" }];
+    const res = await say("START");
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("<Message>");
+    expect(h.stamps).toEqual([]);
+    expect(h.alerts).toEqual([]);
+    const events = vi.mocked(console.log).mock.calls.map((c) => JSON.parse(String(c[0])).event);
+    expect(events.at(-1)).toBe("twilio_inbound_start_not_applied");
+  });
+  it("control: any other ledger error on STOP still answers 500 after stamping (fails closed, Twilio retries)", async () => {
+    h.keywordError = true;
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say("STOP");
+    expect(res.status).toBe(500);
+    expect(h.stamps).toHaveLength(1);
   });
 });

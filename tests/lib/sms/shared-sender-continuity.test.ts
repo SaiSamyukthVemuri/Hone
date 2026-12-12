@@ -193,13 +193,24 @@ describe("(b) a studio neither allowlisted nor holding an approved sender skips,
     expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
     expect(posts).toEqual([]);
   });
-  it("an unset or malformed allowlist gives nobody the shared sender", async () => {
-    for (const value of [undefined, "", `${LISTED},`, "*"]) {
+  it("review P1 (no env var in the same deploy): an UNSET or empty allowlist is production's rule today, so every studio keeps the shared sender", async () => {
+    for (const value of [undefined, ""]) {
       if (value === undefined) delete process.env[SMS_STUDIO_ALLOWLIST_ENV];
       else process.env[SMS_STUDIO_ALLOWLIST_ENV] = value;
-      expect(await resolveStudioSmsSender(admin, LISTED), String(value)).toEqual({ ok: false, reason: "no_active_sender" });
+      for (const studio of [LISTED, UNLISTED]) {
+        expect(await resolveStudioSmsSender(admin, studio), `${String(value)} ${studio}`).toMatchObject({ ok: true, source: "shared", messagingServiceSid: null });
+      }
     }
   });
+  it("a SET but malformed allowlist gives nobody the shared sender (fails closed) and logs it", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const value of [`${LISTED},`, "*"]) {
+      process.env[SMS_STUDIO_ALLOWLIST_ENV] = value;
+      expect(await resolveStudioSmsSender(admin, LISTED), value).toEqual({ ok: false, reason: "no_active_sender" });
+    }
+    expect(errors.mock.calls.map((c) => JSON.parse(String(c[0])).event)).toContain("sms_studio_allowlist_malformed");
+  });
+
 });
 
 describe("(c) an approved sender wins over the shared sender", () => {
@@ -224,16 +235,19 @@ describe("(c) an approved sender wins over the shared sender", () => {
   });
 });
 
-describe("(e) a deploy that sets TWILIO_MESSAGING_SERVICE_SID turns the shared sender off", () => {
+describe("(e) review P1: a deploy that has TWILIO_MESSAGING_SERVICE_SID set keeps the shared sender, in production's own form", () => {
   const ENV_SERVICE = `MG${"e".repeat(32)}`;
   beforeEach(() => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = ENV_SERVICE;
   });
-  it("an allowlisted studio with no sender row skips, even with a usable TWILIO_FROM_NUMBER, and nothing is posted", async () => {
-    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: false, reason: "no_active_sender" });
-    expect(await reminder(LISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
-    expect(await invitation(LISTED)).toEqual({ state: "skipped", reason: "no_approved_sender" });
-    expect(posts).toEqual([]);
+  it("a studio with no sender row sends through the env Messaging Service with no From, exactly as production does today", async () => {
+    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: true, source: "shared", messagingServiceSid: ENV_SERVICE, senderE164: null });
+    expect(await reminder(LISTED)).toMatchObject({ ok: true });
+    expect(await invitation(LISTED)).toMatchObject({ state: "accepted" });
+    expect(sentFrom()).toEqual([
+      { from: null, service: ENV_SERVICE },
+      { from: null, service: ENV_SERVICE },
+    ]);
   });
   it("a studio with an approved row still sends from its own row, never from the env Messaging Service", async () => {
     senderRead = { data: [STUDIO_ROW], error: null };

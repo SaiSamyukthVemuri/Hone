@@ -142,8 +142,6 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { profileNameLines } from "@/lib/clients/profile-name";
-import { formatGraceLastDay, graceUntilFor, loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
-import { LegacyGraceBadge } from "@/components/sms-legacy-grace";
 import { loadClientTextConsentState } from "@/lib/sms/client-consent-state";
 import { TextConsentRequestCard } from "./TextConsentRequestCard";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
@@ -276,7 +274,6 @@ export default async function ClientCheatSheetPage({
     overviewVisitAppointments,
     cardSetupKeyOk,
     noteDraftLoad,
-    graceRoster,
     textConsent,
   ] = await Promise.all([
     needsSessionsData
@@ -340,10 +337,8 @@ export default async function ClientCheatSheetPage({
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
-    loadStudioLegacyGraceRoster(studio, async () => [client]),
     loadClientTextConsentState(studio, client),
   ]);
-  const graceUntil = graceUntilFor(graceRoster, client.id);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
   const draftsUnavailable = noteDraftLoad.status === "unavailable";
@@ -677,7 +672,6 @@ export default async function ClientCheatSheetPage({
               <h1 className="min-w-0 [overflow-wrap:anywhere] text-2xl font-semibold tracking-tight md:text-3xl">
                 {clientDisplay}
               </h1>
-              <LegacyGraceBadge until={graceUntil} timeZone={studio.timezone || "UTC"} />
               {client.archived_at && (
                 <span className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                   Archived
@@ -873,7 +867,6 @@ export default async function ClientCheatSheetPage({
             unavailable={consentTemplatesUnavailable}
           />
 
-
           <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
@@ -892,8 +885,6 @@ export default async function ClientCheatSheetPage({
             studioToday={parseStudioToday(today)}
             accentColor={studio.birthday_reminder_color}
           />
-
-
 
           {hasEmergencyContact && (
             <section>
@@ -921,7 +912,6 @@ export default async function ClientCheatSheetPage({
               </p>
             </section>
           )}
-
 
           {client.address && (
             <section>
@@ -975,7 +965,6 @@ export default async function ClientCheatSheetPage({
           <TextConsentRequestCard
             clientId={client.id}
             state={textConsent.state}
-            graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone || "UTC") : null}
             clientHasEmail={!!client.email && client.email.length > 0}
           />
 

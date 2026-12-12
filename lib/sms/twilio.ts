@@ -30,7 +30,7 @@ type SendSmsParams = {
   to: string;
   body: string;
   messagingServiceSid: string | null;
-  from: string;
+  from: string | null;
   statusCallbackUrl?: string | null;
 };
 
@@ -114,7 +114,8 @@ export async function sendSmsSafely(
   }
 
   const from = params.from;
-  if (typeof from !== "string" || !SENDER_E164.test(from)) {
+  const fromUsable = typeof from === "string" && SENDER_E164.test(from);
+  if (messagingServiceSid === null ? !fromUsable : from !== null && !fromUsable) {
     return {
       ok: false,
       error: "twilio_missing_sender",
@@ -127,7 +128,7 @@ export async function sendSmsSafely(
   formBody.set("To", params.to);
   formBody.set("Body", params.body);
   if (messagingServiceSid !== null) formBody.set("MessagingServiceSid", messagingServiceSid);
-  formBody.set("From", from);
+  if (typeof from === "string") formBody.set("From", from);
   if (params.statusCallbackUrl) {
     formBody.set("StatusCallback", params.statusCallbackUrl);
   }
