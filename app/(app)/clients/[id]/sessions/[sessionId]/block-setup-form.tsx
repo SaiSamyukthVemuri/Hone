@@ -1,6 +1,6 @@
 "use client";
 
-import { MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_INPLACE_SUMMARY_BODY, MULTIPLEX_INPLACE_SUMMARY_TITLE } from "@/lib/machines/multiplex-convert";
+import { MULTIPLEX_CONVERT_UNKNOWN } from "@/lib/machines/multiplex-convert";
 import { convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition } from "react";
@@ -1551,8 +1551,8 @@ export function BlockSetupForm({
           <p className="text-xs text-neutral-600">You can still save this area as it is.</p>
         </div>
       )}
-      {convertEligible && multiplexSelected && (
-        <InPlaceSummary notice={convertNotice} onContinue={() => { setConvertNotice(null); closeForm(); router.refresh(); }} />
+      {convertNotice && (
+        <SwitchNotice notice={convertNotice} onContinue={() => { setConvertNotice(null); closeForm(); router.refresh(); }} />
       )}
 
       <div className="flex flex-col gap-2">
@@ -2021,17 +2021,11 @@ export function BlockSetupForm({
 
 const CONVERT_KEY_PLACEHOLDER = "replaced-by-the-server";
 
-function InPlaceSummary({ notice, onContinue }: { notice: string | null; onContinue: () => void }) {
+function SwitchNotice({ notice, onContinue }: { notice: string; onContinue: () => void }) {
   return (
-    <div data-testid="multiplex-inplace-summary" className="flex flex-col gap-1 text-xs text-neutral-600 dark:text-neutral-400">
-      <p className="font-medium">{MULTIPLEX_INPLACE_SUMMARY_TITLE}</p>
-      <p>{MULTIPLEX_INPLACE_SUMMARY_BODY}</p>
-      {notice && (
-        <div className="flex flex-col gap-2 text-sm text-neutral-900 dark:text-neutral-100">
-          <p role="status" data-testid="multiplex-convert-notice" className="font-medium">{notice}</p>
-          <button type="button" data-testid="multiplex-convert-continue" onClick={onContinue} className="min-h-11 self-start rounded-md border border-neutral-400 px-4 text-sm font-medium">OK</button>
-        </div>
-      )}
+    <div className="flex flex-col gap-2 text-sm text-neutral-900 dark:text-neutral-100">
+      <p role="status" data-testid="multiplex-convert-notice" className="font-medium">{notice}</p>
+      <button type="button" data-testid="multiplex-convert-continue" onClick={onContinue} className="min-h-11 self-start rounded-md border border-neutral-400 px-4 text-sm font-medium">OK</button>
     </div>
   );
 }

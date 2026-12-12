@@ -4,9 +4,6 @@ export function multiplexConvertKey(oldBlockId: string, generation = 0): string 
   return generation > 0 ? `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}-g${generation}` : `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}`;
 }
 
-export const MULTIPLEX_INPLACE_SUMMARY_TITLE = "Saving switches this area to MultiPlex";
-export const MULTIPLEX_INPLACE_SUMMARY_BODY =
-  "Until you save, nothing changes: you can switch back and your entries are kept. On Save, this area's body areas, probe, lot and the notes and observations shown here move to a MultiPlex area, and the earlier readings stay in this visit's history with the earlier area. Photos stay attached to the earlier area and remain in this visit's photos. Other visits are not changed.";
 export const MULTIPLEX_CONVERT_NO_READINGS = "No readings have been entered in this area yet.";
 export const MULTIPLEX_CONVERT_PHOTOS_CHECKING = "Checking for photos on this area…";
 export const MULTIPLEX_CONVERT_PHOTOS_UNKNOWN = "Any photos on this area are not removed or changed.";
