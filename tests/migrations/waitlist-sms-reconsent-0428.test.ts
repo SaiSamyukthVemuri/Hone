@@ -137,4 +137,10 @@ describe("0428 down", () => {
     }
     expect(code(DOWN)).not.toMatch(/sms_keyword_events|sms_consent_events|sms_send_permission_facts/);
   });
+  it("refuses before its first drop while an email-only choice sits at an unpaused studio (the round-trip DB test runs it)", () => {
+    const refusal = DOWN.indexOf("errcode = '55000'");
+    expect(refusal).toBeGreaterThan(0);
+    expect(refusal).toBeLessThan(DOWN.indexOf("\ndrop "));
+    expect(DOWN).toContain("not public.studio_sms_paused(l.studio_id)");
+  });
 });

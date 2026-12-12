@@ -101,11 +101,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         lte: (c: string, v: string) => { f.lte.push([c, v]); return b; },
         order: () => b,
         abortSignal: () => b,
+        not: () => b,
+        filter: () => b,
+        range: () => b,
         limit: (n: number) => { limit = n; return b; },
-        or: (filter: string) => {
+        or: (filter: string, opts?: { referencedTable?: string }) => {
+          if (opts?.referencedTable === "client") return b;
           const match = filter.match(/id\.gt\.("[^"]+")/);
-          if (!match) throw new Error("Expected keyset tie-breaker");
-          cursor = JSON.parse(match[1]);
+          if (!match && !filter.includes("starts_at.gte.")) throw new Error("Expected keyset tie-breaker");
+          if (match) cursor = JSON.parse(match[1]);
           return b;
         },
         maybeSingle: async () => {
@@ -120,13 +124,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return { data: joined(r, next ?? r.status), error: null };
         },
         then: (resolve: (value: unknown) => unknown) => {
+          if (table === "studios") return Promise.resolve({ data: [{ id: "synthetic-studio", timezone: "UTC" }], error: null }).then(resolve);
           if (table !== "appointments" || !selected.startsWith("*")) throw new Error(`Unexpected list read on ${table}`);
           h.candidateQueries.push(f);
           const t = (iso: string) => Date.parse(iso);
           const data = h.rows
             .filter((r) => f.eq.every(([c, v]) => (r as Record<string, unknown>)[c] === v))
-            .filter((r) => f.is.every(([c, v]) => c === "client.archived_at"
-              ? ((r as { client?: { archived_at?: string | null } }).client?.archived_at ?? null) === v
+            .filter((r) => f.is.every(([c, v]) => c.startsWith("client.")
+              ? ((joined(r).client as Record<string, unknown> | undefined)?.[c.slice("client.".length)] ?? null) === v
               : (r as Record<string, unknown>)[c] === v))
             .filter((r) => f.lt.every(([c, v]) => ((r as Record<string, unknown>)[c] as number) < v))
             .filter((r) => f.gte.every(([, v]) => t(r.starts_at) >= t(v)))
@@ -234,7 +239,7 @@ describe("retries are bounded by the three-attempt cap", () => {
       expect(q.lt).toHaveLength(1);
       expect(q.lt[0][1]).toBe(3);
       expect(q.eq).toContainEqual(["status", "confirmed"]);
-      expect(q.is).toHaveLength(2);
+      expect(q.is.filter(([c]) => !c.startsWith("client."))).toHaveLength(1);
       expect(q.is).toContainEqual([q.lt[0][0].replace("_send_attempts", "_sent_at"), null]);
       expect(q.is).toContainEqual(["client.archived_at", null]);
     }
