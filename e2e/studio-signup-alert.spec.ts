@@ -53,6 +53,7 @@ test("an invited owner's first sign-in sends ONE signup email; a second sign-in 
   await operator.locator("#slug").fill(slug);
   await operator.locator("#owner_display_name").fill(`E2E Signup Owner ${runId}`);
   await operator.locator("#owner_email").fill(ownerEmail);
+  await operator.locator("#timezone").selectOption("America/Toronto");
   await operator.getByLabel("Payment country and currency").selectOption("US");
   await operator.getByLabel("Billing arrangement").selectOption("pilot_agreement");
   await operator.getByLabel("Plan", { exact: true }).selectOption("solo");
