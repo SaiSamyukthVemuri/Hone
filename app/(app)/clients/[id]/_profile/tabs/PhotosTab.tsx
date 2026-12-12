@@ -215,14 +215,15 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
             ))}
           </ul>
         )}
-        <p className="mt-4 text-xs text-fg-muted">
-          {data.more ? "Showing the newest photos. " : ""}
-          Upload, label and archive photos in{" "}
-          <PendingLink href={imagesHref} pendingLabel="Opening treatment photos…" className={cx("font-medium text-fg underline underline-offset-2", TEXT_LINK_FEEDBACK)}>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-fg-muted">
+            {data.more ? "Showing the newest photos. " : ""}
+            Upload, label and archive photos on the treatment photos page.
+          </p>
+          <PendingLink href={imagesHref} pendingLabel="Opening treatment photos…" className={buttonClasses({ variant: "secondary", size: "sm" })}>
             Open treatment photos
           </PendingLink>
-          .
-        </p>
+        </div>
       </ProfilePanel>
       <dialog
         ref={dialogRef}

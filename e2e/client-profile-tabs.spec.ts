@@ -58,7 +58,7 @@ test.describe("client profile tabs (lane B)", () => {
 
     const walkIns = page.getByTestId("sessions-without-appointment");
     await expect(walkIns).toContainText("Sessions without an appointment (2)");
-    await walkIns.locator("summary").click();
+    await walkIns.locator(":scope > summary").click();
     await expect(walkIns).toHaveAttribute("open", "");
 
     await last.getByRole("link", { name: /Open session/ }).click();
@@ -124,6 +124,11 @@ test.describe("client profile tabs (lane B)", () => {
 
   test("Billing (owner): metrics, statement link, pricing add and delete act", async ({ page }) => {
     const seed = await seedE2eStudio();
+    const [j] = await sql<{ out_result: string }>(
+      `select * from public.set_studio_payment_jurisdiction($1,'CA','cad',$2,$3,false,$4)`,
+      [seed.studioId, "fixture:profile-tabs-b", "Synthetic verified payment currency", `fixture:${seed.runId}`],
+    );
+    expect(j?.out_result).toBe("initialized");
     const { clientId } = await profile(seed);
     await loginAsOwner(page, seed);
     await openTab(page, clientId, "billing");
@@ -166,7 +171,8 @@ test.describe("client profile tabs (lane B)", () => {
       await openTab(page, clientId, "photos");
       const cards = page.getByTestId("photo-card");
       await expect(cards).toHaveCount(3, { timeout: T });
-      await expect(page.getByTestId("photos-consent")).toBeVisible();
+      // No consent record for this synthetic client: like the images page, no consent line is shown.
+      await expect(page.getByTestId("photos-consent")).toHaveCount(0);
 
       const chips = page.getByRole("group", { name: "Show photos" });
       await chips.getByRole("button", { name: "Before" }).click();

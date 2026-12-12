@@ -101,8 +101,11 @@ const OVERVIEW: Target = {
 };
 const HEALTH: Target = {
   path: (id) => `/clients/${id}?tab=health`,
-  ready: (page) => page.getByRole("link", { name: "View intake" }),
-  links: (page) => [["View intake", page.getByRole("link", { name: "View intake" })]],
+  ready: (page) => page.getByTestId("profile-tab-top").getByRole("link", { name: "View intake" }),
+  links: (page) => [
+    ["View intake (tab heading)", page.getByTestId("profile-tab-top").getByRole("link", { name: "View intake" })],
+    ["View intake (intake panel)", page.getByTestId("health-intake-panel").getByRole("link", { name: "View intake" })],
+  ],
 };
 const PHOTOS: Target = {
   path: (id) => `/clients/${id}?tab=photos`,
