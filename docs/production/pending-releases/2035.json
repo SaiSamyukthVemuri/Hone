@@ -1,8 +1,0 @@
-{
-  "pr": 2035,
-  "runtime": true,
-  "migrations": [
-    "supabase/migrations/0432_studio_taxes.sql"
-  ],
-  "release_receipt": "01-ops/2035-release-receipt.json"
-}

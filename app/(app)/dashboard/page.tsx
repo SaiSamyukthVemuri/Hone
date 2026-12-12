@@ -18,6 +18,7 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 import {
   getAppointmentPaymentStates,
   isBilledVisit,
+  refundReviewedNote,
   type AppointmentPaymentState,
 } from "@/lib/billing/appointment-payment-state";
 import { timed } from "@/lib/observability/perf-timing";
@@ -223,6 +224,22 @@ export default async function DashboardPage({
     promise.catch(() => undefined);
     return promise;
   };
+
+  const onboardingV2On = isOwner && studio.onboarding_v2_enabled === true;
+  const onboardingPromise = settleLater(
+    onboardingV2On
+      ? (async () => {
+          const [signals, row] = await Promise.all([
+            getOnboardingSignals(studio),
+            getOnboardingRow(studio.id),
+          ]);
+          const model = buildOnboardingModel(signals, toPersisted(row));
+
+          const initialOpen = !model.isComplete && (!model.dismissed || sp.setup === "resume");
+          return { model, initialOpen };
+        })()
+      : Promise.resolve(null),
+  );
   const birthdays = getClientBirthdaysForMonth(studio.id, Number(todayLocal.slice(5, 7)));
   const todayBirthdayIds = viewingToday ? birthdays.then(
     rows => new Set(rows.filter(row => row.day === Number(todayLocal.slice(8))).map(row => row.id)),
@@ -289,6 +306,10 @@ export default async function DashboardPage({
   const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
   const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
 
+  const boundaryRowsPromise = timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(
+    () => null,
+  );
+
   const { data: apptRows, error: apptErr } = await timed("dashboard.roster", () => readWithPreferredName((includePreferred) =>
     supabase
       .from("appointments")
@@ -346,10 +367,6 @@ export default async function DashboardPage({
     practitioner.id,
   );
 
-  const boundaryCrossers = await timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(
-    () => null,
-  );
-
   const selectedDayClientIds = Array.from(
     new Set(visibleAppointments.map((a) => a.client_id)),
   );
@@ -358,8 +375,8 @@ export default async function DashboardPage({
     ? new Set<string>()
     : currentAppointmentIds(visibleAppointments, renderNow.getTime());
 
-  const [practitioners, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
-    await timed("dashboard.bulk", () => Promise.all([
+  const bulkPromise = settleLater(
+    timed("dashboard.bulk", () => Promise.all([
       getPractitionersForStudio(studio.id),
       getPinnedNotesByClient(studio.id, selectedDayClientIds),
       loadIntakeStatusByClient(supabase, studio.id, selectedDayClientIds),
@@ -369,8 +386,8 @@ export default async function DashboardPage({
       getNextVisitsForRoster(supabase, studio.id, visibleAppointments, renderNow.toISOString()).catch(
         () => null,
       ),
-    ]));
-  void practitioners;
+    ])),
+  );
 
   const apptIds = dayAppointments.map((a) => a.id);
 
@@ -403,6 +420,10 @@ export default async function DashboardPage({
       })),
     })),
   );
+
+  const plansForVisitPromise = prepLoadsPromise.then(
+    (loads) => timed("dashboard.plans", () => immediateVisitPlans(supabase, studio.id, visibleAppointments, loads)),
+  ).catch(() => new Map<string, string>());
   const sessionByAppointment = new Map<
     string,
     { sessionId: string; hasChartedArea: boolean }
@@ -441,13 +462,17 @@ export default async function DashboardPage({
     }
   }
 
+  const [practitioners, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
+    await bulkPromise;
+  const boundaryCrossers = await boundaryRowsPromise;
+
   const paymentStates = await paymentStatesPromise;
 
   const beforeTodayPreviews = await beforeTodayPreviewsPromise;
 
   const prepLoads = await prepLoadsPromise;
 
-  const plansForVisit = await timed("dashboard.plans", () => immediateVisitPlans(supabase, studio.id, visibleAppointments, prepLoads)).catch(() => new Map<string, string>());
+  const plansForVisit = await plansForVisitPromise;
   const prepSummaryByAppointment = new Map<string, DashboardPrepSummary>();
   for (const appt of visibleAppointments) {
     const load = prepLoads.get(appt.id);
@@ -521,18 +546,7 @@ export default async function DashboardPage({
     base.set("unpaid", "all");
     return { all: `?${base.toString()}`, recent: recent === "" ? "?" : `?${recent}` };
   })();
-  const onboardingV2On = isOwner && studio.onboarding_v2_enabled === true;
-  const onboarding = onboardingV2On
-    ? await (async () => {
-        const [signals, row] = await Promise.all([
-          getOnboardingSignals(studio),
-          getOnboardingRow(studio.id),
-        ]);
-        const model = buildOnboardingModel(signals, toPersisted(row));
-        const initialOpen = !model.isComplete && (!model.dismissed || sp.setup === "resume");
-        return { model, initialOpen };
-      })()
-    : null;
+  const onboarding = await onboardingPromise;
 
   return (
     <div className="flex flex-col gap-10">
@@ -707,6 +721,7 @@ export default async function DashboardPage({
                   linkedSession={sessionByAppointment.get(appt.id) ?? null}
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
                   billed={isBilledVisit(paymentStates, appt.id)}
+                  refundReviewedNote={refundReviewedNote(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
                   historyAsked={viewingToday}
@@ -825,6 +840,7 @@ function AppointmentRow({
   linkedSession,
   paymentState,
   billed,
+  refundReviewedNote,
   isOwner,
   portalEnabled,
   prepSummary,
@@ -846,6 +862,7 @@ function AppointmentRow({
   linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
   paymentState: AppointmentPaymentState;
   billed: boolean;
+  refundReviewedNote: string | null;
   isOwner: boolean;
   prepSummary: DashboardPrepSummary;
   historyAsked: boolean;
@@ -1015,6 +1032,7 @@ function AppointmentRow({
               status={appt.status}
               paymentState={paymentState}
               billed={billed}
+              refundReviewedNote={refundReviewedNote}
               dashboardStartsAt={appt.starts_at}
               dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
               dashboardCardOnFile={cardOnFile}

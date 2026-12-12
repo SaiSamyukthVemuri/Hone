@@ -79,7 +79,7 @@ test("reception sees client names, opens contact details, and books an afternoon
   await added.click();
   await expect(details).toContainText(returningName);
   await expect(details).toContainText(returningEmail);
-  expect(readResendLedger(mail).filter(message => message.to === returningEmail)).toEqual([]);
+  expect(readResendLedger(mail, { to: returningEmail })).toEqual([]);
 });
 test("a late view change replaces the calendar, not an open booking panel or what was typed into it", async ({ page }) => {
   const studio = await seedE2eStudio();

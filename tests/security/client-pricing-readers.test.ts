@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// Finance DB closure M2 (precedes 0303). client_pricing is readable through the Data API only by the studio
-// OWNER. A user-token reader reachable by a non-owner would silently read zero rows, and the price
-// resolvers read zero rows as "no custom price" (a positive custom price vanishes). So every
-// application reader must be either on the service role (receiver admin*, or an inline
-// createAdminClient()) or in a file on the OWNER-GATED list below. A new reader outside both fails here.
+// Security: client_pricing is readable through the Data API only by the studio OWNER. A user-token reader reachable by a
+// non-owner silently reads zero rows, which the price resolvers treat as "no custom price". So every application reader is
+// on the service role (receiver admin*, or an inline createAdminClient()) or in an OWNER-GATED file below; a new reader fails here.
 
 const ROOT = join(__dirname, "..", "..");
 const DIRS = ["app", "lib", "components"];

@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { isRecordUuid } from "@/lib/record-keeping/disinfectant-focus";
 import { getSessionBlockAreasByBlockIds } from "@/lib/supabase/queries";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { blockAreasLabel } from "@/lib/sessions/block-areas";
 import {
   normalizeProbeLabel,
@@ -68,27 +69,6 @@ export async function getExpiringSterileItems(
     RecordKeepingSterileItem,
     "id" | "item_description" | "manufacturer_name" | "expiry_date"
   >[];
-}
-
-export async function getLatestProbeLotSuggestion(
-  studioId: string,
-): Promise<string | null> {
-  const supabase = await createClient();
-  const today = new Date().toISOString().slice(0, 10);
-  const { data } = await supabase
-    .from("record_keeping_sterile_items")
-    .select("lot_number, item_description, expiry_date, date_purchased")
-    .eq("studio_id", studioId)
-    .not("lot_number", "is", null)
-    .ilike("item_description", "%probe%")
-    .is("date_discarded", null)
-    .or(`expiry_date.is.null,expiry_date.gte.${today}`)
-    .order("date_purchased", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const lot = (data?.lot_number as string | null | undefined)?.trim();
-  return lot ? lot : null;
 }
 
 export async function getProbeLotInventory(
@@ -421,6 +401,19 @@ export const FILTERED_PROCEDURE_RECORD_LIMIT = 200;
 
 export const UNFILTERED_PROCEDURE_RECORD_LIMIT = 30;
 
+type ProcedureBlockRow = {
+  id: string;
+  session_id: string;
+  sort_order: number;
+  primary_area: string | null;
+  side: string | null;
+  block_name: string | null;
+  probe_label: string | null;
+  probe_lot_number: string | null;
+  minutes_performed: number | null;
+  machine_frequency: string | null;
+};
+
 export async function getClientProcedureRecords(
   studioId: string,
   filter: ProcedureRecordFilter = {},
@@ -449,25 +442,28 @@ export async function getClientProcedureRecords(
   if (!sessions || sessions.length === 0) return [];
 
   const sessionIds = sessions.map((s) => s.id as string);
-  const [{ data: blocks, error: blocksError }, { data: practitioners, error: practitionersError }] = await Promise.all([
-    supabase
-      .from("session_blocks")
-      .select(
-        "id, session_id, sort_order, primary_area, side, block_name, probe_label, probe_lot_number, minutes_performed, machine_frequency",
-      )
-      .eq("studio_id", studioId)
-      .in("session_id", sessionIds)
-      .is("deleted_at", null)
-      .order("sort_order", { ascending: true }),
+  const [blocksRead, { data: practitioners, error: practitionersError }] = await Promise.all([
+    readInChunks<ProcedureBlockRow>(sessionIds, (chunk) =>
+      supabase
+        .from("session_blocks")
+        .select(
+          "id, session_id, sort_order, primary_area, side, block_name, probe_label, probe_lot_number, minutes_performed, machine_frequency",
+        )
+        .eq("studio_id", studioId)
+        .in("session_id", chunk)
+        .is("deleted_at", null)
+        .order("sort_order", { ascending: true }),
+    ),
     supabase
       .from("practitioners")
       .select("id, display_name, email")
       .eq("studio_id", studioId),
   ]);
-  if (blocksError || practitionersError) throw new Error("Failed to load procedure records");
+  if (!blocksRead.ok || practitionersError) throw new Error("Failed to load procedure records");
+  const blocks = blocksRead.rows.sort((a, b) => a.sort_order - b.sort_order);
 
   const procedureAreasByBlock = await getSessionBlockAreasByBlockIds(
-    (blocks ?? []).map((b) => b.id as string),
+    blocks.map((b) => b.id),
     studioId,
   );
 
@@ -482,7 +478,7 @@ export async function getClientProcedureRecords(
     string,
     ClientProcedureRecord["areas"]
   >();
-  for (const b of blocks ?? []) {
+  for (const b of blocks) {
     const sid = b.session_id as string;
     const list = blocksBySession.get(sid) ?? [];
     list.push({

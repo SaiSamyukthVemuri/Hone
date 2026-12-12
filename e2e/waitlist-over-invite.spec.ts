@@ -64,7 +64,7 @@ test.describe("invite beyond the estimate", () => {
     await expect(page.locator('[data-testid="batch-progress"]').first()).toContainText(`${RECIPIENTS} sent · 0 waiting to send`, { timeout: T });
     const states = await sql<{ state: string; n: number }>(`select state, count(*)::int n from public.waitlist_invitation_batch_items where studio_id=$1 group by 1`, [seed.studioId]);
     expect(states).toEqual([{ state: "sent", n: RECIPIENTS }]);
-    const sent = readResendLedger(mark).map((r) => r.to.toLowerCase());
+    const sent = readResendLedger(mark, { runId: seed.runId }).map((r) => r.to.toLowerCase());
     for (const p of people) expect(sent.filter((to) => to === p.email.toLowerCase()), p.email).toHaveLength(1);
   });
   test("the owner retries a refused delivery through the page: only that person is attempted again, nobody else", async ({ page }) => {
@@ -92,7 +92,7 @@ test.describe("invite beyond the estimate", () => {
     const progress = page.locator('[data-testid="batch-progress"]').first();
     await expect(progress).toContainText("2 sent", { timeout: T });
     await expect(progress).toContainText("1 refused by the email provider");
-    const attempts = () => readResendLedger(mark).map((r) => r.to.toLowerCase());
+    const attempts = () => readResendLedger(mark, { runId: seed.runId }).map((r) => r.to.toLowerCase());
     const count = (to: string) => attempts().filter((x) => x === to.toLowerCase()).length;
     expect([okA, okB, refused].map((p) => count(p.email))).toEqual([1, 1, 1]);
     await page.getByRole("checkbox", { name: /of the 1 refused deliveries now/ }).check();
@@ -153,7 +153,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
       await form.getByRole("checkbox", { name: /I understand some clients may find no availability/ }).check();
       await form.getByRole("button", { name: "Send invitations" }).click();
       await expect(page.locator('[data-testid="over-invite-notice"]')).toContainText("Tick the box to confirm: These clients may open the invitation and find no times to book. Nothing was sent.", { timeout: T });
-      expect(readResendLedger(mark)).toHaveLength(0);
+      expect(readResendLedger(mark, { runId: seed.runId })).toHaveLength(0);
       expect((await sql<{ n: number }>(`select count(*)::int n from public.waitlist_invitation_batch_items where studio_id=$1`, [seed.studioId]))[0]!.n).toBe(0);
       await expect(ack).not.toBeChecked();
       await form.getByRole("checkbox", { name: /I understand some clients may find no availability/ }).check();
@@ -165,7 +165,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
         if (waiting === 0) break;
         expect((await page.request.get("/api/cron/waitlist-invitation-batches", { headers: { Authorization: `Bearer ${CRON_SECRET}` }, timeout: 90_000 })).status()).toBe(200);
       }
-      const sent = readResendLedger(mark).map((r) => r.to.toLowerCase());
+      const sent = readResendLedger(mark, { runId: seed.runId }).map((r) => r.to.toLowerCase());
       for (const p of people) expect(sent.filter((to) => to === p.email.toLowerCase()), p.email).toHaveLength(1);
     });
   });

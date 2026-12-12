@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { aggregateRefundGaps } from "@/lib/billing/visit-payments-core";
 
-import type { StatementCardRow, StatementLegacyFeeRow } from "./statement";
+import type { MoneyVia, StatementCardRow, StatementLegacyFeeRow } from "./statement";
 import type { AssembleAppointment, AssembleSettlementRow } from "./statement-document-assemble";
 
 const PAGE = 500;
@@ -87,13 +87,22 @@ type CardDb = {
   stripe_livemode: boolean | null;
   appointment_id: string | null;
   session_id: string | null;
+  stripe_payment_intent_id: string | null;
 };
 const CARD_COLS =
-  "id, charge_reason, status, amount_cents, currency, refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, stripe_livemode, appointment_id, session_id, visit_bill_id";
+  "id, charge_reason, status, amount_cents, currency, refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, stripe_livemode, appointment_id, session_id, visit_bill_id, stripe_payment_intent_id";
+const EXTERNAL_VIA: Record<string, MoneyVia> = { paid_cash: "cash", paid_e_transfer: "e_transfer", paid_other_external: "other" };
 
 export type MoneyRows = { cardRows: StatementCardRow[]; settlementRows: AssembleSettlementRow[]; legacyFeeRows: StatementLegacyFeeRow[] };
 
-export async function readMoneyForAppointments(supabase: SupabaseClient, studioId: string, ids: readonly string[]): Promise<({ ok: true } & MoneyRows) | { ok: false }> {
+export async function readMoneyForAppointments(
+  supabase: SupabaseClient,
+  studioId: string,
+  ids: readonly string[],
+  opts: { references?: boolean } = {},
+): Promise<({ ok: true } & MoneyRows) | { ok: false }> {
+  const withRefs = opts.references === true;
+  const ref = (reference: string | null | undefined, via?: MoneyVia) => (withRefs ? { reference: reference ?? null, ...(via ? { via } : {}) } : {});
   if (ids.length === 0) return { ok: true, cardRows: [], settlementRows: [], legacyFeeRows: [] };
   const sessions = await readInChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) =>
     supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).in("appointment_id", chunk),
@@ -106,11 +115,15 @@ export async function readMoneyForAppointments(supabase: SupabaseClient, studioI
     readInChunks<{ appointment_id: string; total_cents: number | null; currency: string | null }>(ids, (chunk) =>
       supabase.from("visit_bills").select("appointment_id, total_cents, currency").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
     ),
-    readInChunks<{ appointment_id: string; method: string; amount_cents: number | null; currency: string | null; state: string }>(ids, (chunk) =>
-      supabase.from("visit_external_payments").select("appointment_id, method, amount_cents, currency, state").eq("studio_id", studioId).in("appointment_id", chunk),
+    readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; state: string }>(ids, (chunk) =>
+      supabase.from("visit_external_payments").select("id, appointment_id, method, amount_cents, currency, state").eq("studio_id", studioId).in("appointment_id", chunk),
     ),
-    readInChunks<{ appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null; status: string; legacy: boolean; kind: string }>(ids, (chunk) =>
-      supabase.from("payment_refunds").select("appointment_id, attempt_id, amount_cents, currency, status, legacy, kind").eq("studio_id", studioId).in("appointment_id", chunk),
+    readInChunks<{ id: string; stripe_refund_id: string | null; external_payment_id: string | null; appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null; status: string; legacy: boolean; kind: string }>(ids, (chunk) =>
+      supabase
+        .from("payment_refunds")
+        .select("id, stripe_refund_id, external_payment_id, appointment_id, attempt_id, amount_cents, currency, status, legacy, kind")
+        .eq("studio_id", studioId)
+        .in("appointment_id", chunk),
     ),
     readInChunks<{ appointment_id: string | null; attempt_id: string | null; amount_cents: number | null; currency: string | null }>(ids, (chunk) =>
       supabase.from("payment_refund_reviews").select("appointment_id, attempt_id, amount_cents, currency").eq("studio_id", studioId).is("resolved_at", null).in("appointment_id", chunk),
@@ -120,7 +133,7 @@ export async function readMoneyForAppointments(supabase: SupabaseClient, studioI
   const ledgerRows: AssembleSettlementRow[] = [];
   for (const e of externals.rows) {
     if (e.state === "voided") continue;
-    ledgerRows.push({ appointmentId: e.appointment_id, method: e.state === "confirmed" ? e.method : "still_owes", amountCents: e.amount_cents, currency: e.currency, quotedAmountCents: null });
+    ledgerRows.push({ appointmentId: e.appointment_id, method: e.state === "confirmed" ? e.method : "still_owes", amountCents: e.amount_cents, currency: e.currency, quotedAmountCents: null, ...ref(e.id, EXTERNAL_VIA[e.method]) });
   }
   const [feeCards, sessionCardsBySession, sessionCardsByAppt, settlements, legacy] = await Promise.all([
     readInChunks<CardDb>(ids, (chunk) =>
@@ -134,10 +147,10 @@ export async function readMoneyForAppointments(supabase: SupabaseClient, studioI
     readInChunks<CardDb>(ids, (chunk) =>
       supabase.from("payment_charge_attempts").select(CARD_COLS).eq("studio_id", studioId).eq("charge_reason", "session_payment").in("appointment_id", chunk),
     ),
-    readInChunks<{ appointment_id: string; method: string; amount_cents: number | null; currency: string | null; quoted_amount_cents: number | null }>(ids, (chunk) =>
+    readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; quoted_amount_cents: number | null }>(ids, (chunk) =>
       supabase
         .from("appointment_settlements")
-        .select("appointment_id, method, amount_cents, currency, quoted_amount_cents")
+        .select("id, appointment_id, method, amount_cents, currency, quoted_amount_cents")
         .eq("studio_id", studioId)
         .is("superseded_at", null)
         .in("appointment_id", chunk),
@@ -157,7 +170,8 @@ export async function readMoneyForAppointments(supabase: SupabaseClient, studioI
   for (const r of refunds.rows) {
     if (r.attempt_id && !liveAttempt.has(r.attempt_id)) continue;
     if (r.legacy || r.status === "failed" || !r.appointment_id) continue;
-    ledgerRows.push({ appointmentId: r.appointment_id, method: r.status === "succeeded" ? "partial_refund" : "refund_in_flight", amountCents: r.amount_cents, currency: r.currency, quotedAmountCents: null, ...(r.status === "succeeded" ? {} : { pendingCents: r.amount_cents ?? 0 }) });
+    const refundVia: MoneyVia = r.attempt_id ? "card" : EXTERNAL_VIA[(r.external_payment_id ? externals.rows.find((e) => e.id === r.external_payment_id)?.method : undefined) ?? ""] ?? "other";
+    ledgerRows.push({ appointmentId: r.appointment_id, method: r.status === "succeeded" ? "partial_refund" : "refund_in_flight", amountCents: r.amount_cents, currency: r.currency, quotedAmountCents: null, ...(r.status === "succeeded" ? {} : { pendingCents: r.amount_cents ?? 0 }), ...ref(r.stripe_refund_id ?? r.id, refundVia) });
   }
 
   for (const rv of reviews.rows) {
@@ -174,7 +188,7 @@ export async function readMoneyForAppointments(supabase: SupabaseClient, studioI
         { id: r.id, amountCents: r.amount_cents, refundStatus: r.refund_status, refundAmountCents: r.refund_amount_cents },
         mine.filter((x) => x.status === "succeeded").reduce((n, x) => n + (x.amount_cents ?? 0), 0), mine.filter((x) => x.status === "pending_stripe").reduce((n, x) => n + (x.amount_cents ?? 0), 0),
       );
-      if (gap.succeededGapCents > 0) ledgerRows.push({ appointmentId, method: "partial_refund", amountCents: gap.succeededGapCents, currency: r.currency, quotedAmountCents: null });
+      if (gap.succeededGapCents > 0) ledgerRows.push({ appointmentId, method: "partial_refund", amountCents: gap.succeededGapCents, currency: r.currency, quotedAmountCents: null, ...ref(r.stripe_refund_id ?? r.stripe_payment_intent_id ?? r.id, "card") });
       if (gap.pendingGapCents > 0) ledgerRows.push({ appointmentId, method: "refund_in_flight", amountCents: gap.pendingGapCents, currency: r.currency, quotedAmountCents: null, pendingCents: gap.pendingGapCents });
     }
     cardRows.push({
@@ -190,12 +204,14 @@ export async function readMoneyForAppointments(supabase: SupabaseClient, studioI
       cumulativeFullRefundVerified: !splitRefundedAttempts.has(r.id) && typeof r.stripe_charge_refund_event_id === "string" && r.stripe_charge_refund_event_id.length > 0,
       stripeLivemode: r.stripe_livemode,
       inBill: typeof r.visit_bill_id === "string" && r.visit_bill_id.length > 0,
+      ...ref(r.stripe_payment_intent_id ?? r.id),
+      ...(withRefs ? { refundReference: splitRefundedAttempts.has(r.id) ? null : r.stripe_refund_id } : {}),
     });
   }
   return {
     ok: true,
     cardRows,
-    settlementRows: [...ledgerRows, ...settlements.rows.map((r) => ({ appointmentId: r.appointment_id, method: r.method, amountCents: r.amount_cents, currency: r.currency, quotedAmountCents: r.quoted_amount_cents }))],
+    settlementRows: [...ledgerRows, ...settlements.rows.map((r) => ({ appointmentId: r.appointment_id, method: r.method, amountCents: r.amount_cents, currency: r.currency, quotedAmountCents: r.quoted_amount_cents, ...ref(r.id, EXTERNAL_VIA[r.method]) }))],
     legacyFeeRows: legacy.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, amountCents: r.amount_cents, currency: r.currency, stripeLivemode: r.stripe_livemode })),
   };
 }

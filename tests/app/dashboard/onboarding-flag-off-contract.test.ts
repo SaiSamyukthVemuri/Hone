@@ -31,18 +31,15 @@ describe("dashboard onboarding-v2 — default-OFF gating", () => {
   });
 
   it("runs onboarding signal/state queries ONLY inside the flag-on branch", () => {
-    // The only getOnboardingSignals/getOnboardingRow call sites must be guarded
-    // by the onboardingV2On ternary — i.e. they appear after `onboardingV2On ?`.
-    const guardIdx = CODE.indexOf("onboardingV2On");
-    const signalsIdx = CODE.indexOf("getOnboardingSignals(");
-    const rowIdx = CODE.indexOf("getOnboardingRow(");
-    expect(signalsIdx).toBeGreaterThan(-1);
-    expect(rowIdx).toBeGreaterThan(-1);
-    // Both calls occur after the gate is computed (inside the conditional block).
-    expect(signalsIdx).toBeGreaterThan(guardIdx);
-    expect(rowIdx).toBeGreaterThan(guardIdx);
-    // The onboarding const is a conditional (ternary) on the gate, not eager.
-    expect(CODE).toMatch(/const onboarding\s*=\s*onboardingV2On\s*\?/);
+    const branch = CODE.match(
+      /const onboardingPromise = settleLater\(\s*onboardingV2On\s*\? \(async \(\) => \{([\s\S]*?)\}\)\(\)\s*: Promise\.resolve\(null\),\s*\);/,
+    );
+    expect(branch).not.toBeNull();
+    for (const call of ["getOnboardingSignals(studio)", "getOnboardingRow(studio.id)"]) {
+      expect(branch?.[1]).toContain(call);
+      expect(CODE.split(call)).toHaveLength(2);
+    }
+    expect(CODE).toContain("const onboarding = await onboardingPromise;");
   });
 
   it("gates the legacy getting-started card behind !onboardingV2On", () => {

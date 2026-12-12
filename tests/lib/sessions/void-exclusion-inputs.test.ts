@@ -130,7 +130,9 @@ describe("5 — appointment prep loader", () => {
     expect(chartedSessionCandidates(rows("void")).map((c) => c.id)).toEqual(["older"]);
     const LOADER = read("lib/sessions/last-treatment-loader.ts");
     expect(LOADER).toMatch(/\.in\(\s*"session_id",\s*candidates\.map\(\(s\) => s\.id\),?\s*\)/);
-    expect(LOADER).toMatch(/\.in\("session_id", allCandidateIds\)/);
+    // The batch read is chunked; every chunk comes from allCandidateIds.
+    expect(LOADER).toMatch(/readInChunks<RawBlock>\(allCandidateIds, async \(chunk\) =>/);
+    expect(LOADER).toMatch(/\.in\("session_id", chunk\)/);
   });
   it("control: the same row as draft is a candidate", () => {
     expect(chartedSessionCandidates(rows("draft")).map((c) => c.id)).toEqual(["newer", "older"]);

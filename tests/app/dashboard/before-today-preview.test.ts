@@ -115,11 +115,15 @@ describe("placement + reuse", () => {
     }
   });
   it("batched: four bounded reads for the roster, never per-appointment", () => {
-    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
+    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(3);
     expect(PREVIEWS).toMatch(/\.in\("client_id", ids\)/);
-    expect(PREVIEWS).toMatch(/\.in\("session_id", sessionIds\)/);
-    expect(PREVIEWS).toMatch(/\.from\("session_block_areas"\)/);
-    expect(PREVIEWS).toMatch(/\.in\(\s*\n?\s*"session_block_id",/);
+    expect(PREVIEWS).toMatch(
+      /readRowsInChunks\(\s*"before_today_previews_blocks_read_failed",\s*studioId,\s*sessionIds,/,
+    );
+    expect(PREVIEWS).toMatch(/\.in\("session_id", chunk\)/);
+    expect(PREVIEWS).toMatch(
+      /getSessionBlockAreasByBlockIds\(\s*blocks\.map\(\(b\) => b\.id\),\s*studioId,\s*\)/,
+    );
     expect(PAGE).toMatch(
       /getBeforeTodayPreviews\(\s*\n?\s*studio\.id,\s*\n?\s*visibleAppointments\.map/,
     );

@@ -20,13 +20,17 @@ test("availability: Remove a blockout shows activity, ignores a second press, an
   const box = (await remove.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(43.5); // the touch floor, as the shared Button primitive guarantees
 
+  // Every POST is counted the moment it reaches the wire, and held until the second activation has been delivered, so the
+  // first is still in flight when it lands.
   let posts = 0;
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
   await page.route(
     (u) => u.pathname === "/settings/availability",
     async (route, request) => {
       if (request.method() === "POST") {
         posts += 1;
-        await new Promise((r) => setTimeout(r, 2500));
+        await held;
       }
       await route.continue();
     },
@@ -37,6 +41,7 @@ test("availability: Remove a blockout shows activity, ignores a second press, an
   await expect(remove).toBeDisabled();
   await page.keyboard.press("Enter"); // a second activation while busy
   await page.keyboard.press("Space");
+  release();
   await expect(page.locator("li", { hasText: "pending-state spec" })).toHaveCount(0, { timeout: 30_000 });
   expect(posts).toBe(1);
   expect((await sql(`select 1 from public.studio_blockouts where studio_id=$1`, [seed.studioId])).length).toBe(0);
@@ -50,10 +55,13 @@ test("reduced motion: while Remove is busy the spinner does not animate", async 
   await page.goto("/settings/availability");
   const remove = page.locator("li", { hasText: "reduced-motion spec" }).getByRole("button", { name: /^Remove/ });
   await expect(remove).toBeVisible({ timeout: T });
+  // Held until the busy state has been read, then released.
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
   await page.route(
     (u) => u.pathname === "/settings/availability",
     async (route, request) => {
-      if (request.method() === "POST") await new Promise((r) => setTimeout(r, 2500));
+      if (request.method() === "POST") await held;
       await route.continue();
     },
   );
@@ -64,6 +72,7 @@ test("reduced motion: while Remove is busy the spinner does not animate", async 
     const ring = Array.from(el.querySelectorAll("span, svg, div")).find((n) => /animate-spin/.test((n as HTMLElement).className?.toString() ?? ""));
     return ring ? getComputedStyle(ring as HTMLElement).animationName : "no-spinner";
   });
+  release();
   expect(anim).toBe("none");
   await expect(page.locator("li", { hasText: "reduced-motion spec" })).toHaveCount(0, { timeout: 30_000 });
 });

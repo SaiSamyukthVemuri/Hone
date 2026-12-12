@@ -31,7 +31,7 @@ describe("a billed visit's roster read counts a legacy full-refund mirror of a b
     const r = await readBilledVisits(fake({ ...base, payment_refunds: [{ appointment_id: A, attempt_id: ATT, amount_cents: 10000, status: "succeeded", legacy: true }] }), STUDIO, [A]);
     expect(r.ok).toBe(true);
     if (r.ok) {
-      expect(r.billed.get(A)?.refunds).toEqual([{ amountCents: 10000, status: "succeeded" }]);
+      expect(r.billed.get(A)?.refunds).toEqual([{ amountCents: 10000, status: "succeeded", attemptId: ATT }]);
       expect(billedPaymentState(r.billed.get(A)!, card)).toBe("paid");
     }
   });
@@ -45,19 +45,19 @@ describe("a billed visit's roster read counts a legacy full-refund mirror of a b
   });
   it("a split refund still counts as before", async () => {
     const r = await readBilledVisits(fake({ ...base, payment_refunds: [{ appointment_id: A, attempt_id: ATT, amount_cents: 4000, status: "succeeded", legacy: false }] }), STUDIO, [A]);
-    expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 4000, status: "succeeded" }]);
+    expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 4000, status: "succeeded", attemptId: ATT }]);
   });
 });
 describe("a billed visit's roster read: the dashboard refund of the rest, and an unconfirmed review", () => {
   const withAttempt = (extra: Record<string, unknown>) => ({ ...base, payment_charge_attempts: [{ id: ATT, appointment_id: A, stripe_livemode: true, status: "succeeded", amount_cents: 10000, refund_status: null, refund_amount_cents: null, ...extra }] });
   it("$40 refunded here, then the owner refunds the rest in the dashboard (attempt succeeded/100): returned is $100 (the greater, never the sum), the visit is still paid (a refund never reopens a balance)", async () => {
     const r = await readBilledVisits(fake({ ...withAttempt({ refund_status: "succeeded", refund_amount_cents: 10000 }), payment_refunds: [{ appointment_id: A, attempt_id: ATT, amount_cents: 4000, status: "succeeded", legacy: false }] }), STUDIO, [A]);
-    expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 4000, status: "succeeded" }, { amountCents: 6000, status: "succeeded" }]);
+    expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 4000, status: "succeeded", attemptId: ATT }, { amountCents: 6000, status: "succeeded", attemptId: ATT }]);
     expect(r.ok && billedPaymentState(r.billed.get(A)!, card)).toBe("paid");
   });
   it("a whole-payment refund already in the rows is not counted twice", async () => {
     const r = await readBilledVisits(fake({ ...withAttempt({ refund_status: "succeeded", refund_amount_cents: 10000 }), payment_refunds: [{ appointment_id: A, attempt_id: ATT, amount_cents: 10000, status: "succeeded", legacy: true }] }), STUDIO, [A]);
-    expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 10000, status: "succeeded" }]);
+    expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 10000, status: "succeeded", attemptId: ATT }]);
   });
   it("an open review reads as a refund in flight: the figure is unavailable, never paid", async () => {
     const r = await readBilledVisits(fake({ ...withAttempt({}), payment_refunds: [], payment_refund_reviews: [{ appointment_id: A, amount_cents: 3000 }] }), STUDIO, [A]);

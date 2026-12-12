@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { classify } from "./classify-changes.mjs";
 import { resolveProductionBranch } from "./lib/production-branch.mjs";
-import { selectBrowserGroups, specsForGroups, browserShardTotal, BROWSER_GROUPS, EXTENDED } from "./browser-groups.mjs";
+import { selectBrowserGroups, specsForGroups, browserShardTotal, BROWSER_GROUPS, BROWSER_WORKERS, EXTENDED } from "./browser-groups.mjs";
 
 function remoteBranchExists(name) {
   try {
@@ -88,6 +88,7 @@ export function buildPlan(files) {
       spec_count: extended ? "all" : (specs?.length ?? 0),
       specs: extended ? null : specs,
       shards,
+      workers: BROWSER_WORKERS,
       sharded: true,
     },
     full_matrix_required: c.full_matrix_required,
@@ -113,12 +114,12 @@ if (process.argv[1] && process.argv[1].endsWith("ci-plan.mjs")) {
     }
     console.log("\nBrowser coverage:");
     if (plan.browser.extended) {
-      console.log(`  EXTENDED (all specs, ${plan.browser.shards} shards), ${plan.browser.reason}`);
+      console.log(`  EXTENDED (all specs, ${plan.browser.shards} shards x ${plan.browser.workers} workers), ${plan.browser.reason}`);
     } else if (plan.browser.groups.length === 0) {
       console.log(`  none, ${plan.browser.reason}`);
     } else {
       console.log(`  groups: ${plan.browser.groups.join(", ")}`);
-      console.log(`  specs:  ${plan.browser.spec_count} across ${plan.browser.shards} shards`);
+      console.log(`  specs:  ${plan.browser.spec_count} across ${plan.browser.shards} shards x ${plan.browser.workers} workers`);
       console.log(`  reason: ${plan.browser.reason}`);
     }
     console.log("");

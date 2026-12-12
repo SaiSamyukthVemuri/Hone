@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { readInChunks } from "./in-chunks";
 import {
   CHARTED_WINDOW_DAYS,
   summarizeChartedWithin24h,
@@ -28,25 +29,31 @@ export async function getPersonalChartedWithin24h(
 
   const firstCharted = new Map<string, string>();
   if (completed.length > 0) {
-    const { data: sessions, error: sErr } = await supabase
-      .from("sessions")
-      .select("id, appointment_id")
-      .eq("studio_id", studioId)
-      .in("appointment_id", completed.map((a) => a.id))
-      .is("deleted_at", null);
-    if (sErr) throw new Error("Failed to load personal charting");
-    const sessionToAppt = new Map(
-      ((sessions ?? []) as Array<{ id: string; appointment_id: string }>).map((s) => [s.id, s.appointment_id]),
+    const sessionsRead = await readInChunks<{ id: string; appointment_id: string }>(
+      completed.map((a) => a.id),
+      (chunk) =>
+        supabase
+          .from("sessions")
+          .select("id, appointment_id")
+          .eq("studio_id", studioId)
+          .in("appointment_id", chunk)
+          .is("deleted_at", null),
     );
+    if (!sessionsRead.ok) throw new Error("Failed to load personal charting");
+    const sessionToAppt = new Map(sessionsRead.rows.map((s) => [s.id, s.appointment_id]));
     if (sessionToAppt.size > 0) {
-      const { data: blocks, error: bErr } = await supabase
-        .from("session_blocks")
-        .select("session_id, created_at")
-        .eq("studio_id", studioId)
-        .in("session_id", [...sessionToAppt.keys()])
-        .is("deleted_at", null);
-      if (bErr) throw new Error("Failed to load personal charting");
-      for (const b of (blocks ?? []) as Array<{ session_id: string; created_at: string }>) {
+      const blocksRead = await readInChunks<{ session_id: string; created_at: string }>(
+        [...sessionToAppt.keys()],
+        (chunk) =>
+          supabase
+            .from("session_blocks")
+            .select("session_id, created_at")
+            .eq("studio_id", studioId)
+            .in("session_id", chunk)
+            .is("deleted_at", null),
+      );
+      if (!blocksRead.ok) throw new Error("Failed to load personal charting");
+      for (const b of blocksRead.rows) {
         const apptId = sessionToAppt.get(b.session_id);
         if (!apptId) continue;
         const existing = firstCharted.get(apptId);

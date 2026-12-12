@@ -13,6 +13,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
+// @ts-expect-error - .mjs utilities ship without type declarations
+import * as untypedBrowserGroups from "../../scripts/browser-groups.mjs";
 
 // Real-time bound, intrinsic: these cases spawn real `git`/`node` subprocesses
 // and scan the checkout, which measured 5-11 s each on a loaded host against
@@ -25,6 +27,15 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const CI = readFileSync(".github/workflows/ci.yml", "utf8");
 const NIGHTLY = readFileSync(".github/workflows/nightly.yml", "utf8");
+// Saturate-then-shard: the single source of truth every browser lane derives from.
+const BG = untypedBrowserGroups as {
+  BROWSER_RUNNER_VCPUS: number;
+  BROWSER_WORKERS: number;
+  EXTENDED_SHARDS: number;
+  TARGETED_SPECS_PER_SHARD: number;
+  BROWSER_GROUPS: Record<string, { specs: string[] }>;
+  specsForGroups: (groups: string[]) => string[];
+};
 
 const WORKFLOW_DIR = ".github/workflows";
 
@@ -488,18 +499,31 @@ describe("PR CI — path-aware lane selection", () => {
     expect(CI).toMatch(/browser shard\(s\) passed/);
   });
 
-  it("extended coverage creates exactly FOUR shards", () => {
+  it("extended coverage creates exactly EXTENDED_SHARDS shards, from the derived total", () => {
     // Run 30767725631 cancelled both 2-shard jobs at the 10-minute hard
     // timeout with ZERO test failures (shard 2 reached 72/90). Four shards
     // halve the per-shard load to ~45 tests.
     //
     // THE LITERAL PAIR IS GONE, and that is the repair rather than a relaxation:
     // the targeted half is now CAPPED at the selected file count, so a fixed
-    // `[1,2,3]` could no longer be true. Extended is unchanged at four and is
-    // still asserted -- from the expression that produces it.
+    // `[1,2,3]` could no longer be true. Extended is asserted from the
+    // expression that produces it.
+    //
+    // 4 -> 3 (saturate then shard): two workers per runner carry the work a
+    // fourth runner and its setup used to. NO literal divisor remains on any
+    // ci.yml --shard flag: every one reads the published total.
+    expect(BG.EXTENDED_SHARDS).toBe(3);
     expect(CI).toContain("const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });");
-    expect(CI).toMatch(/--shard=\$\{\{ matrix\.shard \}\}\/4/);
     expect(CI).toMatch(/fromJson\(needs\.changes\.outputs\.browser_shards\)/);
+    // Commands only: a comment may describe the flag's shape (`--shard=N/`).
+    const commands = CI.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+    const shardFlags = commands.match(/--shard=(?:\$\{\{[^}]*\}\}|\S)+/g) ?? [];
+    expect(shardFlags.length, "the parallel pass and the native 3G pass").toBe(2);
+    for (const f of shardFlags) expect(f).toBe("--shard=${{ matrix.shard }}/${SHARD_TOTAL}");
+    expect(CI).not.toMatch(/SHARD_TOTAL=\d/);
+    const setters = CI.match(/SHARD_TOTAL=.*/g) ?? [];
+    expect(setters.length).toBeGreaterThan(0);
+    for (const line of setters) expect(line).toBe('SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"');
   });
 
   it("the shard hard timeouts EXCEED their performance targets", () => {
@@ -509,15 +533,53 @@ describe("PR CI — path-aware lane selection", () => {
     // misreported as test failures.
     const b = shardTimeoutBudgets();
     // targeted 15 -> 19 (2026-10-23, production): + the bounded 6 min Playwright install step. extended 35: HON-18 augmented native proof.
-    expect(b.targeted, "targeted hard timeout").toBe(19);
+    // targeted 19 -> 30 (saturate then shard): see "the targeted ceiling clears its heaviest shard" below.
+    expect(b.targeted, "targeted hard timeout").toBe(30);
     expect(b.extended, "augmented native proof hard timeout").toBe(35);
-    expect(CI).toMatch(/hard timeout 19 min/i);
+    expect(CI).toMatch(/hard timeout 30 min/i);
     // 25 -> 35 (2026-11-23): the extended shards also run the native 3G proof and their real ceiling is the 35 asserted above; the
     // comment table still said 25. The text is corrected, and this line now pins the corrected text, not the stale one.
-    expect(CI).toMatch(/extended\s+: target <10 min per shard, hard timeout 35 min/i);
+    expect(CI).toMatch(/extended\s+: target <25 min per shard, hard timeout 35 min/i);
     expect(CI).not.toMatch(/extended\s+: target <10 min per shard, hard timeout 25 min/i);
-    expect(CI).toMatch(/target <10 min per shard/i);
     expect(CI).toMatch(/FAILURE CEILING, not a performance target/i);
+    // Saturate then shard: each shard now carries a third of the suite on two
+    // workers, so the stated targets moved. Each stated target is parsed and
+    // must stay BELOW its ceiling.
+    const target = (lane: string) => Number(new RegExp(`${lane}\\s+: target <(\\d+) min per shard, hard timeout (\\d+) min`).exec(CI)?.[1]);
+    const stated = (lane: string) => Number(new RegExp(`${lane}\\s+: target <(\\d+) min per shard, hard timeout (\\d+) min`).exec(CI)?.[2]);
+    expect(target("targeted")).toBe(15);
+    expect(target("extended")).toBe(25);
+    expect(stated("targeted")).toBe(b.targeted);
+    expect(stated("extended")).toBe(b.extended);
+    expect(b.targeted).toBeGreaterThan(target("targeted"));
+    expect(b.extended).toBeGreaterThan(target("extended"));
+  });
+
+  it("the targeted ceiling clears its heaviest shard, and extended its worst projection (saturate then shard)", () => {
+    // MEASURED on the public 4-vCPU ubuntu-24.04 runner: the whole suite at 2
+    // workers took 40.8-56.9 min of test time on ONE runner, and setup (stack,
+    // migrations, Playwright, the webServer build) took up to 8.5 min.
+    const WORST_SUITE_MIN = 56.9;
+    const MEASURED_SPECS = 191;
+    const WORST_SETUP_MIN = 8.5;
+    const NATIVE_3G_SHARE_MIN = 3;
+    const perSpec = WORST_SUITE_MIN / MEASURED_SPECS;
+    const b = shardTimeoutBudgets();
+    const allSpecs = BG.specsForGroups(Object.keys(BG.BROWSER_GROUPS)).length;
+    // Extended: a third of the suite + setup + its native 3G share (~30.5 min).
+    const extendedShard = Math.ceil(allSpecs / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN + NATIVE_3G_SHARE_MIN;
+    expect(extendedShard, "extended worst projection").toBeLessThan(b.extended);
+    // Targeted runs on the SAME shard count now (min 3 = cap 3), so its fourth
+    // shard for big selections is gone. Its ceiling must clear a shard at its
+    // spec budget AND the heaviest selection possible (every group).
+    const atBudget = BG.TARGETED_SPECS_PER_SHARD * perSpec + WORST_SETUP_MIN;
+    const heaviest = Math.ceil(allSpecs / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN;
+    expect(atBudget, "a targeted shard at its spec budget").toBeLessThan(b.targeted);
+    expect(heaviest, "the heaviest targeted shard (every group selected)").toBeLessThan(b.targeted);
+    // Non-vacuity: the old 19 would NOT have cleared either.
+    expect(atBudget).toBeGreaterThan(19);
+    expect(heaviest).toBeGreaterThan(19);
+    expect(CI).toMatch(/TARGETED 19 -> 30/);
   });
 
   it("the ceiling clears SETUP plus tests, not just tests", () => {
@@ -630,7 +692,7 @@ describe("PR CI — path-aware lane selection", () => {
     expect(steps[restore].uses).toMatch(/^actions\/cache\/restore@[0-9a-f]{40}$/);
     expect(steps[save].uses).toMatch(/^actions\/cache\/save@[0-9a-f]{40}$/);
     for (const ref of [steps[restore].uses, steps[save].uses]) {
-      expect(CI, `${ref} carries its # vX.Y.Z comment`).toMatch(new RegExp(`uses: ${ref!.replace(/[/.]/g, "\\$&")} # v\\d+\\.\\d+\\.\\d+\\n`));
+      expect(CI, `${ref} carries its # vX.Y.Z comment`).toMatch(new RegExp(`uses: ${ref!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} # v\\d+\\.\\d+\\.\\d+\\n`));
     }
     expect(steps[restore].with).toMatchObject({ path: "~/apt-debs", key: DEB_KEY });
     expect(steps[save].with).toMatchObject({ path: "~/apt-debs", key: DEB_KEY });
@@ -775,7 +837,7 @@ describe("PR CI — path-aware lane selection", () => {
     expect(jobBudget("google-browser-e2e")).toBeGreaterThanOrEqual(need(P90.google, "google-browser-e2e"));
   });
 
-  it("the four nightly core browser shards and the nightly payment lane clear measured non-test time + tests + the install step's ceiling + 1 min", () => {
+  it("the nightly core browser shards and the nightly payment lane clear measured non-test time + tests + the install step's ceiling + 1 min", () => {
     // nightly.yml runs the same quarter of the suite as an extended shard but has no native proof step. Slowest measured shard:
     // nightly run 44344780024 shard 2 was CANCELLED at 25.2 min (212 of 243 passed, zero failures, 8.7 min setup), projected about 28 min
     // to finish; nightly shards otherwise took 13.3-22.8 min. The rule used above (measured + install ceiling + 1) gives 35.
@@ -785,8 +847,11 @@ describe("PR CI — path-aware lane selection", () => {
     const PROJECTED_NIGHTLY_SHARD = 28;
     const doc = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: { lane: string; timeout: number }[] } } }> };
     const lanes = Object.values(doc.jobs).flatMap((j) => j.strategy?.matrix?.include ?? []);
-    const shards = lanes.filter((l) => /^core browser e2e \(shard \d\/4\)$/.test(l.lane));
-    expect(shards.map((l) => l.lane), "all four nightly core shards exist").toHaveLength(4);
+    // Saturate then shard: EXTENDED_SHARDS core shards (was 4) at BROWSER_WORKERS
+    // workers. A third of the suite at 2 workers is at most ~19 min of tests
+    // (56.9 / 3) + the 8.7 min nightly setup, inside the projection below.
+    const shards = lanes.filter((l) => new RegExp(`^core browser e2e \\(shard \\d\\/${BG.EXTENDED_SHARDS}\\)$`).test(l.lane));
+    expect(shards.map((l) => l.lane), "every nightly core shard exists").toHaveLength(BG.EXTENDED_SHARDS);
     const job = Object.values(doc.jobs).find((j) => (j as { steps?: PwStep[] }).steps?.some((s) => s.id === "pw-cache")) as { steps: PwStep[] };
     const ceiling = job.steps.find((s) => (s.run ?? "").includes(DEPS_SCRIPT))!["timeout-minutes"]!;
     for (const l of shards) {
@@ -1076,8 +1141,8 @@ describe("PR CI — path-aware lane selection", () => {
     // 12 -> 15 (2026-10-23): ~5.8 min measured p90 + the bounded install step
     // (6 min ceiling) + margin must fit. TARGET stays ~6 min (CLAUDE.md section 4).
     expect(budget("mobile-completion-e2e")).toBe(15);
-    // Targeted hard timeout 19 (was 15), measured extended hard timeout 35 (was 25) — both above
-    // their <10 min targets. Parsed, not line-matched, so reformatting the
+    // Targeted hard timeout 30 (was 15, then 19), measured extended hard timeout 35 (was 25) — both
+    // above their stated targets (15 and 25 min since saturate-then-shard). Parsed, not line-matched, so reformatting the
     // workflow cannot silently break this guard.
     //
     // The extended ceiling exceeds the targeted one because setup is NOT a
@@ -1098,7 +1163,11 @@ describe("PR CI — path-aware lane selection", () => {
     const b = shardTimeoutBudgets();
     expect(b.targeted).toBeGreaterThan(10);
     expect(b.extended).toBeGreaterThan(10);
-    expect(b.targeted).toBeLessThanOrEqual(19);
+    // 19 -> 30 (saturate then shard): the targeted lane lost its 4th shard and
+    // its ceiling now has to clear a 3-shard, 2-worker load (pinned exactly in
+    // "the targeted ceiling clears its heaviest shard"). Still below extended.
+    expect(b.targeted).toBeLessThanOrEqual(30);
+    expect(b.targeted).toBeLessThan(b.extended);
     expect(b.extended).toBeGreaterThan(25);
     expect(b.extended).toBeLessThanOrEqual(35);
   });
@@ -1110,7 +1179,7 @@ describe("PR CI — path-aware lane selection", () => {
   });
 
   it("exposes the browser selection as job outputs", () => {
-    for (const k of ["browser_run", "browser_extended", "browser_specs", "browser_shards", "browser_reason"]) {
+    for (const k of ["browser_run", "browser_extended", "browser_specs", "browser_shards", "browser_shard_total", "browser_workers", "browser_runner_vcpus", "browser_reason"]) {
       expect(CI, `${k} must be a job output`).toMatch(new RegExp(`${k}: \\$\\{\\{ steps\\.browser\\.outputs\\.${k} \\}\\}`));
     }
   });
@@ -1166,7 +1235,7 @@ describe("D7b: Supabase-starting jobs pull ghcr.io images authenticated, read-on
       expect(start).toMatch(/\n        continue-on-error: true\n        shell: bash\n        run: supabase start\b[^\n]* 2>&1 \| tee "\$RUNNER_TEMP\/supabase-start\.log"\n/);
       expect(start.replace(/^\s*#.*$/gm, "")).not.toMatch(/scripts\/|\bbash scripts|\bnpm |\bnode |\.sh\b/);
       const cond = _n === "ci.yml" ? "always()" : "always() && matrix.needs_supabase";
-      expect(steps[at + 3]).toMatch(new RegExp(`^      - name: Log out of ghcr\\.io \\(D7b\\)\\n        if: ${cond.replace(/[()&.]/g, "\\$&")}\\n        run: docker logout ghcr\\.io\\n`));
+      expect(steps[at + 3]).toMatch(new RegExp(`^      - name: Log out of ghcr\\.io \\(D7b\\)\\n        if: ${cond.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n        run: docker logout ghcr\\.io\\n`));
       const retryIf = _n === "ci.yml" ? "steps.sb_start.outcome == 'failure'" : "matrix.needs_supabase && steps.sb_start.outcome == 'failure'";
       expect(steps[at + 4]).toContain(`      - name: Retry Supabase start once on a port-bind collision (no credential)\n        if: ${retryIf}\n        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start`);
     }
@@ -1983,6 +2052,28 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     const run = typeof step.run === "string" ? step.run : "";
     return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
   }
+  // Deploy before apply (#2206; Sam, 2026-12-11): the THIRD sanctioned
+  // credential. The `production apply evidence` job of the pull_request_target
+  // workflow reads, GET-only, a PR's trees, receipt, migrations and statuses. It
+  // holds the workflow's own token with exactly contents, pull-requests and
+  // statuses READ, uses no action, checks out nothing, and hands the token to ONE
+  // step through ONE env entry; that step names no write verb. Any other shape is
+  // still refused below.
+  function isSanctionedApplyEvidenceStep(job: unknown, step: unknown): boolean {
+    if (!isRecord(job) || !isRecord(step) || !isRecord(step.env)) return false;
+    const perms = job.permissions;
+    if (!isRecord(perms) || Object.keys(perms).sort().join(",") !== "contents,pull-requests,statuses") return false;
+    if (Object.values(perms).some((v) => v !== "read")) return false;
+    if (job.name !== "production apply evidence") return false;
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    if (steps.length !== 1 || steps.some((s) => isRecord(s) && s.uses !== undefined)) return false;
+    if (Object.keys(step).some((k) => !["name", "env", "run"].includes(k))) return false;
+    if (step.env.APPLY_READ_TOKEN !== "${{ github.token }}") return false;
+    const others = Object.entries(step.env).filter(([k]) => k !== "APPLY_READ_TOKEN").map(([, v]) => String(v)).join("\n");
+    if (/token/i.test(others)) return false;
+    const run = typeof step.run === "string" ? step.run : "";
+    return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
+  }
   function withoutSanctionedLogins(doc: unknown): unknown {
     if (!isRecord(doc) || !isRecord(doc.jobs)) return doc;
     const jobs: Record<string, unknown> = {};
@@ -1995,7 +2086,9 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
             ? { ...s, with: { ...s.with, password: "<sanctioned ghcr.io token>" } }
             : isSanctionedProofStep(job, s) && isRecord(s) && isRecord(s.env)
               ? { ...s, env: { ...s.env, PROOF_READ_TOKEN: "<sanctioned post-merge proof token>" } }
-              : s) }
+              : isSanctionedApplyEvidenceStep(job, s) && isRecord(s) && isRecord(s.env)
+                ? { ...s, env: { ...s.env, APPLY_READ_TOKEN: "<sanctioned production-apply evidence token>" } }
+                : s) }
         : job;
     }
     return { ...doc, jobs };
@@ -2117,6 +2210,61 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP.map((l) => l.replace("PROOF_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
     expect(writeCredentialViolations([wf([...IF, ...PERMS], [...STEP, "      - name: second", "        env:", "          T: ${{ github.token }}", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
     expect(writeCredentialViolations([wf([], ["      - run: echo ${{ github['token'] }}"])]).join("\n"), "index spelling").toMatch(/github\.token/);
+  });
+
+  it("deploy before apply: the production-apply evidence token is exempt only in its exact shape", () => {
+    const STEP = [
+      "      - name: evidence",
+      "        env:",
+      "          APPLY_READ_TOKEN: ${{ github.token }}",
+      "          APPLY_HEAD: ${{ github.event.pull_request.head.sha }}",
+      "        run: node --input-type=module -e 1",
+    ];
+    const PERMS = ["    permissions:", "      contents: read", "      pull-requests: read", "      statuses: read"];
+    const NAME = ["    name: production apply evidence"];
+    const wf = (head: string[], steps: string[]): Workflow => [
+      "probe.yml",
+      ["permissions:", "  contents: read", "jobs:", "  j:", "    runs-on: ubuntu-latest", ...head, "    steps:", ...steps].join("\n"),
+    ];
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP)])).toEqual([]);
+    expect(writeCredentialViolations([wf(PERMS, STEP)]).join("\n"), "another job name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf(NAME, STEP)]).join("\n"), "no job-level scopes").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS, "      checks: read"], STEP)]).join("\n"), "a fourth scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS.map((l) => l.replace("statuses: read", "statuses: write"))], STEP)]).join("\n"), "a write scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS.filter((l) => !l.includes("pull-requests"))], STEP)]).join("\n"), "a missing scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP.map((l) => l.replace("node --input-type=module -e 1", "curl -X POST https://api.github.com/x")))]).join("\n"), "a write verb").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], [...STEP, "        if: always()"])]).join("\n"), "an extra step key").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], ["      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "        with:", "          persist-credentials: false", ...STEP])]).join("\n"), "a checkout in the job").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP.map((l) => l.replace("APPLY_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], [...STEP, "      - name: second", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
+  });
+
+  it("deploy before apply: the evidence workflow runs from the base branch and never runs PR content", () => {
+    const found = parseAll(WORKFLOWS).find((w) => w.file.endsWith("production-apply-evidence.yml"));
+    expect(found, "the evidence workflow exists").toBeDefined();
+    type EvidenceJob = { name?: string; permissions?: unknown; steps: Array<{ name?: string; uses?: string; env?: Record<string, string>; run?: string }> };
+    const doc = found!.doc as { on: Record<string, unknown>; permissions: unknown; jobs: Record<string, EvidenceJob> };
+    expect(Object.keys(doc.on), "pull_request_target (base definition) plus the post-merge detector on push to main").toEqual(["pull_request_target", "push"]);
+    expect(doc.on.push, "the detector runs only on main, from the merged commit's definition").toEqual({ branches: ["main"] });
+    expect(doc.permissions).toEqual({ contents: "read" });
+    expect(Object.keys(doc.jobs)).toEqual(["evidence"]);
+    const job = doc.jobs.evidence;
+    expect(job.permissions).toEqual({ contents: "read", "pull-requests": "read", statuses: "read" });
+    expect(job.steps.map((s) => s.uses ?? null), "no action, so no checkout and no fetched code").toEqual([null]);
+    const step = job.steps[0];
+    expect(Object.keys(step.env ?? {})).toEqual(["APPLY_READ_TOKEN", "APPLY_API", "APPLY_REPO", "APPLY_EVENT", "APPLY_PR", "APPLY_BASE", "APPLY_HEAD", "APPLY_BEFORE", "APPLY_AFTER"]);
+    expect(Object.values(step.env ?? {}).filter((v) => /head\.ref|title|body|label/.test(v)), "no attacker-chosen text in env").toEqual([]);
+    const run = String(step.run);
+    expect(run.startsWith("node --input-type=module <<'APPLY_JS'\n"), "the step is one quoted heredoc").toBe(true);
+    expect(run.trimEnd().endsWith("\nAPPLY_JS")).toBe(true);
+    expect(run.includes("${{"), "no expression is spliced into the script").toBe(false);
+    expect(run.match(/^import .*$/gm), "the only import is node:crypto").toEqual(['import { createPublicKey, verify } from "node:crypto";']);
+    for (const banned of [/\bchild_process\b/, /\beval\s*\(/, /\bFunction\s*\(/, /\bimport\s*\(/, /\brequire\s*\(/, /\bgit\s+(fetch|clone|checkout)\b/, /\bwriteFile/, /\bspawn(Sync)?\b|\bexec(Sync|File|FileSync)\b/]) {
+      expect(banned.test(run), `the script must not contain ${banned}`).toBe(false);
+    }
+    expect(run.match(/^const TRUSTED_CREATORS = .*;$/gm), "the pinned trusted creators of hone/production-apply").toEqual(['const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];']);
+    expect(run.match(/^const PUBLIC_KEY = .*;$/gm)?.length, "exactly one pinned public key line").toBe(1);
+    expect(run, "the key is an ed25519 SPKI DER in base64, or the empty placeholder").toMatch(/^const PUBLIC_KEY = "(?:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=)?";$/m);
   });
 
   // 6. The Supabase CLI pin is a DB-SAFETY invariant, not a preference: a newer
@@ -2925,7 +3073,7 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(job.steps.findIndex((step) => step.id === "e2e")).toBeLessThan(job.steps.indexOf(native));
     expect(native.if).toBe("needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')");
     const budget = job["timeout-minutes"].replace(/\s+/g, "");
-    expect(budget).toBe("${{(" + String(native.if).replace(/\s+/g, "") + ")&&35||19}}");
+    expect(budget).toBe("${{(" + String(native.if).replace(/\s+/g, "") + ")&&35||30}}");
     expect(native.run).toContain("--workers=1");
     expect(native.run).toContain("--fully-parallel");
     expect(native.run).toContain("--retries=0");
@@ -2942,7 +3090,17 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(setters).toEqual(["browser-e2e-shard/native3g"]);
     expect(doc.env?.HONE_E2E_REUSE_BUILD).toBeUndefined();
     expect(job.env?.HONE_E2E_REUSE_BUILD).toBeUndefined();
-    expect(CI.match(/HONE_E2E_REUSE_BUILD/g)?.length).toBe(1);
+    // Saturate then shard: the ONE other reuse is inline, on the @exclusive pass
+    // of the e2e step, which runs strictly AFTER that step's own parallel pass
+    // built the app. Nothing else in ci.yml names the flag.
+    const e2e = job.steps.find((step) => step.id === "e2e")!;
+    const e2eRun = String(e2e.run);
+    const reuseLines = e2eRun.split("\n").filter((l) => l.includes("HONE_E2E_REUSE_BUILD"));
+    expect(reuseLines).toHaveLength(1);
+    expect(reuseLines[0].trim()).toMatch(/^HONE_E2E_REUSE_BUILD=1 PLAYWRIGHT_HTML_OUTPUT_DIR=\S+ npx playwright test .*--grep @exclusive/);
+    expect(e2eRun.indexOf("--grep-invert @exclusive")).toBeGreaterThan(-1);
+    expect(e2eRun.indexOf("--grep-invert @exclusive")).toBeLessThan(e2eRun.indexOf(reuseLines[0]));
+    expect(CI.match(/HONE_E2E_REUSE_BUILD/g)?.length).toBe(2);
     expect((native.env as Record<string, string>).HONE_E2E_REUSE_BUILD).toBe("1");
     // The ordinary pass still compiles: the default command is the production build.
     const config = readFileSync(path.join(process.cwd(), "playwright.config.ts"), "utf8");
@@ -3173,5 +3331,174 @@ describe("runner image is explicit", () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+});
+
+
+describe("saturate then shard: workers before shards, one source of truth", () => {
+  type Step = { name?: string; id?: string; if?: string; run?: string; env?: Record<string, string> };
+  const doc = yaml.load(CI) as { jobs: Record<string, { steps: Step[]; outputs?: Record<string, string> }> };
+  const shardJob = doc.jobs["browser-e2e-shard"];
+  const e2e = shardJob.steps.find((s) => s.id === "e2e")!;
+
+  it("the constants derive from the declared runner size", () => {
+    expect(BG.BROWSER_RUNNER_VCPUS).toBe(4);
+    // Each worker chain (chromium + next-server + postgres) needs ~2 cores.
+    expect(BG.BROWSER_WORKERS).toBe(Math.max(1, Math.floor(BG.BROWSER_RUNNER_VCPUS / 2)));
+    const remeasure = "3 extended shards and the 35/30 min ceilings were measured at 2 workers on 4 vCPUs; changing the runner size means RE-MEASURING them, not editing these numbers";
+    expect(BG.BROWSER_WORKERS, remeasure).toBe(2);
+    expect(BG.TARGETED_SPECS_PER_SHARD).toBe(25 * BG.BROWSER_WORKERS);
+    expect(BG.EXTENDED_SHARDS, remeasure).toBe(3);
+  });
+
+  it("the changes job publishes the worker count and runner size from browser-groups.mjs", () => {
+    const outs = doc.jobs.changes.outputs!;
+    expect(outs.browser_workers).toBe("${{ steps.browser.outputs.browser_workers }}");
+    expect(outs.browser_runner_vcpus).toBe("${{ steps.browser.outputs.browser_runner_vcpus }}");
+    expect(CI).toContain("`browser_workers=${m.BROWSER_WORKERS}`,");
+    expect(CI).toContain("`browser_runner_vcpus=${m.BROWSER_RUNNER_VCPUS}`,");
+  });
+
+  it("a runner smaller than declared fails loudly BEFORE any test, naming the fix", () => {
+    const i = shardJob.steps.findIndex((s) => /^Runner size guard/.test(s.name ?? ""));
+    const guard = shardJob.steps[i];
+    expect(i, "the nproc guard exists").toBeGreaterThan(-1);
+    expect(i).toBeLessThan(shardJob.steps.findIndex((s) => s.name === "Install dependencies"));
+    expect(i).toBeLessThan(shardJob.steps.indexOf(e2e));
+    expect(guard.if).toBeUndefined();
+    expect(guard.env).toEqual({
+      WANT_VCPUS: "${{ needs.changes.outputs.browser_runner_vcpus }}",
+      WORKERS: "${{ needs.changes.outputs.browser_workers }}",
+    });
+    // Executed, not regex-matched: nproc is stubbed to each runner size.
+    const run = (nproc: number, want: string, workers = "2") => {
+      try {
+        const out = execFileSync("bash", ["-c", `nproc() { echo ${nproc}; }\n${guard.run}`], {
+          encoding: "utf8", env: { ...process.env, WANT_VCPUS: want, WORKERS: workers }, stdio: "pipe",
+        });
+        return { code: 0, out };
+      } catch (e) {
+        const err = e as { status: number; stdout: string };
+        return { code: err.status, out: err.stdout };
+      }
+    };
+    expect(run(4, "4").code).toBe(0);
+    expect(run(8, "4").code).toBe(0);
+    const small = run(2, "4");
+    expect(small.code).not.toBe(0);
+    expect(small.out).toMatch(/::error::.*BROWSER_RUNNER_VCPUS.*scripts\/browser-groups\.mjs.*RE-MEASURE EXTENDED_SHARDS and the shard ceilings/);
+    // An unsurfaced output resolves empty: refused, never read as zero.
+    expect(run(4, "").code).not.toBe(0);
+    expect(run(4, "4", "").code).not.toBe(0);
+  });
+
+  /** Runs the real e2e step with npx stubbed; returns each npx call and the exit code. */
+  function runE2e(o: { extended: boolean; shard: number; rcParallel?: number; rcExclusive?: number }) {
+    const specs = "e2e/a.spec.ts e2e/dat-002-read-failure-refusal.spec.ts";
+    const script = String(e2e.run)
+      .replace(/\$\{\{ needs\.changes\.outputs\.browser_reason \}\}/g, "fixture")
+      .replace(/\$\{\{ needs\.changes\.outputs\.browser_shard_total \}\}/g, "3")
+      .replace(/\$\{\{ needs\.changes\.outputs\.browser_workers \}\}/g, "2")
+      .replace(/\$\{\{ needs\.changes\.outputs\.browser_extended \}\}/g, String(o.extended))
+      .replace(/\$\{\{ needs\.changes\.outputs\.browser_specs \}\}/g, specs)
+      .replace(/\$\{\{ matrix\.shard \}\}/g, String(o.shard));
+    expect(script, "every expression was substituted").not.toContain("${{");
+    const stub = `npx() { echo "CALL reuse=\${HONE_E2E_REUSE_BUILD:-} html=\${PLAYWRIGHT_HTML_OUTPUT_DIR:-} :: $*"; case "$*" in *--grep-invert*) return ${o.rcParallel ?? 0};; *) return ${o.rcExclusive ?? 0};; esac; }`;
+    let code = 0;
+    let out = "";
+    try {
+      out = execFileSync("bash", ["-c", `${stub}\n${script}`], { encoding: "utf8", stdio: "pipe" });
+    } catch (e) {
+      const err = e as { status: number; stdout: string };
+      code = err.status;
+      out = err.stdout;
+    }
+    return { code, calls: out.split("\n").filter((l) => l.startsWith("CALL ")) };
+  }
+
+  it("the parallel pass reads the published worker count and divisor, and skips @exclusive", () => {
+    for (const extended of [true, false]) {
+      for (const shard of [1, 2, 3]) {
+        const parallel = runE2e({ extended, shard }).calls.filter((c) => c.includes("--grep-invert"));
+        expect(parallel, `${extended ? "extended" : "targeted"} shard ${shard}`).toHaveLength(1);
+        expect(parallel[0]).toContain(`--shard=${shard}/3 --workers=2 --grep-invert @exclusive`);
+        expect(parallel[0]).toContain("reuse= html=");
+        expect(parallel[0].includes("e2e/a.spec.ts"), "targeted hands Playwright exactly its selection").toBe(!extended);
+      }
+    }
+    expect(String(e2e.run)).toContain('WORKERS="${{ needs.changes.outputs.browser_workers }}"');
+    // The only literal worker count in the step is the @exclusive pass's 1.
+    expect(String(e2e.run).match(/--workers=\S+/g)).toEqual(["--workers=${WORKERS}", "--workers=1"]);
+  });
+
+  it("the @exclusive pass runs exactly once across the shards, alone, with its own output and report dirs", () => {
+    for (const extended of [true, false]) {
+      const exclusive = [1, 2, 3].flatMap((shard) => runE2e({ extended, shard }).calls.filter((c) => c.includes("--grep @exclusive")));
+      expect(exclusive, extended ? "extended" : "targeted").toHaveLength(1);
+      const [call] = exclusive;
+      expect(call).toContain("--workers=1 --grep @exclusive");
+      expect(call).toContain("--output=test-results/exclusive-shard-1");
+      expect(call).toMatch(/reuse=1 html=playwright-report-exclusive /);
+      expect(call).not.toContain("--shard=");
+      // Targeted: the same selection, which need not include an @exclusive spec.
+      expect(call.includes("e2e/a.spec.ts")).toBe(!extended);
+      expect(call.includes("--pass-with-no-tests")).toBe(!extended);
+    }
+    // The matrix starts at shard 1, so "shard 1" is a shard that always exists.
+    expect(CI).toContain("`browser_shards=[${Array.from({ length: shardTotal }, (_, i) => i + 1).join(\",\")}]`");
+  });
+
+  it("both passes always run, and the step fails if either failed", () => {
+    expect(runE2e({ extended: true, shard: 1 }).code).toBe(0);
+    for (const [rcParallel, rcExclusive] of [[1, 0], [0, 1], [1, 1]]) {
+      const r = runE2e({ extended: true, shard: 1, rcParallel, rcExclusive });
+      expect(r.code, `parallel ${rcParallel}, exclusive ${rcExclusive}`).not.toBe(0);
+      expect(r.calls, "a red parallel pass does not skip the exclusive one").toHaveLength(2);
+    }
+    expect(runE2e({ extended: false, shard: 2, rcParallel: 1 }).code).not.toBe(0);
+  });
+
+  it("the native 3G step stays on ONE worker over the published divisor", () => {
+    const native = shardJob.steps.find((s) => s.id === "native3g")!;
+    expect(native.run).toContain("--workers=1");
+    expect(native.run).toContain('SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"');
+    expect(native.run).not.toMatch(/SHARD_TOTAL=\d/);
+  });
+
+  it("nightly runs EXTENDED_SHARDS core lanes at BROWSER_WORKERS workers, plus the @exclusive pass once", () => {
+    type Lane = { lane: string; command?: string; runner_vcpus?: number; exclusive_pass?: boolean };
+    const nd = yaml.load(NIGHTLY) as { jobs: Record<string, { strategy?: { matrix?: { include?: Lane[] } }; steps?: Step[] }> };
+    const job = nd.jobs["full-matrix"];
+    const core = (job.strategy?.matrix?.include ?? []).filter((l) => l.lane.startsWith("core browser e2e"));
+    expect(core.map((l) => l.lane)).toEqual(Array.from({ length: BG.EXTENDED_SHARDS }, (_, i) => `core browser e2e (shard ${i + 1}/${BG.EXTENDED_SHARDS})`));
+    core.forEach((l, i) => {
+      expect(l.command).toBe(`npx playwright test --shard=${i + 1}/${BG.EXTENDED_SHARDS} --workers=${BG.BROWSER_WORKERS} --grep-invert @exclusive`);
+      expect(l.runner_vcpus).toBe(BG.BROWSER_RUNNER_VCPUS);
+    });
+    expect(core.filter((l) => l.exclusive_pass === true).map((l) => l.lane)).toEqual([core[0].lane]);
+    expect((job.strategy?.matrix?.include ?? []).filter((l) => l.exclusive_pass !== undefined)).toHaveLength(1);
+    const steps = job.steps ?? [];
+    const lane = steps.findIndex((s) => s.name === "Run lane");
+    expect(steps[lane].id).toBe("lane");
+    const exclusive = steps.filter((s) => (s.run ?? "").includes("@exclusive"));
+    expect(exclusive).toHaveLength(1);
+    expect(steps.indexOf(exclusive[0])).toBeGreaterThan(lane);
+    expect(exclusive[0].if).toBe("${{ !cancelled() && matrix.exclusive_pass && steps.lane.outcome != 'skipped' }}");
+    expect(exclusive[0].run).toBe("npx playwright test --workers=1 --grep @exclusive --output=test-results/exclusive");
+    expect(exclusive[0].env?.HONE_E2E_REUSE_BUILD).toBe("1");
+    expect(exclusive[0].env?.PLAYWRIGHT_HTML_OUTPUT_DIR).toBe("playwright-report-exclusive");
+    const guard = steps.find((s) => /^Runner size guard/.test(s.name ?? ""))!;
+    expect(guard.if).toBe("matrix.runner_vcpus");
+    expect(guard.run).toContain("nproc");
+    expect(guard.run).toContain("RE-MEASURE EXTENDED_SHARDS and the ceilings");
+    expect(steps.indexOf(guard)).toBeLessThan(lane);
+  });
+
+  it("CLAUDE.md states the rule rather than the old single-worker isolation", () => {
+    const claude = readFileSync("CLAUDE.md", "utf8");
+    expect(claude).toMatch(/saturated before another shard is added/);
+    expect(claude).toContain("`@exclusive`");
+    expect(claude).toContain("BROWSER_RUNNER_VCPUS");
+    expect(claude).toMatch(/re-measure `EXTENDED_SHARDS` and the shard ceilings/);
   });
 });

@@ -15,6 +15,8 @@ import {
 import type { SessionBlockArea } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { mayBeTruncated } from "@/lib/supabase/row-cap";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
+import { getSessionBlockAreasByBlockIds } from "@/lib/supabase/queries";
 
 export type BeforeTodayPreview = {
   unavailable: boolean;
@@ -142,6 +144,32 @@ async function readRows(
   }
 }
 
+async function readRowsInChunks(
+  event: string,
+  studioId: string,
+  ids: readonly string[],
+  run: (chunk: string[]) => PromiseLike<{ data: unknown; error: { code?: unknown } | null }>,
+): Promise<ReadOutcome> {
+  let firstError = null as { code?: unknown } | null;
+  try {
+    const read = await readInChunks<unknown>(ids, async (chunk) => {
+      const { data, error } = await run(chunk);
+      if (error && !firstError) firstError = error;
+      return { data: Array.isArray(data) ? data : null, error: error ? dbErrorCode(error) : null };
+    });
+    if (read.ok) return { rows: read.rows, failed: false };
+    if (firstError) {
+      logReadFailure(event, studioId, dbErrorCode(firstError), ids.length);
+    } else {
+      logReadFailure(`${event.replace(/_failed$/, "")}_row_cap_reached`, studioId, null, ids.length);
+    }
+    return { rows: [], failed: true };
+  } catch {
+    logReadFailure(event, studioId, null, ids.length);
+    return { rows: [], failed: true };
+  }
+}
+
 const SESSION_WINDOW = 400;
 
 export type RosterVisit = {
@@ -181,18 +209,18 @@ export async function getBeforeTodayPreviews(
   const sessionIds = sessions.map((s) => s.id);
   const [blocksRead, clientsRead] = await Promise.all([
     sessionIds.length > 0
-      ? readRows(
+      ? readRowsInChunks(
           "before_today_previews_blocks_read_failed",
           studioId,
-          sessionIds.length,
-          () =>
+          sessionIds,
+          (chunk) =>
             supabase
               .from("session_blocks")
               .select(
                 "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, mode, apilus_modality, energy_level, minutes_performed, probe_label, probe_lot_number, machine_frequency, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, electrolysis_entries(observation_chips, deleted_at)",
               )
               .eq("studio_id", studioId)
-              .in("session_id", sessionIds)
+              .in("session_id", chunk)
               .is("deleted_at", null)
               .order("sort_order", { ascending: true }),
         )
@@ -209,34 +237,30 @@ export async function getBeforeTodayPreviews(
           .in("id", ids),
     ),
   ]);
-  const blocks = blocksRead.rows as BlockRow[];
+  // global sort_order order (Postgres ascending puts nulls last).
+  const blocks = (blocksRead.rows as BlockRow[]).sort(
+    (a, b) =>
+      (a.sort_order ?? Number.POSITIVE_INFINITY) - (b.sort_order ?? Number.POSITIVE_INFINITY),
+  );
 
   let areasFailed = false;
   if (blocks.length > 0) {
-    const areasRead = await readRows(
-      "before_today_previews_block_areas_read_failed",
-      studioId,
-      blocks.length,
-      () =>
-        supabase
-          .from("session_block_areas")
-          .select("*")
-          .eq("studio_id", studioId)
-          .in(
-            "session_block_id",
-            blocks.map((b) => b.id),
-          )
-          .order("display_order", { ascending: true })
-          .order("created_at", { ascending: true }),
-    );
-    areasFailed = areasRead.failed;
-    if (!areasFailed) {
-      const areasByBlock = new Map<string, SessionBlockArea[]>();
-      for (const areaRow of areasRead.rows as SessionBlockArea[]) {
-        const bucket = areasByBlock.get(areaRow.session_block_id) ?? [];
-        bucket.push(areaRow);
-        areasByBlock.set(areaRow.session_block_id, bucket);
-      }
+    let areasByBlock: Map<string, SessionBlockArea[]> | null = null;
+    try {
+      areasByBlock = await getSessionBlockAreasByBlockIds(
+        blocks.map((b) => b.id),
+        studioId,
+      );
+    } catch {
+      logReadFailure(
+        "before_today_previews_block_areas_read_failed",
+        studioId,
+        null,
+        blocks.length,
+      );
+      areasFailed = true;
+    }
+    if (areasByBlock) {
       for (const block of blocks) {
         block.structured_areas = areasByBlock.get(block.id) ?? [];
       }

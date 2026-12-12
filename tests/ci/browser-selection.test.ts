@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync } from "node:fs";
 // @ts-expect-error - .mjs utilities ship without type declarations
-import { selectBrowserGroups, specsForGroups, BROWSER_GROUPS, EXTENDED } from "../../scripts/browser-groups.mjs";
+import { selectBrowserGroups, specsForGroups, BROWSER_GROUPS, EXTENDED, EXTENDED_SHARDS, BROWSER_WORKERS, browserShardTotal, TARGETED_SPECS_PER_SHARD } from "../../scripts/browser-groups.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { buildPlan } from "../../scripts/ci-plan.mjs";
 
@@ -279,9 +279,11 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     // Now 78 (was 77): multiplex-copied-area-ipad.spec.ts (HON-8: a copied or otherwise saved legacy area is switched to MultiPlex by an explicit step, on an emulated iPad) joined `sessions` beside it. RECORDED AS A DECISION per the note above; non-required `webkit-ipad-multiplex` project, skips everywhere else.
     // Now 77 (was 76): multiplex-new-area-ipad.spec.ts (HON-8: MultiPlex on a brand-new area versus a saved area) joined `sessions`, the group a change to the settings-block form selects. RECORDED AS A DECISION per the note above. It runs only in the non-required `webkit-ipad-multiplex` project and skips everywhere else, so it adds no required CI time.
     // Now 79 (was 78): receptionist-repeat-signin.spec.ts (a receptionist-only repeat sign-in lands on the desk, never the paid-signup page) joined `calendar` beside the other desk specs. RECORDED AS A DECISION per the note above. REQUIRED, not opt-in. Cost: one case in the chromium project, one seeded studio, one magic-link sign-in and one landing check: about 1 minute.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(79);
+    // Now 80 (was 79): machine-switches-senior-ipad.spec.ts (HON-81: the owner's machine switches, Senior 3G enabled, made the default, charted, reopened and switched off) joined `sessions` beside the other iPad specs. RECORDED AS A DECISION per the note above. It runs only in the non-required `webkit-ipad-multiplex` project and skips everywhere else.
+    // Now 81 (was 80): multi-studio-stale-tab.spec.ts (HON-185: a tab opened for studio A is blocked, and its save refused, after another tab switches to studio B) joined `sessions` beside multi-studio-session-start.spec.ts. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost: one case in the chromium project, one seeded studio pair, one login, two tabs and two saves: about 1 minute.
+    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(81);
     // Now 76 (was 75): calendar-feed-feedback.spec.ts (HON-124 item 7: hover, pressed and keyboard focus on the Settings > Profile calendar-feed card, never making or showing a feed link, and the 44px floor under a coarse pointer) joined `calendar`, the group a change to app/(app)/settings/profile/CalendarFeedCard.tsx selects. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost, MEASURED on an owned stack and recorded in the pull request: five short cases in the chromium project (desktop, 390 px, a studio with no feed, and two touch-emulated height checks), each a seeded studio, a login and one profile page: about 2 minutes in all.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(79);
+    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(81);
   });
 
   it("attributable app code still narrows, so the fail-safe did not swallow targeting", () => {
@@ -298,7 +300,7 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     expect(s.groups).toEqual([]);
   });
 
-  it("targeted coverage is THREE shards and extended still FOUR", () => {
+  it("targeted coverage is as few saturated shards as its specs need, and extended EXTENDED_SHARDS, both at BROWSER_WORKERS workers", () => {
     // WAS "targeted is still ONE shard". Both lanes are sharded now: the
     // targeted lane was running 36 specs in a single job at ~95% of its 15 min
     // ceiling and being cancelled on the slower half of the runner spread.
@@ -309,21 +311,25 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     const targeted = plan("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts").browser;
     const extended = plan("e2e/helpers/seed.ts").browser;
 
-    expect(targeted.sharded).toBe(true);
-    expect(targeted.shards).toBe(3);
+    expect(targeted.shards).toBe(browserShardTotal({ extended: false, specCount: targeted.specs.length }));
+    expect(targeted.shards).toBe(Math.max(1, Math.ceil(targeted.specs.length / TARGETED_SPECS_PER_SHARD)));
     expect(extended.sharded).toBe(true);
-    expect(extended.shards).toBe(4);
+    // 4 -> 3 (saturate then shard): each runner now runs BROWSER_WORKERS workers.
+    expect(extended.shards).toBe(EXTENDED_SHARDS);
+    expect(EXTENDED_SHARDS).toBe(3);
+    expect(targeted.workers).toBe(BROWSER_WORKERS);
+    expect(extended.workers).toBe(BROWSER_WORKERS);
   });
 
   it("a full-matrix diff with NO browser groups is planned as the EXTENDED lane", () => {
     // `vitest.config.ts` yields no groups, so `browser_specs` is empty and the
     // shard command runs the WHOLE suite. The workflow treats that as extended
-    // coverage — 4 shards, 35 min — and this planner has to agree, or it tells
+    // coverage — EXTENDED_SHARDS shards, 35 min — and this planner has to agree, or it tells
     // a contributor the targeted lane runs when CI runs the other one.
     const p = plan("vitest.config.ts");
     expect(p.full_matrix_required).toBe(true);
     expect(p.browser.groups).toEqual([]);
-    expect(p.browser.shards).toBe(4);
+    expect(p.browser.shards).toBe(EXTENDED_SHARDS);
   });
 });
 
