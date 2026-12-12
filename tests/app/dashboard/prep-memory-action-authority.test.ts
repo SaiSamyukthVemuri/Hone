@@ -35,7 +35,6 @@ describe("the browser supplies an appointment id and NOTHING else", () => {
   });
 
   it("the route answers 401 without a session, 403 on an identity refusal, 404 for a missing or foreign appointment", () => {
-    expect(ROUTE).toMatch(/const \{\s*data: \{ user \},\s*\} = await supabase\.auth\.getUser\(\);\s*if \(!user\) return json\(401/);
     expect(ROUTE).toMatch(/error instanceof IdentityRefusalError\) return json\(403/);
     expect(ROUTE).toMatch(/NEXT_REDIRECT[\s\S]*?return json\(401/);
     expect(ROUTE).toMatch(/outcome\.status === "not_found"\) return json\(404/);

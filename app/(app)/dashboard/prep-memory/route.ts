@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { readAppointmentPrepMemory } from "../prep-memory-read";
@@ -18,12 +17,6 @@ export async function GET(request: NextRequest) {
   if (!appointmentId || !UUID.test(appointmentId)) {
     return json(400, { error: "bad_request" });
   }
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return json(401, { error: "unauthenticated" });
 
   let studioId: string;
   try {

@@ -15,12 +15,6 @@ function json(status: number, body: Record<string, unknown>) {
 }
 
 export async function GET() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return json(401, { error: "unauthenticated" });
-
   let identity: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>;
   try {
     identity = await getCurrentPractitionerWithStudio();
@@ -32,6 +26,7 @@ export async function GET() {
     return json(503, { error: "unavailable" });
   }
 
+  const supabase = await createClient();
   try {
     const { data, count, error } = await scopeNotificationsToViewer(
       supabase
