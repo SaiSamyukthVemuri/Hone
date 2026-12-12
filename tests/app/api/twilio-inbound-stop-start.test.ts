@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 import { withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
@@ -573,7 +575,8 @@ describe("deploy before apply: 0410 not applied yet (review P1 / P3)", () => {
 describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned back on", () => {
   const STOP_AT = "2026-12-01T10:00:00Z";
   const lifted = { sender: TO, last_stop_at: STOP_AT, last_start_at: "2026-12-05T10:00:00Z" };
-  const entry = (extra: Record<string, unknown> = {}) => ({ studio_id: "s1", phone: "(647) 555-1234", texts_agreed: true, email_only: false, ...extra });
+  const AGREED = { sms_consent_at: "2026-12-01T10:00:00Z", sms_opted_out_at: null, mobile_verified_at: null };
+  const entry = (extra: Record<string, unknown> = {}) => ({ studio_id: "s1", phone: "(647) 555-1234", ...AGREED, email_only: false, ...extra });
   const client = {
     studio_id: "s1",
     sms_consent_at: "2026-11-01T00:00:00Z",
@@ -638,8 +641,29 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
     h.purposesByStudio = { s1: ["appointment_reminders"] };
     expect(await reply()).toContain(`<Message>${START_RESUMED_REPLY} ${startEmailOnlyKeptReply("Glow Studio")}</Message>`);
   });
+  it.each([
+    ["consented, mobile not verified", { mobile_verified_at: null }],
+    ["consented and verified", { mobile_verified_at: "2026-12-01T10:05:00Z" }],
+    ["consented, with an old row opt-out", { sms_opted_out_at: "2026-11-01T10:00:00Z" }],
+    ["no consent", { sms_consent_at: null }],
+    ["no consent, verified", { sms_consent_at: null, mobile_verified_at: "2026-12-01T10:05:00Z" }],
+    ["no consent, row opt-out", { sms_consent_at: null, sms_opted_out_at: "2026-11-01T10:00:00Z" }],
+  ])("review P2: the START reply says waitlist texts are back on exactly when waitlist delivery would text (%s)", async (_label, facts) => {
+    const row = entry(facts);
+    h.waitlistRows = [row];
+    const deliveryTexts = waitlistSmsEligibilitySkip(row as Parameters<typeof waitlistSmsEligibilitySkip>[0]) === null;
+    expect((await reply()).includes(startWaitlistResumedReply("Glow Studio"))).toBe(deliveryTexts);
+  });
+  it("review P2: waitlist delivery decides with the same rule the START reply reads, and nothing else", () => {
+    for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts", "lib/sms/start-reply-waitlist.ts"]) {
+      const src = readFileSync(f, "utf8");
+      expect(src, f).toContain("waitlistSmsEligibilitySkip(");
+      expect(src, f).not.toContain("prospectMayReceiveSms");
+      expect(src, f).not.toContain("texts_agreed");
+    }
+  });
   it("a waitlist entry without agreed texts, or another phone's entry, is not counted", async () => {
-    h.waitlistRows = [entry({ texts_agreed: false }), entry({ phone: "+16475559999" })];
+    h.waitlistRows = [entry({ sms_consent_at: null }), entry({ phone: "+16475559999" })];
     expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
   });
   it("a paused studio: its waitlist texts are skipped, so the reply never says they are back on", async () => {
