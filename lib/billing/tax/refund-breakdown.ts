@@ -1,4 +1,4 @@
-import { computeRefundReversal, type SaleTax } from "@/lib/billing/tax/engine";
+import { divRoundHalfUp } from "@/lib/billing/tax/engine";
 
 export type BillTax = {
   saleTotalCents: number;
@@ -15,31 +15,21 @@ export type PriceReductionBreakdown = {
   after: { subtotalCents: number; taxCents: number; totalCents: number };
 };
 
-function saleOf(t: BillTax): SaleTax {
-  const subtotal = t.saleTotalCents - t.saleTaxCents;
-  return {
-    pricingMode: "exclusive", referenceCents: subtotal, discountCents: 0, subtotalCents: subtotal, taxCents: t.saleTaxCents, totalCents: t.saleTotalCents,
-    lines: t.saleTaxCents > 0 ? [{ studioTaxId: "sale", name: t.label ?? "", rateMilliPct: 0, registrationNumber: null, taxableCents: subtotal, taxCents: t.saleTaxCents }] : [],
-  };
-}
-
+// Mirrors visit_bill_reduction_tax (0461): the running share of the sale's tax, kept between 0 and both the tax left
+// and the amount reduced, so the preview accepts exactly the reductions the database accepts.
 export function priceReductionBreakdown(t: BillTax, amountCents: number): PriceReductionBreakdown | null {
-  const priorRefunded = t.saleTotalCents - t.liveTotalCents;
   const priorReversed = t.saleTaxCents - t.liveTaxCents;
   if (!Number.isInteger(amountCents) || amountCents < 1 || amountCents > t.liveTotalCents) return null;
-  if (priorRefunded < 0 || priorReversed < 0 || t.liveTaxCents > t.liveTotalCents) return null;
-  const share = computeRefundReversal({
-    sale: saleOf(t),
-    refundCents: amountCents,
-    priorRefundedCents: priorRefunded,
-    priorReversedLineTaxCents: t.saleTaxCents > 0 ? [priorReversed] : [],
-  });
-  if (!share.ok) return null;
+  if (t.liveTotalCents > t.saleTotalCents || priorReversed < 0 || t.liveTaxCents > t.liveTotalCents) return null;
   const afterTotal = t.liveTotalCents - amountCents;
-  const afterTax = t.liveTaxCents - share.value.taxCents;
+  const reduced = BigInt(t.saleTotalCents - afterTotal);
+  const covered = t.saleTotalCents === 0 ? 0n : divRoundHalfUp(reduced * BigInt(t.saleTaxCents), BigInt(t.saleTotalCents));
+  const step = covered - BigInt(priorReversed);
+  const taxCents = Math.max(0, Math.min(Number(step), t.liveTaxCents, amountCents));
+  const afterTax = t.liveTaxCents - taxCents;
   return {
-    pretaxCents: share.value.subtotalCents,
-    taxCents: share.value.taxCents,
+    pretaxCents: amountCents - taxCents,
+    taxCents,
     totalCents: amountCents,
     after: { subtotalCents: afterTotal - afterTax, taxCents: afterTax, totalCents: afterTotal },
   };

@@ -23,6 +23,29 @@ describe("the breakdown shown before a price reduction is confirmed", () => {
       .toMatchObject({ taxCents: 0, pretaxCents: 1 });
   });
 
+  it("clamps the tax catch-up to the amount reduced, as the database does, after repeated out-of-order failures", () => {
+    // 1,130 sale with 130 tax; four rounds of a pending 5/5/9/5-cent card reduction, a 4-cent cash reduction, then the
+    // card reduction failing leave 16 cents reduced and no tax reversed. visit_bill_reduction_tax takes 1 cent of tax
+    // from the next 1-cent reduction, although the running share asks for 2.
+    const deficit: BillTax = { saleTotalCents: 1130, saleTaxCents: 130, liveTotalCents: 1114, liveTaxCents: 130, label: "HST" };
+    expect(priceReductionBreakdown(deficit, 1)).toEqual({
+      pretaxCents: 0, taxCents: 1, totalCents: 1, after: { subtotalCents: 984, taxCents: 129, totalCents: 1113 },
+    });
+    expect(priceReductionBreakdown(deficit, 2)).toMatchObject({ taxCents: 2, pretaxCents: 0 });
+  });
+
+  it("previews every amount up to the bill on a consistent record", () => {
+    const deficit: BillTax = { saleTotalCents: 1130, saleTaxCents: 130, liveTotalCents: 1114, liveTaxCents: 130, label: "HST" };
+    for (const bill of [fresh, deficit]) {
+      for (let amount = 1; amount <= bill.liveTotalCents; amount++) {
+        const b = priceReductionBreakdown(bill, amount);
+        expect(b, `${amount}`).not.toBeNull();
+        expect(b!.taxCents).toBeLessThanOrEqual(amount);
+        expect(b!.after.taxCents).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
   it("refuses more than the bill, a non-positive amount and an inconsistent record", () => {
     expect(priceReductionBreakdown(fresh, 8801)).toBeNull();
     expect(priceReductionBreakdown(fresh, 0)).toBeNull();
