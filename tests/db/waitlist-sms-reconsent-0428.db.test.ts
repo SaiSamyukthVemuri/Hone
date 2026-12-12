@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { adminQuery, adminTx, asRole, closePool, resolveLocalDbUrl, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { SMS_HASH_TEST_KEY_1 } from "@/tests/stubs/sms-hash-test-env";
@@ -342,7 +343,12 @@ describe("EMAIL ONLY (Sam, 7 Dec 2026)", () => {
   });
 });
 describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happened)", () => {
-  type Row = { studio_id: string; phone: string; texts_agreed: boolean; email_only: boolean };
+  type Row = { studio_id: string; phone: string; sms_consent_at: Date | null; sms_opted_out_at: Date | null; email_only: boolean };
+  const agreed = (r: Row) =>
+    waitlistSmsEligibilitySkip({
+      sms_consent_at: r.sms_consent_at?.toISOString() ?? null,
+      sms_opted_out_at: r.sms_opted_out_at?.toISOString() ?? null,
+    }) === null;
   const read = async (q: UserQuery, sender: string) =>
     (await q(`select * from public.waitlist_start_reply_entries($1)`, [sender])).rows as Row[];
   const verify = async (q: UserQuery, id: string) => {
@@ -350,7 +356,7 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
     await q(`update public.new_client_waitlist_entries set mobile_verified_at = now() where id = $1`, [id]);
     await q(`set local session_replication_role = origin`);
   };
-  it("the studio holding the number: its open entries, texts agreed only with consent AND a verified mobile, the latest choice", async () => {
+  it("the studio holding the number: its open entries with the facts delivery judges (review P2: consent alone, as delivery), the latest choice", async () => {
     await rolledBack(async (q) => {
       const verified = await entry(q, A);
       await verify(q, verified);
@@ -365,13 +371,15 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       const rows = await read(q, OWN_SENDER.A);
       expect(rows.every((r) => r.studio_id === A.studioId)).toBe(true);
       const byPhone = Object.fromEntries(rows.map((r) => [r.phone, r]));
-      expect(byPhone[PHONE]).toMatchObject({ texts_agreed: true, email_only: false });
-      expect(byPhone["+16045550612"]).toMatchObject({ texts_agreed: false });
-      expect(byPhone["+16045550613"]).toMatchObject({ texts_agreed: false });
+      expect(byPhone[PHONE]).toMatchObject({ email_only: false });
+      expect(agreed(byPhone[PHONE]!)).toBe(true);
+      expect(agreed(byPhone["+16045550612"]!)).toBe(true);
+      expect(Object.keys(byPhone["+16045550612"]!).sort()).toEqual(["email_only", "phone", "sms_consent_at", "sms_opted_out_at", "studio_id"]);
+      expect(agreed(byPhone["+16045550613"]!)).toBe(false);
       expect(byPhone["+16045550614"]).toBeUndefined();
       expect(unverified).toBeTruthy();
       expect(await emailOnly(q, A, verified)).toBe("recorded");
-      expect((await read(q, OWN_SENDER.A)).find((r) => r.phone === PHONE)).toMatchObject({ texts_agreed: true, email_only: true });
+      expect((await read(q, OWN_SENDER.A)).find((r) => r.phone === PHONE)).toMatchObject({ email_only: true });
     });
   });
   it("a number no studio holds, or the shared number: nothing", async () => {

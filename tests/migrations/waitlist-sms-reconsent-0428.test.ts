@@ -118,8 +118,8 @@ describe("0428 up", () => {
     expect(code(UP)).not.toMatch(/function public\.sms_send_permission_facts/);
     expect(code(UP)).not.toMatch(/phone_verified_at/);
     expect(code(UP)).not.toMatch(/(set\s+|,\s*)mobile_verified_at\s*=|mobile_verified_at\s*:=/);
-    expect(code(UP).match(/mobile_verified_at/g)).toEqual(["mobile_verified_at"]);
-    expect(code(UP)).toContain("e.mobile_verified_at is not null");
+    expect(code(UP), "review P2 + privacy P3: the START read passes only the facts delivery's rule reads").not.toMatch(/mobile_verified_at/);
+    expect(code(UP)).toContain("e.sms_opted_out_at,");
   });
   it("carries an in-file privilege self-check", () => {
     const check = UP.slice(UP.indexOf("-- In-file self-check"));
