@@ -215,7 +215,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       "Appointment texts go to clients who agreed on that studio's booking form, or on a consent page the studio sent them by email;",
       "reply HELP and the studio's number answers with the studio's name and where to get help, or email Hone support at support@hone.care.",
       "Until then, waitlist invitations come by email; see Choosing texts or email for a waitlist below.",
-      "showing the time and a partly hidden form of your number.",
+      "A log entry for each STOP we act on is kept in the studio's activity log, showing the time.",
     ]) {
       expect(t).toContain(s);
     }
@@ -238,6 +238,9 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       "Because this record is what keeps us from texting you again, we keep it even when you ask us to delete your information. You can still email privacy@hone.care with questions about it. We keep only what we need to honour your opt-out.",
     );
     expect(t).not.toContain("If you want this record deleted");
+  });
+  it("the activity-log sentence no longer mentions any part of the number (the STOP audit row keeps none)", () => {
+    expect(flat("app/privacy/page.tsx")).not.toContain("partly hidden form of your number");
   });
   it("no page claims a fixed SMS retention period, an automatic purge or automatic deletion", () => {
     for (const f of PAGES) {
