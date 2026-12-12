@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { computeRefundReversal, type SaleTax } from "@/lib/billing/tax/engine";
+import { priceReductionBreakdown } from "@/lib/billing/tax/refund-breakdown";
 import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
@@ -184,6 +185,43 @@ describe("0461 a failed card refund restores the bill and its tax split exactly"
     const sum = await adminQuery(
       `select sum(reversed_tax_cents)::int as n from public.payment_refunds where appointment_id = $1 and status <> 'failed'`, [s.appointmentId]);
     expect(sum.rows[0].n).toBe(50);
+  });
+});
+
+describe("0461 the form's preview reverses exactly the tax the database reverses", () => {
+  it("after repeated out-of-order card-refund failures, every reduction's preview matches the database, including the clamp", async () => {
+    const s = await visit(1000);
+    await taxed(s, 13000);
+    const a = await card(s, 565);
+    const cash = await pay(s, 565);
+    const reduce = async (target: { attempt?: string; external?: string }, cents: number) => {
+      const before = await liveBill(s);
+      const preview = priceReductionBreakdown(
+        { saleTotalCents: 1130, saleTaxCents: 130, liveTotalCents: before.total_cents, liveTaxCents: before.tax_cents, label: "HST" }, cents);
+      const r = await refund(s, target, cents, "price_reduction");
+      expect(r.result).toBe("requested");
+      expect(preview, `${cents} off ${before.total_cents}`).not.toBeNull();
+      expect(await reversed(r.refund_id)).toBe(preview!.taxCents);
+      expect(split(await liveBill(s))).toEqual({
+        total: preview!.after.totalCents, subtotal: preview!.after.subtotalCents, tax: preview!.after.taxCents,
+      });
+      return r;
+    };
+    for (const cents of [5, 5, 9, 5]) {
+      const pending = await reduce({ attempt: a }, cents);
+      await reduce({ external: cash }, 4);
+      expect((await fail(pending.refund_id)).result).toBe("failed");
+    }
+    expect(split(await liveBill(s))).toEqual({ total: 1114, subtotal: 984, tax: 130 });
+    const clamped = await reduce({ external: cash }, 1);
+    expect(await reversed(clamped.refund_id)).toBe(1);
+    expect(split(await liveBill(s))).toEqual({ total: 1113, subtotal: 984, tax: 129 });
+    await reduce({ external: cash }, 565 - 17);
+    await reduce({ attempt: a }, 565);
+    expect(split(await liveBill(s))).toEqual({ total: 0, subtotal: 0, tax: 0 });
+    const sum = await adminQuery(
+      `select sum(reversed_tax_cents)::int as n from public.payment_refunds where appointment_id = $1 and status <> 'failed'`, [s.appointmentId]);
+    expect(sum.rows[0].n).toBe(130);
   });
 });
 
