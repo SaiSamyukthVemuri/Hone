@@ -1,11 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
-import {
-  buildGlobalSecurityHeaders,
-  buildTokenRoutePrivacyHeaders,
-  buildTollFreeVerificationRouteHeaders,
-  TOLL_FREE_VERIFICATION_ROUTE,
-} from "./lib/security/headers";
+import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders,  } from "./lib/security/headers";
 import { TOKEN_ROUTE_PATTERNS } from "./lib/security/token-routes";
 import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sentry-overrides";
 import { ciBuildSkipsSourcemaps } from "./lib/observability/ci-build-sourcemaps";
@@ -98,11 +93,6 @@ const nextConfig: NextConfig = {
         source,
         headers: TOKEN_ROUTE_PRIVACY_HEADERS,
       })),
-      // Twilio's toll-free verification form (a framed page that may capture an identity document) is allowed on this page only.
-      {
-        source: TOLL_FREE_VERIFICATION_ROUTE,
-        headers: buildTollFreeVerificationRouteHeaders({ env: SECURITY_ENV, supabaseUrl: SUPABASE_URL }),
-      },
     ];
   },
 };
