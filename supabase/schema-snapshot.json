@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 317,
+    "count": 318,
     "last": "0459_failed_charge_repair.sql",
-    "sha256": "ac03e62efa52b77eafdaed41425aed9b3b57017af5a50b661949bccdcf77bfc6"
+    "sha256": "3ad7a8cf9bfd4208b181473f6284c9df2daf4f7b1c960a6da0a57ecd663a9fce"
   },
   "public": {
     "tables": [
@@ -96,6 +96,7 @@
       "record_keeping_disinfectants",
       "record_keeping_exposure_incidents",
       "record_keeping_sterile_items",
+      "sale_tax_lines",
       "service_practitioners",
       "services",
       "session_audit",
@@ -639,6 +640,7 @@
       "revoke_waitlist_preference_grant",
       "run_waitlist_retention_cleanup",
       "sale_tax_columns_guard",
+      "sale_tax_lines_guard",
       "save_cancellation_fee_rules",
       "save_client_card_on_file",
       "save_client_card_on_file_ordered",
@@ -716,6 +718,8 @@
       "studio_named_stripe_accounts",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
+      "studio_sale_tax",
+      "studio_sale_tax_from_collected",
       "studio_sms_lease_window",
       "studio_sms_resource_recorded",
       "studio_sms_senders_server_timestamps",
