@@ -34,12 +34,10 @@ export async function resolvePostSignInDestination(
       rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
-    if (status?.status === "acceptance_required") {
+    if (status?.status === "acceptance_required" || status?.status === "ambiguous") {
       dest = "/accept-invitation";
     } else if (status?.status === "conflict") {
       dest = "/no-access?reason=invite-conflict";
-    } else if (status?.status === "ambiguous") {
-      dest = "/no-access?reason=invite-ambiguous";
     } else if (
       (status?.status === "linked" || status?.status === "already_linked") &&
       status?.role === "receptionist" &&
@@ -68,7 +66,7 @@ export function sameOriginDestination(dest: string, origin: string): URL {
   if (dest.startsWith("/")) {
     try {
       const candidate = new URL(dest, origin);
-      if (candidate.origin === origin) destination = candidate;
+      if (candidate.origin === origin && !candidate.pathname.startsWith("//")) destination = candidate;
     } catch {
     }
   }

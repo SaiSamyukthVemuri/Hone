@@ -113,8 +113,7 @@ describe("missing-records assistant", () => {
     state.failFirst = true;
     await expect(getMissingRecordsAssistant("studio-1", NOW)).rejects.toThrow(/^Failed to load missing records$/);
     const reads = clientReads();
-    expect(reads.length).toBeGreaterThan(0);
-    expect(reads.length).toBeLessThanOrEqual(3);
-    expect(reads.every((r) => r.columns.includes("preferred_name"))).toBe(true);
+    expect(reads).toHaveLength(3);
+    for (const r of reads) expect(r.columns).toContain("preferred_name");
   });
 });

@@ -932,10 +932,13 @@ test("an owner starts on the dashboard, opens Business, then Statements, and cho
 test("a slow navigation from the Business menu keeps its pending mark visible, then the menu closes", async ({ page }) => {
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
-  // Slow the destination's page request (not its prefetch) so the pending state is observable.
+  // Hold the destination's page request (not its prefetch) until the pending state has been asserted, so the
+  // assertions below run inside the navigation however slow the runner is, and the test waits no longer than they take.
+  let releaseNavigation!: () => void;
+  const navigationHeld = new Promise<void>((r) => { releaseNavigation = r; });
   await page.route("**/financials/statement**", async (route) => {
     const h = route.request().headers();
-    if (h["rsc"] && !h["next-router-prefetch"]) await new Promise((r) => setTimeout(r, 4000));
+    if (h["rsc"] && !h["next-router-prefetch"]) await navigationHeld;
     await route.continue();
   });
   const nav = primaryNav(page);
@@ -948,6 +951,7 @@ test("a slow navigation from the Business menu keeps its pending mark visible, t
   await expect(statements.getByRole("status")).toHaveText("Opening Statements…");
   await page.screenshot({ path: process.env.HONE_SHOT_DIR ? `${process.env.HONE_SHOT_DIR}/05-pending-mark-1440.png` : undefined });
   // THEN: the navigation commits and the menu closes.
+  releaseNavigation();
   await page.waitForURL("**/financials/statement");
   await expect(nav.getByRole("group", { name: "Business" })).toHaveCount(0);
 });

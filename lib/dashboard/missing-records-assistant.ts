@@ -250,6 +250,7 @@ export async function getMissingRecordsAssistant(
   const windowStartIso = new Date(
     Date.parse(nowUtcIso) - COMPLETED_WINDOW_DAYS * 86_400_000,
   ).toISOString();
+
   const loadSessionScan = async () => {
     const { data: sessRows, error: sessError } = await readWithPreferredName((withPreferred) =>
       mine(
@@ -270,61 +271,69 @@ export async function getMissingRecordsAssistant(
       .map((r) => ({ row: r, client: joinedClient(r.client) }))
       .filter((s) => s.client && !s.client.archived_at);
     const sessionIds = sessions.map((s) => s.row.id);
+    const scanClientIds = [...new Set(sessions.map((s) => s.row.client_id))];
 
-    const [blockRows, incompleteIntakeClientIds] = await Promise.all([
-      (async () => {
-        const { data, error: blocksError } =
-          sessionIds.length > 0
-            ? await supabase
-                .from("session_blocks")
-                .select(
-                  "session_id, primary_area, block_name, custom_area_detail, probe_lot_number",
-                )
-                .eq("studio_id", studioId)
-                .in("session_id", sessionIds)
-                .is("deleted_at", null)
-            : { data: [] as BlockScanRow[], error: null };
-        if (blocksError) throw new Error("Failed to load missing records");
-        return data;
-      })(),
-      (async () => {
-        const scanClientIds = [...new Set(sessions.map((s) => s.row.client_id))];
-        const incompleteIntakeClientIds = new Set<string>();
-        if (scanClientIds.length > 0) {
-          const { data: intakeRows, error: intakeError } = await supabase
-            .from("client_intake_forms")
-            .select("client_id, status, created_at")
-            .eq("studio_id", studioId)
-            .in("client_id", scanClientIds)
-            .is("deleted_at", null)
-            .order("created_at", { ascending: false });
-          if (intakeError) throw new Error("Failed to load missing records");
-          const latestByClient = new Map<string, string>();
-          for (const r of (intakeRows ?? []) as Array<{
-            client_id: string;
-            status: string;
-          }>) {
-            if (!latestByClient.has(r.client_id)) {
-              latestByClient.set(r.client_id, r.status);
-            }
-          }
-          for (const [clientId, status] of latestByClient) {
-            if (status === "in_progress") incompleteIntakeClientIds.add(clientId);
-          }
+    const loadBlocks = async () => {
+      const { data: blockRows, error: blocksError } =
+        sessionIds.length > 0
+          ? await supabase
+              .from("session_blocks")
+              .select(
+                "session_id, primary_area, block_name, custom_area_detail, probe_lot_number",
+              )
+              .eq("studio_id", studioId)
+              .in("session_id", sessionIds)
+              .is("deleted_at", null)
+          : { data: [] as BlockScanRow[], error: null };
+      if (blocksError) throw new Error("Failed to load missing records");
+      const blocksBySession = new Map<string, BlockScanRow[]>();
+      for (const b of (blockRows ?? []) as BlockScanRow[]) {
+        const list = blocksBySession.get(b.session_id) ?? [];
+        list.push(b);
+        blocksBySession.set(b.session_id, list);
+      }
+      return blocksBySession;
+    };
+
+    const loadIncompleteIntakes = async () => {
+      const incompleteIntakeClientIds = new Set<string>();
+      if (scanClientIds.length === 0) return incompleteIntakeClientIds;
+      const { data: intakeRows, error: intakeError } = await supabase
+        .from("client_intake_forms")
+        .select("client_id, status, created_at")
+        .eq("studio_id", studioId)
+        .in("client_id", scanClientIds)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false });
+      if (intakeError) throw new Error("Failed to load missing records");
+      const latestByClient = new Map<string, string>();
+      for (const r of (intakeRows ?? []) as Array<{
+        client_id: string;
+        status: string;
+      }>) {
+        if (!latestByClient.has(r.client_id)) {
+          latestByClient.set(r.client_id, r.status);
         }
-        return incompleteIntakeClientIds;
-      })(),
-    ]);
-    const blocksBySession = new Map<string, BlockScanRow[]>();
-    for (const b of (blockRows ?? []) as BlockScanRow[]) {
-      const list = blocksBySession.get(b.session_id) ?? [];
-      list.push(b);
-      blocksBySession.set(b.session_id, list);
-    }
+      }
+      for (const [clientId, status] of latestByClient) {
+        if (status === "in_progress") incompleteIntakeClientIds.add(clientId);
+      }
+      return incompleteIntakeClientIds;
+    };
 
+    const [blocksBySession, incompleteIntakeClientIds] = await Promise.all([
+      loadBlocks(),
+      loadIncompleteIntakes(),
+    ]);
     return { sessions, blocksBySession, incompleteIntakeClientIds };
   };
 
+  type CompletedApptRow = {
+    id: string;
+    client_id: string;
+    starts_at: string;
+    client: SessionScanRow["client"];
+  };
   const loadCompleted = async () => {
     const { data: apptRows, error: apptError } = await readWithPreferredName((withPreferred) =>
       mine(
@@ -340,12 +349,6 @@ export async function getMissingRecordsAssistant(
         .limit(COMPLETED_APPT_CAP),
     );
     if (apptError) throw new Error("Failed to load missing records");
-    type CompletedApptRow = {
-      id: string;
-      client_id: string;
-      starts_at: string;
-      client: SessionScanRow["client"];
-    };
     const completedAppts = ((apptRows ?? []) as unknown as CompletedApptRow[])
       .map((r) => ({ row: r, client: joinedClient(r.client) }))
       .filter((a) => a.client && !a.client.archived_at);
@@ -366,10 +369,16 @@ export async function getMissingRecordsAssistant(
         if (r.appointment_id) chartedApptIds.add(r.appointment_id);
       }
     }
-
     return { completedAppts, chartedApptIds };
   };
 
+  type OpenApptRow = {
+    id: string;
+    client_id: string;
+    starts_at: string;
+    client: SessionScanRow["client"];
+    sessions: Array<{ id: string }> | { id: string } | null;
+  };
   const loadUnfinished = async () => {
     const { data: openRows, error: openError } = await readWithPreferredName((withPreferred) =>
       mine(
@@ -390,13 +399,6 @@ export async function getMissingRecordsAssistant(
         .limit(COMPLETED_APPT_CAP),
     );
     if (openError) throw new Error("Failed to load missing records");
-    type OpenApptRow = {
-      id: string;
-      client_id: string;
-      starts_at: string;
-      client: SessionScanRow["client"];
-      sessions: Array<{ id: string }> | { id: string } | null;
-    };
     const unfinishedAppointments: UnfinishedAppointment[] = [];
     for (const appt of (openRows ?? []) as unknown as OpenApptRow[]) {
       const sess = Array.isArray(appt.sessions) ? (appt.sessions[0] ?? null) : appt.sessions;
@@ -411,7 +413,6 @@ export async function getMissingRecordsAssistant(
         startedAt: appt.starts_at,
       });
     }
-
     return unfinishedAppointments;
   };
 
