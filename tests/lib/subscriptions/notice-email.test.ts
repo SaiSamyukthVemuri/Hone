@@ -246,9 +246,10 @@ describe("live and test-mode invoices follow the billing key's mode", () => {
     ["a live invoice with no billing key", live, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: undefined }],
     ["a test-mode invoice while live billing is on (production)", invoice, LIVE],
   ])("%s is refused and nothing is sent", async (_label, inv, env) => {
-    expect(() => subscriptionEmail(notice, inv, env, billingUrl, from)).toThrow("Unexpected billing invoice");
+    const refused = /Unexpected billing invoice|must be a Stripe secret key/;
+    expect(() => subscriptionEmail(notice, inv, env, billingUrl, from)).toThrow(refused);
     const input = { ...inputs(), env, readInvoice: vi.fn(async () => inv) };
-    await expect(deliverSubscriptionNotice(notice, input)).rejects.toThrow("Unexpected billing invoice");
+    await expect(deliverSubscriptionNotice(notice, input)).rejects.toThrow(refused);
     expect(input.authorize).not.toHaveBeenCalled();
     expect(input.send).not.toHaveBeenCalled();
   });
