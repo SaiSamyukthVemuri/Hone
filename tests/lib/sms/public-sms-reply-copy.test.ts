@@ -14,6 +14,7 @@ import {
   PUBLIC_SMS_PLAIN_OPT_OUTS,
   PUBLIC_SMS_START_LINES,
   PUBLIC_SMS_START_WORDS,
+  PUBLIC_SMS_SHARED_NUMBER_LINE,
   PUBLIC_SMS_STOP_SCOPE,
   PUBLIC_SMS_STOP_SUMMARY,
   START_RESUMED_REPLY,
@@ -177,8 +178,23 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     }
     expect(read("app/api/cron/appointment-reminders/route.ts")).toContain('from "@/lib/sms/send-appointment"');
   });
+  it("HON-93: the public pages say texts may come from Hone's shared notification number, which names the studio, and how STOP, START and HELP work on it", () => {
+    expect(PUBLIC_SMS_SHARED_NUMBER_LINE).toBe(
+      "Some studios that have no approved number of their own send their appointment texts from a shared notification number that Hone " +
+        "operates; each text from it names the studio it is from. For that number, the lines above work the same way: a STOP to it stops " +
+        "appointment texts from it, for every studio that uses it; a START to it turns them back on; and HELP to it is answered with " +
+        "Hone's support address.",
+    );
+    const terms = flat("app/sms-terms/page.tsx");
+    expect(terms).toContain("PUBLIC_SMS_START_LINES, PUBLIC_SMS_SHARED_NUMBER_LINE]");
+    expect(terms).toContain("or, for a studio without one, from a shared notification number that Hone operates. A studio Hone has not approved for either sends no texts.");
+    expect(terms).toContain("from the studio's own approved number or from Hone's shared notification number, to a person who opted in");
+    expect(terms).not.toContain("A studio without an approved number sends no texts.");
+    expect(flat("app/sms-consent/page.tsx")).toContain("studio's own approved number, or from Hone's shared notification number for a studio without one, and name the studio");
+    expect(flat("app/terms/page.tsx")).toContain("studio's own approved number, or from Hone's shared notification number for a studio without one; each text names the studio.");
+  });
   it("/sms-terms and /privacy name the studio as the sender, and no page says Hone sends on a studio's behalf", () => {
-    expect(flat("app/sms-terms/page.tsx")).toContain("are text messages that a studio sends, using Hone, from the studio's own approved number");
+    expect(flat("app/sms-terms/page.tsx")).toContain("are text messages that a studio sends, using Hone, from the studio's own approved number or from Hone's shared notification number");
     expect(flat("app/privacy/page.tsx")).toContain("the studio you booked with sends you text messages, using Hone");
     for (const f of PAGES) {
       const t = flat(f);

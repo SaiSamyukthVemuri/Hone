@@ -11,6 +11,7 @@ import {
   WAITLIST_SMS_AUDIENCE,
   PUBLIC_SMS_HELP_LINE,
   PUBLIC_SMS_OPT_OUT_LINES,
+  PUBLIC_SMS_SHARED_NUMBER_LINE,
   PUBLIC_SMS_OPT_OUT_REPLY_LINES,
   PUBLIC_SMS_START_LINES,
 } from "@/lib/sms/appointment-sms-copy";
@@ -22,17 +23,19 @@ export default function SmsTermsPage() {
     <PolicyLayout
       title="SMS Terms for studios that use Hone"
       effectiveDate={`From the release of ${APPOINTMENT_SMS_CONSENT_VERSION}`}
-      lastUpdated="November 22, 2026"
+      lastUpdated="December 12, 2026"
     >
       <H2 id="program">The program</H2>
       <P>
         Hone Care, Inc., a Delaware corporation (&ldquo;Hone&rdquo;), operates the Hone software that studios use to manage appointments.
         The studio is the sender: it decides whether to use text messages and which reminders to turn on, and its texts leave from the
-        studio&rsquo;s own approved number, which Hone operates for it. A studio without an approved number sends no texts.
+        studio&rsquo;s own approved number, which Hone operates for it, or, for a studio without one, from a shared notification number
+        that Hone operates. A studio Hone has not approved for either sends no texts.
       </P>
       <P>
-        {APPOINTMENT_SMS_PROGRAM_NAME} are text messages that a studio sends, using Hone, from the studio&rsquo;s own approved number, to a
-        person who opted in on that studio&rsquo;s booking or waitlist page. Each text names the studio. They are not marketing messages.
+        {APPOINTMENT_SMS_PROGRAM_NAME} are text messages that a studio sends, using Hone, from the studio&rsquo;s own approved number or
+        from Hone&rsquo;s shared notification number, to a person who opted in on that studio&rsquo;s booking or waitlist page. Each text
+        names the studio. They are not marketing messages.
       </P>
       <UL>
         <li>
@@ -65,7 +68,7 @@ export default function SmsTermsPage() {
           .
         </li>
         <li>{PUBLIC_SMS_HELP_LINE}</li>
-        {[...PUBLIC_SMS_OPT_OUT_LINES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES, ...PUBLIC_SMS_START_LINES].map((line) => (
+        {[...PUBLIC_SMS_OPT_OUT_LINES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES, ...PUBLIC_SMS_START_LINES, PUBLIC_SMS_SHARED_NUMBER_LINE].map((line) => (
           <li key={line}>{line}</li>
         ))}
       </UL>

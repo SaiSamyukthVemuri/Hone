@@ -95,7 +95,7 @@ export default function SmsConsentPage() {
     <PolicyLayout
       title="Studio appointment text messages sent using Hone: how people opt in"
       effectiveDate={`From the release of ${APPOINTMENT_SMS_CONSENT_VERSION}`}
-      lastUpdated="November 22, 2026"
+      lastUpdated="December 12, 2026"
     >
       <P>
         Hone is software, operated by Hone Care, Inc., a Delaware corporation, that studios use to manage appointments. When a client books online with a studio, they can choose to receive
@@ -107,7 +107,8 @@ export default function SmsConsentPage() {
       <UL>
         <li>
           <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Each studio is the sender of its own texts: they leave from that
-          studio&rsquo;s own approved number and name the studio, using Hone, the studio&rsquo;s booking software.
+          studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a studio without one, and name the
+          studio, using Hone, the studio&rsquo;s booking software.
         </li>
         <li>
           <strong>Purpose:</strong> appointment confirmations and reminders, and waitlist updates from a studio. No marketing or promotional texts.
