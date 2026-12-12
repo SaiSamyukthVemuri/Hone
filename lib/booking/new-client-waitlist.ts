@@ -1,4 +1,5 @@
 import "server-only";
+import { isSupportedSmsDestination, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForSms } from "@/lib/sms/twilio";
 import {
   NEW_CLIENT_WAITLIST_SMS_ANSWER_REQUIRED,
@@ -102,6 +103,8 @@ export type NewClientWaitlistResult =
 export const NEW_CLIENT_WAITLIST_SMS_NEEDS_PHONE =
   "To get texts, add your mobile number, or choose No.";
 
+export const NEW_CLIENT_WAITLIST_SMS_CA_US_ONLY = `${SMS_CA_US_ONLY} Enter one, or choose No.`;
+
 export const WAITLIST_SMS_PHONE_MIN_DIGITS = 7;
 
 export function validateWaitlistSmsAnswer(input: {
@@ -111,8 +114,10 @@ export function validateWaitlistSmsAnswer(input: {
   if (input.answer === null) {
     return { ok: false, error: NEW_CLIENT_WAITLIST_SMS_ANSWER_REQUIRED };
   }
-  if (input.answer && normalizePhoneForSms(input.phone) === null) {
-    return { ok: false, error: NEW_CLIENT_WAITLIST_SMS_NEEDS_PHONE };
+  if (input.answer) {
+    const e164 = normalizePhoneForSms(input.phone);
+    if (e164 === null) return { ok: false, error: NEW_CLIENT_WAITLIST_SMS_NEEDS_PHONE };
+    if (!isSupportedSmsDestination(e164)) return { ok: false, error: NEW_CLIENT_WAITLIST_SMS_CA_US_ONLY };
   }
   return { ok: true, smsConsent: input.answer };
 }

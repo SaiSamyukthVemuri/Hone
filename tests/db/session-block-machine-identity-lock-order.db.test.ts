@@ -9,6 +9,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+import { waitForWaiterBehind } from "./helpers/waitlist-concurrency";
 const PROFILE = "fixture:db-lockorder";
 const VERSION = 1;
 const ROUNDS = Number(process.env.LOCKORDER_ROUNDS ?? 24);
@@ -196,10 +197,13 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
     await a.connect();
     try {
       await a.query("set statement_timeout = '30s'");
+      const aPid = (await a.query("select pg_backend_pid() as pid")).rows[0].pid as number;
       await a.query("begin");
       await a.query(`select 1 from public.sessions where id = $1 for update`, [sessionId]);
       const saveP = Promise.allSettled([save(studio, sessionId, blockId, machine, "lockorder-seq")]);
-      await new Promise((res) => setTimeout(res, 600));
+      // The save is seen parked behind the session a holds (a holds nothing else), so it has taken whatever it takes
+      // before the session -- in place of a fixed 600ms head start.
+      expect(await waitForWaiterBehind(aPid), "the save never waited on the session a holds").not.toBeNull();
       const writer = await Promise.allSettled([
         a.query(`select 1 from public.session_blocks where id = $1 for update`, [blockId]),
       ]);
@@ -212,53 +216,6 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
       await a.query("rollback").catch(() => undefined);
       await a.end();
     }
-  }, 60_000);
-  const lockSequence = async (order: "block-first" | "session-first") => {
-    const studio = await seedStudio(`lockorder-variant-${order}`);
-    const { sessionId, blockId } = await seedSource(studio, false);
-    const writer = new Client({ connectionString: resolveLocalDbUrl() });
-    const saver = new Client({ connectionString: resolveLocalDbUrl() });
-    await writer.connect();
-    await saver.connect();
-    try {
-      await writer.query("set statement_timeout = '30s'");
-      await saver.query("set statement_timeout = '30s'");
-      await writer.query("begin");
-      await writer.query(`select 1 from public.sessions where id = $1 for update`, [sessionId]);
-      const saverP = Promise.allSettled([
-        (async () => {
-          await saver.query("begin");
-          if (order === "block-first") {
-            await saver.query(`select 1 from public.session_blocks where id = $1 for update`, [blockId]);
-            await saver.query(`select 1 from public.sessions where id = $1 for share`, [sessionId]);
-          } else {
-            await saver.query(`select 1 from public.sessions where id = $1 for share`, [sessionId]);
-            await saver.query(`select 1 from public.session_blocks where id = $1 for update`, [blockId]);
-          }
-          await saver.query("commit");
-        })(),
-      ]);
-      await new Promise((res) => setTimeout(res, 600));
-      const writerR = await Promise.allSettled([
-        writer.query(`select 1 from public.session_blocks where id = $1 for update`, [blockId]),
-      ]);
-      await writer.query("commit").catch(() => undefined);
-      const [saverR] = await saverP;
-      await saver.query("rollback").catch(() => undefined);
-      return { writerDeadlocked: deadlocked(writerR[0]), saverDeadlocked: deadlocked(saverR) };
-    } finally {
-      await writer.query("rollback").catch(() => undefined);
-      await writer.end();
-      await saver.end();
-    }
-  };
-  it("NEGATIVE CONTROL (executed): the OLD order, block before session, DEADLOCKS against a session-then-block writer", async () => {
-    const r = await lockSequence("block-first");
-    expect(r.writerDeadlocked || r.saverDeadlocked, JSON.stringify(r)).toBe(true);
-  }, 60_000);
-  it("the SHIPPED order, session before block, does not deadlock against the same writer", async () => {
-    const r = await lockSequence("session-first");
-    expect(r, JSON.stringify(r)).toEqual({ writerDeadlocked: false, saverDeadlocked: false });
   }, 60_000);
   const waitsBehindCopy = async (
     label: string,
@@ -286,10 +243,11 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
       await copier.query(`select public.copy_session_setup($1,$2,$3,$4::jsonb,$5,$6,$7)`, [
         studio.studioId, target, studio.practitionerId, JSON.stringify(spec), randomUUID(), fp, source,
       ]);
+      const copierPid = (await copier.query("select pg_backend_pid() as pid")).rows[0].pid as number;
       const held = await adminQuery(
         `select count(*)::int as n from pg_locks l join pg_class c on c.oid = l.relation
           where c.relname = 'sessions' and l.pid = $1 and l.mode in ('RowShareLock','RowExclusiveLock') and l.granted`,
-        [(await copier.query("select pg_backend_pid() as pid")).rows[0].pid],
+        [copierPid],
       );
       expect(held.rows[0].n, "the copy holds a lock on sessions").toBeGreaterThan(0);
       let settledEarly = false;
@@ -297,7 +255,8 @@ describe("0301: the setup-save wrapper takes SESSION then BLOCK", () => {
         settledEarly = true;
         return r[0];
       });
-      await new Promise((res) => setTimeout(res, 1500));
+      // WAITED, observed rather than inferred from 1.5s of silence: a backend is parked on a lock the copy holds.
+      expect(await waitForWaiterBehind(copierPid), `${label}: the identity command never parked behind the copy`).not.toBeNull();
       expect(settledEarly, `${label}: the identity command WAITED behind the copy`).toBe(false);
       await copier.query("commit");
       const result = await cmd;

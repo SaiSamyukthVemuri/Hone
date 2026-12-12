@@ -81,7 +81,7 @@ async function seedFixture(label: string): Promise<Fixture> {
   const memberId = randomUUID();
   const clientId = randomUUID();
   const serviceId = randomUUID();
-  const tag = `${label}-${studioId.slice(0, 8)}`;
+  const tag = `${label}-${studioId.slice(0, 8)}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
   const ownerEmail = `${tag}-owner@harness.local`;
   const memberEmail = `${tag}-member@harness.local`;
 

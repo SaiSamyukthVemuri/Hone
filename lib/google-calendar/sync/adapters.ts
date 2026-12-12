@@ -72,25 +72,3 @@ export async function runCalendarSyncCronBatch(deps: CronBatchDeps): Promise<Bat
   }
   return summary;
 }
-
-export type WorkerLoopDeps = CronBatchDeps & {
-  maxIterations?: number;
-  shouldStop?: () => boolean;
-};
-
-export async function runCalendarSyncWorkerLoop(deps: WorkerLoopDeps): Promise<BatchSummary> {
-  const totals = emptySummary();
-  let iterations = 0;
-  while (!deps.shouldStop?.() && (deps.maxIterations === undefined || iterations < deps.maxIterations)) {
-    const s = await runCalendarSyncCronBatch(deps);
-    totals.claimed += s.claimed;
-    totals.done += s.done;
-    totals.retried += s.retried;
-    totals.dead += s.dead;
-    totals.timedOut = totals.timedOut || s.timedOut;
-    for (const [code, n] of Object.entries(s.byCode)) totals.byCode[code] = (totals.byCode[code] ?? 0) + n;
-    iterations += 1;
-    if (s.claimed === 0) break;
-  }
-  return totals;
-}

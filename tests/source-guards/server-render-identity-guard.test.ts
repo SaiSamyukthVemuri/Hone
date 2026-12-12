@@ -3,10 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
-// ===========================================================================
-// SENTRY-IDENTITY-01 — server-rendered modules resolve identity through the
-// REDIRECTING guard, and never through the throwing backstop.
-// ===========================================================================
+// SENTRY-IDENTITY-01: server-rendered modules resolve identity through the REDIRECTING guard, never the throwing backstop.
 //
 // lib/supabase/queries.ts has two resolvers over the same request identity:
 //

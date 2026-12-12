@@ -19,7 +19,7 @@ export type HandlerDeps = {
   now?: () => number;
 };
 
-export function classifyConnectionEligibility(conn: ConnectionAuthRow, job: ClaimedJob): JobResult | null {
+function classifyConnectionEligibility(conn: ConnectionAuthRow, job: ClaimedJob): JobResult | null {
   if (conn.id !== job.connectionId || conn.studioId !== job.studioId) {
     return { code: "retry_ineligible", errorCode: "connection_tenant_mismatch" };
   }
@@ -32,8 +32,17 @@ export function classifyConnectionEligibility(conn: ConnectionAuthRow, job: Clai
   if (conn.connectionStatus !== "connected" || !conn.isStudioCalendarOwner) {
     return { code: "retry_ineligible", errorCode: "connection_not_eligible" };
   }
-  if (!conn.writeCalendarId || conn.writeCalendarId.length === 0) {
+  if (!conn.writeCalendarId) {
     return { code: "retry_ineligible", errorCode: "missing_write_calendar" };
+  }
+  return null;
+}
+
+async function checkEligibleAndEnabled(conn: ConnectionAuthRow, job: ClaimedJob, deps: HandlerDeps): Promise<JobResult | null> {
+  const ineligible = classifyConnectionEligibility(conn, job);
+  if (ineligible) return ineligible;
+  if (!(await deps.isStudioOutboundEnabled(job.studioId))) {
+    return { code: "retry_ineligible", errorCode: "outbound_flag_off" };
   }
   return null;
 }
@@ -41,11 +50,8 @@ export function classifyConnectionEligibility(conn: ConnectionAuthRow, job: Clai
 export async function handleCalendarSyncJob(job: ClaimedJob, deps: HandlerDeps): Promise<JobResult> {
   const conn = await deps.store.loadConnection(job.connectionId, job.studioId);
   if (!conn) return { code: "retry_ineligible", errorCode: "connection_missing" };
-  const preEligibility = classifyConnectionEligibility(conn, job);
-  if (preEligibility) return preEligibility;
-  if (!(await deps.isStudioOutboundEnabled(job.studioId))) {
-    return { code: "retry_ineligible", errorCode: "outbound_flag_off" };
-  }
+  const preGate = await checkEligibleAndEnabled(conn, job, deps);
+  if (preGate) return preGate;
 
   const token = await deps.tokenManager.ensureAccessToken(job.connectionId, job.studioId);
   if (!token.ok) {
@@ -59,11 +65,8 @@ export async function handleCalendarSyncJob(job: ClaimedJob, deps: HandlerDeps):
   }
 
   const current = token.connection;
-  const postEligibility = classifyConnectionEligibility(current, job);
-  if (postEligibility) return postEligibility;
-  if (!(await deps.isStudioOutboundEnabled(job.studioId))) {
-    return { code: "retry_ineligible", errorCode: "outbound_flag_off" };
-  }
+  const postGate = await checkEligibleAndEnabled(current, job, deps);
+  if (postGate) return postGate;
 
   const op = deps.operations[job.opType];
   if (!op) {

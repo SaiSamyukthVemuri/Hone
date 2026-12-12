@@ -6,6 +6,7 @@ const INVITEE = "invitee.synthetic@example.test";
 const send = vi.hoisted(() => vi.fn());
 const transportRef = vi.hoisted(() => ({ current: null as null | { emails: { send: unknown } } }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/rate-limit/public", () => ({ STUDIO_DAILY_INVITATION_LIMIT: 50, limitStudioInvitations: async () => ({ allowed: true }) }));
 vi.mock("@/lib/email/client", () => ({
   getResendTransport: () => transportRef.current,
   FROM_ADDRESS: "Hone <hello@hone.care>",

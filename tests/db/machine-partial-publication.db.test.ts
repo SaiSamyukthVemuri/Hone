@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { APILUS_3G_TEXT_PROFILES } from "../../lib/machines/apilus-3g";
 import { listableProfiles } from "../../lib/machines/listable-profiles";
+import { offerPublishedModesOnly } from "../../lib/machines/published-offer";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { activeModes, modeFields } from "../../lib/machines/profile-contract";
 import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio } from "./helpers/harness";
@@ -62,7 +63,9 @@ describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () =>
         const map = await modesOf();
         return listableProfiles([senior], (p) => map[`${p.profileId}@${p.version}`] ?? null).map((p) => p.profileId);
       };
-      expect(await listed(), "partly published: not offered to an owner").toEqual([]);
+      const offered = async () => activeModes(offerPublishedModesOnly([senior], new Map([[senior.profileId, await published()]]))[0]!).map((m) => m.key);
+      expect(await listed(), "partly published: offered to an owner").toEqual([senior.profileId]);
+      expect(await offered(), "and only the published mode is offered when charting").toEqual(["flash"]);
       await q("reset role"); await q("set local role service_role");
       await publish("blend");
       await q("reset role"); await q("set local role authenticated");
@@ -73,7 +76,8 @@ describe("partial publication of dectro-apilus:senior-3g v3 (Privacy F5)", () =>
       expect(await stored("blend")).toBe(blend.length);
       const after = (await q("select public.setup_capture_history_for_block($1) as data", [visit.blockId])).rows[0].data;
       expect(after.map((h: { mode_key: string }) => h.mode_key).sort()).toEqual(["blend", "flash"]);
-      expect(await listed()).toEqual([]);
+      expect(await listed()).toEqual([senior.profileId]);
+      expect(await offered()).toEqual(["flash", "blend"]);
     });
   });
 });

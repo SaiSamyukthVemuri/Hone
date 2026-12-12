@@ -1,4 +1,5 @@
 import { studioPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
+import { escapeHtml } from "@/lib/email/escape-html";
 
 export type PortalReplyNotificationEmailInput = {
   studioName: string;
@@ -10,15 +11,6 @@ export type PortalReplyNotificationEmail = {
   html: string;
   text: string;
 };
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 export function buildPortalReplyNotificationEmail(
   input: PortalReplyNotificationEmailInput,

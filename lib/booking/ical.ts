@@ -12,9 +12,15 @@ function toIcsDateTime(d: Date): string {
 function escapeText(s: string): string {
   return s
     .replace(/\\/g, "\\\\")
-    .replace(/\n/g, "\\n")
+    .replace(/\r\n?|\n/g, "\\n")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,");
+}
+
+// Security: a quoted ICS parameter drops quotes and control characters, so a name cannot add a property.
+function paramValue(s: string): string {
+  return `"${s.replace(/["\u0000-\u001f\u007f]/g, "")}"`;
 }
 
 export type IcsEvent = {
@@ -81,13 +87,13 @@ export function buildIcs(event: IcsEvent): string {
   }
   if (event.organizerEmail) {
     const cn = event.organizerName
-      ? `;CN=${escapeText(event.organizerName)}`
+      ? `;CN=${paramValue(event.organizerName)}`
       : "";
     lines.push(`ORGANIZER${cn}:mailto:${event.organizerEmail}`);
   }
   if (event.attendeeEmail) {
     const cn = event.attendeeName
-      ? `;CN=${escapeText(event.attendeeName)}`
+      ? `;CN=${paramValue(event.attendeeName)}`
       : "";
     lines.push(
       `ATTENDEE${cn};RSVP=FALSE;PARTSTAT=ACCEPTED:mailto:${event.attendeeEmail}`,

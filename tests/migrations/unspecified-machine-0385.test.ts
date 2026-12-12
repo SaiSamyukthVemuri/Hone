@@ -58,7 +58,7 @@ describe("grants: authenticated only, the other three revoked by name", () => {
   ])("%s", (sig) => {
     for (const role of ["public", "anon", "service_role"]) expect(UP, role).toContain(`revoke execute on function ${sig} from ${role};`);
     expect(UP).toContain(`grant execute on function ${sig} to authenticated;`);
-    expect(UP).not.toMatch(new RegExp(`grant[^;]*${sig.replace(/[()]/g, "\\$&")}[^;]*to\\s+(anon|service_role|public)`, "i"));
+    expect(UP).not.toMatch(new RegExp(`grant[^;]*${sig.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^;]*to\\s+(anon|service_role|public)`, "i"));
   });
   it("the trigger function is revoked from every role too", () => {
     for (const role of ["public", "anon", "authenticated", "service_role"]) expect(UP).toContain(`revoke execute on function public.refuse_unspecified_machine_change() from ${role};`);
