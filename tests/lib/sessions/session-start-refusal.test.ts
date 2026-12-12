@@ -56,7 +56,9 @@ describe("session-start refusals (a booking assigned to a colleague is SAID, not
     expect(PAGE).not.toMatch(/\.eq\("studio_id", studio\.id\)/);
     expect(PAGE).toMatch(/classifyAppointmentForStart\(appt as StartAppointmentLookup \| null, \{ studioId: studio\.id, clientId: id, practitionerId: practitioner\.id \}\)/);
     expect(PAGE).not.toMatch(/parseSessionStartRefusal\(/);
-    expect(PAGE).not.toMatch(/sp\.refused/);
+    // HON-202: the one refusal read from the link is the neutral billing pause; no appointment refusal is.
+    expect(PAGE.match(/sp\.refused/g) ?? []).toHaveLength(1);
+    expect(PAGE).toMatch(/if \(!refusal && sp\.refused === "billing_paused"\) refusal = "billing_paused";/);
     expect(PAGE).toMatch(
       /const offerUnlinkedStart =\s*refusal === "appointment_missing" \|\| \(refusal === "assigned_elsewhere" && assigneeInactive\);/,
     );
@@ -142,5 +144,17 @@ describe("the pre-check's failure log carries a class, never a raw database erro
   it("the check_failed log goes through dbErrorCode and reads no field off the error", () => {
     expect(PAGE).toMatch(/event: "session_new_appointment_precheck_failed", code: dbErrorCode\(apptErr\)/);
     expect(PAGE).not.toMatch(/apptErr\.(code|message|details|hint|stack)/);
+  });
+});
+
+describe("HON-202 billing_paused", () => {
+  it("is a known refusal with the staff lock message, and its link keeps only a valid appointment", async () => {
+    const m = await import("@/lib/sessions/session-start-refusal");
+    const { BILLING_LOCK_STAFF_MESSAGE } = await import("@/lib/subscriptions/lock-message");
+    expect(m.parseSessionStartRefusal("billing_paused")).toBe("billing_paused");
+    expect(m.sessionStartRefusalCopy("billing_paused", null).body).toContain(BILLING_LOCK_STAFF_MESSAGE);
+    const appt = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    expect(m.sessionStartBillingPausedHref("c1", appt)).toBe(`/clients/c1/sessions/new?appointment_id=${appt}&refused=billing_paused`);
+    expect(m.sessionStartBillingPausedHref("c1", null)).toBe("/clients/c1/sessions/new?refused=billing_paused");
   });
 });

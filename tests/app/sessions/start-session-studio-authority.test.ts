@@ -85,6 +85,7 @@ describe("startSessionAction — reverse-skew floor (new app, old database)", ()
     expect(block).toMatch(
       /if \(appointmentId && mapSessionCommandError\(startErr\) === ASSIGNED_ELSEWHERE_RAISED\) \{\s*redirect\(sessionStartRefusalHref\(clientId, appointmentId, "assigned_elsewhere"\)\);\s*\}/,
     );
-    expect((block.match(/redirect\(/g) ?? []).length).toBe(1);
+    expect(block).toMatch(/if \(isBillingLockError\(startErr\)\) redirect\(sessionStartBillingPausedHref\(clientId, appointmentId\)\);/);
+    expect((block.match(/redirect\(/g) ?? []).length).toBe(2);
   });
 });
