@@ -326,3 +326,18 @@ describe("Sam 11 Dec 2026: the join acknowledgement follows the per-number STOP 
     expect(await send()).toEqual({ state: "accepted" });
   });
 });
+
+describe("the join acknowledgement is an immediate reply to the client's own action, so quiet hours do not hold it (owner, 13 Dec)", () => {
+  for (const at of ["2026-10-09T03:00:00.000Z", "2026-10-08T10:30:00.000Z"]) {
+    it(`sends at ${at} (night in Toronto and Vancouver)`, async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(at));
+      try {
+        expect(await send()).toEqual({ state: "accepted" });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+});

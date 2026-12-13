@@ -268,6 +268,13 @@ Since Roadmap v1.25 (operator decision D4(2), 2026-10-08), `prospectMayReceiveSm
 - **STOP.** It is phone-wide and terminal, and reaches prospect rows through the inbound route. Since 0208 the sender also re-reads it phone-wide just before texting, so a row created after the STOP is covered; a failed read is `skipped` / `suppression_check_failed`.
 - **Phone validation.** A number that does not normalise is recorded `skipped` / `invalid_phone` and never tried.
 - **The production fence.** Previews and other non-production deployments record `skipped` / `non_production_deployment`.
+- **Quiet hours (owner decision, 13 Dec 2026).** Texts leave only between 8 AM and 9 PM in the studio's own timezone.
+  - Reminders move into the window or are skipped.
+  - A waitlist invitation issued outside the window goes by **email only**, immediately as always. Its text is recorded
+    `skipped` / `quiet_hours` and is never sent later, so the invitation's 48-hour clock is unchanged. A studio with no usable
+    timezone is treated as quiet.
+  - Booking confirmations and waitlist join acknowledgements stay immediate: they answer the client's own action.
+  - A link-free morning text for an invitation still valid is a planned follow-up, not built.
 
 **Accepted residual.** Nobody proves the number reaches the person. A mistyped number, or a join that pairs someone's name and email with a phone the submitter controls, receives the invitation text and its booking link. STOP ends it.
 

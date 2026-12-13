@@ -79,7 +79,7 @@ const sendAll = async (studioId: string) => {
     studio: s as never, client: client as never, manageUrlFor: () => null,
   });
   const invitation = await sendWaitlistInvitationSms({
-    admin: admin(), studio: s, invitationId: "inv-1", invitationUrl: "https://hone.care/invitation/x", sleep: () => Promise.resolve(),
+    admin: admin(), studio: s, invitationId: "inv-1", invitationUrl: "https://hone.care/invitation/x", sleep: () => Promise.resolve(), nowMs: Date.parse("2026-10-08T19:00:00.000Z"),
   });
   const joinAck = await sendWaitlistJoinAckSms({ admin: admin(), studio: s, entryId: "entry-1", sleep: () => Promise.resolve() });
   return { reminder, invitation, joinAck };
