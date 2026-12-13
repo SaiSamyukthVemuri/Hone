@@ -81,6 +81,24 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(db.batches[0].completed_at).toBeTruthy();
     expect(db.batches[0].voided_at).toBeUndefined();
   });
+  it("writes the whole batch when a row contains an impossible birth date and visit date", async () => {
+    const text = [
+      "Client name,Email,Date of birth,Treatment area,Last visit date",
+      "Synthetic One,one@example.test,2023-02-29,Upper lip,31/04/2024",
+      "Synthetic Two,two@example.test,1996-02-29,Chin,2024-10-02",
+    ].join("\n");
+    const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
+    expect(await confirmImportAction(text, "other")).toMatchObject({ ok: true });
+    expect(db.clients).toMatchObject([
+      { date_of_birth: null },
+      { date_of_birth: "1996-02-29" },
+    ]);
+    expect(db.memories).toMatchObject([
+      { occurred_on: null, occurred_on_text: "31/04/2024" },
+      { occurred_on: "2024-10-02", occurred_on_text: null },
+    ]);
+    expect(db.batches[0].completed_at).toBeTruthy();
+  });
   it("when the memory insert fails twice: the batch is voided, the CLIENTS REMAIN, no memories exist, the answer is an error (rollback voids history only)", async () => {
     db.memoryFailures = 2;
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
