@@ -1,5 +1,6 @@
+import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDate } from "@/lib/clients/last-visit";
 import type {
   AreaIntelligence,
   TreatmentIntelligence,
@@ -18,10 +19,8 @@ function Stat({
 }) {
   return (
     <div className="flex flex-col">
-      <span className="text-[11px] uppercase tracking-wider text-neutral-500">
-        {label}
-      </span>
-      <span className="text-sm font-medium tabular-nums">{children}</span>
+      <span className="text-[22px] font-semibold leading-tight tracking-tight text-fg tabular-nums [&:has(>span.text-neutral-400)]:text-sm">{children}</span>
+      <span className="mt-0.5 text-[11px] text-fg-muted">{label}</span>
     </div>
   );
 }
@@ -30,7 +29,7 @@ function num(n: number): string {
   return n.toLocaleString("en-CA");
 }
 
-function AreaCard({ area }: { area: AreaIntelligence }) {
+function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string }) {
   const statsLine = [
     `${area.sessions} ${area.sessions === 1 ? "session" : "sessions"}`,
     area.minutes != null ? `${num(area.minutes)} min` : null,
@@ -48,24 +47,36 @@ function AreaCard({ area }: { area: AreaIntelligence }) {
     .filter(Boolean)
     .join(" · ");
   return (
-    <li className="flex flex-col gap-0.5 py-2.5 text-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-medium">{area.name}</span>
-        <span className="text-xs text-neutral-500">
-          First <FormattedDateTime iso={area.firstTreated} format="date" /> · Last{" "}
-          <FormattedDateTime iso={area.lastTreated} format="date" />
-        </span>
-      </div>
-      <p className="text-neutral-700 dark:text-neutral-300">{statsLine}</p>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Latest recorded setup: {setupLine || <NotRecorded />}
-      </p>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">
-        Commonly recorded reaction:{" "}
-        {area.commonReactionLabel ?? <NotRecorded />}
-      </p>
+    <li className="text-sm">
+      <details className="group" data-testid="intelligence-area">
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0">
+            <span className="block font-medium">{area.name}</span>
+            <span className="block text-xs text-fg-muted">{statsLine}</span>
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-fg-muted">
+            <time dateTime={area.lastTreated}>{formatStudioDate(area.lastTreated, timeZone)}</time>
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 transition-transform group-open:rotate-90 [stroke-linecap:round] [stroke-linejoin:round]">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </span>
+        </summary>
+        <div className="flex flex-col gap-0.5 pb-3">
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            First <time dateTime={area.firstTreated}>{formatStudioDate(area.firstTreated, timeZone)}</time> · Last{" "}
+            <time dateTime={area.lastTreated}>{formatStudioDate(area.lastTreated, timeZone)}</time>
+          </p>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Latest recorded setup: {setupLine || <NotRecorded />}
+          </p>
+          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+            Commonly recorded reaction:{" "}
+            {area.commonReactionLabel ?? <NotRecorded />}
+          </p>
+        </div>
+      </details>
       {area.latestWatchNote && (
-        <p className="text-xs text-blue-900 dark:text-blue-200">
+        <p className="pb-2.5 text-xs text-blue-900 dark:text-blue-200">
           Watch note: {area.latestWatchNote}
         </p>
       )}
@@ -76,22 +87,21 @@ function AreaCard({ area }: { area: AreaIntelligence }) {
 export function TreatmentIntelligenceCard({
   intelligence,
   unavailable,
+  timeZone,
 }: {
   intelligence: TreatmentIntelligence;
   unavailable: boolean;
+  timeZone: string;
 }) {
   const o = intelligence.overall;
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <header>
-        <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-          Treatment Intelligence
-        </h2>
-        <p className="mt-1 text-xs text-neutral-500">
-          Based on recorded treatment areas and session history. Use
-          professional judgment. This summary reflects recorded history only.
-        </p>
-      </header>
+    <section data-testid="profile-treatment-intelligence" className={`${PROFILE_PANEL} flex flex-col gap-4`}>
+      <div className="-mb-4">
+        <ProfilePanelHeading
+          title="Treatment intelligence"
+          description="Based on recorded treatment areas and session history. Use professional judgment. This summary reflects recorded history only."
+        />
+      </div>
 
       {unavailable ? (
         <ClinicalUnavailableNotice testId="treatment-intelligence-unavailable" />
@@ -101,9 +111,9 @@ export function TreatmentIntelligenceCard({
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
             <Stat label="Charted sessions">{o.chartedSessions}</Stat>
-            <Stat label="Treatment areas charted">{o.areasCharted}</Stat>
+            <Stat label="Area records">{o.areasCharted}</Stat>
             <Stat label="Minutes">
               {o.minutes != null ? num(o.minutes) : <NotRecorded />}
             </Stat>
@@ -113,20 +123,6 @@ export function TreatmentIntelligenceCard({
             <Stat label="Hairs/min">
               {o.hairsPerMinute != null ? o.hairsPerMinute : <NotRecorded />}
             </Stat>
-            <Stat label="First treated">
-              {o.firstTreated ? (
-                <FormattedDateTime iso={o.firstTreated} format="date" />
-              ) : (
-                <NotRecorded />
-              )}
-            </Stat>
-            <Stat label="Last treated">
-              {o.lastTreated ? (
-                <FormattedDateTime iso={o.lastTreated} format="date" />
-              ) : (
-                <NotRecorded />
-              )}
-            </Stat>
             <Stat label="Latest tolerance">
               {intelligence.latestToleranceRating != null ? (
                 `${intelligence.latestToleranceRating}/5`
@@ -134,6 +130,21 @@ export function TreatmentIntelligenceCard({
                 <NotRecorded />
               )}
             </Stat>
+          </div>
+
+          <div data-testid="intelligence-treated-range" className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-xs text-fg-muted">
+            <span>
+              First treated{" "}
+              <strong className="font-semibold text-fg">
+                {o.firstTreated ? <time dateTime={o.firstTreated}>{formatStudioDate(o.firstTreated, timeZone)}</time> : <NotRecorded />}
+              </strong>
+            </span>
+            <span>
+              Last treated{" "}
+              <strong className="font-semibold text-fg">
+                {o.lastTreated ? <time dateTime={o.lastTreated}>{formatStudioDate(o.lastTreated, timeZone)}</time> : <NotRecorded />}
+              </strong>
+            </span>
           </div>
 
           <div className="flex flex-col gap-1 text-xs text-neutral-600 dark:text-neutral-400">
@@ -149,12 +160,12 @@ export function TreatmentIntelligenceCard({
 
           {intelligence.areas.length > 0 && (
             <div>
-              <h3 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
-                Areas
+              <h3 className="border-t border-line pt-3 text-[13px] font-semibold text-fg">
+                Treatment areas
               </h3>
               <ul className="mt-1 flex flex-col divide-y divide-neutral-200 dark:divide-neutral-800">
                 {intelligence.areas.map((a) => (
-                  <AreaCard key={a.name.toLowerCase()} area={a} />
+                  <AreaCard key={a.name.toLowerCase()} area={a} timeZone={timeZone} />
                 ))}
               </ul>
             </div>

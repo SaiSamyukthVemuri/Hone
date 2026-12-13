@@ -172,6 +172,7 @@ export const BROWSER_GROUPS = {
       "owner-practice-capacity.spec.ts",
       "owner-only-catalog-edit.spec.ts",
       "client-profile-feedback.spec.ts",
+      "client-profile-design.spec.ts",
       "statements-month-navigation.spec.ts",
       "print-layout.spec.ts",
       "authenticated-route-error-containment.spec.ts",
