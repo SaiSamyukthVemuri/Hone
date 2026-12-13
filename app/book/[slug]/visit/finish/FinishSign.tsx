@@ -67,9 +67,10 @@ export function FinishSign({
     fd.set("accuracy_confirmed", "true");
     fd.set("policy_accepted", "true");
     if (notes.trim()) fd.set("notes", notes.trim());
-    if (intakeReady) {
+    if (intakeReady && intake?.ok) {
       fd.set("intake_responses", JSON.stringify(intakeReady.responses));
       if (intakeReady.expectedRevision) fd.set("intake_revision", intakeReady.expectedRevision);
+      fd.set("intake_token", intake.token);
     }
     for (const c of consents) {
       fd.append("template", `${c.id}:${c.templateHash}`);

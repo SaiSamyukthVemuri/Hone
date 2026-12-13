@@ -8,8 +8,8 @@ import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { loadOpenHold } from "@/lib/booking/holds";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { finishBooking } from "@/lib/booking/finish-booking";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
-import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { verifyIntakeToken } from "@/lib/intake/tokens";
+import { INTAKE_CONFLICT } from "@/lib/intake/revision";
 import { submitIntakeAction } from "@/app/intake/[token]/actions";
 import { bookAnotherAppointmentAction, type PortalRebookResult } from "@/app/portal/rebook-actions";
 
@@ -56,6 +56,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
   );
   const intakeResponses = parseResponses(formData.get("intake_responses"));
   const intakeRevision = (formData.get("intake_revision") ?? "").toString() || null;
+  const intakeToken = formData.get("intake_token");
   const hdrs = await headers();
 
   return finishBooking(
@@ -63,10 +64,18 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
     {
       loadSteps: () => loadPendingBookingSteps(studioId, clientId),
       submitIntake: async () => {
-        const issued = await ensureIntakeForClient({ studioId, clientId, appOrigin: getRequiredAppOrigin() });
-        const token = issued?.url.split("/intake/")[1] ?? "";
-        if (!token) return { ok: false, error: "Your intake couldn't be saved. Please try again." };
-        const r = await submitIntakeAction({ token, expectedRevision: intakeRevision, responses: intakeResponses ?? {} });
+        if (typeof intakeToken !== "string") return { ok: false, error: INTAKE_CONFLICT };
+        const proof = verifyIntakeToken(intakeToken);
+        if (!proof.ok) return { ok: false, error: INTAKE_CONFLICT };
+        const { data: current, error } = await admin.from("client_intake_forms")
+          .select("id, status").eq("studio_id", studioId).eq("client_id", clientId)
+          .is("deleted_at", null).order("created_at", { ascending: false }).order("id", { ascending: false })
+          .limit(1).maybeSingle();
+        if (error) return { ok: false, error: "Your intake couldn't be saved. Please try again." };
+        if (current?.id !== proof.intake_id || current.status !== "in_progress") {
+          return { ok: false, error: INTAKE_CONFLICT };
+        }
+        const r = await submitIntakeAction({ token: intakeToken, expectedRevision: intakeRevision, responses: intakeResponses ?? {} });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
       },
       sign: async (owed) => {
