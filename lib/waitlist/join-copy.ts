@@ -46,7 +46,7 @@ export function joinCollectionNotice(collectsSmsConsent: boolean): string {
   const fields = collectsSmsConsent
     ? "your name, email, mobile number, treatment areas, availability, and whether you agreed to text messages"
     : "your name, email, mobile number, treatment areas, and availability";
-  return `use the details you enter here — ${fields} — to manage this waitlist and contact you about availability.`;
+  return `use the details you enter here, ${fields}, to manage this waitlist and contact you about availability.`;
 }
 
 export const JOIN_COLLECTION_NOTICE = joinCollectionNotice(true);

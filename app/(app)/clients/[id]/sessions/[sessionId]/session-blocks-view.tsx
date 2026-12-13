@@ -1,5 +1,7 @@
 "use client";
 
+import { useChartRailRequest } from "./chart-rail";
+import { useChartingView } from "@/components/charting-view-context";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
 import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
@@ -13,6 +15,7 @@ import type {
   SessionBlockArea,
 } from "@/lib/types/database";
 import { resolveBlockAreas, formatAreaLabel } from "@/lib/sessions/block-areas";
+import { displayArea } from "@/lib/sessions/display-area";
 import type {
   SessionBlockWithEntries,
   TreatmentParams,
@@ -58,7 +61,7 @@ function areaTitle(
       placeholder: false,
     };
   }
-  const area = block.primary_area?.trim();
+  const area = displayArea(block.primary_area?.trim() ?? "");
   if (area && area.length > 0) {
     const extras: string[] = [];
     if (block.side && block.side !== "n/a") {
@@ -114,8 +117,37 @@ export function SessionBlocksView({
   probeLotInventory = [],
   autoEditBlockId = null,
 }: Props) {
-  const [adding, setAdding] = useState(false);
+  const view = useChartingView();
+  const [adding, setAdding] = useState(() => view === "new" && blocks.length === 0);
+  const [seenView, setSeenView] = useState(view);
+  if (seenView !== view) {
+    setSeenView(view);
+    if (view === "new" && blocks.length === 0) setAdding(true);
+  }
+  const railRequest = useChartRailRequest();
+  const [seenRail, setSeenRail] = useState(railRequest?.n ?? 0);
+  const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  if (railRequest && railRequest.n !== seenRail) {
+    setSeenRail(railRequest.n);
+    if (!adding) {
+      setReuseFrom(railRequest.kind === "reuse" ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
+      setFormKey((k) => k + 1);
+      setAdding(true);
+    }
+  }
+  const [wasAdding, setWasAdding] = useState(adding);
+  if (wasAdding !== adding) {
+    setWasAdding(adding);
+    if (!adding) setReuseFrom(null);
+  }
+  useEffect(() => {
+    if (seenRail === 0) return;
+    document.getElementById("new-settings-block")?.scrollIntoView({ block: "start" });
+  }, [seenRail]);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
+  const reuseDeviceId = reuseFrom?.studio_machine_id ?? null;
+  const reuseReadings = reuseFrom && reuseDeviceId ? nativeReadings[reuseFrom.id] : null;
   const pendingConversions = pendingMultiplexConversions(blocks);
 
   useEffect(() => {
@@ -167,8 +199,16 @@ export function SessionBlocksView({
         </section>
       )}
 
+      {adding && <div id="new-settings-block" className="scroll-mt-28" aria-hidden="true" />}
       {adding ? (
         <BlockSetupForm
+          key={formKey}
+          copyFrom={reuseFrom}
+          copyFromSetup={reuseDeviceId ? {
+            readings: reuseReadings?.readings ?? [],
+            unavailable: reuseReadings?.unavailable ?? true,
+            unitName: nativeUnitNames[reuseDeviceId] ?? null,
+          } : undefined}
           sessionId={sessionId}
           clientId={clientId}
           previousBlock={previousBlock}
@@ -253,18 +293,19 @@ function BlockSection({
     [block],
   );
 
+  const hideFrequency = useChartingView() === "new";
   const paramsLine = useMemo(() => {
     const parts: string[] = [];
     const mLabel = ELECTROLYSIS_MODES.find((m) => m.value === block.mode)?.label;
     if (mLabel) parts.push(mLabel);
     if (block.apilus_modality) parts.push(apilusModalityLabel(block.apilus_modality));
     if (block.energy_level != null) parts.push(`EL ${block.energy_level}`);
-    if (block.machine_frequency) parts.push(block.machine_frequency);
+    if (block.machine_frequency && !hideFrequency) parts.push(block.machine_frequency);
     if (block.minutes_performed != null) {
       parts.push(`${block.minutes_performed} min`);
     }
     return parts.join(" · ");
-  }, [block]);
+  }, [block, hideFrequency]);
 
   const probeLine = useMemo(() => {
     const lot = block.probe_lot_number?.trim()

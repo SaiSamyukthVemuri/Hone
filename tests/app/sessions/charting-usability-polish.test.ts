@@ -9,10 +9,10 @@ const VIEW = read(`${BASE}/session-blocks-view.tsx`);
 const FORM = read(`${BASE}/block-setup-form.tsx`);
 const SIMPLE = read(`${BASE}/simplified-entry-form.tsx`);
 const LABELS = read("lib/sessions/charting-labels.ts");
-describe("A. collapse the Add settings block by default (no auto-open, no writes to open/cancel)", () => {
-  it("(#1) a zero-block session no longer auto-renders the form; it starts on the compact CTA", () => {
+describe("A. opening the Add settings block by layout (no writes to open/cancel)", () => {
+  it("(#1) a fresh chart starts on the compact CTA in Current view and opens the editor in New view", () => {
     expect(VIEW).not.toMatch(/useState\(blocks\.length === 0\)/);
-    expect(VIEW).toMatch(/const \[adding, setAdding\] = useState\(false\)/);
+    expect(VIEW).toContain('const [adding, setAdding] = useState(() => view === "new" && blocks.length === 0)');
     expect(VIEW).toMatch(/data-testid="add-settings-block-cta"/);
     expect(VIEW).toMatch(/\{adding \? \(\s*\n?\s*<BlockSetupForm/);
   });

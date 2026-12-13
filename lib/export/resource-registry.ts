@@ -266,6 +266,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "probe_label",
       "pulse_delay_seconds",
       "deleted_at",
+      "block_areas_label",
     ],
     includedColumns: [
       "id",
@@ -305,7 +306,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     derivedHeaders: {
       block_primary_area: "session_blocks.primary_area, joined by block_id",
       block_side: "session_blocks.side, joined by block_id",
-      block_areas: "session_block_areas for the block, joined into one label by blockAreasLabel",
+      block_areas: "session_block_areas for the block as stored (for example Left upper_lip), joined with semicolons",
+      block_areas_label: "the same areas as readable labels (for example Left Upper lip), joined with semicolons; appended last so earlier columns keep their positions",
       block_custom_area_detail: "session_blocks.custom_area_detail, joined by block_id",
       probe_key: "session_blocks.probe_key, joined by block_id",
       probe_brand: "session_blocks.probe_brand, joined by block_id",
@@ -940,6 +942,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Hone operator pilot list (which studios a platform feature is piloted for). Hone's own release configuration, keyed by studio id only; it holds no studio-authored content.",
   },
+  studio_front_desk_seats: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone operator grants of Front Desk receptionist seats (capacity, a short operator reason, expiry, revocation). Hone's own release and entitlement configuration, keyed by studio id; it holds no studio-authored content and no client data.",
+  },
   admin_action_events: {
     kind: "excluded",
     category: "platform",
@@ -1066,7 +1074,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ticket: "TRUTH-01B",
     tier: 1,
     reason:
-      "Folded into electrolysis_entries.csv as a semicolon-joined block_areas label, which is lossy and cannot be parsed back into rows.",
+      "Folded into electrolysis_entries.csv as two semicolon-joined columns, block_areas (stored values) and block_areas_label (readable labels). Both are lossy and cannot be parsed back into rows.",
   },
   services: {
     kind: "exported",
@@ -1878,6 +1886,34 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "One row recording Hone's last email delivery-event recovery sweep, live since migration 0215 (DELIVERY-VISIBILITY-01). Platform scheduler health, holding no studio data.",
   },
+  hone_billing_events: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Migration 0387 (paid studio signup). One text id per Stripe billing event Hone has already handled, kept only so a replayed webhook is applied once. It holds no studio, client or owner data and no provider payload, and no API role can read it.",
+  },
+  hone_renewal_invoices: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migrations 0387 and 0389 (paid studio signup). Hone's own record of each subscription renewal invoice for a studio's paid plan: the provider invoice id, the failure and settlement instants, whether it was paid, and the former subscription id after a plan change. It holds no client data. Whether the owner receives their own Hone invoice history in the export (rather than through the billing portal), and in what form, is decided with the other operational records. It is not exported yet, and the provider ids must not be dumped raw.",
+  },
+  hone_signup_attempts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migrations 0387 to 0389 (paid studio signup). The owner's own signup and subscription record with Hone: the chosen plan, the owner and studio names and the owner's email, the provider customer, subscription and checkout ids, the paid, canceled and pending-change state and the seat revision. It holds no client data. Whether and how the owner gets this record in the export is decided with the other operational records; it is not exported yet, and the provider ids must not be dumped raw.",
+  },
+  hone_subscription_notices: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Migrations 0387 and 0389 (paid studio signup). Hone's own queue state for the subscription receipt, warning and pause emails: the invoice id, the kind, retry and lease instants, the send time and a payload hash. It holds no message body, no client data and no address, and no API role can read it.",
+  },
   machine_profile_field_contract: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1897,6 +1933,24 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "Hone's own operator-alert state for its sales leads, live since migration 0213 (LEAD-ALERT-01): one row per demo_requests or waitlist lead, holding only the alert's status, attempt count, lease and provider message id. The leads it points at are platform records excluded above, and the table carries no studio_id, so it is no studio's content.",
+  },
+  studio_signup_alerts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator-alert state for new studios (migration 0413): one row per studio saying whether Hone's internal signup email was sent, with its attempt count, timestamps and a random provider idempotency key. It is about the studio, not by or for it: it holds no client, clinical or studio-authored data, and no API role can read it, so it is no studio's content.",
+  },
+  studio_welcome_emails: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own delivery state for the one \"Welcome to Hone\" email it sends a new studio's owner (migration 0430): one row per studio with the plan, whether the studio was paid for or made by Hone's operator, the send status, attempt count, timestamps and a random provider idempotency key. No message, address or client content, and no API role can read it. It is Hone's record of its own email, not data the studio created.",
+  },
+  studio_booking_page_reviews: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator review state for a self-serve studio's public booking page (migration 0437): one row per paid self-serve studio, with when Hone's operator reviewed the page and which operator did. While it is unreviewed the page is marked noindex. It holds no client, clinical or studio-authored data, only the service role can read it, and the reviewer is Hone staff, so it is Hone's record about the studio, not data the studio created.",
   },
   studio_machines: {
     kind: "pending",

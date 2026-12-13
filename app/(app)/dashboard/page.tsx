@@ -1,3 +1,4 @@
+import { StaffWelcome } from "@/components/onboarding/staff-welcome";
 import { Suspense } from "react";
 import { SummaryStrip } from "./summary-strip";
 import { dashboardRebookCalendarHref } from "@/lib/calendar/dashboard-rebook";
@@ -199,7 +200,7 @@ const DAY_NAV_DIVIDE = " border-l border-neutral-300 dark:border-neutral-700";
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[] }>;
+  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[]; setup?: string }>;
 }) {
   const sp = await searchParams;
   const period: ReportingPeriod = isReportingPeriod(sp.period)
@@ -236,7 +237,7 @@ export default async function DashboardPage({
           ]);
           const model = buildOnboardingModel(signals, toPersisted(row));
 
-          const initialOpen = !model.dismissed && !model.isComplete;
+          const initialOpen = !model.isComplete && (!model.dismissed || sp.setup === "resume");
           return { model, initialOpen };
         })()
       : Promise.resolve(null),
@@ -546,7 +547,7 @@ export default async function DashboardPage({
   return (
     <div className="flex flex-col gap-10">
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] lg:items-start">
-      <header className="flex flex-wrap items-center justify-between gap-3 [--color-accent:#4d405b] [--color-accent-hover:#41354e] [--color-accent-active:#372d43] lg:order-first lg:col-span-2">
+      <header className="flex flex-wrap items-center justify-between gap-3 lg:order-first lg:col-span-2">
         <div className="flex min-w-0 flex-col gap-1">
           <SectionLabel as="p">
             {localWeekdayDate(renderNow, studio.timezone)}
@@ -565,11 +566,15 @@ export default async function DashboardPage({
         </Link>
       </header>
 
+      {practitioner.role === "practitioner" && <StaffWelcome role="practitioner" membershipId={practitioner.id} />}
+
       {onboarding && (
         <div className="min-w-0 lg:col-span-2">
           <OnboardingSurface
             model={onboarding.model}
             initialOpen={onboarding.initialOpen}
+            studioName={studio.name}
+            ownerName={practitioner.display_name ?? ""}
           />
         </div>
       )}

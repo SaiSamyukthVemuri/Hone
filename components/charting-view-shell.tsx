@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useContext, type ReactNode } from "react";
 import { setChartingViewAction } from "@/app/(app)/charting-view-actions";
 import { useChartingViewPreference } from "@/components/use-charting-view-preference";
@@ -19,6 +20,7 @@ export function ChartingViewShell({
 }) {
   const state = useChartingViewPreference(initialView, setChartingViewAction);
   const isNew = state.view === "new";
+  const withSummary = isNew && summary != null;
   return (
     <ChartingViewContext.Provider value={state}>
       <ChartingVisitDraftProvider>
@@ -26,12 +28,12 @@ export function ChartingViewShell({
       <div
         data-testid="charting-view-root"
         data-charting-view={state.view}
-        className={isNew ? "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8" : undefined}
+        className={withSummary ? "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8" : undefined}
       >
         <div data-testid="charting-view-content" className="min-w-0">
           {children}
         </div>
-        {isNew ? (
+        {withSummary ? (
           <aside
             data-testid="charting-view-summary"
             aria-label="This visit"
@@ -85,7 +87,7 @@ export const VISIT_STEPS: ReadonlyArray<{ label: string; optional?: boolean }> =
   { label: "Choose areas" },
   { label: "Enter settings" },
   { label: "Record response", optional: true },
-  { label: "Review & finish" },
+  { label: "Visit documentation" },
   { label: "Session payment" },
 ];
 
@@ -141,12 +143,12 @@ export function ChartingVisitSummary({
         {!laser ? (
           <div>
             <dt className={label}>Areas in draft</dt>
-            <dd data-testid="visit-summary-draft-areas">{draft.draftAreas.length > 0 ? draft.draftAreas.join(", ") : "None selected"}</dd>
+            <dd data-testid="visit-summary-draft-areas">{draft.draftAreas.length > 0 ? draft.draftAreas.map(displayArea).join(", ") : "None selected"}</dd>
           </div>
         ) : null}
         <div>
           <dt className={label}>{laser ? "Zones treated" : "Areas treated"}</dt>
-          <dd>{areas.length > 0 ? areas.join(", ") : "None saved yet"}</dd>
+          <dd>{areas.length > 0 ? areas.map(displayArea).join(", ") : "None saved yet"}</dd>
         </div>
         <div>
           <dt className={label}>{laser ? "Passes saved" : "Saved blocks"}</dt>

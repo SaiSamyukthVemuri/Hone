@@ -10,7 +10,7 @@ function isPreviewOrDev(): boolean {
 }
 
 function liveModeExplicitlyEnabled(): boolean {
-  return process.env.STRIPE_ALLOW_LIVE_MODE === "true";
+  return process.env.KAPPA_OWNER_ACCEPTANCE !== "true" && process.env.STRIPE_ALLOW_LIVE_MODE === "true";
 }
 
 export function resolveStripePublishableKey(platform: StripePlatform): PublishableKeyResolution {

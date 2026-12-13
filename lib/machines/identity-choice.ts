@@ -53,7 +53,7 @@ export async function checkIdentityChoice(
   if (devices.length === 0 && inventorySource === "unreadable") {
     return { ok: false, error: UNREADABLE_INVENTORY, reason: "unreadable" };
   }
-  const checked = checkDeviceChoice(scope, choice.deviceId, choice.modeKey, devices, catalogueForRuntime());
+  const checked = checkDeviceChoice(scope, choice.deviceId, choice.modeKey, devices, catalogueForRuntime(process.env, scope.studioId));
   if (!checked.ok) {
     const availability =
       checked.code === "device_retired" || checked.code === "unknown_device" || checked.code === "cross_studio_device";

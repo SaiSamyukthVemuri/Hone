@@ -1,5 +1,12 @@
 import { PULSE_COUNT_DEFAULT, PULSE_DELAY_DEFAULT } from "@/lib/constants";
 import type { GroupSubmission } from "@/lib/machines/setting-groups";
+import type { RecordedReading } from "@/lib/machines/machine-queries";
+
+export type ReusedMachineSetup = {
+  identity: { deviceId: string | null; modeKey: string | null; profileId: string | null } | null;
+  unitName: string | null;
+  readings: readonly RecordedReading[];
+};
 
 export type PendingSetupIdentity = {
   deviceId: string;
@@ -20,13 +27,13 @@ export const IDENTITY_CHANGED =
   "have to be read off the machine again before they can be recorded.";
 
 export const INITIAL_SAVE_UNRESOLVED =
-  "The connection failed, so whether this treatment area was saved is not " +
-  "known — it may have been. Press Save again without changing anything: " +
+  "Save status is not known. This treatment area may have been saved. " +
+  "Press Save again without changing anything: " +
   "this save carries a retry key, so if it did save you will get that same " +
   "area back rather than a second copy of it.";
 
 export const INITIAL_SAVE_ALREADY_SAVED =
-  "This treatment area was already saved — the connection dropped before the " +
+  "This treatment area was already saved. The connection dropped before the " +
   "confirmation reached you, but the save itself completed. It is on the " +
   "chart below, and nothing was duplicated.";
 
@@ -38,7 +45,7 @@ export const INITIAL_SAVE_RESUME_UNKNOWN =
 export const INITIAL_SAVE_RESUME_NEEDS_SETTINGS =
   "The machine settings for this area were entered before the page reloaded, " +
   "so they are not on screen any more. Re-enter them to save this area, or " +
-  "close this form to abandon it — the area may already be on the chart " +
+  "close this form to abandon it. The area may already be on the chart " +
   "below, so check there before adding another.";
 
 export const SETUP_GROUPS_MOVED =

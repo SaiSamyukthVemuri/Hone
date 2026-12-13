@@ -152,7 +152,7 @@ describe("NC4/NC9 — an absence has no coercion route to a number", () => {
     ]);
   });
 
-  it("no figure is rendered as a bare dash or an em dash placeholder", () => {
+  it("no figure is rendered as a bare dash or N/A placeholder", () => {
     expect(CODE.spine).not.toMatch(/>\s*[-—–]\s*</);
   });
 

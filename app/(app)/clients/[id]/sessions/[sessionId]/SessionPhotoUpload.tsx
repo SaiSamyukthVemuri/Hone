@@ -1,0 +1,108 @@
+"use client";
+
+import { useState, type ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
+import { uploadTreatmentImageAction } from "@/app/(app)/clients/[id]/images/actions";
+import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
+import {
+  runUploadBatch,
+  selectUploads,
+  type SelectedUpload,
+  type UploadCallResult,
+  type UploadFileResult,
+} from "@/lib/images/upload-batch";
+
+export async function uploadSessionPhotos({ files, clientId, sessionId, upload, makeId, onProgress }: {
+  files: readonly File[] | readonly SelectedUpload[];
+  clientId: string;
+  sessionId: string;
+  upload: (fd: FormData) => Promise<UploadCallResult>;
+  makeId: () => string;
+  onProgress?: (results: UploadFileResult[]) => void;
+}) {
+  const selected: SelectedUpload[] = files.map((f) => ("uploadId" in f ? f : selectUploads([f], makeId)[0]));
+  return runUploadBatch({
+    files: selected,
+    validate: validateTreatmentImageUpload,
+    upload: (file) => {
+      const fd = new FormData();
+      fd.set("clientId", clientId);
+      fd.set("sessionId", sessionId);
+      fd.set("uploadId", file.uploadId);
+      fd.set("file", file.file);
+      return upload(fd);
+    },
+    onProgress,
+  });
+}
+
+export function SessionPhotoUpload({ clientId, sessionId }: {
+  clientId: string;
+  sessionId: string;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState<UploadFileResult[]>([]);
+  const [retry, setRetry] = useState<SelectedUpload[]>([]);
+
+  async function send(files: readonly File[] | readonly SelectedUpload[]) {
+    if (files.length === 0 || busy) return;
+    setBusy(true);
+    const outcome = await uploadSessionPhotos({
+      files, clientId, sessionId,
+      upload: uploadTreatmentImageAction,
+      makeId: () => crypto.randomUUID(),
+      onProgress: setResults,
+    });
+    setBusy(false);
+    setRetry(outcome.retry);
+    if (outcome.anyUploaded) router.refresh();
+  }
+
+  function onPick(e: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    void send(files);
+  }
+
+  return (
+    <div data-testid="session-photo-upload" className="flex w-full flex-col gap-3">
+      <div>
+        <h2>Session photos</h2>
+        <p>Add treatment photos taken during this visit.</p>
+      </div>
+      <div data-dropzone="" className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <strong>Add treatment photos</strong>
+          <p>Choose images from your device. JPG, PNG, WebP, up to 15 MB each.</p>
+        </div>
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 dark:bg-white dark:text-neutral-900">
+          <span aria-hidden="true">+</span>
+          {busy ? "Uploading…" : "Upload photos"}
+          <input
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            disabled={busy}
+            onChange={onPick}
+          />
+        </label>
+      </div>
+      {results.length > 0 && (
+        <ul role="status" className="flex flex-col gap-1 text-xs">
+          {results.map((r, i) => (
+            <li key={`${r.name}:${i}`}>
+              {r.name}: {r.status === "uploaded" ? "uploaded" : r.status === "failed" ? (r.error ?? "failed") : r.status === "uploading" ? "uploading…" : "waiting"}
+            </li>
+          ))}
+        </ul>
+      )}
+      {retry.length > 0 && !busy && (
+        <button type="button" onClick={() => void send(retry)} className="self-start text-sm font-medium underline">
+          Retry {retry.length === 1 ? "1 photo" : `${retry.length} photos`}
+        </button>
+      )}
+    </div>
+  );
+}
