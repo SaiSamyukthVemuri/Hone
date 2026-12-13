@@ -25,9 +25,9 @@
 -- treats 'not_ready' as "blocked, nothing charged" and never calls Stripe for it. A new result code would fall through to the
 -- Stripe call in an application that predates it.
 --
--- ORDER: EITHER ORDER IS SAFE. Applying this before the application change ships blocks the second charge with the generic
--- "not in a chargeable state" message. The application change in the same PR explains the refusal, and makes any claim result
--- other than claimed or already_pending a refusal. Recommended order: deploy the application, then apply this migration.
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
+-- Applying this before the application change ships blocks the second charge with the generic "not in a chargeable state"
+-- message. The application change in the same PR explains the refusal and only lets claimed or already_pending reach Stripe.
 --
 -- ROLLBACK. supabase/rollbacks/0477_visit_charge_claim_once.down.sql restores the 0187 body byte for byte and drops the helper.
 -- No data is written by this migration or by its rollback.
