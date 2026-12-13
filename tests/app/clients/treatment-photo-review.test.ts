@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { photoDetailsFromRow } from "@/app/(app)/clients/[id]/images/photo-details";
 
-const upload = vi.hoisted(() => vi.fn(async (_form: FormData) => ({ ok: true })));
+const upload = vi.hoisted(() => vi.fn<(form: FormData) => Promise<{ ok: true }>>().mockResolvedValue({ ok: true }));
 vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({
   uploadTreatmentImageAction: upload,
   getTreatmentImageSignedUrlAction: vi.fn(async () => ({ ok: true, url: "https://storage.invalid/full.jpg" })),
