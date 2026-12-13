@@ -17,7 +17,9 @@ test("retrying a failed sender setup asks for fresh verification and keeps the e
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const render = async (setupResult: PickerActionState) => act(async () => root.render(createElement(TestNumberVerification, { setupResult })));
+  const render = async (setupResult: PickerActionState) => act(async () => {
+    root.render(createElement<{ setupResult: PickerActionState }>(TestNumberVerification, { setupResult }));
+  });
   const fill = async (name: string, value: string) => {
     const input = host.querySelector<HTMLInputElement>(`input[name='${name}']`)!;
     await act(async () => {
