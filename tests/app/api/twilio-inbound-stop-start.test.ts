@@ -300,7 +300,7 @@ describe("a STOP the ledger could not record holds every row with the number (Co
     h.holdError = true;
     const res = await say("STOP", "SMhold2");
     expect(res.status).toBe(500);
-    expect(h.alerts).toEqual([expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold2", held: null, studio_ids: ["s1", "s2"] } })]);
+    expect(h.alerts).toEqual([expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold2", held: null, studio_ids: ["s1", "s2"], fallback_stamp_at: h.stamps[0].sms_opted_out_at } })]);
     noPhone(h.alerts);
   });
   it("the ledger write AND the client scan fail: no silent empty list; the entries are held, 500, and the alert is critical", async () => {
@@ -311,7 +311,7 @@ describe("a STOP the ledger could not record holds every row with the number (Co
     expect(res.status).toBe(500);
     expect(h.holdArgs).toEqual([expect.objectContaining({ p_message_sid: "SMhold3", p_client_ids: [], p_entry_ids: ["p-lifted"] })]);
     expect(h.alerts).toEqual([
-      expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold3", held: 1, studio_ids: ["s1"], client_scan_failed: true } }),
+      expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold3", held: 1, studio_ids: ["s1"], client_scan_failed: true, fallback_stamp_at: h.holdArgs[0].p_held_at } }),
     ]);
     noPhone(h.alerts);
   });
@@ -322,7 +322,7 @@ describe("a STOP the ledger could not record holds every row with the number (Co
     const res = await say("STOP", "SMhold4");
     expect(res.status).toBe(500);
     expect(h.alerts).toEqual([
-      expect.objectContaining({ severity: "critical", safeDetails: { twilio_message_sid: "SMhold4", held: 2, studio_ids: ["s1", "s2"], prospect_scan_failed: true } }),
+      expect.objectContaining({ severity: "critical", safeDetails: { twilio_message_sid: "SMhold4", held: 2, studio_ids: ["s1", "s2"], prospect_scan_failed: true, fallback_stamp_at: h.holdArgs[0].p_held_at } }),
     ]);
     noPhone(h.alerts);
   });
