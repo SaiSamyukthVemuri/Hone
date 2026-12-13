@@ -27,6 +27,10 @@
       "reason": "HON-73 shadow: runs only on pushes to production and logs which heavy jobs the merged PR head already proved; no job needs it and it never runs on a pull request."
     },
     {
+      "name": "lane time budget (unit)",
+      "reason": "The unit lane's test-time budget (PR #2107), split out of validate so a timing red cannot skip the heavy lanes. Not in the ruleset: it blocks a merge only once the operator adds this context to ruleset 24719346 and moves it to required here."
+    },
+    {
       "name": "webkit time inputs (HON-62, not required)",
       "reason": "HON-62 WebKit probe; reports evidence only and no other job needs it."
     }
