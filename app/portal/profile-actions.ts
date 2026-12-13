@@ -11,8 +11,10 @@ export async function saveProfile(revision: string, form: FormData): Promise<{ e
   if (!auth.ok) return { error: auth.error };
   const { session } = auth;
   const edits = parseProfile(form);
-  if (!edits) return { error: "Check the length and characters in each field." };
+  const invalid = "Check the length and characters in each field.";
+  if (!edits) return { error: invalid };
   const conflict = "Your profile changed. Reload the page to review it before saving.";
+  const unavailable = "Your profile could not be saved. Try again later.";
   try {
     const current = await readProfile(session);
     if (!current || current.revision !== revision) return { error: conflict };
@@ -23,8 +25,11 @@ export async function saveProfile(revision: string, form: FormData): Promise<{ e
       p_session: session.id, p_studio: session.studioId, p_client: session.clientId,
       p_expected: current.expected, p_values: edits,
     });
-    if (error) return { error: "Your profile could not be saved. Try again later." };
-    if (data !== true) return { error: conflict };
+    if (error) return { error: unavailable };
+    if (data === "invalid") return { error: invalid };
+    if (data === "stale") return { error: conflict };
+    if (data === "refused") return { error: "Please sign in again." };
+    if (data !== "saved") return { error: unavailable };
     revalidatePath("/portal");
     revalidatePath(`/clients/${session.clientId}`);
     return { error: null, revision: profileRevision(session, edits) };

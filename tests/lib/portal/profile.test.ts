@@ -22,7 +22,7 @@ function form() {
   return data;
 }
 
-function active() {
+function active(outcome = "saved") {
   vi.mocked(requirePortalSessionForAction).mockResolvedValue({ ok:true, session });
   const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url).includes("rpc/")) {
@@ -30,7 +30,7 @@ function active() {
         p_client:"c", p_session:"s", p_studio:"org", p_expected:edits,
         p_values:{ ...edits, preferred_name:"Lee Anne" },
       });
-      return Response.json(true);
+      return Response.json(outcome);
     }
     expect(String(url)).toContain("studio_id=eq.org");
     expect(String(url)).toContain("id=eq.c");
@@ -51,6 +51,20 @@ describe("portal profile", () => {
     data.set("email", "ignored@example.test");
     expect((await saveProfile(revision, data)).error).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it("reports each database outcome as its own result instead of one conflict", async () => {
+    const save = async (outcome: string) => {
+      active(outcome);
+      const data = form();
+      data.set("preferred_name", "Lee Anne");
+      return saveProfile(revision, data);
+    };
+    expect((await save("saved")).error).toBeNull();
+    expect((await save("invalid")).error).toBe("Check the length and characters in each field.");
+    expect((await save("stale")).error).toContain("Reload the page");
+    expect((await save("refused")).error).toBe("Please sign in again.");
+    expect((await save("unexpected")).error).toBe("Your profile could not be saved. Try again later.");
+    expect((await save("true")).error).toBe("Your profile could not be saved. Try again later.");
   });
   it("rejects stale sessions, incomplete forms and unconfirmed preferred name deletion", async () => {
     const fetch = active();

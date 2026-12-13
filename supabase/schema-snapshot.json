@@ -3,7 +3,7 @@
   "migrations": {
     "count": 321,
     "last": "0469_portal_profile_edits.sql",
-    "sha256": "a30c6ba0ff4b66d17b6777cfef6414ee4861903b077042fd874b66e042a3f926"
+    "sha256": "d585c532ef10460e3a8dad08d1e2f980fc8f6eca5be7d55af0a9308730fc60d3"
   },
   "public": {
     "tables": [
