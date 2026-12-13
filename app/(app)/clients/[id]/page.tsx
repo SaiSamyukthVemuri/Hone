@@ -348,7 +348,7 @@ export default async function ClientCheatSheetPage({
 
   const portalPendingTasks = computePortalPendingTasks({
     intakeStatus: intake?.status ?? null,
-    activeConsentTemplates: consentTemplatesAll,
+    activeConsentTemplates: consentTemplatesAll.filter((t) => t.form_type !== "treatment_consent" || t.is_live),
     latestSignatures: consentLatestSignatures,
     portalMessages,
     consentUnavailable: consentTemplatesUnavailable,
@@ -1005,6 +1005,7 @@ export default async function ClientCheatSheetPage({
               title: t.title,
               form_type: t.form_type,
               version: t.version,
+              is_live: t.is_live,
             }))}
           latestSignatures={consentLatestSignatures}
           consentUnavailable={consentTemplatesUnavailable}

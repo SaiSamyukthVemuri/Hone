@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { seedE2eStudio, sql } from "./helpers/seed";
+import { loginAsOwner } from "./helpers/flows";
 const COOKIE_NAME = "hone_portal_session";
 const TITLE_V1 = "Treatment consent";
 const BODY_V1 =
@@ -19,6 +20,7 @@ function canonicalHash(title: string, body: string, version: number): string {
     .digest("hex");
 }
 type SignatureRow = {
+  id: string;
   studio_id: string;
   client_id: string;
   template_id: string;
@@ -26,6 +28,7 @@ type SignatureRow = {
   template_body_snapshot: string;
   template_version: number;
   template_hash: string;
+  signed_at: string;
   signature_name: string;
   response: string;
   response_label_snapshot: string | null;
@@ -90,8 +93,8 @@ async function signaturesFor(
   clientId: string,
 ): Promise<SignatureRow[]> {
   return sql<SignatureRow>(
-    `select studio_id, client_id, template_id, template_title_snapshot,
-            template_body_snapshot, template_version, template_hash,
+    `select id, studio_id, client_id, template_id, template_title_snapshot,
+            template_body_snapshot, template_version, template_hash, signed_at,
             signature_name, response, response_label_snapshot
        from public.client_consent_signatures
       where studio_id = $1 and client_id = $2
@@ -204,5 +207,67 @@ test.describe("portal consent signing integrity (real page, real action)", () =>
     expect(row.response_label_snapshot).toBe(PHOTO_DENY_LABEL);
     expect(row.response_label_snapshot).not.toBe(PHOTO_ACCEPT_LABEL);
     expect(row.signature_name).toBe("Jane Client");
+  });
+  test("D: client and staff see the new required version while the original signed PDF remains available", async ({
+    page, browser, baseURL,
+  }) => {
+    const seed = await seedE2eStudio();
+    const clientId = await seedClient(seed.studioId);
+    const templateId = await seedLiveTemplate(seed.studioId, "treatment_consent", TITLE_V1, BODY_V1);
+    await establishPortalSession(page, seed.studioId, clientId);
+    const staffContext = await browser.newContext({ baseURL });
+    try {
+      const staff = await staffContext.newPage();
+      await loginAsOwner(staff, seed);
+      const staffPath = `/clients/${clientId}?tab=health`;
+      const staffConsent = staff.getByTestId("consent-forms-panel");
+      const sign = async (version: number, versionBody: string, signer: string) => {
+        await openForm(page, TITLE_V1);
+        await expect(page.getByText(`Version ${version}`, { exact: true })).toBeVisible();
+        await expect(page.getByText(versionBody)).toBeVisible();
+        await page.getByLabel("Type your full name to sign").fill(signer);
+        await page.getByRole("checkbox", { name: "I have read and agree to this form." }).check();
+        await page.getByRole("button", { name: "Sign form" }).click();
+      };
+
+      await page.goto("/portal?view=records");
+      await expect(page.getByText("Awaiting signature", { exact: true })).toBeVisible();
+      await staff.goto(staffPath);
+      await expect(staffConsent.getByText("Awaiting signature", { exact: true })).toBeVisible();
+      await sign(1, BODY_V1, "Jane Client");
+      await expect.poll(async () => (await signaturesFor(seed.studioId, clientId)).length).toBe(1);
+      const [original] = await signaturesFor(seed.studioId, clientId);
+      await expect(page.getByText("Signed current version · v1")).toBeVisible();
+
+      await studioEditsTemplate(templateId, BODY_V2);
+      await page.goto("/portal?view=records");
+      await expect(page.getByText("Updated consent required", { exact: true })).toBeVisible();
+      await expect(page.getByText("Signed current version · v1")).toHaveCount(0);
+      const originalDocument = page.getByRole("link", { name: /Download Treatment consent · v1 · accepted .* as PDF/ });
+      await expect(originalDocument).toHaveAttribute("href", `/portal/documents/consent/${original.id}`);
+      await staff.goto(staffPath);
+      await expect(staffConsent.getByText("Updated consent required", { exact: true })).toBeVisible();
+      await expect(staffConsent.getByText(/re-sign needed \(current v2\)/)).toBeVisible();
+
+      await sign(2, BODY_V2, "Jane Client Updated");
+      await expect.poll(async () => (await signaturesFor(seed.studioId, clientId)).length).toBe(2);
+      const [retained, current] = await signaturesFor(seed.studioId, clientId);
+      expect(retained).toEqual(original);
+      expect(current).toMatchObject({
+        template_id: templateId, template_version: 2, template_body_snapshot: BODY_V2,
+        template_hash: canonicalHash(TITLE_V1, BODY_V2, 2), signature_name: "Jane Client Updated",
+      });
+      await expect(page.getByText("Signed current version · v2")).toBeVisible();
+      await expect(page.getByText("Updated consent required", { exact: true })).toHaveCount(0);
+      await expect(originalDocument).toHaveAttribute("href", `/portal/documents/consent/${original.id}`);
+      const pdf = await page.request.get(`/portal/documents/consent/${original.id}`);
+      expect(pdf.ok()).toBe(true);
+      expect(pdf.headers()["content-type"]).toContain("application/pdf");
+      expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+      await staff.goto(staffPath);
+      await expect(staffConsent.getByText("Signed current version", { exact: true })).toBeVisible();
+    } finally {
+      await staffContext.close();
+    }
   });
 });
