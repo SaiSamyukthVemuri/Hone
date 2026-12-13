@@ -366,6 +366,47 @@ describe("SCH-003 reschedule range preserves the original appointment timeline",
     expect(await load()).toEqual({ ok: false, error: "Availability could not be read." });
   });
 });
+it("removes held canonical starts without offering the end of a hold as a new start", async () => {
+  const date = "2026-10-05";
+  scenario.defaults = [{ ...openDay(1), close_time: "12:00" }];
+  const context = {
+    studioId: "studio-1", timezone: "UTC", publicBookingHorizonMonths: 3,
+    bufferMinutes: 0, serviceDurationMinutes: 30,
+  };
+  const admin = createAdminClient();
+  const baseline = await loadPublicSlotsByDate(admin, context, [date]);
+  expect(baseline.ok).toBe(true);
+  if (!baseline.ok) throw new Error("unreachable");
+  const starts = baseline.byDate[0]?.slots.map((slot) => slot.start);
+  expect(starts).toEqual(["2026-10-05T09:00:00.000Z", "2026-10-05T10:00:00.000Z", "2026-10-05T11:00:00.000Z"]);
+
+  const busy = await loadPublicSlotsByDate(admin, context, [date], new Date(), {
+    blockingHolds: [{
+      starts_at: "2026-10-05T09:00:00Z",
+      ends_at: "2026-10-05T09:30:00Z",
+      source_kind: "booking_hold",
+    }],
+  });
+  expect(busy.ok).toBe(true);
+  if (!busy.ok) throw new Error("unreachable");
+  expect(busy.byDate[0]?.slots.map((slot) => slot.start)).toEqual(starts?.slice(1));
+
+  const buffered = await loadPublicSlotsByDate(admin, { ...context, bufferMinutes: 15 }, [date], new Date(), {
+    blockingHolds: [{
+      starts_at: "2026-10-05T10:40:00Z",
+      ends_at: "2026-10-05T11:00:00Z",
+      source_kind: "booking_hold",
+    }],
+  });
+  expect(buffered.ok).toBe(true);
+  if (!buffered.ok) throw new Error("unreachable");
+  // The ten o'clock candidate runs until 10:45 with its buffer. The eleven
+  // o'clock candidate may start exactly at the end of the hold's buffer.
+  expect(buffered.byDate[0]?.slots.map((slot) => slot.start)).toEqual([
+    "2026-10-05T09:00:00.000Z", "2026-10-05T11:00:00.000Z",
+  ]);
+});
+
 describe("a studio with no open weekday is an ANSWER, a failed read is not", () => {
   const dates = range("2026-10-05", "2026-10-07");
   it("every weekday closed, with an active service: not ok, and named as no open days", async () => {

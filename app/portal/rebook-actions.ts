@@ -363,7 +363,7 @@ export async function loadPortalVisitWeekAction(params: {
     },
     dates,
     new Date(),
-    { extraReservations: busy.rows },
+    { blockingHolds: busy.rows },
   );
   if (!range.ok) {
     logRebookError("portal_visit_week_read_failed", { studioId: studio.id });
@@ -590,6 +590,9 @@ export async function bookAnotherAppointmentAction(
         code: failureCode(rpcErr, commandResult),
       });
       return refuse("slot_taken", PORTAL_REBOOK_SLOT_TAKEN);
+    }
+    if (commandResult === "new_client_admission_refused") {
+      return refuse("new_clients_closed", PORTAL_BOOKING_NEW_CLIENTS_CLOSED);
     }
     if (commandResult === "hold_expired" || commandResult === "hold_released" || commandResult === "hold_consumed" || commandResult === "hold_not_found") {
       return refuse("hold_expired", PORTAL_BOOKING_HOLD_EXPIRED);

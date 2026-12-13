@@ -298,10 +298,11 @@ begin
 end;
 $$;
 
--- Outcomes: hold_not_found, hold_released, hold_consumed, hold_expired, steps_pending
--- (the hold stays open; the steps are re-checked here under the studio lock), or the
--- result of create_public_appointment_v2. A refusal releases the hold; a
--- 23P01 or HB001 raised by the command rolls everything back.
+-- Outcomes: hold_not_found, hold_released, hold_consumed, hold_expired,
+-- steps_pending, new_client_admission_refused, or the result of create_public_appointment_v2.
+-- The hold stays open when required steps are pending or first-visit admission is closed.
+-- Both are checked under the studio lock. A refusal from the appointment command releases
+-- the hold; 23P01 or HB001 raised by that command rolls everything back.
 create function public.confirm_public_booking_hold(
   p_hold_id uuid,
   p_client_id uuid,
@@ -322,6 +323,7 @@ declare
   v_hold public.public_booking_holds%rowtype;
   v_row record;
   v_enabled boolean;
+  v_mode text;
   v_first_booking boolean := false;
   v_sms_consent_at timestamptz;
 begin
@@ -330,7 +332,8 @@ begin
   if not found then
     return query select 'hold_not_found'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz, null::timestamptz; return;
   end if;
-  select s.booking_steps_v6_enabled into v_enabled from public.studios s where s.id = v_studio for update;
+  select s.booking_steps_v6_enabled, s.new_client_admission_mode into v_enabled, v_mode
+    from public.studios s where s.id = v_studio for update;
   perform public.acquire_studio_capacity_lock(v_studio);
 
   select * into v_hold from public.public_booking_holds h where h.id = p_hold_id for update;
@@ -350,11 +353,13 @@ begin
     return query select 'steps_pending'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz, null::timestamptz; return;
   end if;
 
-  if v_enabled and (p_referral_source is not null or p_first_visit_sms_phone is not null or p_first_visit_marketing_consent is not null) then
-    select c.awaiting_first_booking into v_first_booking from public.clients c
-     where c.id = v_hold.client_id and c.studio_id = v_studio and c.archived_at is null
-     for update;
+  select c.awaiting_first_booking into v_first_booking from public.clients c
+   where c.id = v_hold.client_id and c.studio_id = v_studio and c.archived_at is null
+   for update;
+  if v_first_booking and v_mode is distinct from 'open' then
+    return query select 'new_client_admission_refused'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz, null::timestamptz; return;
   end if;
+  v_first_booking := v_enabled and v_first_booking;
 
   update public.public_booking_holds h set consumed_at = now() where h.id = p_hold_id;
 

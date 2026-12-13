@@ -40,6 +40,7 @@ export function VisitBooking({
   const [weekStart, setWeekStart] = useState(today);
   const [availability, setAvailability] = useState<{
     serviceId: string;
+    weekStart: string;
     result: PortalVisitWeekResult;
   } | null>(null);
   const [date, setDate] = useState(today);
@@ -55,7 +56,7 @@ export function VisitBooking({
     startLoading(async () => {
       const r = await loadPortalVisitWeekAction({ serviceId, weekStart });
       if (!live) return;
-      setAvailability({ serviceId, result: r });
+      setAvailability({ serviceId, weekStart, result: r });
       if (!r.ok) {
         setError(r.error);
         return;
@@ -69,12 +70,21 @@ export function VisitBooking({
   }, [serviceId, weekStart, reload]);
 
   const service = services.find((s) => s.id === serviceId) ?? null;
-  const result = availability?.serviceId === serviceId ? availability.result : null;
+  const result = availability?.serviceId === serviceId && availability.weekStart === weekStart
+    ? availability.result
+    : null;
   const days = result?.ok ? result.days : result ? [] : null;
   const slots = days?.find((d) => d.date === date)?.slots ?? [];
 
+  function changeWeek(next: string) {
+    setWeekStart(next);
+    setDate(next);
+    setPicked(null);
+    setError(null);
+  }
+
   function reserve() {
-    if (!picked || !service) return;
+    if (!picked || !service || holding) return;
     setError(null);
     const fd = new FormData();
     fd.set("serviceId", service.id);
@@ -135,13 +145,13 @@ export function VisitBooking({
       <StepCard eyebrow="02 · Availability" title="Choose a time">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Button size="sm" aria-label="Previous week" disabled={weekStart <= today || loading} onClick={() => setWeekStart(addDays(weekStart, -7) < today ? today : addDays(weekStart, -7))}>
+            <Button size="sm" aria-label="Previous week" disabled={weekStart <= today || loading} onClick={() => changeWeek(addDays(weekStart, -7) < today ? today : addDays(weekStart, -7))}>
               ‹
             </Button>
             <strong className="text-sm">
               {dayParts(weekStart).long.split(",")[1]?.trim()} to {dayParts(addDays(weekStart, 6)).long.split(",")[1]?.trim()}
             </strong>
-            <Button size="sm" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate || loading} onClick={() => setWeekStart(addDays(weekStart, 7))}>
+            <Button size="sm" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate || loading} onClick={() => changeWeek(addDays(weekStart, 7))}>
               ›
             </Button>
           </div>

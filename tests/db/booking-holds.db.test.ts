@@ -37,7 +37,7 @@ const hold = (clientId: string, start: string, q: (t: string, p: unknown[]) => P
 const confirm = (holdId: string, clientId: string) =>
   adminQuery(`select * from public.confirm_public_booking_hold($1,$2,$3,null,null)`, [holdId, clientId, hash64()]).then((r) => r.rows[0] as { result: string; appointment_id: string | null });
 
-async function setAdmissionMode(mode: "open" | "closed") {
+async function setAdmissionMode(mode: "open" | "closed" | "waitlist") {
   await adminTx(async (q) => {
     await q("select set_config('hone.admission_mode_studio_id', $1, true)", [B.studioId]);
     await q(`update public.studios set new_client_admission_mode = $2, new_client_admission_mode_set_at = now() where id = $1`, [B.studioId, mode]);
@@ -207,6 +207,35 @@ describe("holds", () => {
     expect((await confirm(h2.hold_id!, otherClient)).result).toBe("time_unavailable");
     const released = await adminQuery(`select released_at is not null r, consumed_at is null c from public.public_booking_holds where id=$1`, [h2.hold_id]);
     expect(released.rows[0]).toEqual({ r: true, c: true });
+  });
+
+  it.each(["closed", "waitlist"] as const)("re-checks first-visit admission when the studio switches to %s after placing a hold", async (mode) => {
+    await adminQuery(`update public.clients set awaiting_first_booking = true where id = $1`, [B.clientId]);
+    const first = await hold(B.clientId, startsAt(5, 10));
+    const returning = await hold(otherClient, startsAt(5, 14));
+    expect(first.result).toBe("created");
+    expect(returning.result).toBe("created");
+
+    await setAdmissionMode(mode);
+    expect(await confirm(first.hold_id!, B.clientId)).toMatchObject({
+      result: "new_client_admission_refused",
+      appointment_id: null,
+    });
+    const row = await adminQuery(
+      `select consumed_at, released_at, appointment_id from public.public_booking_holds where id = $1`,
+      [first.hold_id],
+    );
+    expect(row.rows).toEqual([{ consumed_at: null, released_at: null, appointment_id: null }]);
+    const firstVisits = await adminQuery(
+      `select id from public.appointments where studio_id = $1 and client_id = $2`,
+      [B.studioId, B.clientId],
+    );
+    expect(firstVisits.rows).toEqual([]);
+    expect((await confirm(returning.hold_id!, otherClient)).result).toBe("created");
+
+    await setAdmissionMode("open");
+    expect((await confirm(first.hold_id!, B.clientId)).result).toBe("created");
+    expect((await confirm(first.hold_id!, B.clientId)).result).toBe("hold_consumed");
   });
 
   it("re-checks the required steps inside the confirm command: no intake, or a consent that went live, keeps the hold open and books nothing", async () => {
