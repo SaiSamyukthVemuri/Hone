@@ -62,7 +62,7 @@ async function storedView(email: string): Promise<string | null> {
   const rows = await sql<{ v: string | null }>(`select raw_user_meta_data->>'charting_view' as v from auth.users where email = $1`, [email]);
   return rows[0]?.v ?? null;
 }
-test("the switch: Current by default, steps and summary only in New, unsaved values and DOM nodes survive, one record saves from either view, the choice is remembered", async ({ page }, testInfo) => {
+test("the switch preserves the draft and remembers Focus, with payment details collapsed", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
   await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -111,14 +111,25 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     await expectTouchFloorAndNoOverflow(page, "new, block form open");
     await shot(page, testInfo, "2-new-after-switch-unsaved-kept");
   });
-  await test.step("New view shows steps 1-5 in order and the read-only This visit summary", async () => {
-    for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
-    await expect(page.getByTestId("charting-view-summary")).toBeVisible();
+  await test.step("New view shows one column, no This visit rail, and offers payment details on demand", async () => {
+    for (const n of [1, 2, 3, 4]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
+    await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
+    await expect(page.getByTestId("focus-action-row")).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
+    const paymentDetails = page.locator("#session-payment details").first();
+    const paymentSummary = paymentDetails.locator("summary").first();
+    await expect(paymentSummary).toHaveText("Payment details");
+    const paymentStep = page.getByTestId("new-view-step-5");
+    await expect(paymentStep).toBeAttached();
+    await expect(paymentStep).toBeHidden();
+    await paymentSummary.click();
+    await expect(paymentStep).toBeVisible();
     await expectNoHorizontalOverflow(page);
     const ys = await Promise.all([1, 2, 3, 4, 5].map(async (n) => (await page.getByTestId(`new-view-step-${n}`).boundingBox())!.y));
     expect([...ys].sort((a, b) => a - b)).toEqual(ys);
-    await shot(page, testInfo, "3-new-steps-and-summary");
+    await paymentSummary.click();
+    await expect(paymentStep).toBeHidden();
+    await shot(page, testInfo, "3-new-steps-focus");
   });
   await test.step("the choice is remembered: stored for the user, and still New after a reload", async () => {
     await expect.poll(() => storedView(seed.ownerEmail), { timeout: T }).toBe("new");

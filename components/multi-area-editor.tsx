@@ -62,8 +62,63 @@ export function MultiAreaEditor({
     onChange(value.map((a) => ({ ...a, laterality: lat })));
   }
 
+  function areaRow(a: BlockArea, i: number) {
+    const Row = newView ? "div" : "li";
+    return (
+      <Row
+        key={`${a.area}-${i}`}
+        data-testid={`area-row-${a.area}`}
+        className={newView
+            ? "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-blue-100 bg-blue-50/80 px-2.5 py-1.5 dark:border-blue-900 dark:bg-blue-950/30"
+            : "flex flex-col gap-2 rounded-md border border-neutral-200 p-2.5 dark:border-neutral-800"}
+      >
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+          <span className="break-words text-sm font-medium">{newView ? a.area : formatAreaLabel(a)}</span>
+          <button
+            type="button"
+            onClick={() => remove(i)}
+            aria-label={`Remove ${a.area}`}
+            className="min-h-[36px] rounded-md px-2 text-sm text-neutral-500 hover:text-red-600 dark:hover:text-red-400"
+          >
+            Remove
+          </button>
+        </div>
+        <div role="group" aria-label={`Side for ${a.area}`} className={newView ? "flex flex-wrap gap-1.5 max-sm:w-full" : "flex flex-wrap gap-1.5"}>
+          {LATERALITY_VALUES.map((lat) => {
+            const selected = a.laterality === lat;
+            return (
+              <button
+                key={lat}
+                type="button"
+                data-testid={`laterality-${a.area}-${lat}`}
+                aria-pressed={selected}
+                onClick={() => setLaterality(i, lat)}
+                className={
+                  "min-h-[36px] rounded-full border px-3 py-1.5 text-xs " +
+                  (selected
+                    ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+                    : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300")
+                }
+              >
+                {LATERALITY_LABELS[lat]}
+              </button>
+          );
+        })}
+      </div>
+    </Row>
+    );
+  }
+
+  function areaDetails(area: string) {
+    const index = value.findIndex((selected) => selected.area === area);
+    return index === -1 ? null : areaRow(value[index], index);
+  }
+
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+    <div
+      data-testid={value.length > 0 ? "selected-areas" : undefined}
+      className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+    >
       <div className="flex flex-col gap-0.5">
         <span className="text-sm font-medium">Areas treated with these settings</span>
         <p className="text-xs text-neutral-500">
@@ -72,55 +127,15 @@ export function MultiAreaEditor({
         </p>
       </div>
 
-      {value.length > 0 ? (
-        <ul className="flex flex-col gap-2" data-testid="selected-areas">
-          {value.map((a, i) => (
-            <li
-              key={`${a.area}-${i}`}
-              data-testid={`area-row-${a.area}`}
-              className="flex flex-col gap-2 rounded-md border border-neutral-200 p-2.5 dark:border-neutral-800"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium">{formatAreaLabel(a)}</span>
-                <button
-                  type="button"
-                  onClick={() => remove(i)}
-                  aria-label={`Remove ${a.area}`}
-                  className="min-h-[36px] rounded-md px-2 text-sm text-neutral-500 hover:text-red-600 dark:hover:text-red-400"
-                >
-                  Remove
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {LATERALITY_VALUES.map((lat) => {
-                  const selected = a.laterality === lat;
-                  return (
-                    <button
-                      key={lat}
-                      type="button"
-                      data-testid={`laterality-${a.area}-${lat}`}
-                      aria-pressed={selected}
-                      onClick={() => setLaterality(i, lat)}
-                      className={
-                        "min-h-[36px] rounded-full border px-3 py-1.5 text-xs " +
-                        (selected
-                          ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-                          : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300")
-                      }
-                    >
-                      {LATERALITY_LABELS[lat]}
-                    </button>
-                  );
-                })}
-              </div>
-            </li>
-          ))}
+      {!newView && (value.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {value.map(areaRow)}
         </ul>
       ) : (
         <p className="rounded-md border border-dashed border-neutral-300 px-3 py-3 text-xs text-neutral-500 dark:border-neutral-700">
           No areas selected yet. Choose from the body regions below.
         </p>
-      )}
+      ))}
 
       {value.length > 1 && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -145,7 +160,8 @@ export function MultiAreaEditor({
         </span>
         <AreaPicker
           value={pending}
-          selectedAreas={newView ? value.map(a => a.area) : undefined}
+          selectedAreas={newView ? value.map((area) => area.area) : undefined}
+          renderAreaDetails={newView ? areaDetails : undefined}
           onChange={addArea}
           idPrefix={`${idPrefix}-add`}
           customCommit="explicit"

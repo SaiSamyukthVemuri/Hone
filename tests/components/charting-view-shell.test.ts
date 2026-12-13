@@ -81,6 +81,7 @@ const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingViewShell, ChartingViewToggle, ChartingVisitSummary } = await import("@/components/charting-view-shell");
+const { getProbeOptionsFor } = await import("@/lib/probes");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const CTX = {
   scope: SCOPE,
@@ -332,7 +333,11 @@ const machineOpenEl = () => host!.querySelector('[data-testid="machine-first-ope
 const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 describe("the one-choice preselect (New view only)", () => {
   const only = { ...DEVICE };
-  async function mountCreate(view: "current" | "new", ctx: Record<string, unknown>) {
+  async function mountCreate(
+    view: "current" | "new",
+    ctx: Record<string, unknown>,
+    props: Partial<React.ComponentProps<typeof BlockSetupForm>> = {},
+  ) {
     ctxBox.ctx = { ...CTX, remembered: null, legacyMachine: null, ...ctx };
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -344,7 +349,7 @@ describe("the one-choice preselect (New view only)", () => {
         "div",
         null,
         createElement(ChartingViewToggle),
-        createElement(BlockSetupForm, { sessionId: "s1", clientId: "c1", previousBlock: null, block: null as never, firstEntry: null, onCancel: () => undefined }),
+        createElement(BlockSetupForm, { sessionId: "s1", clientId: "c1", previousBlock: null, block: null as never, firstEntry: null, onCancel: () => undefined, ...props }),
       ),
     });
     await act(async () => root!.render(el));
@@ -359,6 +364,39 @@ describe("the one-choice preselect (New view only)", () => {
     expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).not.toBeNull();
     expect(saveCalls()).toBe(0);
   });
+  it.each([["new", ""], ["current", "LAST-LOT"]] as const)(
+    "%s view uses the planned area and last machine with its own probe lot policy",
+    async (view, expectedLot) => {
+      const last = { ...DEVICE, deviceId: "client-last" };
+      const probe = getProbeOptionsFor("Ballet", "Gold")[0];
+      await mountCreate(view, {
+        devices: [DEVICE, last],
+        clientLastMachine: { deviceId: last.deviceId, modeKey: "galvanic" },
+      }, {
+        defaultPrimaryArea: "Chin",
+        probeLotSuggestions: {
+          byKey: { [probe.key]: {
+            lot: "LAST-LOT", confirmed: true, inventoryItemId: null,
+            lastConfirmedInventoryItemId: null, lastCharted: "LAST-LOT",
+            lastChartedInventoryItemId: null, lastChartedLifecycle: null,
+          } },
+          byLabel: {},
+        },
+      });
+      expect(machineSelect().value).toBe(last.deviceId);
+      expect(host!.querySelector('[data-testid="area-row-Chin"]')).not.toBeNull();
+      expect(reading()?.value ?? "").toBe("");
+      expect(host!.querySelector('[data-testid="probe-change"]')).toBeNull();
+      const lot = host!.querySelector<HTMLInputElement>('[data-testid="probe-lot-input"]')!;
+      expect(lot.value).toBe("");
+      for (const label of [probe.brand, probe.material, probe.label]) {
+        const chip = Array.from(host!.querySelectorAll("button")).find((button) => button.textContent?.trim() === label);
+        expect(chip, `probe choice ${label}`).toBeDefined();
+        await click(chip!);
+      }
+      expect(lot.value).toBe(expectedLot);
+    },
+  );
   describe("Save visit", () => {
     const saveBtn = () => host!.querySelector<HTMLButtonElement>('[data-testid="visit-save-button"]');
     it("Current view renders no Save visit control", async () => {
@@ -728,9 +766,9 @@ describe("block editing in New view", () => {
   });
   it("New view: numbered steps; Areas treated first, then Treatment settings (the machine panel), then Client response", async () => {
     await mount("new");
-    expect(step(1)!.textContent).toContain("Choose areas");
-    expect(step(2)!.textContent).toContain("Enter settings");
-    expect(step(3)!.textContent).toContain("Record response");
+    expect(step(1)!.textContent).toContain("Area of treatment");
+    expect(step(2)!.textContent).toContain("Treatment settings");
+    expect(step(3)!.textContent).toContain("Response & observations");
     expect(step(3)!.textContent).toContain("Optional");
     expect(before(step(1)!, areasEl())).toBe(true);
     expect(before(areasEl(), step(2)!)).toBe(true);

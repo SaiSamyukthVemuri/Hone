@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 const WHO = vi.hoisted(() => ({ role: "owner" as string }));
 const RPC = vi.hoisted(() => ({ calls: [] as Array<{ fn: string; args?: Record<string, unknown> }>, answer: "changed" as unknown, answers: [] as unknown[], choices: [] as unknown[], choicesFailAfter: null as number | null, reads: 0 }));
@@ -17,6 +17,7 @@ vi.mock("@/lib/machines/studio-machine-rpc", () => ({
 }));
 const actions = await import("@/app/(app)/settings/machines/switch-actions");
 const PUR = "dectro-apilus:xcell-pur";
+const PRO = "dectro-apilus:xcell-pro";
 const SEN = "dectro-apilus:senior-3g";
 const row = (model_id: string, enabled: boolean, is_default = false) => ({ studio_id: "studio-1", model_id, enabled, is_default });
 beforeEach(() => {
@@ -29,7 +30,21 @@ beforeEach(() => {
   REVALIDATE.paths = [];
   RPC.choices = [row(PUR, true, true), row(SEN, true)];
 });
+afterEach(() => vi.unstubAllEnvs());
 describe("the studio machine save action (module scope: nothing captured from a render)", () => {
+  it.each([
+    ["https://production-example.supabase.co", "studio-1", false],
+    ["https://ilchljxdcmizltvnjptz.supabase.co", "other-studio", false],
+    ["https://ilchljxdcmizltvnjptz.supabase.co", "studio-1", true],
+  ] as const)("Pro enable on %s for configured studio %s is %s", async (url, studio, allowed) => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
+    vi.stubEnv("HONE_QA_XCELL_PRO_STUDIO_ID", studio);
+    const result = await actions.saveStudioMachinesAction({ enabled: [PUR, SEN, PRO], defaultModel: PUR });
+    expect(result.ok).toBe(allowed);
+    expect(RPC.calls.filter((call) => call.fn === "set_studio_machine_model")).toEqual(allowed ? [
+      { fn: "set_studio_machine_model", args: { p_studio: "studio-1", p_model: PRO, p_enabled: true } },
+    ] : []);
+  });
   it("an owner's save goes to the commands for the SESSION's studio, turning on, then the default, then off, and returns the state the database now holds", async () => {
     RPC.choices = [row(PUR, true, true), row(SEN, false)];
     const res = await actions.saveStudioMachinesAction({ enabled: [SEN], defaultModel: SEN });
