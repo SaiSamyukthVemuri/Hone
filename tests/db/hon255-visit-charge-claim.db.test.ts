@@ -249,3 +249,79 @@ describe("HON-255 privileges", () => {
     ]);
   });
 });
+
+describe("HON-255 a split (billed) visit cannot collect past its balance from two charts at once", () => {
+  async function billedVisit() {
+    const s = await visit({ priced: true });
+    await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'split_payments' and mode = 'off'`);
+    await adminQuery(
+      `insert into public.platform_rollout_studios (rollout_key, studio_id) values ('split_payments', $1) on conflict do nothing`,
+      [s.studioId],
+    );
+    const bill = await asUser(s.practitionerUserId, (q) =>
+      q(`select * from public.ensure_visit_bill($1,$2,null,null,false)`, [s.studioId, s.appointmentId]),
+    );
+    expect(bill.rows[0]).toMatchObject({ result: "created", total_cents: 22500 });
+    return s;
+  }
+  const codeOf = (p: Promise<unknown>) =>
+    p.then(
+      () => "inserted",
+      (e: { code?: string }) => e.code ?? "error",
+    );
+  const billedCents = async (s: PaymentScenario) =>
+    Number(
+      (
+        await adminQuery(
+          `select coalesce(sum(amount_cents),0) as c from public.payment_charge_attempts
+            where studio_id=$1 and visit_bill_id is not null and status in ('ready','pending_stripe','succeeded')`,
+          [s.studioId],
+        )
+      ).rows[0].c,
+    );
+
+  it("two card payments started at the same instant on two charts, together over the balance: one is refused", async () => {
+    const s = await billedVisit();
+    const b = await chart(s);
+    const results = await Promise.all([
+      codeOf(attempt(s, s.sessionId, { amountCents: 15000 })),
+      codeOf(attempt(s, b, { amountCents: 15000 })),
+    ]);
+    expect(results.sort()).toEqual(["PY002", "inserted"]);
+    expect(await billedCents(s)).toBe(15000);
+  });
+
+  it("a card payment that waits on an uncommitted one for the same bill is refused once that one commits", async () => {
+    const s = await billedVisit();
+    const b = await chart(s);
+    let second: string | null = null;
+    let waiter: Promise<void> | null = null;
+    await adminTx(async (q) => {
+      await q(
+        `insert into public.payment_charge_attempts
+           (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode)
+         values ($1,'session_payment',$2,$3,$4,$5,15000,'cad','ready',false)`,
+        [s.studioId, s.clientId, s.sessionId, s.appointmentId, s.practitionerId],
+      );
+      waiter = codeOf(attempt(s, b, { amountCents: 15000 })).then((r) => {
+        second = r;
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(second).toBeNull();
+    });
+    await waiter;
+    expect(second).toBe("PY002");
+    expect(await billedCents(s)).toBe(15000);
+  });
+
+  it("CONTROL: two payments that fit the balance are both prepared and both claimed", async () => {
+    const s = await billedVisit();
+    const b = await chart(s);
+    const [first, second] = await Promise.all([
+      attempt(s, s.sessionId, { amountCents: 12500 }),
+      attempt(s, b, { amountCents: 10000 }),
+    ]);
+    expect(await Promise.all([claim(s, first), claim(s, second)])).toEqual(["claimed", "claimed"]);
+    expect(await billedCents(s)).toBe(22500);
+  });
+});
