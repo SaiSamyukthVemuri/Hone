@@ -257,7 +257,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
 
   const booking = (
     <section className="flex flex-col gap-2">
-      <Suspense fallback={null}><PortalOpenHoldNotice studioId={session.studioId} clientId={session.clientId} /></Suspense>
       {rebookReadFailed ? (
         <p
           data-testid="portal-rebook-unavailable"
@@ -872,6 +871,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   );
 
   const profile = <Suspense fallback={<p>Loading your profile…</p>}><PortalProfile session={session} /></Suspense>;
+  const openHold = <Suspense fallback={null}><PortalOpenHoldNotice studioId={session.studioId} clientId={session.clientId} /></Suspense>;
   const notifications = <Suspense fallback={<p>Loading your reminders…</p>}><PortalNotifications studioId={session.studioId} clientId={session.clientId} /></Suspense>;
   const documents = (kind: "forms" | "receipts") => (
     <Suspense fallback={<p>Loading {kind}…</p>}>
@@ -884,6 +884,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         presentation={presentation}
         profile={profile}
         notifications={notifications}
+        openHold={openHold}
         forms={documents("forms")}
         receipts={documents("receipts")}
         recentVisits={recentVisits}
@@ -932,6 +933,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       <section className="px-6 py-16 md:px-12 lg:px-16">
         <div className="mx-auto max-w-[760px] flex flex-col gap-10">
           {classicHeader}
+          {openHold}
           {booking}
           {tasks}
           {classicAppointments}
