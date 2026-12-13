@@ -147,3 +147,36 @@ not the deletion that keeps the record honest. It is A3: after the refresh,
 every runtime-bearing merge at or before the new recorded HEAD must be at or
 before the pin, or A3 fails. A5 and A7 then count only merges after the new
 recorded HEAD.
+
+## Automated refresh
+
+`.github/workflows/production-record-refresh.yml` writes this refresh so that
+nobody has to watch A7. It is due at **6** receipt-covered merges after the
+recorded HEAD, or once the oldest has waited **48h** of wall-clock time, so the
+PR is open well before A7's hard bound of 8 merges or 72h. Record-only merges,
+the refresh's own included, are never counted.
+
+- `scripts/production-record/refresh.mjs` reads the batch from git alone and
+  writes the refresh in this file's conventions: the reconciliation row, the
+  Current Git branch HEAD, the runtime-bearing pin and its `At` bullet (only if
+  runtime shipped), the evidence row from GitHub's Vercel commit status, one
+  changelog row per new PR, and the deletion of the batch's receipts. A receipt
+  for a merge outside the batch is kept. It claims nothing about migration apply
+  state, which stays in the migration ledger.
+- Nothing is published unless the canonical guard and the receipt guard pass,
+  in enforce mode, on the exact tree the PR will carry.
+- There is only ever one refresh PR, from `automation/production-record-refresh`.
+  An open one is left alone while it is still valid; it is regenerated only if it
+  no longer merges cleanly, or if main would still be due after it merged, and
+  closed if a refresh merged without it. Pushes are leased, so a concurrent writer
+  makes the run fail rather than be overwritten, and the next run redoes it.
+- It never merges. The PR goes through review, required checks and branch
+  protection like any record PR.
+- It stops and fails visibly, for a person to refresh by hand, when the batch
+  holds a two-parent merge, a merge without a receipt, a commit GitHub did not
+  merge, or a pin bullet in a shape it does not rewrite.
+
+Until the GitHub App is configured (repository variable `RECORD_REFRESH_APP_ID`,
+secret `RECORD_REFRESH_APP_KEY`), the workflow plans, renders and verifies, and
+publishes nothing. A hand-made refresh still works exactly as above; the
+workflow then closes or rebuilds its own PR on the next run.
