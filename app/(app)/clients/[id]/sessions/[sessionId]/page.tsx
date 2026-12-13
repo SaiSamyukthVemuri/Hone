@@ -1,6 +1,8 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { ChartCheckout, ChartCheckoutButton, ChartNavigation, ChartActionBar } from "./ChartWorkspace";
 import { TreatmentMemory, areaLabel } from "./TreatmentMemory";
+import { chartCheckoutAppointmentId } from "./chart-checkout-entry";
+import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
 import styles from "./workspace.module.css";
 import Link from "next/link";
 import { clientDisplayName } from "@/lib/clients/identity";
@@ -489,9 +491,14 @@ export default async function SessionDetailPage({
     },
   });
 
-  const pinned = chartingToggleVisible
-    ? await getPinnedNotesForClient(studio.id, id).catch(() => null)
-    : [];
+  const [pinned, chartPaymentState] = await Promise.all([
+    chartingToggleVisible ? getPinnedNotesForClient(studio.id, id).catch(() => null) : [],
+    chartingToggleVisible && isOwner && linkedAppointmentId && finishAppt?.status === "completed"
+      ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
+          .then((states) => states.get(linkedAppointmentId) ?? null)
+          .catch(() => null)
+      : null,
+  ]);
   domainSpan.end();
 
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
@@ -986,8 +993,7 @@ export default async function SessionDetailPage({
       }
     >
       <ChartCheckout
-        enabled={Boolean(isOwner && sessionPaymentEligibility)}
-        completedAppointmentId={finishAppt?.status === "completed" ? linkedAppointmentId : null}
+        appointmentId={isOwner ? chartCheckoutAppointmentId(sessionPaymentEligibility, chartPaymentState) : null}
       >
         {page}
       </ChartCheckout>

@@ -13,21 +13,17 @@ const QuickCheckoutModal = dynamic(
 
 const OpenCheckout = createContext<(() => void) | null>(null);
 
-export function ChartCheckout({ children, completedAppointmentId, enabled }: {
+export function ChartCheckout({ children, appointmentId }: {
   children: ReactNode;
-  completedAppointmentId: string | null;
-  enabled: boolean;
+  appointmentId: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
   return (
-    <OpenCheckout.Provider value={enabled ? () => {
-      if (completedAppointmentId) setOpen(true);
-      else jumpTo("session-payment");
-    } : null}>
+    <OpenCheckout.Provider value={appointmentId ? () => setOpen(true) : null}>
       {children}
-      {open && completedAppointmentId && enabled && (
-        <QuickCheckoutModal open appointmentId={completedAppointmentId} onClose={() => {
+      {open && appointmentId && (
+        <QuickCheckoutModal open appointmentId={appointmentId} onClose={() => {
           setOpen(false);
           router.refresh();
         }} />
