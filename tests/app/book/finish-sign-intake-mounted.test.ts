@@ -35,9 +35,10 @@ it("requires a completed intake again after Edit answers and signs only the upda
     return button;
   };
   const click = async (target: HTMLButtonElement | HTMLInputElement) => { await act(async () => target.click()); };
-  const edit = async (input: HTMLInputElement, value: string) => {
+  const edit = async (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(input, value);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
@@ -63,12 +64,15 @@ it("requires a completed intake again after Edit answers and signs only the upda
     await edit(host.querySelector<HTMLInputElement>("#legal_name")!, "Updated test client");
     for (let step = 1; step < INTAKE_STEPS.length; step += 1) await click(findButton("Continue"));
     await click(findButton("Done with intake"));
+    const note = "Please treat my chin and upper lip.";
+    await edit(host.querySelector<HTMLTextAreaElement>('textarea[aria-describedby="booking-finish-note-help"]')!, note);
     await click(host.querySelector<HTMLInputElement>('input[name="accuracy"]')!);
     await click(sign());
 
     expect(calls.submitIntake).not.toHaveBeenCalled();
     expect(calls.finish).toHaveBeenCalledOnce();
     const sent = calls.finish.mock.calls[0][0] as FormData;
+    expect(sent.get("notes")).toBe(note);
     expect(sent.get("intake_revision")).toBe(`new-${INTAKE_STEPS.length}`);
     expect(JSON.parse(String(sent.get("intake_responses"))).legal_name).toBe("Updated test client");
   } finally {

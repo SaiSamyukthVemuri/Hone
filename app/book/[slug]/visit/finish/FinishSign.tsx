@@ -157,8 +157,11 @@ export function FinishSign({
         <div className="border-t border-line pt-3">{reminders}</div>
         <label className="text-[13px] font-semibold">
           Note for your practitioner (optional)
-          <textarea className="mt-1.5 block min-h-20 w-full rounded-md border border-line-strong p-3 font-normal" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <textarea aria-describedby="booking-finish-note-help" className="mt-1.5 block min-h-20 w-full rounded-md border border-line-strong p-3 font-normal" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
+        <p id="booking-finish-note-help" className="text-[13px] text-fg-muted">
+          Include any areas you’d like treated or anything else you’d like the studio to know.
+        </p>
         <label className="text-[13px] font-semibold">
           Type your name to sign
           <input className="mt-1.5 block min-h-11 w-full rounded-md border border-line-strong px-3 font-normal" autoComplete="name" placeholder={clientName || "Your full name"} value={signature} onChange={(e) => setSignature(e.target.value)} />

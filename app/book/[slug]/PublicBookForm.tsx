@@ -127,6 +127,7 @@ export function PublicBookForm({
   const [signupSent, setSignupSent] = useState<string | null>(null);
 
   const isNewClient = clientType === "new";
+  const verifyFirst = stepsFirst && isNewClient;
   const waitlistNewClient = isNewClient && newClientAdmission === "waitlist";
   const closedToNewClient = isNewClient && newClientAdmission === "closed";
   const unknownForNewClient = isNewClient && newClientAdmission === "unknown";
@@ -293,16 +294,10 @@ export function PublicBookForm({
     fd.set("name", name);
     fd.set("email", email);
     fd.set("phone", phone);
-    fd.set(
-      "notes",
-      clientType === "existing"
-        ? notes.trim()
-        : combineAreasAndNotes(areasWanted, notes),
-    );
     fd.set("sms_consent", smsConsent ? "true" : "false");
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     fd.set("referral_source", referralSource);
-    if (stepsFirst && clientType === "new") {
+    if (verifyFirst) {
       startSubmitting(async () => {
         try {
           const sent = await requestBookingSignupAction(fd);
@@ -314,6 +309,7 @@ export function PublicBookForm({
       });
       return;
     }
+    fd.set("notes", isNewClient ? combineAreasAndNotes(areasWanted, notes) : notes.trim());
     startSubmitting(async () => {
       let r: Awaited<ReturnType<typeof publicBookAppointmentAction>>;
       try {
@@ -893,30 +889,37 @@ export function PublicBookForm({
         </details>
       </div>
 
-      {clientType === "new" && (
-        <Field
-          label="What areas are you wanting treated?"
-          helperText="For example: upper lip, chin, underarms, bikini line."
-        >
-          <textarea
-            rows={2}
-            value={areasWanted}
-            onChange={(e) => setAreasWanted(e.target.value)}
-            className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
-          />
-        </Field>
+      {verifyFirst ? (
+        <p className="text-[13px] text-[#6B6B6B]">
+          You can add treatment areas and a note after verifying your email.
+        </p>
+      ) : (
+        <>
+          {isNewClient && (
+            <Field
+              label="What areas are you wanting treated?"
+              helperText="For example: upper lip, chin, underarms, bikini line."
+            >
+              <textarea
+                rows={2}
+                value={areasWanted}
+                onChange={(e) => setAreasWanted(e.target.value)}
+                className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
+                style={{ borderBottom: "1px solid #0A0A0A" }}
+              />
+            </Field>
+          )}
+          <Field label="Anything else?">
+            <textarea
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
+              style={{ borderBottom: "1px solid #0A0A0A" }}
+            />
+          </Field>
+        </>
       )}
-
-      <Field label="Anything else?">
-        <textarea
-          rows={3}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
-        />
-      </Field>
 
       <Field
         label="How did you hear about us?"
@@ -949,7 +952,7 @@ export function PublicBookForm({
             letterSpacing: "0.1em",
           }}
         >
-          {stepsFirst && isNewClient
+          {verifyFirst
             ? submitting ? "Sending…" : "Continue with email"
             : submitting ? "Booking…" : "Book appointment"}
         </button>

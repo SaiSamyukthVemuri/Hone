@@ -46,7 +46,15 @@ test.describe("Portal V6 booking steps", () => {
       const clientId = await seedReturningClient(seed.studioId);
       await signIn(page, seed.studioId, clientId);
 
-      await page.goto(`/book/${seed.slug}/visit`);
+      if (vp.name === "desktop") {
+        await page.goto("/portal?view=booking");
+        const findTime = page.getByRole("link", { name: "Find a time", exact: true });
+        await expect(findTime).toHaveAttribute("href", `/book/${seed.slug}/visit`);
+        await expect(page.getByTestId("portal-rebook")).toHaveCount(0);
+        await findTime.click();
+      } else {
+        await page.goto(`/book/${seed.slug}/visit`);
+      }
       await expect(page.getByRole("heading", { name: "Book a visit" })).toBeVisible();
       await expect(page.getByText("Choose a time", { exact: true })).toBeVisible();
       const servicePrice = page.getByText("$125 before tax · $0 due today", { exact: true });
@@ -88,12 +96,14 @@ test.describe("Portal V6 booking steps", () => {
       const policy = page.getByLabel(/booking policy/);
       if (await policy.count()) await policy.check();
       await page.getByLabel("Type your name to sign").fill("E2E Steps Client");
+      const note = "Please treat my chin and upper lip.";
+      await page.getByRole("textbox", { name: "Note for your practitioner (optional)" }).fill(note);
       await page.getByRole("button", { name: "Sign & confirm booking" }).click();
       await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: 20_000 });
       await page.screenshot({ path: testInfo.outputPath(`booked-${vp.name}.png`), fullPage: true });
 
-      const rows = await sql<{ status: string }>(`select status from public.appointments where studio_id = $1 and client_id = $2`, [seed.studioId, clientId]);
-      expect(rows.map((r) => r.status)).toEqual(["confirmed"]);
+      const rows = await sql<{ status: string; notes: string }>(`select status, notes from public.appointments where studio_id = $1 and client_id = $2`, [seed.studioId, clientId]);
+      expect(rows).toEqual([{ status: "confirmed", notes: note }]);
       const consumed = await sql<{ n: number }>(`select count(*)::int n from public.public_booking_holds where client_id = $1 and consumed_at is not null`, [clientId]);
       expect(consumed[0].n).toBe(1);
     });
@@ -124,6 +134,9 @@ test.describe("Portal V6 booking steps", () => {
     await signIn(page, seed.studioId, clientId);
     await page.goto(`/book/${seed.slug}/visit`);
     await expect(page).not.toHaveURL(/\/visit/);
+    await page.goto("/portal?view=booking");
+    await expect(page.getByTestId("portal-rebook")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Find a time", exact: true })).toHaveCount(0);
     expect(await sql(`select 1 from public.public_booking_holds where client_id = $1`, [clientId])).toEqual([]);
   });
 });
