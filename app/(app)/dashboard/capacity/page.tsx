@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { SectionLabel } from "@/components/ui/section-label";
-import { Tabs as AnalyticsTabs } from "@/app/(app)/financials/analytics/overview-screen";
+import { Tabs as AnalyticsTabs } from "@/app/(app)/financials/analytics/analytics-tabs";
 import {
   getOwnerCapacityBriefing,
   type OwnerCapacityBriefing,
