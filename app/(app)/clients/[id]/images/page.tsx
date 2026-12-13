@@ -25,6 +25,7 @@ import { getPhotoConsentStateForClient } from "@/lib/consent/queries";
 import { photoConsentSummary } from "@/lib/consent/signed-record";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
+import { photoAreaDescription, photoDetailsFromRow, type PhotoDetailsRow } from "./photo-details";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +53,7 @@ export default async function ClientImagesPage({
   const { data: images, error: imgErr } = await supabase
     .from("treatment_images")
     .select(
-      "id, original_filename, created_at, storage_bucket, storage_path, session_id, session_block_id, practitioner_note, capture_stage, sessions ( started_at, record_status ), session_blocks ( primary_area, side, custom_area_detail )",
+      "id, original_filename, created_at, storage_bucket, storage_path, session_id, session_block_id, practitioner_note, capture_stage, photo_title, photo_area, photo_side, photo_taken_on, gallery_stage, sessions ( started_at, record_status ), session_blocks ( primary_area, side, custom_area_detail )",
     )
     .eq("studio_id", studio.id)
     .eq("client_id", id)
@@ -60,7 +61,7 @@ export default async function ClientImagesPage({
     .order("created_at", { ascending: false });
   if (imgErr) throw new Error(`db_error:${dbErrorCode(imgErr)}`);
 
-  const meta = (images ?? []) as Array<{
+  const meta = (images ?? []) as Array<PhotoDetailsRow & {
     id: string;
     original_filename: string | null;
     created_at: string;
@@ -134,11 +135,14 @@ export default async function ClientImagesPage({
       const session = Array.isArray(m.sessions)
         ? (m.sessions[0] ?? null)
         : (m.sessions ?? null);
+      const details = photoDetailsFromRow(m);
       return {
         id: m.id,
+        details,
         clientScope: m.session_id == null && m.session_block_id == null,
         visitPhoto:
           m.session_id != null &&
+          session != null &&
           session?.record_status !== "finalized" &&
           session?.record_status !== "void",
         captureStage: m.capture_stage ?? null,
@@ -151,7 +155,7 @@ export default async function ClientImagesPage({
           sessionId: m.session_id,
           sessionBlockId: m.session_block_id,
         }),
-        areaLabel: treatmentPhotoAreaLabel(m.session_block_id, block),
+        areaLabel: photoAreaDescription(details, treatmentPhotoAreaLabel(m.session_block_id, block)),
       };
     }),
   );

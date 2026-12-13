@@ -21,6 +21,9 @@ import { PortraitControl } from "./PortraitControl";
 import { CaptureStageControl } from "./CaptureStageControl";
 import { PhotoUploadForm, photoSessionDateLabel, type SessionAttachOption } from "./PhotoUploadForm";
 import { GridPhoto } from "./GridPhoto";
+import { formatStudioDate } from "@/lib/clients/last-visit";
+import { PhotoDetailsEditor } from "./PhotoDetailsEditor";
+import { PHOTO_TYPES, type PhotoDetails } from "./photo-details";
 
 type Row = {
   id: string;
@@ -34,7 +37,18 @@ type Row = {
   scopeLabel: string;
   areaLabel: string | null;
   note: string | null;
+  details: PhotoDetails;
 };
+
+function CapturedPhotoDetails({ details }: { details: PhotoDetails }) {
+  return (
+    <>
+      {details.title && <p className="break-words text-sm font-semibold text-fg">{details.title}</p>}
+      {details.takenOn && <time className="text-xs text-fg-muted" dateTime={details.takenOn}>Captured {formatStudioDate(`${details.takenOn}T00:00:00Z`, "UTC")}</time>}
+      {details.kind && <p className="text-xs text-fg-muted">{PHOTO_TYPES[details.kind]}</p>}
+    </>
+  );
+}
 
 function ContextTags({
   scopeLabel,
@@ -159,6 +173,7 @@ export function TreatmentImagesManager({
                   onOpen={() => openPreview(img)}
                 />
                 <div>
+                  <CapturedPhotoDetails details={img.details} />
                   {img.sessionDate ? (
                     <>
                       <p
@@ -234,6 +249,7 @@ export function TreatmentImagesManager({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
+                {modalPhoto && <CapturedPhotoDetails details={modalPhoto.details} />}
                 {modal.sessionDate ? (
                   <>
                     <p
@@ -257,11 +273,8 @@ export function TreatmentImagesManager({
                     areaLabel={modal.areaLabel}
                   />
                 </div>
-                <PhotoNoteEditor
-                  imageId={modal.id}
-                  clientId={clientId}
-                  note={modal.note}
-                />
+                {modalPhoto?.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{modalPhoto.note}</p>}
+                {modalPhoto && (modalPhoto.clientScope || modalPhoto.visitPhoto) && <PhotoDetailsEditor imageId={modalPhoto.id} clientId={clientId} details={modalPhoto.details} />}
                 {modalPhoto && (
                   <CaptureStageControl
                     clientId={clientId}

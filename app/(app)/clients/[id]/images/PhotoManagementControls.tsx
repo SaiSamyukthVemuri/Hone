@@ -4,16 +4,16 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { archiveTreatmentImageAction } from "./actions";
-import { CaptureStageControl } from "./CaptureStageControl";
-import { PhotoNoteEditor } from "./PhotoNoteEditor";
+import { PhotoDetailsEditor } from "./PhotoDetailsEditor";
+import type { PhotoDetails } from "./photo-details";
 
 export function PhotoManagementControls({ clientId, photo, onArchive }: {
   clientId: string;
   photo: {
     id: string;
-    note: string | null;
     visitPhoto: boolean;
-    captureStage: "before" | "after" | null;
+    sessionId: string | null;
+    details: PhotoDetails;
   };
   onArchive: () => void;
 }) {
@@ -39,8 +39,9 @@ export function PhotoManagementControls({ clientId, photo, onArchive }: {
     <details className="rounded-md border border-line px-3">
       <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Manage photo</summary>
       <div className="flex flex-col gap-3 pb-3">
-        <PhotoNoteEditor imageId={photo.id} clientId={clientId} note={photo.note} />
-        <CaptureStageControl clientId={clientId} imageId={photo.id} visitPhoto={photo.visitPhoto} stage={photo.captureStage} />
+        {!photo.sessionId || photo.visitPhoto
+          ? <PhotoDetailsEditor imageId={photo.id} clientId={clientId} details={photo.details} />
+          : <p className="text-sm text-fg-muted">This photo is attached to a locked session.</p>}
         {confirming ? (
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" disabled={pending} onClick={() => { setConfirming(false); setError(null); }}>Cancel</Button>

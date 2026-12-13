@@ -56,6 +56,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 import {
   setTreatmentImageCaptureStageAction,
+  updateTreatmentImageDetailsAction,
   uploadTreatmentImageAction,
 } from "@/app/(app)/clients/[id]/images/actions";
 import { captureStageRefocusTarget } from "@/app/(app)/clients/[id]/images/CaptureStageControl";
@@ -135,9 +136,9 @@ describe("0232 UI: the tile control", () => {
     expect(ctl).toMatch(/setAnnouncement\(ANNOUNCE\[next \?\? "cleared"\]\);/);
   });
   it("the page marks visit photos from session_id and passes the label; the tile renders the control", () => {
-    expect(page).toMatch(/practitioner_note, capture_stage, sessions \( started_at, record_status \)/);
+    expect(page).toMatch(/practitioner_note, capture_stage,[^\n]*sessions \( started_at, record_status \)/);
     expect(page).toMatch(
-      /visitPhoto:\s+m\.session_id != null &&\s+session\?\.record_status !== "finalized" &&\s+session\?\.record_status !== "void",/,
+      /visitPhoto:\s+m\.session_id != null &&\s+session != null &&\s+session\?\.record_status !== "finalized" &&\s+session\?\.record_status !== "void",/,
     );
     expect(page).toMatch(/captureStage: m\.capture_stage \?\? null,/);
     expect(mgr).toMatch(
@@ -190,6 +191,28 @@ describe("0232 at upload: the panel choice", () => {
     expect(mgr).toMatch(/if \(canLabelUpload && captureStage\) fd\.set\("captureStage", captureStage\);/);
     expect(readFileSync(join(ROOT, "lib/images/upload-batch.ts"), "utf8")).toMatch(/"label not saved; set it on the photo"/);
     expect(mgr).toMatch(/f\.note \? `✓ Uploaded \(\$\{f\.note\}\)` : "✓ Uploaded"/);
+  });
+});
+describe("photo details from upload and edit", () => {
+  it("creates storage metadata and the individual photo's details in one command", async () => {
+    expect(await uploadTreatmentImageAction(uploadForm({
+      sessionId: SESSION, captureStage: "before", photoTitle: "  Cheek progress  ", photoKind: "after",
+      photoNote: "First line\nSecond line", photoArea: "Cheek", photoSide: "left", photoTakenOn: "2026-11-17",
+    }))).toEqual({ ok: true });
+    expect(rpcCalls.map(({ name }) => name)).toEqual(["create_treatment_image_with_details"]);
+    expect(rpcCalls[0].params).toMatchObject({
+      p_client_id: CLIENT, p_session_id: SESSION, p_storage_bucket: "treatment-images", p_title: "Cheek progress",
+      p_kind: "after", p_note: "First line\nSecond line", p_area: "Cheek", p_side: "left", p_taken_on: "2026-11-17",
+    });
+  });
+
+  it("writes an existing photo's details without passing a studio, storage path or session change", async () => {
+    expect(await updateTreatmentImageDetailsAction({
+      imageId: "img-1", clientId: CLIENT, details: { title: "General view", note: "", area: "", side: "", takenOn: "", kind: "other" },
+    })).toEqual({ ok: true });
+    expect(rpcCalls).toEqual([{ name: "set_treatment_image_details", params: {
+      p_image_id: "img-1", p_client_id: CLIENT, p_title: "General view", p_note: null, p_area: null, p_side: null, p_taken_on: null, p_kind: "other",
+    } }]);
   });
 });
 describe("0232 full-size phone photo labelling", () => {
