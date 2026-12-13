@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 323,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "ce106dd073f2467d519e106279d0f544754ccdb130879cf36563b47cf7048377"
+    "count": 324,
+    "last": "0476_waitlist_texts_agreement_sender.sql",
+    "sha256": "cf95b6579f99f50f49adfd5b7ad1790630ed89f40b158cf3f2914fb8ccabc1d4"
   },
   "public": {
     "tables": [
@@ -821,6 +821,7 @@
       "waitlist_sms_reconsent_entry",
       "waitlist_sms_reconsent_guard",
       "waitlist_sms_reconsent_state",
+      "waitlist_sms_texts_agreement_sender",
       "waitlist_start_reply_entries",
       "waive_appointment_fee",
       "whole_session_copy_source_descriptor",
