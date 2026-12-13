@@ -20,7 +20,8 @@ export function chartPaymentBadge(state: AppointmentPaymentState | null): string
   if (state === "free") return "No payment due";
   if (state === "settled_collected_none") return "Nothing collected";
   if (state === "processing") return "Processing";
-  if (state === "paid" || state.startsWith("settled_")) return "Paid";
+  if (state === "settled_cash_part" || state === "settled_e_transfer_part" || state === "settled_other_part") return "Part paid";
+  if (state === "paid" || state === "settled_cash" || state === "settled_e_transfer" || state === "settled_other") return "Paid";
   if (state === "refunded" || state === "refunded_full") return "Refunded";
   if (state.startsWith("refund")) return "Refund pending";
   return null;

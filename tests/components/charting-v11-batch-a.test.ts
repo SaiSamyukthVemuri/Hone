@@ -8,6 +8,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
+vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({ uploadTreatmentImageAction: vi.fn() }));
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -17,11 +18,58 @@ import { ChartingViewContext } from "@/components/charting-view-context";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import { ChartCheckout, ChartPaymentDue } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 import { chartPaymentBadge } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-checkout-entry";
+import { SessionPhotoUpload } from "@/app/(app)/clients/[id]/sessions/[sessionId]/SessionPhotoUpload";
+import { FromLastVisitBand } from "@/components/from-last-visit-band";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const inView = (view: "current" | "new", child: React.ReactNode) =>
   h(ChartingViewContext.Provider, { value: { view, setView: vi.fn(), notice: null } }, child);
+
+describe("Charting Focus view visibility", () => {
+  function isShown(el: Element): boolean {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      if (getComputedStyle(node).display === "none") return false;
+    }
+    return true;
+  }
+
+  function withWorkspaceStyles(content: React.ReactNode, test: (host: HTMLElement) => void) {
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/workspace.module.css", "utf8");
+    const host = document.body.appendChild(document.createElement("div"));
+    host.innerHTML = renderToStaticMarkup(content);
+    try { test(host); }
+    finally { host.remove(); sheet.remove(); }
+  }
+
+  it("keeps the previous-visit note visible with the view switch off or unavailable", () => {
+    const note = h(FromLastVisitBand, { note: "Synthetic previous visit note", session: { id: "previous", startedAt: "2026-12-01T10:00:00Z" }, clientId: "client" });
+    withWorkspaceStyles(h("div", { className: "context" }, note), (host) => {
+      const link = host.querySelector('[data-testid="from-last-visit-link"]')!;
+      expect(link.getAttribute("href")).toBe("/clients/client/sessions/previous");
+      expect(isShown(link), "when the rollout toggle is unavailable").toBe(true);
+      host.dataset.chartingView = "current";
+      expect(isShown(link), "when Current is selected").toBe(true);
+      host.dataset.chartingView = "new";
+      expect(isShown(link), "when Focus is selected").toBe(true);
+    });
+  });
+
+  it("reveals the existing upload control in Focus and keeps it hidden in Current", () => {
+    const upload = h("div", { className: "photoCard" }, h("div", { className: "photos" }, h(SessionPhotoUpload, { clientId: "client", sessionId: "visit" })));
+    withWorkspaceStyles(upload, (host) => {
+      const input = host.querySelector<HTMLInputElement>('[data-testid="session-photo-upload"] input[type="file"]')!;
+      host.dataset.chartingView = "current";
+      expect(isShown(input)).toBe(false);
+      host.dataset.chartingView = "new";
+      expect(isShown(input)).toBe(true);
+      expect(input.disabled).toBe(false);
+      expect(input.multiple).toBe(true);
+      expect(input.labels?.[0]?.textContent).toContain("Upload photos");
+    });
+  });
+});
 
 describe("Charting V11 batch A", () => {
   it("opens the area editor on a fresh chart when the practitioner switches to New view", async () => {
@@ -43,12 +91,18 @@ describe("Charting V11 batch A", () => {
     expect(chartPaymentBadge("settled_owing")).toBe("Payment due");
     expect(chartPaymentBadge("paid")).toBe("Paid");
     expect(chartPaymentBadge("settled_cash")).toBe("Paid");
+    expect(chartPaymentBadge("settled_e_transfer")).toBe("Paid");
+    expect(chartPaymentBadge("settled_other")).toBe("Paid");
     expect(chartPaymentBadge("settled_waived")).toBe("Waived");
     expect(chartPaymentBadge("free")).toBe("No payment due");
     expect(chartPaymentBadge("processing")).toBe("Processing");
     expect(chartPaymentBadge("refunded")).toBe("Refunded");
     expect(chartPaymentBadge("unavailable")).toBeNull();
     expect(chartPaymentBadge(null)).toBeNull();
+  });
+
+  it.each(["settled_cash_part", "settled_e_transfer_part", "settled_other_part"] as const)("shows %s as Part paid", (state) => {
+    expect(chartPaymentBadge(state)).toBe("Part paid");
   });
 
   it("shows the bottom Payment due card with the amount and Checkout only when checkout is available, in New view", () => {
@@ -94,6 +148,9 @@ describe("Charting V11 batch C", () => {
     expect(done.textContent).toContain("Payment due");
     expect(done.querySelector('a[href="/clients/c1?tab=sessions"]')?.textContent).toBe("Back to Sessions");
     expect(done.textContent).not.toContain("Complete chart");
+
+    const partPaid = bar({ blocks: 1, complete: { kind: "done", href: "/clients/c1?tab=sessions" }, paymentLabel: chartPaymentBadge("settled_cash_part") });
+    expect(partPaid.textContent).toContain("Part paid");
   });
 
 });
