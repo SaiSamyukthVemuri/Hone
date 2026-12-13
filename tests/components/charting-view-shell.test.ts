@@ -497,7 +497,7 @@ describe("the This visit card follows the open form", () => {
   it("lists the five steps in the reference order, with Record response optional", async () => {
     await mount("new");
     const lis = Array.from(sum().querySelectorAll('[data-testid="visit-steps"] li'));
-    expect(lis.map((li) => li.querySelectorAll("span")[1].textContent)).toEqual(["Choose areas", "Enter settings", "Record response", "Review & finish", "Session payment"]);
+    expect(lis.map((li) => li.querySelectorAll("span")[1].textContent)).toEqual(["Choose areas", "Enter settings", "Record response", "Visit documentation", "Session payment"]);
     expect(lis.map((li) => li.textContent!.includes("Optional"))).toEqual([false, false, true, false, false]);
   });
   it("shows the machine the form actually has selected, and the save status, without saving anything", async () => {

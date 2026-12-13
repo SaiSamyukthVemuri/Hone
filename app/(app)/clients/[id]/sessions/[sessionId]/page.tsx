@@ -1,5 +1,5 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartNavigation, ChartActionBar, ChartPaymentDue, type ChartComplete } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartNavigation, ChartSectionBar, ChartActionBar, ChartPaymentDue, type ChartComplete } from "./ChartWorkspace";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { TreatmentMemory, areaLabel } from "./TreatmentMemory";
 import { chartCheckoutAppointmentId, chartPaymentBadge } from "./chart-checkout-entry";
@@ -78,7 +78,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { chartingRolloutFor } from "@/lib/rollouts/charting-rollout";
 import { chartingViewForPage } from "@/lib/charting/page-view";
-import { NewViewOnlyStep } from "@/components/charting-view-context";
+import { NewViewHint, NewViewOnlyStep } from "@/components/charting-view-context";
 import { ChartingViewShell, ChartingViewToggle, ChartingVisitSummary } from "@/components/charting-view-shell";
 import { buildVisitSummary } from "@/lib/charting/visit-summary";
 import { loadPreviousVisitNote } from "@/lib/sessions/previous-visit-note";
@@ -647,6 +647,7 @@ export default async function SessionDetailPage({
         </section>
       )}
 
+      <ChartSectionBar laser={session.modality === "laser"} memory={session.modality === "electrolysis" && lastTreatment?.session.modality === "electrolysis" && lastTreatment.blocks.length > 0} />
       <aside className={styles.previous}>
       {pinnedNotes && <div className={styles.pinnedNarrow}>{pinnedNotes}</div>}
       <ChartNavigation
@@ -793,8 +794,12 @@ export default async function SessionDetailPage({
         )}
       </section>
 
-      <NewViewOnlyStep n={4} title="Review & finish" />
+      <NewViewOnlyStep n={4} title={finishState.completion.kind === "completed" ? "Visit documentation" : "Visit documentation & completion"} />
+      {finishState.completion.kind === "completed" ? null : (
+        <NewViewHint testId="finish-section-hint">Finish on this page. No separate review step.</NewViewHint>
+      )}
       <section
+        id="finish-appointment"
         data-testid="finish-appointment"
         className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
       >
@@ -1027,6 +1032,7 @@ export default async function SessionDetailPage({
             previous={lastTreatment?.session.modality === "electrolysis" ? lastTreatment.blocks : []}
             aftercare={session.aftercare_and_risks_explained_at != null}
             machines={memoryMachines}
+            bookedMinutes={finishAppt?.duration ?? null}
           />
         )}
         <ChartingVisitSummary

@@ -37,29 +37,37 @@ function values(b: PointOfCareBlock | undefined, machines: Readonly<Record<strin
   ];
 }
 
-export function TreatmentMemory({ previous, current, aftercare, machines = {} }: {
+export function TreatmentMemory({ previous, current, aftercare, machines = {}, bookedMinutes = null }: {
   previous: PointOfCareBlock[];
   current: PointOfCareBlock[];
   aftercare: boolean;
   machines?: Readonly<Record<string, string | null>>;
+  bookedMinutes?: number | null;
 }) {
   const checks = [
-    ["Areas recorded", current.length > 0 && current.every(b => areas(b).length > 0)],
-    ["Probe lot", current.length > 0 && current.every(b => b.probe_lot_confirmed && b.probe_lot_number)],
-    ["Client tolerance", current.length > 0 && current.every(b => b.tolerance_rating != null)],
-    ["Aftercare", aftercare],
+    ["Areas recorded", current.length > 0 && current.every(b => areas(b).length > 0), "#chart-treatment"],
+    ["Probe lot", current.length > 0 && current.every(b => b.probe_lot_confirmed && b.probe_lot_number), "#chart-treatment"],
+    ["Client tolerance", current.length > 0 && current.every(b => b.tolerance_rating != null), "#chart-treatment"],
+    ["Aftercare", aftercare, "#finish-appointment"],
   ] as const;
+  const minutes = current.reduce((n, b) => n + (Number(b.minutes_performed) || 0), 0);
+  const summary = [`${minutes} min recorded`, bookedMinutes != null ? `${bookedMinutes} booked` : null].filter(Boolean).join(" · ");
   return (
     <>
       <section className={styles.checklist}>
         <h2>Visit checklist</h2>
         <p>Saved entries only</p>
-        {checks.map(([label, done]) => (
-          <div key={label}><span>{label}</span><span>{done ? "✓ Recorded" : "Review"}</span></div>
+        {checks.map(([label, done, href]) => (
+          <a key={label} href={href} data-check={label} data-done={done ? "true" : "false"} className={styles.checkRow}>
+            <b aria-hidden="true">{done ? "✓" : ""}</b>
+            <span>{label}<span className="sr-only">{done ? ", recorded" : ", needs review"}</span></span>
+            {done ? null : <i>Review</i>}
+          </a>
         ))}
+        <small className={styles.checkSummary}>{summary}</small>
       </section>
       {previous.length > 0 && (
-        <section className={styles.memory}>
+        <section id="treatment-memory" className={styles.memory}>
           <h2>Treatment memory</h2>
           {previous.map(block => {
             const matches = areas(block).length ? current.filter(b => key(b) === key(block)) : [];

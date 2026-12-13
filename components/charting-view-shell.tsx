@@ -85,7 +85,7 @@ export const VISIT_STEPS: ReadonlyArray<{ label: string; optional?: boolean }> =
   { label: "Choose areas" },
   { label: "Enter settings" },
   { label: "Record response", optional: true },
-  { label: "Review & finish" },
+  { label: "Visit documentation" },
   { label: "Session payment" },
 ];
 

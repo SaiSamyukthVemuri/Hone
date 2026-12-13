@@ -88,7 +88,7 @@ export function ChartNavigation({ blocks, laser }: {
     <nav aria-label="Chart sections" className={styles.navigation}>
       {blocks.length > 0 && (
         <>
-          <h2>This visit</h2>
+          <h2 data-visit>This visit</h2>
           {blocks.map(({ id, label }, i) => (
             <button key={id} type="button" onClick={() => jumpTo(`area-${id}`)}>
               <span>{i + 1}</span>{label}
@@ -96,11 +96,29 @@ export function ChartNavigation({ blocks, laser }: {
           ))}
         </>
       )}
-      <h2>Jump to</h2>
+      <h2 data-jump>Jump to</h2>
       {links.map(([id, label], i) => (
-        <button key={id} type="button" onClick={() => jumpTo(id)}>
+        <button key={id} type="button" data-jump onClick={() => jumpTo(id)}>
           <span>{String(i + 1).padStart(2, "0")}</span>{label}
         </button>
+      ))}
+    </nav>
+  );
+}
+
+export function ChartSectionBar({ laser, memory }: { laser: boolean; memory: boolean }) {
+  if (useChartingView() !== "new") return null;
+  const links: [string, string][] = [
+    ["chart-treatment", "Area"],
+    ...(laser ? [] : ([["new-view-step-2", "Settings"], ["new-view-step-3", "Response"]] as [string, string][])),
+    ["chart-next", "Notes"],
+    ["finish-appointment", "Finish"],
+    ...(memory ? ([["treatment-memory", "Memory"]] as [string, string][]) : []),
+  ];
+  return (
+    <nav aria-label="Chart sections bar" className={styles.sectionBar}>
+      {links.map(([id, label]) => (
+        <a key={id} href={`#${id}`}>{label}</a>
       ))}
     </nav>
   );
