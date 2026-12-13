@@ -3,7 +3,7 @@
   "migrations": {
     "count": 321,
     "last": "0469_portal_profile_edits.sql",
-    "sha256": "8c28e30cfff2ad50008fe5d02a96b14f329909484acbbef8c578d71fd6f604c6"
+    "sha256": "1deee6fa1da38efe1b4282c297def1ce9550dbf3aa67ece941971f0cdca93807"
   },
   "public": {
     "tables": [
@@ -46,6 +46,7 @@
       "client_portal_messages",
       "client_portal_sessions",
       "client_pricing",
+      "client_profile_changes",
       "client_reminder_preferences",
       "client_stripe_customers",
       "client_tags",

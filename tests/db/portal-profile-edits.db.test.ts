@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, asRole, closePool, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 
 const SIGNATURE = "public.portal_edit_profile(uuid,uuid,uuid,jsonb,jsonb)";
 const EMPTY = {
@@ -80,6 +80,36 @@ describe("0469 portal_edit_profile", () => {
     expect(await edit({ ...EMPTY, preferred_name: "Lee" }, EMPTY, home, revoked)).toBe("refused");
     expect(await stored()).toMatchObject(EMPTY);
     expect(await stored(other)).toMatchObject(EMPTY);
+  });
+
+  it("records which fields changed, never their values, visible only to the studio's practitioners", async () => {
+    const audited = await seedStudio("portal-profile-audit");
+    const auditedSession = await liveSession(audited);
+    const before = { ...EMPTY };
+    const values = { ...EMPTY, address: "2 Sample Lane", emergency_contact_phone: "+1 555 0100" };
+    expect(await edit(values, before, audited, auditedSession)).toBe("saved");
+    expect(await edit(values, values, audited, auditedSession)).toBe("saved");
+    const { rows } = await adminQuery(
+      `select fields, changed_by, portal_session_id, row_to_json(c)::text as raw
+         from public.client_profile_changes c where client_id = $1`,
+      [audited.clientId],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      fields: ["address", "emergency_contact_phone"], changed_by: "client_portal", portal_session_id: auditedSession,
+    });
+    expect(rows[0].raw).not.toContain("Sample Lane");
+    expect(rows[0].raw).not.toContain("0100");
+    const own = await userQuery(audited.userId, `select fields from public.client_profile_changes where client_id = $1`, [audited.clientId]);
+    expect(own.rows).toHaveLength(1);
+    const foreign = await userQuery(other.userId, `select fields from public.client_profile_changes where client_id = $1`, [audited.clientId]);
+    expect(foreign.rows).toHaveLength(0);
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (query) => query(
+        `insert into public.client_profile_changes (studio_id, client_id, fields, changed_by, portal_session_id)
+         values ($1, $2, '{address}', 'client_portal', $3)`, [audited.studioId, audited.clientId, auditedSession],
+      ))).rejects.toThrow(/permission denied/);
+    }
   });
 
   it("is callable by service_role only", async () => {
