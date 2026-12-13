@@ -1,5 +1,6 @@
 import { displayArea } from "@/lib/sessions/display-area";
 import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
+import { machineSetupLine } from "@/lib/sessions/machine-setup-line";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import type {
@@ -42,8 +43,9 @@ function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string
   const setupLine = [
     area.latestFrequency,
     area.latestProbe,
-    area.latestModeLabel,
-    area.latestEnergyLevel != null ? `EL ${area.latestEnergyLevel}` : null,
+    ...(area.latestMachineSetup
+      ? [machineSetupLine(area.latestMachineSetup)]
+      : [area.latestModeLabel, area.latestEnergyLevel != null ? `EL ${area.latestEnergyLevel}` : null]),
   ]
     .filter(Boolean)
     .join(" · ");

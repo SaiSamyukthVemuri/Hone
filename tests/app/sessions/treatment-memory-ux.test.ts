@@ -133,11 +133,11 @@ describe("7. bucketed charting form", () => {
 });
 describe("8. Sessions tab order (Chloe's order, verbatim)", () => {
   it("treatment time, then last session, then appointments", () => {
-    const sessionsTab = CLIENT_PAGE.slice(
-      CLIENT_PAGE.indexOf('{activeTab === "sessions"'),
-    );
+    // The Sessions tab body moved into SessionsTab; page.tsx mounts it.
+    expect(CLIENT_PAGE).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab/);
+    const sessionsTab = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
     const ttt = sessionsTab.indexOf("<TreatmentTimeCard");
-    const last = sessionsTab.indexOf(">Last treatment</h2>");
+    const last = sessionsTab.indexOf(">Last charted treatment</h2>");
     const timeline = sessionsTab.indexOf("<ClientAppointmentTimeline");
     expect(ttt).toBeGreaterThan(-1);
     expect(last).toBeGreaterThan(ttt);

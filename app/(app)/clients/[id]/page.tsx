@@ -13,15 +13,9 @@ import {
   type ClinicalSummaryBlock,
   type LastSessionSummary,
 } from "@/lib/sessions/clinical-summary";
-import {
-  AreaSummaries,
-  FromLastVisitForToday,
-  hasFromLastVisitContent,
-} from "@/components/last-session-summary";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
 import { LastVisitCard } from "@/components/last-visit-card";
 import { ImportedTreatmentMemoryPanel, RememberToday } from "@/components/before-today-card";
-import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { buildBeforeToday } from "@/lib/sessions/before-today";
 import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-memory";
 import { attachStructuredAreas } from "@/lib/supabase/queries";
@@ -30,6 +24,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 const BEFORE_TODAY_IMPORTED_CAP = 5;
 import {
   buildTreatmentIntelligence,
+  withMachineSetups,
   type IntelligenceBlockInput,
 } from "@/lib/sessions/treatment-intelligence";
 import {
@@ -39,30 +34,18 @@ import {
   sessionPerformerName,
 } from "@/lib/supabase/queries";
 import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-notice";
-import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
-import { SessionTimeline } from "@/components/session-timeline";
-import {
-  ElectrolysisEntryRow,
-  LaserEntryRow,
-} from "@/components/entry-row";
-import { AddPricingForm } from "@/components/add-pricing-form";
 import { ClientPinnedNotesCard } from "@/components/client-pinned-notes-card";
 import { TreatmentPlansCard } from "@/components/treatment-plans-card";
-import { FormattedDateTime } from "@/components/formatted-date-time";
 import { getActiveServices } from "@/lib/booking/queries";
 import { resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import {
   getLatestIntakeForClient,
   getLatestSubmittedOrReviewedIntakeForClient,
-  INTAKE_LINK_TTL_DAYS,
 } from "@/lib/intake/queries";
 import { computeFitzpatrickEstimate } from "@/lib/intake/fitzpatrick";
 import { questionnaireForRow } from "@/lib/intake/questionnaire";
-import { IntakeResendCard } from "./intake/IntakeResendCard";
-import { StartAssistedIntakeButton } from "./intake/StartAssistedIntakeButton";
-import { PortalAccessCard } from "./PortalAccessCard";
 import {
   getPortalAccessSummary,
   getRecentPortalAccessEvents,
@@ -70,19 +53,15 @@ import {
 import { computePortalPendingTasks } from "@/lib/portal/pending-tasks";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { computeIntakeLinkStatus } from "@/lib/intake/link-status";
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
 import { getPortalMessagesForPractitionerView } from "@/lib/portal-messages/queries";
 import { getPortalMessageRepliesForPractitionerView } from "@/lib/portal-messages/replies-queries";
-import { PortalMessagesCard } from "@/components/portal-messages-card";
 import {
   checkConsentTemplatesForStudio,
   getLatestSignaturesForPractitionerView,
 } from "@/lib/consent/queries";
-import { ConsentSignaturesCard } from "@/components/consent-signatures-card";
 import { getActiveCardForStudioClient } from "@/lib/payment-methods/queries";
-import { PaymentMethodCard } from "@/components/payment-method-card";
 import {
   archivePortalMessageAction,
   createPortalMessageAction,
@@ -93,7 +72,6 @@ import {
   getTreatmentTimeByArea,
   getTreatmentGoal,
 } from "@/lib/treatment-time/queries";
-import { TreatmentTimeCard } from "@/components/treatment-time-card";
 import { upsertTreatmentGoalAction } from "./treatment-time-actions";
 import { ProfileTabBar } from "@/components/profile-tab-bar";
 import { sanitizeAppointmentReturnTo } from "@/lib/nav/appointment-return";
@@ -148,10 +126,18 @@ import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits
 import { VisitSummary } from "./_profile/VisitSummary";
 import { ClientInformationPanel } from "./_profile/ClientInformationPanel";
 import { HealthFormsSummary } from "./_profile/HealthFormsSummary";
+import { BillingTab } from "./_profile/tabs/BillingTab";
+import { loadBillingTabView } from "./_profile/tabs/billing-data";
+import { PhotosTab } from "./_profile/tabs/PhotosTab";
+import { HealthTab } from "./_profile/tabs/HealthTab";
+import { MessagesTab } from "./_profile/tabs/MessagesTab";
+import { SessionsTab } from "./_profile/tabs/SessionsTab";
+import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
+import type { MachineDb } from "@/lib/machines/machine-queries";
+import { loadPhotosTabData } from "./_profile/tabs/photos-data";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { summarizeConsent } from "@/lib/consent/signature-status";
 import { NeedsAttention } from "./_profile/NeedsAttention";
-import { PendingButton } from "@/components/pending-button";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
@@ -273,6 +259,8 @@ export default async function ClientCheatSheetPage({
     overviewVisitAppointments,
     cardSetupKeyOk,
     noteDraftLoad,
+    billingView,
+    photosData,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -284,7 +272,7 @@ export default async function ClientCheatSheetPage({
     isMessages
       ? getPortalAccessSummary(studio.id, client.id)
       : Promise.resolve({ lastLinkSentAt: null, lastSeenAt: null }),
-    isOverview || activeTab === "notes"
+    isOverview || activeTab === "notes" || activeTab === "health"
       ? getLatestSubmittedOrReviewedIntakeForClient(studio.id, client.id)
       : Promise.resolve(null),
     needsPinnedNotes
@@ -333,6 +321,8 @@ export default async function ClientCheatSheetPage({
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
+    loadBillingTabView({ activeTab, practitioner, studio, clientId: client.id, now: new Date(visitNowMs) }),
+    loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone }),
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -389,6 +379,9 @@ export default async function ClientCheatSheetPage({
   type SummaryBlockRow = ClinicalSummaryBlock & {
     id: string;
     session_id: string;
+    machine_profile_id?: string | null;
+    machine_mode_key?: string | null;
+    studio_machine_id?: string | null;
     electrolysis_entries?:
       | Array<{ observation_chips: unknown; deleted_at: string | null }>
       | null;
@@ -401,6 +394,9 @@ export default async function ClientCheatSheetPage({
     "entry_hairs" | "observation_chips_list"
   > & {
     id: string;
+    machine_profile_id?: string | null;
+    machine_mode_key?: string | null;
+    studio_machine_id?: string | null;
     electrolysis_entries:
       | Array<{
           hairs_treated: number | null;
@@ -419,7 +415,7 @@ export default async function ClientCheatSheetPage({
 
   await Promise.all([
     (async () => {
-      if (isOverview) {
+      if (isOverview || activeTab === "health") {
         clinicalNotesSummary = await getClinicalNotesSummary(client.id);
       }
     })().catch((err: unknown) => {
@@ -432,7 +428,7 @@ export default async function ClientCheatSheetPage({
         const { data: recentBlocks, error: recentBlocksError } = await supabaseForSummary
           .from("session_blocks")
           .select(
-            "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, mode, apilus_modality, energy_level, minutes_performed, probe_label, probe_lot_number, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, electrolysis_entries(observation_chips, deleted_at)",
+            "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, mode, apilus_modality, energy_level, minutes_performed, machine_profile_id, machine_mode_key, studio_machine_id, probe_label, probe_lot_number, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, electrolysis_entries(observation_chips, deleted_at)",
           )
           .eq("studio_id", studio.id)
           .in(
@@ -578,6 +574,30 @@ export default async function ClientCheatSheetPage({
     });
   }
 
+  const machineSetups = await readMachineSetups(
+    isOverview || activeTab === "sessions"
+      ? [
+          ...(summaryBlockRows ?? []).filter((b) => b.session_id === lastTreatment?.id),
+          ...(intelBlockRows ?? []).filter((b) =>
+            treatmentIntelligence.areas.some((a) => a.latestBlockId === b.id),
+          ),
+        ]
+      : [],
+    async () => (await createClient()) as unknown as MachineDb,
+  );
+  if (machineSetups.size > 0) {
+    if (lastTreatment) {
+      lastTreatmentSummary = buildLastSessionSummary({
+        blocks: lastTreatmentBlocks,
+        nextSessionNote:
+          (lastTreatment as { next_session_note?: string | null })
+            .next_session_note ?? null,
+        machineSetups,
+      });
+    }
+    treatmentIntelligence = withMachineSetups(treatmentIntelligence, machineSetups);
+  }
+
   const beforeToday = buildBeforeToday({
     lastTreatment: lastTreatment
       ? {
@@ -631,14 +651,20 @@ export default async function ClientCheatSheetPage({
       intake: needsIntake,
       consent: needsConsent,
     },
-    health: { intake: needsIntake },
+    photos: { photos: photosData !== null },
+    health: {
+      intake: needsIntake,
+      consent: needsConsent,
+      submittedIntake: isOverview || activeTab === "notes" || activeTab === "health",
+      clinicalNotesSummary: isOverview || activeTab === "health",
+    },
     notes: {
       personalNotes: needsPersonalNotes,
       pinnedNotes: needsPinnedNotes,
       treatmentPlans: needsTreatmentPlans,
       consultationNotes: needsConsultationNotes,
     },
-    billing: { cardOnFile: needsCard, consent: needsConsent },
+    billing: { cardOnFile: needsCard, consent: needsConsent, statement: billingView !== null },
   });
 
   const pinnedNotesCard = (
@@ -905,234 +931,70 @@ export default async function ClientCheatSheetPage({
       )}
 
       {activeTab === "messages" && (
-        <>
-
-          <PortalAccessCard
-            clientId={client.id}
-            portalLoginUrl={portalLoginUrl}
-            clientHasEmail={!!client.email && client.email.length > 0}
-            lastLinkSentAt={portalAccess.lastLinkSentAt}
-            lastSeenAt={portalAccess.lastSeenAt}
-            pendingTasks={portalPendingTasks}
-            recentEvents={portalAccessEvents}
-            portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
-          />
-
-          <PortalMessagesCard
-            clientId={client.id}
-            clientName={clientDisplay}
-            clientHasEmail={!!client.email && client.email.length > 0}
-            clientIsArchived={client.archived_at != null}
-            messages={portalMessages}
-            replies={portalMessageReplies}
-            createAction={createPortalMessageAction}
-            archiveAction={archivePortalMessageAction}
-            markReplySeenAction={markPortalReplySeenAction}
-            practitionerNames={practitionerNames}
-            portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
-          />
-        </>
+        <MessagesTab
+          clientId={client.id}
+          email={client.email}
+          phone={client.phone}
+          intakeStatus={intake ? intake.status : "none"}
+          portalAccess={{
+            clientId: client.id,
+            portalLoginUrl,
+            clientHasEmail: !!client.email && client.email.length > 0,
+            lastLinkSentAt: portalAccess.lastLinkSentAt,
+            lastSeenAt: portalAccess.lastSeenAt,
+            pendingTasks: portalPendingTasks,
+            recentEvents: portalAccessEvents,
+            portalEnabled: clientSelfServicePolicyFromStudio(studio).portal,
+          }}
+          portalMessages={{
+            clientId: client.id,
+            clientName: clientDisplay,
+            clientHasEmail: !!client.email && client.email.length > 0,
+            clientIsArchived: client.archived_at != null,
+            messages: portalMessages,
+            replies: portalMessageReplies,
+            createAction: createPortalMessageAction,
+            archiveAction: archivePortalMessageAction,
+            markReplySeenAction: markPortalReplySeenAction,
+            practitionerNames,
+            portalEnabled: clientSelfServicePolicyFromStudio(studio).portal,
+          }}
+        />
       )}
 
       {activeTab === "billing" && isOwner && (
-        <>
-          {(() => {
-            const cardAuthTemplate = consentTemplatesAll.find(
-              (t) =>
-                t.is_live === true &&
-                t.status === "active" &&
-                t.form_type === "card_authorization",
-            );
-            const cardAuthorizationTemplateExists = cardAuthTemplate != null;
-            const matchingSignature = cardAuthTemplate
-              ? consentLatestSignatures.find(
-                  (s) => s.template_id === cardAuthTemplate.id,
-                )
-              : null;
-            const cardAuthorizationSigned = matchingSignature != null;
-            const cardAuthorizationOutOfDate =
-              cardAuthTemplate != null &&
-              matchingSignature != null &&
-              matchingSignature.template_version !== cardAuthTemplate.version;
-            const authorizationSignedAt = matchingSignature
-              ? matchingSignature.signed_at
-              : null;
-            return (
-              <PaymentMethodCard
-                clientName={clientDisplay}
-                activeCard={activeCard}
-                authorizationSignedAt={authorizationSignedAt}
-                cardAuthorizationTemplateExists={
-                  cardAuthorizationTemplateExists
-                }
-                cardAuthorizationSigned={cardAuthorizationSigned}
-                cardAuthorizationOutOfDate={cardAuthorizationOutOfDate}
-                cardSetupBlockedByEnvironment={!cardSetupKeyOk}
-              />
-            );
-          })()}
-
-          {isOwner && (
-          <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-            <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-              Pricing
-            </h2>
-            {pricing.length === 0 ? (
-              <p className="text-sm text-neutral-500">
-                No custom pricing. Studio defaults apply.
-              </p>
-            ) : (
-              <ul className="flex flex-col divide-y divide-neutral-200 dark:divide-neutral-800">
-                {pricing.map((p) => (
-                  <li
-                    key={p.id}
-                    className="flex items-start justify-between gap-3 py-2 text-sm"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="font-medium">{p.service_name}</span>
-                        <span className="tabular-nums">
-                          {formatPrice(p.price_cents)}
-                        </span>
-                      </div>
-                      {p.notes && (
-                        <div className="text-xs text-neutral-500">{p.notes}</div>
-                      )}
-                    </div>
-                    {practitioner.role === "owner" && (
-                      <form action={deleteClientPricingAction}>
-                        <input type="hidden" name="id" value={p.id} />
-                        <input type="hidden" name="client_id" value={client.id} />
-                        <PendingButton
-                          variant="secondary"
-                          size="sm"
-                          aria-label={`Delete ${p.service_name} pricing`}
-                        >
-                          ✕
-                        </PendingButton>
-                      </form>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {practitioner.role === "owner" && (
-              <div className="border-t border-neutral-200 pt-3 dark:border-neutral-800">
-                <AddPricingForm
-                  clientId={client.id}
-                  action={addClientPricingAction}
-                />
-              </div>
-            )}
-          </section>
-          )}
-        </>
+        <BillingTab
+          clientId={client.id}
+          clientName={clientDisplay}
+          billing={billingView}
+          activeCard={activeCard}
+          consentTemplates={consentTemplatesAll}
+          latestSignatures={consentLatestSignatures}
+          cardSetupKeyOk={cardSetupKeyOk}
+          pricing={pricing}
+          canEditPricing={practitioner.role === "owner"}
+          deletePricingAction={deleteClientPricingAction}
+          addPricingAction={addClientPricingAction}
+        />
       )}
 
-      {activeTab === "photos" && (
-        <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-          <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-            Photos
-          </h2>
-          <p className="text-sm text-neutral-500">
-            Before and after photos for this client&apos;s sessions.
-          </p>
-          <PendingLink
-            href={`/clients/${client.id}/images`}
-            pendingLabel="Opening treatment photos…"
-            className={buttonClasses({ variant: "secondary", className: "w-fit" })}
-          >
-            Open treatment photos
-          </PendingLink>
-        </section>
+      {activeTab === "photos" && photosData && (
+        <PhotosTab clientId={client.id} data={photosData} />
       )}
 
       {activeTab === "health" && (
-        <>
-        <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-              Health intake
-            </h2>
-            {intake?.status === "reviewed" && (
-              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-                Reviewed
-              </span>
-            )}
-            {intake?.status === "submitted" && (
-              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-950 dark:text-blue-200">
-                Awaiting review
-              </span>
-            )}
-          </div>
-          {!intake && (
-            <div className="mt-2 flex flex-col gap-3">
-              <p className="text-sm text-neutral-500">
-                No intake on file for this client. A link is sent automatically
-                with each booking confirmation.
-              </p>
-              <StartAssistedIntakeButton clientId={client.id} />
-            </div>
-          )}
-          {intake?.status === "in_progress" && (
-            <div className="mt-2 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-neutral-600">
-                  Intake started <FormattedDateTime iso={intake.started_at} />,
-                  not yet submitted.
-                </p>
-                <PendingLink
-                  href={`/clients/${client.id}/intake`}
-                  pendingLabel="Opening intake…"
-                  className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
-                >
-                  View intake
-                </PendingLink>
-              </div>
-              <IntakeResendCard
-                clientId={client.id}
-                intakeId={intake.id}
-                clientHasEmail={!!client.email}
-                linkMaybeExpired={
-                  Date.now() - new Date(intake.started_at).getTime() >
-                  INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000
-                }
-                status={computeIntakeLinkStatus(intake, Date.now())}
-              />
-            </div>
-          )}
-          {intake?.status === "submitted" && intake.submitted_at && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-neutral-600">
-                Submitted <FormattedDateTime iso={intake.submitted_at} />
-              </p>
-              <PendingLink
-                href={`/clients/${client.id}/intake`}
-                pendingLabel="Opening intake…"
-                className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
-              >
-                View intake
-              </PendingLink>
-            </div>
-          )}
-          {intake?.status === "reviewed" && intake.reviewed_at && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-neutral-600">
-                Reviewed <FormattedDateTime iso={intake.reviewed_at} />
-              </p>
-              <PendingLink
-                href={`/clients/${client.id}/intake`}
-                pendingLabel="Opening intake…"
-                className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-sm font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
-              >
-                View intake
-              </PendingLink>
-            </div>
-          )}
-        </section>
-        <ConsentSignaturesCard
+        <HealthTab
+          clientId={client.id}
           clientName={clientDisplay}
-          activeTemplates={consentTemplatesAll
+          clientHasEmail={!!client.email}
+          timeZone={studio.timezone}
+          intake={intake}
+          submittedIntake={submittedIntake}
+          cautions={client.allergies}
+          fitzpatrickConfirmed={fitzpatrickConfirmed}
+          fitzpatrickSelfReported={fitzpatrickSelfReported}
+          clinicalNotes={clinicalNotesSummary}
+          consentTemplates={consentTemplatesAll
             .filter((t) => t.status === "active")
             .map((t) => ({
               id: t.id,
@@ -1141,122 +1003,36 @@ export default async function ClientCheatSheetPage({
               version: t.version,
             }))}
           latestSignatures={consentLatestSignatures}
-          unavailable={consentTemplatesUnavailable}
+          consentUnavailable={consentTemplatesUnavailable}
+          nowMs={visitNowMs}
         />
-        </>
       )}
 
       {activeTab === "sessions" && (
-        <>
-          <TreatmentTimeCard
-            clientId={client.id}
-            totals={treatmentTotals}
-            breakdown={treatmentByArea}
-            goal={treatmentGoal}
-            upsertGoalAction={upsertTreatmentGoalAction}
-          />
-
-          <section className="flex flex-col gap-3">
-            <h2 className="text-lg font-medium">Last treatment</h2>
-            {clinicalHistoryUnavailable ? (
-              <ClinicalUnavailableNotice testId="sessions-last-treatment-unavailable" />
-            ) : lastTreatment ||
-              (preClientWatchPlan &&
-                hasFromLastVisitContent(preClientWatchPlan)) ? (
-              <div className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-                {lastTreatment ? (
-                  <>
-                    <div className="flex flex-wrap items-baseline justify-between gap-3">
-                      <div>
-                        <div className="text-sm font-medium">
-                          <FormattedDateTime iso={lastTreatment.started_at} />
-                        </div>
-                        <div className="text-xs text-neutral-500">
-                          {lastTreatment.modality}
-                          {lastTreatmentPerformer && ` · ${lastTreatmentPerformer}`}
-                          {isOwner && lastTreatment.price_paid_cents != null &&
-                            ` · Session price ${formatPrice(lastTreatment.price_paid_cents)}`}
-                        </div>
-                        {lastTreatment.id !== newestSession?.id && (
-                          <p className="mt-1 text-xs text-neutral-500">
-                            Most recent charted treatment. A newer session has no
-                            treatment details yet.
-                          </p>
-                        )}
-                      </div>
-                      <PendingLink
-                        href={`/clients/${client.id}/sessions/${lastTreatment.id}`}
-                        pendingLabel="Opening session…"
-                        className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-xs font-medium text-neutral-700", TEXT_LINK_FEEDBACK)}
-                      >
-                        Open session
-                      </PendingLink>
-                    </div>
-                    {lastTreatmentSummary &&
-                    lastTreatmentSummary.areas.length > 0 ? (
-                      <div className="mt-3">
-                        <AreaSummaries summary={lastTreatmentSummary} />
-                      </div>
-                    ) : (
-                      <LastSessionEntries
-                        modality={lastTreatment.modality}
-                        electrolysisEntries={lastTreatment.electrolysis_entries}
-                        laserEntries={lastTreatment.laser_entries}
-                      />
-                    )}
-                  </>
-                ) : (
-                  <p className="text-sm text-neutral-500">No charted treatments yet.</p>
-                )}
-                {preClientWatchPlan &&
-                  hasFromLastVisitContent(preClientWatchPlan) && (
-                    <div className="-mx-5 -mb-5 mt-4">
-                      <FromLastVisitForToday
-                        summary={preClientWatchPlan}
-                        attached
-                      />
-                    </div>
-                  )}
-              </div>
-            ) : (
-              <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
-                No charted treatments yet.
-              </div>
-            )}
-          </section>
-
-          <ClientAppointmentTimeline
-            clientId={client.id}
-            rows={appointmentTimeline}
-          />
-
-          {(() => {
-            const walkIns = sessions.filter(
-              (sess) => !!sess && sess.appointment_id == null,
-            );
-            if (walkIns.length === 0) return null;
-            return (
-              <details className="flex flex-col gap-3">
-                <summary className="cursor-pointer [&::-webkit-details-marker]:hidden">
-                  <h2 className="inline text-lg font-medium">
-                    <span className="mr-1 text-sm text-neutral-400">▸</span>
-                    Sessions without an appointment
-                    <span className="ml-2 text-sm font-normal text-neutral-500">
-                      ({walkIns.length})
-                    </span>
-                  </h2>
-                </summary>
-                <div className="mt-3">
-                  <SessionTimeline
-                    clientId={client.id}
-                    sessions={walkIns}
-                    practitioners={attributionRoster}
-                  />
-                </div>
-              </details>
-            );
-          })()}
-        </>
+        <SessionsTab
+          clientId={client.id}
+          timeZone={studio.timezone}
+          isOwner={isOwner}
+          formatPrice={formatPrice}
+          treatmentTime={{
+            clientId: client.id,
+            totals: treatmentTotals,
+            breakdown: treatmentByArea,
+            goal: treatmentGoal,
+            upsertGoalAction: upsertTreatmentGoalAction,
+          }}
+          clinicalHistoryUnavailable={clinicalHistoryUnavailable}
+          lastTreatment={lastTreatment}
+          lastTreatmentPerformer={lastTreatmentPerformer}
+          lastTreatmentSummary={lastTreatmentSummary}
+          newestSessionId={newestSession?.id ?? null}
+          preClientWatchPlan={preClientWatchPlan}
+          appointmentTimeline={appointmentTimeline}
+          walkIns={sessions.filter(
+            (sess) => !!sess && sess.appointment_id == null,
+          )}
+          attributionRoster={attributionRoster}
+        />
       )}
 
       {activeTab === "notes" && (
@@ -1414,51 +1190,6 @@ function ClinicalCautionBox({ text, bare = false }: { text: string; bare?: boole
       <h2 className="text-[13px] font-semibold text-rose-800 dark:text-rose-300">Clinical caution · Allergies</h2>
       <p className="mt-1.5 whitespace-pre-wrap text-sm text-rose-900 dark:text-rose-100">{text}</p>
     </section>
-  );
-}
-
-function LastSessionEntries({
-  modality,
-  electrolysisEntries,
-  laserEntries,
-}: {
-  modality: "electrolysis" | "laser";
-  electrolysisEntries: import("@/lib/types/database").ElectrolysisEntry[];
-  laserEntries: import("@/lib/types/database").LaserEntry[];
-}) {
-  if (modality === "electrolysis") {
-    if (electrolysisEntries.length === 0) {
-      return null;
-    }
-    const sorted = [...electrolysisEntries].sort(
-      (a, b) =>
-        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-    );
-    return (
-      <ul className="mt-4 flex flex-col gap-2">
-        {sorted.map((e) => (
-          <li key={e.id}>
-            <ElectrolysisEntryRow entry={e} />
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  if (laserEntries.length === 0) {
-    return null;
-  }
-  const sorted = [...laserEntries].sort(
-    (a, b) =>
-      new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-  );
-  return (
-    <ul className="mt-4 flex flex-col gap-2">
-      {sorted.map((e) => (
-        <li key={e.id}>
-          <LaserEntryRow entry={e} />
-        </li>
-      ))}
-    </ul>
   );
 }
 

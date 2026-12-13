@@ -1,4 +1,5 @@
 import "server-only";
+import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -1145,6 +1146,16 @@ export async function runSessionPaymentCharge(args: {
     const preClaimHold = await loadManualFeeExecuteHold(admin, attemptRow);
     if (preClaimHold) {
       return { ok: false, outcome: "blocked", message: preClaimHold };
+    }
+  }
+
+  if (countryCheckedBeforeClaim && attemptRow.charge_reason === "session_payment" && attemptRow.appointment_id && attemptRow.session_id) {
+    const cardGuard = await checkAppointmentCardMoney({
+      studioId: attemptRow.studio_id, appointmentId: attemptRow.appointment_id, sessionId: attemptRow.session_id,
+      livemode, countPrepared: false, excludeAttemptId: attemptRow.id,
+    });
+    if (cardGuard !== "clear") {
+      return { ok: false, outcome: "blocked", message: cardGuard === "unavailable" ? CARD_GUARD_UNAVAILABLE_ERROR : CARD_MONEY_ELSEWHERE_ERROR };
     }
   }
 
