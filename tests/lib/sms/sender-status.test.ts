@@ -518,7 +518,8 @@ describe("approved, not merely active", () => {
   });
   it("the setup page reads the lookup's answer for every readable view and passes approval and texting to the card", () => {
     const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
-    expect(page).toMatch(/const reading = smsRead\.ok\s*\?\s*await readOwnSenderReading\(\s*createAdminClient\(\),\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \? smsRead\.sender\.phone_number : null,\s*\)/);
+    expect(page).toMatch(/const admin = createAdminClient\(\);\s*const \[reading, recovery\] = await Promise\.all\(\[/);
+    expect(page).toMatch(/Promise\.all\(\[\s*smsRead\.ok\s*\?\s*readOwnSenderReading\(\s*admin,\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \? smsRead\.sender\.phone_number : null\s*\)\s*:\s*\{ approval: "unknown" as const, texting: "none" as const \},/);
     expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting\)/);
     const reader = readFileSync(path.join(process.cwd(), "lib/sms/sender-approval-read.ts"), "utf8");
     expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
