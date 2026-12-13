@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, type ComponentType } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { test, expect, vi } from "vitest";
 import { PICKER_IDLE, type PickerActionState } from "@/lib/sms/sender-picker-copy";
@@ -12,14 +12,12 @@ vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
 
 import { TestNumberVerification } from "@/app/(app)/settings/integrations/text-messaging/TestNumberVerification";
 
-const Verification = TestNumberVerification as ComponentType<{ setupResult: PickerActionState }>;
-
 test("retrying a failed sender setup asks for fresh verification and keeps the entered phone", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const render = async (setupResult: PickerActionState) => act(async () => root.render(createElement(Verification, { setupResult })));
+  const render = async (setupResult: PickerActionState) => act(async () => root.render(createElement(TestNumberVerification, { setupResult })));
   const fill = async (name: string, value: string) => {
     const input = host.querySelector<HTMLInputElement>(`input[name='${name}']`)!;
     await act(async () => {

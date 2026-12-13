@@ -3,16 +3,18 @@
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { TEST_CODE_IDLE, type TestCodeState } from "@/lib/sms/sender-picker-copy";
+import { PICKER_IDLE, TEST_CODE_IDLE, type PickerActionState, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { checkTestNumberCodeAction, sendTestNumberCodeAction } from "./actions";
 
-export function TestNumberVerification() {
+export function TestNumberVerification({ setupResult = PICKER_IDLE }: { setupResult?: PickerActionState } = {}) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
-  const [sent, setSent] = useState<TestCodeState & { phone?: string }>(TEST_CODE_IDLE);
+  const [sent, setSent] = useState<(TestCodeState & { phone: string; setupResult: PickerActionState }) | null>(null);
   const [checked, setChecked] = useState<TestCodeState>(TEST_CODE_IDLE);
   const [pending, start] = useTransition();
-  const pendingId = sent.verificationId && sent.phone === phone ? sent.verificationId : null;
+  const currentChallenge = sent?.setupResult === setupResult && sent.phone === phone ? sent : null;
+  const pendingId = currentChallenge?.verificationId ?? null;
+  const needsFreshCode = !setupResult.ok && sent !== null && sent.setupResult !== setupResult && checked.verified;
   const verifiedId = pendingId && checked.verified && checked.verificationId === pendingId ? pendingId : null;
 
   return (
@@ -35,7 +37,7 @@ export function TestNumberVerification() {
           onClick={() =>
             start(async () => {
               const out = await sendTestNumberCodeAction(phone);
-              setSent({ ...out, phone });
+              setSent({ ...out, phone, setupResult });
               setChecked(TEST_CODE_IDLE);
               setCode("");
             })
@@ -44,7 +46,8 @@ export function TestNumberVerification() {
           Text me a code
         </Button>
       </div>
-      {sent.message ? <p role="status" className="text-sm">{sent.message}</p> : null}
+      {needsFreshCode ? <p role="status" className="text-sm">Request a new code before retrying setup.</p> : null}
+      {currentChallenge?.message ? <p role="status" className="text-sm">{currentChallenge.message}</p> : null}
       {pendingId && !verifiedId ? (
         <div className="flex flex-wrap items-end gap-2">
           <FieldLabel label="Code" required>
@@ -71,7 +74,7 @@ export function TestNumberVerification() {
           </Button>
         </div>
       ) : null}
-      {checked.message ? <p role="status" className="text-sm">{checked.message}</p> : null}
+      {pendingId && checked.message ? <p role="status" className="text-sm">{checked.message}</p> : null}
       {verifiedId ? <input type="hidden" name="testVerificationId" value={verifiedId} /> : null}
     </div>
   );
