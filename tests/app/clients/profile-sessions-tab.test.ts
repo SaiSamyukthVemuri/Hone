@@ -35,15 +35,14 @@ const row = (id: string, offsetDays: number, extra: Record<string, unknown> = {}
 const base: Props = {
   clientId: "c1",
   timeZone: "UTC",
-  email: null,
   isOwner: true,
   formatPrice: (cents) => `$${(cents / 100).toFixed(2)}`,
   treatmentTime: {
     clientId: "c1",
     totals: { totalMinutes: 99, sessionCount: 15, lastSessionAt: iso(0) },
     breakdown: [
-      { area: "Chin", minutes: 60, percentage: 61 },
-      { area: "Upper lip", minutes: 39, percentage: 39 },
+      { area: "Chin", minutes: 70, percentage: 71 },
+      { area: "Upper lip", minutes: 29, percentage: 29 },
     ],
     goal: null,
     upsertGoalAction: async () => ({ ok: true as const }),
@@ -73,29 +72,24 @@ const html = (over: Partial<Props> = {}) => renderToStaticMarkup(createElement(S
 const after = (out: string, id: string) => out.split(`data-testid="${id}"`)[1] ?? "";
 
 describe("the Sessions tab matches the reference layout", () => {
-  it("is a centred 980px layout with a 218px contact column that stacks below 761px", () => {
+  it("spans the full page width like the other tabs: no centred width cap and no Contact aside", () => {
     const out = html();
     const root = out.match(/data-testid="profile-sessions-tab" class="([^"]+)"/)![1]!;
-    expect(root).toContain("max-w-[980px]");
-    expect(root).toContain("mx-auto");
-    expect(root).toContain("flex-col");
-    expect(root).toContain("min-[761px]:grid-cols-[218px_minmax(0,1fr)]");
+    expect(root).not.toMatch(/max-w-/);
+    expect(root).not.toContain("mx-auto");
+    expect(root).not.toMatch(/grid-cols-\[218px/);
+    expect(root).toContain("w-full");
+    expect(out).not.toContain("<aside");
+    expect(out).not.toContain('data-testid="sessions-contact"');
+    expect(out).not.toContain("Edit contact");
   });
 
-  it("puts Contact in the aside, then treatment time, last charted treatment, appointments and walk-ins in order", () => {
+  it("lists treatment time, last charted treatment, appointments and walk-ins in order", () => {
     const out = html();
-    const aside = out.indexOf('<aside aria-label="Contact"');
-    const ids = ["sessions-contact", "treatment-time-card", "sessions-last-treatment", "client-appointment-timeline", "sessions-without-appointment"];
+    const ids = ["treatment-time-card", "sessions-last-treatment", "client-appointment-timeline", "sessions-without-appointment"];
     const at = ids.map((id) => out.indexOf(`data-testid="${id}"`));
-    expect(aside).toBeGreaterThan(-1);
-    expect(at.every((i) => i > aside)).toBe(true);
+    expect(at.every((i) => i > -1)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-  });
-
-  it("contact shows the email or Not recorded, with Edit contact to the editor", () => {
-    expect(after(html(), "sessions-contact")).toContain("Not recorded");
-    expect(after(html({ email: "a@example.test" }), "sessions-contact")).toContain("a@example.test");
-    expect(after(html(), "sessions-contact")).toMatch(/href="\/clients\/c1\/edit"[^>]*>Edit contact</);
   });
 
   it("treatment time shows the 25px total, session count and one bar per area", () => {
@@ -103,6 +97,13 @@ describe("the Sessions tab matches the reference layout", () => {
     expect(card).toMatch(/text-\[25px\][^>]*>1h 39m</);
     expect(card).toContain("Across 15");
     expect(after(card, "treatment-time-bars").match(/h-\[5px\]/g)).toHaveLength(2);
+  });
+
+  it("an area's time such as 1h 10m stays on one line", () => {
+    const bars = after(html(), "treatment-time-bars");
+    const times = [...bars.matchAll(/<span class="([^"]*tabular-nums text-fg)">(\d+h )?\d+m<\/span>/g)].map((m) => m[1]!);
+    expect(times).toHaveLength(2);
+    for (const cls of times) expect(cls.split(" ")).toContain("whitespace-nowrap");
   });
 });
 

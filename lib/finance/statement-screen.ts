@@ -72,6 +72,8 @@ export function finderOptionLine(args: { monthLabel: string; monthVisitCount: nu
   return `${month} · ${detail}`;
 }
 
+export const PART_PAID_LABEL = "Part paid";
+
 export const VISIT_STATE_LABEL: Record<VisitState, string> = {
   paid: "Paid",
   unknown: "Payment not confirmed",

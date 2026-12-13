@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { PendingLink } from "@/components/pending-link";
 import { ProfilePanel } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
-import { CONTROL_MIN_TOUCH, FOCUS_RING, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { CONTROL_MIN_TOUCH, FOCUS_RING, LEAF_CONTROL_PRESS, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { useGridPhotoRecovery } from "@/lib/images/use-grid-photo-recovery";
 import type { PhotosTabData, ProfilePhoto } from "./photos-data";
 import { EmptyState, TabContent, TabIcon, TabTop } from "./tab-layout";
@@ -154,6 +154,7 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
                 "inline-flex items-center rounded-[7px] border px-[13px] text-[13px] font-medium",
                 CONTROL_MIN_TOUCH,
                 FOCUS_RING,
+                LEAF_CONTROL_PRESS,
                 filter === f.key ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface text-fg hover:bg-surface-sunken",
               )}
             >

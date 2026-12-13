@@ -63,10 +63,6 @@ test.describe("client profile tabs (lane B)", () => {
 
     await last.getByRole("link", { name: /Open session/ }).click();
     await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/sessions/[0-9a-f-]+$`), { timeout: T });
-
-    await openTab(page, clientId, "sessions");
-    await page.getByTestId("sessions-contact").getByRole("link", { name: "Edit contact" }).click();
-    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/edit$`), { timeout: T });
   });
 
   test("Health & Forms: intake, resend, cautions, skin and consultation links act", async ({ page }) => {

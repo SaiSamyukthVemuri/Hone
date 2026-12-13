@@ -9,7 +9,7 @@ import type { MachineSetupReading, MachineSetupSummary } from "@/lib/sessions/ma
 export function formatRecordedValue(r: Pick<RecordedReading, "value" | "decimals">): string {
   if (r.value.kind === "absent") {
     return r.value.reason === "not-applicable"
-      ? "—"
+      ? "not applicable"
       : r.value.reason === "not-legible"
         ? "not legible"
         : "not recorded";

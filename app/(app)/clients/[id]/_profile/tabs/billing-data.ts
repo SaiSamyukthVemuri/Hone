@@ -10,9 +10,8 @@ import {
 } from "@/lib/finance/statement-document";
 import { documentVisitTone, SHORT_METHOD_LABEL, visitCollectedCents, type PillTone } from "@/lib/finance/statement-methods";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
-import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, VISIT_STATE_LABEL } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, PART_PAID_LABEL, STATEMENT_READ_UNAVAILABLE, VISIT_STATE_LABEL } from "@/lib/finance/statement-screen";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 
 type StatementArgs = Parameters<typeof loadOwnerClientStatement>[0];
@@ -54,13 +53,14 @@ function methodText(lines: readonly { kind: string; cents: number | null }[]): s
         .map((l) => (SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? "Other"),
     ),
   ];
-  return labels.length > 0 ? labels.join(", ") : "—";
+  return labels.length > 0 ? labels.join(", ") : "None";
 }
 
 function offDocumentNotice(count: number): string | null {
-  const notice = offDocumentMoneyNotice(count);
-  if (notice === null) return null;
-  return `${notice} The totals above do not include ${count === 1 ? "it" : "them"}.`;
+  if (!Number.isInteger(count) || count <= 0) return null;
+  return count === 1
+    ? "1 upcoming booking has a payment recorded. It joins these totals after the visit."
+    : `${count} upcoming bookings have payments recorded. They join these totals after the visits.`;
 }
 
 export function billingViewFromStatement(
@@ -82,7 +82,7 @@ export function billingViewFromStatement(
         localDate: v.localDate,
         dateLabel: formatLocalDate(v.localDate),
         method: methodText(v.lines),
-        status: VISIT_STATE_LABEL[v.state],
+        status: v.state === "confirmed_unpaid" && (collected ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[v.state],
         tone: documentVisitTone(v.state),
         amount: collected === null ? null : format(collected),
       } satisfies BillingRow,

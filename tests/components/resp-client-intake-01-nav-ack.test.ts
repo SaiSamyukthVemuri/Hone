@@ -27,7 +27,6 @@ const CONVERTED = [
   { file: MESSAGES_TAB, href: "/edit`", label: "Opening the client editor…", count: 1 },
   { file: MESSAGES_TAB, href: "?tab=health`", label: "Opening Health & Forms…", count: 1 },
   { file: SESSIONS_TAB, href: "/sessions/${lastTreatment.id}`", label: "Opening session…", count: 1 },
-  { file: SESSIONS_TAB, href: "/edit`", label: "Opening the client editor…", count: 1 },
   { file: PHOTOS_TAB, href: "/images`", label: "Opening treatment photos…", count: 2 },
   { file: BILLING_TAB, href: "?view=history`", label: "Opening the statement…", count: 2 },
   { file: PROFILE, href: "/edit`", label: "Opening the client editor…", count: 2 },

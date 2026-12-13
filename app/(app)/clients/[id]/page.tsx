@@ -1012,7 +1012,6 @@ export default async function ClientCheatSheetPage({
         <SessionsTab
           clientId={client.id}
           timeZone={studio.timezone}
-          email={client.email}
           isOwner={isOwner}
           formatPrice={formatPrice}
           treatmentTime={{

@@ -35,7 +35,7 @@ describe("the Sessions and Health tabs show dates in the studio time zone", () =
     const walkIns = text(createElement(SessionTimeline, { clientId: "c1", sessions: [session] as never, practitioners: [], timeZone: TZ }));
     studioDay("walk-in timeline", walkIns);
     const tab = text(createElement(SessionsTab, {
-      clientId: "c1", email: null, isOwner: false, formatPrice: () => "", timeZone: TZ,
+      clientId: "c1", isOwner: false, formatPrice: () => "", timeZone: TZ,
       treatmentTime: { clientId: "c1", totals: { totalMinutes: 0, sessionCount: 0, lastSessionAt: null }, breakdown: [], goal: null, upsertGoalAction: async () => ({ ok: true as const }) } as never,
       clinicalHistoryUnavailable: false,
       lastTreatment: { id: "s1", started_at: AT, modality: "electrolysis", price_paid_cents: null, electrolysis_entries: [], laser_entries: [] },

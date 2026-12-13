@@ -143,7 +143,7 @@ describe("statement presentation", () => {
     expect(view.rows.map((r) => [r.dateLabel, r.title, r.method, r.status, r.amount])).toEqual([
       ["Dec 11, 2026", "Electrolysis · 30 min", "Card", "Paid", "$90.00"],
       ["Dec 9, 2026", "Electrolysis · 30 min", "Cash", "Paid", "$50.00"],
-      ["Dec 5, 2026", "No-show fee", "—", "Payment not confirmed", null],
+      ["Dec 5, 2026", "No-show fee", "None", "Payment not confirmed", null],
       ["Dec 2, 2026", "Electrolysis · 30 min", "Card", "Paid", "$65.00"],
     ]);
   });
@@ -218,14 +218,13 @@ describe("a payment on an upcoming booking is never presented as no payment (Cod
   it("the loader carries the statement's upcoming-booking count into the view", async () => {
     loadOwnerClientStatement.mockResolvedValue({ ok: true, document: empty, currency: "CAD", offDocumentWithMoney: 1 });
     const view = await loadBillingTabView({ activeTab: "billing", practitioner: owner, studio, clientId: "c1", now: new Date() });
-    expect(view).toMatchObject({ ok: true, offDocumentNotice: expect.stringContaining("1 upcoming booking has a payment recorded") });
+    expect(view).toMatchObject({ ok: true, offDocumentNotice: "1 upcoming booking has a payment recorded. It joins these totals after the visit." });
   });
 
   it("the tab shows the notice beside the metrics and in place of the empty state, and says the totals leave it out", () => {
     const out = render({ billing: billingViewFromStatement(empty, fmt, 2) });
     const notice = out.split('data-testid="billing-off-document-notice"')[1]!.split("</p>")[0]!;
-    expect(notice).toContain("2 upcoming bookings have payments recorded.");
-    expect(notice).toContain("The totals above do not include them.");
+    expect(notice).toContain("2 upcoming bookings have payments recorded. They join these totals after the visits.");
     expect(out.indexOf('data-testid="billing-off-document-notice"')).toBeLessThan(out.indexOf('data-testid="profile-tab-split"'));
     expect(out).not.toContain("No payments recorded");
     expect(out).toContain("No completed visit has a payment yet");
@@ -235,5 +234,16 @@ describe("a payment on an upcoming booking is never presented as no payment (Cod
     const out = render({ billing: billingViewFromStatement(empty, fmt) });
     expect(out).not.toContain("billing-off-document-notice");
     expect(out).toContain("No payments recorded");
+  });
+});
+
+describe("a partly paid visit reads Part paid, never Not paid", () => {
+  it("labels a visit with money collected but still owing as Part paid, in the appointment row's words", () => {
+    const part = { ...visit("p1", "2026-12-10", 8000, "confirmed_unpaid" as never, "collected_e_transfer"), fee: { state: "recorded", cents: 12000, source: "settlement_quote" }, owedCents: 4000 };
+    const none = { ...visit("p2", "2026-12-08", null, "confirmed_unpaid" as never), owedCents: 9000 };
+    const view = billingViewFromStatement({ ...(doc as object), visits: [part, none], feeItems: [] } as never, fmt);
+    const byKey = new Map(view.rows.map((r) => [r.key, r]));
+    expect(byKey.get("v:p1")).toMatchObject({ status: "Part paid", method: "E-transfer", amount: "$80.00", tone: "warning" });
+    expect(byKey.get("v:p2")).toMatchObject({ status: "Not paid" });
   });
 });

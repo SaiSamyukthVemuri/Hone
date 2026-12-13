@@ -89,11 +89,11 @@ export function TreatmentTimeCard({
 
 function AreaRow({ row }: { row: AreaBreakdownRow }) {
   return (
-    <div className="grid grid-cols-[minmax(70px,1fr)_32px_minmax(60px,1fr)_29px] items-center gap-2 text-xs md:grid-cols-[minmax(90px,1.1fr)_44px_minmax(80px,2fr)_35px]">
+    <div className="grid grid-cols-[minmax(70px,1fr)_44px_minmax(60px,1fr)_29px] items-center gap-2 text-xs md:grid-cols-[minmax(90px,1.1fr)_52px_minmax(80px,2fr)_35px]">
       <span title={row.area} className="min-w-0 break-words text-fg">
         {row.area}
       </span>
-      <span className="tabular-nums text-fg">
+      <span className="whitespace-nowrap tabular-nums text-fg">
         {formatMinutes(row.minutes)}
       </span>
       <div className="h-[5px] overflow-hidden rounded-[5px] bg-surface-sunken">

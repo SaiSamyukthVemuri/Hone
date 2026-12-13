@@ -8,7 +8,7 @@ import {
   hasFromLastVisitContent,
 } from "@/components/last-session-summary";
 import { PendingLink } from "@/components/pending-link";
-import { PROFILE_PANEL, PROFILE_TEXT_ACTION, ProfilePanel } from "@/components/profile-panel";
+import { PROFILE_PANEL } from "@/components/profile-panel";
 import { ElectrolysisEntryRow, LaserEntryRow } from "@/components/entry-row";
 import { SessionTimeline } from "@/components/session-timeline";
 import { TreatmentTimeCard } from "@/components/treatment-time-card";
@@ -24,7 +24,6 @@ type LastTreatment = Pick<Session, "id" | "started_at" | "modality" | "price_pai
 export type SessionsTabProps = {
   clientId: string;
   timeZone: string;
-  email: string | null;
   isOwner: boolean;
   formatPrice: (cents: number) => string;
   treatmentTime: ComponentProps<typeof TreatmentTimeCard>;
@@ -42,7 +41,6 @@ export type SessionsTabProps = {
 export function SessionsTab({
   clientId,
   timeZone,
-  email,
   isOwner,
   formatPrice,
   treatmentTime,
@@ -57,23 +55,7 @@ export function SessionsTab({
   attributionRoster,
 }: SessionsTabProps) {
   return (
-    <div
-      data-testid="profile-sessions-tab"
-      className="mx-auto flex w-full max-w-[980px] flex-col gap-3 min-[761px]:grid min-[761px]:grid-cols-[218px_minmax(0,1fr)] min-[761px]:items-start min-[761px]:gap-5"
-    >
-      <aside aria-label="Contact" className="min-w-0">
-        <ProfilePanel side title="Contact" testId="sessions-contact">
-          <p className="text-xs text-fg-muted [overflow-wrap:anywhere]">{email && email.length > 0 ? email : "Not recorded"}</p>
-          <PendingLink
-            href={`/clients/${clientId}/edit`}
-            pendingLabel="Opening the client editor…"
-            className={`${PROFILE_TEXT_ACTION} mt-1 w-fit justify-start text-fg underline`}
-          >
-            Edit contact
-          </PendingLink>
-        </ProfilePanel>
-      </aside>
-
+    <div data-testid="profile-sessions-tab" className="flex w-full min-w-0 flex-col gap-5">
       <div className="flex min-w-0 flex-col gap-5">
         <TreatmentTimeCard {...treatmentTime} />
 

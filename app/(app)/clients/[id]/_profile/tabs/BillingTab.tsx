@@ -114,12 +114,7 @@ function PaymentHistory({ clientId, billing }: { clientId: string; billing: Bill
                   </td>
                   <td className="border-b border-line px-[5px] py-2.5 text-right align-middle md:px-[9px] md:py-3">
                     <div className="tabular-nums text-fg">
-                      {r.amount ?? (
-                        <>
-                          <span aria-hidden="true">—</span>
-                          <span className="sr-only">No amount</span>
-                        </>
-                      )}
+                      {r.amount ?? <span className="text-fg-muted">None</span>}
                     </div>
                     <PendingLink
                       href={STATEMENT_HREF(clientId)}
