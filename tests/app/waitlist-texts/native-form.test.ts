@@ -60,7 +60,10 @@ test("the waitlist forms retain the agreed sender through a code retry", async (
     ]);
 
     await render(null);
-    expect(host.querySelector("[data-testid='waitlist-texts-done']")?.textContent).toContain(shownSender);
+    const confirmation = host.querySelector("[data-testid='waitlist-texts-done']")?.textContent;
+    expect(confirmation).toContain(shownSender);
+    expect(confirmation).toContain("We saved your waitlist text preference");
+    expect(confirmation).toContain("To resume after opting out, text START to this number.");
   } finally {
     await act(async () => root.unmount());
     host.remove();

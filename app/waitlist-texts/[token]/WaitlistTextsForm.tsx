@@ -40,7 +40,7 @@ export function WaitlistTextsForm({
   if (state.step === "done") {
     return (
       <p data-testid="waitlist-texts-done" className="text-[16px]">
-        Thank you. {ready?.studioName ?? "The studio"} can text you about its waitlist from {state.senderNumber}. Reply STOP to any of its texts to stop.
+        We saved your waitlist text preference for {ready?.studioName ?? "the studio"}. The sending number is {state.senderNumber}. To resume after opting out, text START to this number. Reply STOP to stop messages.
       </p>
     );
   }
