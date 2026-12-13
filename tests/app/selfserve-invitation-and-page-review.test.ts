@@ -10,6 +10,8 @@ const S = vi.hoisted(() => ({
   claims: 0,
   review: { data: null as null | { reviewed_at: string | null }, error: null as null | { code: string } },
   reviewQuery: [] as Array<[string, unknown]>,
+  welcome: { data: [] as Array<{ studio_id: string }> | null, error: null as null | { code: string } },
+  welcomeQuery: [] as Array<[string, unknown]>,
   updates: [] as Array<{ values: Record<string, unknown>; filters: Array<[string, unknown]> }>,
   updatedRows: [{ studio_id: "studio-1" }] as Array<{ studio_id: string }>,
   admin: true,
@@ -54,6 +56,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       return { data: null, error: { message: "stop here" } };
     },
     from: (table: string) => {
+      if (table === "studio_welcome_emails") {
+        const w = {
+          select: () => w,
+          eq: (c: string, v: unknown) => (S.welcomeQuery.push([c, v]), w),
+          limit: async () => S.welcome,
+        };
+        return w;
+      }
       if (table !== "studio_booking_page_reviews") throw new Error(`unexpected table ${table}`);
       const filters: Array<[string, unknown]> = [];
       const q = {
@@ -78,6 +88,8 @@ beforeEach(() => {
   S.claims = 0;
   S.review = { data: null, error: null };
   S.reviewQuery = [];
+  S.welcome = { data: [], error: null };
+  S.welcomeQuery = [];
   S.updates = [];
   S.updatedRows = [{ studio_id: "studio-1" }];
   S.admin = true;
@@ -136,6 +148,13 @@ describe("a self-serve studio's booking page in search", () => {
     expect(await metadata("studio-abc")).toEqual({});
     S.review = { data: null, error: null };
     expect(await metadata("willow")).toEqual({});
+  });
+
+  it("an operator-made studio with no review row is indexable, without reading the welcome table the service role cannot read", async () => {
+    S.review = { data: null, error: null };
+    S.welcome = { data: null, error: { code: "42501" } };
+    expect(await metadata("willow")).toEqual({});
+    expect(S.welcomeQuery).toEqual([]);
   });
 
   it("fails closed to noindex when the review cannot be read", async () => {
