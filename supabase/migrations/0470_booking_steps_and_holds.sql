@@ -201,7 +201,7 @@ begin
   if p_starts_at is null or p_starts_at <= now() then
     return query select 'invalid_time'::text, null::uuid, null::timestamptz, null::timestamptz, null::timestamptz; return;
   end if;
-  if (p_starts_at at time zone v_tz)::date > ((now() at time zone v_tz)::date + make_interval(months => v_horizon))::date then
+  if (p_starts_at at time zone v_tz)::date > (now() at time zone v_tz)::date + (v_horizon * 31) then
     return query select 'outside_horizon'::text, null::uuid, null::timestamptz, null::timestamptz, null::timestamptz; return;
   end if;
   v_ends := p_starts_at + make_interval(mins => v_duration);
