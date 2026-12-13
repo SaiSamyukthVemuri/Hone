@@ -41,7 +41,7 @@ test.beforeAll(async () => {
 const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
 async function openBooking(page: import("@playwright/test").Page) {
   await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /\+ Book appointment/i }).click();
+  await page.getByRole("button", { name: /^Book appointment$/i }).click();
 }
 test("owner books A, then B — distinct practitioner assignments", async ({ page }) => {
   await loginByMagicLink(page, seed.ownerEmail);
@@ -99,7 +99,7 @@ test("Legacy capacity-OFF studio: the owner's selector offers the studio's pract
   const legacyOwner = await getOwnerPractitionerId(legacy.studioId);
   await loginByMagicLink(page, legacy.ownerEmail);
   await page.goto(`/clients/${legacyClientId}`);
-  await page.getByRole("button", { name: /\+ Book appointment/i }).click();
+  await page.getByRole("button", { name: /^Book appointment$/i }).click();
   const selector = page.getByLabel("Practitioner");
   await expect(selector).toBeVisible({ timeout: 20_000 });
   await expect(selector.getByRole("option")).toHaveCount(1);
