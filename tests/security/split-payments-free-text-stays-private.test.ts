@@ -39,7 +39,17 @@ function sinks(file: string): Array<{ kind: string; text: string }> {
   return found;
 }
 
-const HANDLERS = ["lib/billing/payment-partial-refund.ts", "lib/billing/visit-payments.ts", "app/(app)/visit-payment-actions.ts", "lib/billing/billed-visits.ts", "lib/billing/owner-recorded-payment-receipts.ts", "lib/billing/payment-receipt-view.ts", "lib/finance/statement-money-read.ts"];
+const SESSION_TIMELINE_DATA = "app/(app)/clients/[id]/_profile/tabs/session-timeline-data.ts";
+const HANDLERS = [
+  "lib/billing/payment-partial-refund.ts",
+  "lib/billing/visit-payments.ts",
+  "app/(app)/visit-payment-actions.ts",
+  "lib/billing/billed-visits.ts",
+  "lib/billing/owner-recorded-payment-receipts.ts",
+  "lib/billing/payment-receipt-view.ts",
+  "lib/finance/statement-money-read.ts",
+  SESSION_TIMELINE_DATA,
+];
 
 describe("owner-written free text on money records stays private", () => {
   it("no log, alert, notification, email call or Stripe metadata in the ledger code mentions a reason or note", () => {
@@ -80,6 +90,7 @@ describe("owner-written free text on money records stays private", () => {
       .map((f) => relative(".", f))
       .sort();
     expect(readers).toEqual([
+      SESSION_TIMELINE_DATA,
       "lib/billing/billed-visits.ts",
       "lib/billing/owner-recorded-payment-receipts.ts",
       "lib/billing/visit-payments.ts",

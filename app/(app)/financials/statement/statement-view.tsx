@@ -167,7 +167,7 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
           {status.reason ? <span className="block text-xs text-fg-muted">{status.reason}</span> : null}
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{SHORT_METHOD_LABEL[l.kind] ?? STATEMENT_METHOD_LABELS[l.kind]}</span>)}
         </span>
-        <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">{collected === null ? <><span aria-hidden="true">—</span><span className="sr-only">{STATEMENT_NO_TOTAL}</span></> : splitCurrency(format(collected)).amount}</span>
+        <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">{collected === null ? <><span aria-hidden="true">N/A</span><span className="sr-only">{STATEMENT_NO_TOTAL}</span></> : splitCurrency(format(collected)).amount}</span>
         <span aria-hidden="true" className="inline-flex size-[26px] items-center justify-center rounded-lg border border-line-strong bg-white text-fg group-open:bg-surface-sunken">
           <span className="group-open:hidden">+</span>
           <span className="hidden group-open:inline">−</span>
