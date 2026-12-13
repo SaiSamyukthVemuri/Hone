@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useContext, type ReactNode } from "react";
 import { setChartingViewAction } from "@/app/(app)/charting-view-actions";
 import { useChartingViewPreference } from "@/components/use-charting-view-preference";
@@ -142,12 +143,12 @@ export function ChartingVisitSummary({
         {!laser ? (
           <div>
             <dt className={label}>Areas in draft</dt>
-            <dd data-testid="visit-summary-draft-areas">{draft.draftAreas.length > 0 ? draft.draftAreas.join(", ") : "None selected"}</dd>
+            <dd data-testid="visit-summary-draft-areas">{draft.draftAreas.length > 0 ? draft.draftAreas.map(displayArea).join(", ") : "None selected"}</dd>
           </div>
         ) : null}
         <div>
           <dt className={label}>{laser ? "Zones treated" : "Areas treated"}</dt>
-          <dd>{areas.length > 0 ? areas.join(", ") : "None saved yet"}</dd>
+          <dd>{areas.length > 0 ? areas.map(displayArea).join(", ") : "None saved yet"}</dd>
         </div>
         <div>
           <dt className={label}>{laser ? "Passes saved" : "Saved blocks"}</dt>

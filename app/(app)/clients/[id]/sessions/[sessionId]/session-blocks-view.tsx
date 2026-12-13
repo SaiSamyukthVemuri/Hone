@@ -15,6 +15,7 @@ import type {
   SessionBlockArea,
 } from "@/lib/types/database";
 import { resolveBlockAreas, formatAreaLabel } from "@/lib/sessions/block-areas";
+import { displayArea } from "@/lib/sessions/display-area";
 import type {
   SessionBlockWithEntries,
   TreatmentParams,
@@ -60,7 +61,7 @@ function areaTitle(
       placeholder: false,
     };
   }
-  const area = block.primary_area?.trim();
+  const area = displayArea(block.primary_area?.trim() ?? "");
   if (area && area.length > 0) {
     const extras: string[] = [];
     if (block.side && block.side !== "n/a") {

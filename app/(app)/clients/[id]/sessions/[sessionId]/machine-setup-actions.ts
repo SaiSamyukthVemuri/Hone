@@ -797,7 +797,7 @@ export async function recordSetupSubmissionAction(input: {
         ok: false,
         code: "rejected",
         error:
-          "This treatment could not be confirmed as this client's. Reload the chart before saving again — nothing was recorded.",
+          "This treatment could not be confirmed as this client's. Reload the chart before saving again. Nothing was recorded.",
       };
     }
     throw e;

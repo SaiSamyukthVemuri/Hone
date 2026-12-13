@@ -101,7 +101,7 @@ const STATUS_TEXT: Record<SaveOutcome["status"], string> = {
   nothing: "Nothing entered",
   held: "Not saved",
   failed: "Not saved",
-  unknown: "Result unknown — check the section",
+  unknown: "Result unknown. Check the section",
 };
 
 export function VisitSaveControl({ compact = false }: { compact?: boolean } = {}) {
@@ -150,7 +150,7 @@ export function VisitSaveControl({ compact = false }: { compact?: boolean } = {}
           {api.results.map((r) => (
             <li key={r.id} data-testid={`visit-save-result-${r.id}`} data-status={r.outcome.status}>
               <span className="font-medium">{r.label}:</span> {STATUS_TEXT[r.outcome.status]}
-              {r.outcome.status === "held" || r.outcome.status === "failed" ? " — see the message on that section." : ""}
+              {r.outcome.status === "held" || r.outcome.status === "failed" ? ". See the message on that section." : ""}
             </li>
           ))}
         </ul>

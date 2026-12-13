@@ -85,7 +85,7 @@ describe("the Overview screen renders the view it is given", () => {
     expect(sv).toMatch(/Price shown at online booking:<\/span> Not available\./);
   });
   it("the owner-only note is on the page and in the definitions", () => {
-    expect(html.match(/Only the studio owner is shown this page/g)?.length).toBe(2);
+    expect(html.match(/Only owners see Analytics and payment records/g)?.length).toBe(2);
   });
 });
 describe("every unavailable figure renders its reason sentence, never a blank, a zero or a dropped card", () => {
@@ -213,18 +213,20 @@ describe("a period with no visits at all draws no false zero (U3, through the re
 describe("the Overview layout", () => {
   const html = render(healthy());
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-  it("has the new title, the Overview tab as current, Clients, Sources and Waitlist as links, and the other three as disabled text", () => {
+  it("has the new title, the Overview tab as current, Clients, Sources and Waitlist as links, links to Capacity and Statements, and two placeholders", () => {
     expect(html).toContain("<h1");
     expect(html).toMatch(/<h1[^>]*>Analytics<\/h1>/);
     const tabs = html.match(/<ul[^>]*aria-label="Analytics sections"[^>]*>([\s\S]*?)<\/ul>/)?.[1] ?? "";
     expect(tabs).toContain('aria-current="page"');
-    expect((tabs.match(/aria-disabled="true"/g) ?? []).length).toBe(3);
+    expect((tabs.match(/aria-disabled="true"/g) ?? []).length).toBe(2);
     const links = [...tabs.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
-    expect(links).toHaveLength(3);
+    expect(links).toHaveLength(5);
+    expect(links).toContain("/dashboard/capacity");
+    expect(links).toContain("/financials/statement");
     expect(links).toContain("/financials/analytics/waitlist");
     expect(links[0].startsWith("/financials/analytics/clients")).toBe(true);
     expect(links[1].startsWith("/financials/analytics/sources")).toBe(true);
-    expect(text(tabs)).toMatch(/Capacity.*not available yet.*Treatments.*not available yet.*Team.*not available yet/);
+    expect(text(tabs)).toMatch(/Capacity.*Statements.*Treatments.*not available yet.*Team.*not available yet/);
   });
   it("Export data and Print / Save PDF are the existing routes; no explore links to unbuilt pages", () => {
     expect(html).toMatch(/<a href="\/financials\/analytics\/export\.csv[^"]*"[^>]*>Export data<\/a>/);
