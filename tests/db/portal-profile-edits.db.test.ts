@@ -23,10 +23,10 @@ async function liveSession(studio: SeededStudio, expires = "now() + interval '1 
 }
 
 async function edit(values: Record<string, unknown>, expected: unknown = EMPTY, target = home, sessionId = session) {
-  const result = await asRole("service_role", (query) => query(
+  const result = await adminQuery(
     `select public.portal_edit_profile($1, $2, $3, $4::jsonb, $5::jsonb) as outcome`,
     [sessionId, target.studioId, target.clientId, JSON.stringify(expected), JSON.stringify(values)],
-  ));
+  );
   return result.rows[0].outcome as string;
 }
 
@@ -123,5 +123,9 @@ describe("0469 portal_edit_profile", () => {
       `select has_function_privilege('public', $1, 'execute') as allowed`, [SIGNATURE],
     );
     expect(rows[0].allowed).toBe(false);
+    const service = await asRole("service_role", (query) => query(
+      `select has_function_privilege($1, 'execute') as allowed`, [SIGNATURE],
+    ));
+    expect(service.rows[0].allowed).toBe(true);
   });
 });
