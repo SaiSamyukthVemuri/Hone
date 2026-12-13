@@ -1871,6 +1871,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "A client's own reminder opt-outs (0466): which of the 24h and 2h email and text reminders they turned off. Client personal data, so a client export must carry it once emitted; deleted with the client by ON DELETE CASCADE. It only restricts delivery and is never SMS consent, which stays on clients.",
   },
+  client_profile_changes: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Append-only audit of a client's own portal profile edits (0469): which fields changed, when, and the portal session. Field names only, never values. Deleted with the client by ON DELETE CASCADE.",
+  },
   studio_intake_questions: {
     kind: "pending",
     ticket: "TRUTH-01C",

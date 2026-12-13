@@ -5,14 +5,40 @@
 -- stale (record changed since read) and refused (no live session for this
 -- studio and client). Invalid input is answered, never raised, including the
 -- clients_preferred_name_shape rule from 0258.
+-- Each saved change appends one client_profile_changes row naming the fields,
+-- never their values, so staff notices cannot leak contact details.
 begin;
 set local lock_timeout = '5s';
+
+create table public.client_profile_changes (
+  id uuid primary key default gen_random_uuid(),
+  studio_id uuid not null,
+  client_id uuid not null,
+  fields text[] not null check (
+    cardinality(fields) between 1 and 5
+    and fields <@ array['preferred_name','pronouns','address','emergency_contact_name','emergency_contact_phone']::text[]
+  ),
+  changed_by text not null check (changed_by = 'client_portal'),
+  portal_session_id uuid not null,
+  changed_at timestamptz not null default now(),
+  constraint client_profile_changes_client_fk
+    foreign key (client_id, studio_id) references public.clients (id, studio_id) on delete cascade
+);
+create index client_profile_changes_client_idx on public.client_profile_changes (client_id, changed_at desc);
+alter table public.client_profile_changes enable row level security;
+revoke all on public.client_profile_changes from public, anon, authenticated, service_role;
+grant select on public.client_profile_changes to authenticated, service_role;
+create policy "client_profile_changes: members select"
+  on public.client_profile_changes for select to authenticated
+  using (public.is_studio_member(studio_id));
+
 create function public.portal_edit_profile(
   p_session uuid, p_studio uuid, p_client uuid, p_expected jsonb, p_values jsonb
 ) returns text language plpgsql security definer set search_path = '' as $$
 declare
   v_key text;
   v_preferred text;
+  v_changed text[];
 begin
   if jsonb_typeof(p_values) is distinct from 'object' then return 'invalid'; end if;
   foreach v_key in array array['preferred_name','pronouns','address','emergency_contact_name','emergency_contact_phone'] loop
@@ -43,7 +69,15 @@ begin
     and jsonb_build_object('preferred_name',c.preferred_name,'pronouns',c.pronouns,
       'address',c.address,'emergency_contact_name',c.emergency_contact_name,
       'emergency_contact_phone',c.emergency_contact_phone) = p_expected;
-  return case when found then 'saved' else 'stale' end;
+  if not found then return 'stale'; end if;
+  select coalesce(array_agg(k order by k), '{}') into v_changed
+    from unnest(array['preferred_name','pronouns','address','emergency_contact_name','emergency_contact_phone']) k
+   where (p_expected ->> k) is distinct from (p_values ->> k);
+  if cardinality(v_changed) > 0 then
+    insert into public.client_profile_changes (studio_id, client_id, fields, changed_by, portal_session_id)
+    values (p_studio, p_client, v_changed, 'client_portal', p_session);
+  end if;
+  return 'saved';
 end;
 $$;
 revoke all on function public.portal_edit_profile(uuid,uuid,uuid,jsonb,jsonb) from public, anon, authenticated, service_role;

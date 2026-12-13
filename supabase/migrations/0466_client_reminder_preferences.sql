@@ -7,7 +7,7 @@ set local lock_timeout = '5s';
 create table public.client_reminder_preferences (
   studio_id uuid not null,
   client_id uuid not null,
-  reminder text not null check (reminder in ('email_24h','email_2h','sms_24h','sms_2h')),
+  reminder text not null check (reminder in ('email_24h','email_2h','sms_24h','sms_2h','email_rebooking')),
   enabled boolean not null,
   updated_at timestamptz not null default now(),
   primary key (studio_id, client_id, reminder),

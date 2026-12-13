@@ -3,7 +3,7 @@
   "migrations": {
     "count": 322,
     "last": "0470_booking_steps_and_holds.sql",
-    "sha256": "81b34e1bc269e06c843696afc7be584ec62a5135d0f1baedd3f07d182aa4f645"
+    "sha256": "fb900eec66edfff068a6f55425bc69cc7b4f3c13c40e05a67268a1d50e232591"
   },
   "public": {
     "tables": [
@@ -47,6 +47,7 @@
       "client_portal_sessions",
       "client_portal_signup_links",
       "client_pricing",
+      "client_profile_changes",
       "client_reminder_preferences",
       "client_stripe_customers",
       "client_tags",

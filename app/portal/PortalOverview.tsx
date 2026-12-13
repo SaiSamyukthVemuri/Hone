@@ -5,6 +5,7 @@ import type { PortalUpcomingAppointment } from "@/lib/portal/queries";
 import { formatPortalCopy, type PortalPresentation } from "@/lib/portal/presentation";
 import { AppointmentReadFailure } from "./AppointmentReadFailure";
 import styles from "./portal-home.module.css";
+import { PortalIcon, type PortalIconName } from "./portal-icons";
 
 type WelcomeProps = {
   presentation: PortalPresentation;
@@ -55,6 +56,16 @@ function PortalAction({ href, preview, children, prominent }: {
   const className = prominent ? styles.primaryLink : styles.actionLink;
   if (preview) return <span className={className}>{children}</span>;
   return <a data-portal-nav href={href} className={className}>{children}<span aria-hidden="true"> →</span></a>;
+}
+
+function TaskRow({ task, icon, title, detail, action }: { task: string; icon: PortalIconName; title: string; detail: string; action: ReactNode }) {
+  return (
+    <div className={styles.taskRow} data-task={task}>
+      <span className={styles.taskIcon}><PortalIcon name={icon} /></span>
+      <div className={styles.taskText}><h3>{title}</h3><p>{detail}</p></div>
+      {action}
+    </div>
+  );
 }
 
 function VisitTime({ appointment, timezone }: { appointment: PortalUpcomingAppointment; timezone: string }) {
@@ -145,6 +156,7 @@ export function PortalOverview(props: OverviewProps) {
   if (ordered[0]?.id === "appointments" && ordered[1]?.id === "tasks" && ordered[2]?.id === "booking") {
     [ordered[1], ordered[2]] = [ordered[2], ordered[1]];
   }
+  const shortcuts: { id: string; href: string; title: string; detail: string; icon: PortalIconName }[] = [];
   return (
     <div className={styles.grid}>
       {ordered.map(section => {
@@ -170,36 +182,42 @@ export function PortalOverview(props: OverviewProps) {
         }
         if (id === "tasks") {
           if (!hasTasks && !props.intakeStatus) return null;
+          const actionNeeded = formsDue > 0 || props.intakeStatus === "outstanding";
+          const settled = !actionNeeded && props.intakeStatus !== "unavailable";
           return (
             <section key={id} className={styles.taskCard}>
-              <h2>{title}</h2>
+              <div className={styles.taskHead}>
+                <h2>{title}</h2>
+                {(actionNeeded || settled) && <span className={actionNeeded ? styles.tagAmber : styles.tagGreen}>{actionNeeded ? "Action needed" : "Up to date"}</span>}
+              </div>
               {description && <p>{description}</p>}
-              {formsDue > 0 && <p className={styles.taskCount}>{formsDue} {formsDue === 1 ? "form" : "forms"} to complete</p>}
-              {unreadCount > 0 && <p>{unreadCount} unread {unreadCount === 1 ? "message" : "messages"}</p>}
-              {hasTasks && <PortalAction href="/portal?view=records#portal-tasks" preview={preview} prominent>{formsDue ? "Review forms" : "View tasks"}</PortalAction>}
-              {props.intakeStatus && <div className={styles.history}>
-                <div><strong>Health intake</strong>
-                  <p>{props.intakeStatus === "complete" ? "Your information is on file." : props.intakeStatus === "outstanding" ? "Complete your history before your visit." : "We couldn’t check your intake."}</p>
-                </div>
-                <PortalAction href="/portal?view=records" preview={preview}>{props.intakeStatus === "outstanding" ? "Complete" : "View"}</PortalAction>
-              </div>}
+              {props.intakeStatus && <TaskRow task="intake" icon="file" title="Health intake"
+                detail={props.intakeStatus === "complete" ? "Your information is on file." : props.intakeStatus === "outstanding" ? "Complete your history before your visit." : "We couldn’t check your intake."}
+                action={<PortalAction href="/portal?view=records" preview={preview}>{props.intakeStatus === "outstanding" ? "Complete" : "View"}</PortalAction>} />}
+              {(formsDue > 0 || signedFormsCount !== null) && <TaskRow task="forms" icon="shield" title="Treatment forms"
+                detail={formsDue > 0 ? `${formsDue} ${formsDue === 1 ? "form" : "forms"} to complete` : `${signedFormsCount} completed ${signedFormsCount === 1 ? "form" : "forms"}`}
+                action={<PortalAction href={formsDue > 0 ? "/portal?view=records#portal-tasks" : "/portal?view=records"} preview={preview}>{formsDue > 0 ? "Review forms" : "View forms"}</PortalAction>} />}
+              {unreadCount > 0 && <TaskRow task="messages" icon="message" title="Messages"
+                detail={`${unreadCount} unread ${unreadCount === 1 ? "message" : "messages"}`}
+                action={<PortalAction href="/portal?view=records#portal-tasks" preview={preview}>View</PortalAction>} />}
             </section>
           );
         }
         if ((id === "care" && !props.hasCare) || (id === "payment" && !props.hasPayment)) return null;
         const href = id === "care" ? "/portal?view=care" : id === "payment" ? "/portal?view=payments" : "/portal?view=records";
         const detail = id === "records" && signedFormsCount !== null ? `${signedFormsCount} completed ${signedFormsCount === 1 ? "form" : "forms"}` : id === "payment" ? props.paymentSummary : "";
-        const content = <><span><strong>{title}</strong>{(description || detail) && <small>{description || detail}</small>}</span><span aria-hidden="true">→</span></>;
-        return preview ? <div key={id} className={styles.resource}>{content}</div> : <a key={id} className={styles.resource} href={href} data-portal-nav>{content}</a>;
+        shortcuts.push({ id, href, title, detail: description || detail || "", icon: id === "care" ? "heart" : id === "payment" ? "card" : "file" });
+        return null;
       })}
-      {!preview && <>
-        <a className={styles.resource} href="/portal?view=notifications" data-portal-nav>
-          <span><strong>Reminders</strong><small>Choose how we contact you</small></span><span aria-hidden="true">→</span>
-        </a>
-        <a className={styles.resource} href="/portal?view=profile" data-portal-nav>
-          <span><strong>Your profile</strong><small>Contact details and photo</small></span><span aria-hidden="true">→</span>
-        </a>
-      </>}
+      {(shortcuts.length > 0 || !preview) && <div className={styles.quickGrid} data-testid="portal-shortcuts">
+        {[...shortcuts, ...(preview ? [] : [
+          { id: "notifications", href: "/portal?view=notifications", title: "Reminders", detail: "Choose how we contact you", icon: "bell" as const },
+          { id: "profile", href: "/portal?view=profile", title: "Your profile", detail: "Address and emergency contact", icon: "user" as const },
+        ])].map((item) => {
+          const content = <><PortalIcon name={item.icon} /><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</>;
+          return preview ? <div key={item.id} className={styles.resource}>{content}</div> : <a key={item.id} className={styles.resource} href={item.href} data-portal-nav>{content}</a>;
+        })}
+      </div>}
     </div>
   );
 }

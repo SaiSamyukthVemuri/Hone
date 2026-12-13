@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { PortalOverview, type OverviewProps } from "@/app/portal/PortalOverview";
+import { defaultPortalPresentation } from "@/lib/portal/presentation";
+
+function render(over: Partial<OverviewProps> = {}) {
+  const props: OverviewProps = {
+    presentation: defaultPortalPresentation(), studioName: "Sample Studio", firstName: "Sam",
+    timezone: "America/Toronto", upcoming: [], formsDue: 0, unreadCount: 0, hasTasks: false,
+    hasPayment: false, canBook: true, hasCare: false, signedFormsCount: 3, intakeStatus: "complete", ...over,
+  };
+  return renderToStaticMarkup(createElement(PortalOverview, props));
+}
+
+describe("V6 'Before your visit' list", () => {
+  it("lists each task as an icon row with a status tag", () => {
+    const html = render();
+    expect(html).toContain("Up to date");
+    expect(html).toMatch(/data-task="intake"[\s\S]*<svg/);
+    expect(html).toMatch(/data-task="forms"[\s\S]*3 completed forms/);
+  });
+
+  it("says action is needed and keeps the Review forms link when forms are due", () => {
+    const html = render({ formsDue: 2, hasTasks: true, intakeStatus: "outstanding" });
+    expect(html).toContain("Action needed");
+    expect(html).toContain("2 forms to complete");
+    expect(html).toMatch(/<a[^>]*>Review forms/);
+  });
+
+  it("shows no status tag when the intake could not be checked", () => {
+    const html = render({ intakeStatus: "unavailable" });
+    expect(html).not.toContain("Up to date");
+    expect(html).not.toContain("Action needed");
+  });
+});
+
+describe("V6 shortcut cards", () => {
+  it("sit in their own grid that keeps two columns on a phone", () => {
+    expect(render()).toContain('data-testid="portal-shortcuts"');
+    const css = readFileSync("app/portal/portal-home.module.css", "utf8");
+    const phone = css.slice(css.indexOf("@media (max-width: 700px)"));
+    expect(phone).toMatch(/\.quickGrid\s*\{[^}]*grid-template-columns:\s*repeat\(2/);
+    // .resource spans 5 tracks in the page grid; inside the shortcut grid it must take one cell.
+    expect(css).toMatch(/\.quickGrid > \.resource\s*\{[^}]*grid-column:\s*auto/);
+  });
+});

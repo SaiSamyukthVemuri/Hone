@@ -678,11 +678,11 @@ export function PublicBookForm({
                 onClick={() => onDate(day.date)}>
                 <span>{new Date(day.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" })}</span>
                 <span className="text-lg font-medium">{Number(day.date.slice(-2))}</span>
-                <span className="text-[11px] opacity-80">{day.slots.length || "—"}</span>
+                <span className="text-[11px] opacity-80">{day.slots.length || "None"}</span>
               </button>
             ))}
           </div>
-          <span className="text-xs text-[#62655b]">Available times per day · — No openings</span>
+          <span className="text-xs text-[#62655b]">The number under each day is how many times are open.</span>
         </div>
       )}
       <div className="flex flex-col gap-3">
