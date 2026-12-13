@@ -465,3 +465,23 @@ describe("quiet hours: an invitation issued outside 8 AM to 9 PM in the studio's
     });
   }
 });
+
+describe("a texts agreement covers only the number it named (Codex P2, #2015)", () => {
+  const sendWith = (agreementSender: string) =>
+    sendWaitlistInvitationSms({
+      admin: admin(),
+      studio: { id: "studio-1", name: "Willow", timezone: "America/Toronto" },
+      invitationId: "inv-1",
+      invitationUrl: URL_,
+      textChoice: async () => ({ ok: true, emailOnly: false, agreementSender }),
+    });
+  it("an agreement naming another number: no text, recorded skipped (no_consent)", async () => {
+    expect(await sendWith("+15550002222")).toEqual({ state: "skipped", reason: "no_consent" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "no_consent" })]);
+  });
+  it("an agreement naming the number the studio sends from now: sent", async () => {
+    expect((await sendWith(TEST_STUDIO_SENDER.phone_number)).state).toBe("accepted");
+    expect(form().get("From")).toBe(TEST_STUDIO_SENDER.phone_number);
+  });
+});
