@@ -233,3 +233,19 @@ describe("HON-255 legitimate charges still claim", () => {
     expect(await claim(other, await attempt(other, other.sessionId))).toBe("claimed");
   });
 });
+
+describe("HON-255 privileges", () => {
+  it("the claim is service_role only and the helper is granted to nobody", async () => {
+    const r = await adminQuery(
+      `select role,
+              has_function_privilege(role, 'public.claim_session_payment_charge_attempt(uuid,uuid,text)', 'execute') as claim,
+              has_function_privilege(role, 'public.visit_card_money_elsewhere(uuid,uuid,uuid,boolean)', 'execute') as helper
+         from unnest(array['anon','authenticated','service_role']) as role`,
+    );
+    expect(r.rows).toEqual([
+      { role: "anon", claim: false, helper: false },
+      { role: "authenticated", claim: false, helper: false },
+      { role: "service_role", claim: true, helper: false },
+    ]);
+  });
+});
