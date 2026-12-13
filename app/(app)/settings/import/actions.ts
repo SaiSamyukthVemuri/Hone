@@ -73,6 +73,8 @@ export type ConfirmResult =
   | { ok: true; summary: ConfirmSummary }
   | ImportFailure;
 
+const CLIENT_INSERT_ROLLED_BACK = "Client creation was rolled back by the database.";
+
 type OwnerContext = {
   studioId: string;
   practitionerId: string;
@@ -233,10 +235,11 @@ export async function confirmImportAction(
     };
   }
 
-  const { data: batch, error: batchErr } = await supabase
+  const reviewedBatchId = requiredReview ? identityReviewBatchId(ctx.studioId, requiredReview) : null;
+  let { data: batch, error: batchErr } = await supabase
     .from("import_batches")
     .insert({
-      ...(requiredReview ? { id: identityReviewBatchId(ctx.studioId, requiredReview) } : {}),
+      ...(reviewedBatchId ? { id: reviewedBatchId } : {}),
       studio_id: ctx.studioId,
       source_type: sourceType,
       source_label: "CSV/TSV import",
@@ -245,6 +248,25 @@ export async function confirmImportAction(
     })
     .select("id")
     .single();
+  if (reviewedBatchId && batchErr?.code === "23505") {
+    // Only the request that clears this confirmed rollback may retry the insert.
+    // The existing audit trigger retains the void and its reversal.
+    const retry = await supabase
+      .from("import_batches")
+      .update({ voided_at: null, voided_by: null, void_reason: null })
+      .eq("id", reviewedBatchId)
+      .eq("studio_id", ctx.studioId)
+      .eq("void_reason", CLIENT_INSERT_ROLLED_BACK)
+      .is("completed_at", null)
+      .not("voided_at", "is", null)
+      .select("id")
+      .maybeSingle();
+    if (retry.error) return { ok: false, error: "Could not restart the import. Please try again." };
+    if (retry.data) {
+      batch = retry.data;
+      batchErr = null;
+    }
+  }
   if (batchErr || !batch) {
     if (requiredReview && batchErr?.code === "23505") {
       return { ok: false, error: "This reviewed import has already started. Check the existing import before trying again." };
@@ -275,7 +297,13 @@ export async function confirmImportAction(
     .insert(clientInserts)
     .select("id, name, email, phone, date_of_birth");
   if (clientErr || !createdClients) {
-    await softVoidBatch("Client creation failed during import.");
+    // These SQLSTATE classes confirm the entire INSERT statement rolled back.
+    // For transport and unknown errors it may have committed without a response.
+    const rolledBack = /^(22|23|40)[0-9A-Z]{3}$/.test(clientErr?.code ?? "");
+    if (!rolledBack) {
+      return { ok: false, error: "Could not confirm whether clients were imported. Check the client list before retrying or contact support." };
+    }
+    await softVoidBatch(CLIENT_INSERT_ROLLED_BACK);
     const isDuplicate = clientErr?.code === "23505";
     return {
       ok: false,

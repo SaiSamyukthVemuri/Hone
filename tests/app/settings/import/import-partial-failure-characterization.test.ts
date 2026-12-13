@@ -4,6 +4,7 @@ const db = vi.hoisted(() => ({
   clients: [] as Row[],
   batches: [] as Row[],
   memories: [] as Row[],
+  clientError: null as string | null,
   memoryFailures: 0,
   batchCompleteFails: false,
   batchCompleteZeroRows: false,
@@ -25,13 +26,26 @@ vi.mock("@/lib/supabase/server", () => ({
       let op: "select" | "insert" | "update" = "select";
       let inserted: Row[] = [];
       let patch: Row = {};
+      const filters: Array<(row: Row) => boolean> = [];
+      const result = () => {
+        if (op === "update") {
+          inserted = rows.filter(row => filters.every(filter => filter(row)) && !(db.batchCompleteZeroRows && "completed_at" in patch));
+          for (const row of inserted) Object.assign(row, patch);
+        }
+        return { data: op === "select" ? rows : inserted, error: (chain as { _err?: unknown })._err ?? null };
+      };
       const chain: Record<string, unknown> = {
         select: () => chain,
-        eq: (_c: string, v: unknown) => {
-          if (op === "update") {
-            inserted = rows.filter((r) => r.id === v && !(db.batchCompleteZeroRows && "completed_at" in patch));
-            for (const r of inserted) Object.assign(r, patch);
-          }
+        eq: (column: string, value: unknown) => {
+          filters.push(row => row[column] === value);
+          return chain;
+        },
+        is: (column: string) => {
+          filters.push(row => row[column] == null);
+          return chain;
+        },
+        not: (column: string) => {
+          filters.push(row => row[column] != null);
           return chain;
         },
         insert: (v: Row | Row[]) => {
@@ -39,6 +53,11 @@ vi.mock("@/lib/supabase/server", () => ({
           const list = Array.isArray(v) ? v : [v];
           if (table === "import_batches" && list.some(row => row.id && rows.some(existing => existing.id === row.id))) {
             (chain as { _err?: unknown })._err = { code: "23505" };
+            return chain;
+          }
+          if (table === "clients" && db.clientError) {
+            (chain as { _err?: unknown })._err = { code: db.clientError };
+            db.clientError = null;
             return chain;
           }
           if (table === "imported_treatment_memories" && db.memoryFailures > 0) {
@@ -60,20 +79,23 @@ vi.mock("@/lib/supabase/server", () => ({
           }
           return chain;
         },
-        single: () => Promise.resolve({ data: inserted[0] ?? null, error: (chain as { _err?: unknown })._err ?? null }),
+        single: () => {
+          const { data, error } = result();
+          return Promise.resolve({ data: data[0] ?? null, error });
+        },
+        maybeSingle: () => {
+          const { data, error } = result();
+          return Promise.resolve({ data: data[0] ?? null, error });
+        },
         then: (f: (v: unknown) => unknown, r?: (e: unknown) => unknown) =>
-          Promise.resolve(
-            op === "select"
-              ? { data: rows, error: null }
-              : { data: inserted, error: (chain as { _err?: unknown })._err ?? null },
-          ).then(f, r),
+          Promise.resolve(result()).then(f, r),
       };
       return chain;
     },
   }),
 }));
 const CSV = "client_name,email,treatment_area\nSynthetic One,one@example.test,Upper lip\nSynthetic Two,two@example.test,Chin";
-const reset = () => Object.assign(db, { clients: [], batches: [], memories: [], memoryFailures: 0, batchCompleteFails: false, batchCompleteZeroRows: false, next: 1 });
+const reset = () => Object.assign(db, { clients: [], batches: [], memories: [], clientError: null, memoryFailures: 0, batchCompleteFails: false, batchCompleteZeroRows: false, next: 1 });
 beforeEach(() => reset());
 describe("confirmImportAction on partial failure (today's behaviour)", () => {
   it("requires explicit review of a phone match and does not replay accepted clinical history", async () => {
@@ -100,6 +122,26 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(await confirmImportAction(text, "other", token ?? undefined)).toMatchObject({ ok: false });
     expect(db.batches).toHaveLength(1);
     expect(db.memories).toHaveLength(2);
+  });
+
+  it.each([ ["40001", true], ["", false] ] as const)("retries a reviewed import only after a confirmed client insert rollback (%s)", async (code, mayRetry) => {
+    const text = "client_name,phone,treatment_area\nJordan Lee,416-555-0100,Chin\nRory Lee,416-555-0100,Upper lip";
+    db.clients.push({ id: "jordan", name: "Jordan Lee", phone: "+1 (416) 555-0100", email: null, date_of_birth: null });
+    const { previewImportAction, confirmImportAction } = await import("@/app/(app)/settings/import/actions");
+    const preview = await previewImportAction(text);
+    if (!preview.ok || !preview.preview.identityReviewToken) throw new Error("Phone review is required");
+    const token = preview.preview.identityReviewToken;
+    db.clientError = code || "FETCH_ERROR";
+    expect(await confirmImportAction(text, "other", token)).toMatchObject({ ok: false });
+    expect(db.clients).toHaveLength(1);
+    const retries = await Promise.all([
+      confirmImportAction(text, "other", token),
+      confirmImportAction(text, "other", token),
+    ]);
+    expect(retries.filter(result => result.ok)).toHaveLength(mayRetry ? 1 : 0);
+    expect(db.batches).toHaveLength(1);
+    expect(db.clients).toHaveLength(mayRetry ? 3 : 1);
+    expect(db.memories).toHaveLength(mayRetry ? 2 : 0);
   });
 
   it("a happy import creates the clients, their memories, and marks the batch completed", async () => {

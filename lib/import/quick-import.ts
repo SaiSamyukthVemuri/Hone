@@ -566,18 +566,18 @@ function matchExisting(
     }
   }
   for (const c of existing) {
-    if (group.phone && normalizePhoneForMatch(c.phone) === group.phone
-      && normalizeName(c.name) === group.normalizedName && (!group.email || !normalizeEmail(c.email))) {
-      return { id: c.id, reason: "Same name and phone", confident: false, needsIdentityReview: true };
-    }
-  }
-  for (const c of existing) {
     if (
       group.dateOfBirth &&
       normalizeName(c.name) === group.normalizedName &&
       c.date_of_birth === group.dateOfBirth
     ) {
       return { id: c.id, reason: "Same name and date of birth", confident: true };
+    }
+  }
+  for (const c of existing) {
+    if (group.phone && normalizePhoneForMatch(c.phone) === group.phone
+      && normalizeName(c.name) === group.normalizedName && (!group.email || !normalizeEmail(c.email))) {
+      return { id: c.id, reason: "Same name and phone", confident: false, needsIdentityReview: true };
     }
   }
   for (const c of existing) {

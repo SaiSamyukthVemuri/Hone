@@ -170,6 +170,14 @@ describe("existing-client duplicate detection (create-only, never overwrite)", (
     expect(plan.groups[0].action).toBe("skip_duplicate");
     expect(plan.groups[0].duplicateOf?.reason).toMatch(/date of birth/i);
   });
+  it("keeps the confirmed name and date of birth match when the phone also matches", () => {
+    const parsed = parseImportText("client_name,phone,date_of_birth\nAlex P,416-555-0100,1990-01-01");
+    const plan = buildImportPlan(parsed, [{ id: "known", name: "Alex P", phone: "+1 (416) 555-0100", email: null, date_of_birth: "1990-01-01" }]);
+    expect(plan.groups[0]).toMatchObject({
+      action: "skip_duplicate", needsIdentityReview: false,
+      duplicateOf: { id: "known", reason: "Same name and date of birth" },
+    });
+  });
   it("WARNS (does not skip, does not merge) on a name-only match", () => {
     const plan = planFor("client_name,treatment_area\nSam T,Chin");
     expect(plan.groups[0].action).toBe("warning");
