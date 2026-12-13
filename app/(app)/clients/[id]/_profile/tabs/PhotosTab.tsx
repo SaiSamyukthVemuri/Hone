@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { PendingLink } from "@/components/pending-link";
 import { ProfilePanel } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
@@ -90,7 +90,11 @@ export function toggleSelection(selected: readonly string[], id: string): string
   return [...selected, id];
 }
 
-export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTabData }) {
+export function PhotosTab({ clientId, data, galleryFallback }: {
+  clientId: string;
+  data: PhotosTabData;
+  galleryFallback?: ReactNode;
+}) {
   const [filter, setFilter] = useState<Filter>("all");
   const [area, setArea] = useState("");
   const [date, setDate] = useState("");
@@ -287,11 +291,11 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
             ))}
           </ul>
         )}
-        {data.more && (
+        {data.more ? (
           <PendingLink href={imagesHref} pendingLabel="Opening older photos…" className={buttonClasses({ variant: "secondary", className: "mt-4" })}>
             Browse older photos
           </PendingLink>
-        )}
+        ) : galleryFallback}
       </ProfilePanel>
       <dialog
         ref={uploadRef}

@@ -129,6 +129,7 @@ import { HealthFormsSummary } from "./_profile/HealthFormsSummary";
 import { BillingTab } from "./_profile/tabs/BillingTab";
 import { loadBillingTabView } from "./_profile/tabs/billing-data";
 import { PhotosTab } from "./_profile/tabs/PhotosTab";
+import { ClientPhotoSettingsLink } from "./images/ClientPhotoSettingsLink";
 import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
@@ -983,6 +984,7 @@ export default async function ClientCheatSheetPage({
           key={photosData.sessionScope ?? "all"}
           clientId={client.id}
           data={photosData}
+          galleryFallback={<ClientPhotoSettingsLink clientId={client.id} />}
         />
       )}
 
