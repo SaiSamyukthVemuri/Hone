@@ -130,7 +130,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
                       {v.state !== "paid" ? <span className="block font-medium">{visitStateLabel(v.state, collected)}</span> : null}
                       {lines.length === 0 ? <span className="block">No payment recorded</span> : lines.map((t, i) => <span key={i} className="block">{t}</span>)}
                     </td>
-                    <td className="py-1 text-right tabular-nums">{collected === null ? "—" : splitCurrency(format(collected)).amount}</td>
+                    <td className="py-1 text-right tabular-nums">{collected === null ? "N/A" : splitCurrency(format(collected)).amount}</td>
                   </tr>
                 );
               })}

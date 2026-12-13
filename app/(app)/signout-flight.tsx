@@ -53,7 +53,7 @@ function useSignOutFlight(): SignOutFlight {
   const store = useContext(SignOutFlightContext);
   if (!store) {
     throw new Error(
-      "SignOutFlightProvider is missing above this shell — the sign-out hold would not be shared between the desktop and phone menus.",
+      "SignOutFlightProvider is missing above this shell. The sign-out hold would not be shared between the desktop and phone menus.",
     );
   }
   return store;
