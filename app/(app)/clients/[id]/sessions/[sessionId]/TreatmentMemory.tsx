@@ -1,6 +1,13 @@
 import { formatAreaLabel, resolveBlockAreas } from "@/lib/sessions/block-areas";
 import type { PointOfCareBlock } from "@/lib/sessions/point-of-care-memory";
 import { apilusModalityLabel } from "@/lib/constants";
+import { profileById } from "@/lib/machines/catalogue";
+import { machineModelLabel } from "@/lib/machines/display-name";
+
+function machineName(profileId: string | null | undefined) {
+  const p = profileId ? profileById(profileId) : undefined;
+  return p ? machineModelLabel(p) : null;
+}
 import styles from "./workspace.module.css";
 
 function areas(b: PointOfCareBlock) {
@@ -17,8 +24,9 @@ function key(b: PointOfCareBlock) {
 
 const MODE_LABELS: Record<string, string> = { thermo: "Thermolysis", thermolysis: "Thermolysis", blend: "Blend", galv: "Galvanic", galvanic: "Galvanic" };
 
-function values(b: PointOfCareBlock | undefined) {
+function values(b: PointOfCareBlock | undefined, machines: Readonly<Record<string, string | null>>) {
   return [
+    b ? machineName(machines[b.id]) : null,
     b?.machine_frequency,
     b?.mode ? (MODE_LABELS[b.mode] ?? b.mode) : null,
     b?.apilus_modality ? apilusModalityLabel(b.apilus_modality) : null,
@@ -29,10 +37,11 @@ function values(b: PointOfCareBlock | undefined) {
   ];
 }
 
-export function TreatmentMemory({ previous, current, aftercare }: {
+export function TreatmentMemory({ previous, current, aftercare, machines = {} }: {
   previous: PointOfCareBlock[];
   current: PointOfCareBlock[];
   aftercare: boolean;
+  machines?: Readonly<Record<string, string | null>>;
 }) {
   const checks = [
     ["Areas recorded", current.length > 0 && current.every(b => areas(b).length > 0)],
@@ -54,8 +63,8 @@ export function TreatmentMemory({ previous, current, aftercare }: {
           <h2>Treatment memory</h2>
           {previous.map(block => {
             const matches = areas(block).length ? current.filter(b => key(b) === key(block)) : [];
-            const last = values(block);
-            const saved = values(matches.length === 1 ? matches[0] : undefined);
+            const last = values(block, machines);
+            const saved = values(matches.length === 1 ? matches[0] : undefined, machines);
             return (
               <div key={block.id}>
                 <h3>{areaLabel(block)}</h3>
@@ -63,7 +72,7 @@ export function TreatmentMemory({ previous, current, aftercare }: {
                 <table>
                   <thead><tr><th>Setting</th><th>Last</th><th>Today</th></tr></thead>
                   <tbody>
-                    {["Frequency", "Mode", "Modality", "EL", "Probe", "Tolerance", "Minutes"].map((label, i) => (
+                    {["Machine", "Frequency", "Mode", "Modality", "EL", "Probe", "Tolerance", "Minutes"].map((label, i) => (
                       last[i] != null || saved[i] != null ?
                         <tr key={label}><th scope="row">{label}</th><td>{last[i] ?? "None"}</td><td>{saved[i] ?? "None"}</td></tr> : null
                     ))}

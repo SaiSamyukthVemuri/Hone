@@ -92,3 +92,43 @@ describe("Charting V11 batch B", () => {
     expect(css).toMatch(/@media \(min-width: 768px\)/);
   });
 });
+
+describe("Charting V11 batch C", () => {
+  const bar = (props: Record<string, unknown>) => {
+    const el = document.createElement("div");
+    el.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { appointmentId: null, children: h(ChartActionBarForTest as never, props as never) })));
+    return el;
+  };
+  let ChartActionBarForTest: unknown;
+
+  it("labels the sticky bar like the reference and offers Complete chart through the existing visit completion", async () => {
+    ({ ChartActionBar: ChartActionBarForTest } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace"));
+    const needsBlock = bar({ blocks: 0, complete: { kind: "needs_block" }, paymentLabel: null });
+    expect(needsBlock.textContent).toContain("Treatment chart");
+    expect(needsBlock.textContent).toContain("Draft retained while you navigate");
+    expect(Array.from(needsBlock.querySelectorAll("button"), (b) => b.textContent)).toContain("Complete chart");
+
+    const ready = bar({ blocks: 2, complete: { kind: "ready", appointmentId: "appt", startsAt: "2026-12-13T10:00:00Z" }, paymentLabel: null });
+    expect(ready.textContent).toContain("2 treatment blocks");
+    expect(Array.from(ready.querySelectorAll("button"), (b) => b.textContent)).toContain("Complete chart");
+    expect(ready.textContent).not.toContain("Mark completed");
+
+    const done = bar({ blocks: 1, complete: { kind: "done", href: "/clients/c1?tab=sessions" }, paymentLabel: "Payment due" });
+    expect(done.textContent).toContain("Chart complete");
+    expect(done.textContent).toContain("Payment due");
+    expect(done.querySelector('a[href="/clients/c1?tab=sessions"]')?.textContent).toBe("Back to Sessions");
+    expect(done.textContent).not.toContain("Complete chart");
+  });
+
+  it("shows the machine in Treatment memory from the saved profile, by name", async () => {
+    const { TreatmentMemory } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/TreatmentMemory");
+    const el = document.createElement("div");
+    el.innerHTML = renderToStaticMarkup(h(TreatmentMemory, {
+      previous: [{ id: "a", primary_area: "Chin", side: "left" }],
+      current: [{ id: "b", primary_area: "Chin", side: "left" }],
+      machines: { a: "dectro-apilus:senior-3g", b: "dectro-apilus:junior-3g" },
+      aftercare: false,
+    } as never));
+    expect(el.querySelector("tbody")?.textContent).toBe("MachineApilus Senior 3GApilus Junior 3G");
+  });
+});

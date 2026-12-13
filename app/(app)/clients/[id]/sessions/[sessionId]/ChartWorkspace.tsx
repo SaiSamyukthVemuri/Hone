@@ -2,7 +2,9 @@
 
 import { createContext, useContext, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { useChartingView } from "@/components/charting-view-context";
 import styles from "./workspace.module.css";
 
@@ -104,14 +106,45 @@ export function ChartNavigation({ blocks, laser }: {
   );
 }
 
-export function ChartActionBar() {
+export type ChartComplete =
+  | { kind: "needs_block" }
+  | { kind: "ready"; appointmentId: string; startsAt: string }
+  | { kind: "done"; href: string };
+
+export function ChartActionBar({ blocks, complete, paymentLabel }: {
+  blocks: number;
+  complete: ChartComplete | null;
+  paymentLabel: string | null;
+}) {
+  const [notice, setNotice] = useState<string | null>(null);
   if (useChartingView() !== "new") return null;
+  const done = complete?.kind === "done";
   return (
     <div className={styles.actions}>
-      <button type="button" className="min-h-11 px-2 text-sm font-medium" onClick={() => jumpTo("finish-appointment")}>
-        Review &amp; finish ↓
-      </button>
+      <div className={styles.actionMeta}>
+        <strong>{done ? "Chart complete" : blocks > 0 ? `${blocks} treatment block${blocks === 1 ? "" : "s"}` : "Treatment chart"}</strong>
+        <small role="status">{notice ?? (done ? paymentLabel ?? "" : "Draft retained while you navigate")}</small>
+      </div>
       <ChartCheckoutButton />
+      {complete?.kind === "done" ? (
+        <Link href={complete.href} className={styles.primaryAction}>Back to Sessions</Link>
+      ) : complete?.kind === "ready" ? (
+        <MarkAppointmentCompleteControl
+          appointmentId={complete.appointmentId}
+          startsAt={complete.startsAt}
+          label="Complete chart"
+          testId="chart-complete"
+          buttonClassName={styles.primaryAction}
+        />
+      ) : complete?.kind === "needs_block" ? (
+        <button type="button" className={styles.primaryAction} onClick={() => setNotice("Save at least one settings block before finishing.")}>
+          Complete chart
+        </button>
+      ) : (
+        <button type="button" className="min-h-11 px-2 text-sm font-medium" onClick={() => jumpTo("finish-appointment")}>
+          Review &amp; finish ↓
+        </button>
+      )}
     </div>
   );
 }

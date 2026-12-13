@@ -1,5 +1,5 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartNavigation, ChartActionBar, ChartPaymentDue } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartNavigation, ChartActionBar, ChartPaymentDue, type ChartComplete } from "./ChartWorkspace";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { TreatmentMemory, areaLabel } from "./TreatmentMemory";
 import { chartCheckoutAppointmentId, chartPaymentBadge } from "./chart-checkout-entry";
@@ -493,18 +493,41 @@ export default async function SessionDetailPage({
     },
   });
 
-  const [pinned, chartPaymentState] = await Promise.all([
+  const previousMachineIds = chartingToggleVisible && lastTreatment?.session.modality === "electrolysis"
+    ? lastTreatment.blocks.map((b) => b.id)
+    : [];
+  const [pinned, chartPaymentState, previousMachines] = await Promise.all([
     chartingToggleVisible ? getPinnedNotesForClient(studio.id, id).catch(() => null) : [],
     chartingToggleVisible && isOwner && linkedAppointmentId
       ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
           .then((states) => states.get(linkedAppointmentId) ?? null)
           .catch(() => null)
       : null,
+    previousMachineIds.length > 0
+      ? (async () => {
+          const { data, error } = await (await createClient())
+            .from("session_blocks").select("id, machine_profile_id").in("id", previousMachineIds);
+          return error || !data ? [] : (data as { id: string; machine_profile_id: string | null }[]);
+        })().catch(() => [])
+      : [],
   ]);
   domainSpan.end();
 
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
   const paymentBadge = chartPaymentBadge(chartPaymentState);
+  const memoryMachines: Record<string, string | null> = Object.fromEntries([
+    ...previousMachines.map((b) => [b.id, b.machine_profile_id] as const),
+    ...savedBlocks.map((b) => [b.id, b.machine_profile_id ?? null] as const),
+  ]);
+  const chartBlockCount = session.modality === "electrolysis" ? savedBlocks.length : session.laser_entries.length;
+  const completion = finishState.completion;
+  const chartComplete: ChartComplete | null = completion.kind === "completed"
+    ? { kind: "done", href: `/clients/${id}?tab=sessions` }
+    : linkedAppointmentId && (completion.kind === "ready" || completion.kind === "before_start")
+      ? chartBlockCount === 0
+        ? { kind: "needs_block" }
+        : { kind: "ready", appointmentId: linkedAppointmentId, startsAt: completion.startsAt }
+      : null;
   const dueCents = visitBilled ? billedStillToCollectCents : chartPaymentState === "settled_owing" ? null : settlementQuotedAmountCents;
   const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
   const dueAmount = dueCents != null && dueCents > 0 && dueCurrency ? formatMoney(dueCents, dueCurrency) : null;
@@ -937,7 +960,7 @@ export default async function SessionDetailPage({
       </section>
 
       <ChartPaymentDue amount={dueAmount} />
-      <ChartActionBar />
+      <ChartActionBar blocks={chartBlockCount} complete={chartComplete} paymentLabel={paymentBadge} />
       </div>
       {isOwner && sessionPaymentEligibility && (
       <div id="session-payment">
@@ -1003,6 +1026,7 @@ export default async function SessionDetailPage({
             current={savedBlocks}
             previous={lastTreatment?.session.modality === "electrolysis" ? lastTreatment.blocks : []}
             aftercare={session.aftercare_and_risks_explained_at != null}
+            machines={memoryMachines}
           />
         )}
         <ChartingVisitSummary
