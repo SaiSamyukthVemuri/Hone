@@ -1,4 +1,5 @@
 import "server-only";
+import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -1148,6 +1149,16 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
+  if (countryCheckedBeforeClaim && attemptRow.charge_reason === "session_payment" && attemptRow.appointment_id && attemptRow.session_id) {
+    const cardGuard = await checkAppointmentCardMoney({
+      studioId: attemptRow.studio_id, appointmentId: attemptRow.appointment_id, sessionId: attemptRow.session_id,
+      livemode, countPrepared: false, excludeAttemptId: attemptRow.id,
+    });
+    if (cardGuard !== "clear") {
+      return { ok: false, outcome: "blocked", message: cardGuard === "unavailable" ? CARD_GUARD_UNAVAILABLE_ERROR : CARD_MONEY_ELSEWHERE_ERROR };
+    }
+  }
+
   // Constraint: the idempotency key is deterministic so a retry reuses it.
   const idempotencyKey = buildIdempotencyKey(attemptRow.id, attemptRow.charge_reason ?? "session_payment");
   const { data: claimRows, error: claimErr } = await admin.rpc(
@@ -1201,6 +1212,17 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
+  // Constraint: 0477 refuses as not_ready when another chart of the visit holds card money.
+  if (claim.result === "not_ready" && attemptRow.charge_reason === "session_payment" && attemptRow.appointment_id && attemptRow.session_id) {
+    const elsewhere = await checkAppointmentCardMoney({
+      studioId: attemptRow.studio_id, appointmentId: attemptRow.appointment_id, sessionId: attemptRow.session_id,
+      livemode, countPrepared: false, excludeAttemptId: attemptRow.id,
+    });
+    if (elsewhere === "card_money_elsewhere") {
+      return { ok: false, outcome: "blocked", message: CARD_MONEY_ELSEWHERE_ERROR };
+    }
+  }
+
   if (
     claim.result === "not_found" ||
     claim.result === "not_authorized" ||
@@ -1215,6 +1237,12 @@ export async function runSessionPaymentCharge(args: {
           ? "You don't have permission to charge this session payment."
           : "This session payment is not in a chargeable state.",
     };
+  }
+
+  // Security: only a won claim, or a pending one being reconciled, may reach Stripe.
+  if (claim.result !== "claimed" && claim.result !== "already_pending") {
+    logInternal("session_payment_claim_result_unknown", { attemptId: attemptRow.id });
+    return { ok: false, outcome: "blocked", message: "This session payment is not in a chargeable state." };
   }
 
   if (claim.result === "already_pending") {

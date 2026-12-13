@@ -96,3 +96,19 @@ describe("an authorized user can reveal, edit, collapse and save without losing 
     expect(fd.has("private_warnings")).toBe(false);
   });
 });
+
+describe("personal notes read as text until Edit", () => {
+  it("shows the saved text with no editor; Edit opens the editor with it; Cancel closes it", async () => {
+    const h = render(editor(vi.fn()));
+    expect(h.querySelector('textarea[name="personal_notes"]')).toBeNull();
+    expect(h.querySelector('[data-testid="personal-notes-text"]')?.textContent).toBe("synthetic personal note");
+    await act(async () => {
+      h.querySelector<HTMLButtonElement>('button[aria-label="Edit personal notes"]')!.click();
+    });
+    expect(h.querySelector<HTMLTextAreaElement>('textarea[name="personal_notes"]')?.value).toBe("synthetic personal note");
+    await act(async () => {
+      [...h.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click();
+    });
+    expect(h.querySelector('textarea[name="personal_notes"]')).toBeNull();
+  });
+});

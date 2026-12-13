@@ -16,7 +16,7 @@ function formBody(src: string, action: string): string[] {
   return out;
 }
 const CASES: Array<[file: string, actions: string[]]> = [
-  ["app/(app)/clients/[id]/page.tsx", ["deleteClientPricingAction"]],
+  ["app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx", ["deletePricingAction"]],
   ["app/(app)/settings/waitlist/page.tsx", ["removeWaitlistEntryAction"]],
   ["app/(app)/settings/waitlist/replies/page.tsx", ["acknowledgeReplyAction"]],
   ["components/waitlist/decline-follow-up-section.tsx", ["eraseAnswersAction", "markHandledAction", "keepWithdrawalAction", "linkAppointmentAction"]],
