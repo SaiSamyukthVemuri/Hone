@@ -28,6 +28,7 @@ import { FocusActionRow } from "@/app/(app)/clients/[id]/sessions/[sessionId]/Fo
 import { ChartPaymentDetails } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 import { ChartingViewShell } from "@/components/charting-view-shell";
 import { LastTreatmentMemoryCard } from "@/components/last-treatment-memory-card";
+import { LastTreatmentWatch } from "@/components/last-treatment-watch";
 import type { PointOfCareMemory } from "@/lib/sessions/point-of-care-memory";
 import { saved } from "./charting-v11-batch-e.fixture";
 
@@ -140,7 +141,11 @@ describe("Charting Focus layout: item 4, the action row", () => {
       blocklessNote: null, supersededByEmptySession: false,
     };
     const previous = h(LastTreatmentMemoryCard, { clientId: "c1", memory, notesHref: "/clients/c1?tab=notes" });
-    const { el, unmount } = await mount(inView("new", h(ChartRailProvider, null, row({ previous }))));
+    const layout = (view: "current" | "new") => inView(view, h(ChartRailProvider, null,
+      h(LastTreatmentWatch, { watchLines: memory.watchLines, showCautionsIn: "new" }),
+      row({ previous }),
+    ));
+    const { el, unmount } = await mount(layout("new"));
     try {
       const settings = el.querySelector("details")!;
       expect(settings.open).toBe(false);
@@ -151,6 +156,14 @@ describe("Charting Focus layout: item 4, the action row", () => {
     } finally {
       await unmount();
     }
+    const classic = await mount(layout("current"));
+    try {
+      expect(classic.el.querySelectorAll('[data-testid="previous-treatment-cautions"]')).toHaveLength(1);
+      expect(classic.el.querySelector('[data-testid="last-treatment-memory"]')?.textContent).toContain(caution);
+    } finally {
+      await classic.unmount();
+    }
+    expect(PAGE).toMatch(/className=\{styles\.focusContext\}>\s*<LastTreatmentWatch watchLines=\{previousCautions\} showCautionsIn="new" \/>\s*\{pinnedNotes\}/);
   });
 
   it("opens a seeded draft for Reuse and a blank one for + New", async () => {

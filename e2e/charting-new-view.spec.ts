@@ -9,6 +9,7 @@ import {
   seedE2eChartedThermolysisBlock,
   getSessionBlockCount,
   getSavedBlockSetup,
+  seedPinnedNote,
   sql,
   chartingRolloutEnabledFor,
   enrollStudioInChartingRollout,
@@ -341,24 +342,50 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const previousNote = "Synthetic previous visit note";
+  const caution = "Synthetic caution on the left chin";
+  const pinnedNote = "Synthetic pinned note for this client";
   const [previousVisit] = await sql<{ id: string }>(
     `insert into public.sessions (studio_id, client_id, practitioner_id, modality, started_at, next_session_note)
      select studio_id, client_id, practitioner_id, modality, started_at - interval '7 days', $2
      from public.sessions where id = $1 returning id`,
     [sessionId, previousNote],
   );
+  await sql(
+    `insert into public.session_blocks
+       (studio_id, session_id, sort_order, primary_area, side, mode, minutes_performed, caution_for_next_session, caution_note)
+     values ($1,$2,1,'Chin','left','blend',12,true,$3), ($1,$2,2,'Neck','center','blend',5,true,null)`,
+    [seed.studioId, previousVisit.id, caution],
+  );
+  await seedPinnedNote(seed.studioId, clientId, pinnedNote);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
   await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   const previousNoteText = page.getByText(previousNote, { exact: true });
   const previousVisitLink = page.getByTestId("from-last-visit-link");
+  const cautions = page.getByTestId("previous-treatment-cautions");
   for (const view of ["current", "new"] as const) {
     await setView(page, view);
     await expect(previousNoteText).toBeVisible();
     await expect(previousNoteText).toHaveCount(1);
     await expect(previousVisitLink).toHaveAttribute("href", `/clients/${clientId}/sessions/${previousVisit.id}`);
+    await expect(cautions).toHaveCount(1);
+    await expect(cautions).toBeVisible();
+    await expect(cautions).toContainText(caution);
+    await expect(cautions).toContainText("flagged to watch.");
+    await expect(cautions).not.toContainText(previousNote);
+    await expect(cautions).not.toContainText(pinnedNote);
   }
+  const settings = page.getByText("View previous settings", { exact: true });
+  const settingsCard = page.getByTestId("last-treatment-memory");
+  await expect(settingsCard).toBeHidden();
+  await expect(page.getByText(pinnedNote, { exact: true })).toBeVisible();
+  await settings.click();
+  await expect(settingsCard).toBeVisible();
+  await expect(settingsCard.getByTestId("previous-treatment-cautions")).toHaveCount(0);
+  await expect(cautions).toBeVisible();
+  await settings.click();
+  await expect(settingsCard).toBeHidden();
   const note = async () => (await sql<{ n: string | null }>(`select next_session_note as n from public.sessions where id = $1`, [sessionId]))[0]?.n;
   await setView(page, "new");
   const box = page.getByPlaceholder(/Upper lip: start lower/);

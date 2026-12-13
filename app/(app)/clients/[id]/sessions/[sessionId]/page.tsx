@@ -93,6 +93,7 @@ import { buildClinicalNoteSections } from "@/lib/clinical-notes/section-data";
 import { loadLastChartedTreatment } from "@/lib/sessions/last-treatment-loader";
 import { buildPointOfCareMemory } from "@/lib/sessions/point-of-care-memory";
 import { LastTreatmentMemoryCard } from "@/components/last-treatment-memory-card";
+import { LastTreatmentWatch } from "@/components/last-treatment-watch";
 import {
   resolveFinishAppointmentState,
   chartingLabel,
@@ -459,6 +460,7 @@ export default async function SessionDetailPage({
           ),
       })
     : null;
+  const previousCautions = pointOfCareMemory?.watchLines ?? [];
 
   const { data: copyDescriptor } = copyDescriptorResult;
   const canCopyFromPrevious = Boolean(
@@ -644,8 +646,9 @@ export default async function SessionDetailPage({
       )}
 
       <div className={styles.context}>
-        {(pinnedNotes || previousVisit.unavailable) && (
+        {(previousCautions.length > 0 || pinnedNotes || previousVisit.unavailable) && (
           <div className={styles.focusContext}>
+            <LastTreatmentWatch watchLines={previousCautions} showCautionsIn="new" />
             {pinnedNotes}
             {previousVisit.unavailable && unavailableNote}
           </div>
