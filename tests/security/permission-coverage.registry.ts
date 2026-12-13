@@ -245,6 +245,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     getDashboardCheckoutQuoteAction: "owner(self)",
     getDashboardCheckoutStateAction: "owner(self)",
     getQuickCheckoutContextAction: "owner(self)",
+    openCheckoutChartAction: "owner(self)",
   },
   "app/(app)/records/actions.ts": {
     addSterileItemRecordAction: "staff",

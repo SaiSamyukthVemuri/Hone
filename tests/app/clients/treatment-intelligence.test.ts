@@ -257,7 +257,7 @@ describe("placement + UI", () => {
     expect(overview).not.toMatch(/>\s*Pricing\s*</);
   });
   it("titled Treatment Intelligence with the required helper + judgment copy", () => {
-    expect(CARD).toMatch(/Treatment Intelligence/);
+    expect(CARD).toMatch(/title="Treatment intelligence"/);
     expect(CARD).toMatch(
       /Based on recorded treatment areas and session history\./,
     );
