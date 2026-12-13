@@ -17,6 +17,7 @@ const data = {
   signatures: new Map([["consent", signature]]) as Map<string, typeof signature> | null,
   activeCard: true as boolean | undefined,
   unread: true,
+  visitBookingHref: null as string | null,
 };
 vi.mock("@/lib/portal/visit-history", () => ({
   getRecentPortalVisits: async () => [{ serviceId: "service", serviceName: "Prior treatment", startsAt: "2026-11-03T14:00:00Z", minutes: 45, status: "completed" }],
@@ -42,7 +43,7 @@ vi.mock("@/lib/portal/queries", () => ({
   getPortalIdentity: async () => data.identity,
   getPortalBookableServices: async () => [{ id: "service" }],
   getPortalBookingReadiness: async () => true,
-  getPortalBookingWindow: async () => ({ timezone: "America/Toronto", publicBookingHorizonMonths: 1 }),
+  getPortalBookingWindow: async () => ({ timezone: "America/Toronto", publicBookingHorizonMonths: 1, visitBookingHref: data.visitBookingHref }),
   getPortalIntakeStatus: async () => ({ kind: "complete" }),
   getPortalMessagesForClient: async () => data.unread ? [{ id: "message", subject: "Studio message", body: "Please review", published_at: "2026-11-30T14:00:00Z", client_reviewed_at: null }] : [],
   getPortalRepliesForClient: async () => [],
@@ -69,6 +70,7 @@ beforeEach(() => {
   data.templates = [template];
   data.activeCard = true;
   data.unread = true;
+  data.visitBookingHref = null;
 });
 describe("production portal renderer", () => {
   it("renders the real appointment in studio time and starts a returning client with their visit", async () => {
@@ -94,6 +96,19 @@ describe("production portal renderer", () => {
     expect(await show("appointments")).toContain("Prior treatment");
     expect(await show("profile")).toContain("Edit client profile");
     expect(await show("notifications")).toContain("Reminder options");
+  });
+  it("takes both V6 portal booking entry points to the studio's held visit flow", async () => {
+    data.visitBookingHref = "/book/harbour/visit";
+    const overview = await show();
+    expect(overview.match(/href="\/book\/harbour\/visit"/g)).toHaveLength(2);
+    expect(overview).not.toContain('href="/portal?view=booking"');
+    const booking = await show("booking");
+    expect(booking).toContain('href="/book/harbour/visit"');
+    expect(booking).not.toContain("Booking form");
+  });
+  it("keeps the existing booking form when the studio's hold flow is off", async () => {
+    expect(await show()).toContain('href="/portal?view=booking"');
+    expect(await show("booking")).toContain("Booking form");
   });
   it.each([false,true])("error, empty and unavailable consent remain distinct (classic=%s)", async classic => {
     data.presentation = classic ? null : defaultPortalPresentation();
