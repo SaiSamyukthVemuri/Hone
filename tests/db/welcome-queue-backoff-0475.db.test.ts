@@ -1,0 +1,120 @@
+// 0475 (HON-260): failed welcome emails can never block a new signup's welcome, an older valid email is claimed again once
+// its backoff passes, and a row at the attempt ceiling becomes 'exhausted' and is counted for the operator alert.
+// Each case runs in one transaction that is rolled back, after parking every other owed row, so the untargeted claim
+// (the webhook and cron drain) sees only the rows the case makes.
+import { afterAll, describe, expect, it } from "vitest";
+import { adminQuery, adminTx, closePool, seedStudio, type UserQuery } from "./helpers/harness";
+
+afterAll(closePool);
+
+class RolledBack extends Error {}
+
+async function isolated(fn: (q: UserQuery) => Promise<void>) {
+  await adminTx(async (q) => {
+    await q("update public.studio_welcome_emails set next_attempt_at = now() + interval '1 day' where status in ('pending','sending')");
+    await fn(q);
+    throw new RolledBack();
+  }).catch((error) => {
+    if (!(error instanceof RolledBack)) throw error;
+  });
+}
+
+type Row = { attempts?: number; status?: string; age?: string; leaseLapsed?: boolean; nextAttempt?: string | null };
+async function owed(q: UserQuery, label: string, row: Row = {}) {
+  const studio = (await seedStudio(label)).studioId;
+  await q(
+    `insert into public.studio_welcome_emails(studio_id, plan, source, status, attempts, created_at, lease_until, next_attempt_at)
+     values ($1, 'solo', 'paid', $2, $3, now() - $4::interval, case when $5 then now() - interval '1 minute' end,
+             case when $6::text is null then null else now() + $6::interval end)`,
+    [studio, row.status ?? "pending", row.attempts ?? 0, row.age ?? "0 seconds", row.leaseLapsed ?? false, row.nextAttempt ?? null],
+  );
+  return studio;
+}
+const claim = async (q: UserQuery) => (await q("select public.claim_studio_welcome_email(null) as w")).rows[0].w as { studio: string } | null;
+const counts = async (q: UserQuery) => (await q("select public.hone_stuck_email_counts() as c")).rows[0].c as Record<string, number>;
+
+describe("0475: the welcome queue cannot be blocked", () => {
+  it("5 poisoned old rows and 1 fresh row: the fresh row is claimed within one webhook drain (3 claims)", async () => {
+    await isolated(async (q) => {
+      for (let i = 0; i < 5; i++) await owed(q, `poisoned-${i}`, { status: "sending", attempts: 3 + i, age: "5 days", leaseLapsed: true });
+      const fresh = await owed(q, "fresh");
+      const drained: Array<string | undefined> = [];
+      for (let i = 0; i < 3; i++) drained.push((await claim(q))?.studio);
+      expect(drained).toContain(fresh);
+      expect(drained[0]).toBe(fresh);
+    });
+  });
+
+  it("a claim backs the row off, so a failing row yields to the next owed row", async () => {
+    await isolated(async (q) => {
+      const failing = await owed(q, "failing", { age: "2 days" });
+      const next = await owed(q, "next", { attempts: 1, age: "1 day" });
+      expect((await claim(q))?.studio).toBe(failing);
+      const row = (await q("select next_attempt_at > now() + interval '9 minutes' as backed_off from public.studio_welcome_emails where studio_id=$1", [failing])).rows[0];
+      expect(row.backed_off).toBe(true);
+      await q("update public.studio_welcome_emails set lease_until = now() - interval '1 second' where studio_id=$1", [failing]);
+      expect((await claim(q))?.studio).toBe(next);
+    });
+  });
+
+  it("an older valid row whose backoff has expired is still claimed; one still backing off is not", async () => {
+    await isolated(async (q) => {
+      const waiting = await owed(q, "waiting", { status: "sending", attempts: 4, age: "3 days", leaseLapsed: true, nextAttempt: "1 hour" });
+      expect(await claim(q)).toBeNull();
+      await q("update public.studio_welcome_emails set next_attempt_at = now() - interval '1 minute' where studio_id=$1", [waiting]);
+      expect((await claim(q))?.studio).toBe(waiting);
+    });
+  });
+
+  it("a row at the attempt ceiling becomes 'exhausted', is never claimed, and surfaces in the monitoring count", async () => {
+    await isolated(async (q) => {
+      const before = await counts(q);
+      const spent = await owed(q, "spent", { status: "sending", attempts: 10, age: "2 hours", leaseLapsed: true });
+      expect(await claim(q)).toBeNull();
+      expect((await q("select status, lease from public.studio_welcome_emails where studio_id=$1", [spent])).rows[0]).toEqual({ status: "exhausted", lease: null });
+      const after = await counts(q);
+      expect(after.welcome_exhausted).toBe(before.welcome_exhausted + 1);
+      expect(await claim(q)).toBeNull();
+    });
+  });
+
+  it("an owed row unsent after an hour is counted; a targeted claim (the admin resend) ignores the backoff, never the ceiling", async () => {
+    await isolated(async (q) => {
+      const before = await counts(q);
+      const late = await owed(q, "late", { attempts: 2, age: "2 hours", nextAttempt: "3 hours" });
+      expect((await counts(q)).welcome_unsent_1h).toBe(before.welcome_unsent_1h + 1);
+      expect((await q("select public.claim_studio_welcome_email($1) as w", [late])).rows[0].w).toMatchObject({ studio: late });
+      const spent = await owed(q, "spent-targeted", { attempts: 10 });
+      expect((await q("select public.claim_studio_welcome_email($1) as w", [spent])).rows[0].w).toBeNull();
+    });
+  });
+
+  it("the count is service-role only; it returns counts and nothing else", async () => {
+    const privileges = (
+      await adminQuery(
+        `select r, has_function_privilege(r, 'public.hone_stuck_email_counts()', 'execute') x
+           from unnest(array['public','anon','authenticated','service_role']) r`,
+      )
+    ).rows;
+    expect(privileges).toEqual([
+      { r: "public", x: false },
+      { r: "anon", x: false },
+      { r: "authenticated", x: false },
+      { r: "service_role", x: true },
+    ]);
+    const claimExec = (
+      await adminQuery(
+        `select r, has_function_privilege(r, 'public.claim_studio_welcome_email(uuid)', 'execute') x
+           from unnest(array['anon','authenticated','service_role']) r`,
+      )
+    ).rows;
+    expect(claimExec).toEqual([
+      { r: "anon", x: false },
+      { r: "authenticated", x: false },
+      { r: "service_role", x: true },
+    ]);
+    const c = (await adminQuery("select public.hone_stuck_email_counts() as c")).rows[0].c;
+    expect(Object.keys(c).sort()).toEqual(["notice_overdue_1h", "welcome_exhausted", "welcome_unsent_1h"]);
+    expect(Object.values(c).every((v) => Number.isInteger(v))).toBe(true);
+  });
+});

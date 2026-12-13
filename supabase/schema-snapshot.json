@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 326,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "5bb9fd6be07d2a353693d9657828772fece088fd8760751aacb70729a35ed83a"
+    "count": 327,
+    "last": "0475_welcome_email_queue_backoff.sql",
+    "sha256": "c5480fb61a314c47600d24bf111fb8d1b98f6c380c560b654cfcdf3e3f7c145d"
   },
   "public": {
     "tables": [
@@ -461,6 +461,7 @@
       "hone_paid_attempt_candidates",
       "hone_set_cancel_schedule",
       "hone_stamp_signup_consent",
+      "hone_stuck_email_counts",
       "hone_studio_name_is_reserved",
       "hone_studio_slug_is_reserved",
       "hone_sync_included_desk",
