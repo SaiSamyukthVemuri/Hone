@@ -1,3 +1,4 @@
+import { displayArea } from "@/lib/sessions/display-area";
 import type {
   ElectrolysisEntry,
   LaserEntry,
@@ -127,8 +128,8 @@ export function ElectrolysisEntryRow({
   if (variant === "readings") {
     const areaText =
       entry.areas && entry.areas.length > 0
-        ? entry.areas.join(" · ")
-        : entry.area;
+        ? entry.areas.map(displayArea).join(" · ")
+        : entry.area && displayArea(entry.area);
     const legacyReadings: string[] = [];
     if (!hasStructured) {
       if (pulseCount != null) {
@@ -233,8 +234,8 @@ export function ElectrolysisEntryRow({
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="font-medium">
             {entry.areas && entry.areas.length > 0
-              ? entry.areas.join(" · ")
-              : entry.area}
+              ? entry.areas.map(displayArea).join(" · ")
+              : entry.area && displayArea(entry.area)}
           </span>
           {isOverride && (
             <span

@@ -19,7 +19,7 @@ function read(rel: string): string {
 
 const ACTIONS = read("app/(app)/clients/[id]/images/actions.ts");
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
-const MANAGER = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
+const MANAGER = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx") + "\n" + read("app/(app)/clients/[id]/images/PhotoUploadForm.tsx");
 const CONTEXT = read("app/(app)/clients/[id]/images/photo-context.ts");
 
 // ---------------------------------------------------------------------------
@@ -120,12 +120,14 @@ describe("storage + sanitizer + orphan cleanup unchanged", () => {
 // ---------------------------------------------------------------------------
 // Page loads recent sessions safely (studio + client scoped, RLS client).
 // ---------------------------------------------------------------------------
+const SESSION_LOADER = read("app/(app)/clients/[id]/images/photo-sessions.ts");
+
 describe("page loads recent sessions for the selector (scoped, RLS client)", () => {
   it("queries recent sessions for THIS studio + client, bounded + embeds block areas", () => {
     const q =
-      PAGE.match(/\.from\("sessions"\)[\s\S]*?\.limit\(\d+\)/)?.[0] ?? "";
-    expect(q).toMatch(/\.eq\("studio_id", studio\.id\)/);
-    expect(q).toMatch(/\.eq\("client_id", id\)/);
+      SESSION_LOADER.match(/\.from\("sessions"\)[\s\S]*?\.limit\(\d+\)/)?.[0] ?? "";
+    expect(q).toMatch(/\.eq\("studio_id", studioId\)/);
+    expect(q).toMatch(/\.eq\("client_id", clientId\)/);
     expect(q).toMatch(/session_blocks\s*\(\s*id,\s*primary_area,\s*side,\s*custom_area_detail\s*\)/);
     expect(q).toMatch(/\.order\("started_at",\s*\{\s*ascending:\s*false\s*\}\)/);
   });
@@ -134,11 +136,12 @@ describe("page loads recent sessions for the selector (scoped, RLS client)", () 
     // The admin client is only used for storage signing, never for the
     // session/clients metadata reads.
     expect(PAGE).toMatch(/const supabase = await createClient\(\)/);
-    expect(PAGE).not.toMatch(/admin[\s\S]{0,40}\.from\("sessions"\)/);
+    expect(PAGE).toMatch(/loadPhotoSessions\(supabase, studio\.id, id\)/);
+    expect(SESSION_LOADER).not.toMatch(/createAdminClient|admin-server/);
   });
 
   it("only ids + display labels reach the client (the option value is the id)", () => {
-    expect(PAGE).toMatch(/sessionBlockOptionLabel/);
+    expect(SESSION_LOADER).toMatch(/sessionBlockOptionLabel/);
     expect(CONTEXT).toMatch(/export function sessionBlockOptionLabel/);
   });
 });

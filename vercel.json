@@ -1,32 +1,4 @@
 {
-  "crons": [
-    {
-      "path": "/api/cron/materialize-recurring-breaks",
-      "schedule": "0 8 * * *"
-    },
-    {
-      "path": "/api/cron/calendar-reconcile",
-      "schedule": "0 9 * * *"
-    },
-    {
-      "path": "/api/cron/calendar-sync",
-      "schedule": "30 9 * * *"
-    },
-    {
-      "path": "/api/cron/waitlist-decline-owner-email",
-      "schedule": "0 10 * * *"
-    },
-    {
-      "path": "/api/cron/stuck-fee-sweep",
-      "schedule": "0 11 * * *"
-    },
-    {
-      "path": "/api/cron/sweep-note-drafts",
-      "schedule": "0 4 * * *"
-    },
-    {
-      "path": "/api/cron/lead-alerts",
-      "schedule": "0 13 * * *"
-    }
-  ]
+  "buildCommand": "node scripts/verify-kappa-owner-acceptance.mjs && npm run build",
+  "crons": []
 }

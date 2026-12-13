@@ -171,7 +171,10 @@ export default async function SessionDetailPage({
             nativeReadings[b.id] = got.ok ? { readings: got.value, unavailable: false } : { readings: [], unavailable: true };
           }),
         );
-        const ids = [...new Set(Object.values(nativeReadings).flatMap((n) => n.readings.map((r) => r.deviceId)))];
+        const ids = [...new Set([
+          ...nativeBlocks.flatMap((b) => b.studio_machine_id ? [b.studio_machine_id] : []),
+          ...Object.values(nativeReadings).flatMap((n) => n.readings.map((r) => r.deviceId)),
+        ])];
         if (ids.length > 0) {
           const named = await machinesByIds(db, studio.id, ids);
           if (named.ok) for (const m of named.value) nativeUnitNames[m.deviceId] = m.displayName;
@@ -646,8 +649,12 @@ export default async function SessionDetailPage({
       )}
 
       <div className={styles.context}>
-        {pinnedNotes}
-        {previousVisit.unavailable && unavailableNote}
+        {(pinnedNotes || previousVisit.unavailable) && (
+          <div className={styles.focusContext}>
+            {pinnedNotes}
+            {previousVisit.unavailable && unavailableNote}
+          </div>
+        )}
         {fromLastVisit && (
           <FromLastVisitBand note={fromLastVisit} session={previousVisit.session} clientId={id} />
         )}

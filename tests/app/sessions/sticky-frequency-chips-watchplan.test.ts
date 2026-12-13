@@ -190,19 +190,19 @@ describe("pickPreClientWatchPlanSource", () => {
   });
 });
 describe("Sessions tab wiring", () => {
-  it("the band renders the pre-client context, attached, exactly once", () => {
+  it("the reminder renders the pre-client context once before the treatment timeline", () => {
     // The Sessions tab body moved into SessionsTab; page.tsx mounts it with the pre-client plan.
     const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
-    expect(CLIENT_PAGE).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
+    expect(CLIENT_PAGE).toMatch(/\{sessionTimeline && \(\s*<SessionsTab[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
     expect(CLIENT_PAGE.match(/<FromLastVisitForToday/g) ?? []).toHaveLength(0);
     expect(CLIENT_PAGE).toMatch(
       /pickPreClientWatchPlanSource\(\s*\n?\s*recentSessions/,
     );
     expect(tab).toMatch(
-      /<FromLastVisitForToday[\s\S]{0,60}summary=\{preClientWatchPlan\}[\s\S]{0,40}attached/,
+      /<FromLastVisitForToday summary=\{preClientWatchPlan\} \/>/,
     );
     expect(tab.match(/<FromLastVisitForToday/g)?.length).toBe(1);
     expect(tab).toMatch(/hasFromLastVisitContent\(preClientWatchPlan\)/);
-    expect(tab).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+    expect(tab.indexOf("<FromLastVisitForToday")).toBeLessThan(tab.indexOf('data-testid="sessions-treatment-timeline"'));
   });
 });

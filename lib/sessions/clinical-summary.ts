@@ -97,7 +97,7 @@ function reactionLine(block: ClinicalSummaryBlock): string | null {
 }
 
 export function buildLastSessionSummary(input: {
-  blocks: ClinicalSummaryBlock[];
+  blocks: readonly ClinicalSummaryBlock[];
   nextSessionNote: string | null;
   machineSetups?: ReadonlyMap<string, MachineSetupRead>;
 }): LastSessionSummary {

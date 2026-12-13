@@ -16,6 +16,7 @@ import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { planContractPublication } from "../lib/machines/contract-publication";
 const T = 20_000;
 const root = (page: Page) => page.getByTestId("charting-view-root");
 async function expectNoHorizontalOverflow(page: Page) {
@@ -78,6 +79,7 @@ test("the switch preserves the draft and remembers Focus, with payment details c
     await expect(root(page)).toHaveAttribute("data-charting-view", "current");
     for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`new-view-step-${n}`)).toHaveCount(0);
     await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
+    await expect(page.getByTestId("session-photo-upload")).toBeHidden();
     await expectNoHorizontalOverflow(page);
     await expectTouchFloorAndNoOverflow(page, "current, default");
     await shot(page, testInfo, "1-current-default");
@@ -115,6 +117,7 @@ test("the switch preserves the draft and remembers Focus, with payment details c
     for (const n of [1, 2, 3, 4]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
     await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
     await expect(page.getByTestId("focus-action-row")).toBeVisible();
+    await expect(page.getByTestId("session-photo-upload").getByText("Upload photos", { exact: true })).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     const paymentDetails = page.locator("#session-payment details").first();
     const paymentSummary = paymentDetails.locator("summary").first();
@@ -205,6 +208,86 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     expect(await getSessionBlockCount(sessionId)).toBe(2);
   });
 });
+test("Focus reuses native settings for another area and the exact machine and readings survive reopening", async ({ page }, testInfo) => {
+  test.skip(!["chromium", "desktop-chromium"].includes(testInfo.project.name), "database persistence is covered once on the desktop project");
+  const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
+  const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+  const profile = "dectro-apilus:junior-3g";
+  const version = 3;
+  const mode = "thermolysis";
+  const contract = planContractPublication().publish.find((row) => row.p_machine_profile_id === profile && row.p_mode_key === mode);
+  expect(contract).toBeDefined();
+  const publication = contract!;
+  await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [
+    publication.p_machine_profile_id, publication.p_machine_profile_version, publication.p_mode_key,
+    publication.p_channels_max, publication.p_requires_installed_option, JSON.stringify(publication.p_fields),
+  ]);
+  const machineName = "Focus treatment room Junior";
+  const machines = await sql<{ id: string; display_name: string }>(
+    `insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name)
+     values ($1,$2,$3,$4), ($1,$2,$3,'Spare Junior') returning id, display_name`,
+    [seed.studioId, profile, version, machineName],
+  );
+  const deviceId = machines.find((machine) => machine.display_name === machineName)!.id;
+  const readAreas = () => sql<{ id: string; primary_area: string; studio_machine_id: string; machine_profile_id: string; machine_mode_key: string; minutes_performed: number | null; comments: string | null }>(
+    `select b.id, b.primary_area, b.studio_machine_id, b.machine_profile_id, b.machine_mode_key, b.minutes_performed, e.comments
+     from public.session_blocks b left join lateral (
+       select comments from public.electrolysis_entries where block_id=b.id and deleted_at is null order by created_at limit 1
+     ) e on true where b.session_id=$1 and b.deleted_at is null order by b.sort_order, b.created_at`, [sessionId],
+  );
+  const readSettings = (blockId: string) => sql<{ studio_machine_id: string; machine_profile_id: string; machine_profile_version: number; mode_key: string; field_key: string; value: string }>(
+    `select studio_machine_id, machine_profile_id, machine_profile_version, mode_key, field_key,
+            coalesce(value_text, trim_scale(value_numeric)::text) as value
+     from public.treatment_setup_readings where session_block_id=$1 order by field_key`, [blockId],
+  );
+
+  await loginAsOwner(page, seed);
+  const url = `/clients/${clientId}/sessions/${sessionId}`;
+  await page.goto(url);
+  await setView(page, "new");
+  const sourceArea = page.getByRole("button", { name: "Chin", exact: true });
+  await sourceArea.click();
+  const select = page.getByTestId("machine-select");
+  const open = page.getByTestId("machine-first-open");
+  await expect(select.or(open)).toBeVisible({ timeout: T });
+  if (await open.isVisible()) await open.click();
+  await select.selectOption(deviceId);
+  await page.getByTestId(`machine-mode-${mode}`).click();
+  const values = { hf_pulse_time: "0.3", hf_intensity: "42", pulse_count: "1", program_identifier: "007" };
+  for (const [field, value] of Object.entries(values)) await page.getByTestId(`reading-${field}`).fill(value);
+  await page.getByTestId("additional-notes").fill("Synthetic note on the source treatment");
+  await page.getByTestId("save-treatment-area").click();
+  await expect.poll(async () => (await readAreas()).length, { timeout: T }).toBe(1);
+  const [original] = await readAreas();
+  const sourceSettings = await readSettings(original.id);
+  expect(sourceSettings).toHaveLength(4);
+
+  await page.getByRole("button", { name: "Reuse for another area", exact: true }).click();
+  await expect(select).toHaveValue(deviceId, { timeout: T });
+  await expect(select).toBeEnabled();
+  await expect(page.getByTestId(`machine-mode-${mode}`)).toHaveAttribute("aria-pressed", "true");
+  for (const [field, value] of Object.entries(values)) await expect(page.getByTestId(`reading-${field}`)).toHaveValue(value);
+  await expect(page.getByTestId("additional-notes")).toHaveValue("");
+  await page.getByRole("button", { name: "Upper lip", exact: true }).click();
+  await page.getByTestId("reading-hf_intensity").fill("45");
+  await page.getByTestId("save-treatment-area").click();
+  await expect.poll(async () => (await readAreas()).length, { timeout: T }).toBe(2);
+  const [, reused] = await readAreas();
+  expect(reused).toMatchObject({ primary_area: "Upper lip", studio_machine_id: deviceId, machine_profile_id: profile, machine_mode_key: mode, minutes_performed: null, comments: null });
+  expect(await readSettings(reused.id)).toEqual(sourceSettings.map((reading) => reading.field_key === "hf_intensity" ? { ...reading, value: "45" } : reading));
+  expect(await readSettings(original.id)).toEqual(sourceSettings);
+
+  await page.goto(url);
+  await page.getByTestId(`edit-area-${reused.id}`).click();
+  await expect(page.getByTestId("machine-select")).toHaveValue(deviceId, { timeout: T });
+  await expect(page.getByTestId(`machine-mode-${mode}`)).toHaveAttribute("aria-pressed", "true");
+  const record = page.getByTestId("machine-first-panel").getByTestId("machine-recorded-setups");
+  await expect(record).toContainText(machineName);
+  await expect(record).toContainText("45");
+  await expect(record).toContainText("007");
+});
+
 test("history: sessions saved before the machine-first model, and an older machine block, open and read the same in both views", async ({ page }) => {
   const seed = await seedE2eStudio();
   await enrollStudioInChartingRollout(seed.studioId);
@@ -243,10 +326,25 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   const seed = await seedE2eStudio();
   await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+  const previousNote = "Synthetic previous visit note";
+  const [previousVisit] = await sql<{ id: string }>(
+    `insert into public.sessions (studio_id, client_id, practitioner_id, modality, started_at, next_session_note)
+     select studio_id, client_id, practitioner_id, modality, started_at - interval '7 days', $2
+     from public.sessions where id = $1 returning id`,
+    [sessionId, previousNote],
+  );
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
   await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+  const previousNoteText = page.getByText(previousNote, { exact: true });
+  const previousVisitLink = page.getByTestId("from-last-visit-link");
+  for (const view of ["current", "new"] as const) {
+    await setView(page, view);
+    await expect(previousNoteText).toBeVisible();
+    await expect(previousNoteText).toHaveCount(1);
+    await expect(previousVisitLink).toHaveAttribute("href", `/clients/${clientId}/sessions/${previousVisit.id}`);
+  }
   const note = async () => (await sql<{ n: string | null }>(`select next_session_note as n from public.sessions where id = $1`, [sessionId]))[0]?.n;
   await setView(page, "new");
   const box = page.getByPlaceholder(/Upper lip: start lower/);

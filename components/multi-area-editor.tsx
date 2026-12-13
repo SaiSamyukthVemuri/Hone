@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useState } from "react";
 import { useChartingView } from "@/components/charting-view-context";
 import { AreaPicker } from "@/components/area-picker";
@@ -39,7 +40,7 @@ export function MultiAreaEditor({
       return false;
     }
     if (result.status === "duplicate") {
-      setNotice(`“${result.area}” is already in this settings block.`);
+      setNotice(`“${displayArea(result.area)}” is already in this settings block.`);
       return true;
     }
     setNotice(null);
@@ -73,17 +74,17 @@ export function MultiAreaEditor({
             : "flex flex-col gap-2 rounded-md border border-neutral-200 p-2.5 dark:border-neutral-800"}
       >
         <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-          <span className="break-words text-sm font-medium">{newView ? a.area : formatAreaLabel(a)}</span>
+          <span className="break-words text-sm font-medium">{newView ? displayArea(a.area) : formatAreaLabel(a)}</span>
           <button
             type="button"
             onClick={() => remove(i)}
-            aria-label={`Remove ${a.area}`}
+            aria-label={`Remove ${displayArea(a.area)}`}
             className="min-h-[36px] rounded-md px-2 text-sm text-neutral-500 hover:text-red-600 dark:hover:text-red-400"
           >
             Remove
           </button>
         </div>
-        <div role="group" aria-label={`Side for ${a.area}`} className={newView ? "flex flex-wrap gap-1.5 max-sm:w-full" : "flex flex-wrap gap-1.5"}>
+        <div role="group" aria-label={`Side for ${displayArea(a.area)}`} className={newView ? "flex flex-wrap gap-1.5 max-sm:w-full" : "flex flex-wrap gap-1.5"}>
           {LATERALITY_VALUES.map((lat) => {
             const selected = a.laterality === lat;
             return (

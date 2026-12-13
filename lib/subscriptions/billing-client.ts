@@ -128,6 +128,9 @@ export function createBillingStripeClient(
   if (!secret) {
     throw new Error("HONE_BILLING_STRIPE_SECRET_KEY is not set.");
   }
+  if (process.env.KAPPA_OWNER_ACCEPTANCE === "true" && !/^(sk|rk)_test_/.test(secret)) {
+    throw new Error("Kappa requires a Stripe test-mode billing key.");
+  }
   const live = isBillingLive(env);
   const webhookSecret = env.HONE_BILLING_WEBHOOK_SECRET;
   const stripe = new Stripe(secret, {
