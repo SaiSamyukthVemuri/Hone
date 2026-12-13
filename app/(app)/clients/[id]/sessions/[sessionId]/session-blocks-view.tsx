@@ -146,6 +146,8 @@ export function SessionBlocksView({
     document.getElementById("new-settings-block")?.scrollIntoView({ block: "start" });
   }, [seenRail]);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
+  const reuseDeviceId = reuseFrom?.studio_machine_id ?? null;
+  const reuseReadings = reuseFrom && reuseDeviceId ? nativeReadings[reuseFrom.id] : null;
   const pendingConversions = pendingMultiplexConversions(blocks);
 
   useEffect(() => {
@@ -202,6 +204,11 @@ export function SessionBlocksView({
         <BlockSetupForm
           key={formKey}
           copyFrom={reuseFrom}
+          copyFromSetup={reuseDeviceId ? {
+            readings: reuseReadings?.readings ?? [],
+            unavailable: reuseReadings?.unavailable ?? true,
+            unitName: nativeUnitNames[reuseDeviceId] ?? null,
+          } : undefined}
           sessionId={sessionId}
           clientId={clientId}
           previousBlock={previousBlock}
