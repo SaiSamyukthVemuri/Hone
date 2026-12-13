@@ -16,7 +16,7 @@ function grep(pattern: string, paths: string): string {
 const ACTIONS =
   read("app/(app)/clients/[id]/images/actions.ts") + "\n" + read("app/(app)/clients/[id]/images/sign-treatment-image.ts");
 const LIB = read("lib/images/treatment-images.ts");
-const MANAGER = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
+const MANAGER = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx") + "\n" + read("app/(app)/clients/[id]/images/PhotoUploadForm.tsx");
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const MIGRATION = read("supabase/migrations/0092_treatment_images.sql");
 describe("private bucket + signed-URL-only (no public URLs)", () => {
@@ -60,10 +60,10 @@ describe("no public/client-facing exposure", () => {
   });
   it("the practitioner nav links to the images route (PR #272: in the tab bar)", () => {
     const page = read("app/(app)/clients/[id]/page.tsx");
-    expect(page).toMatch(/<PhotosTab clientId=\{client\.id\}/);
+    expect(page).toMatch(/<PhotosTab[\s\S]{0,160}clientId=\{client\.id\}/);
     // The Photos tab body moved into PhotosTab.
     const tab = read("app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx");
-    expect(tab).toMatch(/Open treatment photos/);
+    expect(tab).toMatch(/Browse older photos/);
     expect(tab).toMatch(/const imagesHref = `\/clients\/\$\{clientId\}\/images`;/);
     expect(tab).toMatch(/<PendingLink href=\{imagesHref\}/);
   });

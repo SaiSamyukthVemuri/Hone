@@ -3,6 +3,8 @@ import {
   seedE2eStudio,
   seedE2eClientWithPreviousAreas,
   seedE2eIntake,
+  getOwnerPractitionerId,
+  sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
@@ -38,9 +40,6 @@ import { loginAsOwner } from "./helpers/flows";
 // pending UI.
 
 const T = 60_000;
-
-/** The destination heading each control is supposed to reach. */
-type Dest = { heading: RegExp; url: (clientId: string, extra?: string) => string };
 
 async function holdNavigation(
   page: Page,
@@ -468,14 +467,24 @@ test.describe("RESP-CLIENT-INTAKE-01: the proof discriminates", () => {
 test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
   test.setTimeout(T * 3);
 
-  test("the 390px Treatment Photos link acknowledges", async ({ page }) => {
+  test("the 390px Browse older photos link acknowledges", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { seed, clientId } = await seedFixture();
+    const owner = await getOwnerPractitionerId(seed.studioId);
+    await sql(
+      `insert into public.treatment_images
+         (id, studio_id, client_id, storage_bucket, storage_path, original_filename,
+          content_type, size_bytes, uploaded_by)
+       select photo.id, $1, $2, 'treatment-images',
+              concat($1::uuid, '/', $2::uuid, '/', photo.id, '.png'),
+              'synthetic.png', 'image/png', 1024, $3
+       from (select gen_random_uuid() as id from generate_series(1, 25)) photo`,
+      [seed.studioId, clientId, owner],
+    );
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}?tab=photos`);
 
-    // Photos is its own tab now; the link to the images route lives on it.
-    const control = page.getByRole("link", { name: "Open treatment photos" });
+    const control = page.getByRole("link", { name: "Browse older photos" });
     await expect(control).toBeVisible();
 
     const { navigations } = await proveAcknowledgement(page, {
@@ -488,9 +497,6 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
     });
     expect(navigations).toBe(1);
   });
-
-  // The desktop Treatment Photos copy repeated the 390px test above line for line; swapping the control back to a
-  // plain `Link` reds both at the same assertion, so only the 390px copy runs (TEST AUDIT batch 1).
 
   // THE STRUCTURE THIS SLICE CHANGED IN THE TAB BAR, PINNED.
   //
