@@ -33,7 +33,7 @@ async function openTab(page: Page, clientId: string, tab: string) {
 }
 
 test.describe("client profile tabs (lane B)", () => {
-  test("Sessions: contact, last charted treatment, appointment groups and walk-ins all act", async ({ page }) => {
+  test("Sessions: full width, last charted treatment, appointment groups and walk-ins all act", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId, pastAppointmentId } = await profile(seed);
     await loginAsOwner(page, seed);
@@ -41,7 +41,7 @@ test.describe("client profile tabs (lane B)", () => {
 
     const tab = page.getByTestId("profile-sessions-tab");
     await expect(tab).toBeVisible({ timeout: T });
-    await expect(page.getByRole("complementary", { name: "Contact" })).toContainText("@harness.local");
+    await expect(tab.getByRole("complementary")).toHaveCount(0);
     await expect(page.getByTestId("treatment-time-card")).toContainText("Total electrolysis treatment time");
 
     const last = page.getByTestId("sessions-last-treatment");

@@ -235,7 +235,7 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
             {data.more ? "Showing the newest photos. " : ""}
             Upload, label and archive photos on the treatment photos page.
           </p>
-          <PendingLink href={imagesHref} pendingLabel="Opening treatment photos…" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+          <PendingLink href={imagesHref} pendingLabel="Opening treatment photos…" className={buttonClasses({ variant: "secondary" })}>
             Open treatment photos
           </PendingLink>
         </div>

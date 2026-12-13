@@ -81,6 +81,12 @@ describe("the Health & Forms tab matches the reference layout", () => {
     expect(section(html({ intake: intake("submitted") }), "health-intake-panel")).toContain("Awaiting review");
   });
 
+  it("offers exactly one View intake link, so a tap target is never ambiguous", () => {
+    for (const status of ["in_progress", "submitted", "reviewed"] as const) {
+      expect(html({ intake: intake(status) }).match(/>View intake</g) ?? []).toHaveLength(1);
+    }
+  });
+
   it("offers assisted intake when none exists, and the resend card while one is in progress", () => {
     const none = section(html({ intake: null }), "health-intake-panel");
     expect(none).toContain("No intake submitted");

@@ -45,12 +45,33 @@ const FEE_TONE: Record<keyof typeof FEE_ITEM_STATE_LABEL, PillTone> = {
   unconfirmed: "warning",
 };
 
+const FULL_REFUND_METHOD: Record<string, string> = {
+  refunded_card_session: "collected_card_session",
+  refunded_card_fee: "collected_card_fee",
+};
+
+function recordedKind(kind: string): string | null {
+  if ((COLLECTED_KINDS as readonly string[]).includes(kind)) return kind;
+  return FULL_REFUND_METHOD[kind] ?? null;
+}
+
+function recordedCents(lines: readonly { kind: string; cents: number | null }[]): number | null {
+  let sum = 0;
+  let any = false;
+  for (const l of lines) {
+    if (l.cents === null || recordedKind(l.kind) === null) continue;
+    sum += l.cents;
+    any = true;
+  }
+  return any ? sum : null;
+}
+
 function methodText(lines: readonly { kind: string; cents: number | null }[]): string {
   const labels = [
     ...new Set(
       lines
-        .filter((l) => (COLLECTED_KINDS as readonly string[]).includes(l.kind) && l.cents !== null)
-        .map((l) => (SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? "Other"),
+        .filter((l) => l.cents !== null && recordedKind(l.kind) !== null)
+        .map((l) => (SHORT_METHOD_LABEL as Record<string, string | undefined>)[recordedKind(l.kind)!] ?? "Other"),
     ),
   ];
   return labels.length > 0 ? labels.join(", ") : "None";
@@ -71,9 +92,10 @@ export function billingViewFromStatement(
   const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
   const visitRows = doc.visits.map((v) => {
     const collected = visitCollectedCents(v.lines);
+    const recorded = recordedCents(v.lines);
     return {
       sort: { startsAt: v.startsAt, appointmentId: v.appointmentId },
-      collected,
+      recorded,
       row: {
         key: `v:${v.appointmentId}`,
         title: [v.serviceName ?? "Service not recorded", v.serviceName && v.scheduledMinutes ? `${v.scheduledMinutes} min` : null]
@@ -84,15 +106,15 @@ export function billingViewFromStatement(
         method: methodText(v.lines),
         status: v.state === "confirmed_unpaid" && (collected ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[v.state],
         tone: documentVisitTone(v.state),
-        amount: collected === null ? null : format(collected),
+        amount: recorded === null ? null : format(recorded),
       } satisfies BillingRow,
     };
   });
   const feeRows = doc.feeItems.map((f) => {
-    const collected = visitCollectedCents(f.lines);
+    const recorded = recordedCents(f.lines);
     return {
       sort: { startsAt: f.startsAt, appointmentId: f.appointmentId },
-      collected,
+      recorded,
       row: {
         key: `f:${f.appointmentId}:${f.reason}`,
         title: FEE_REASON_COPY[f.reason],
@@ -101,7 +123,7 @@ export function billingViewFromStatement(
         method: methodText(f.lines),
         status: FEE_ITEM_STATE_LABEL[f.state],
         tone: FEE_TONE[f.state],
-        amount: collected === null ? null : format(collected),
+        amount: recorded === null ? null : format(recorded),
       } satisfies BillingRow,
     };
   });
@@ -112,7 +134,7 @@ export function billingViewFromStatement(
     totalPaid: format(money.collectedCents),
     outstanding: balance.kind === "established" ? format(balance.cents) : "Not established",
     outstandingEstablished: balance.kind === "established",
-    paymentsRecorded: all.filter((r) => r.collected !== null).length,
+    paymentsRecorded: all.filter((r) => r.recorded !== null).length,
     offDocumentNotice: offDocumentNotice(offDocumentWithMoney),
     rows: all.map((r) => r.row),
   };

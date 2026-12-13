@@ -91,16 +91,14 @@ export function HealthTab({
                 </div>
                 <Tag tone={state.tone}>{state.tag}</Tag>
               </div>
-              <div className="my-[14px] h-px bg-line" />
-              <div className="flex flex-wrap items-center gap-2">
-                {intake ? (
-                  <PendingLink href={intakeHref} pendingLabel="Opening intake…" className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                    View intake
-                  </PendingLink>
-                ) : (
-                  <StartAssistedIntakeButton clientId={clientId} />
-                )}
-              </div>
+              {!intake && (
+                <>
+                  <div className="my-[14px] h-px bg-line" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StartAssistedIntakeButton clientId={clientId} />
+                  </div>
+                </>
+              )}
               {intake?.status === "in_progress" && (
                 <div className="mt-3">
                   <IntakeResendCard

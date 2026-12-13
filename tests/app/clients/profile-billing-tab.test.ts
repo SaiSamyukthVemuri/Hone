@@ -247,3 +247,19 @@ describe("a partly paid visit reads Part paid, never Not paid", () => {
     expect(byKey.get("v:p2")).toMatchObject({ status: "Not paid" });
   });
 });
+
+describe("a fully refunded payment stays a recorded payment (Codex 4901505065)", () => {
+  it("counts the refunded card payment, keeps its method and its amount, and agrees with Total paid", async () => {
+    const { buildStatementDocument } = await import("@/lib/finance/statement-document");
+    const r = buildStatementDocument({
+      studioId: "s", identity: { studioName: "S", legalEntityName: null, address: null, contactEmail: null }, client: { id: "c", name: "C" },
+      scope: { kind: "full_history" }, currency: "cad", preparedOn: "2026-11-19",
+      visits: [{ appointmentId: "a1", clientId: "c", startsAt: "2026-11-03T15:00:00Z", localDate: "2026-11-03", localTime: "10:00", serviceName: "Electrolysis", scheduledMinutes: 60, practitionerId: null, practitionerName: null, eligibility: "treatment", feeCandidates: [{ source: "settlement_quote", cents: 10000 }], lines: [{ kind: "refunded_card_session", cents: 10000 }] }],
+    } as never);
+    if (!r.ok) throw new Error(r.error);
+    const view = billingViewFromStatement(r.document, fmt);
+    expect(view.totalPaid).toBe("$100.00");
+    expect(view.paymentsRecorded).toBe(1);
+    expect(view.rows[0]).toMatchObject({ method: "Card", amount: "$100.00" });
+  });
+});

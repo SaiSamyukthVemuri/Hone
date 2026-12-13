@@ -17,6 +17,12 @@ describe("navigation", () => {
     expect(tab).toMatch(/Open treatment photos/);
     expect(tab).toMatch(/const imagesHref = `\/clients\/\$\{clientId\}\/images`;/);
   });
+  it("keeps the Open treatment photos link at the 44px touch floor on every pointer", () => {
+    const tab = read("app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx");
+    const link = tab.match(/<PendingLink href=\{imagesHref\}[^>]*>\s*Open treatment photos/)?.[0];
+    expect(link).toBeDefined();
+    expect(link).not.toMatch(/size: "sm"/);
+  });
 });
 describe("page heading + private wording", () => {
   it("heading is 'Treatment Photos' with private-storage wording", () => {

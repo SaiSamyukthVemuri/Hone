@@ -104,7 +104,6 @@ const HEALTH: Target = {
   ready: (page) => page.getByTestId("profile-tab-top").getByRole("link", { name: "View intake" }),
   links: (page) => [
     ["View intake (tab heading)", page.getByTestId("profile-tab-top").getByRole("link", { name: "View intake" })],
-    ["View intake (intake panel)", page.getByTestId("health-intake-panel").getByRole("link", { name: "View intake" })],
   ],
 };
 const PHOTOS: Target = {
