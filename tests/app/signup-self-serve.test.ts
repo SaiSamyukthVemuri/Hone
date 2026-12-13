@@ -105,6 +105,23 @@ describe("owner signup", () => {
     expect((await startOwnerSignIn("solo")).ok).toBe(false);
     expect(createClientMock).not.toHaveBeenCalled();
   });
+  it.each([
+    { data: { user: null }, error: null },
+    { data: { user: { id: "account" } }, error: new Error("OTP refused") },
+  ])("skips invitation routing when OTP verification has no authenticated user", async (result) => {
+    const auth = { verifyOtp: vi.fn().mockResolvedValue(result), getUser: vi.fn() };
+    const rpc = vi.fn();
+    createClientMock.mockResolvedValue({ auth, rpc });
+    const { confirmOwnerCode } = await import("@/app/signup/actions");
+    expect(await confirmOwnerCode("solo", "owner@example.test", "123456")).toEqual({
+      ok: false,
+      error: "That code is invalid or expired. Try again or request a new code.",
+    });
+    expect(auth.verifyOtp).toHaveBeenCalledTimes(1);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(auth.getUser).not.toHaveBeenCalled();
+  });
+
   it("lets a subscriber return without picking a tier or opening another purchase", async () => {
     const auth = {
       signInWithOtp: vi.fn().mockResolvedValue({ error: null }),
