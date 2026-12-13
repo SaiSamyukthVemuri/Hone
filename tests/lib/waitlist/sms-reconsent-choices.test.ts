@@ -9,6 +9,7 @@ import { generateWaitlistReconsentToken, verifyWaitlistReconsentToken } from "@/
 import {
   WAITLIST_SMS_RECONSENT_VERSION,
   waitlistEmailOnlyWording,
+  waitlistSmsCodeRequestedMessage,
   waitlistSmsReconsentDisclosure,
   waitlistSmsReconsentEmailLine,
   waitlistTextsStartStep,
@@ -82,6 +83,13 @@ describe("Sam, 7 Dec: the page offers both choices in plain words", () => {
       waitlistSmsReconsentEmailLine("Glow Studio"),
     ].join("\n");
     expect(all).not.toMatch(/earlier|turned off|opted out|opt-out|back on|could not text/i);
+  });
+  it("the same code-request guidance sets expectations without claiming a code was sent", () => {
+    const message = waitlistSmsCodeRequestedMessage(SENDER_SHOWN);
+    expect(message).toContain("If a code arrives");
+    expect(message).toContain(`START to ${SENDER_SHOWN}`);
+    expect(message).toContain("email only");
+    expect(message).not.toMatch(/on its way|was sent/i);
   });
 });
 
