@@ -232,7 +232,7 @@ export function countWord(n) {
   return n < WORDS.length ? WORDS[n] : String(n);
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const cell = (s) => s.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
+export const cell = (s) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
 
 export function joinList(items) {
   if (items.length <= 1) return items.join("");

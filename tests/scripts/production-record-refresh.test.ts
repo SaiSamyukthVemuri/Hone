@@ -298,6 +298,11 @@ function landRefresh(r: ReturnType<typeof makeRepo>, p: ReturnType<typeof refres
 }
 
 describe("render: the refresh matches the repository's conventions", () => {
+  it("escapes backslashes before pipes in a changelog cell, so a title cannot break the table row", () => {
+    expect(refresh.cell("a\\|b  c|d\\")).toBe("a\\\\\\|b c\\|d\\\\");
+    expect(refresh.cell("x|y").split(/(?<!\\)\|/)).toHaveLength(1);
+  });
+
   it("moves the recorded HEAD to the tip, the pin to the newest runtime merge, and A1b's bullet with it", () => {
     const r = makeRepo();
     const ships = r.squash(200, { "lib/a.ts": "1\n" });
