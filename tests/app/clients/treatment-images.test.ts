@@ -60,8 +60,12 @@ describe("no public/client-facing exposure", () => {
   });
   it("the practitioner nav links to the images route (PR #272: in the tab bar)", () => {
     const page = read("app/(app)/clients/[id]/page.tsx");
-    expect(page).toMatch(/Open treatment photos/);
-    expect(page).toMatch(/\/clients\/\$\{client\.id\}\/images/);
+    expect(page).toMatch(/<PhotosTab clientId=\{client\.id\}/);
+    // The Photos tab body moved into PhotosTab.
+    const tab = read("app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx");
+    expect(tab).toMatch(/Open treatment photos/);
+    expect(tab).toMatch(/const imagesHref = `\/clients\/\$\{clientId\}\/images`;/);
+    expect(tab).toMatch(/<PendingLink href=\{imagesHref\}/);
   });
 });
 describe("no OCR/AI, no Jane assets, no payment change", () => {

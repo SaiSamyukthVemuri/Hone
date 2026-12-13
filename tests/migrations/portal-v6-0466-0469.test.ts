@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // Source contracts for the Client Portal V6 migrations. Behaviour is proved on a real database by
 // tests/db/portal-profile-edits.db.test.ts. 0467 stays HELD: it needs 0375, which is not applied.
@@ -36,9 +35,5 @@ describe("Client Portal V6 migrations", () => {
   it("0469 answers invalid input instead of raising", () => {
     expect(FILES["0469"]).toMatch(/returns text/);
     expect(FILES["0469"]).not.toMatch(/raise exception/);
-  });
-
-  it("0469 is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0469")).toBe(true);
   });
 });

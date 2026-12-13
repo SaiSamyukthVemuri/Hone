@@ -119,7 +119,7 @@ export default async function EditClientPage({
               preserved and remain reachable from this page. Real
               client deletion is not supported.
             </p>
-            <ArchiveClientControl clientId={id} clientName={c.name} />
+            <ArchiveClientControl clientId={id} clientName={clientDisplayName({ name: c.name, preferred_name: preferredName })} />
           </>
         )}
       </section>

@@ -175,7 +175,11 @@ describe("BeforeToday remains a separate forward-looking prep card", () => {
   it("the Sessions-tab 'Last treatment' card is untouched", () => {
     // The additive Overview card does not remove or relabel the fuller
     // Sessions-tab recap (which keeps its price + its own tests).
-    expect(PAGE).toMatch(/>Last treatment<\/h2>/);
-    expect(PAGE).toMatch(/No charted treatments yet\./);
+    // The Sessions recap now lives in SessionsTab, titled per the approved design.
+    const SESSIONS_TAB = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
+    expect(SESSIONS_TAB).toMatch(/>Last charted treatment<\/h2>/);
+    expect(SESSIONS_TAB).toMatch(/No charted treatments yet\./);
+    expect(SESSIONS_TAB).toMatch(/` · Session price \$\{formatPrice/);
+    expect(PAGE).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab/);
   });
 });

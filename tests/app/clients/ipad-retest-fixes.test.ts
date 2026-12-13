@@ -20,8 +20,11 @@ describe("1. Messages tab actually opens", () => {
 });
 describe("2. Last Session carries cautions + next-visit context", () => {
   it("client page renders watch/plan via FromLastVisitForToday and per-area summaries", () => {
-    expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
-    expect(PAGE).toMatch(/<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/);
+    // The Sessions card moved into SessionsTab, which page.tsx mounts with the same summaries.
+    const SESSIONS_TAB = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
+    expect(SESSIONS_TAB).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+    expect(SESSIONS_TAB).toMatch(/<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/);
+    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?lastTreatmentSummary=\{lastTreatmentSummary\}[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
     expect(SUM).toMatch(/Watch:<\/span>/);
     expect(SUM).toMatch(/Plan:<\/span>/);
     expect(SUM).toMatch(/Tolerance/);
