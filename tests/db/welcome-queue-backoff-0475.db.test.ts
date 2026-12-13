@@ -2,6 +2,7 @@
 // its backoff passes, and a row at the attempt ceiling becomes 'exhausted' and is counted for the operator alert.
 // Each case runs in one transaction that is rolled back, after parking every other owed row, so the untargeted claim
 // (the webhook and cron drain) sees only the rows the case makes.
+import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, closePool, seedStudio, type UserQuery } from "./helpers/harness";
 
@@ -86,6 +87,38 @@ describe("0475: the welcome queue cannot be blocked", () => {
       expect((await q("select public.claim_studio_welcome_email($1) as w", [late])).rows[0].w).toMatchObject({ studio: late });
       const spent = await owed(q, "spent-targeted", { attempts: 10 });
       expect((await q("select public.claim_studio_welcome_email($1) as w", [spent])).rows[0].w).toBeNull();
+    });
+  });
+
+  it("counts an overdue subscription notice through repeated claims before any send, then clears it when sent", async () => {
+    await isolated(async (q) => {
+      const before = (await counts(q)).notice_overdue_1h;
+      const user = randomUUID();
+      const email = user + "@example.test";
+      await q("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
+      const attempt = (await q("select public.claim_hone_signup($1,'solo','Notice studio','Test owner') as a", [user])).rows[0].a.id;
+      const invoice = "in_" + user;
+      const result = await q(
+        "select public.apply_hone_billing_invoice($1,$2,$3,'solo',$4,$5,$6,'initial_paid',now()) as result",
+        ["evt_" + user, attempt, user, "cus_" + user, "sub_" + user, invoice],
+      );
+      expect(result.rows[0].result).toBe("provisioned");
+      expect((await counts(q)).notice_overdue_1h).toBe(before);
+      const notice = (await q(
+        "update public.hone_subscription_notices set due_at=now()-interval '2 hours', retry_at=now()-interval '2 hours' where invoice_id=$1 returning id",
+        [invoice],
+      )).rows[0].id;
+      expect((await counts(q)).notice_overdue_1h).toBe(before + 1);
+      for (let i = 0; i < 2; i++) {
+        const claimed = (await q("select public.claim_hone_subscription_notice($1) as n", [email])).rows[0].n;
+        expect(claimed).toMatchObject({ id: notice });
+        expect((await q("select retry_at > now() as leased, first_send_at from public.hone_subscription_notices where id=$1", [notice])).rows[0])
+          .toEqual({ leased: true, first_send_at: null });
+        expect((await counts(q)).notice_overdue_1h).toBe(before + 1);
+        await q("update public.hone_subscription_notices set retry_at=now() where id=$1", [notice]);
+      }
+      await q("update public.hone_subscription_notices set sent_at=now() where id=$1", [notice]);
+      expect((await counts(q)).notice_overdue_1h).toBe(before);
     });
   });
 

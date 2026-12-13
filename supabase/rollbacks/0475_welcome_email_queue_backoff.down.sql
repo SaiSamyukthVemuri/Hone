@@ -14,6 +14,7 @@ end
 $guard$;
 
 drop function public.hone_stuck_email_counts();
+alter table public.hone_subscription_notices drop column due_at;
 update public.studio_welcome_emails set status = 'sending', lease = null, lease_until = null where status = 'exhausted';
 drop index public.studio_welcome_emails_due;
 alter table public.studio_welcome_emails drop constraint studio_welcome_emails_status_check;

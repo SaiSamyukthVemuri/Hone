@@ -80,6 +80,11 @@ revoke all on function public.claim_studio_welcome_email(uuid) from public, anon
 grant execute on function public.claim_studio_welcome_email(uuid) to service_role;
 
 -- D.
+alter table public.hone_subscription_notices add column due_at timestamptz;
+-- For existing unsent notices, the earlier of the first send and the current retry is the oldest known timestamp.
+update public.hone_subscription_notices set due_at = least(first_send_at, retry_at) where sent_at is null;
+alter table public.hone_subscription_notices alter column due_at set default now();
+
 create function public.hone_stuck_email_counts() returns jsonb
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
@@ -88,7 +93,7 @@ language sql stable security definer set search_path = '' as $$
                            where status in ('pending','sending') and created_at < now() - interval '1 hour'),
     'notice_overdue_1h', (select count(*) from public.hone_due_subscription_notices d
                            join public.hone_subscription_notices n on n.id = d.id
-                          where n.retry_at < now() - interval '1 hour'));
+                          where greatest(n.due_at, case when d.kind = 'paused' then d.deadline end) < now() - interval '1 hour'));
 $$;
 revoke all on function public.hone_stuck_email_counts() from public, anon, authenticated;
 grant execute on function public.hone_stuck_email_counts() to service_role;

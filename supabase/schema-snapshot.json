@@ -3,7 +3,7 @@
   "migrations": {
     "count": 327,
     "last": "0475_welcome_email_queue_backoff.sql",
-    "sha256": "9923db657b4a2a16b33aec9d27b4edf282adefc93096055a58b1401b49150ebf"
+    "sha256": "6f8435faafaa20edb825a95b4cda56d0360db4adf14567691486d22451f7d1e2"
   },
   "public": {
     "tables": [
