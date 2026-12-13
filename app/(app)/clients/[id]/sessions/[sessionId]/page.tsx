@@ -649,8 +649,12 @@ export default async function SessionDetailPage({
       )}
 
       <div className={styles.context}>
-        {pinnedNotes}
-        {previousVisit.unavailable && unavailableNote}
+        {(pinnedNotes || previousVisit.unavailable) && (
+          <div className={styles.focusContext}>
+            {pinnedNotes}
+            {previousVisit.unavailable && unavailableNote}
+          </div>
+        )}
         {fromLastVisit && (
           <FromLastVisitBand note={fromLastVisit} session={previousVisit.session} clientId={id} />
         )}

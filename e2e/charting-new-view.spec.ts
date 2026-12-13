@@ -79,6 +79,7 @@ test("the switch preserves the draft and remembers Focus, with payment details c
     await expect(root(page)).toHaveAttribute("data-charting-view", "current");
     for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`new-view-step-${n}`)).toHaveCount(0);
     await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
+    await expect(page.getByTestId("session-photo-upload")).toBeHidden();
     await expectNoHorizontalOverflow(page);
     await expectTouchFloorAndNoOverflow(page, "current, default");
     await shot(page, testInfo, "1-current-default");
@@ -116,6 +117,7 @@ test("the switch preserves the draft and remembers Focus, with payment details c
     for (const n of [1, 2, 3, 4]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
     await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
     await expect(page.getByTestId("focus-action-row")).toBeVisible();
+    await expect(page.getByTestId("session-photo-upload").getByText("Upload photos", { exact: true })).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     const paymentDetails = page.locator("#session-payment details").first();
     const paymentSummary = paymentDetails.locator("summary").first();
@@ -324,10 +326,25 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   const seed = await seedE2eStudio();
   await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+  const previousNote = "Synthetic previous visit note";
+  const [previousVisit] = await sql<{ id: string }>(
+    `insert into public.sessions (studio_id, client_id, practitioner_id, modality, started_at, next_session_note)
+     select studio_id, client_id, practitioner_id, modality, started_at - interval '7 days', $2
+     from public.sessions where id = $1 returning id`,
+    [sessionId, previousNote],
+  );
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
   await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+  const previousNoteText = page.getByText(previousNote, { exact: true });
+  const previousVisitLink = page.getByTestId("from-last-visit-link");
+  for (const view of ["current", "new"] as const) {
+    await setView(page, view);
+    await expect(previousNoteText).toBeVisible();
+    await expect(previousNoteText).toHaveCount(1);
+    await expect(previousVisitLink).toHaveAttribute("href", `/clients/${clientId}/sessions/${previousVisit.id}`);
+  }
   const note = async () => (await sql<{ n: string | null }>(`select next_session_note as n from public.sessions where id = $1`, [sessionId]))[0]?.n;
   await setView(page, "new");
   const box = page.getByPlaceholder(/Upper lip: start lower/);
