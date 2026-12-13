@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { SectionLabel } from "@/components/ui/section-label";
+import { Tabs as AnalyticsTabs } from "@/app/(app)/financials/analytics/overview-screen";
 import {
   getOwnerCapacityBriefing,
   type OwnerCapacityBriefing,
@@ -21,7 +22,12 @@ export default async function PracticeCapacityPage() {
   }
 
   const briefing = await getOwnerCapacityBriefing(studio);
-  return <CapacityBriefing briefing={briefing} />;
+  return (
+    <div className="space-y-6">
+      <AnalyticsTabs current="Capacity" />
+      <CapacityBriefing briefing={briefing} />
+    </div>
+  );
 }
 
 function Figure({

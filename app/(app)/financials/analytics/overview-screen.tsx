@@ -167,7 +167,7 @@ export function Controls({ params, options, action = OVERVIEW_PATH, hidden = [] 
   );
 }
 
-export function Tabs({ current = "Overview", query = "" }: { current?: "Overview" | "Clients" | "Sources" | "Waitlist"; query?: string }) {
+export function Tabs({ current = "Overview", query = "" }: { current?: "Overview" | "Clients" | "Sources" | "Waitlist" | "Capacity"; query?: string }) {
   const href = (t: string): string | null =>
     t === "Capacity" ? "/dashboard/capacity" :
     t === "Statements" ? "/financials/statement" :
