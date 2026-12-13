@@ -766,9 +766,9 @@ describe("block editing in New view", () => {
   });
   it("New view: numbered steps; Areas treated first, then Treatment settings (the machine panel), then Client response", async () => {
     await mount("new");
-    expect(step(1)!.textContent).toContain("Choose areas");
-    expect(step(2)!.textContent).toContain("Enter settings");
-    expect(step(3)!.textContent).toContain("Record response");
+    expect(step(1)!.textContent).toContain("Area of treatment");
+    expect(step(2)!.textContent).toContain("Treatment settings");
+    expect(step(3)!.textContent).toContain("Response & observations");
     expect(step(3)!.textContent).toContain("Optional");
     expect(before(step(1)!, areasEl())).toBe(true);
     expect(before(areasEl(), step(2)!)).toBe(true);

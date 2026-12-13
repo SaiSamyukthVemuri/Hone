@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { useChartingView } from "@/components/charting-view-context";
 import { VisitSaveControl } from "@/components/charting-visit-save";
+import { FOCUS_RING } from "@/components/ui/control-base";
 import styles from "./workspace.module.css";
 
 const QuickCheckoutModal = dynamic(
@@ -70,6 +71,19 @@ export function ChartPaymentDue({ amount }: { amount: string | null }) {
       </div>
       <ChartCheckoutButton />
     </section>
+  );
+}
+
+export function ChartPaymentDetails({ needsAttention, children }: {
+  needsAttention: boolean;
+  children: ReactNode;
+}) {
+  const view = useChartingView();
+  return (
+    <details className={styles.paymentDetails} open={view !== "new" || needsAttention}>
+      <summary className={FOCUS_RING}>Payment details</summary>
+      {children}
+    </details>
   );
 }
 

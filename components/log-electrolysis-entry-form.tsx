@@ -403,7 +403,7 @@ export function LogElectrolysisEntryForm({
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5">
+        <div data-frequency="" className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Machine frequency</span>
           <div className="flex flex-wrap gap-2">
             {MACHINE_FREQUENCIES.map((f) => {

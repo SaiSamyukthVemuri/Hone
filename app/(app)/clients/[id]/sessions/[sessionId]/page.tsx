@@ -1,5 +1,5 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartPaymentDue, type ChartComplete } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartPaymentDetails, ChartPaymentDue, type ChartComplete } from "./ChartWorkspace";
 import { FocusActionRow } from "./FocusActionRow";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { chartCheckoutAppointmentId, chartPaymentBadge } from "./chart-checkout-entry";
@@ -517,10 +517,14 @@ export default async function SessionDetailPage({
   const dueCents = visitBilled ? billedStillToCollectCents : chartPaymentState === "settled_owing" ? null : settlementQuotedAmountCents;
   const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
   const dueAmount = dueCents != null && dueCents > 0 && dueCurrency ? formatMoney(dueCents, dueCurrency) : null;
-  const visitStartIso = finishAppt?.startsAt ?? session.started_at;
-  const visitWhen = visitStartIso
+  const paymentNeedsAttention = sessionPaymentEligibility?.existingAttempts.some((attempt) =>
+    attempt.receiptStatus === "sending" || attempt.receiptStatus === "failed" ||
+    attempt.refundStatus === "pending_stripe" || attempt.stripeRefundStatus === "requires_action",
+  ) ?? false;
+  const bookedStart = finishAppt?.startsAt;
+  const visitWhen = bookedStart && Date.parse(bookedStart) !== Date.parse(session.started_at)
     ? new Intl.DateTimeFormat("en-US", { timeZone: studio.timezone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
-        .format(new Date(visitStartIso)).replace(/, (\d{1,2}:)/, " · $1")
+        .format(new Date(bookedStart)).replace(/, (\d{1,2}:)/, " · $1")
     : null;
   const modalityLabel = session.modality === "electrolysis" ? "Electrolysis" : session.modality === "laser" ? "Laser" : session.modality;
   const pinnedNotes = pinned === null ? (
@@ -953,32 +957,34 @@ export default async function SessionDetailPage({
       </div>
       {isOwner && sessionPaymentEligibility && (
       <div id="session-payment">
-        <NewViewOnlyStep n={5} title="Session payment" />
-        <SessionPaymentPrepareCard
-          sessionId={session.id}
-          clientId={id}
-          eligibility={sessionPaymentEligibility}
-          amountResult={sessionPaymentAmount}
-          appointmentId={linkedAppointmentId}
-          settledMethod={liveSettlement?.method ?? null}
-          settledId={liveSettlement?.id ?? null}
-          settledAmountCents={liveSettlement?.amountCents ?? null}
-          settledQuotedCents={liveSettlement?.quotedAmountCents ?? null}
-          settledSubtotalCents={liveSettlement?.subtotalCents ?? null}
-          settlementQuotedAmountCents={settlementQuotedAmountCents}
-          canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
-          visitBilled={visitBilled}
-          billedMoney={billedMoney}
-          billedCurrency={billedCurrency}
-          billedStillToCollectCents={billedStillToCollectCents}
-          billedEntries={billedEntries}
-          isOwner={practitioner.role === "owner"}
-          prepareAction={prepareSessionPaymentChargeAction}
-          executeAction={executeSessionPaymentChargeAction}
-          sendReceiptAction={sendPaymentChargeReceiptAction}
-          refundAction={refundPaymentChargeAttemptAction}
-          cancelReadyAction={cancelReadySessionPaymentAction}
-        />
+        <ChartPaymentDetails needsAttention={paymentNeedsAttention}>
+          <NewViewOnlyStep n={5} title="Session payment" />
+          <SessionPaymentPrepareCard
+            sessionId={session.id}
+            clientId={id}
+            eligibility={sessionPaymentEligibility}
+            amountResult={sessionPaymentAmount}
+            appointmentId={linkedAppointmentId}
+            settledMethod={liveSettlement?.method ?? null}
+            settledId={liveSettlement?.id ?? null}
+            settledAmountCents={liveSettlement?.amountCents ?? null}
+            settledQuotedCents={liveSettlement?.quotedAmountCents ?? null}
+            settledSubtotalCents={liveSettlement?.subtotalCents ?? null}
+            settlementQuotedAmountCents={settlementQuotedAmountCents}
+            canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
+            visitBilled={visitBilled}
+            billedMoney={billedMoney}
+            billedCurrency={billedCurrency}
+            billedStillToCollectCents={billedStillToCollectCents}
+            billedEntries={billedEntries}
+            isOwner={practitioner.role === "owner"}
+            prepareAction={prepareSessionPaymentChargeAction}
+            executeAction={executeSessionPaymentChargeAction}
+            sendReceiptAction={sendPaymentChargeReceiptAction}
+            refundAction={refundPaymentChargeAttemptAction}
+            cancelReadyAction={cancelReadySessionPaymentAction}
+          />
+        </ChartPaymentDetails>
       </div>
       )}
 

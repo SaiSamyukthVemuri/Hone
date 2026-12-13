@@ -26,6 +26,7 @@ const inView = (view: "current" | "new", child: React.ReactNode) =>
   h(ChartingViewContext.Provider, { value: { view, setView: vi.fn(), notice: null } }, child);
 import { ChartRailProvider } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-rail";
 import { FocusActionRow } from "@/app/(app)/clients/[id]/sessions/[sessionId]/FocusActionRow";
+import { ChartPaymentDetails } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 import { ChartingViewShell } from "@/components/charting-view-shell";
 import { saved } from "./charting-v11-batch-e.fixture";
 
@@ -95,6 +96,20 @@ it("keeps laterality beside each selected region and retains custom and legacy a
   expect(right.getAttribute("aria-pressed")).toBe("true");
   await act(async () => upperLip.querySelector<HTMLButtonElement>('[aria-label="Remove Upper lip"]')!.click());
   expect(face!.querySelector('[data-testid="area-row-Upper lip"]')).toBeNull();
+  await unmount();
+});
+
+it.each([
+  ["new", false, false],
+  ["new", true, true],
+  ["current", false, true],
+] as const)("shows the same payment controls in %s view with attention %s", async (view, needsAttention, open) => {
+  const child = h("button", { type: "button" }, "Send receipt");
+  const { el, unmount } = await mount(inView(view, h(ChartPaymentDetails, { needsAttention, children: child })));
+  const disclosure = el.querySelector("details")!;
+  expect(disclosure.open).toBe(open);
+  expect(disclosure.querySelector("summary")?.textContent).toBe("Payment details");
+  expect(button(disclosure, "Send receipt")).toBeTruthy();
   await unmount();
 });
 
