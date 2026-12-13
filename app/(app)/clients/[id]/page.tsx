@@ -129,6 +129,7 @@ import { HealthFormsSummary } from "./_profile/HealthFormsSummary";
 import { BillingTab } from "./_profile/tabs/BillingTab";
 import { loadBillingTabView } from "./_profile/tabs/billing-data";
 import { PhotosTab } from "./_profile/tabs/PhotosTab";
+import { ClientPhotoSettingsLink } from "./images/ClientPhotoSettingsLink";
 import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
@@ -183,15 +184,7 @@ export default async function ClientCheatSheetPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{
-    tab?: string;
-    create_plan?: string;
-    returnTo?: string;
-    book?: string;
-    note?: string;
-    sessions_page?: string | string[];
-    photo_session?: string;
-  }>;
+  searchParams: Promise<{ tab?: string; create_plan?: string; returnTo?: string; book?: string; note?: string; sessions_page?: string | string[]; photo_session?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -998,6 +991,7 @@ export default async function ClientCheatSheetPage({
           key={photosData.sessionScope ?? "all"}
           clientId={client.id}
           data={photosData}
+          galleryFallback={<ClientPhotoSettingsLink clientId={client.id} />}
         />
       )}
 

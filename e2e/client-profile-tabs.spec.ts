@@ -62,6 +62,35 @@ test.describe("client profile tabs (lane B)", () => {
     await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/sessions/[0-9a-f-]+$`), { timeout: T });
   });
 
+  test("Sessions: an older session opens only its treatment photos", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    const { clientId, previousSessionId } = await seedE2eClientWithPreviousAreas(seed);
+    const practitionerId = await getOwnerPractitionerId(seed.studioId);
+    await sql(
+      `insert into public.treatment_images
+        (id, studio_id, client_id, session_id, storage_bucket, storage_path, original_filename,
+         content_type, size_bytes, uploaded_by, created_at)
+       select photo.id, $1, $2, photo.session_id, 'treatment-images',
+              concat($1::uuid, '/', $2::uuid, '/', photo.id, '.png'),
+              'synthetic.png', 'image/png', 1024, $3, photo.created_at
+       from (
+         select gen_random_uuid() as id, $4::uuid as session_id, now() - interval '2 days' as created_at
+         union all
+         select gen_random_uuid(), null::uuid, now() from generate_series(1, 25)
+       ) photo`,
+      [seed.studioId, clientId, practitionerId, previousSessionId],
+    );
+    await loginAsOwner(page, seed);
+    await openTab(page, clientId, "sessions");
+
+    await page.getByTestId("sessions-treatment-timeline").getByRole("link", { name: "1 photo", exact: true }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get("photo_session") === previousSessionId);
+    const gallery = page.getByTestId("profile-photos-tab");
+    await expect(gallery.getByTestId("photo-card")).toHaveCount(1, { timeout: T });
+    await gallery.getByRole("link", { name: "Show all sessions" }).click();
+    await expect(gallery.getByRole("link", { name: "Browse older photos" })).toBeVisible({ timeout: T });
+  });
+
   test("Health & Forms: intake, resend, cautions, skin and consultation links act", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId } = await profile(seed);
