@@ -1092,8 +1092,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "lib/portal/profile-photo.ts",
-    purpose: "Portal identification-photo store calls (held with 0467; flag off).",
-    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The command re-checks the live session row (p_session) for the studio and client.",
+    purpose: "Portal identification-photo commands and the private object deletion queue (held with 0375 and 0467).",
+    why: "Portal V6 (#2249). Photo commands use the studio and client from the portal session and re-check the live session row (p_session) in the database. The separately gated, bearer-authenticated cron drains due paths returned by the service-role-only queue, which excludes paths referenced by current photos. The cron returns counts only.",
     scopeGuard: "p_session",
   },
   {
