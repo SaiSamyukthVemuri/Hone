@@ -742,18 +742,21 @@ export function BlockSetupForm({
     [probeLotInventory, draft.probeKey],
   );
 
+  const manualLotSelection = isNewView && !isEdit && !reuse;
   useEffect(() => {
-    if (draft.probeKey === lotOwnerProbeKey) return;
-    const result = resolveProbeLotAutofill({
-      probeKey: draft.probeKey,
-      inventory: probeLotInventory,
-      suggestions: probeLotSuggestions,
-    });
+    if (draftFrozen || draft.probeKey === lotOwnerProbeKey) return;
+    const result = manualLotSelection
+      ? { kind: "none" } as const
+      : resolveProbeLotAutofill({
+          probeKey: draft.probeKey,
+          inventory: probeLotInventory,
+          suggestions: probeLotSuggestions,
+        });
     setLotOwnerProbeKey(draft.probeKey);
     setLotStatus(result.kind);
     const patch = probeLotDraftPatch(result);
-    setDraft((d) => ({ ...d, ...patch }));
-  }, [draft.probeKey, lotOwnerProbeKey, probeLotInventory, probeLotSuggestions]);
+    setDraftRef.current((d) => ({ ...d, ...patch }));
+  }, [draft.probeKey, draftFrozen, lotOwnerProbeKey, manualLotSelection, probeLotInventory, probeLotSuggestions]);
 
   const lotSourceMessage =
     lotStatus == null || lotStatus === "manual"
@@ -1323,8 +1326,104 @@ export function BlockSetupForm({
     </Fragment>
   );
 
+  const toleranceSection = (
+    <div key="tolerance" className="flex flex-col gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+      <div>
+        <span className="text-sm font-medium">Client tolerance</span>
+        <p className="text-xs text-neutral-500">
+          Optional. How did the client tolerate this area?
+        </p>
+      </div>
+      <div data-tolerance-options="" className="flex flex-wrap gap-2">
+        {TOLERANCE_OPTIONS.map((opt) => {
+          const value = String(opt.value);
+          const selected = draft.toleranceRating === value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() =>
+                update("toleranceRating", selected ? "" : value)
+              }
+              className={
+                selected
+                  ? "rounded-full bg-neutral-900 px-4 py-2 text-sm font-medium text-white dark:bg-white dark:text-neutral-900"
+                  : "rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
+              }
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const observationsSection = (
+    <div key="observations" className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+      <div>
+        <span className="text-sm font-medium">
+          {OBSERVATIONS_RESPONSE_HEADING}
+        </span>
+        <p className="text-xs text-neutral-500">
+          {OBSERVATIONS_RESPONSE_HELPER}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {MERGED_OBSERVATION_CHIPS.map((c) => {
+          const selected = isChipSelected(draft.observationChips, c);
+          return (
+            <button
+              key={c}
+              type="button"
+              data-testid={`obs-chip-${c}`}
+              aria-pressed={selected}
+              onClick={() =>
+                update("observationChips", toggleFindingChip(draft.observationChips, c))
+              }
+              className={
+                selected
+                  ? "rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-neutral-900"
+                  : "rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
+              }
+            >
+              {selected ? c : `+ ${c}`}
+            </button>
+          );
+        })}
+      </div>
+      <SelectedObservations chips={draft.observationChips} />
+      {draft.reactionNotes.trim() !== "" && (
+        <textarea
+          rows={2}
+          value={draft.reactionNotes}
+          onChange={(e) => update("reactionNotes", e.target.value)}
+          aria-label="Legacy response note"
+          className="w-full resize-y rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
+        />
+      )}
+      <label className="flex flex-col gap-1">
+        <SectionLabel>
+          {ADDITIONAL_NOTES_HEADING}
+        </SectionLabel>
+        <textarea
+          rows={8}
+          value={draft.comments}
+          onChange={(e) => update("comments", e.target.value)}
+          data-testid="additional-notes"
+          placeholder="Add any details not covered by the findings above"
+          className="w-full min-h-[12rem] resize-y rounded-md border border-neutral-300 bg-white px-3 py-3 text-base leading-relaxed outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
+        />
+        <span className="text-xs text-neutral-500">
+          {ADDITIONAL_NOTES_HELPER}
+        </span>
+      </label>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
+    <div data-focus-editor="" className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
       <ConfirmDialog
         open={leaveAttempt !== null}
         title={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1).title}
@@ -1357,7 +1456,7 @@ export function BlockSetupForm({
       })()}
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-medium">
-          {isEdit ? "Edit settings block" : "Add settings block"}
+          {isEdit ? "Edit settings block" : isNewView ? "New treatment area" : "Add settings block"}
         </h3>
         {!isEdit && previousBlock && (
           <button
@@ -1373,12 +1472,12 @@ export function BlockSetupForm({
 
       {isNewView
         ? [
-            <NewViewStep key="step-areas" n={1} title="Choose areas" />,
+            <NewViewStep key="step-areas" n={1} title="Area of treatment" />,
             <NewViewHint key="hint-areas" testId="new-view-hint-areas">
               One settings block can cover several areas.
             </NewViewHint>,
             areasSection,
-            <NewViewStep key="step-settings" n={2} title="Enter settings" />,
+            <NewViewStep key="step-settings" n={2} title="Treatment settings" />,
             machineKind !== "none" ? (
               <NewViewHint key="hint-machine" testId="new-view-hint-machine">
                 Your machine is already selected.
@@ -1620,8 +1719,12 @@ export function BlockSetupForm({
         )}
       </div>
 
-      <section aria-label="Treatment readings" className="flex flex-col gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-        <span className="text-sm font-medium">Treatment readings</span>
+      <section aria-label={isNewView ? "Machine readings" : "Treatment readings"} className="flex flex-col gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+        {isNewView ? (
+          <span className="text-sm font-medium">Machine readings</span>
+        ) : (
+          <span className="text-sm font-medium">Treatment readings</span>
+        )}
         <div ref={setReadingsHost} className="flex flex-col gap-3 empty:hidden" />
 
         {showLegacyFields && (
@@ -1676,7 +1779,7 @@ export function BlockSetupForm({
         </span>
       </label>
 
-      {isNewView ? <NewViewStep n={3} title="Record response" optional /> : null}
+      {isNewView ? <NewViewStep n={3} title="Response & observations" optional /> : null}
 
       <div className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <span className="text-sm font-medium">Numbing</span>
@@ -1721,97 +1824,7 @@ export function BlockSetupForm({
         )}
       </div>
 
-      <div className="flex flex-col gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-        <div>
-          <span className="text-sm font-medium">Client tolerance</span>
-          <p className="text-xs text-neutral-500">
-            Optional. How did the client tolerate this area?
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {TOLERANCE_OPTIONS.map((opt) => {
-            const value = String(opt.value);
-            const selected = draft.toleranceRating === value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={selected}
-                onClick={() =>
-                  update("toleranceRating", selected ? "" : value)
-                }
-                className={
-                  selected
-                    ? "rounded-full bg-neutral-900 px-4 py-2 text-sm font-medium text-white dark:bg-white dark:text-neutral-900"
-                    : "rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
-                }
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-        <div>
-          <span className="text-sm font-medium">
-            {OBSERVATIONS_RESPONSE_HEADING}
-          </span>
-          <p className="text-xs text-neutral-500">
-            {OBSERVATIONS_RESPONSE_HELPER}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {MERGED_OBSERVATION_CHIPS.map((c) => {
-            const selected = isChipSelected(draft.observationChips, c);
-            return (
-              <button
-                key={c}
-                type="button"
-                data-testid={`obs-chip-${c}`}
-                aria-pressed={selected}
-                onClick={() =>
-                  update("observationChips", toggleFindingChip(draft.observationChips, c))
-                }
-                className={
-                  selected
-                    ? "rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-neutral-900"
-                    : "rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
-                }
-              >
-                {selected ? c : `+ ${c}`}
-              </button>
-            );
-          })}
-        </div>
-        <SelectedObservations chips={draft.observationChips} />
-        {draft.reactionNotes.trim() !== "" && (
-          <textarea
-            rows={2}
-            value={draft.reactionNotes}
-            onChange={(e) => update("reactionNotes", e.target.value)}
-            aria-label="Legacy response note"
-            className="w-full resize-y rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
-          />
-        )}
-        <label className="flex flex-col gap-1">
-          <SectionLabel>
-            {ADDITIONAL_NOTES_HEADING}
-          </SectionLabel>
-          <textarea
-            rows={8}
-            value={draft.comments}
-            onChange={(e) => update("comments", e.target.value)}
-            data-testid="additional-notes"
-            placeholder="Add any details not covered by the findings above"
-            className="w-full min-h-[12rem] resize-y rounded-md border border-neutral-300 bg-white px-3 py-3 text-base leading-relaxed outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
-          />
-          <span className="text-xs text-neutral-500">
-            {ADDITIONAL_NOTES_HELPER}
-          </span>
-        </label>
-      </div>
+      {isNewView ? [observationsSection, toleranceSection] : [toleranceSection, observationsSection]}
 
       {resume.state === "saved" && (
         <div

@@ -68,7 +68,7 @@ export function EditSessionStartedAt({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-baseline gap-3 text-sm text-neutral-500">
+      <div data-recorded-start-line="" className="flex flex-wrap items-baseline gap-3 text-sm text-neutral-500">
         <span>
           Started <FormattedDateTime iso={startedAtIso} />
         </span>
