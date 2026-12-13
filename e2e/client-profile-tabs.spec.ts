@@ -62,6 +62,35 @@ test.describe("client profile tabs (lane B)", () => {
     await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/sessions/[0-9a-f-]+$`), { timeout: T });
   });
 
+  test("Sessions: an older session opens only its treatment photos", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    const { clientId, previousSessionId } = await seedE2eClientWithPreviousAreas(seed);
+    const practitionerId = await getOwnerPractitionerId(seed.studioId);
+    await sql(
+      `insert into public.treatment_images
+        (id, studio_id, client_id, session_id, storage_bucket, storage_path, original_filename,
+         content_type, size_bytes, uploaded_by, created_at)
+       select photo.id, $1, $2, photo.session_id, 'treatment-images',
+              concat($1::uuid, '/', $2::uuid, '/', photo.id, '.png'),
+              'synthetic.png', 'image/png', 1024, $3, photo.created_at
+       from (
+         select gen_random_uuid() as id, $4::uuid as session_id, now() - interval '2 days' as created_at
+         union all
+         select gen_random_uuid(), null::uuid, now() from generate_series(1, 25)
+       ) photo`,
+      [seed.studioId, clientId, practitionerId, previousSessionId],
+    );
+    await loginAsOwner(page, seed);
+    await openTab(page, clientId, "sessions");
+
+    await page.getByTestId("sessions-treatment-timeline").getByRole("link", { name: "1 photo", exact: true }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get("photo_session") === previousSessionId);
+    const gallery = page.getByTestId("profile-photos-tab");
+    await expect(gallery.getByTestId("photo-card")).toHaveCount(1, { timeout: T });
+    await gallery.getByRole("link", { name: "Show all sessions" }).click();
+    await expect(gallery.getByRole("link", { name: "Browse older photos" })).toBeVisible({ timeout: T });
+  });
+
   test("Health & Forms: intake, resend, cautions, skin and consultation links act", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId } = await profile(seed);
@@ -149,19 +178,23 @@ test.describe("client profile tabs (lane B)", () => {
       test.skip(!up, "storage-api is not running on this stack (CI browser lanes exclude it)");
     });
 
-    test("filters, open, select two, compare side by side and clear", async ({ page }) => {
+    test("uploads from the profile, filters, opens, compares side by side and clears", async ({ page }) => {
       const seed = await seedE2eStudio();
       const { clientId } = await profile(seed);
       await loginAsOwner(page, seed);
       const png = await sharp({ create: { width: 800, height: 600, channels: 3, background: { r: 120, g: 110, b: 100 } } }).png().toBuffer();
-      await page.goto(`/clients/${clientId}/images`);
-      await page.locator('input[type="file"][name="file"]').setInputFiles(
+      await openTab(page, clientId, "photos");
+      await page.getByTestId("profile-tab-top").getByRole("button", { name: "Add photo" }).click();
+      const upload = page.getByRole("dialog", { name: "Add photo" });
+      await expect(upload).toBeVisible();
+      await upload.getByLabel("Choose treatment images").setInputFiles(
         [0, 1, 2].map((i) => ({ name: `synthetic-${i}.png`, mimeType: "image/png", buffer: png })),
       );
-      await page.getByRole("button", { name: /^Attach/ }).click();
-      await expect(page.locator('main button[aria-label="View larger treatment photo"] img')).toHaveCount(3, { timeout: 120_000 });
-
-      await openTab(page, clientId, "photos");
+      await upload.getByRole("button", { name: "Attach 3 images" }).click();
+      await expect(upload.getByText(/^✓ Uploaded/)).toHaveCount(3, { timeout: 90_000 });
+      await upload.getByRole("button", { name: "Close" }).click();
+      await expect(upload).toBeHidden();
+      await expect(page).toHaveURL(new RegExp(`/clients/${clientId}\\?tab=photos$`));
       const cards = page.getByTestId("photo-card");
       await expect(cards).toHaveCount(3, { timeout: T });
       // No consent record for this synthetic client: like the images page, no consent line is shown.
@@ -170,20 +203,21 @@ test.describe("client profile tabs (lane B)", () => {
       const chips = page.getByRole("group", { name: "Show photos" });
       await chips.getByRole("button", { name: "Before" }).click();
       await expect(chips.getByRole("button", { name: "Before" })).toHaveAttribute("aria-pressed", "true");
+      await expect(cards).toHaveCount(0);
       await chips.getByRole("button", { name: "All" }).click();
       await expect(cards).toHaveCount(3);
 
-      await cards.nth(0).getByRole("button", { name: "Open" }).click();
-      const preview = page.locator("dialog[open]").first();
+      await cards.nth(0).getByRole("button", { name: /^Open client photo from/ }).click();
+      const preview = page.getByRole("dialog", { name: /^Client photo ·/ });
       await expect(preview.locator("img")).toBeVisible();
       await page.keyboard.press("Escape");
 
       const compare = page.getByTestId("photos-compare");
-      await expect(compare).toHaveText("Compare (0/2)");
+      await expect(compare).toHaveText("Compare photos (0/2)");
       await expect(compare).toBeDisabled();
       await cards.nth(0).getByRole("button", { name: "Select for compare" }).click();
       await cards.nth(1).getByRole("button", { name: "Select for compare" }).click();
-      await expect(compare).toHaveText("Compare (2/2)");
+      await expect(compare).toHaveText("Compare photos (2/2)");
       await expect(cards.nth(2).getByRole("button", { name: "Select for compare" })).toBeDisabled();
       await compare.click();
       const dialog = page.getByTestId("photos-compare-dialog");
@@ -191,10 +225,8 @@ test.describe("client profile tabs (lane B)", () => {
       await expect(dialog).toContainText("Display only. Nothing is saved.");
       await dialog.getByRole("button", { name: "Close" }).click();
       await page.getByRole("button", { name: "Clear" }).click();
-      await expect(compare).toHaveText("Compare (0/2)");
+      await expect(compare).toHaveText("Compare photos (0/2)");
 
-      await page.getByTestId("profile-tab-top").getByRole("link", { name: "Add photo" }).click();
-      await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/images$`), { timeout: T });
     });
   });
 });
