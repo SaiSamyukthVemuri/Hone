@@ -642,10 +642,10 @@ export function BlockSetupForm({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumedSaveKey, clientId, sessionId]);
-  const setDraft: typeof setDraftRaw = (...args) => {
+  const setDraft = useCallback<typeof setDraftRaw>((...args) => {
     if (draftFrozen) return;
     setDraftRaw(...args);
-  };
+  }, [draftFrozen, setDraftRaw]);
   setDraftRef.current = setDraft as (u: (d: Draft) => Draft) => void;
   const [pendingSaveKey, setPendingSaveKeyRaw] = useState<string | null>(null);
   const bareCreateKeyRef = useRef<string | null>(null);
@@ -744,7 +744,7 @@ export function BlockSetupForm({
 
   const manualLotSelection = isNewView && !isEdit && !reuse;
   useEffect(() => {
-    if (draft.probeKey === lotOwnerProbeKey) return;
+    if (draftFrozen || draft.probeKey === lotOwnerProbeKey) return;
     const result = manualLotSelection
       ? { kind: "none" } as const
       : resolveProbeLotAutofill({
@@ -756,7 +756,7 @@ export function BlockSetupForm({
     setLotStatus(result.kind);
     const patch = probeLotDraftPatch(result);
     setDraft((d) => ({ ...d, ...patch }));
-  }, [draft.probeKey, lotOwnerProbeKey, manualLotSelection, probeLotInventory, probeLotSuggestions]);
+  }, [draft.probeKey, draftFrozen, lotOwnerProbeKey, manualLotSelection, probeLotInventory, probeLotSuggestions, setDraft]);
 
   const lotSourceMessage =
     lotStatus == null || lotStatus === "manual"
@@ -1720,7 +1720,11 @@ export function BlockSetupForm({
       </div>
 
       <section aria-label={isNewView ? "Machine readings" : "Treatment readings"} className="flex flex-col gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-        <span className="text-sm font-medium">{isNewView ? "Machine readings" : "Treatment readings"}</span>
+        {isNewView ? (
+          <span className="text-sm font-medium">Machine readings</span>
+        ) : (
+          <span className="text-sm font-medium">Treatment readings</span>
+        )}
         <div ref={setReadingsHost} className="flex flex-col gap-3 empty:hidden" />
 
         {showLegacyFields && (

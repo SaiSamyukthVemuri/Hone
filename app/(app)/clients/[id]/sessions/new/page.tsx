@@ -118,7 +118,7 @@ export default async function NewSessionPage({
     <div className="mx-auto flex max-w-[66.25rem] flex-col gap-5 md:gap-6">
       <header className="flex flex-col gap-2">
         <Link
-          href={`${profileHref}?tab=sessions`}
+          href={`/clients/${encodeURIComponent(id)}?tab=sessions`}
           className={`inline-flex min-h-11 min-w-0 items-center gap-1 self-start rounded-sm text-sm text-neutral-500 [overflow-wrap:anywhere] hover:text-neutral-900 dark:hover:text-neutral-100 ${FOCUS_RING}`}
         >
           <span aria-hidden="true">←</span> {clientName} / Sessions

@@ -88,6 +88,7 @@ export function AreaPicker({
                   <button
                     key={area}
                     type="button"
+                  data-area-choice=""
                     onClick={() => pickCanonical(area)}
                     disabled={Boolean(selectedAreas && selected)}
                     aria-pressed={selected}

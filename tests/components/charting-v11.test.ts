@@ -24,9 +24,9 @@ describe("Charting V11", () => {
     const el = render(h(MultiAreaEditor, { value: [{ area: "Chin", laterality: "left" }], onChange: vi.fn(), idPrefix: "test" }));
     for (const group of AREA_REGIONS) {
       const region = Array.from(el.querySelectorAll("[data-region]")).find(n => n.getAttribute("data-region") === group.region)!;
-      expect(Array.from(region.querySelectorAll("button"), b => b.textContent)).toEqual(group.areas);
+      expect(Array.from(region.querySelectorAll("button[data-area-choice]"), b => b.textContent)).toEqual(group.areas);
     }
-    expect(el.querySelector('[data-region] button[aria-pressed=true]')?.textContent).toBe("Chin");
+    expect(el.querySelector('[data-region] button[data-area-choice][aria-pressed=true]')?.textContent).toBe("Chin");
     expect(el.textContent).toContain("Other");
   });
 
