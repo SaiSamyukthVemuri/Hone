@@ -81,6 +81,7 @@ const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingViewShell, ChartingViewToggle, ChartingVisitSummary } = await import("@/components/charting-view-shell");
+const { NextVisitNoteForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm");
 const { getProbeOptionsFor } = await import("@/lib/probes");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const CTX = {
@@ -179,6 +180,7 @@ describe("the switch itself", () => {
     expect(toggle().getAttribute("role")).toBe("switch");
     expect(toggle().getAttribute("aria-checked")).toBe("false");
     expect(toggle().textContent).toContain("New view");
+    expect(toggle().title).toBe("Switch to New view");
     expect(toggle().type).toBe("button");
     expect(toggle().closest("form")).toBeNull();
     expect(rootEl().getAttribute("data-charting-view")).toBe("current");
@@ -188,6 +190,7 @@ describe("the switch itself", () => {
     await mount();
     await click(toggle());
     expect(toggle().getAttribute("aria-checked")).toBe("true");
+    expect(toggle().title).toBe("Switch to Classic view");
     expect(rootEl().getAttribute("data-charting-view")).toBe("new");
     expect(host!.querySelector('[data-testid="charting-view-summary"]')!.textContent).toContain("Upper lip");
     expect(prefAction.setChartingViewAction).toHaveBeenLastCalledWith("new");
@@ -228,6 +231,34 @@ describe("the switch itself", () => {
   });
 });
 describe("switching never loses or sends anything", () => {
+  it("keeps the mounted next-visit note through both views and submits its draft only on explicit save", async () => {
+    const saveNote = vi.fn<(form: FormData) => Promise<{ ok: true; cleared: false }>>(async () => ({ ok: true, cleared: false }));
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => root?.render(createElement(ChartingViewShell, {
+      initialView: "current",
+      summary: null,
+      children: createElement("div", null,
+        createElement(ChartingViewToggle),
+        createElement(NextVisitNoteForm, { sessionId: "s1", clientId: "c1", initialNote: "", action: saveNote }),
+      ),
+    })));
+    const field = host.querySelector("textarea")!;
+    await setInput(field, "Keep the next visit short.");
+    for (const view of ["new", "current"] as const) {
+      await click(toggle());
+      expect(rootEl().dataset.chartingView).toBe(view);
+      expect(host.querySelector("textarea")).toBe(field);
+      expect(field.value).toBe("Keep the next visit short.");
+    }
+    expect(saveNote).not.toHaveBeenCalled();
+    const save = Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Save note")!;
+    await click(save);
+    expect(saveNote.mock.calls.map(([form]) => Object.fromEntries(form))).toEqual([
+      { session_id: "s1", client_id: "c1", next_session_note: "Keep the next visit short." },
+    ]);
+  });
   it("keeps the very same content node, and an unsaved note, through a round trip", async () => {
     await mount();
     const before = content();

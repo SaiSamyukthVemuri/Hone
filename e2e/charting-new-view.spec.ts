@@ -10,6 +10,7 @@ import {
   getSessionBlockCount,
   getSavedBlockSetup,
   sql,
+  chartingRolloutEnabledFor,
   enrollStudioInChartingRollout,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
@@ -63,16 +64,17 @@ async function storedView(email: string): Promise<string | null> {
   const rows = await sql<{ v: string | null }>(`select raw_user_meta_data->>'charting_view' as v from auth.users where email = $1`, [email]);
   return rows[0]?.v ?? null;
 }
-test("the switch preserves the draft and remembers Focus, with payment details collapsed", async ({ page }, testInfo) => {
+test("an owner outside the machine rollout can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const toggle = page.getByTestId("charting-view-toggle");
-  await test.step("Current is the default: the switch is shown, off, at least 44px tall, and no New view furniture exists", async () => {
+  const nextVisitDraft = page.getByPlaceholder(/Upper lip: start lower/);
+  await test.step("Classic is the default: the switch is shown, off, at least 44px tall, and no New view steps exist", async () => {
     await page.goto(url);
-    await expect(toggle, "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+    await expect(toggle).toBeVisible({ timeout: T });
     await expect(toggle).toHaveAttribute("role", "switch");
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -89,6 +91,7 @@ test("the switch preserves the draft and remembers Focus, with payment details c
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByTestId("obs-chip-Coarse hair").click();
     await page.getByTestId("additional-notes").fill("unsaved note, not yet saved");
+    await nextVisitDraft.fill("synthetic unsaved next-visit note");
     await expectTouchFloorAndNoOverflow(page, "current, block form open");
   });
   await test.step("switch to New: no charting request, no navigation, the same DOM node, the unsaved values kept, no row written", async () => {
@@ -109,7 +112,18 @@ test("the switch preserves the draft and remembers Focus, with payment details c
     await expect(page.getByTestId("charting-view-content")).toHaveAttribute("data-e2e-same-node", "1");
     await expect(page.getByTestId("additional-notes")).toHaveValue("unsaved note, not yet saved");
     await expect(page.getByTestId("obs-chip-Coarse hair")).toHaveAttribute("aria-pressed", "true");
+    await expect(nextVisitDraft).toHaveValue("synthetic unsaved next-visit note");
+    for (const view of ["current", "new"] as const) {
+      await setView(page, view);
+      await expect(page.getByTestId("charting-view-content")).toHaveAttribute("data-e2e-same-node", "1");
+      await expect(page.getByTestId("additional-notes")).toHaveValue("unsaved note, not yet saved");
+      await expect(page.getByTestId("obs-chip-Coarse hair")).toHaveAttribute("aria-pressed", "true");
+      await expect(nextVisitDraft).toHaveValue("synthetic unsaved next-visit note");
+    }
+    await expect.poll(() => posts.length, { timeout: T }).toBe(3);
+    expect(posts.map(({ body }) => JSON.parse(body ?? "null"))).toEqual([["new"], ["current"], ["new"]]);
     expect(await getSessionBlockCount(sessionId)).toBe(0);
+    expect((await sql<{ next_session_note: string | null }>(`select next_session_note from public.sessions where id = $1`, [sessionId]))[0]?.next_session_note).toBeNull();
     await expectTouchFloorAndNoOverflow(page, "new, block form open");
     await shot(page, testInfo, "2-new-after-switch-unsaved-kept");
   });
@@ -362,16 +376,17 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await expect(page.getByPlaceholder(/Upper lip: start lower/)).toHaveValue("from Current: keep the same settings", { timeout: T });
   await expectTouchFloorAndNoOverflow(page, "new, next-visit note");
 });
-test("roles: a practitioner sees no payment or price in either view; a receptionist cannot open the chart at all", async ({ page }) => {
+test("outside the machine rollout, practitioners have their own view preference and receptionists cannot open the chart", async ({ page }) => {
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const member = await seedE2eMember(seed);
+  const ownerView = await storedView(seed.ownerEmail);
   await loginByMagicLink(page, member.email);
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist for a practitioner: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle")).toBeVisible({ timeout: T });
   for (const view of ["current", "new"] as const) {
     await setView(page, view);
     await expect(sessionPaymentRegion(page), `${view}: no payment region for a practitioner (the owner positive control is in the payment-lane spec)`).toHaveCount(0);
@@ -379,6 +394,10 @@ test("roles: a practitioner sees no payment or price in either view; a reception
     expect(await page.getByTestId("charting-view-root").innerText(), `${view}: no price shown`).not.toMatch(/\$\s?\d/);
     await expectTouchFloorAndNoOverflow(page, `${view}, practitioner`);
   }
+  await expect.poll(() => storedView(member.email), { timeout: T }).toBe("new");
+  expect(await storedView(seed.ownerEmail)).toBe(ownerView);
+  await page.reload();
+  await expect(root(page)).toHaveAttribute("data-charting-view", "new", { timeout: T });
   const r = await seedNoStudioAuthUser();
   const uid = (await sql<{ id: string }>(`select id from auth.users where lower(email) = lower($1)`, [r.email]))[0]!.id;
   await sql(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Synthetic Front Desk', true)`, [seed.studioId, uid]);

@@ -2993,7 +2993,7 @@ export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> 
 }
 
 /**
- * Turn the xCell MultiPlex and New view rollout ON for ONE studio on the OWNED LOCAL stack (the platform tables have no client grant, so this is a
+ * Turn the xCell MultiPlex rollout ON for ONE studio on the OWNED LOCAL stack (the platform tables have no client grant, so this is a
  * direct database write by the harness, like every other fixture here). The app reads it per request, so no server restart is needed.
  *
  * Never a platform-wide mode change: Playwright workers share the stack, so flipping the mode to 'all' or 'off' changed what every other worker's
@@ -3004,7 +3004,7 @@ export async function enrollStudioInChartingRollout(studioId: string): Promise<v
   await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('charting_new_view_xcell', $1) on conflict do nothing`, [studioId]);
 }
 
-/** Whether the xCell MultiPlex and New view rollout answers ON for a studio, read through the app's own function. */
+/** Whether the xCell MultiPlex rollout answers ON for a studio, read through the app's own function. */
 export async function chartingRolloutEnabledFor(studioId: string): Promise<boolean> {
   const [row] = await sql<{ on: boolean }>(`select public.platform_rollout_enabled_for('charting_new_view_xcell', $1) as on`, [studioId]);
   return row!.on;

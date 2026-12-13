@@ -11,8 +11,12 @@ describe("the charting page's Current / New switch wiring", () => {
   });
   it("uses the single shared charting shell for every authorized chart, regardless of the machine rollout", () => {
     expect(code).not.toMatch(/chartingToggleVisible|chartingRolloutFor|rolloutOn/);
-    expect(code.indexOf("requirePractitionerWithStudio()")).toBeLessThan(code.indexOf("<ChartingViewShell"));
-    expect(code.indexOf("if (!clientData || !session) notFound()")).toBeLessThan(code.indexOf("<ChartingViewShell"));
+    const shell = code.indexOf("<ChartingViewShell");
+    for (const guard of ["requirePractitionerWithStudio()", "if (!clientData || !session) notFound()"]) {
+      const position = code.indexOf(guard);
+      expect(position).toBeGreaterThan(-1);
+      expect(position).toBeLessThan(shell);
+    }
   });
   it("keys the shell by the session, so another session can never inherit this one's view state", () => {
     expect(code).toMatch(/<ChartingViewShell\s+key=\{session\.id\}/);
