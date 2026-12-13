@@ -82,6 +82,10 @@ export const VISIT_STATE_LABEL: Record<VisitState, string> = {
   no_charge: "No charge",
 };
 
+export function visitStateLabel(state: VisitState, collectedCents: number | null): string {
+  return state === "confirmed_unpaid" && (collectedCents ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[state];
+}
+
 export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {
   return v.fee.state === "recorded" ? fmt(v.fee.cents) : "Fee not recorded";
 }
