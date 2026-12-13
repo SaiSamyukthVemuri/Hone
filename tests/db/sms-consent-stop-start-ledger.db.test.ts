@@ -588,7 +588,7 @@ describe("STOP holds: a STOP the ledger could not record still blocks, and a STA
     expect(await send(c, requestTime)).toEqual({ ok: true });
   });
 
-  it("keeps the stamp from a later failed attempt and resumes only the sender that accepted START", async () => {
+  it("keeps the stamp from a later failed attempt and preserves each sender's own STOP and START", async () => {
     const c = await client(S);
     const entryId = await entry(S, c.e164);
     await consent(S, c.id);
@@ -603,11 +603,18 @@ describe("STOP holds: a STOP the ledger could not record still blocks, and a STA
     expect(await hold(stop, retryStampAt, [c.id], [entryId])).toBe(0);
     expect((await facts(null, c.e164, null)).keywords.filter((k) => k.sender === null && k.stopStands === true)).toHaveLength(1);
     expect(await send(c, retryStampAt)).toEqual({ ok: false, reason: "stopped" });
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(A_NUM, c.e164, "stop", stop)).toBe("recorded");
+    expect((await facts(S, c.e164, retryStampAt)).keywords.find((k) => k.sender === A_NUM)?.stopWroteRowStamp).toBe(true);
     expect(await send(c, retryStampAt)).toEqual({ ok: false, reason: "stopped" });
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: true });
+    expect(await keyword(B_NUM, c.e164, "stop")).toBe("recorded");
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
     expect(await send(c, retryStampAt)).toEqual({ ok: true });
     expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(B_NUM, c.e164, "start")).toBe("restored");
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: true });
   });
 
   it("(b) STOP, START, a STOP whose first write fails and is held, its retry recorded, then START: allowed again", async () => {
