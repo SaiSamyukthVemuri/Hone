@@ -134,12 +134,19 @@ it("keeps other payments refundable while an existing Stripe refund pauses its c
   mount(stateOf(ledger));
   await act(async () => { button(/Refund or reduce a payment/).click(); });
   const options = () => [...host!.querySelectorAll<HTMLOptionElement>('[data-testid="split-refund-form"] option')].map((option) => option.value);
+  const fields = () => [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
   expect(options()).toEqual(["att-other"]);
+  const [amount, reason] = fields();
+  type(amount, "5.00");
+  type(reason, "Synthetic refund");
+  const [, reduction] = host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input[type="radio"]');
+  act(() => reduction.click());
+
   act(() => setState!(stateOf({ ...ledger, refunds: [{ ...ledger.refunds[0], status: "succeeded" }] })));
-  if (!host!.querySelector('[data-testid="split-refund-form"]')) {
-    await act(async () => { button(/Refund or reduce a payment/).click(); });
-  }
   expect(options()).toEqual(["att-pending", "att-other"]);
+  expect(host!.querySelector<HTMLSelectElement>('[data-testid="split-refund-form"] select')?.value).toBe("att-other");
+  expect(fields().map((field) => field.value)).toEqual(["5.00", "Synthetic refund"]);
+  expect(button(/Record .* price reduction/).disabled).toBe(false);
 });
 
 it("clears a refund draft if its payment becomes ineligible while the form is open", async () => {
