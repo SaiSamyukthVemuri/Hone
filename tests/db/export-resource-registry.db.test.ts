@@ -609,6 +609,10 @@ describe("what is excluded, and on what grounds", () => {
     expect(dead).toEqual([]);
   });
   it("DESCOPE CONTROL D — the independent exclusion grounds are unchanged, exactly", () => {
+    expect(EXPORT_RESOURCE_REGISTRY.sms_stop_holds).toMatchObject({
+      kind: "excluded",
+      category: "platform",
+    });
     const counts: Record<string, number> = {};
     for (const d of Object.values(EXPORT_RESOURCE_REGISTRY)) {
       if (d.kind !== "excluded") continue;
@@ -616,7 +620,7 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 5,
-      platform: 14,
+      platform: 15,
       derived: 11,
       deliberate_privacy: 3,
     });

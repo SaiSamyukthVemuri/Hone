@@ -134,11 +134,11 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
   });
   await test.step("activation: Before Today surfaces the prior memory — browser", async () => {
     await page.goto(`/clients/${clientId}`);
-    await expect(page.getByText("Remember today").first()).toBeVisible({
+    await expect(page.getByText("Remember for today").first()).toBeVisible({
       timeout: 20_000,
     });
     await expect(page.getByText(`Lot SW-LOT-${seed.runId}`).first()).toBeVisible();
-    await expect(page.getByText("Tolerance 4/5").first()).toBeVisible();
+    await expect(page.getByTestId("profile-last-charted-treatment-detail")).toContainText("4/5");
     await expect(page.getByText("Mild redness").first()).toBeVisible();
     await expect(
       page.getByText(/SAFE-WILLOW watch: shorter intervals next visit/).first(),
