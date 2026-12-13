@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
 import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
@@ -58,7 +59,7 @@ function areaTitle(
       placeholder: false,
     };
   }
-  const area = block.primary_area?.trim();
+  const area = displayArea(block.primary_area?.trim() ?? "");
   if (area && area.length > 0) {
     const extras: string[] = [];
     if (block.side && block.side !== "n/a") {

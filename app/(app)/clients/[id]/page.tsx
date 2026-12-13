@@ -1264,7 +1264,7 @@ export default async function ClientCheatSheetPage({
           <div data-testid="profile-notes-header" className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-[22px] font-semibold tracking-tight text-fg">Notes</h2>
-              <p className="mt-1 text-[13px] text-fg-muted">Treatment memory, consultation and planning — together.</p>
+              <p className="mt-1 text-[13px] text-fg-muted">Treatment memory, consultation and planning.</p>
             </div>
             {clinicalNoteSections && (
               <PendingLink

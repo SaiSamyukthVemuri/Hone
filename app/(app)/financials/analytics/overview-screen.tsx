@@ -169,6 +169,8 @@ export function Controls({ params, options, action = OVERVIEW_PATH, hidden = [] 
 
 export function Tabs({ current = "Overview", query = "" }: { current?: "Overview" | "Clients" | "Sources" | "Waitlist"; query?: string }) {
   const href = (t: string): string | null =>
+    t === "Capacity" ? "/dashboard/capacity" :
+    t === "Statements" ? "/financials/statement" :
     t === "Overview" ? `${OVERVIEW_PATH}${query}` : t === "Clients" ? `${CLIENTS_PATH}${query}` : t === "Sources" ? `${SOURCES_PATH}${query}` : t === "Waitlist" ? "/financials/analytics/waitlist" : null;
   return (
     <div className="space-y-1">

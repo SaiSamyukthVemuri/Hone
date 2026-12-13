@@ -1,3 +1,4 @@
+import { displayArea } from "@/lib/sessions/display-area";
 import type { SessionBlockSide } from "@/lib/types/database";
 
 export type Laterality =
@@ -67,7 +68,7 @@ export function lateralityToLegacySide(lat: Laterality): SessionBlockSide | null
 }
 
 export function formatAreaLabel(area: BlockArea): string {
-  const a = area.area.trim();
+  const a = displayArea(area.area.trim());
   switch (area.laterality) {
     case "left":
       return `Left ${a}`;

@@ -493,7 +493,7 @@ async function SterileItemsSection({
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold">
-            Purchase log <span className="sr-only">— Sterile item records</span>
+            Purchase log <span className="sr-only">Sterile item records</span>
             <span className="ml-1 text-sm font-normal text-fg-muted">{visible.length} {visible.length === 1 ? "record" : "records"}</span>
           </h3>
           <StockFilters section="sterile" currentLabel="In stock" stock={stock} />

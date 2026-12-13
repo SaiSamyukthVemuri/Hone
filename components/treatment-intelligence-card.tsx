@@ -1,3 +1,4 @@
+import { displayArea } from "@/lib/sessions/display-area";
 import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { formatStudioDate } from "@/lib/clients/last-visit";
@@ -51,7 +52,7 @@ function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string
       <details className="group" data-testid="intelligence-area">
         <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
           <span className="min-w-0">
-            <span className="block font-medium">{area.name}</span>
+            <span className="block font-medium">{displayArea(area.name)}</span>
             <span className="block text-xs text-fg-muted">{statsLine}</span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-fg-muted">

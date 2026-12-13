@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { copyText } from "@/lib/clipboard/copy-text";
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
@@ -215,7 +216,7 @@ function PreviewView({ preview }: { preview: PreviewSummary }) {
 
       {preview.treatmentAreas.length > 0 ? (
         <p className="text-xs text-neutral-500">
-          Treatment areas detected: {preview.treatmentAreas.join(", ")}
+          Treatment areas detected: {preview.treatmentAreas.map(displayArea).join(", ")}
         </p>
       ) : null}
 
@@ -240,7 +241,7 @@ function PreviewView({ preview }: { preview: PreviewSummary }) {
             ) : null}
             {g.treatmentAreas.length > 0 ? (
               <span className="text-xs text-neutral-500">
-                · {g.treatmentAreas.join(", ")}
+                · {g.treatmentAreas.map(displayArea).join(", ")}
               </span>
             ) : null}
             {g.warnings.map((w, wi) => (

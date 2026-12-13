@@ -107,7 +107,7 @@ export function PractitionerWeek({ days, initialDate, practitioners, hours, tz, 
                     {detail && <span className="block break-words text-[10px]">{detail}</span>}
                   </button>;
                 })}
-                {!visits.length && !blocks.length && !day.blocked && !off && <span className="text-neutral-500" aria-label="No appointments">—</span>}
+                {!visits.length && !blocks.length && !day.blocked && !off && <span className="text-neutral-500" aria-label="No appointments">N/A</span>}
               </div>
             </td>;
           })}

@@ -80,7 +80,7 @@ describe("Save visit on an existing area", () => {
     await saveVisit();
     expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
     expect(status()).toBe("held");
-    expect(host!.querySelector('[data-testid^="visit-save-result-"]')!.textContent).toContain("see the message on that section");
+    expect(host!.querySelector('[data-testid^="visit-save-result-"]')!.textContent).toContain("See the message on that section");
     expect(host!.textContent, "the message the result line points to is on the section").toContain("This area has unsaved machine settings");
   });
   it("held even when the area itself has nothing else to save (the readings are the unsaved thing)", async () => {

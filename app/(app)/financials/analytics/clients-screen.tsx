@@ -77,7 +77,7 @@ function followUp(r: ClientsTableRow): string {
   const parts: string[] = [];
   if (r.hasNextBooking === false) parts.push("No next booking");
   if (r.beyondUsual === true) parts.push("Beyond usual interval");
-  return parts.length ? parts.join(", ") : r.hasNextBooking === null ? "Not available" : "—";
+  return parts.length ? parts.join(", ") : r.hasNextBooking === null ? "Not available" : "N/A";
 }
 
 export function ClientsScreen({ view, params, clients, notices, practitionerOptions, format }: ClientsScreenProps) {

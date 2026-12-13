@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useState, useTransition } from "react";
 import type {
   AreaBreakdownRow,
@@ -90,10 +91,10 @@ function AreaRow({ row }: { row: AreaBreakdownRow }) {
   return (
     <div className="flex items-center gap-3 text-sm">
       <span
-        title={row.area}
+        title={displayArea(row.area)}
         className="w-32 shrink-0 break-words text-neutral-700 dark:text-neutral-300"
       >
-        {row.area}
+        {displayArea(row.area)}
       </span>
       <span className="w-20 shrink-0 tabular-nums text-neutral-700 dark:text-neutral-300">
         {formatMinutes(row.minutes)}

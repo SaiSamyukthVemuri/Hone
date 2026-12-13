@@ -29,7 +29,7 @@ export type MachineRecordedSetupsProps = {
 function formatValue(r: RecordedReading): string {
   if (r.value.kind === "absent") {
     return r.value.reason === "not-applicable"
-      ? "—"
+      ? "N/A"
       : r.value.reason === "not-legible"
         ? "not legible"
         : "not recorded";
@@ -192,7 +192,7 @@ export function MachineRecordedSetups({
           ? "One capture is recorded against this treatment."
           : `${entries.length} captures are recorded against this treatment.`}{" "}
         Each one is permanent and cannot be edited. A setting that changes
-        during the treatment is recorded as a new capture — the earlier one
+        during the treatment is recorded as a new capture. The earlier one
         stays.
       </p>
 
