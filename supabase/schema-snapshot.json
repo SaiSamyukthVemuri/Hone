@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 330,
-    "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "47ed4c182132ee13f5c470a4eca9c37f5f7a2e76225df803ff0e939d65301acb"
+    "count": 331,
+    "last": "0490_treatment_photo_details.sql",
+    "sha256": "a3a488957a8aa8b131c0ea09ca9e4715393605cf79795ab835babc14f89619ee"
   },
   "public": {
     "tables": [
@@ -157,6 +157,7 @@
       "treatment_area_create_claims",
       "treatment_goals",
       "treatment_images",
+      "treatment_photo_gallery_details",
       "treatment_plan_stages",
       "treatment_plans",
       "treatment_reading_change_events",
@@ -358,6 +359,7 @@
       "create_session_block_with_areas",
       "create_studio_tax",
       "create_treatment_image_metadata",
+      "create_treatment_image_with_details",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",
       "current_privacy_version",
@@ -751,6 +753,7 @@
       "set_studio_tax_settings",
       "set_studio_waitlist_admission_policy",
       "set_treatment_image_capture_stage",
+      "set_treatment_image_details",
       "set_treatment_image_note",
       "set_updated_at",
       "set_updated_at_now",

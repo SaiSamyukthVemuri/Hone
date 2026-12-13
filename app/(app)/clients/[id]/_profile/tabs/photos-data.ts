@@ -10,10 +10,11 @@ import { type SessionAttachOption } from "../../images/PhotoUploadForm";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import { signTreatmentImageUrl } from "../../images/sign-treatment-image";
 import { treatmentPhotoAreaLabel, type SessionBlockAreaInput } from "../../images/photo-context";
+import { photoAreaDescription, photoPresentationDetails, type HistoricalPhotoDetails, type PhotoDetails, type PhotoDetailsRow } from "../../images/photo-details";
 
 export const PHOTOS_TAB_LIMIT = 24;
 
-export type PhotoStage = "before" | "after" | null;
+export type PhotoStage = "before" | "after" | "other" | null;
 
 export type ProfilePhoto = {
   id: string;
@@ -21,7 +22,10 @@ export type ProfilePhoto = {
   takenAt: string;
   day: string;
   sessionId: string | null;
+  sessionDateLabel?: string;
   visitPhoto: boolean;
+  details: PhotoDetails;
+  history: HistoricalPhotoDetails | null;
   dateLabel: string;
   areaLabel: string | null;
   note: string | null;
@@ -37,13 +41,13 @@ export type PhotosTabData = {
   consent: PhotoConsentSummary | null;
 };
 
-type MetaRow = {
+type MetaRow = PhotoDetailsRow & {
   id: string;
   created_at: string;
   session_block_id: string | null;
   session_id: string | null;
   practitioner_note: string | null;
-  capture_stage: PhotoStage;
+  capture_stage: "before" | "after" | null;
   sessions: { started_at: string; record_status: string | null } | { started_at: string; record_status: string | null }[] | null;
   session_blocks: SessionBlockAreaInput | SessionBlockAreaInput[];
 };
@@ -63,7 +67,7 @@ export async function loadPhotosTabData(args: {
   let query = supabase
     .from("treatment_images")
     .select(
-      "id, created_at, session_id, session_block_id, practitioner_note, capture_stage, sessions ( started_at, record_status ), session_blocks ( primary_area, side, custom_area_detail )",
+      "id, created_at, session_id, session_block_id, practitioner_note, capture_stage, photo_title, photo_area, photo_side, photo_taken_on, gallery_stage, treatment_photo_gallery_details ( photo_title, gallery_note, photo_area, photo_side, photo_taken_on, gallery_stage ), sessions ( started_at, record_status ), session_blocks ( primary_area, side, custom_area_detail )",
     )
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
@@ -93,17 +97,22 @@ export async function loadPhotosTabData(args: {
         : null;
       const session = Array.isArray(m.sessions) ? (m.sessions[0] ?? null) : (m.sessions ?? null);
       const area = treatmentPhotoAreaLabel(m.session_block_id, block);
-      const takenAt = session?.started_at ?? m.created_at;
+      const { details, history } = photoPresentationDetails(m, session?.record_status);
+      const fallbackAt = session?.started_at ?? m.created_at;
+      const takenAt = details.takenOn || fallbackAt;
       return {
         id: m.id,
-        day: localDateString(new Date(takenAt), args.timeZone),
+        day: details.takenOn || localDateString(new Date(fallbackAt), args.timeZone),
         sessionId: m.session_id,
+        sessionDateLabel: session ? formatStudioDate(session.started_at, args.timeZone) : undefined,
         visitPhoto: m.session_id !== null && session !== null && session.record_status !== "finalized" && session.record_status !== "void",
-        captureStage: m.capture_stage ?? null,
+        details,
+        history,
+        captureStage: details.kind || null,
         takenAt,
-        dateLabel: formatStudioDate(session?.started_at ?? m.created_at, args.timeZone),
-        areaLabel: area ? area.replace(/^Treatment area: /, "") : null,
-        note: m.practitioner_note ?? null,
+        dateLabel: details.takenOn ? formatStudioDate(`${details.takenOn}T00:00:00Z`, "UTC") : formatStudioDate(fallbackAt, args.timeZone),
+        areaLabel: photoAreaDescription(details, area ? area.replace(/^Treatment area: /, "") : null),
+        note: details.note || history?.note || null,
         previewUrl: original.ok ? original.url : null,
         thumbUrl: thumb && thumb.ok ? thumb.url : null,
       };

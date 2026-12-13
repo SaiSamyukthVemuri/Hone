@@ -18,6 +18,7 @@ import {
 } from "@/lib/images/treatment-images";
 import { sanitizeTreatmentImage } from "@/lib/images/treatment-image-sanitize";
 import { TREATMENT_NOTE_MAX_LENGTH } from "./note-constants";
+import { photoDetailsArgs, type PhotoDetails } from "./photo-details";
 import { signTreatmentImageUrl } from "./sign-treatment-image";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
@@ -102,6 +103,12 @@ export async function uploadTreatmentImageAction(
   if (!clientId || !(file instanceof File)) {
     return { ok: false, error: "Missing image or client." };
   }
+  const details = photoDetailsArgs({
+    title: formData.get("photoTitle"), note: formData.get("photoNote"), area: formData.get("photoArea"),
+    side: formData.get("photoSide"), takenOn: formData.get("photoTakenOn"), kind: formData.get("photoKind"),
+  });
+  if (!details.data) return { ok: false, error: details.error };
+  const hasDetails = Object.values(details.data).some((value) => value !== null);
 
   const requestedSessionId = String(formData.get("sessionId") ?? "").trim();
   const requestedSessionBlockId = String(
@@ -196,10 +203,10 @@ export async function uploadTreatmentImageAction(
     });
 
     const admin = createAdminClient();
-    const rawStage = String(formData.get("captureStage") ?? "");
+    const rawStage = formData.has("photoKind") ? "" : String(formData.get("captureStage") ?? "");
     const finish = async (imageId: string, recorded?: ExistingUpload): Promise<UploadImageResult> => {
       const alreadyLabelled = recorded?.capture_stage != null;
-      const labelNotSaved = alreadyLabelled
+      const labelNotSaved = alreadyLabelled || hasDetails
         ? false
         : await labelNotSavedAfter(supabase, { id: imageId, clientId, sessionId, rawStage });
       revalidatePath(`/clients/${clientId}/images`);
@@ -255,7 +262,7 @@ export async function uploadTreatmentImageAction(
       return { ok: false, error: "Could not store the image. Please retry." };
     }
 
-    const { error: insErr } = await supabase.rpc("create_treatment_image_metadata", {
+    const metadata = {
       p_id: id,
       p_client_id: clientId,
       p_session_id: sessionId,
@@ -265,7 +272,10 @@ export async function uploadTreatmentImageAction(
       p_original_filename: sanitizeFilename(file.name),
       p_content_type: sanitized.contentType,
       p_size_bytes: sanitized.bytes.length,
-    });
+    };
+    const { error: insErr } = hasDetails
+      ? await supabase.rpc("create_treatment_image_with_details", { ...metadata, ...details.data })
+      : await supabase.rpc("create_treatment_image_metadata", metadata);
     if (insErr && requestedUploadId) {
       const winner = await findUploadInStudio(admin, studio.id, id);
       if (winner) {
@@ -369,6 +379,29 @@ export async function updateTreatmentImageNoteAction(input: {
     return { ok: true };
   } catch {
     return { ok: false, error: "Could not save the note. Please try again." };
+  }
+}
+
+export async function updateTreatmentImageDetailsAction(input: {
+  imageId: string;
+  clientId: string;
+  details: PhotoDetails;
+}): Promise<ImageActionResult> {
+  await getCurrentPractitionerWithStudio();
+  const details = photoDetailsArgs(input.details);
+  if (!details.data) return { ok: false, error: details.error };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("set_treatment_image_details", {
+      p_image_id: input.imageId, p_client_id: input.clientId, ...details.data,
+    });
+    if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
+    if (!data) return { ok: false, error: "This photo cannot be edited." };
+    revalidatePath(`/clients/${input.clientId}`);
+    revalidatePath(`/clients/${input.clientId}/images`);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not save photo details. Please try again." };
   }
 }
 
