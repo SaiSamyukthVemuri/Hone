@@ -106,6 +106,24 @@ describe("reads one consistent collection capacity during a pending price reduct
     expect(visitMoneySummary(result.ledger)).toMatchObject({ refundedCents: 0, refundPendingCents: 4000, final: false });
   });
 
+  it("refuses an older test-card capacity even when the real money capacity agrees", async () => {
+    seedPendingReduction();
+    h.position = { ...h.position, test_card_room_cents: 8500 };
+    await expect(loadVisitLedger("s", "ap")).resolves.toEqual({ ok: false });
+  });
+
+  it("keeps the rest collected and reports money returned only after the price reduction settles", async () => {
+    seedPendingReduction();
+    h.rows.visit_external_payments = [{ id: "cash", method: "paid_cash", amount_cents: 12500, state: "confirmed", recorded_at: "t" }];
+    h.rows.payment_refunds = [{ ...h.rows.payment_refunds[0] as object, status: "succeeded" }];
+    h.position = { ...h.position, confirmed_cents: 12500, refunded_cents: 4000, outstanding_cents: 0, test_card_room_cents: 0 };
+    const result = await loadVisitLedger("s", "ap");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(visitBalance(result.ledger)).toMatchObject({ collectableCents: 0, owedCents: 0 });
+    expect(visitMoneySummary(result.ledger)).toMatchObject({ netCents: 18500, refundedCents: 4000, refundPendingCents: 0, final: true });
+  });
+
   it("uses the pre-0478 capacity only when the authoritative read agrees with it", async () => {
     seedPendingReduction();
     h.position = { ...h.position, outstanding_cents: 8500, test_card_room_cents: 8500 };

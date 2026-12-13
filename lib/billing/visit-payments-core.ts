@@ -35,7 +35,7 @@ export const refundReviewedLabel = (m: RefundReviewMark) => `Refund reviewed by 
 export type LedgerReview = { id: string; amountCents: number; settled: boolean };
 export const OBSERVED_REFUND_LABEL = "Refunded in the Stripe dashboard";
 export type EarlierCardPayment = { id: string; amountCents: number; chargedAt: string; refundStatus: string | null; refundAmountCents: number | null; refundedAt: string | null; test?: boolean };
-export type VisitLedger = { studioLive?: boolean; cardAssumesLive?: boolean; bill: LedgerBill | null; cards: LedgerCard[]; externals: LedgerExternal[]; refunds: LedgerRefund[]; reviewOpen?: boolean; reviews?: LedgerReview[]; earlier?: EarlierCardPayment[] };
+export type VisitLedger = { studioLive?: boolean; cardAssumesLive?: boolean; includePendingPriceReductions?: boolean; bill: LedgerBill | null; cards: LedgerCard[]; externals: LedgerExternal[]; refunds: LedgerRefund[]; reviewOpen?: boolean; reviews?: LedgerReview[]; earlier?: EarlierCardPayment[] };
 export const EARLIER_CARD_LABEL = "Earlier card payment (outside this bill)";
 export const EARLIER_REFUND_LABEL = "Earlier card payment refunded (outside this bill)";
 
@@ -71,7 +71,8 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   const cardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && countsCard(c)).map((c) => c.amountCents));
   const refundedCents = sum(l.refunds.filter((r) => r.status === "succeeded").map((r) => r.amountCents));
   // Constraint: a requested price reduction has already lowered the bill while the card refund waits for Stripe.
-  const billReductions = l.refunds.filter((r) => r.kind === "price_reduction" && (r.status === "pending_stripe" || r.status === "succeeded"));
+  const billReductions = l.refunds.filter((r) => r.kind === "price_reduction"
+    && (r.status === "succeeded" || (r.status === "pending_stripe" && l.includePendingPriceReductions !== false)));
   const reducedCents = sum(billReductions.filter(countsCard).map((r) => r.amountCents));
   const liveCardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && c.test !== true).map((c) => c.amountCents));
   const reducedRealCents = sum(billReductions.filter((r) => r.test !== true).map((r) => r.amountCents));
