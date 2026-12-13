@@ -12,6 +12,7 @@ export const SMS_STACK_FUNCTIONS = [
   "purge_expired_studio_sms_test_verifications",
   "waitlist_sms_reconsent_entry",
   "waitlist_sms_reconsent_state",
+  "waitlist_sms_texts_agreement_sender",
   "record_sms_stop_holds",
 ] as const;
 

@@ -19,7 +19,7 @@ import {
 } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { waitlistTextChoiceReader, type WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
-import { textChoiceSkip } from "./text-choice";
+import { rememberTextChoice, textChoiceSkip } from "./text-choice";
 
 
 export type WaitlistJoinAckSmsOutcome =
@@ -66,10 +66,11 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "not_claimed", reason: claim.result };
   }
 
+  const choice = rememberTextChoice(args.textChoice ?? waitlistTextChoiceReader(args.admin, { studioId: args.studio.id, entryId: args.entryId }));
   const skip =
     eligibilitySkip(claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null) ??
-    (await textChoiceSkip(args.textChoice ?? waitlistTextChoiceReader(args.admin, { studioId: args.studio.id, entryId: args.entryId })));
+    (await textChoiceSkip(choice.read));
   if (skip) {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: skip });
     log({ outcome: "skipped", reason: skip });
@@ -82,6 +83,12 @@ export async function sendWaitlistJoinAckSms(args: {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });
     log({ outcome: "skipped", reason: noSender });
     return { state: "skipped", reason: noSender };
+  }
+  const agreementSkip = choice.senderSkip(sender.senderE164);
+  if (agreementSkip) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: agreementSkip });
+    log({ outcome: "skipped", reason: agreementSkip });
+    return { state: "skipped", reason: agreementSkip };
   }
 
   const phone = claim.target.phone as string;
