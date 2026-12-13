@@ -95,7 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe("with self-serve checkout on, a receptionist never sees the paid-signup form", () => {
+describe("with self-serve checkout on, an active receptionist never sees the paid-signup form", () => {
   it("an active receptionist with the desk on: no form, and the way into the desk", async () => {
     S.rows = [row(true)];
     const html = await render({ plan: "solo" });
@@ -111,13 +111,15 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(html).toContain("front desk account");
   });
 
-  it("a receptionist whose row has ended: no form", async () => {
+  it("a former receptionist can buy their own studio without regaining front-desk access", async () => {
     S.rows = [row(false)];
-    expect(await render()).not.toMatch(PURCHASE);
+    const html = await render({ plan: "solo" });
+    expect(html).toMatch(PURCHASE);
+    expect(html).not.toContain('href="/desk"');
   });
 
   // Sam, 7 Dec (AUD1878-06): a pending invitation does not block a purchase; buying cancels it (0437). Any owner can
-  // invite any address, so an invitation alone is not proof the person is a receptionist. A receptionist ROW still is.
+  // invite any address, so an invitation alone is not proof of an active receptionist membership.
   it("a pending receptionist invitation: the form, with a note that buying cancels the invitation", async () => {
     S.invitation = { status: "ok", role: "receptionist", studio_name: "Twin Studio" };
     const html = await render({ plan: "solo" });
