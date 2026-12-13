@@ -96,7 +96,11 @@ describe("0475: the welcome queue cannot be blocked", () => {
       const user = randomUUID();
       const email = user + "@example.test";
       await q("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
-      const attempt = (await q("select public.claim_hone_signup($1,'solo','Notice studio','Test owner') as a", [user])).rows[0].a.id;
+      const countryClaim = (await q("select to_regprocedure('public.claim_hone_signup(uuid,text,text,text,text)') is not null as enabled")).rows[0].enabled;
+      const claimSql = countryClaim
+        ? "select public.claim_hone_signup($1,'solo','Notice studio','Test owner','US') as a"
+        : "select public.claim_hone_signup($1,'solo','Notice studio','Test owner') as a";
+      const attempt = (await q(claimSql, [user])).rows[0].a.id;
       const invoice = "in_" + user;
       const result = await q(
         "select public.apply_hone_billing_invoice($1,$2,$3,'solo',$4,$5,$6,'initial_paid',now()) as result",

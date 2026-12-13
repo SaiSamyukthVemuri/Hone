@@ -34,7 +34,8 @@ export async function invitationDestination(
       }
     }
     if (status?.status === "acceptance_required" || status?.status === "ambiguous") {
-      dest = studio ? "/accept-invitation?studio=" + studio : "/accept-invitation";
+      if (!(next.startsWith("/no-access?plan=") && (await onlyTeamInvitations(supabase))))
+        dest = studio ? "/accept-invitation?studio=" + studio : "/accept-invitation";
     } else if (status?.status === "conflict") {
       dest = "/no-access?reason=invite-conflict";
     } else if (
@@ -57,4 +58,15 @@ export async function invitationDestination(
   }
 
   return { dest, clearSelection, answered };
+}
+
+// Constraint: only team invitations keep the purchase (0437 revokes them); an owner invitation goes to acceptance.
+async function onlyTeamInvitations(supabase: Awaited<ReturnType<typeof createClient>>): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.rpc("my_pending_invitations");
+    if (error || !Array.isArray(data) || data.length === 0) return false;
+    return data.every((i) => i && typeof i === "object" && ((i as { role?: unknown }).role === "practitioner" || (i as { role?: unknown }).role === "receptionist"));
+  } catch {
+    return false;
+  }
 }
