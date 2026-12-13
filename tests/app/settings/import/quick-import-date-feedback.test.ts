@@ -38,7 +38,7 @@ it("shows each invalid field and keeps confirmation unavailable until corrected 
       preview: {
         totalSourceRows: 2, groupedClients: 2, readyGroups: 2, warningGroups: 0, duplicateGroups: 0,
         errorRows: 0, memoriesToCreate: 2, totalDataRows: 2, capped: false,
-        detectedFields: [], ignoredColumns: [], treatmentAreas: [], groups: [],
+        detectedFields: [], ignoredColumns: [], treatmentAreas: [], groups: [], identityReviewToken: null,
       },
     });
 
