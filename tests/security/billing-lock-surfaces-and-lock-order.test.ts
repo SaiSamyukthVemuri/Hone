@@ -20,6 +20,7 @@ const PUBLIC_OR_CLIENT_FACING = [
 ];
 const STAFF = [
   "app/(app)/calendar/actions.ts", "app/(desk)/desk/booking-actions.ts", "app/(app)/clients/[id]/sessions/new/actions.ts",
+  "lib/billing/checkout-chart.ts",
 ];
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -70,6 +71,8 @@ describe("every caller of an appointment or session insert is known and keeps th
     const mapper = readFileSync("lib/sessions/session-command-errors.ts", "utf8");
     expect(mapper).toContain("BILLING_LOCK_STAFF_MESSAGE");
     expect(mapper).toContain("subscription_canceled");
+    const checkoutChart = readFileSync("lib/billing/checkout-chart.ts", "utf8");
+    expect(checkoutChart).toContain("mapSessionCommandError(startErr)");
   });
 });
 

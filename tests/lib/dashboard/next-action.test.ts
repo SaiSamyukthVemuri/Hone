@@ -29,14 +29,14 @@ describe("resolveNextAction", () => {
       chip: "Charting needed",
     });
   });
-  it("session exists without areas: Continue charting (any status)", () => {
-    for (const status of ["confirmed", "completed"]) {
+  it("session exists without areas: Continue charting, and a finished visit still shows Charting needed (HON-11)", () => {
+    for (const [status, chip] of [["confirmed", null], ["completed", "Charting needed"]] as const) {
       expect(
         resolveNextAction({ ...base, status, sessionId: "s1" }),
       ).toEqual({
         label: "Continue charting",
         href: "/clients/c1/sessions/s1",
-        chip: null,
+        chip,
       });
     }
   });

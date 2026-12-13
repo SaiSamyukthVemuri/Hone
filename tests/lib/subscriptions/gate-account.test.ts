@@ -5,9 +5,17 @@ import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-acc
 // 'ambiguous'. That is not a membership, so it must not block a purchase; the signup command decides. A failed read
 // still fails closed. Synthetic ids only.
 
-function fake(opts: { rows?: unknown[]; rowsError?: unknown; invitation?: unknown; invitationError?: unknown }): GateSupabase {
-  const rows = { data: opts.rows ?? [], error: opts.rowsError ?? null };
-  const q = { eq: () => q, limit: async () => rows };
+type Receptionist = { id: string; user_id: string; active: boolean };
+
+function fake(opts: { rows?: Receptionist[]; rowsError?: unknown; invitation?: unknown; invitationError?: unknown }): GateSupabase {
+  let matches = opts.rows ?? [];
+  const q = {
+    eq: (column: string, value: string | boolean) => {
+      matches = matches.filter((row) => row[column as keyof Receptionist] === value);
+      return q;
+    },
+    limit: async (count: number) => ({ data: matches.slice(0, count), error: opts.rowsError ?? null }),
+  };
   return {
     from: () => ({ select: () => q }),
     rpc: async () => ({ data: opts.invitation ?? null, error: opts.invitationError ?? null }),
@@ -38,8 +46,19 @@ describe("readGateAccount", () => {
     expect(await readGateAccount(fake({ invitation: { status: "something_else" } }), "u1")).toEqual(CLOSED);
   });
 
-  it("CONTROL: a receptionist row still wins over an ambiguous invitation", async () => {
-    expect(await readGateAccount(fake({ rows: [{ id: "r1" }], invitation: { status: "ambiguous" } }), "u1")).toEqual({
+  it("allows checkout when the user's receptionist membership is inactive", async () => {
+    const account = fake({
+      rows: [{ id: "r1", user_id: "u1", active: false }, { id: "r2", user_id: "u2", active: true }],
+      invitation: { status: "no_invitation" },
+    });
+    expect(await readGateAccount(account, "u1")).toEqual(OPEN);
+  });
+
+  it("an active receptionist row still wins over an ambiguous invitation", async () => {
+    expect(await readGateAccount(fake({
+      rows: [{ id: "r1", user_id: "u1", active: false }, { id: "r2", user_id: "u1", active: true }],
+      invitation: { status: "ambiguous" },
+    }), "u1")).toEqual({
       receptionist: true,
       receptionistKind: "row",
       ownerInvitationStudio: null,
