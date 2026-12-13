@@ -171,7 +171,13 @@ the refresh's own included, are never counted.
   closed if a refresh merged without it. Pushes are leased, so a concurrent writer
   makes the run fail rather than be overwritten, and the next run redoes it.
 - It never merges. The PR goes through review, required checks and branch
-  protection like any record PR.
+  protection like any record PR, and it adds no review requirement: it has the
+  hand-made refresh title (`docs(production): batched record refresh #A through
+  #B`), touches only `docs/production/`, and merges under the routine policy once
+  the required checks are green and a Codex review of its exact head is clean.
+  Codex reviews it when it opens; a regeneration moves the head, so whoever
+  merges comments `@codex review` for the new head, as for a hand-made refresh.
+  The PR's author is the App, not a person.
 - It stops and fails visibly, for a person to refresh by hand, when the batch
   holds a two-parent merge, a merge without a receipt, a commit GitHub did not
   merge, or a pin bullet in a shape it does not rewrite.

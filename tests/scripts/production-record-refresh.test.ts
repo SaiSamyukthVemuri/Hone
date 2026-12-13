@@ -303,6 +303,26 @@ describe("render: the refresh matches the repository's conventions", () => {
     expect(refresh.cell("x|y").split(/(?<!\\)\|/)).toHaveLength(1);
   });
 
+  it("titles the PR exactly as the hand-made refresh PRs were, and says how it merges", () => {
+    const r = makeRepo();
+    const a = r.squash(200, { "lib/a.ts": "1\n" });
+    r.squash(201, { ".github/x.yml": "1\n" });
+    const p = refresh.plan(r.g, { now: r.now(), ref: "HEAD" });
+    const out = refresh.renderRecord({
+      currentState: readFileSync(path.join(r.dir, refresh.CURRENT_STATE), "utf8"),
+      changelog: readFileSync(path.join(r.dir, refresh.CHANGELOG), "utf8"),
+      p,
+      statuses: { [a.sha]: { state: "success" } },
+      now: r.now(),
+    });
+    const m = refresh.renderMessages(p, out, { reason: "6 covered merges" }, {});
+    expect(m.title).toBe("docs(production): batched record refresh #101 through #201");
+    expect(m.title).toMatch(/^docs\(production\): batched record refresh #\d+ through #\d+$/);
+    expect(m.commit.split("\n")[0]).toBe(m.title);
+    expect(m.body).toContain("## Merge");
+    expect(m.body).toContain("`@codex review`");
+  });
+
   it("moves the recorded HEAD to the tip, the pin to the newest runtime merge, and A1b's bullet with it", () => {
     const r = makeRepo();
     const ships = r.squash(200, { "lib/a.ts": "1\n" });
