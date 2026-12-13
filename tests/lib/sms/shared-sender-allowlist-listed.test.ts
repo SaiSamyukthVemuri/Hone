@@ -121,7 +121,7 @@ describe("a listed studio on the shared sender keeps texting; unset silences eve
         window: { startIso: "2026-10-09T00:00:00.000Z", endIso: "2026-10-10T00:00:00.000Z" }, timezone: "America/Toronto",
         studio: s as never, client: client as never, manageUrlFor: () => null,
       });
-      await sendWaitlistInvitationSms({ admin: admin(), studio: s, invitationId: "inv-1", invitationUrl: "https://hone.care/invitation/x", sleep: () => Promise.resolve() });
+      await sendWaitlistInvitationSms({ admin: admin(), studio: s, invitationId: "inv-1", invitationUrl: "https://hone.care/invitation/x", sleep: () => Promise.resolve(), nowMs: Date.parse("2026-10-08T19:00:00.000Z") });
       return forms();
     };
     const first = await named(STUDIO, "Cedar Room");
