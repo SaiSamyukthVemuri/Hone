@@ -17,7 +17,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
   // Constraint: Keep the revision with the original inputs even if another panel refreshes the server tree.
   const [baseline, setBaseline] = useState(revision);
   function fixed(key: "name" | "date_of_birth" | "phone" | "email", label: string) {
-    return <label>{label}<input className={control} value={profile[key] || "—"} readOnly /></label>;
+    return <label>{label}<input className={control} value={profile[key] || "Not provided"} readOnly /></label>;
   }
   function field(key: keyof typeof editableFields) {
     const [label, maxLength] = editableFields[key];
