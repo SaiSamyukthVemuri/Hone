@@ -70,9 +70,11 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   const countsCard = (c: { test?: boolean }) => !(studioLive && c.test === true);
   const cardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && countsCard(c)).map((c) => c.amountCents));
   const refundedCents = sum(l.refunds.filter((r) => r.status === "succeeded").map((r) => r.amountCents));
-  const reducedCents = sum(l.refunds.filter((r) => r.status === "succeeded" && r.kind === "price_reduction" && countsCard(r)).map((r) => r.amountCents));
+  // Constraint: a requested price reduction has already lowered the bill while the card refund waits for Stripe.
+  const billReductions = l.refunds.filter((r) => r.kind === "price_reduction" && (r.status === "pending_stripe" || r.status === "succeeded"));
+  const reducedCents = sum(billReductions.filter(countsCard).map((r) => r.amountCents));
   const liveCardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && c.test !== true).map((c) => c.amountCents));
-  const reducedRealCents = sum(l.refunds.filter((r) => r.status === "succeeded" && r.kind === "price_reduction" && r.test !== true).map((r) => r.amountCents));
+  const reducedRealCents = sum(billReductions.filter((r) => r.test !== true).map((r) => r.amountCents));
   const collectableCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - liveCardCents + reducedRealCents);
   const testCardRoomCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - cardCents + reducedCents);
   const receivedCardCents = sum(l.cards.filter((c) => c.status === "succeeded" && c.test !== true).map((c) => c.amountCents));
