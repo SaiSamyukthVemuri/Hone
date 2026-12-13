@@ -354,18 +354,14 @@ export function ClientOverview({
       }
     >
       <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-        {row.email && (
-          <div>
-            <dt className="text-xs text-neutral-500">Email</dt>
-            <dd className="[overflow-wrap:anywhere]"><a className="underline" href={`mailto:${row.email}`}>{row.email}</a></dd>
-          </div>
-        )}
-        {row.phone && (
-          <div>
-            <dt className="text-xs text-neutral-500">Phone</dt>
-            <dd><a className="underline" href={`tel:${row.phone}`}>{row.phone}</a></dd>
-          </div>
-        )}
+        <div>
+          <dt className="text-xs text-neutral-500">Email</dt>
+          <dd className="[overflow-wrap:anywhere]">{row.email ? <a className="underline" href={`mailto:${row.email}`}>{row.email}</a> : "None on file"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-neutral-500">Phone</dt>
+          <dd>{row.phone ? <a className="underline" href={`tel:${row.phone}`}>{row.phone}</a> : "None on file"}</dd>
+        </div>
         {!archived && (
           <>
             <div>

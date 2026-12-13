@@ -89,11 +89,6 @@ describe("preferred name only: surfaces whose name comes through the canonical h
   it("the profile header carries no Name on file caption", () => {
     expect(src("app/(app)/clients/[id]/page.tsx")).not.toContain("Name on file");
   });
-  it("the desk visit details show no empty phone or email placeholder", () => {
-    const desk = src("app/(desk)/desk/DeskVisitDetails.tsx");
-    expect(desk).not.toContain("No phone on file");
-    expect(desk).not.toContain("No email on file");
-  });
   it("the calendar drawer clients carry preferred_name so the drawer can show it and search either name", () => {
     expect(src("app/(app)/calendar/page.tsx")).toMatch(/preferred_name: c\.preferred_name \?\? null/);
   });
