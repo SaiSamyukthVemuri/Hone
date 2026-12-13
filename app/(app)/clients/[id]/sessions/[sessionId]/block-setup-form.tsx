@@ -1,5 +1,6 @@
 "use client";
 
+import { hairsTreatedApplies } from "@/lib/machines/hairs-field";
 import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
 import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
@@ -174,6 +175,7 @@ type Props = {
   clientId: string;
   previousBlock: SessionBlockWithEntries | null;
   savedBlocks?: SessionBlockWithEntries[];
+  copyFrom?: SessionBlockWithEntries | null;
   block?: SessionBlock | null;
   firstEntry?: ElectrolysisEntry | null;
   allEntries?: ReadonlyArray<ElectrolysisEntry> | null;
@@ -355,12 +357,21 @@ export function BlockSetupForm({
   initialAreas,
   onCancel,
   retainKey,
+  copyFrom = null,
 }: Props) {
   const isEdit = !!block;
   const isNewView = useChartingView() === "new";
-  const [draft, setDraftRaw] = useRetainedState<Draft>(retainKey ? `${retainKey}:draft` : null, () =>
-    initialDraft(block, firstEntry, defaultPrimaryArea, defaultMachineFrequency, initialAreas),
-  );
+  const [reuse] = useState(() => {
+    if (block || !copyFrom) return null;
+    const linkable = new Set(activeProbeLotOptionsForProbe(probeLotInventory ?? [], copyFrom.probe_key ?? "").map((o) => o.id));
+    const patch = buildTreatmentSetupDraftPatch(copyFrom, firstLiveEntry(copyFrom.electrolysis_entries), linkable);
+    const name = copyFrom.primary_area?.trim() || copyFrom.block_name?.trim() || null;
+    return { patch, name };
+  });
+  const [draft, setDraftRaw] = useRetainedState<Draft>(retainKey ? `${retainKey}:draft` : null, () => {
+    const base = initialDraft(block, firstEntry, defaultPrimaryArea, defaultMachineFrequency, initialAreas);
+    return reuse ? { ...base, ...copyPatchForMachine("none", reuse.patch) } : base;
+  });
   const [machineKind, setMachineKind] = useRetainedState<"none" | "legacy" | "native">(
     retainKey ? `${retainKey}:machineKind` : null,
     block?.studio_machine_id ? "native" : block?.machine_profile_id ? "legacy" : "none",
@@ -713,10 +724,13 @@ export function BlockSetupForm({
       groups: pending.groups,
     };
   };
-  const [copyMessage, setCopyMessage] = useState<string | null>(null);
+  const [copyMessage, setCopyMessage] = useState<string | null>(() =>
+    reuse ? `Reusing settings from ${reuse.name ?? "the previous block"}. Choose the new area, then save.` : null,
+  );
   const numbingNotesHelpId = useId();
 
   const [lotStatus, setLotStatus] = useState<LotStatus>(() =>
+    reuse ? (reuse.patch.probeLotNumber.trim() !== "" ? "copied" : null) :
     (block?.probe_lot_number ?? "").trim() !== "" &&
     (block?.probe_inventory_item_id ?? null) == null
       ? "manual"
@@ -1375,7 +1389,7 @@ export function BlockSetupForm({
         : [machineSection, areasSection]}
       <div ref={setModeHost} className="flex flex-col gap-3 empty:hidden" />
 
-      {showLegacyFields && (
+      {showLegacyFields && !isNewView && (
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium">Machine frequency</span>
         <div className="flex flex-wrap gap-2">
@@ -1509,7 +1523,7 @@ export function BlockSetupForm({
         <span className="text-xs text-neutral-500">
           Optional. Used for accurate electrolysis charting.
         </span>
-        {!isEdit && priorProbe && !draft.probeKey && !draft.probeLotNumber && (
+        {!isEdit && !isNewView && priorProbe && !draft.probeKey && !draft.probeLotNumber && (
           <button
             type="button"
             disabled={pending || draftFrozen}
@@ -1628,6 +1642,7 @@ export function BlockSetupForm({
         {galvSection}
         {thermoSection}
 
+        {(hairsTreatedApplies(chosenModel ?? block?.machine_profile_id ?? null) || draft.hairsTreated.trim() !== "") && (
         <label className="flex flex-col gap-1.5 md:max-w-[16rem]">
           <span className="text-sm font-medium">Hairs treated</span>
           <input
@@ -1641,6 +1656,7 @@ export function BlockSetupForm({
             className={READING_INPUT_CLS}
           />
         </label>
+        )}
       </section>
 
       <label className="flex flex-col gap-1.5">

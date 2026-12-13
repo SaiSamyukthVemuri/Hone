@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { useChartingView } from "@/components/charting-view-context";
 import { useRouter } from "next/navigation";
 import {
   buildCopyDrafts,
@@ -63,6 +64,7 @@ export function CopyPreviousAreasPanel({
   sourceStartedAt?: string | null;
 }) {
   const router = useRouter();
+  const isNewView = useChartingView() === "new";
   const [phase, setPhase] = useState<Phase>("idle");
   const [drafts, setDrafts] = useState<CopyAreaDraft[]>([]);
   const [idempotencyKey, setIdempotencyKey] = useState<string>("");
@@ -232,9 +234,15 @@ export function CopyPreviousAreasPanel({
       <div className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm dark:border-neutral-800 dark:bg-neutral-900">
         <span className="font-medium">Start from last session</span>
         <span className="text-neutral-600 dark:text-neutral-400">
-          Brings forward the treatment areas and machine settings from the
-          previous visit, then opens today&apos;s chart ready to edit.
-          Today&apos;s minutes, hairs, observations and notes start blank.
+          {isNewView ? (
+            "Reuse all previous settings blocks, then update today’s readings."
+          ) : (
+            <>
+              Brings forward the treatment areas and machine settings from the
+              previous visit, then opens today&apos;s chart ready to edit.
+              Today&apos;s minutes, hairs, observations and notes start blank.
+            </>
+          )}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -248,7 +256,9 @@ export function CopyPreviousAreasPanel({
               ? "Checking…"
               : ambiguous
                 ? "Try again to check"
-                : "Start from last session"}
+                : isNewView
+                  ? "Copy last session"
+                  : "Start from last session"}
           </button>
           <button
             type="button"
