@@ -233,10 +233,10 @@ export async function getPractitionersForStudio(
 
 // Constraint: page by immutable id so the directory never stops at PostgREST's row ceiling.
 export const CLIENT_DIRECTORY_COLUMNS =
-  "id, name, pronouns, email, phone, address, archived_at";
+  "id, name, preferred_name, pronouns, email, phone, address, archived_at";
 export type DirectoryClient = Pick<
   Client,
-  "id" | "name" | "pronouns" | "email" | "phone" | "address" | "archived_at"
+  "id" | "name" | "preferred_name" | "pronouns" | "email" | "phone" | "address" | "archived_at"
 >;
 
 async function loadStudioClientDirectory(studioId: string, archived: boolean): Promise<DirectoryClient[]> {
