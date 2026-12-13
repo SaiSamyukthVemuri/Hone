@@ -39,9 +39,6 @@ import { loginAsOwner } from "./helpers/flows";
 
 const T = 60_000;
 
-/** The destination heading each control is supposed to reach. */
-type Dest = { heading: RegExp; url: (clientId: string, extra?: string) => string };
-
 async function holdNavigation(
   page: Page,
   matches: (url: URL) => boolean,
@@ -208,13 +205,15 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}?tab=sessions`);
 
-    const control = page.getByRole("link", { name: "Open session" }).first();
+    const chartHref = `/clients/${clientId}/sessions/${previousSessionId}`;
+    const control = page.getByTestId("sessions-treatment-timeline")
+      .getByRole("link", { name: /^(Open|Resume) chart$/ })
+      .and(page.locator(`a[href="${chartHref}"]`));
     await expect(control).toBeVisible();
 
     const { navigations } = await proveAcknowledgement(page, {
       control,
-      matches: (url) =>
-        url.pathname === `/clients/${clientId}/sessions/${previousSessionId}`,
+      matches: (url) => url.pathname === chartHref,
       holdPrefetch: true,
       // The charting page's own h1 — `{modality} session`. The seed charts an
       // electrolysis visit, and no such heading exists on the Sessions tab we
@@ -222,7 +221,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
       destinationHeading: page.getByRole("heading", {
         name: "electrolysis session",
       }),
-      expectUrl: `/clients/${clientId}/sessions/${previousSessionId}`,
+      expectUrl: chartHref,
       // The Sessions tab unmounts when this commits, so the acknowledgement has
       // to outlive the tap without the control disappearing early.
       survivesFor: 600,
