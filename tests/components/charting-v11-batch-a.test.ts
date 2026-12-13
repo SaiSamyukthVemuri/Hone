@@ -69,30 +69,6 @@ describe("Charting V11 batch A", () => {
   });
 });
 
-describe("Charting V11 batch B", () => {
-  it("labels every electrolysis mode in Treatment memory and heads the column Today", async () => {
-    const { TreatmentMemory } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/TreatmentMemory");
-    const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(h(TreatmentMemory, {
-      previous: [{ id: "a", primary_area: "Chin", side: "left", mode: "blend" }],
-      current: [{ id: "b", primary_area: "Chin", side: "left", mode: "galv" }],
-      aftercare: false,
-    } as never));
-    expect(Array.from(el.querySelectorAll("thead th"), (t) => t.textContent)).toEqual(["Setting", "Last", "Today"]);
-    expect(el.querySelector("tbody")?.textContent).toBe("ModeBlendGalvanic");
-  });
-
-  it("puts pinned notes and the last-visit note at the top of the left rail below desktop width", () => {
-    const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
-    const css = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/workspace.module.css", "utf8");
-    const rail = page.slice(page.indexOf("<aside className={styles.previous}>"), page.indexOf("</aside>"));
-    expect(rail).toContain("styles.pinnedNarrow");
-    expect(rail).toContain("styles.fromNarrow");
-    expect(css).toMatch(/\.pinnedNarrow \{ display: block; order: -2; \}/);
-    expect(css).toMatch(/@media \(min-width: 768px\)/);
-  });
-});
-
 describe("Charting V11 batch C", () => {
   const bar = (props: Record<string, unknown>) => {
     const el = document.createElement("div");
@@ -120,17 +96,6 @@ describe("Charting V11 batch C", () => {
     expect(done.textContent).not.toContain("Complete chart");
   });
 
-  it("shows the machine in Treatment memory from the saved profile, by name", async () => {
-    const { TreatmentMemory } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/TreatmentMemory");
-    const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(h(TreatmentMemory, {
-      previous: [{ id: "a", primary_area: "Chin", side: "left" }],
-      current: [{ id: "b", primary_area: "Chin", side: "left" }],
-      machines: { a: "dectro-apilus:senior-3g", b: "dectro-apilus:junior-3g" },
-      aftercare: false,
-    } as never));
-    expect(el.querySelector("tbody")?.textContent).toBe("MachineApilus Senior 3GApilus Junior 3G");
-  });
 });
 
 describe("Charting V11 batch D", () => {
@@ -139,44 +104,6 @@ describe("Charting V11 batch D", () => {
     expect(page).toContain('title={finishState.completion.kind === "completed" ? "Visit documentation" : "Visit documentation & completion"}');
     expect(page).toContain("Finish on this page. No separate review step.");
     expect(page).not.toContain('title="Review & finish"');
-  });
-
-  it("shows the visit checklist as marked rows that jump to their section, with a minutes summary", async () => {
-    const { TreatmentMemory } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/TreatmentMemory");
-    const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(h(TreatmentMemory, {
-      previous: [],
-      current: [{ id: "b", primary_area: "Chin", side: "left", minutes_performed: 12, tolerance_rating: 4 }, { id: "c", primary_area: "Neck", side: null, minutes_performed: 8, tolerance_rating: 3 }],
-      aftercare: true,
-      bookedMinutes: 30,
-    } as never));
-    const rows = Array.from(el.querySelectorAll("a[data-check]"));
-    expect(rows.map((a) => [a.getAttribute("data-check"), a.getAttribute("href"), a.getAttribute("data-done")])).toEqual([
-      ["Areas recorded", "#chart-treatment", "true"],
-      ["Probe lot", "#chart-treatment", "false"],
-      ["Client tolerance", "#chart-treatment", "true"],
-      ["Aftercare", "#finish-appointment", "true"],
-    ]);
-    expect(rows[1].textContent).toContain("Review");
-    expect(rows[0].textContent).not.toContain("Review");
-    expect(el.textContent).toContain("20 min recorded · 30 booked");
-  });
-
-  it("adds the reference section bar for tablet and phone, in New view only", async () => {
-    const { ChartSectionBar } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace");
-    const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(inView("new", h(ChartSectionBar, { laser: false, memory: true })));
-    const nav = el.querySelector("nav[aria-label='Chart sections bar']");
-    expect(Array.from(nav!.querySelectorAll("a"), (a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Area", "#chart-treatment"], ["Settings", "#new-view-step-2"], ["Response", "#new-view-step-3"],
-      ["Notes", "#chart-next"], ["Finish", "#finish-appointment"], ["Memory", "#treatment-memory"],
-    ]);
-    const laser = document.createElement("div");
-    laser.innerHTML = renderToStaticMarkup(inView("new", h(ChartSectionBar, { laser: true, memory: false })));
-    expect(Array.from(laser.querySelectorAll("a"), (a) => a.textContent)).toEqual(["Area", "Notes", "Finish"]);
-    expect(renderToStaticMarkup(inView("current", h(ChartSectionBar, { laser: false, memory: true })))).toBe("");
-    const css = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/workspace.module.css", "utf8");
-    expect(css).toMatch(/@media \(min-width: 1120px\) \{[^}]*\.sectionBar \{ display: none; \}/);
   });
 
   it("lays the area regions out as label-left rows from tablet width, like the reference", () => {

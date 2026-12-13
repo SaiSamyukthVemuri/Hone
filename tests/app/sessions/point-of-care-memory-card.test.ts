@@ -41,7 +41,9 @@ describe("the memory card is mounted ON the live charting page", () => {
     expect(card).toBeLessThan(notesSection);
   });
   it("it renders nothing for a client with no prior charted treatment", () => {
-    expect(SESSION_PAGE).toMatch(/\{pointOfCareMemory && \(/);
+    expect(SESSION_PAGE).toMatch(
+      /previous=\{pointOfCareMemory \? \(\s*<LastTreatmentMemoryCard[\s\S]*?memory=\{pointOfCareMemory\}[\s\S]*?\/>\s*\) : null\}/,
+    );
   });
   it("a charted visit with NO settings blocks says so, instead of \"Area not recorded\"", () => {
     expect(CARD).toMatch(/const hasBlockDetail = memory\.areas\.length > 0/);

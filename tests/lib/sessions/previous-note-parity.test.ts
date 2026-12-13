@@ -126,7 +126,11 @@ describe("HON-10 row 3: the client overview shows an uncharted visit's plan", ()
     expect(html).toContain(DOXYCYCLINE);
   });
   const page = readFileSync(path.resolve(__dirname, "../../../app/(app)/clients/[id]/page.tsx"), "utf8");
-  const tab = page.slice(page.indexOf('{activeTab === "sessions"'), page.indexOf('{activeTab === "treatment"'));
+  // The Sessions tab body moved into SessionsTab; page.tsx mounts it.
+  const tab = readFileSync(path.resolve(__dirname, "../../../app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx"), "utf8");
+  it("page.tsx mounts SessionsTab on the Sessions tab with the pre-client plan", () => {
+    expect(page).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
+  });
   const unavailable = tab.indexOf('testId="sessions-last-treatment-unavailable"');
   const cardGuard = tab.search(
     /\) : lastTreatment \|\|\s*\(preClientWatchPlan &&\s*hasFromLastVisitContent\(preClientWatchPlan\)\) \? \(/,

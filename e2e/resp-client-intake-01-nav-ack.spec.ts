@@ -192,7 +192,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
       control,
       matches: (url) => url.pathname === `/clients/${clientId}/sessions/new`,
       holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "New session" }),
+      destinationHeading: page.getByRole("heading", { name: "Walk-in session", exact: true }),
       expectUrl: `/clients/${clientId}/sessions/new`,
       survivesFor: 600,
     });
@@ -244,13 +244,12 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
       control,
       matches: (url) => url.pathname === `/clients/${clientId}/intake`,
       holdPrefetch: true,
-      // NOT "Health intake": the Health & Forms tab we are leaving renders its
-      // own <h2>Health intake</h2>, so that marker exists on BOTH pages and the
-      // "destination does not exist yet" assertion would fail against the
-      // origin. "Intake history" is rendered only by the intake route, and the
-      // fixture seeds two intakes so the list is present.
+      // The Health & Forms tab we are leaving renders <h2>Health intake</h2> and
+      // <h2>Intake history</h2> panels, so only the intake route's <h1> marks
+      // the destination; the profile's own <h1> is the client's name.
       destinationHeading: page.getByRole("heading", {
-        name: "Intake history",
+        level: 1,
+        name: "Health intake",
         exact: true,
       }),
       expectUrl: `/clients/${clientId}/intake`,
@@ -483,7 +482,7 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
       control,
       matches: (url) => url.pathname === `/clients/${clientId}/images`,
       holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "Treatment Photos" }),
+      destinationHeading: page.getByRole("heading", { level: 1, name: "Treatment Photos", exact: true }),
       expectUrl: `/clients/${clientId}/images`,
       survivesFor: 600,
     });
@@ -567,7 +566,7 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
 
     gate.release();
     await expect(
-      page.getByRole("heading", { name: "New session" }),
+      page.getByRole("heading", { name: "Walk-in session", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });

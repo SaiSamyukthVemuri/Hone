@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { useChartingView } from "@/components/charting-view-context";
 import { useRouter } from "next/navigation";
+import styles from "./workspace.module.css";
 import {
   buildCopyDrafts,
   draftToCopyInput,
@@ -228,21 +229,57 @@ export function CopyPreviousAreasPanel({
     });
   }
 
+  if (phase === "idle" && isNewView) {
+    const busy = fastStarting || loading;
+    return (
+      <>
+        <button
+          type="button"
+          onClick={startFromLastSession}
+          disabled={busy}
+          data-testid="copy-previous-fast-start"
+          className={styles.copyButton}
+        >
+          {fastStarting ? "Checking…" : ambiguous ? "Try again to check" : "Copy last session"}
+        </button>
+        <p className={styles.copyMeta}>
+          {hasVisitDate(knownSourceStartedAt) && (
+            <span data-testid="copy-previous-idle-source-date">
+              From the visit on <VisitDate iso={knownSourceStartedAt} />
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={buildPreview}
+            disabled={busy || ambiguous}
+            data-testid="copy-previous-preview"
+          >
+            {loading ? "Loading…" : "Preview the copy first"}
+          </button>
+          {ambiguous && (
+            <span role="status" data-testid="copy-previous-ambiguous" className="text-amber-700 dark:text-amber-400">
+              {AMBIGUOUS_MESSAGE}
+            </span>
+          )}
+          {error && (
+            <span role="alert" className="text-red-600 dark:text-red-400">
+              {error}
+            </span>
+          )}
+        </p>
+      </>
+    );
+  }
+
   if (phase === "idle") {
     const busy = fastStarting || loading;
     return (
       <div className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm dark:border-neutral-800 dark:bg-neutral-900">
         <span className="font-medium">Start from last session</span>
         <span className="text-neutral-600 dark:text-neutral-400">
-          {isNewView ? (
-            "Reuse all previous settings blocks, then update today’s readings."
-          ) : (
-            <>
-              Brings forward the treatment areas and machine settings from the
-              previous visit, then opens today&apos;s chart ready to edit.
-              Today&apos;s minutes, hairs, observations and notes start blank.
-            </>
-          )}
+          Brings forward the treatment areas and machine settings from the
+          previous visit, then opens today&apos;s chart ready to edit.
+          Today&apos;s minutes, hairs, observations and notes start blank.
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -256,9 +293,7 @@ export function CopyPreviousAreasPanel({
               ? "Checking…"
               : ambiguous
                 ? "Try again to check"
-                : isNewView
-                  ? "Copy last session"
-                  : "Start from last session"}
+                : "Start from last session"}
           </button>
           <button
             type="button"

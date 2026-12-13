@@ -55,7 +55,7 @@ describe("Charting V11: new-block and reuse plumbing", () => {
     };
     const fresh = render("new");
     expect(fresh.querySelector('[data-testid="copy-previous-fast-start"]')?.textContent).toBe("Copy last session");
-    expect(fresh.textContent).toContain("Reuse all previous settings blocks, then update today’s readings.");
+    expect(fresh.querySelector('[data-testid="copy-previous-preview"]')?.textContent).toBe("Preview the copy first");
     expect(render("current").querySelector('[data-testid="copy-previous-fast-start"]')?.textContent).toBe("Start from last session");
   });
 
