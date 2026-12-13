@@ -135,6 +135,11 @@ export function SessionBlocksView({
       setAdding(true);
     }
   }
+  const [wasAdding, setWasAdding] = useState(adding);
+  if (wasAdding !== adding) {
+    setWasAdding(adding);
+    if (!adding) setReuseFrom(null);
+  }
   useEffect(() => {
     if (seenRail === 0) return;
     document.getElementById("new-settings-block")?.scrollIntoView({ block: "start" });
@@ -191,8 +196,8 @@ export function SessionBlocksView({
         </section>
       )}
 
+      {adding && <div id="new-settings-block" className="scroll-mt-28" aria-hidden="true" />}
       {adding ? (
-        <div id="new-settings-block" className="scroll-mt-28">
         <BlockSetupForm
           key={formKey}
           copyFrom={reuseFrom}
@@ -207,12 +212,8 @@ export function SessionBlocksView({
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={openMachineForNewArea}
-          onCancel={() => {
-            setAdding(false);
-            setReuseFrom(null);
-          }}
+          onCancel={() => setAdding(false)}
         />
-        </div>
       ) : (
         <button
           type="button"
