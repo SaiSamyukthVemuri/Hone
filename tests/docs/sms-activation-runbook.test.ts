@@ -36,3 +36,10 @@ describe("the header states what is done", () => {
     expect(RUNBOOK).toMatch(/\*\*Pending:\*\*/);
   });
 });
+
+describe("a STOP Hone could not record has a retry and a manual step", () => {
+  it("names the inbound URL's 5xx retry override and the critical alert's by-hand hold", () => {
+    expect(RUNBOOK).toContain("#rc=3&rp=ct,5xx");
+    expect(RUNBOOK).toMatch(/Critical \(paged\)[\s\S]*record_sms_stop_holds\('<MessageSid>'/);
+  });
+});
