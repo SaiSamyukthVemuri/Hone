@@ -1718,6 +1718,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Platform-owned, append-only record (0423) of each run of the one-time keyed-hash backfill of sms_keyword_events: who ran it, when, the key id and a count. No studio_id, no phone number, no hash. It records the backfill; it is not an input to the send verdict.",
   },
+  sms_stop_holds: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned STOP holds, live since migration 0410: one row per inbound STOP the keyword ledger could not record, naming the provider message id, the time and one client or waitlist entry to keep stopped until the ledger records that STOP. No studio_id and no phone number. It is Hone's safety record, not studio data, and it is deleted with its client or entry.",
+  },
   email_outbound_messages: {
     kind: "pending",
     ticket: "TRUTH-01B",
