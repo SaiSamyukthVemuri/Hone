@@ -48,6 +48,7 @@ export function PortalHomeLayout(props: Props) {
       <PortalViews initialView={props.initialView}
         count={props.upcoming?.length}
         paymentInTasks={props.paymentInTasks}
+        visitBookingHref={props.visitBookingHref}
         header={<>
           <div className={styles.brand}><span className={styles.mark} aria-hidden="true">H</span>
             <div><strong>{studioName}</strong><small>Signed in · {firstName}</small></div>

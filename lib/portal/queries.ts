@@ -13,6 +13,7 @@ import { isFreeConsultWaitlistOnlyReschedule } from "@/lib/booking/free-consult-
 import { isConsultationService } from "@/lib/booking/consultation";
 import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { isMissingColumnError } from "@/lib/db/missing-column";
 import { fetchAllRows } from "@/lib/export/paginate";
 
 export type PortalClientSummary = {
@@ -655,17 +656,23 @@ export function pickPortalBookableService(
 export type PortalBookingWindow = {
   timezone: string;
   publicBookingHorizonMonths: number | null;
+  visitBookingHref: string | null;
 };
 
 export async function getPortalBookingWindow(
   studioId: string,
 ): Promise<PortalBookingWindow | null> {
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("studios")
-    .select("timezone, public_booking_horizon_months")
-    .eq("id", studioId)
-    .maybeSingle();
+  const readWindow = (includeRollout: boolean) => admin.from("studios")
+    .select(includeRollout ? "timezone, public_booking_horizon_months, slug, booking_steps_v6_enabled" : "timezone, public_booking_horizon_months")
+    .eq("id", studioId).maybeSingle<{
+      timezone: string;
+      public_booking_horizon_months: number | null;
+      slug?: string | null;
+      booking_steps_v6_enabled?: boolean;
+    }>();
+  const first = await readWindow(true);
+  const { data, error } = isMissingColumnError(first.error, "booking_steps_v6_enabled") ? await readWindow(false) : first;
   if (error || !data) {
     console.error(
       JSON.stringify({
@@ -676,10 +683,12 @@ export async function getPortalBookingWindow(
     );
     return null;
   }
+  const slug = data.slug?.trim();
+  if (data.booking_steps_v6_enabled && !slug) return null;
   return {
-    timezone: data.timezone as string,
-    publicBookingHorizonMonths:
-      (data.public_booking_horizon_months as number | null) ?? null,
+    timezone: data.timezone,
+    publicBookingHorizonMonths: data.public_booking_horizon_months ?? null,
+    visitBookingHref: data.booking_steps_v6_enabled && slug ? `/book/${encodeURIComponent(slug)}/visit` : null,
   };
 }
 

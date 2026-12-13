@@ -206,6 +206,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   ]);
   const rebookReadFailed =
     rebookServices == null || bookingWindow == null || rebookBookable == null;
+  const visitBookingHref = !rebookReadFailed && rebookBookable && rebookServices.length > 0
+    ? bookingWindow.visitBookingHref : null;
   const rebookTimezone = bookingWindow?.timezone ?? studio.timezone;
   const rebookHorizon = horizonRangeInStudioTz(
     rebookTimezone,
@@ -275,6 +277,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           {studio.name} isn&rsquo;t taking online bookings at the moment.
           Please contact the studio directly.
         </p>
+      ) : visitBookingHref ? (
+        <Link prefetch={false} href={visitBookingHref} className="inline-flex min-h-11 w-fit items-center font-semibold underline underline-offset-4">
+          Find a time
+        </Link>
       ) : (
         <PortalRebookCard
           services={repeatService ? [repeatService, ...rebookServices.filter(service => service.id !== repeatService.id)] : rebookServices}
@@ -910,6 +916,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         preCare={preCareEntries}
         postCare={postcareSections}
         canBook={rebookReadFailed ? null : Boolean(rebookBookable && rebookServices.length)}
+        visitBookingHref={visitBookingHref}
         booking={booking}
         tasks={tasks}
         records={records}
