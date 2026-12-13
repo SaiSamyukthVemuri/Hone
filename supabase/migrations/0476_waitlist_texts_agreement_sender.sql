@@ -11,7 +11,7 @@
 --
 -- PRIVILEGES. service_role only: revoked from public, anon and authenticated by name, granted to service_role.
 -- ===========================================================================
--- ORDER: deploy-first-compatible (the application reads this function's absence as no agreement number, which is 0428's own behaviour; the receipt names the tests that prove it)
+-- ORDER: apply this BEFORE the application change ships
 
 begin;
 

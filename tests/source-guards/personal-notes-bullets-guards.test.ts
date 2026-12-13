@@ -15,7 +15,8 @@ describe("personal-notes bullets — editor wiring", () => {
     expect(e).toMatch(/onKeyDown=\{onNotesKeyDown\}/);
   });
   it("1/7/8) keeps the textarea UNCONTROLLED (defaultValue) — no auto-conversion, no bullets on load", () => {
-    expect(e).toMatch(/name="personal_notes"[\s\S]*?defaultValue=\{initial\.personal_notes\}/);
+    expect(e).toMatch(/<textarea[\s\S]*?name="personal_notes"[\s\S]*?defaultValue=\{shownNotes\}/);
+    expect(e).toMatch(/const shownNotes = savedNotes \?\? initial\.personal_notes;/);
     expect(e).toMatch(/ref=\{notesRef\}/);
   });
   it("stores PLAIN TEXT only — no HTML / contenteditable / markdown / rich-text lib", () => {

@@ -25,6 +25,7 @@ function briefing(over: Partial<BeforeToday> = {}): BeforeToday {
       watchLines: ["start lower next time"],
       plan: "Start lower on upper lip.",
       hasNotes: true,
+      sourceStartedAt: null,
     },
     response: {
       toleranceRating: 3,
@@ -62,6 +63,7 @@ describe("compactBeforeToday", () => {
           watchLines: [],
           plan: "Start lower on upper lip.",
           hasNotes: true,
+          sourceStartedAt: null,
         },
       }),
     );
@@ -72,6 +74,7 @@ describe("compactBeforeToday", () => {
           watchLines: [],
           plan: null,
           hasNotes: false,
+          sourceStartedAt: null,
         },
       }),
     );
@@ -98,9 +101,10 @@ describe("compactBeforeToday", () => {
   });
 });
 describe("placement + reuse", () => {
-  it("preview is NOT in the snapshot metric cards; full card stays on the Overview", () => {
+  it("preview is NOT in the snapshot metric cards; the Overview keeps the briefing (Remember for today and its reminders)", () => {
     expect(SNAPSHOT).not.toMatch(/BeforeToday|Remember:/);
-    expect(OVERVIEW).toMatch(/<BeforeTodayCard/);
+    expect(OVERVIEW).toMatch(/<RememberToday briefing=\{beforeToday\}/);
+    expect(OVERVIEW).toMatch(/<NeedsAttention\s+briefing=\{beforeToday\}/);
   });
   it("the preview reuses the exact PR #211 pipeline (no duplicated rules)", () => {
     for (const fn of [
