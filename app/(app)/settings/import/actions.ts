@@ -9,6 +9,7 @@ import { normalizePhoneForMatch } from "@/lib/sms/phone";
 import {
   buildImportPlan,
   clientIdentityKey,
+  findImportDateErrors,
   normalizeEmail,
   normalizeName,
   parseImportText,
@@ -16,6 +17,7 @@ import {
   toMemoryInsertFields,
   validSourceType,
   type ExistingClient,
+  type ImportDateError,
   type PlannedGroup,
 } from "@/lib/import/quick-import";
 import {
@@ -52,7 +54,9 @@ export type PreviewSummary = {
 
 export type PreviewResult =
   | { ok: true; preview: PreviewSummary }
-  | { ok: false; error: string };
+  | ImportFailure;
+
+export type ImportFailure = { ok: false; error: string; dateErrors?: ImportDateError[] };
 
 export type ConfirmSummary = {
   batchId: string;
@@ -67,7 +71,7 @@ export type ConfirmSummary = {
 
 export type ConfirmResult =
   | { ok: true; summary: ConfirmSummary }
-  | { ok: false; error: string };
+  | ImportFailure;
 
 type OwnerContext = {
   studioId: string;
@@ -149,6 +153,13 @@ function toPreview(plan: ReturnType<typeof buildImportPlan>, token: string | nul
   };
 }
 
+function dateFailure(rows: ReturnType<typeof parseImportText>["rows"]): ImportFailure | null {
+  const dateErrors = findImportDateErrors(rows);
+  return dateErrors.length > 0
+    ? { ok: false, error: "Correct the dates listed below, then preview again. Use YYYY-MM-DD.", dateErrors }
+    : null;
+}
+
 export async function previewImportAction(text: string): Promise<PreviewResult> {
   const gate = await ownerContext();
   if ("error" in gate) return { ok: false, error: gate.error };
@@ -160,6 +171,8 @@ export async function previewImportAction(text: string): Promise<PreviewResult> 
   if (parsed.rows.length === 0) {
     return { ok: false, error: "No data rows found below the header." };
   }
+  const invalidDates = dateFailure(parsed.rows);
+  if (invalidDates) return invalidDates;
   const existing = await loadExistingClients(gate.ctx.studioId);
   const plan = buildImportPlan(parsed, existing);
   return { ok: true, preview: toPreview(plan, identityReviewToken(text, plan.groups, existing)) };
@@ -193,11 +206,13 @@ export async function confirmImportAction(
     return { ok: false, error: "Paste CSV or TSV rows first." };
   }
 
-  const supabase = await createClient();
   const parsed = parseImportText(text);
   if (parsed.rows.length === 0) {
     return { ok: false, error: "No data rows found below the header." };
   }
+  const invalidDates = dateFailure(parsed.rows);
+  if (invalidDates) return invalidDates;
+  const supabase = await createClient();
   const existing = await loadExistingClients(ctx.studioId);
   const plan = buildImportPlan(parsed, existing);
   const requiredReview = identityReviewToken(text, plan.groups, existing);

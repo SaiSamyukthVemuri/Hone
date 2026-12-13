@@ -241,8 +241,12 @@ export function normalizeName(raw: string | undefined | null): string {
 }
 
 export function parseDateLoose(raw: string | undefined | null): string | null {
+  return readCalendarDate(raw) ?? null;
+}
+
+function readCalendarDate(raw: string | undefined | null): string | null | undefined {
   const s = (raw ?? "").trim();
-  if (!s) return null;
+  if (!s) return undefined;
   const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (iso) {
     return toIso(Number(iso[1]), Number(iso[2]), Number(iso[3]));
@@ -255,16 +259,20 @@ export function parseDateLoose(raw: string | undefined | null): string | null {
     if (year < 100) year += year < 50 ? 2000 : 1900;
     if (a > 12 && b <= 12) return toIso(year, b, a);
     if (b > 12 && a <= 12) return toIso(year, a, b);
-    return null;
+    return a >= 1 && a <= 12 && b >= 1 && b <= 12 ? undefined : null;
   }
-  return null;
+  return undefined;
 }
 
 function toIso(year: number, month: number, day: number): string | null {
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  const yyyy = String(year).padStart(4, "0");
   const mm = String(month).padStart(2, "0");
   const dd = String(day).padStart(2, "0");
-  return `${year}-${mm}-${dd}`;
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 const TRUE_WORDS = new Set(["true", "yes", "y", "1", "marked", "done", "x"]);
@@ -291,6 +299,24 @@ export type ParsedRow = {
   rowNumber: number;
   fields: Partial<Record<CanonicalField, string>>;
 };
+
+export type ImportDateError = {
+  rowNumber: number;
+  field: "date_of_birth" | "last_visit_date";
+};
+
+export function findImportDateErrors(rows: ParsedRow[]): ImportDateError[] {
+  const errors: ImportDateError[] = [];
+  for (const { rowNumber, fields } of rows) {
+    if (fields.date_of_birth && parseDateLoose(fields.date_of_birth) === null) {
+      errors.push({ rowNumber, field: "date_of_birth" });
+    }
+    if (readCalendarDate(fields.last_visit_date) === null) {
+      errors.push({ rowNumber, field: "last_visit_date" });
+    }
+  }
+  return errors;
+}
 
 export type ParseResult = {
   headers: { raw: string; canonical: CanonicalField | null }[];
