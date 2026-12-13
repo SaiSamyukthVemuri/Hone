@@ -260,10 +260,12 @@ test.describe("portal consent signing integrity (real page, real action)", () =>
       await expect(page.getByText("Signed current version · v2")).toBeVisible();
       await expect(page.getByText("Updated consent required", { exact: true })).toHaveCount(0);
       await expect(originalDocument).toHaveAttribute("href", `/portal/documents/consent/${original.id}`);
-      const pdf = await page.request.get(`/portal/documents/consent/${original.id}`);
-      expect(pdf.ok()).toBe(true);
+      const historicalPath = `/portal/documents/consent/${original.id}`;
+      const pdf = await page.request.get(historicalPath, { maxRedirects: 0 });
+      expect(pdf.status()).toBe(200);
       expect(pdf.headers()["content-type"]).toContain("application/pdf");
       expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+      expect((await staff.request.get(historicalPath, { maxRedirects: 0 })).status()).toBe(404);
       await staff.goto(staffPath);
       await expect(staffConsent.getByText("Signed current version", { exact: true })).toBeVisible();
     } finally {
