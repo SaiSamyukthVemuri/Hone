@@ -335,6 +335,27 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
 - **`ops_alerts`:** `sms_delivery_failed` (one per undelivered/failed message) and `sms_send_failed` (a send gave up: refused, ambiguous, or out of attempts).
 - **Heartbeat:** the admin page's reminder heartbeat carries the SMS attempted/succeeded/failed counts.
 
+### A STOP Hone could not record (`twilio_inbound_stop_record_failed`)
+
+- **Warning:** the STOP was not written to the ledger, but every client and waitlist row with that number was held. Those rows stay
+  blocked on every sender. The route answered 500; when Twilio's retry records the STOP, the hold gives way to it. No action.
+- **Critical (paged):** the STOP was not recorded **and** the hold failed, or a client or waitlist scan failed, so some row with that
+  number may still be textable. The alert carries the inbound MessageSid and the studio ids whose rows matched (empty when the scan
+  failed). It never carries the phone. Act the same day:
+  1. In the Twilio console (Monitor → Messaging logs), open the MessageSid and read the sender's number. Do not copy it into a
+     ticket, alert or chat.
+  2. Read the client and waitlist-entry ids with that number (read-only), in the alert's studios, or in every studio when the
+     alert says a scan failed.
+  3. With the owner's per-change approval for a production write, hold them:
+     `select public.record_sms_stop_holds('<MessageSid>', '<alert time>', array[<client ids>]::uuid[], array[<entry ids>]::uuid[]);`
+     (service role only). A hold whose STOP is never recorded never lifts, and START cannot lift it, so the phone stays stopped
+     until the client opts in again.
+  4. Reply to the alert with the counts held, never ids or the phone.
+- **Twilio retry.** By default Twilio retries an inbound webhook only when it cannot connect, not on a 500. Each inbound URL must
+  carry the connection override `#rc=3&rp=ct,5xx` (up to 3 retries, on connection failure or 5xx). Twilio leaves the fragment out
+  of the signature, so validation is unchanged. Set it on the shared number's (or its Messaging Service's) "A message comes in"
+  URL in the Twilio console.
+
 ## 7. Rollback
 
 - **Per studio, immediate:** turn the switches off (§4 with `false`). The next cron fire, or the next invitation, sends nothing.

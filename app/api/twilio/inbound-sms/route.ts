@@ -13,6 +13,7 @@ import {
 import {
   HONE_SUPPRESSION_SCOPE,
   rowIdsForPhone,
+  studioIdsForPhone,
   selectHoneSuppressionTargets,
   type SuppressionCandidate,
 } from "@/lib/sms/suppression";
@@ -318,15 +319,23 @@ export async function POST(req: Request): Promise<Response> {
       entryIds: rowIdsForPhone(prospectCandidates, from),
     });
     if (!hold.ok) logError("twilio_inbound_stop_hold_failed", { messageSid });
+    // Security: a failed hold or scan may leave a row textable, so page the operator.
+    const holdIncomplete = !hold.ok || clientScanFailed || prospectScanFailed;
     try {
       await recordOpsAlert({
-        severity: "warning",
+        severity: holdIncomplete ? "critical" : "warning",
         event: "twilio_inbound_stop_record_failed",
-        message: hold.ok
-          ? "An inbound STOP could not be recorded; its rows are held stopped until a retry records it."
-          : "An inbound STOP could not be recorded or held; Twilio will retry it.",
+        message: holdIncomplete
+          ? "An inbound STOP could not be recorded, and not every row with its number could be held. Record it by hand from the MessageSid (runbook §6)."
+          : "An inbound STOP could not be recorded; its rows are held stopped until a retry records it.",
         route: "/api/twilio/inbound-sms",
-        safeDetails: { twilio_message_sid: messageSid, held: hold.ok ? hold.held : null },
+        safeDetails: {
+          twilio_message_sid: messageSid,
+          held: hold.ok ? hold.held : null,
+          studio_ids: [...new Set([...studioIdsForPhone(clientCandidates, from), ...studioIdsForPhone(prospectCandidates, from)])].sort(),
+          ...(clientScanFailed ? { client_scan_failed: true } : {}),
+          ...(prospectScanFailed ? { prospect_scan_failed: true } : {}),
+        },
       });
     } catch {
       logError("twilio_inbound_stop_alert_failed", { messageSid });
