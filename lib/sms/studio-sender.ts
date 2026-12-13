@@ -63,7 +63,7 @@ async function sharedSenderFor(
   if (permission !== "allowed") return { ok: false, reason: "no_active_sender" };
   const service = currentMessagingServiceSid(env);
   const from = currentSmsSender(env);
-  // Consent and the provider must use the same number even when a Messaging Service is configured.
+  // Security: use the same verified number for consent and provider delivery.
   if (from === null || !E164.test(from)) return { ok: false, reason: "no_active_sender" };
   const pause = await readStudioSmsPauseState(admin, studioId);
   if (pause === "unknown") return { ok: false, reason: "read_failed" };
