@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { countVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion } from "./helpers/migration-state";
 const ROOT = process.cwd();
 const UP = readFileSync(path.join(ROOT, "supabase/migrations/0476_waitlist_texts_agreement_sender.sql"), "utf8");
 const DOWN = readFileSync(path.join(ROOT, "supabase/rollbacks/0476_waitlist_texts_agreement_sender.down.sql"), "utf8");
@@ -9,8 +9,7 @@ const code = (sql: string) => sql.split("\n").filter((l) => !l.trim().startsWith
 const FN = "public.waitlist_sms_texts_agreement_sender(uuid, uuid)";
 describe("0476 up", () => {
   // The current maximum's own test may pin this; it is the one place, and it moves on with the next migration (CLAUDE.md section 2).
-  it("is the repository maximum and one file", () => {
-    expect(isRepoMax("0476")).toBe(true);
+  it("has one migration file at version 0476", () => {
     expect(countVersion("0476")).toBe(1);
   });
   it("opens its own transaction with a local lock timeout", () => {
