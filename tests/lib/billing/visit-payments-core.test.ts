@@ -62,7 +62,8 @@ describe("visitBalance: only a SUCCEEDED price reduction frees capacity (0394)",
   it("pending and failed price reductions free nothing, a succeeded one frees its amount, and a succeeded payment_reversal frees nothing", () => {
     expect(visitBalance({ bill, cards: [card], externals: [], refunds: [refund("succeeded", "payment_reversal")] } as never)!.collectableCents).toBe(0);
     const at = (status: "pending_stripe" | "succeeded" | "failed") => visitBalance({ bill, cards: [card], externals: [], refunds: [refund(status)] } as never)!.collectableCents;
-    expect(at("pending_stripe")).toBe(0);
+    const lowered = { ...(bill as object), totalCents: 17500 } as never;
+    expect(visitBalance({ bill: lowered, cards: [card], externals: [], refunds: [refund("pending_stripe")] } as never)!.collectableCents).toBe(0);
     expect(at("failed")).toBe(0);
     expect(at("succeeded")).toBe(5000);
   });
