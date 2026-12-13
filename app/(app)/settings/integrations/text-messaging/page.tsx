@@ -11,7 +11,8 @@ import {
 import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
 import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
-import { pickerVisibility, resumableAttempt } from "@/lib/sms/sender-picker-copy";
+import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
+import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { senderPricing } from "@/lib/sms/sender-pricing";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import {
@@ -29,15 +30,20 @@ export default async function TextMessagingSetupPage() {
     readOwnStudioSmsSender(supabase, studio.id),
   );
 
-  const reading = smsRead.ok
-    ? await readOwnSenderReading(
-        createAdminClient(),
-        studio.id,
-        smsRead.sender?.status === "active" ? smsRead.sender.phone_number : null,
-      )
-    : { approval: "unknown" as const, texting: "none" as const };
-  const view = presentSenderStatus(smsRead, reading.approval, reading.texting);
-  const visibility = pickerVisibility(view.tone, pickerProviderKind(process.env));
+  const provider = pickerProviderKind(process.env);
+  const admin = createAdminClient();
+  const [reading, recovery] = await Promise.all([
+    smsRead.ok
+      ? readOwnSenderReading(admin, studio.id, smsRead.sender?.status === "active" ? smsRead.sender.phone_number : null)
+      : { approval: "unknown" as const, texting: "none" as const },
+    provider && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
+  ]);
+  const status = presentSenderStatus(smsRead, reading.approval, reading.texting);
+  const view = status.status === "provisioning" && recovery
+    ? { ...status, headline: "Setup can be resumed", detail: "The previous setup attempt stopped before finishing." }
+    : status;
+  const visibility = pickerVisibility(view.tone, provider, recovery !== null);
+  const recoveryUnavailable = view.status === "error" && !recovery && provider !== null;
 
   return (
     <section className="flex flex-col gap-8">
@@ -54,14 +60,17 @@ export default async function TextMessagingSetupPage() {
         .
       </SettingsViewHeading>
       <SmsSenderStatusCard view={view} />
-      {visibility === "picker" ? <SenderPicker
+      {recoveryUnavailable && view.recovery === "retry" && (
+        <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
+      )}
+      {!recoveryUnavailable && (visibility === "picker" ? <SenderPicker
           pricing={senderPricing(process.env)}
-          resume={resumableAttempt(smsRead)}
+          resume={recovery?.attempt ?? null}
           identityPrefill={{
             displayName: studio.name && studio.name.trim().length <= 30 ? studio.name.trim() : null,
             helpContact: studio.postcare_contact_email ?? null,
           }}
-        /> : <PickerUnavailableNotice visibility={visibility} />}
+        /> : <PickerUnavailableNotice visibility={visibility} />)}
     </section>
   );
 }
