@@ -141,7 +141,7 @@ export function ChartActionBar({ blocks, complete, paymentLabel }: {
     <div className={styles.actions}>
       <div className={styles.actionMeta}>
         <strong>{done ? "Chart complete" : blocks > 0 ? `${blocks} treatment block${blocks === 1 ? "" : "s"}` : "Treatment chart"}</strong>
-        <small role="status">{notice ?? (done ? paymentLabel ?? "" : "Draft retained while you navigate")}</small>
+        <small role="status">{notice ?? (done ? paymentLabel ?? "" : "Save each settings block before leaving this page")}</small>
       </div>
       <ChartCheckoutButton />
       {complete?.kind === "done" ? (

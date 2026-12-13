@@ -105,7 +105,7 @@ describe("Charting V11 batch C", () => {
     ({ ChartActionBar: ChartActionBarForTest } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace"));
     const needsBlock = bar({ blocks: 0, complete: { kind: "needs_block" }, paymentLabel: null });
     expect(needsBlock.textContent).toContain("Treatment chart");
-    expect(needsBlock.textContent).toContain("Draft retained while you navigate");
+    expect(needsBlock.textContent).toContain("Save each settings block before leaving this page");
     expect(Array.from(needsBlock.querySelectorAll("button"), (b) => b.textContent)).toContain("Complete chart");
 
     const ready = bar({ blocks: 2, complete: { kind: "ready", appointmentId: "appt", startsAt: "2026-12-13T10:00:00Z" }, paymentLabel: null });
@@ -177,5 +177,11 @@ describe("Charting V11 batch D", () => {
     expect(renderToStaticMarkup(inView("current", h(ChartSectionBar, { laser: false, memory: true })))).toBe("");
     const css = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/workspace.module.css", "utf8");
     expect(css).toMatch(/@media \(min-width: 1120px\) \{[^}]*\.sectionBar \{ display: none; \}/);
+  });
+
+  it("lays the area regions out as label-left rows from tablet width, like the reference", () => {
+    const css = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/workspace.module.css", "utf8");
+    expect(css).toMatch(/@media \(min-width: 640px\) \{\s*\[data-charting-view="new"\] \.editor \[data-region\] \{ display: grid; grid-template-columns: 5\.5rem minmax\(0, 1fr\);/);
+    expect(css).toContain('[data-charting-view="new"] .editor [data-region] > span { text-transform: none;');
   });
 });
