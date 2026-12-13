@@ -13,7 +13,7 @@ export type StudioSenderRefusal =
   | "ambiguous_active_sender"
   | "read_failed";
 
-// Constraint: an approved row wins; else the shared number, for a studio both listed and in a configured country.
+// Constraint: an approved row wins; else the shared number, for a listed Canadian studio while CA is configured.
 export type StudioSenderResolution =
   | { ok: true; source: "studio"; messagingServiceSid: string; senderE164: string }
   | { ok: true; source: "shared"; messagingServiceSid: null; senderE164: string }
@@ -73,7 +73,8 @@ async function sharedSenderFor(
   }
   const country = await readStudioSmsCountry(admin, studioId);
   if (country === "read_failed") return { ok: false, reason: "read_failed" };
-  if (country === "missing" || !countries.countries.has(country)) {
+  // Security: the shared number is Canadian; no configuration admits another country's studio.
+  if (country !== "CA" || !countries.countries.has(country)) {
     console.error(JSON.stringify({ event: "sms_shared_sender_not_canadian_studio", country, timestamp: new Date().toISOString() }));
     return { ok: false, reason: "no_active_sender" };
   }

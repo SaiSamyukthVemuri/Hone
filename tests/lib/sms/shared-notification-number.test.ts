@@ -135,9 +135,10 @@ describe("the shared number's countries are configuration, Canada by default", (
     expect(isSmsDestinationInScope(CA_PHONE, scope)).toBe(true);
     expect(isSmsDestinationInScope(US_PHONE, scope)).toBe(false);
   });
-  it("turning on US by configuration admits a listed US studio and US phones", async () => {
+  it("turning on US by configuration widens the phones a Canadian studio may text, never the studios", async () => {
     const on = env({ [SMS_SHARED_SENDER_COUNTRIES_ENV]: "CA,US", [SMS_STUDIO_ALLOWLIST_ENV]: `${CA_STUDIO},${US_STUDIO}` });
-    const r = await resolveStudioSmsSender(admin({ jurisdictions: BOTH }).client, US_STUDIO, on);
+    expect(await resolveStudioSmsSender(admin({ jurisdictions: BOTH }).client, US_STUDIO, on)).toEqual({ ok: false, reason: "no_active_sender" });
+    const r = await resolveStudioSmsSender(admin({ jurisdictions: BOTH }).client, CA_STUDIO, on);
     expect(r).toEqual(SHARED);
     if (!r.ok) return;
     const scope = smsDestinationScope(r, on);
@@ -157,6 +158,43 @@ describe("the shared number's countries are configuration, Canada by default", (
   });
   it("a malformed country list does not touch a studio's own approved sender", async () => {
     const r = await resolveStudioSmsSender(admin({ approved: [OWN] }).client, US_STUDIO, env({ [SMS_SHARED_SENDER_COUNTRIES_ENV]: "nope" }));
+    expect(r.ok && r.source).toBe("studio");
+  });
+});
+
+describe("the shared Canadian number sends only for a Canadian studio, whatever the configuration says", () => {
+  const FAILED = { data: null, error: { message: "read failed" } };
+  const MISSING = { data: null, error: null };
+  const UNKNOWN = { data: { payment_country: "MX", payment_currency: "mxn" }, error: null };
+  const allListed = { [SMS_STUDIO_ALLOWLIST_ENV]: `${CA_STUDIO},${US_STUDIO}` };
+  const configs: Array<[string, Record<string, string>]> = [
+    ["default countries", env(allListed)],
+    ["countries CA,US", env({ ...allListed, [SMS_SHARED_SENDER_COUNTRIES_ENV]: "CA,US" })],
+    ["countries US", env({ ...allListed, [SMS_SHARED_SENDER_COUNTRIES_ENV]: "US" })],
+  ];
+  it("a Canadian studio is allowed", async () => {
+    expect(await resolveStudioSmsSender(admin({ jurisdictions: { [CA_STUDIO]: CA } }).client, CA_STUDIO, env(allListed))).toEqual(SHARED);
+  });
+  it.each(configs)("a listed US studio is refused (%s)", async (_name, e) => {
+    expect(await resolveStudioSmsSender(admin({ jurisdictions: { [US_STUDIO]: US } }).client, US_STUDIO, e)).toMatchObject({ ok: false });
+  });
+  it.each(configs)("a studio with no recorded jurisdiction is refused (%s)", async (_name, e) => {
+    expect(await resolveStudioSmsSender(admin({ jurisdictions: { [US_STUDIO]: MISSING } }).client, US_STUDIO, e)).toMatchObject({ ok: false });
+  });
+  it.each(configs)("an unrecognised jurisdiction is refused (%s)", async (_name, e) => {
+    expect(await resolveStudioSmsSender(admin({ jurisdictions: { [US_STUDIO]: UNKNOWN } }).client, US_STUDIO, e)).toMatchObject({ ok: false });
+  });
+  it.each(configs)("a failed jurisdiction read is refused (%s)", async (_name, e) => {
+    expect(await resolveStudioSmsSender(admin({ jurisdictions: { [US_STUDIO]: FAILED } }).client, US_STUDIO, e)).toMatchObject({ ok: false });
+  });
+  it("an unset allowlist refuses a US studio, under every country setting", async () => {
+    for (const countries of [undefined, "CA,US", "US"]) {
+      const e = env(countries === undefined ? {} : { [SMS_SHARED_SENDER_COUNTRIES_ENV]: countries });
+      expect(await resolveStudioSmsSender(admin({ jurisdictions: { [US_STUDIO]: US } }).client, US_STUDIO, e), String(countries)).toMatchObject({ ok: false });
+    }
+  });
+  it("a studio's own approved number is not affected", async () => {
+    const r = await resolveStudioSmsSender(admin({ approved: [OWN], jurisdictions: { [US_STUDIO]: US } }).client, US_STUDIO, env(allListed));
     expect(r.ok && r.source).toBe("studio");
   });
 });

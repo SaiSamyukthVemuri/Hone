@@ -102,8 +102,8 @@ What the list decides depends on the kind of studio:
 - **A studio with an approved sender row of its own** texts from that row. The list does **not** stop its appointment, waitlist
   or join-acknowledgement texts. To stop them, pause the studio (2a): the pause is the only stop that needs no deploy for this
   kind of studio.
-- **A studio with no approved row** texts only if it is on the list and its verified payment country is in
-  `HONE_SMS_SHARED_SENDER_COUNTRIES` (default `CA`). It then texts from Hone's shared number (`TWILIO_FROM_NUMBER`), to phones in
+- **A studio with no approved row** texts only if it is on the list and its verified payment country is Canada
+  (enforced in code) and in `HONE_SMS_SHARED_SENDER_COUNTRIES` (default `CA`). It then texts from Hone's shared number (`TWILIO_FROM_NUMBER`), to phones in
   those countries only (`docs/runbooks/sms-p0-activation.md` §2b). Removing it from the list stops those texts after a redeploy; to
   stop them for every such studio, see the table in 2c. Its emails are
   unaffected. A pause (2a) also stops them, without a deploy.

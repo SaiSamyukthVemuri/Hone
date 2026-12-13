@@ -6,7 +6,7 @@ export type SharedSenderCountries = { ok: true; countries: ReadonlySet<SmsCountr
 
 const DEFAULT_COUNTRIES: ReadonlySet<SmsCountry> = new Set<SmsCountry>(["CA"]);
 
-// Constraint: unset means Canada only; US joins by configuration alone; anything else refuses.
+// Constraint: unset means Canada only; anything but CA/US refuses; US widens recipients, never studios.
 export function parseSharedSenderCountries(raw: string | undefined): SharedSenderCountries {
   if (raw === undefined || raw.trim() === "") return { ok: true, countries: DEFAULT_COUNTRIES };
   const parts = raw.split(",").map((part) => part.trim().toUpperCase());

@@ -60,8 +60,10 @@ describe("only listed studios in the configured countries use the shared number"
     expect(await resolveStudioSmsSender(admin, US.studioId, listed())).toEqual({ ok: false, reason: "no_active_sender" });
     expect(await resolveStudioSmsSender(admin, NONE.studioId, listed())).toEqual({ ok: false, reason: "no_active_sender" });
   });
-  it("turning on US by configuration admits the listed US studio", async () => {
-    expect(await resolveStudioSmsSender(admin, US.studioId, { ...listed(), HONE_SMS_SHARED_SENDER_COUNTRIES: "CA,US" })).toEqual(SHARED);
+  it("no country configuration admits the listed US studio", async () => {
+    for (const countries of ["CA,US", "US"]) {
+      expect(await resolveStudioSmsSender(admin, US.studioId, { ...listed(), HONE_SMS_SHARED_SENDER_COUNTRIES: countries })).toEqual({ ok: false, reason: "no_active_sender" });
+    }
   });
   it("an unset allowlist admits nobody", async () => {
     expect(await resolveStudioSmsSender(admin, CA1.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM })).toEqual({ ok: false, reason: "no_active_sender" });
