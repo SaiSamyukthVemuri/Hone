@@ -353,7 +353,7 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
             />
             {open.details.title && open.areaLabel && <p className="break-words text-sm text-fg-muted">{open.areaLabel}</p>}
             {open.sessionId && open.sessionDateLabel && (
-              <PendingLink href={`/clients/${clientId}/sessions/${open.sessionId}`} pendingLabel="Opening session…" className={buttonClasses({ variant: "quiet", className: "self-start" })}>
+              <PendingLink href={`/clients/${clientId}/sessions/${open.sessionId}`} pendingLabel="Opening the linked session…" className={buttonClasses({ variant: "quiet", className: "self-start" })}>
                 Session on {open.sessionDateLabel}
               </PendingLink>
             )}

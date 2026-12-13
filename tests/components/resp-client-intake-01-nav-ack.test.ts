@@ -29,6 +29,7 @@ const CONVERTED = [
   { file: SESSIONS_TAB, href: "/sessions/${lastTreatment.id}`", label: "Opening session…", count: 1 },
   { file: PHOTOS_TAB, href: "?tab=photos`", label: "Opening all photos…", count: 1 },
   { file: PHOTOS_TAB, href: "imagesHref", label: "Opening older photos…", count: 1 },
+  { file: PHOTOS_TAB, href: "/sessions/${open.sessionId}`", label: "Opening the linked session…", count: 1 },
   { file: BILLING_TAB, href: "?view=history`", label: "Opening the statement…", count: 2 },
   { file: PROFILE, href: "/edit`", label: "Opening the client editor…", count: 2 },
   { file: PROFILE, href: "?view=history`", label: "Opening the statement…", count: 1 },
