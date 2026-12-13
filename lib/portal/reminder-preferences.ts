@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingRelationError } from "@/lib/supabase/missing-relation";
 
-export const reminders = ["email_24h", "email_2h", "sms_24h", "sms_2h"] as const;
+export const reminders = ["email_24h", "email_2h", "sms_24h", "sms_2h", "email_rebooking"] as const;
 export type Reminder = typeof reminders[number];
 export type Choices = Record<Reminder, boolean>;
 export type ChoiceState = { kind: "ok"; choices: Choices } | { kind: "not_installed" };
@@ -13,7 +13,7 @@ export function isReminder(value: unknown): value is Reminder {
 }
 
 function defaultChoices(): Choices {
-  return { email_24h: true, email_2h: true, sms_24h: true, sms_2h: true };
+  return { email_24h: true, email_2h: true, sms_24h: true, sms_2h: true, email_rebooking: true };
 }
 
 // Constraint: Only a successful read, or a table 0466 has not created yet, preserves existing delivery eligibility.
@@ -44,4 +44,12 @@ export async function loadReminderChoices(
   const state = await loadReminderChoiceState(admin, studioId, clientId);
   if (!state) return null;
   return state.kind === "ok" ? state.choices : defaultChoices();
+}
+
+// Constraint: the rebooking reminder sender calls this before every send; it can only turn a reminder off.
+export async function rebookingReminderAllowed(
+  admin: SupabaseClient, studioId: string, clientId: string,
+): Promise<boolean> {
+  const choices = await loadReminderChoices(admin, studioId, clientId);
+  return choices?.email_rebooking === true;
 }

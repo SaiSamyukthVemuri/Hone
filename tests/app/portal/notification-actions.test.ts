@@ -72,7 +72,7 @@ describe("portal reminder preferences", () => {
     const builder = { select: () => builder, eq };
     const admin = { from: () => builder } as unknown as SupabaseClient;
     eq.mockReturnValueOnce(builder).mockResolvedValueOnce({ data: [{ reminder: "sms_2h", enabled: false }], error: null });
-    expect(await loadReminderChoices(admin, "s", "c")).toEqual({ email_24h: true, email_2h: true, sms_24h: true, sms_2h: false });
+    expect(await loadReminderChoices(admin, "s", "c")).toEqual({ email_24h: true, email_2h: true, sms_24h: true, sms_2h: false, email_rebooking: true });
     expect(eq).toHaveBeenCalledWith("studio_id", "s");
     expect(eq).toHaveBeenCalledWith("client_id", "c");
     eq.mockReturnValueOnce(builder).mockResolvedValueOnce({ data: [{ reminder: "sms_2h", enabled: "true" }], error: null });

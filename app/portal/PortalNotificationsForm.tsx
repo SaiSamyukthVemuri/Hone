@@ -47,6 +47,12 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
         {option("email_2h", "Email reminder · 2 hours before", "Receive a reminder closer to your visit.")}
         {!offered.email_24h && !offered.email_2h && <p>This studio does not currently offer email reminders.</p>}
       </section>
+      {offered.email_rebooking && (
+        <section className={styles.paper}>
+          <h2>Rebooking</h2>
+          {option("email_rebooking", "Email when it’s time to rebook", "A reminder to book your next visit if you haven’t yet.")}
+        </section>
+      )}
       <section className={styles.paper}>
         <h2>Text reminders</h2>
         {smsNotice ? <p className="text-sm text-[#605e57]">{smsNotice}</p> : (

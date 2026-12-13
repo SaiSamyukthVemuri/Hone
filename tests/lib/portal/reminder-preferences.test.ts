@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadReminderChoices, loadReminderChoiceState } from "@/lib/portal/reminder-preferences";
 
-const DEFAULTS = { email_24h: true, email_2h: true, sms_24h: true, sms_2h: true };
+const DEFAULTS = { email_24h: true, email_2h: true, sms_24h: true, sms_2h: true, email_rebooking: true };
 
 function admin(result: { data: unknown; error: unknown }) {
   const query = {
