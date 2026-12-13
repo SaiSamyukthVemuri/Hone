@@ -287,6 +287,7 @@ export const PUBLIC_BOOKING_SPECS = [
   "public-cancel-policy-change.spec.ts",
   "public-pages-contact-faq-mobile.spec.ts",
   "public-reschedule-v2.spec.ts",
+  "qa-p8-portal-journeys.spec.ts",
   "safe-willow-appointment-lifecycle.spec.ts",
   "safe-willow-contract.spec.ts",
   "twilio-egress-fake.spec.ts",
