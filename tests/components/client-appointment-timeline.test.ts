@@ -22,8 +22,8 @@ describe("ClientAppointmentTimeline classification rules", () => {
       /startMs > nowMs && row\.status === "confirmed"[\s\S]*?return "upcoming";/,
     );
   });
-  it("needsCharting = past + (confirmed/completed) + no linked session", () => {
-    expect(SOURCE).toMatch(/if \(row\.linked_session\) return "charted";/);
+  it("needsCharting = past + (confirmed/completed) + no linked session, or a finished visit whose linked chart is empty (HON-11)", () => {
+    expect(SOURCE).toMatch(/if \(row\.linked_session && \(row\.linked_session\.charted !== false \|\| row\.status !== "completed"\)\) return "charted";/);
     expect(SOURCE).toMatch(/return "needsCharting";/);
   });
 });

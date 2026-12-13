@@ -21,7 +21,7 @@ function classify(
   if (Number.isFinite(startMs) && startMs > nowMs && row.status === "confirmed") {
     return "upcoming";
   }
-  if (row.linked_session) return "charted";
+  if (row.linked_session && (row.linked_session.charted !== false || row.status !== "completed")) return "charted";
   return "needsCharting";
 }
 
