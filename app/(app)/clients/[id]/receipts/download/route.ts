@@ -1,3 +1,4 @@
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { localDateString } from "@/lib/booking/tz";
 import { readRecordedPaymentReceiptIdentity } from "@/lib/billing/owner-recorded-payment-receipt-view";
 import { loadOwnerRecordedPaymentCollection, loadOwnerRecordedPaymentReceipts } from "@/lib/billing/owner-recorded-payment-receipts";
@@ -115,8 +116,9 @@ async function downloadReceiptSet(
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const origin = request.headers.get("origin");
+  if (!origin || origin !== getRequiredAppOrigin()) return refuse(403, "Open the client's receipts in Hone.");
   const url = new URL(request.url);
-  if (request.headers.get("origin") !== url.origin) return refuse(403, "Open the client's receipts in Hone.");
 
   let identity: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>;
   try {

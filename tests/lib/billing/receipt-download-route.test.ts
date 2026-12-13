@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { type RecordedPaymentDetails } from "@/lib/billing/recorded-payment-receipt";
@@ -50,14 +50,19 @@ const post = (attempts: string[], origin = "https://hone.example.test") => {
   for (const id of attempts) body.append("attempt", id);
   return submit(body, origin);
 };
-const submit = (body: URLSearchParams, origin = "https://hone.example.test") => POST(
-  new Request("https://hone.example.test" + selectedReceiptDownloadHref(clientId, studioId), {
-    method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body,
+const appOrigin = "https://hone.example.test";
+const submit = (body: URLSearchParams, origin: string | null = appOrigin, routingOrigin = appOrigin) => POST(
+  new Request(routingOrigin + selectedReceiptDownloadHref(clientId, studioId), {
+    method: "POST", headers: {
+      ...(origin === null ? {} : { origin }),
+      "content-type": "application/x-www-form-urlencoded",
+    }, body,
   }), { params: Promise.resolve({ id: clientId }) },
 );
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", appOrigin);
   mocks.identity.mockResolvedValue({ practitioner: { role: "owner" }, studio: { id: studioId, timezone: "America/Toronto" } });
   mocks.load.mockResolvedValue({ ok: false, reason: "not_viewable" });
   mocks.recordedRows.mockResolvedValue({ ok: true, rows: [] });
@@ -66,6 +71,8 @@ beforeEach(() => {
     studioName: "Example Studio", studioContactEmail: null, clientName: "Example Client", documentClientName: null,
   } });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("owner card receipt downloads", () => {
   it("returns a private PDF through the existing receipt loader and renderer", async () => {
@@ -145,8 +152,26 @@ describe("selected card receipts", () => {
     expect(response.headers.get("content-disposition")).toBeNull();
   });
 
-  it("refuses a cross-origin request before opening a session", async () => {
-    expect((await post([attemptId], "https://other.example.test")).status).toBe(403);
+  it("accepts the configured app origin when Next supplies a synthetic request URL", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "http://127.0.0.1:3111/");
+    mocks.load.mockResolvedValue(receipt(attemptId, 7500));
+    const result = await submit(new URLSearchParams({ attempt: attemptId }), "http://127.0.0.1:3111", "http://n");
+    expect(result.status).toBe(200);
+    expect(result.headers.get("content-type")).toBe("application/pdf");
+    expect(mocks.identity).toHaveBeenCalledWith({ pageStudioId: studioId });
+  });
+
+  it("accepts the Vercel preview origin when the app origin is unset", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", undefined);
+    vi.stubEnv("VERCEL_URL", "preview.example.test");
+    mocks.load.mockResolvedValue(receipt(attemptId, 7500));
+    const result = await submit(new URLSearchParams({ attempt: attemptId }), "https://preview.example.test", "http://n");
+    expect(result.status).toBe(200);
+  });
+
+  it.each([null, "null", "https://other.example.test", "http://n"])("refuses an Origin of %s before opening a session", async (origin) => {
+    const result = await submit(new URLSearchParams({ attempt: attemptId }), origin, "http://n");
+    expect(result.status).toBe(403);
     expect(mocks.identity).not.toHaveBeenCalled();
     expect(mocks.load).not.toHaveBeenCalled();
   });
