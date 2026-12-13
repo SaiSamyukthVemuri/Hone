@@ -33,13 +33,11 @@ function expectNoStoredName(html: string) {
 }
 
 describe("preferred name only: the /clients directory", () => {
-  it("shows Mia Bern with MB initials, no Name on file caption and no empty-contact placeholder", () => {
+  it("shows Mia Bern with MB initials and no Name on file caption", () => {
     const html = directoryHtml("");
     expect(html).toContain(PREFERRED);
     expect(html).toMatch(/data-testid="client-row-initials"[^>]*>MB</);
     expect(html).not.toContain("Name on file");
-    expect(html).not.toContain("No contact on file");
-    expect(html).not.toContain("Contact: ");
     expectNoStoredName(html);
   });
   it("a search for the stored name finds the client (HON-58) and still shows only the preferred name", () => {

@@ -228,13 +228,12 @@ function DirectoryRowView({
               {row.displayName}
             </PendingLink>
             {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}
-            {(row.email || row.phone) && (
-              <div className="text-xs text-neutral-500 [overflow-wrap:anywhere] dark:text-neutral-400">
-                <span className="sr-only">Contact: </span>
-                {row.email && <div>{row.email}</div>}
-                {row.phone && <div>{row.phone}</div>}
-              </div>
-            )}
+            <div className="text-xs text-neutral-500 [overflow-wrap:anywhere] dark:text-neutral-400">
+              <span className="sr-only">Contact: </span>
+              {row.email && <div>{row.email}</div>}
+              {row.phone && <div>{row.phone}</div>}
+              {!row.email && !row.phone && "No contact on file"}
+            </div>
           </div>
         </div>
         {archived ? (
