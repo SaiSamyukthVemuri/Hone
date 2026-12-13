@@ -1,5 +1,6 @@
 "use client";
 
+import { useChartingView } from "@/components/charting-view-context";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
 import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
@@ -114,7 +115,13 @@ export function SessionBlocksView({
   probeLotInventory = [],
   autoEditBlockId = null,
 }: Props) {
-  const [adding, setAdding] = useState(false);
+  const view = useChartingView();
+  const [adding, setAdding] = useState(() => view === "new" && blocks.length === 0);
+  const [seenView, setSeenView] = useState(view);
+  if (seenView !== view) {
+    setSeenView(view);
+    if (view === "new" && blocks.length === 0) setAdding(true);
+  }
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
   const pendingConversions = pendingMultiplexConversions(blocks);
 

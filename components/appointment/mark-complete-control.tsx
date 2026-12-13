@@ -16,6 +16,8 @@ export type MarkAppointmentCompleteControlProps = {
   notStartedHint?: string;
   block?: boolean;
   buttonClassName?: string;
+  label?: string;
+  testId?: string;
   checkout?: {
     visitLabel?: string;
     confirmLabel?: string;
@@ -33,6 +35,8 @@ export function MarkAppointmentCompleteControl({
   block = false,
   checkout,
   buttonClassName,
+  label,
+  testId = "mark-appointment-complete",
 }: MarkAppointmentCompleteControlProps) {
   const reasonId = useId();
   const router = useRouter();
@@ -92,7 +96,7 @@ export function MarkAppointmentCompleteControl({
     <div className={block ? "flex w-full flex-col gap-2" : "flex flex-col gap-2"}>
       <button
         type="button"
-        data-testid="mark-appointment-complete"
+        data-testid={testId}
         disabled={pending || !canComplete}
         aria-describedby={!canComplete ? reasonId : undefined}
         onClick={openConfirm}
@@ -108,7 +112,7 @@ export function MarkAppointmentCompleteControl({
           }`
         }
       >
-        {checkout ? "Checkout" : "Mark completed"}
+        {checkout ? "Checkout" : label ?? "Mark completed"}
       </button>
       {!canComplete && (
         <p id={reasonId} data-testid="mark-complete-not-started" className="text-xs text-neutral-500">
@@ -124,7 +128,7 @@ export function MarkAppointmentCompleteControl({
         description={checkout?.choices
           ? "Finish the visit to review payment. You’ll confirm the amount before the client is charged."
           : COMPLETE_CONFIRM_MESSAGE}
-        confirmLabel={checkout ? checkout.confirmLabel ?? "Finish visit" : "Mark completed"}
+        confirmLabel={checkout ? checkout.confirmLabel ?? "Finish visit" : label ?? "Mark completed"}
         busyLabel="Marking completed…"
         pending={pending}
         error={confirming ? error : null}
