@@ -11,9 +11,11 @@ describe("the client page treats a failed draft read as unavailable, not as no d
     expect(page).toMatch(/const draftsUnavailable = noteDraftLoad\.status === "unavailable"/);
     expect(page).toMatch(/const noteDrafts = noteDraftLoad\.status === "ok" \? noteDraftLoad\.drafts : \[\]/);
   });
-  it("both the notes section and the budget card get the flag AND no draftActions while it is set", () => {
+  it("the notes section and the budget card get the flag; they and the Skin & hair section get no draftActions while it is set", () => {
     expect(page.match(/draftsUnavailable=\{draftsUnavailable\}/g)?.length).toBe(2);
-    expect(page.match(/noteDraftsEnabledFor\(studio\.id\) && !draftsUnavailable \?/g)?.length).toBe(2);
+    expect(page.match(/noteDraftsEnabledFor\(studio\.id\) && !draftsUnavailable \?/g)?.length).toBe(3);
+    const skin = page.slice(page.indexOf('data-testid="notes-skin-hair"'), page.indexOf("lead={{ skin_hair_analysis"));
+    expect(skin).toMatch(/draftActions=\{noteDraftsEnabledFor\(studio\.id\) && !draftsUnavailable \? /);
   });
 });
 

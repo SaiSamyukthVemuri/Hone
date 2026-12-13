@@ -101,11 +101,18 @@ describe("the profile page asks for the scope per viewer, and card authorization
     expect(page).toMatch(/getLatestSignaturesForPractitionerView\(studio\.id, client\.id, \{ includeCardAuthorization: isOwner \}\)/);
   });
   it("the card-authorization derivation lives only inside the owner Billing block", () => {
-    const at = page.indexOf('t.form_type === "card_authorization"');
+    // The derivation moved into BillingTab, which page.tsx mounts once, inside the owner Billing block.
+    const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx", "utf8");
+    const at = tab.indexOf('t.form_type === "card_authorization"');
     expect(at).toBeGreaterThan(-1);
-    const billing = page.lastIndexOf('activeTab === "billing" && isOwner', at);
-    expect(billing).toBeGreaterThan(-1);
-    expect(page.indexOf('t.form_type === "card_authorization"', at + 1)).toBe(-1);
+    expect(tab.indexOf('t.form_type === "card_authorization"', at + 1)).toBe(-1);
+    expect(page).not.toContain('"card_authorization"');
+    const mount = page.indexOf("<BillingTab");
+    expect(mount).toBeGreaterThan(-1);
+    expect(page.indexOf("<BillingTab", mount + 1)).toBe(-1);
+    const block = page.lastIndexOf('{activeTab === "billing" && isOwner && (', mount);
+    expect(block).toBeGreaterThan(-1);
+    expect(page.slice(block, mount)).not.toMatch(/\n      \{activeTab === "/);
   });
 });
 describe("an undefined scope at runtime fails closed (Privacy H-1)", () => {

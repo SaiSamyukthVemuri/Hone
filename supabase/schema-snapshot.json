@@ -3,7 +3,7 @@
   "migrations": {
     "count": 326,
     "last": "0476_waitlist_texts_agreement_sender.sql",
-    "sha256": "fc7bd8f595be0587e3d8d0c8dfb029c26a46e5dc9cd5276b9e68592de165650c"
+    "sha256": "82247cc8a0ce1d1b653afd16ae4207222583e7f66de9002f180e060ccd207ffc"
   },
   "public": {
     "tables": [

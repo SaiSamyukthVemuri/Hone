@@ -34,9 +34,10 @@ async function render(
   startsAt?: string,
   paymentState: AppointmentPaymentState = "chargeable",
   dashboardCardOnFile?: CardOnFileStatus | null,
+  dashboardChartOpenable?: boolean,
 ) {
   await act(async () => root.render(
-    createElement(AppointmentCheckoutCell, { appointmentId, status, paymentState, dashboardStartsAt: startsAt, dashboardCardOnFile }),
+    createElement(AppointmentCheckoutCell, { appointmentId, status, paymentState, dashboardStartsAt: startsAt, dashboardCardOnFile, dashboardChartOpenable }),
   ));
 }
 function button(label: string) {
@@ -152,6 +153,31 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("Could not complete.");
     expect(refresh).not.toHaveBeenCalled();
     expect(checkout()).toBeNull();
+  });
+  it("HON-11: the owner's own uncharted visit offers the saved card, preselected, with no chart requirement", async () => {
+    await render("confirmed", past, "no_session", "card_on_file", true);
+    await click("Checkout");
+    expect(button("Stripe").disabled).toBe(false);
+    expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).not.toContain("treatment chart");
+    expect(button("Finish visit and review card charge").disabled).toBe(false);
+  });
+  it("HON-11: another practitioner's or an unassigned uncharted visit keeps today's rule: no card, chart wording, nothing completed", async () => {
+    complete.mockResolvedValue({ ok: true });
+    await render("confirmed", past, "no_session", "card_on_file", false);
+    await click("Checkout");
+    expect(button("Stripe").disabled).toBe(true);
+    expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
+    expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    expect([...host.querySelectorAll("button")].some(b => b.textContent?.startsWith("Finish visit and review card charge"))).toBe(false);
+    expect(complete).not.toHaveBeenCalled();
+  });
+  it("HON-11: the fresh read decides chart openability, so a visit reassigned away while the page was open loses the card", async () => {
+    loadState.mockResolvedValue({ paymentState: "no_session", cardOnFile: "card_on_file", chartOpenable: false });
+    await render("confirmed", past, "no_session", "card_on_file", true);
+    await click("Checkout");
+    expect(button("Stripe").disabled).toBe(true);
+    expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
   });
   it.each([
     ["chargeable", "no_card", "no saved card"],
