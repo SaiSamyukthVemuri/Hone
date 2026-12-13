@@ -7,7 +7,7 @@ test("owner books an out-of-hours appointment from the client page", async ({ pa
   const { clientId } = await seedE2eClient(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /\+ Book appointment/i }).click();
+  await page.getByRole("button", { name: /^Book appointment$/i }).click();
   const overrideToggle = page.getByLabel(/Book outside your normal availability/i);
   await expect(overrideToggle).toBeVisible({ timeout: 20_000 });
   await overrideToggle.check();

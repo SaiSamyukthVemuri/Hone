@@ -3,6 +3,7 @@ import {
   getPractitionersForStudio,
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
+import { clientDisplayName } from "@/lib/clients/identity";
 import {
   getActiveServices,
   getAppointmentsForRange,
@@ -244,6 +245,7 @@ export default async function CalendarPage({
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
+    preferred_name: c.preferred_name ?? null,
     email: c.email,
     phone: c.phone,
     pronouns: c.pronouns,
@@ -330,7 +332,7 @@ export default async function CalendarPage({
       ownFirstId={isOwner ? null : practitioner.id}
       insights={insights}
       findTime={{ services: findTimeServices(services), isOwner, timeFormat, hasDayView: hasDayViewForStudio,
-        rebookId: params.rebook, rebook: rebookSource, clientName: drawerClients.find((c) => c.id === rebookSource?.clientId)?.name }}
+        rebookId: params.rebook, rebook: rebookSource, clientName: displayNameOf(drawerClients.find((c) => c.id === rebookSource?.clientId)) }}
     >
     <div className="flex flex-col gap-6">
       <CalendarToolbar
@@ -774,6 +776,7 @@ async function renderTeamDayView(opts: {
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
+    preferred_name: c.preferred_name ?? null,
     email: c.email,
     phone: c.phone,
     pronouns: c.pronouns,
@@ -799,7 +802,7 @@ async function renderTeamDayView(opts: {
       ownFirstId={isOwner ? null : practitioner.id}
       insights={insights}
       findTime={{ services: findTimeServices(services), isOwner, timeFormat, hasDayView: true,
-        rebookId: opts.rebookId, rebook: rebookSource, clientName: drawerClients.find((c) => c.id === rebookSource?.clientId)?.name }}
+        rebookId: opts.rebookId, rebook: rebookSource, clientName: displayNameOf(drawerClients.find((c) => c.id === rebookSource?.clientId)) }}
     >
     <div className="flex flex-col gap-6">
       <CalendarToolbar
@@ -1002,4 +1005,8 @@ function TeamDayColumnHeader({
       </div>
     </div>
   );
+}
+
+function displayNameOf(client: { name: string; preferred_name: string | null } | undefined): string | undefined {
+  return client ? clientDisplayName(client) : undefined;
 }

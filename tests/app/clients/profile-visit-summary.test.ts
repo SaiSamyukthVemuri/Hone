@@ -29,10 +29,10 @@ describe("three distinct values, none replacing another", () => {
       lastChartedSessionId: "s1",
       next: { id: "a10", at: "2026-11-12T15:00:00Z" },
     });
-    expect(cell(out, "profile-last-visit")).toContain("October 30, 2026");
-    expect(cell(out, "profile-last-charted-treatment")).toContain("October 20, 2026");
-    expect(cell(out, "profile-next-appointment")).toContain("November 12, 2026");
-    expect(cell(out, "profile-last-visit")).not.toContain("October 20");
+    expect(cell(out, "profile-last-visit")).toContain("Oct 30, 2026");
+    expect(cell(out, "profile-last-charted-treatment")).toContain("Oct 20, 2026");
+    expect(cell(out, "profile-next-appointment")).toContain("Nov 12, 2026");
+    expect(cell(out, "profile-last-visit")).not.toContain("Oct 20");
   });
 });
 describe("the fourth cell counts charted sessions", () => {
@@ -55,8 +55,8 @@ describe("an unavailable charted-treatment read is not an empty one", () => {
     const out = html({ lastChartedUnavailable: true, next: { id: "a10", at: "2026-11-12T15:00:00Z" } });
     expect(cell(out, "profile-last-charted-treatment")).toContain("Unavailable");
     expect(cell(out, "profile-last-charted-treatment")).not.toContain("Not recorded");
-    expect(cell(out, "profile-last-visit")).toContain("No visit recorded in Hone");
-    expect(cell(out, "profile-next-appointment")).toContain("November 12, 2026");
+    expect(out.split('data-testid="profile-last-visit"')[1]!.split("profile-last-charted")[0]).toContain("No visit recorded in Hone");
+    expect(cell(out, "profile-next-appointment")).toContain("Nov 12, 2026");
   });
   it("the page passes the clinical-history flag", () => {
     const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
@@ -68,17 +68,18 @@ describe("dates are STUDIO time, not the viewer's clock", () => {
     const at = "2026-10-31T03:30:00Z";
     const toronto = html({ lastVisit: { kind: "session", id: "s1", at }, timezone: "America/Toronto" });
     const tokyo = html({ lastVisit: { kind: "session", id: "s1", at }, timezone: "Asia/Tokyo" });
-    expect(cell(toronto, "profile-last-visit")).toContain("October 30, 2026");
-    expect(cell(toronto, "profile-last-visit")).toContain("11:30 PM");
-    expect(cell(tokyo, "profile-last-visit")).toContain("October 31, 2026");
+    expect(cell(toronto, "profile-last-visit")).toContain("Oct 30, 2026");
+    expect(toronto.split('data-testid="profile-last-visit"')[1]!.split("profile-last-charted")[0]).toContain("11:30 PM");
+    expect(cell(tokyo, "profile-last-visit")).toContain("Oct 31, 2026");
   });
 });
-describe("the page wires the visits read once, for Overview only, and nothing is written", () => {
-  it("one bounded read, gated to Overview, one shared instant", async () => {
+describe("the page wires the visits read once, for the shared header on every tab, and nothing is written", () => {
+  it("one bounded read, ungated (the stats sit above the tabs), one shared instant", async () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
     expect((page.match(/getOverviewVisitAppointments\(/g) ?? []).length).toBe(1);
-    expect(page).toMatch(/isOverview\s*\?\s*getOverviewVisitAppointments\(/);
+    expect(page).not.toMatch(/\?\s*getOverviewVisitAppointments\(/);
+    expect(page.indexOf("<VisitSummary")).toBeLessThan(page.indexOf("<ProfileTabBar"));
     expect(page).toContain("const visitNowMs = Date.now();");
     const src = readFileSync("lib/clients/profile-appointments.ts", "utf8");
     expect(src).not.toMatch(/\.(insert|update|delete|upsert|rpc)\(/);

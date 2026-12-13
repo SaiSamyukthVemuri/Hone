@@ -150,20 +150,11 @@ describe("a self-serve studio's booking page in search", () => {
     expect(await metadata("willow")).toEqual({});
   });
 
-  it("Codex P2: a paid studio with no review row (provisioned before 0437) is noindex, found by its paid welcome row", async () => {
+  it("an operator-made studio with no review row is indexable, without reading the welcome table the service role cannot read", async () => {
     S.review = { data: null, error: null };
-    S.welcome = { data: [{ studio_id: "studio-paid" }], error: null };
-    expect(await metadata("studio-paid")).toEqual({ robots: { index: false, follow: false } });
-    expect(S.welcomeQuery).toEqual([
-      ["studios.slug", "studio-paid"],
-      ["source", "paid"],
-    ]);
-  });
-
-  it("fails closed to noindex when a missing review row's paid-welcome check cannot be read", async () => {
-    S.review = { data: null, error: null };
-    S.welcome = { data: null, error: { code: "XX000" } };
-    expect(await metadata("studio-x")).toEqual({ robots: { index: false, follow: false } });
+    S.welcome = { data: null, error: { code: "42501" } };
+    expect(await metadata("willow")).toEqual({});
+    expect(S.welcomeQuery).toEqual([]);
   });
 
   it("fails closed to noindex when the review cannot be read", async () => {
