@@ -14,6 +14,14 @@ const first = "33333333-3333-4333-8333-333333333333";
 const second = "aaaaaaaa-4444-4444-8444-444444444444";
 const scope = { viewer: { role: "owner" }, studioId, clientId, attemptIds: [first, second] };
 const cardId = "55555555-5555-4555-8555-555555555555";
+const appointmentId = "66666666-6666-4666-8666-666666666666";
+const billId = "77777777-7777-4777-8777-777777777777";
+const taxSettingsId = "88888888-8888-4888-8888-888888888888";
+const assessed = { tax_settings_id: taxSettingsId, tax_date: "2024-12-10" };
+const bill = {
+  id: billId, studio_id: studioId, appointment_id: appointmentId, total_cents: 10000, currency: "usd",
+  ...assessed, subtotal_cents: 9000, tax_cents: 1000,
+};
 const paid = (id: string, amount: number, currency: string) => ({
   id, studio_id: studioId, client_id: clientId, client_payment_method_id: cardId, charge_reason: "session_payment",
   stripe_livemode: true, stripe_payment_intent_id: `pi_${id}`, stripe_charge_id: null, status: "succeeded",
@@ -26,7 +34,10 @@ const paid = (id: string, amount: number, currency: string) => ({
   receipt_refunds: [] as { id: string; currency: string; amount_cents: number; status: string }[],
   open_refund_reviews: [] as { id: string }[],
 });
-let attempts: ReturnType<typeof paid>[];
+let attempts: (ReturnType<typeof paid> & {
+  tax_settings_id?: string; tax_date?: string; subtotal_cents?: number; tax_cents?: number;
+  visit_bill_id?: string; receipt_bill?: typeof bill | null; appointment_id?: string;
+})[];
 let reads: { realm: string; table: string; filters: Record<string, unknown> }[];
 
 function from(realm: string, table: string) {
@@ -71,12 +82,38 @@ describe("owner receipt collection documents", () => {
     expect(result.documents.every((doc) => doc.greeting === "Hi Avery," && doc.detailRows.some((row) => row.value === "Legal Example" && row.label === "Client"))).toBe(true);
     expect(result.documents.every((doc) => doc.detailRows.some((row) => row.value === "Card ending in 1234"))).toBe(true);
     expect(reads.filter((r) => r.table === "payment_charge_attempts")).toEqual([
-      { realm: "signed-in", table: "payment_charge_attempts", filters: { studio_id: studioId, client_id: clientId, id: [first, second] } },
+      { realm: "signed-in", table: "payment_charge_attempts", filters: {
+        studio_id: studioId, client_id: clientId, "receipt_bill.studio_id": studioId, id: [first, second],
+      } },
     ]);
     expect(reads.filter((r) => r.table === "client_payment_methods")).toEqual([
       { realm: "admin", table: "client_payment_methods", filters: { studio_id: studioId, client_id: clientId, stripe_livemode: true, id: [cardId] } },
     ]);
     for (const table of ["clients", "studios", "client_legal_identities"]) expect(reads.filter((r) => r.table === table)).toHaveLength(1);
+  });
+
+  it("renders charge and original visit tax snapshots per payment with no tax allocation across tenders", async () => {
+    attempts = [
+      { ...attempts[0]!, visit_bill_id: billId, appointment_id: appointmentId, receipt_bill: bill },
+      { ...attempts[1]!, ...assessed, subtotal_cents: 12500, tax_cents: 0 },
+    ];
+    const result = await loadPaymentReceiptCollectionView(scope);
+    if (!result.ok) throw new Error(result.reason);
+    const rows = result.documents.map((doc) => Object.fromEntries(doc.detailRows.map((row) => [row.label, row.value])));
+    expect(rows[0]).toMatchObject({ Amount: "$125.00 CAD", Subtotal: "$125.00 CAD", Tax: "$0.00 CAD" });
+    expect(rows[1]).toMatchObject({
+      Amount: "$45.00 USD", "Original visit total": "$100.00 USD", "Visit subtotal": "$90.00 USD", "Visit tax": "$10.00 USD",
+    });
+    expect(rows[1]).not.toHaveProperty("Tax");
+    expect(reads.map((read) => read.table)).not.toContain("sale_tax_lines");
+  });
+
+  it("refuses the whole collection if an original visit bill does not belong to the payment", async () => {
+    attempts[0] = {
+      ...attempts[0]!, visit_bill_id: billId, appointment_id: appointmentId,
+      receipt_bill: { ...bill, studio_id: first },
+    };
+    expect(await loadPaymentReceiptCollectionView(scope)).toEqual({ ok: false, reason: "not_viewable" });
   });
 
   it("uses the same refund evidence for every document in a collection", async () => {

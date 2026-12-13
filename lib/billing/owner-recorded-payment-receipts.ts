@@ -303,9 +303,12 @@ export async function loadOwnerRecordedPaymentCollection(
 }
 
 export async function loadOwnerRecordedPaymentReceipts(
-  args: Scope & { period: ReceiptPeriod; studioTimezone: string },
+  args: Scope & { period: ReceiptPeriod; studioTimezone: string; appointmentIds?: readonly string[] },
 ): Promise<ListRead> {
-  if (!isOwnerScope(args)) return { ok: false, reason: "not_authorized" };
+  const { appointmentIds } = args;
+  if (!isOwnerScope(args) || (appointmentIds && (!appointmentIds.length || !appointmentIds.every(isReceiptRouteId)))) {
+    return { ok: false, reason: "not_authorized" };
+  }
   try {
     const supabase = await createClient();
     const period = args.period;
@@ -314,6 +317,7 @@ export async function loadOwnerRecordedPaymentReceipts(
       const dateColumn = source === "settlement" ? "recorded_at" : "confirmed_at";
       const read = (withCount = false) => {
         let query = paymentQuery(supabase, args, source, { count: withCount });
+        if (appointmentIds) query = query.in("appointment_id", appointmentIds);
         if ("startLocal" in period) {
           query = query.gte(dateColumn, `${addDays(period.startLocal, -1)}T00:00:00Z`)
             .lt(dateColumn, `${addDays(period.endLocalExclusive, 1)}T00:00:00Z`);

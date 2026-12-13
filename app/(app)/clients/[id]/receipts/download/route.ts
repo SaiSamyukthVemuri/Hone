@@ -4,7 +4,7 @@ import { loadOwnerRecordedPaymentCollection, loadOwnerRecordedPaymentReceipts } 
 import { buildRecordedPaymentReceiptDocument, type RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
 import { type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { loadOwnerCardReceipts } from "@/lib/billing/owner-card-receipts";
-import { describeReceiptPeriodDownload, PERIOD_RECEIPT_PDF_MAX_BYTES, PERIOD_RECEIPT_PDF_MAX_RECEIPTS, resolveReceiptPeriod } from "@/lib/billing/receipt-period";
+import { describeReceiptPeriodDownload, PERIOD_RECEIPT_PDF_MAX_BYTES, PERIOD_RECEIPT_PDF_MAX_RECEIPTS, resolveReceiptPeriod, type ReceiptPeriod } from "@/lib/billing/receipt-period";
 import { loadPaymentReceiptCollectionView, loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
 import { renderReceiptCollectionPdf } from "@/lib/billing/receipt-pdf";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
@@ -66,13 +66,29 @@ async function downloadReceiptPeriod(form: FormData, scope: OwnerScope & { studi
   const descriptor = describeReceiptPeriodDownload(period);
   if (!descriptor) return refuse(400, "Choose a month, year, custom dates or full history to download.");
 
+  return downloadReceiptSet(scope, period, descriptor.label);
+}
+
+async function downloadReceiptSet(
+  scope: OwnerScope & { studioTimezone: string },
+  period: ReceiptPeriod,
+  label: string,
+  appointmentIds?: readonly string[],
+): Promise<Response> {
+  const criteria = appointmentIds ? { ...scope, period, appointmentIds } : { ...scope, period };
   const [cards, recorded] = await Promise.all([
-    loadOwnerCardReceipts({ ...scope, period }),
-    loadOwnerRecordedPaymentReceipts({ ...scope, period }),
+    loadOwnerCardReceipts(criteria),
+    loadOwnerRecordedPaymentReceipts(criteria),
   ]);
   if (!cards.ok || !recorded.ok) {
     if ((!cards.ok && cards.reason === "too_many") || (!recorded.ok && recorded.reason === "too_many")) return refuse(413, SHORTER_PERIOD);
     return refuse(503, "The complete set of receipts could not be read. Try again.");
+  }
+  if (appointmentIds) {
+    const visitIds = new Set([...cards.rows.map((row) => row.appointment_id), ...recorded.rows.map((row) => row.appointmentId)]);
+    if (appointmentIds.some((id) => !visitIds.has(id))) {
+      return refuse(404, "One or more selected visits have no available receipts.");
+    }
   }
   const count = cards.rows.length + recorded.rows.length;
   if (!count) return refuse(404, "No payment receipts are available for this period.");
@@ -93,9 +109,9 @@ async function downloadReceiptPeriod(form: FormData, scope: OwnerScope & { studi
     return day < period.startLocal || day >= period.endLocalExclusive;
   })) return refuse(503, "The receipts changed. Reopen this period and try again.");
 
-  const pdf = await renderReceiptCollectionPdf(documents, `Payment receipts | ${descriptor.label}`);
+  const pdf = await renderReceiptCollectionPdf(documents, `Payment receipts | ${label}`);
   if (pdf.byteLength > PERIOD_RECEIPT_PDF_MAX_BYTES) return refuse(413, SHORTER_PERIOD);
-  return pdfResponse(pdf, "period-payment-receipts.pdf");
+  return pdfResponse(pdf, appointmentIds ? "visit-payment-receipts.pdf" : "period-payment-receipts.pdf");
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -132,12 +148,25 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const scope = { viewer: { role: practitioner.role }, studioId: studio.id, clientId: id };
   const selection = form.getAll("attempt");
   const recordedFields = form.getAll("recorded");
+  const visits = form.getAll("visit");
   if (form.has("receipt_period")) {
-    if (selection.length || recordedFields.length) return refuse(400, "Choose either a receipt period or specific receipts.");
+    if (selection.length || recordedFields.length || visits.length) return refuse(400, "Choose one way to select receipts.");
     try {
       return await downloadReceiptPeriod(form, { ...scope, studioTimezone: studio.timezone });
     } catch (error) {
       console.error(JSON.stringify({ event: "owner_receipt_period_download_failed", code: dbErrorCode(error) }));
+      return refuse(503, "The receipts could not be prepared. Try again.");
+    }
+  }
+  if (visits.length) {
+    if (selection.length || recordedFields.length || visits.length > 10 || !visits.every(isReceiptRouteId)) {
+      return refuse(400, "Select one to ten visits to download.");
+    }
+    const ids = [...new Set(visits.map((visit) => visit.toLowerCase()))];
+    try {
+      return await downloadReceiptSet({ ...scope, studioTimezone: studio.timezone }, { kind: "history" }, "Selected visits", ids);
+    } catch (error) {
+      console.error(JSON.stringify({ event: "owner_visit_receipt_download_failed", code: dbErrorCode(error) }));
       return refuse(503, "The receipts could not be prepared. Try again.");
     }
   }

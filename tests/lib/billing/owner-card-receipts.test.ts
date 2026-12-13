@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(), from: vi.fn(), select: vi.fn(), eq: vi.fn(),
-  not: vi.fn(), neq: vi.fn(), gte: vi.fn(), lt: vi.fn(), order: vi.fn(), limit: vi.fn(), range: vi.fn(),
+  not: vi.fn(), in: vi.fn(), neq: vi.fn(), gte: vi.fn(), lt: vi.fn(), order: vi.fn(), limit: vi.fn(), range: vi.fn(),
   recorded: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -19,15 +19,17 @@ const studioId = "10000000-0000-4000-8000-000000000001";
 const clientId = "20000000-0000-4000-8000-000000000002";
 const attemptId = "30000000-0000-4000-8000-000000000003";
 const owner = { viewer: { role: "owner" }, studioId, clientId };
+const visitId = "40000000-0000-4000-8000-000000000004";
 const chargedAt = "2026-12-13T01:00:00.000Z";
 const recordedRow = {
-  id: attemptId, source: "visit_external_payment", method: "paid_e_transfer", amountCents: 5000,
+  id: attemptId, appointmentId: visitId, source: "visit_external_payment", method: "paid_e_transfer", amountCents: 5000,
   currency: "cad", recordedAt: chargedAt, confirmedAt: "2026-12-13T19:00:00.000Z",
 };
 const loadArgs = { ...owner, studioTimezone: "UTC", period: { kind: "recent" as const } };
 const renderArgs = { ...owner, studioTimezone: "UTC", params: {}, filterAction: `/clients/${clientId}`, navigation: { tab: "billing" } };
 const receiptRows = (length: number): ReceiptListRow[] => Array.from({ length }, (_, i) => ({
   id: `30000000-0000-4000-8000-${String(length - i).padStart(12, "0")}`,
+  appointment_id: visitId,
   charge_reason: "session_payment",
   amount_cents: 2_500,
   currency: "cad",
@@ -37,12 +39,12 @@ const receiptRows = (length: number): ReceiptListRow[] => Array.from({ length },
 beforeEach(() => {
   vi.resetAllMocks();
   const query = {
-    select: mocks.select, eq: mocks.eq, not: mocks.not, neq: mocks.neq, gte: mocks.gte, lt: mocks.lt,
+    select: mocks.select, eq: mocks.eq, in: mocks.in, not: mocks.not, neq: mocks.neq, gte: mocks.gte, lt: mocks.lt,
     order: mocks.order, limit: mocks.limit, range: mocks.range,
   };
   mocks.createClient.mockResolvedValue({ from: mocks.from });
   mocks.from.mockReturnValue(query);
-  for (const step of [mocks.select, mocks.eq, mocks.not, mocks.neq, mocks.gte, mocks.lt, mocks.order]) step.mockReturnValue(query);
+  for (const step of [mocks.select, mocks.eq, mocks.in, mocks.not, mocks.neq, mocks.gte, mocks.lt, mocks.order]) step.mockReturnValue(query);
   mocks.limit.mockResolvedValue({ data: [], error: null });
   mocks.recorded.mockResolvedValue({ ok: true, rows: [] });
 });
@@ -60,7 +62,7 @@ describe("owner card receipt list", () => {
   it("requests only the newest 10 eligible charges scoped to the studio and client", async () => {
     expect(await loadOwnerCardReceipts(loadArgs)).toEqual({ ok: true, rows: [] });
     expect(mocks.from).toHaveBeenCalledWith("payment_charge_attempts");
-    expect(mocks.select).toHaveBeenCalledWith("id, charge_reason, amount_cents, currency, charged_at", undefined);
+    expect(mocks.select).toHaveBeenCalledWith("id, appointment_id, charge_reason, amount_cents, currency, charged_at", undefined);
     expect(mocks.eq.mock.calls).toEqual([
       ["studio_id", studioId], ["client_id", clientId], ["status", "succeeded"], ["stripe_livemode", true],
     ]);
@@ -111,6 +113,8 @@ describe("owner card receipt list", () => {
     expect(markup).toContain("Studio-recorded");
     expect(markup).toContain(`name="recorded" value="visit_external_payment:${attemptId}"`);
     expect(markup).toContain(`name="attempt" value="${attemptId}"`);
+    expect(markup.match(new RegExp(`name="visit" value="${visitId}"`, "g"))).toHaveLength(1);
+    expect(markup).toContain("Download visit receipts");
     expect(markup).toContain(`href="/clients/${clientId}/receipts/recorded/visit_external_payment/${attemptId}/download?page_studio=${studioId}"`);
     expect(markup).toContain("Download PDF for E-transfer, $50.00 CAD, Dec 13, 2026");
   });

@@ -35,6 +35,7 @@ export async function OwnerCardReceipts({ studioTimezone, params, filterAction, 
   ]) : [null, null];
   const cardRows = cards?.ok ? cards.rows.map((row) => ({
     key: `attempt:${row.id}`,
+    visitId: row.appointment_id,
     name: "attempt",
     value: row.id,
     label: chargeReasonLabel(row.charge_reason),
@@ -45,6 +46,7 @@ export async function OwnerCardReceipts({ studioTimezone, params, filterAction, 
   })) : [];
   const recordedRows = recorded?.ok ? recorded.rows.map((row) => ({
     key: `${row.source}:${row.id}`,
+    visitId: row.appointmentId,
     name: "recorded",
     value: `${row.source}:${row.id}`,
     label: SETTLEMENT_ACTION_LABEL[row.method],
@@ -55,6 +57,10 @@ export async function OwnerCardReceipts({ studioTimezone, params, filterAction, 
   })) : [];
   const allRows = [...cardRows, ...recordedRows].sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.key.localeCompare(a.key));
   const rows = kind === "recent" ? allRows.slice(0, 10) : allRows;
+  const visits = new Map<string, string>();
+  for (const { visitId, date } of rows) {
+    if (visitId && !visits.has(visitId)) visits.set(visitId, date);
+  }
   const complete = cards?.ok && recorded?.ok;
   const periodDownload = resolved.ok && complete && rows.length > 0 ? describeReceiptPeriodDownload(resolved.period) : null;
   const dateFormat = new Intl.DateTimeFormat("en-CA", { dateStyle: "medium", timeZone: studioTimezone });
@@ -117,6 +123,25 @@ export async function OwnerCardReceipts({ studioTimezone, params, filterAction, 
       )}
       {complete && rows.length === 0 && (
         <p className="text-sm text-fg-muted">{kind === "recent" || kind === "history" ? "No receipts yet." : "No receipts in this period."}</p>
+      )}
+      {complete && visits.size > 0 && (
+        <details className="mb-4 border-y border-line py-2">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-fg">Download by visit</summary>
+          <form method="post" action={selectedReceiptDownloadHref(scope.clientId, scope.studioId)} className="pb-2">
+            <fieldset>
+              <legend className="text-sm text-fg-muted">Select up to 10 visits. Dates show the latest listed payment.</legend>
+              {[...visits].map(([visitId, date]) => (
+                <label key={visitId} className="flex min-h-11 items-center gap-3 text-sm">
+                  <input type="checkbox" name="visit" value={visitId} />
+                  <time dateTime={date}>{dateFormat.format(new Date(date))}</time>
+                </label>
+              ))}
+            </fieldset>
+            <button type="submit" className={buttonClasses({ variant: "secondary", className: "mt-3" })}>
+              Download visit receipts
+            </button>
+          </form>
+        </details>
       )}
       {rows.length > 0 && (
         <form method="post" action={selectedReceiptDownloadHref(scope.clientId, scope.studioId)}>

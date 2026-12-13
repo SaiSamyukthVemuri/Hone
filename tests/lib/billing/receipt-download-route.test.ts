@@ -231,6 +231,29 @@ describe("period-wide card receipts", () => {
     expect(mocks.recordedIdentity).not.toHaveBeenCalled();
   });
 
+  it("downloads every verified part of a selected visit across payment dates", async () => {
+    const visitId = recordedPayment.appointmentId;
+    mocks.periodRows.mockResolvedValueOnce({ ok: true, rows: [{ id: attemptId, appointment_id: visitId }] });
+    mocks.collection.mockResolvedValueOnce({ ok: true, documents: [original] });
+    mocks.recordedRows.mockResolvedValueOnce({ ok: true, rows: [recordedPayment] });
+    const body = new URLSearchParams([["visit", visitId], ["visit", visitId.toUpperCase()]]);
+    const response = await submit(body);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="visit-payment-receipts.pdf"');
+    expect((await PDFDocument.load(await response.arrayBuffer())).getPageCount()).toBe(2);
+    for (const reader of [mocks.periodRows, mocks.recordedRows]) {
+      expect(reader).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ clientId, studioId, appointmentIds: [visitId], period: { kind: "history" } }));
+    }
+  });
+
+  it("refuses the whole selected visit set if any visit has no authorized payment", async () => {
+    mocks.periodRows.mockResolvedValueOnce({ ok: true, rows: [{ id: attemptId, appointment_id: attemptId }] });
+    const response = await submit(new URLSearchParams([["visit", attemptId], ["visit", secondAttemptId]]));
+    expect(response.status).toBe(404);
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect(mocks.collection).not.toHaveBeenCalled();
+  });
+
   it("refuses an unusually large rendered PDF before returning it", async () => {
     const render = vi.spyOn(pdfRenderer, "renderReceiptCollectionPdf").mockResolvedValue(new Uint8Array(4_000_001));
     try {

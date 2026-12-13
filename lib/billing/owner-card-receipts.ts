@@ -14,6 +14,7 @@ const MAX_ROWS = 10_000;
 
 export type ReceiptListRow = {
   id: string;
+  appointment_id: string | null;
   charge_reason: string | null;
   amount_cents: number;
   currency: string;
@@ -29,14 +30,16 @@ function readFailed(error: unknown): OwnerCardReceiptResult {
   return { ok: false, reason: "read_failed" };
 }
 
-export async function loadOwnerCardReceipts({ viewer, studioId, clientId, studioTimezone, period }: {
+export async function loadOwnerCardReceipts({ viewer, studioId, clientId, studioTimezone, period, appointmentIds }: {
   viewer: { role: string | null };
   studioId: string;
   clientId: string;
   studioTimezone: string;
   period: ReceiptPeriod;
+  appointmentIds?: readonly string[];
 }): Promise<OwnerCardReceiptResult> {
-  if (viewer.role !== "owner" || !isReceiptRouteId(studioId) || !isReceiptRouteId(clientId)) {
+  if (viewer.role !== "owner" || !isReceiptRouteId(studioId) || !isReceiptRouteId(clientId)
+    || (appointmentIds && (!appointmentIds.length || !appointmentIds.every(isReceiptRouteId)))) {
     return { ok: false, reason: "not_authorized" };
   }
 
@@ -46,7 +49,7 @@ export async function loadOwnerCardReceipts({ viewer, studioId, clientId, studio
     const read = (withCount = false) => {
       let query = supabase
         .from("payment_charge_attempts")
-        .select("id, charge_reason, amount_cents, currency, charged_at", withCount ? { count: "exact" } : undefined)
+        .select("id, appointment_id, charge_reason, amount_cents, currency, charged_at", withCount ? { count: "exact" } : undefined)
         .eq("studio_id", studioId)
         .eq("client_id", clientId)
         .eq("status", "succeeded")
@@ -54,6 +57,7 @@ export async function loadOwnerCardReceipts({ viewer, studioId, clientId, studio
         .not("stripe_payment_intent_id", "is", null)
         .neq("stripe_payment_intent_id", "")
         .not("charged_at", "is", null);
+      if (appointmentIds) query = query.in("appointment_id", appointmentIds);
       if ("startLocal" in period) {
         // Constraint: some zones change clocks at midnight, so apply exact local dates after the UTC read.
         query = query.gte("charged_at", `${addDays(period.startLocal, -1)}T00:00:00Z`)
