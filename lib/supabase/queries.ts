@@ -515,7 +515,7 @@ export async function getAppointmentsForClientProfile(
   const apptIds = appts.map((a) => a.id);
   const { data: rawSessions, error: sessErr } = await supabase
     .from("sessions")
-    .select("id, started_at, modality, appointment_id, electrolysis_entries(deleted_at), laser_entries(deleted_at)")
+    .select("id, started_at, modality, appointment_id, session_blocks(deleted_at), electrolysis_entries(deleted_at), laser_entries(deleted_at)")
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
     .in("appointment_id", apptIds)
@@ -531,6 +531,7 @@ export async function getAppointmentsForClientProfile(
     started_at: string;
     modality: Modality;
     appointment_id: string | null;
+    session_blocks?: Array<{ deleted_at: string | null }> | null;
     electrolysis_entries?: Array<{ deleted_at: string | null }> | null;
     laser_entries?: Array<{ deleted_at: string | null }> | null;
   }>;
@@ -538,20 +539,6 @@ export async function getAppointmentsForClientProfile(
     string,
     { id: string; started_at: string; modality: Modality; charted: boolean }
   >();
-  const linkedIds = sessions.filter((s) => s.appointment_id).map((s) => s.id);
-  let blockSessions = new Set<string>();
-  if (linkedIds.length > 0) {
-    const { data: blockRows, error: blockErr } = await supabase
-      .from("session_blocks")
-      .select("session_id")
-      .eq("studio_id", studioId)
-      .in("session_id", linkedIds)
-      .is("deleted_at", null);
-    if (blockErr) {
-      throw new Error(`Failed to load linked sessions: ${dbErrorCode(blockErr)}`);
-    }
-    blockSessions = new Set(((blockRows ?? []) as Array<{ session_id: string }>).map((b) => b.session_id));
-  }
   for (const s of sessions) {
     if (!s.appointment_id) continue;
     if (latestByAppointment.has(s.appointment_id)) continue;
@@ -559,7 +546,7 @@ export async function getAppointmentsForClientProfile(
       id: s.id,
       started_at: s.started_at,
       modality: s.modality,
-      charted: hasChartedContent(s, new Map([[s.id, blockSessions.has(s.id) ? [{ deleted_at: null }] : []]])),
+      charted: hasChartedContent(s, new Map([[s.id, s.session_blocks ?? []]])),
     });
   }
 

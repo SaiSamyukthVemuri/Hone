@@ -15,7 +15,7 @@ function fakeClient() {
       };
       q.select = (cols?: string) => {
         if (typeof cols === "string" && cols !== "*") {
-          for (const embed of ["electrolysis_entries", "laser_entries"]) {
+          for (const embed of ["session_blocks", "electrolysis_entries", "laser_entries"]) {
             if (!cols.includes(embed)) rows = rows.map((r) => { const { [embed]: _dropped, ...rest } = r; return rest; });
           }
         }
@@ -167,12 +167,11 @@ describe("the empty chart appears as Needs charting", () => {
       postcare_email_sent_at: null, postcare_email_send_attempts: 0, service: { name: "Treatment", modality: "electrolysis" } });
     db.tables = {
       appointments: [appointment("visit-empty"), appointment("visit-block"), appointment("visit-entry")],
-      session_blocks: [{ session_id: "chart-block" }],
     };
     db.rows = [
-      { id: "chart-empty", started_at: at(12), modality: "electrolysis", appointment_id: "visit-empty", electrolysis_entries: [], laser_entries: [] },
-      { id: "chart-block", started_at: at(12), modality: "electrolysis", appointment_id: "visit-block", electrolysis_entries: [], laser_entries: [] },
-      { id: "chart-entry", started_at: at(12), modality: "electrolysis", appointment_id: "visit-entry", electrolysis_entries: [{ deleted_at: null }], laser_entries: [] },
+      { id: "chart-empty", started_at: at(12), modality: "electrolysis", appointment_id: "visit-empty", session_blocks: [{ deleted_at: at(12) }], electrolysis_entries: [], laser_entries: [] },
+      { id: "chart-block", started_at: at(12), modality: "electrolysis", appointment_id: "visit-block", session_blocks: [{ deleted_at: null }], electrolysis_entries: [], laser_entries: [] },
+      { id: "chart-entry", started_at: at(12), modality: "electrolysis", appointment_id: "visit-entry", session_blocks: [], electrolysis_entries: [{ deleted_at: null }], laser_entries: [] },
     ];
     const rows = await getAppointmentsForClientProfile("studio", "client");
     expect(Object.fromEntries(rows.map((r) => [r.id, r.linked_session?.charted]))).toEqual({ "visit-empty": false, "visit-block": true, "visit-entry": true });
