@@ -179,8 +179,14 @@ const EXPECTED: Record<string, Record<string, number>> = {
     appointments: 3, // the stats' two bounded reads + the Sessions list
     treatment_goals: 1,
   },
-  // HON-69 Photos tab: the treatment photos page's own loader (one treatment_images read, its photo-consent read).
-  photos: { ...ALWAYS, ...STATS, treatment_images: 1, consent_form_templates: 1 },
+  photos: {
+    ...ALWAYS,
+    ...STATS,
+    treatment_images: 1,
+    consent_form_templates: 1,
+    sessions: 2, // The shared profile read and the bounded upload chooser.
+    session_block_areas: 2, // Shared treatment summary and upload chooser labels.
+  },
   // Notes: personal notes and the (shared) pinned notes, plus what the Treatment tab held (Chloe,
   // 6 Dec 2026: one "Notes" tab): plans + consultation / skin-hair notes + budget.
   notes: {
@@ -282,6 +288,7 @@ const SESSION_BLOCK_PROJECTIONS = [
 ];
 
 let clientId = "";
+let studioId = "";
 let renderPage: (props: {
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
@@ -328,6 +335,7 @@ describe("Client Profile — real per-tab query behaviour", () => {
 
     const seed = await seedStudio(`perf2-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
+    studioId = seed.studioId;
     // A session with a block, so the gated session_blocks reads are reachable.
     const { sessionId } = await seedSession(seed);
 
@@ -416,6 +424,24 @@ describe("Client Profile — real per-tab query behaviour", () => {
       expect(tally(await requestsFor(tab))).toEqual(EXPECTED[tab]);
     }, 30_000);
   }
+
+  it("keeps the Photos gallery and upload session chooser scoped and bounded", async () => {
+    const reads = await requestsFor("photos");
+    const gallery = reads.filter((read) => read.table === "treatment_images");
+    const chooser = reads.filter((read) => read.table === "sessions" && read.select.replace(/\s/g, "").startsWith(
+      "id,started_at,record_status,session_blocks(",
+    ));
+    expect(gallery).toHaveLength(1);
+    expect(chooser).toHaveLength(1);
+    for (const [read, limit] of [[gallery[0], "25"], [chooser[0], "12"]] as const) {
+      const params = new URLSearchParams(read.url.split("?")[1]);
+      expect(params.get("studio_id")).toBe(`eq.${studioId}`);
+      expect(params.get("client_id")).toBe(`eq.${clientId}`);
+      expect(params.get("limit")).toBe(limit);
+      expect(read.select).not.toMatch(/\*|storage_path|portrait_image_id/);
+    }
+    expect(new URLSearchParams(gallery[0].url.split("?")[1]).get("deleted_at")).toBe("is.null");
+  }, 30_000);
 
   it("leaves every tab-exclusive table untouched on other tabs", async () => {
     for (const tab of ALL_TABS) {
