@@ -42,5 +42,7 @@ describe("V6 shortcut cards", () => {
     const css = readFileSync("app/portal/portal-home.module.css", "utf8");
     const phone = css.slice(css.indexOf("@media (max-width: 700px)"));
     expect(phone).toMatch(/\.quickGrid\s*\{[^}]*grid-template-columns:\s*repeat\(2/);
+    // .resource spans 5 tracks in the page grid; inside the shortcut grid it must take one cell.
+    expect(css).toMatch(/\.quickGrid > \.resource\s*\{[^}]*grid-column:\s*auto/);
   });
 });

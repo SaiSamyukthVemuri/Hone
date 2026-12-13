@@ -53,7 +53,7 @@
 .taskText h3 { font-size: .94rem; font-weight: 650; line-height: 1.35; }
 .taskText p { font-size: .78rem; color: #605e57; }
 .quickGrid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
-.quickGrid > .resource { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: .55rem; min-height: 7rem; padding: 1.05rem; }
+.quickGrid > .resource { grid-column: auto; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: .55rem; min-height: 7rem; padding: 1.05rem; }
 .quickGrid > .resource svg { color: #5c6959; }
 .actionLink { display: inline-flex; align-items: center; padding: .45rem .8rem; min-height: 40px; border: 1px solid #c6c9c1; border-radius: 7px; background: white; }
 .bookCard p, .taskCard p { font-size: .85rem; }
