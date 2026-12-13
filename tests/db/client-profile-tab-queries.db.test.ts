@@ -183,8 +183,14 @@ const EXPECTED: Record<string, Record<string, number>> = {
     appointment_settlements: 1,
     visit_external_payments: 1,
   },
-  // The gallery loads photo metadata and consent, then session choices and their treatment area labels.
-  photos: { ...ALWAYS, ...STATS, sessions: 2, session_block_areas: 2, treatment_images: 1, consent_form_templates: 1 },
+  photos: {
+    ...ALWAYS,
+    ...STATS,
+    treatment_images: 1,
+    consent_form_templates: 1,
+    sessions: 2, // The shared profile read and the bounded upload chooser.
+    session_block_areas: 2, // Shared treatment summary and upload chooser labels.
+  },
   // Notes: personal notes and the (shared) pinned notes, plus what the Treatment tab held (Chloe,
   // 6 Dec 2026: one "Notes" tab): plans + consultation / skin-hair notes + budget.
   notes: {
@@ -422,6 +428,24 @@ describe("Client Profile — real per-tab query behaviour", () => {
       expect(tally(await requestsFor(tab))).toEqual(EXPECTED[tab]);
     }, 30_000);
   }
+
+  it("keeps the Photos gallery and upload session chooser scoped and bounded", async () => {
+    const reads = await requestsFor("photos");
+    const gallery = reads.filter((read) => read.table === "treatment_images");
+    const chooser = reads.filter((read) => read.table === "sessions" && read.select.replace(/\s/g, "").startsWith(
+      "id,started_at,record_status,session_blocks(",
+    ));
+    expect(gallery).toHaveLength(1);
+    expect(chooser).toHaveLength(1);
+    for (const [read, limit] of [[gallery[0], "25"], [chooser[0], "12"]] as const) {
+      const params = new URLSearchParams(read.url.split("?")[1]);
+      expect(params.get("studio_id")).toBe(`eq.${studioId}`);
+      expect(params.get("client_id")).toBe(`eq.${clientId}`);
+      expect(params.get("limit")).toBe(limit);
+      expect(read.select).not.toMatch(/\*|storage_path|portrait_image_id/);
+    }
+    expect(new URLSearchParams(gallery[0].url.split("?")[1]).get("deleted_at")).toBe("is.null");
+  }, 30_000);
 
   it("leaves tab-scoped tables untouched on all other tabs", async () => {
     for (const tab of ALL_TABS) {
