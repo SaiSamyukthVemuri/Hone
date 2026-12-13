@@ -144,6 +144,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           h.waitlistArgs.push(args);
           return Promise.resolve(h.waitlistError ? { data: null, error: { code: "XX" } } : { data: h.waitlistRows, error: null });
         }
+        if (fn === "waitlist_sms_reconsent_entry") {
+          const row = h.waitlistRows.find((r) => r.id === args.p_entry_id && r.studio_id === args.p_studio_id);
+          return Promise.resolve({ data: row ? [{ entry_id: row.id, phone: row.phone, sms_consent: row.sms_consent_at !== null }] : [], error: null });
+        }
+        if (fn === "waitlist_sms_reconsent_state") {
+          const row = h.waitlistRows.find((r) => r.id === args.p_entry_id && r.studio_id === args.p_studio_id);
+          return Promise.resolve({ data: { paused: false, nonce_used: false, email_only: row?.email_only === true }, error: null });
+        }
         if (fn === "waitlist_sms_texts_agreement_sender") {
           const row = h.waitlistRows.find((r) => r.id === args.p_entry_id && r.studio_id === args.p_studio_id);
           return Promise.resolve({ data: row?.agreement_sender ?? null, error: h.waitlistAgreementError ? { code: "XX" } : null });
@@ -811,7 +819,12 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
   it("a legacy timestamp without wording does not qualify as consent", async () => {
     h.waitlistRows = [entry({ sms_consent_text_version: null })];
     expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
-    expect(h.waitlistDetailQueries).toEqual([expect.objectContaining({ studio: "s1", phone: "(647) 555-1234" })]);
+    expect(h.waitlistDetailQueries).not.toHaveLength(0);
+    for (const query of h.waitlistDetailQueries) {
+      expect(query).toEqual({
+        studio: "s1", phone: "(647) 555-1234", columns: "id, sms_consent_at, sms_opted_out_at, sms_consent_text_version",
+      });
+    }
   });
   it("when the waitlist text setting is off, START can restore appointments but not waitlist texts", async () => {
     h.waitlistRows = [entry()];

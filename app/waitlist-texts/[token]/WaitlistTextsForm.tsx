@@ -69,7 +69,7 @@ export function WaitlistTextsForm({
     <section data-testid="waitlist-texts-choice-texts" className="flex flex-col gap-4">
       <h2 className="text-[18px] font-semibold">Get texts</h2>
       <p className="text-[15px] leading-relaxed">{waitlistTextsStartStep(studioName, senderNumber)}</p>
-      <p className="text-[15px] leading-relaxed">The code goes to the number ending in {lastFour}. It is only for this check.</p>
+      <p className="text-[15px] leading-relaxed">If we can send a code, it will go to the number ending in {lastFour}. It is only for this check.</p>
       <label className="flex items-start gap-3 text-[14px] leading-[1.5]">
         <input
           key={state.step}
