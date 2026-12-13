@@ -173,3 +173,8 @@
   [data-charting-view="new"] .navigation:not(:has([data-visit])) { display: none; }
 }
 @media (min-width: 1120px) { .sectionBar { display: none; } }
+[data-charting-view="new"] .editor [data-region] > span { text-transform: none; letter-spacing: 0; font-size: .8125rem; font-weight: 600; color: var(--color-fg, #262626); }
+@media (min-width: 640px) {
+  [data-charting-view="new"] .editor [data-region] { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: start; gap: .75rem; }
+  [data-charting-view="new"] .editor [data-region] > span { padding-top: .45rem; }
+}
