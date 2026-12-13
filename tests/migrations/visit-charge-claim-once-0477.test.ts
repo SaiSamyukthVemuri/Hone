@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
+import { countVersion } from "./helpers/migration-state";
 
 // 0477 (HON-255): SOURCE contract for the claim change and its down file. Behaviour is proved on a real database by
 // tests/db/hon255-visit-charge-claim.db.test.ts.
@@ -23,9 +23,8 @@ describe("0477 is shaped like a sealed migration", () => {
       expect(f.indexOf("begin;")).toBeLessThan(f.indexOf("set local lock_timeout = '5s'"));
     }
   });
-  // The current maximum's own test may pin this; it is the one place, and it moves on with the next migration (CLAUDE.md section 2).
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0477")).toBe(true);
+  it("keeps exactly one 0477 migration", () => {
+    expect(countVersion("0477")).toBe(1);
   });
 });
 

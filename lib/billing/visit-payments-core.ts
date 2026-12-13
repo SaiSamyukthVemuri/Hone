@@ -204,7 +204,7 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "not_failed": return { tone: "blocked", message: "That refund has not failed, so there is nothing to mark. Reload the page." };
     case "already_resolved": case "already_covered": return { tone: "info", message: "That refund was already recorded." };
     case "not_settled": return { tone: "info", message: "Stripe has not finished this refund yet. Check back shortly." };
-    case "refund_pending": return { tone: "blocked", message: "A refund started here is still being completed by Stripe. Wait for it to finish, then confirm this one." };
+    case "refund_pending": return { tone: "blocked", message: "Stripe is still processing an earlier refund on this card. Wait for it to finish before continuing." };
     case "over_capacity": return { tone: "blocked", message: "This refund plus the others is more than the payment. It is left for support to review." };
     case "payment_mode_mismatch": return { tone: "blocked", message: "This payment was made in Stripe test mode, so it cannot be refunded from the live account. Nothing was changed." };
     case "fee_changed": return { tone: "blocked", message: "The price changed while checkout was open. Review the current fee, then split again." };
