@@ -97,7 +97,7 @@ describe("paid signup lifecycle", () => {
   it("an owner the operator already invited cannot start a purchase (mixed-case email)", async () => {
     const { user, email } = await newUser();
     const studio = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Admin studio',$1,$2) returning id", [email, "s-" + randomUUID()])).rows[0].id;
-    await adminQuery("insert into public.pending_invitations(studio_id,email,role,display_name) values($1,$2,'owner','Test owner')", [studio, email.toUpperCase()]);
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role,display_name,operator_origin) values($1,$2,'owner','Test owner',true)", [studio, email.toUpperCase()]);
     expect((await claim(user, "solo")).state).toBe("ineligible");
     expect((await adminQuery("select count(*)::int as n from public.hone_signup_attempts where user_id=$1", [user])).rows[0].n).toBe(0);
   });
