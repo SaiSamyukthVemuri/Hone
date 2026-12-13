@@ -125,9 +125,9 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(html).toContain("front desk invitation from a studio; buying your own studio cancels it");
   });
 
-  it("several pending invitations, one of which may be a receptionist's: no form", async () => {
+  it("several pending invitations, one of which may be a receptionist's: the form, and the signup command decides", async () => {
     S.invitation = { status: "ambiguous" };
-    expect(await render({ plan: "solo" })).not.toMatch(PURCHASE);
+    expect(await render({ plan: "solo" })).toMatch(PURCHASE);
   });
 
   it("a failed read never opens the form", async () => {
