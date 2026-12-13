@@ -120,7 +120,10 @@ export function FinishSign({
               initialRevision={intake.initialRevision}
               alreadySubmitted={intake.alreadySubmitted}
               consentForms={intake.consentForms}
-              onDeferredSubmit={setIntakeReady}
+              onDeferredChange={(payload) => {
+                setIntakeReady(payload);
+                if (payload === null) setAccuracy(false);
+              }}
             />
           ) : (
             <p className="text-sm">{intake.error}</p>

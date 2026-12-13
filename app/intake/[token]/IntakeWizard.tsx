@@ -34,7 +34,7 @@ type Props = {
   alreadySubmitted: boolean;
   consentForms: RenderedConsentForm[];
   submittedHref?: string;
-  onDeferredSubmit?: (payload: { expectedRevision: string | null; responses: Record<string, unknown> }) => void;
+  onDeferredChange?: (payload: { expectedRevision: string | null; responses: Responses } | null) => void;
 };
 
 export function IntakeWizard({
@@ -47,7 +47,7 @@ export function IntakeWizard({
   alreadySubmitted,
   consentForms,
   submittedHref = "/intake/thank-you",
-  onDeferredSubmit,
+  onDeferredChange,
 }: Props) {
   const catalogue = useMemo(() => questionnaireForRow(questionnaireSnapshot), [questionnaireSnapshot]);
   const INTAKE_STEPS = catalogue.steps;
@@ -133,7 +133,11 @@ export function IntakeWizard({
         <p>Your intake answers are ready. They are sent when you sign below.</p>
         <button
           type="button"
-          onClick={() => { setDeferredReady(false); setStep(1); }}
+          onClick={() => {
+            onDeferredChange?.(null);
+            setDeferredReady(false);
+            setStep(1);
+          }}
           className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium"
         >
           Edit answers
@@ -170,8 +174,8 @@ export function IntakeWizard({
   }
 
   function submit() {
-    if (onDeferredSubmit) {
-      onDeferredSubmit({ expectedRevision: revision, responses: outbound() });
+    if (onDeferredChange) {
+      onDeferredChange({ expectedRevision: revision, responses: outbound() });
       setDeferredReady(true);
       return;
     }
@@ -311,7 +315,7 @@ export function IntakeWizard({
           {isPending
             ? "Saving..."
             : step === lastPhase
-              ? onDeferredSubmit ? "Done with intake" : "Submit intake"
+              ? onDeferredChange ? "Done with intake" : "Submit intake"
               : "Continue"}
         </button>
       </div>

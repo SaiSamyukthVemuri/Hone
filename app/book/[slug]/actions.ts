@@ -324,6 +324,7 @@ export type PublicBookResult =
       error: string;
       code?:
         | "slot_taken"
+        | "booking_steps_required"
         | typeof NEW_CLIENT_WAITLIST_REFUSAL_CODE
         | typeof NEW_CLIENT_ADMISSION_REFUSAL_CODE
         | "invitation_refused"
@@ -393,6 +394,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const studio = await getStudioBySlug(slug);
   if (!studio) return { ok: false, error: "Studio not found." };
   if (studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
+  if (studio.booking_steps_v6_enabled === true) {
+    return { ok: false, code: "booking_steps_required", error: "This studio's booking process has changed. Open the studio's booking page to continue." };
+  }
 
   const clientSelfService = clientSelfServicePolicyFromStudio(studio);
   if (clientType === "existing" && !clientSelfService.portal) {
