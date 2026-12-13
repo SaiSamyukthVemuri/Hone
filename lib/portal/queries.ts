@@ -1,5 +1,4 @@
 import "server-only";
-import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
 import type { ClientPortalMessage } from "@/lib/types/database";
@@ -56,12 +55,12 @@ export async function getPortalIdentity(
 } | null | undefined> {
   const admin = createAdminClient();
 
-  const { data: clientRow, error: clientErr } = await readWithPreferredName(include => admin
+  const { data: clientRow, error: clientErr } = await admin
     .from("clients")
-    .select(`id, name, ${preferredNameColumn(include)}studio_id, archived_at`)
+    .select("id, name, studio_id, archived_at")
     .eq("id", clientId)
     .eq("studio_id", studioId)
-    .maybeSingle<{ id: string; name: string; preferred_name?: string | null; studio_id: string; archived_at: string | null }>());
+    .maybeSingle();
   if (clientErr) return undefined;
   if (!clientRow) return null;
   if (clientRow.archived_at != null) return null;
@@ -77,7 +76,7 @@ export async function getPortalIdentity(
   if (!studioRow) return null;
 
   const fullName = (clientRow.name as string).trim() || "Client";
-  const firstName = clientRow.preferred_name?.trim() || fullName.split(/\s+/)[0] || fullName;
+  const firstName = fullName.split(/\s+/)[0] || fullName;
 
   return {
     client: {

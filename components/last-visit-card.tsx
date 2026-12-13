@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import {
-  AreaSummaries,
   FromLastVisitForToday,
   hasFromLastVisitContent,
 } from "@/components/last-session-summary";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
-import type { LastSessionSummary } from "@/lib/sessions/clinical-summary";
+import type { AreaSummary, LastSessionSummary } from "@/lib/sessions/clinical-summary";
+import { PROFILE_PANEL, PROFILE_TEXT_ACTION, ProfilePanelHeading } from "@/components/profile-panel";
 
 type LastVisitCardProps = {
   clientId: string;
@@ -19,6 +19,9 @@ type LastVisitCardProps = {
   isLatestSession: boolean;
   summary: LastSessionSummary | null;
   unavailable: boolean;
+  showForToday?: boolean;
+  probeLot?: string | null;
+  timeZone: string;
 };
 
 export function LastVisitCard({
@@ -32,81 +35,107 @@ export function LastVisitCard({
   isLatestSession,
   summary,
   unavailable,
+  showForToday = true,
+  probeLot = null,
+  timeZone,
 }: LastVisitCardProps) {
   return (
-    <section data-testid="profile-last-charted-treatment-detail" className="flex flex-col gap-2">
-      <div>
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
-          Last charted treatment
-        </h2>
-        <p className="text-xs text-neutral-400 dark:text-neutral-500">
-          What we did last time
-        </p>
-      </div>
+    <section data-testid="profile-last-charted-treatment-detail" className={`${PROFILE_PANEL} flex flex-col`}>
+      <ProfilePanelHeading
+        title="Last charted treatment"
+        description="What we did last time"
+        action={
+          <Link href={`/clients/${clientId}?tab=sessions`} className={PROFILE_TEXT_ACTION}>
+            All sessions <span aria-hidden>›</span>
+          </Link>
+        }
+      />
       {unavailable ? (
         <ClinicalUnavailableNotice testId="last-visit-unavailable" />
       ) : sessionId && startedAt ? (
-        <div className="rounded-lg border border-neutral-200 dark:border-neutral-800">
-          <div className="p-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <div>
-                <div className="text-sm font-medium">
-                  <FormattedDateTime iso={startedAt} />
-                </div>
-                <div className="text-xs text-neutral-500">
-                  {modality}
-                  {performerName && ` · ${performerName}`}
-                  {totalMinutes != null &&
-                    totalMinutes > 0 &&
-                    ` · ${totalMinutes} min`}
-                </div>
-                {!isLatestSession && (
-                  <p className="mt-1 text-xs text-neutral-500">
-                    Most recent charted treatment. A newer session has no
-                    treatment details yet.
-                  </p>
-                )}
-              </div>
-              <Link
-                href={`/clients/${clientId}/sessions/${sessionId}`}
-                className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs font-medium text-neutral-700 hover:underline dark:text-neutral-300"
-              >
-                Open session
-              </Link>
-            </div>
-
-            <div className="mt-3">
-              {aftercareExplainedAt ? (
-                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                  Aftercare explained
-                </span>
-              ) : (
-                <span className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
-                  Aftercare not marked
-                </span>
-              )}
-            </div>
-
-            {summary && summary.areas.length > 0 ? (
-              <div className="mt-3">
-                <AreaSummaries summary={summary} />
-              </div>
-            ) : (
-              <p className="mt-3 text-sm text-neutral-500">
-                Open the session for full treatment details.
-              </p>
-            )}
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-fg-muted">
+            <time dateTime={startedAt}>{formatStudioDateTime(startedAt, timeZone)}</time>
+            {totalMinutes != null && totalMinutes > 0 && <span>· {totalMinutes} min</span>}
+            {performerName && <span>· {performerName}</span>}
+            {probeLot && <span data-testid="last-visit-probe-lot">· Lot {probeLot}</span>}
           </div>
+          {!isLatestSession && (
+            <p className="text-xs text-fg-muted">
+              Most recent charted treatment. A newer session has no
+              treatment details yet.
+            </p>
+          )}
 
-          {summary && hasFromLastVisitContent(summary) && (
+          {summary && summary.areas.length > 0 ? (
+            <div className="flex flex-col gap-3">
+              {summary.areas.map((area) => (
+                <AreaTreatmentFields key={area.name} area={area} modality={modality} />
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-fg-muted">
+              Open the session for full treatment details.
+            </p>
+          )}
+
+          {showForToday && summary && hasFromLastVisitContent(summary) && (
             <FromLastVisitForToday summary={summary} attached />
           )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+            {aftercareExplainedAt ? (
+              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                Aftercare explained
+              </span>
+            ) : (
+              <span className="text-xs text-fg-muted">Aftercare not marked</span>
+            )}
+            <Link
+              href={`/clients/${clientId}/sessions/${sessionId}`}
+              className="inline-flex min-h-[44px] min-w-[44px] items-center text-[13px] font-medium text-fg hover:underline"
+            >
+              Open treatment record <span aria-hidden className="ml-1">↗</span>
+            </Link>
+          </div>
         </div>
       ) : (
-        <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
-          No recorded visits yet.
-        </div>
+        <p className="text-sm text-fg-muted">No recorded visits yet.</p>
       )}
     </section>
+  );
+}
+
+function AreaTreatmentFields({ area, modality }: { area: AreaSummary; modality: string | null }) {
+  const fields: Array<[string, string | null]> = [
+    ["Mode", area.mode],
+    ["Technique", area.technique],
+    ["Intensity", area.intensity],
+    ["Probe", area.probeLine],
+    ["Tolerance", area.toleranceLine],
+    ["Skin response", area.reactionLine],
+  ];
+  const shown = fields.filter((f): f is [string, string] => f[1] !== null);
+  return (
+    <div data-testid="last-visit-area">
+      <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-fg">
+        {area.name}
+        {modality && (
+          <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] font-medium capitalize text-fg">{modality}</span>
+        )}
+      </p>
+      {shown.length > 0 ? (
+        <dl data-testid="last-visit-fields" className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+          {shown.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-[11px] font-medium uppercase tracking-wide text-fg-muted">{label}</dt>
+              <dd className="mt-0.5 break-words text-[13px] text-fg">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-1 text-sm text-fg-muted">Open the treatment record for full details.</p>
+      )}
+    </div>
   );
 }
