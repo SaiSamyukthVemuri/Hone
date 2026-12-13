@@ -7,6 +7,8 @@ import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, LEAF_CONTROL_PRESS, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { useGridPhotoRecovery } from "@/lib/images/use-grid-photo-recovery";
 import type { PhotosTabData, ProfilePhoto } from "./photos-data";
+import { PhotoManagementControls } from "../../images/PhotoManagementControls";
+import { PhotoUploadForm } from "../../images/PhotoUploadForm";
 import { EmptyState, TabContent, TabIcon, TabTop } from "./tab-layout";
 
 type Filter = "all" | "before" | "after" | "other";
@@ -17,6 +19,8 @@ const FILTERS: ReadonlyArray<{ key: Filter; label: string }> = [
   { key: "after", label: "After" },
   { key: "other", label: "Other" },
 ];
+
+const PHOTO_FILTER_INPUT = cx("w-full rounded-md border border-line-strong bg-surface px-2 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 
 const STAGE_BADGE = { before: "Before", after: "After" } as const;
 
@@ -88,12 +92,38 @@ export function toggleSelection(selected: readonly string[], id: string): string
 
 export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTabData }) {
   const [filter, setFilter] = useState<Filter>("all");
-  const [open, setOpen] = useState<ProfilePhoto | null>(null);
+  const [area, setArea] = useState("");
+  const [date, setDate] = useState("");
+  const [session, setSession] = useState("");
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const uploadRef = useRef<HTMLDialogElement | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = data.photos.find((photo) => photo.id === openId);
   const [selected, setSelected] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const compareRef = useRef<HTMLDialogElement | null>(null);
-  const shown = data.photos.filter((p) => matchesFilter(p, filter));
+  const shown = data.photos.filter((p) => matchesFilter(p, filter)
+    && (!area || p.areaLabel === area)
+    && (!date || p.day === date)
+    && (!session || p.sessionId === session));
+  const areaChoices = [...new Set(data.photos.flatMap((p) => p.areaLabel ? [p.areaLabel] : []))].sort();
+  const sessionChoices = new Map<string, string>();
+  for (const { sessionId, dateLabel } of data.photos) {
+    if (sessionId && !sessionChoices.has(sessionId)) sessionChoices.set(sessionId, dateLabel);
+  }
+  const filtersActive = filter !== "all" || Boolean(area || date || session);
+
+  function openUpload() {
+    setUploadOpen(true);
+    uploadRef.current?.showModal?.();
+  }
+  function closeUpload() {
+    if (uploadBusy) return;
+    uploadRef.current?.close?.();
+    setUploadOpen(false);
+  }
   const imagesHref = `/clients/${clientId}/images`;
   const pair = selected
     .map((id) => data.photos.find((p) => p.id === id))
@@ -115,13 +145,13 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
   };
 
   const openPhoto = (p: ProfilePhoto) => {
-    setOpen(p);
+    setOpenId(p.id);
     const d = dialogRef.current;
     if (d && typeof d.showModal === "function" && !d.open) d.showModal();
   };
   const closePhoto = () => {
     dialogRef.current?.close?.();
-    setOpen(null);
+    setOpenId(null);
   };
 
   return (
@@ -130,10 +160,21 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
         title="Photos"
         description="Document changes over time. Compare the same treatment area."
         action={
-          <PendingLink href={imagesHref} pendingLabel="Opening treatment photos…" className={buttonClasses({ variant: "primary" })}>
-            <TabIcon name="image" className="size-[15px]" />
-            Add photo
-          </PendingLink>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={buttonClasses({ variant: "primary" })} onClick={openUpload}>
+              <TabIcon name="image" className="size-[15px]" />
+              Add photo
+            </button>
+            <button
+              type="button"
+              data-testid="photos-compare"
+              onClick={openCompare}
+              disabled={pair.length !== COMPARE_MAX}
+              className={buttonClasses({ variant: "secondary" })}
+            >
+              Compare photos ({selected.length}/{COMPARE_MAX})
+            </button>
+          </div>
         }
       />
       {data.consent && (
@@ -172,20 +213,36 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
               Clear
             </button>
           )}
-          <button
-            type="button"
-            data-testid="photos-compare"
-            onClick={openCompare}
-            disabled={pair.length !== COMPARE_MAX}
-            className={buttonClasses({ variant: "secondary", size: "sm" })}
-          >
-            Compare ({selected.length}/{COMPARE_MAX})
-          </button>
         </div>
+        </div>
+        {data.sessionScope && (
+          <PendingLink href={`/clients/${clientId}?tab=photos`} pendingLabel="Opening all photos…" className={buttonClasses({ variant: "quiet" })}>
+            Show all sessions
+          </PendingLink>
+        )}
+        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <label className="flex flex-col gap-1 text-xs text-fg-muted">
+            Treatment area
+            <select className={PHOTO_FILTER_INPUT} value={area} onChange={(e) => setArea(e.target.value)}>
+              <option value="">All areas</option>
+              {areaChoices.map((label) => <option key={label}>{label}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-fg-muted">
+            Date
+            <input className={PHOTO_FILTER_INPUT} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-fg-muted">
+            Session
+            <select className={PHOTO_FILTER_INPUT} value={session} onChange={(e) => setSession(e.target.value)}>
+              <option value="">All sessions</option>
+              {[...sessionChoices].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
         </div>
         {shown.length === 0 ? (
-          <EmptyState icon={<TabIcon name="image" className="size-5" />} title="No photos">
-            Add a photo to build the client&apos;s visual history.
+          <EmptyState icon={<TabIcon name="image" className="size-5" />} title={filtersActive ? "No matching photos" : "No photos"}>
+            {filtersActive ? "Try changing the filters." : "Add a photo to build the client’s visual history."}
           </EmptyState>
         ) : (
           <ul data-testid="photos-grid" className="grid grid-cols-1 gap-[13px] min-[391px]:grid-cols-2 min-[1001px]:grid-cols-3">
@@ -230,20 +287,36 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
             ))}
           </ul>
         )}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-fg-muted">
-            {data.more ? "Showing the newest photos. " : ""}
-            Upload, label and archive photos on the treatment photos page.
-          </p>
-          <PendingLink href={imagesHref} pendingLabel="Opening treatment photos…" className={buttonClasses({ variant: "secondary" })}>
-            Open treatment photos
+        {data.more && (
+          <PendingLink href={imagesHref} pendingLabel="Opening older photos…" className={buttonClasses({ variant: "secondary", className: "mt-4" })}>
+            Browse older photos
           </PendingLink>
-        </div>
+        )}
       </ProfilePanel>
+      <dialog
+        ref={uploadRef}
+        aria-labelledby="photo-upload-title"
+        onCancel={(event) => {
+          if (uploadBusy) event.preventDefault();
+        }}
+        onClose={() => setUploadOpen(false)}
+        className="m-auto max-h-[92vh] w-[min(640px,94vw)] rounded-lg border border-line bg-surface p-4 text-fg backdrop:bg-black/40 sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="photo-upload-title" className="text-lg font-semibold">Add photo</h2>
+            <p className="text-xs text-fg-muted">JPEG, PNG or WebP up to 15 MB per photo.</p>
+          </div>
+          <button type="button" disabled={uploadBusy} onClick={closeUpload} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+            Close
+          </button>
+        </div>
+        {uploadOpen && <PhotoUploadForm clientId={clientId} sessionOptions={data.sessionOptions} onBusyChange={setUploadBusy} />}
+      </dialog>
       <dialog
         ref={dialogRef}
         aria-label={open ? `${open.areaLabel ?? "Client photo"} · ${open.dateLabel}` : "Treatment photo"}
-        onClose={() => setOpen(null)}
+        onClose={() => setOpenId(null)}
         className="m-auto max-h-[90vh] w-[min(720px,92vw)] rounded-lg border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
       >
         {open && (
@@ -266,7 +339,14 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
               alt={`Treatment photo${open.areaLabel ? `, ${open.areaLabel}` : ""}`}
               className="max-h-[65vh] w-full rounded-md object-contain"
             />
-            {open.note && <p className="text-sm">{open.note}</p>}
+            <PhotoManagementControls
+              key={open.id}
+              clientId={clientId}
+              photo={open}
+              portraitEnabled={data.portraitEnabled}
+              isPortrait={open.id === data.portraitImageId}
+              onArchive={closePhoto}
+            />
           </div>
         )}
       </dialog>

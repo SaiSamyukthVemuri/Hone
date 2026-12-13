@@ -9,6 +9,13 @@ vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
     createElement("a", { href: rest.href, className: rest.className }, children as never),
 }));
+vi.mock("@/app/(app)/clients/[id]/images/PhotoUploadForm", () => ({
+  PhotoUploadForm: ({ clientId }: { clientId: string }) => createElement("form", { "data-client": clientId }),
+}));
+vi.mock("@/app/(app)/clients/[id]/images/PhotoManagementControls", () => ({
+  PhotoManagementControls: ({ photo }: { photo: { id: string; note: string | null } }) =>
+    createElement("section", { "data-photo": photo.id }, photo.note),
+}));
 const recoveryCalls: Array<{ imageId: string; thumbUrl: string | null }> = [];
 vi.mock("@/lib/images/use-grid-photo-recovery", () => ({
   // A full-size image (no thumbnail) gets a "#recovered" marker, so a dialog image that bypasses the
@@ -27,6 +34,10 @@ const photo = (id: string, stage: "before" | "after" | null, area: string | null
   id,
   captureStage: stage,
   takenAt: "2026-10-14T15:00:00Z",
+  day: id === "p1" ? "2026-10-14" : "2026-12-11",
+  sessionId: id === "p1" ? "session-1" : null,
+  visitPhoto: id === "p1",
+  clientScope: id !== "p1",
   dateLabel: date,
   areaLabel: area,
   note,
@@ -40,6 +51,10 @@ const DATA: Data = {
     photo("p3", null, null, "Dec 12, 2026", null),
   ],
   more: false,
+  sessionOptions: [],
+  sessionScope: null,
+  portraitEnabled: false,
+  portraitImageId: null,
   consent: { label: "Photo use consented", tone: "ok" },
 };
 
@@ -63,12 +78,33 @@ const chip = (label: string) => [...host!.querySelectorAll<HTMLButtonElement>('[
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
 describe("the Photos tab matches the reference", () => {
-  it("has the tab heading with Add photo going to the existing upload page", () => {
+  it("opens the shared treatment-photo uploader directly in a dialog", () => {
     mount();
     const top = q('[data-testid="profile-tab-top"]')!;
     expect(top.querySelector("h2")!.textContent).toBe("Photos");
-    const add = [...top.querySelectorAll("a")].find((a) => a.textContent?.includes("Add photo"))!;
-    expect(add.getAttribute("href")).toBe("/clients/c1/images");
+    const add = [...top.querySelectorAll("button")].find((button) => button.textContent?.includes("Add photo"))!;
+    const dialog = q('[aria-labelledby="photo-upload-title"]')!;
+    expect(dialog.querySelector("form")).toBeNull();
+    click(add);
+    expect(dialog.querySelector("form")?.getAttribute("data-client")).toBe("c1");
+    expect(top.querySelector('a[href="/clients/c1/images"]')).toBeNull();
+  });
+
+  it("filters by treatment area and session, and keeps a scoped return to all photos", () => {
+    mount({ ...DATA, sessionScope: "session-1" });
+    const area = q('[data-testid="photos-panel"] select') as HTMLSelectElement;
+    const session = host!.querySelectorAll<HTMLSelectElement>('[data-testid="photos-panel"] select')[1];
+    act(() => {
+      area.value = "Chin";
+      area.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(cards()).toHaveLength(2);
+    act(() => {
+      session.value = "session-1";
+      session.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(cards()).toHaveLength(1);
+    expect(q('a[href="/clients/c1?tab=photos"]')?.textContent).toBe("Show all sessions");
   });
 
   it("shows the photo-consent status near the photos", () => {
@@ -118,7 +154,7 @@ describe("the Photos tab matches the reference", () => {
   it("Open shows the full photo in a dialog", () => {
     mount();
     click([...cards()[1]!.querySelectorAll("button")].find((b) => b.textContent === "Open")!);
-    const dialog = q("dialog:not([data-testid])")!;
+    const dialog = q('dialog:not([data-testid]):not([aria-labelledby="photo-upload-title"])')!;
     expect(dialog.querySelector("h2")!.textContent).toBe("Chin");
     expect(dialog.textContent).toContain("After · Dec 11, 2026");
     // The full photo goes through the same signed-URL recovery as the grid (60 s URLs), original variant.
@@ -127,7 +163,7 @@ describe("the Photos tab matches the reference", () => {
   });
 
   it("shows the empty state when there are no photos", () => {
-    mount({ photos: [], more: false, consent: null });
+    mount({ ...DATA, photos: [], more: false, consent: null });
     expect(q('[data-testid="photos-panel"]')!.textContent).toContain("No photos");
     expect(q('[data-testid="photos-consent"]')).toBeNull();
   });
@@ -140,7 +176,7 @@ describe("compare two photos (owner decision 12 Dec 2026)", () => {
 
   it("starts at Compare (0/2), disabled", () => {
     mount();
-    expect(compareBtn().textContent).toBe("Compare (0/2)");
+    expect(compareBtn().textContent).toBe("Compare photos (0/2)");
     expect(compareBtn().disabled).toBe(true);
   });
 
@@ -149,16 +185,16 @@ describe("compare two photos (owner decision 12 Dec 2026)", () => {
     click(selectBtn(0));
     expect(selectBtn(0).textContent).toBe("Selected ✓");
     expect(selectBtn(0).getAttribute("aria-pressed")).toBe("true");
-    expect(compareBtn().textContent).toBe("Compare (1/2)");
+    expect(compareBtn().textContent).toBe("Compare photos (1/2)");
     expect(compareBtn().disabled).toBe(true);
     click(selectBtn(1));
-    expect(compareBtn().textContent).toBe("Compare (2/2)");
+    expect(compareBtn().textContent).toBe("Compare photos (2/2)");
     expect(compareBtn().disabled).toBe(false);
     expect(selectBtn(2).disabled).toBe(true);
     click(selectBtn(2));
-    expect(compareBtn().textContent).toBe("Compare (2/2)");
+    expect(compareBtn().textContent).toBe("Compare photos (2/2)");
     click(selectBtn(0));
-    expect(compareBtn().textContent).toBe("Compare (1/2)");
+    expect(compareBtn().textContent).toBe("Compare photos (1/2)");
     expect(selectBtn(2).disabled).toBe(false);
   });
 
@@ -182,7 +218,7 @@ describe("compare two photos (owner decision 12 Dec 2026)", () => {
     click(compareBtn());
     const clear = [...host!.querySelectorAll("button")].find((b) => b.textContent === "Clear")!;
     click(clear);
-    expect(compareBtn().textContent).toBe("Compare (0/2)");
+    expect(compareBtn().textContent).toBe("Compare photos (0/2)");
     expect(q('[data-testid="photos-compare-dialog"] img')).toBeNull();
     expect(cards().some((c) => c.getAttribute("data-selected") === "true")).toBe(false);
   });

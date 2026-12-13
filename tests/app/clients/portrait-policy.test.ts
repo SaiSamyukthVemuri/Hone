@@ -101,8 +101,15 @@ describe("source guard: every portrait caller goes through the policy", () => {
   });
   it("PortraitControl is rendered only behind the portraitEnabled prop", () => {
     const users = callers(/<PortraitControl\b/, ["app/(app)/clients/[id]/images/PortraitControl.tsx"]);
-    expect(users).toEqual(["app/(app)/clients/[id]/images/TreatmentImagesManager.tsx"]);
-    expect(read(users[0])).toMatch(/\{portraitEnabled && <PortraitControl\b/);
+    expect(users).toEqual([
+      "app/(app)/clients/[id]/images/PhotoManagementControls.tsx",
+      "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx",
+    ]);
+    for (const user of users) expect(read(user)).toMatch(/\{portraitEnabled && <PortraitControl\b/);
+    const profileRead = read("app/(app)/clients/[id]/_profile/tabs/photos-data.ts");
+    expect(profileRead).toMatch(/const portraitEnabled = clientPortraitEnabled\(\);/);
+    expect(profileRead).toMatch(/portraitEnabled\s+\? supabase\.from\("clients"\)\.select\("portrait_image_id"\)/);
+    expect(profileRead).toMatch(/portraitEnabled: portraitEnabled && !portrait\?\.error/);
   });
   it("the policy is server-only and reads exactly one exact-match variable", () => {
     const src = read("lib/images/portrait-policy.ts");
