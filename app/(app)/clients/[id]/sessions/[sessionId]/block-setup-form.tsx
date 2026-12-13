@@ -642,10 +642,10 @@ export function BlockSetupForm({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumedSaveKey, clientId, sessionId]);
-  const setDraft = useCallback<typeof setDraftRaw>((...args) => {
+  const setDraft: typeof setDraftRaw = (...args) => {
     if (draftFrozen) return;
     setDraftRaw(...args);
-  }, [draftFrozen, setDraftRaw]);
+  };
   setDraftRef.current = setDraft as (u: (d: Draft) => Draft) => void;
   const [pendingSaveKey, setPendingSaveKeyRaw] = useState<string | null>(null);
   const bareCreateKeyRef = useRef<string | null>(null);
@@ -755,8 +755,8 @@ export function BlockSetupForm({
     setLotOwnerProbeKey(draft.probeKey);
     setLotStatus(result.kind);
     const patch = probeLotDraftPatch(result);
-    setDraft((d) => ({ ...d, ...patch }));
-  }, [draft.probeKey, draftFrozen, lotOwnerProbeKey, manualLotSelection, probeLotInventory, probeLotSuggestions, setDraft]);
+    setDraftRef.current((d) => ({ ...d, ...patch }));
+  }, [draft.probeKey, draftFrozen, lotOwnerProbeKey, manualLotSelection, probeLotInventory, probeLotSuggestions]);
 
   const lotSourceMessage =
     lotStatus == null || lotStatus === "manual"
