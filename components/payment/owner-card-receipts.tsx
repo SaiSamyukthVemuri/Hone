@@ -15,7 +15,7 @@ import { chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
 
 const FILTER_FIELD = cx("rounded-lg border border-line-strong bg-surface px-2 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 
-export async function OwnerCardReceipts({ studioTimezone, params, filterAction, navigation, ...scope }: {
+export async function renderOwnerReceipts({ studioTimezone, params, filterAction, navigation, ...scope }: {
   viewer: { role: string | null };
   studioId: string;
   clientId: string;

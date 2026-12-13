@@ -240,13 +240,13 @@ const EXPECTED: Record<string, Record<string, number>> = {
     clients: 2,
     sessions: 2,
     studio_payment_jurisdictions: 2, // the card block's key read (HON-90, above) + the statement loader's currency read
-    appointment_settlements: 1,
+    appointment_settlements: 2, // statement and recent recorded receipts
     manual_fee_charge_attempts: 1,
-    payment_charge_attempts: 3,
+    payment_charge_attempts: 4, // three statement reads and one recent card receipt read
     payment_refund_reviews: 1,
     payment_refunds: 1,
     visit_bills: 1,
-    visit_external_payments: 1,
+    visit_external_payments: 2, // statement and recent recorded receipts
   },
 };
 
@@ -475,11 +475,11 @@ describe("Client Profile — real per-tab query behaviour", () => {
     // above are measured against.
   }, 30_000);
 
-  it("leaves nothing in flight once the page has resolved", async () => {
+  it.each(["overview", "billing"])("leaves nothing in flight after %s has resolved", async (tab) => {
     // The counts above are only a boundary if the page has no read that
     // arrives late. Render, let the window settle, then wait a further
     // quarter-second: a detached read would land in this gap.
-    await requestsFor("overview");
+    await requestsFor(tab);
     const settled = ALL_REQUESTS.length;
     await settle(250);
     expect(

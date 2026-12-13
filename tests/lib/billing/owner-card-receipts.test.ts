@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => true }));
 vi.mock("@/lib/billing/owner-recorded-payment-receipts", () => ({ loadOwnerRecordedPaymentReceipts: mocks.recorded }));
 
-import { OwnerCardReceipts } from "@/components/payment/owner-card-receipts";
+import { renderOwnerReceipts } from "@/components/payment/owner-card-receipts";
 import { loadOwnerCardReceipts, type ReceiptListRow } from "@/lib/billing/owner-card-receipts";
 import { resolveReceiptPeriod } from "@/lib/billing/receipt-period";
 
@@ -53,7 +53,7 @@ describe("owner card receipt list", () => {
   it("refuses practitioners and malformed scope before opening a database session", async () => {
     const staff = { viewer: { role: "practitioner" } };
     await expect(loadOwnerCardReceipts({ ...loadArgs, ...staff })).resolves.toEqual({ ok: false, reason: "not_authorized" });
-    expect(await OwnerCardReceipts({ ...renderArgs, ...staff })).toBeNull();
+    expect(await renderOwnerReceipts({ ...renderArgs, ...staff })).toBeNull();
     await expect(loadOwnerCardReceipts({ ...loadArgs, clientId: "invalid" })).resolves.toEqual({ ok: false, reason: "not_authorized" });
     expect(mocks.createClient).not.toHaveBeenCalled();
     expect(mocks.recorded).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe("owner card receipt list", () => {
       data: [{ id: attemptId, charge_reason: "session_payment", amount_cents: 6500, currency: "cad", charged_at: chargedAt }],
       error: null,
     });
-    const markup = renderToStaticMarkup(await OwnerCardReceipts({ ...renderArgs, studioTimezone: "America/Toronto" }));
+    const markup = renderToStaticMarkup(await renderOwnerReceipts({ ...renderArgs, studioTimezone: "America/Toronto" }));
     expect(markup).toContain("Original payment amounts");
     expect(markup).toContain(`dateTime="${chargedAt}">Dec 12, 2026</time> · $65.00 CAD`);
     expect(markup).toContain(`href="/clients/${clientId}/receipts/${attemptId}/download?page_studio=${studioId}"`);
@@ -92,11 +92,11 @@ describe("owner card receipt list", () => {
 
   it("distinguishes no receipts from an unavailable read", async () => {
     const props = renderArgs;
-    expect(renderToStaticMarkup(await OwnerCardReceipts(props))).toContain("No receipts yet.");
+    expect(renderToStaticMarkup(await renderOwnerReceipts(props))).toContain("No receipts yet.");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       mocks.limit.mockResolvedValue({ data: null, error: { code: "PGRST000" } });
-      const markup = renderToStaticMarkup(await OwnerCardReceipts(props));
+      const markup = renderToStaticMarkup(await renderOwnerReceipts(props));
       expect(markup).toContain("Receipts are temporarily unavailable.");
       expect(markup).not.toContain("Download PDF");
     } finally {
@@ -107,7 +107,7 @@ describe("owner card receipt list", () => {
   it("renders both receipt sources in date order and gives each a distinct download and selection", async () => {
     mocks.limit.mockResolvedValue({ data: [{ ...receiptRows(1)[0], id: attemptId }], error: null });
     mocks.recorded.mockResolvedValue({ ok: true, rows: [recordedRow] });
-    const markup = renderToStaticMarkup(await OwnerCardReceipts(renderArgs));
+    const markup = renderToStaticMarkup(await renderOwnerReceipts(renderArgs));
     expect(mocks.recorded).toHaveBeenCalledExactlyOnceWith(loadArgs);
     expect(markup.indexOf("E-transfer")).toBeLessThan(markup.indexOf("Session payment"));
     expect(markup).toContain("Studio-recorded");
@@ -150,7 +150,7 @@ describe("receipt periods", () => {
   });
 
   it("preserves host navigation and does not read when a period is invalid", async () => {
-    const markup = renderToStaticMarkup(await OwnerCardReceipts({
+    const markup = renderToStaticMarkup(await renderOwnerReceipts({
       ...renderArgs, params: { receipt_period: "year", receipt_year: "invalid" },
     }));
     expect(markup).toContain('name="tab" value="billing"');
@@ -202,9 +202,9 @@ describe("receipt periods", () => {
 it("offers a separately scoped download only for an applied nonempty period", async () => {
   const rows = receiptRows(2).map((row) => ({ ...row, charged_at: "2024-12-13T15:00:00Z" }));
   mocks.limit.mockResolvedValue({ data: rows, error: null });
-  expect(renderToStaticMarkup(await OwnerCardReceipts(renderArgs))).not.toContain("Download receipts for");
+  expect(renderToStaticMarkup(await renderOwnerReceipts(renderArgs))).not.toContain("Download receipts for");
   mocks.range.mockResolvedValue({ data: rows, error: null, count: 2 });
-  const markup = renderToStaticMarkup(await OwnerCardReceipts({
+  const markup = renderToStaticMarkup(await renderOwnerReceipts({
     ...renderArgs, params: { receipt_period: "month", receipt_month: "2024-12" },
   }));
   expect(markup).toContain("Download receipts for December 2024");
@@ -217,16 +217,16 @@ it("offers full receipt history only when both sources returned a complete perio
   const props = { ...renderArgs, params: { receipt_period: "history" } };
   mocks.range.mockResolvedValue({ data: receiptRows(1), error: null, count: 1 });
   mocks.recorded.mockResolvedValue({ ok: false, reason: "read_failed" });
-  const partial = renderToStaticMarkup(await OwnerCardReceipts(props));
+  const partial = renderToStaticMarkup(await renderOwnerReceipts(props));
   expect(partial).toContain("Some receipts are temporarily unavailable.");
   expect(partial).toContain("Download PDF");
   expect(partial).not.toContain("Download full receipt history");
 
   mocks.recorded.mockResolvedValue({ ok: true, rows: [recordedRow] });
-  expect(renderToStaticMarkup(await OwnerCardReceipts(props))).toContain("Download full receipt history");
+  expect(renderToStaticMarkup(await renderOwnerReceipts(props))).toContain("Download full receipt history");
 
   mocks.recorded.mockResolvedValue({ ok: true, rows: receiptRows(500).map((row) => ({ ...recordedRow, id: row.id })) });
-  const tooLarge = renderToStaticMarkup(await OwnerCardReceipts(props));
+  const tooLarge = renderToStaticMarkup(await renderOwnerReceipts(props));
   expect(tooLarge).toContain("Choose a shorter receipt period to download one PDF.");
   expect(tooLarge).not.toContain("Download full receipt history");
 });

@@ -1,5 +1,5 @@
 import type { ReceiptPeriodParams } from "@/lib/billing/receipt-period";
-import { OwnerCardReceipts } from "@/components/payment/owner-card-receipts";
+import { renderOwnerReceipts } from "@/components/payment/owner-card-receipts";
 import { createClient } from "@/lib/supabase/server";
 import { readProfileIntelligenceBlocks } from "@/lib/clients/profile-intelligence-blocks";
 import Link from "next/link";
@@ -262,6 +262,7 @@ export default async function ClientCheatSheetPage({
     cardSetupKeyOk,
     noteDraftLoad,
     billingView,
+    receipts,
     photosData,
   ] = await Promise.all([
     needsSessionsData
@@ -324,6 +325,17 @@ export default async function ClientCheatSheetPage({
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
     loadBillingTabView({ activeTab, practitioner, studio, clientId: client.id, now: new Date(visitNowMs) }),
+    isOwnerBilling
+      ? renderOwnerReceipts({
+          viewer: practitioner,
+          studioId: studio.id,
+          clientId: client.id,
+          studioTimezone: studio.timezone,
+          params: sp,
+          filterAction: `/clients/${encodeURIComponent(client.id)}`,
+          navigation: { tab: "billing", ...(directoryReturnTo ? { returnTo: directoryReturnTo } : {}) },
+        })
+      : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone }),
   ]);
 
@@ -969,17 +981,7 @@ export default async function ClientCheatSheetPage({
           clientId={client.id}
           clientName={clientDisplay}
           billing={billingView}
-          receipts={
-            <OwnerCardReceipts
-              viewer={practitioner}
-              studioId={studio.id}
-              clientId={client.id}
-              studioTimezone={studio.timezone}
-              params={sp}
-              filterAction={`/clients/${encodeURIComponent(client.id)}`}
-              navigation={{ tab: "billing", ...(directoryReturnTo ? { returnTo: directoryReturnTo } : {}) }}
-            />
-          }
+          receipts={receipts}
           activeCard={activeCard}
           consentTemplates={consentTemplatesAll}
           latestSignatures={consentLatestSignatures}
