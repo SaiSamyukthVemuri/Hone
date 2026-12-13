@@ -183,7 +183,15 @@ export default async function ClientCheatSheetPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; create_plan?: string; returnTo?: string; book?: string; note?: string; sessions_page?: string | string[] }>;
+  searchParams: Promise<{
+    tab?: string;
+    create_plan?: string;
+    returnTo?: string;
+    book?: string;
+    note?: string;
+    sessions_page?: string | string[];
+    photo_session?: string;
+  }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -323,7 +331,7 @@ export default async function ClientCheatSheetPage({
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
     loadBillingTabView({ activeTab, practitioner, studio, clientId: client.id, now: new Date(visitNowMs) }),
-    loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone }),
+    loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -986,7 +994,11 @@ export default async function ClientCheatSheetPage({
       )}
 
       {activeTab === "photos" && photosData && (
-        <PhotosTab clientId={client.id} data={photosData} />
+        <PhotosTab
+          key={photosData.sessionScope ?? "all"}
+          clientId={client.id}
+          data={photosData}
+        />
       )}
 
       {activeTab === "health" && (

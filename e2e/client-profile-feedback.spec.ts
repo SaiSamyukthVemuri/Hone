@@ -8,7 +8,7 @@ import { seedE2eClientWithPreviousAreas, seedE2eIntake, seedE2eStudio, sql } fro
 //   pressed : (mouse button held) differs from BOTH rest and hover
 //   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
 // Reached states (one synthetic client, signed in as the owner): the Overview tab with a SUBMITTED intake and a charted past session (the "<- Clients" back link, the header
-// "Edit client", "+ Log session", "Add skin & hair analysis", the Client info "Edit"), the Health tab ("View intake"), the Photos tab ("Open treatment photos") and the Sessions tab ("Open chart" or "Resume chart").
+// "Edit client", "+ Log session", "Add skin & hair analysis", the Client info "Edit"), the Health tab ("View intake"), the Photos tab ("Show all sessions") and the Sessions tab ("Open chart" or "Resume chart").
 // Not covered: "View statement" (the statements area is being changed elsewhere), the emergency-contact phone link (plain text), and the "View intake" links of the
 // in-progress and reviewed intake states (the same class list as the submitted one).
 // Every control here is a LINK: every press is released off the control, so nothing is followed; the page's address is read back unchanged, and the client, intake and
@@ -79,15 +79,15 @@ const snapshot = async (clientId: string): Promise<Snapshot> => {
   };
 };
 
-async function setUp(page: Page): Promise<{ clientId: string; before: Snapshot }> {
+async function setUp(page: Page) {
   const seed = await seedE2eStudio();
-  const { clientId } = await seedE2eClientWithPreviousAreas(seed);
+  const { clientId, previousSessionId } = await seedE2eClientWithPreviousAreas(seed);
   await seedE2eIntake(seed.studioId, clientId, "submitted");
   await loginAsOwner(page, seed);
-  return { clientId, before: await snapshot(clientId) };
+  return { clientId, previousSessionId, before: await snapshot(clientId) };
 }
 
-type Target = { path: (id: string) => string; ready: (page: Page) => Locator; links: (page: Page) => Array<[string, Locator]> };
+type Target = { path: (id: string, previousSessionId: string) => string; ready: (page: Page) => Locator; links: (page: Page) => Array<[string, Locator]> };
 const OVERVIEW: Target = {
   path: (id) => `/clients/${id}`,
   ready: (page) => page.getByRole("link", { name: "+ Log session" }),
@@ -107,9 +107,9 @@ const HEALTH: Target = {
   ],
 };
 const PHOTOS: Target = {
-  path: (id) => `/clients/${id}?tab=photos`,
-  ready: (page) => page.getByRole("link", { name: "Open treatment photos" }),
-  links: (page) => [["Open treatment photos", page.getByRole("link", { name: "Open treatment photos" })]],
+  path: (id, previousSessionId) => `/clients/${id}?tab=photos&photo_session=${previousSessionId}`,
+  ready: (page) => page.getByRole("link", { name: "Show all sessions" }),
+  links: (page) => [["Show all sessions", page.getByRole("link", { name: "Show all sessions" })]],
 };
 const firstChart = (page: Page) => page.getByTestId("sessions-treatment-timeline")
   .getByRole("link", { name: /^(Open|Resume) chart$/ }).first();
@@ -120,9 +120,9 @@ const SESSIONS: Target = {
 };
 
 async function walk(page: Page) {
-  const { clientId, before } = await setUp(page);
+  const { clientId, previousSessionId, before } = await setUp(page);
   for (const target of [OVERVIEW, HEALTH, PHOTOS, SESSIONS]) {
-    await page.goto(target.path(clientId));
+    await page.goto(target.path(clientId, previousSessionId));
     await expect(target.ready(page)).toBeVisible({ timeout: T });
     const url = page.url();
     for (const [label, el] of target.links(page)) {
@@ -151,10 +151,10 @@ test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
   test("the client profile's links are at least 44px tall where the pointer is coarse", async ({ page }) => {
-    const { clientId, before } = await setUp(page);
+    const { clientId, previousSessionId, before } = await setUp(page);
     let checked = false;
     for (const target of [OVERVIEW, HEALTH, PHOTOS, SESSIONS]) {
-      await page.goto(target.path(clientId));
+      await page.goto(target.path(clientId, previousSessionId));
       await expect(target.ready(page)).toBeVisible({ timeout: T });
       if (!checked) {
         expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "touch emulation must be in effect").toBe(true);
