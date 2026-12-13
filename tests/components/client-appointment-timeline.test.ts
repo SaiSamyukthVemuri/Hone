@@ -123,3 +123,23 @@ describe("client profile Sessions tab embeds the appointment timeline", () => {
     expect(PAGE_SOURCE).toMatch(/Log session is for walk-ins\. For booked appointments, chart from the\s+appointment row in Sessions\./);
   });
 });
+
+describe("a timeline row lays out at phone width (390px)", () => {
+  const row = SOURCE.slice(SOURCE.indexOf("function TimelineRow"), SOURCE.indexOf("function StatusBadge"));
+  it("the details column has a real flex basis, so the actions wrap below it instead of squeezing it", () => {
+    const li = row.match(/<li className="([^"]+)"/)![1]!;
+    expect(li.split(" ")).toContain("flex-wrap");
+    const details = row.match(/<li [^>]*>\s*<div className="([^"]+)"/)![1]!.split(" ");
+    expect(details).not.toContain("flex-1");
+    expect(details).toContain("basis-64");
+    expect(details).toContain("grow");
+  });
+  it("the start date-time and the end time never break inside themselves", () => {
+    expect(row).toMatch(/<span className="whitespace-nowrap">\s*<FormattedDateTime iso=\{row\.starts_at\} \/>\s*<\/span>/);
+    expect(row).toMatch(/<span className="whitespace-nowrap">\s*<span className="font-normal text-fg-muted"> to <\/span>\s*<FormattedDateTime iso=\{row\.ends_at\} format="time" \/>/);
+  });
+  it("the status badge stays on one line", () => {
+    const badge = SOURCE.slice(SOURCE.indexOf("function StatusBadge"), SOURCE.indexOf("function CancelledMeta"));
+    expect(badge).toMatch(/className=\{`[^`]*whitespace-nowrap/);
+  });
+});

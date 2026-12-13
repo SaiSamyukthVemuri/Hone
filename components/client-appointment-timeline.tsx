@@ -163,14 +163,16 @@ function TimelineRow({
   const isPast = Number.isFinite(startMs) && startMs <= nowMs;
   return (
     <li className="flex flex-wrap items-center justify-between gap-[14px] p-3">
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 grow basis-64">
         <div className="text-sm font-semibold text-fg">
-          <FormattedDateTime iso={row.starts_at} />
+          <span className="whitespace-nowrap">
+            <FormattedDateTime iso={row.starts_at} />
+          </span>
           {row.ends_at && (
-            <>
+            <span className="whitespace-nowrap">
               <span className="font-normal text-fg-muted"> to </span>
               <FormattedDateTime iso={row.ends_at} format="time" />
-            </>
+            </span>
           )}
         </div>
         <div className="mt-0.5 text-xs text-fg-muted">
@@ -249,7 +251,7 @@ function StatusBadge({
   const v = variants[bucket];
   return (
     <span
-      className={`ml-2 inline-flex items-center rounded-full px-2 py-[3px] text-[11px] font-medium ${v.classes}`}
+      className={`ml-2 inline-flex items-center whitespace-nowrap rounded-full px-2 py-[3px] text-[11px] font-medium ${v.classes}`}
     >
       {v.label}
     </span>
