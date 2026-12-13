@@ -173,6 +173,33 @@ describe("0444: the studio's country is the owner's answer", () => {
   });
 });
 
+describe("expired operator invitation does not control paid signup", () => {
+  it("a still-pending expired operator invitation does not prevent an eligible owner from claiming a purchase", async () => {
+    const o = await authUser();
+    const studio = await operatorStudio(o.email, null);
+    expect(await claim(o.user, "solo", "CA")).toEqual({ state: "ineligible" });
+    await adminQuery("update public.pending_invitations set expires_at = now() - interval '1 minute' where studio_id=$1", [studio]);
+    expect(await claim(o.user, "solo", null)).toEqual({ state: "country_required" });
+    expect(await claim(o.user, "solo", "CA")).toMatchObject({ state: "open", country: "CA" });
+    expect((await adminQuery("select status, operator_origin from public.pending_invitations where studio_id=$1", [studio])).rows)
+      .toEqual([{ status: "pending", operator_origin: true }]);
+  });
+
+  it("a checkout already open when an operator invitation expired provisions a new studio without accepting that invitation", async () => {
+    const o = await authUser();
+    const a = await claim(o.user, "solo", "CA");
+    const studio = await operatorStudio(o.email, "CA");
+    await adminQuery("update public.pending_invitations set expires_at = now() - interval '1 minute' where studio_id=$1", [studio]);
+    expect(await pay(a.id, o.user, "solo")).toBe("provisioned");
+    const paid = await row(a.id);
+    expect(paid).toMatchObject({ state: "paid", held_at: null, payment_country: "CA" });
+    expect(paid.studio_id).not.toBe(studio);
+    expect(await jurisdiction(paid.studio_id)).toEqual({ payment_country: "CA", payment_currency: "cad" });
+    expect((await adminQuery("select status, operator_origin from public.pending_invitations where studio_id=$1", [studio])).rows)
+      .toEqual([{ status: "pending", operator_origin: true }]);
+  });
+});
+
 describe("0444: Checkout open while the operator made the studio", () => {
   it.each([
     ["CA", "CA"],
