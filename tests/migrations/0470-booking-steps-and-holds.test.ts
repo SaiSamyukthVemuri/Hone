@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 // Source contract for 0470. Behaviour (holds, the race, sign-up links, purge, grants) is proved on a real
 // database by tests/db/booking-holds.db.test.ts.
@@ -49,7 +49,8 @@ describe("0470 booking steps and holds", () => {
     }
   });
 
-  it("0470 is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0470")).toBe(true);
+  it("keeps booking steps and holds as the only source migration at 0470", () => {
+    expect(countVersion("0470")).toBe(1);
+    expect(fileForVersion("0470")).toBe("0470_booking_steps_and_holds.sql");
   });
 });

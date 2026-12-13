@@ -40,12 +40,25 @@ test.describe("Portal V6 booking steps", () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       const seed = await seedE2eStudio();
       await sql(`update public.studios set booking_steps_v6_enabled = true where id = $1`, [seed.studioId]);
+      await sql(`update public.services set price_cents = 12500, sort_order = 10 where studio_id = $1`, [seed.studioId]);
+      await sql(`insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active, sort_order)
+                 values ($1, 'Second service', 'electrolysis', 30, 1234567, true, 20)`, [seed.studioId]);
       const clientId = await seedReturningClient(seed.studioId);
       await signIn(page, seed.studioId, clientId);
 
       await page.goto(`/book/${seed.slug}/visit`);
       await expect(page.getByRole("heading", { name: "Book a visit" })).toBeVisible();
       await expect(page.getByText("Choose a time", { exact: true })).toBeVisible();
+      const servicePrice = page.getByText("$125 before tax · $0 due today", { exact: true });
+      await expect(servicePrice).toBeVisible();
+      expect(await page.content()).not.toMatch(/1234567|\$12345\.67/);
+      if (vp.name === "desktop") {
+        const treatment = page.getByRole("combobox", { name: /^Treatment\b/ });
+        await treatment.selectOption({ label: "Second service · 30 min" });
+        await expect(page.getByText("$12345.67 before tax · $0 due today", { exact: true })).toBeVisible();
+        await treatment.selectOption({ label: `${seed.serviceName} · 30 min` });
+        await expect(servicePrice).toBeVisible();
+      }
       const firstTime = page.locator("button[aria-pressed]").filter({ hasText: /\d:\d\d/ }).first();
       await expect(firstTime).toBeVisible({ timeout: 20_000 });
       await noSideways(page);
@@ -63,7 +76,8 @@ test.describe("Portal V6 booking steps", () => {
       await noSideways(page);
       await page.screenshot({ path: testInfo.outputPath(`finish-${vp.name}.png`), fullPage: true });
 
-      await expect(page.getByText(/due today/).first()).toBeVisible();
+      await expect(servicePrice).toBeVisible();
+      expect(await page.content()).not.toMatch(/1234567|\$12345\.67/);
       await expect(page.getByText("America/")).toHaveCount(0);
       await page.goto("/portal");
       await expect(page.getByTestId("portal-open-hold")).toBeVisible();

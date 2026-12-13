@@ -367,9 +367,10 @@ $$;
 -- no schedule. A client is eligible only while still awaiting a first booking, older than the
 -- period, with no active new-client waitlist entry for the same studio and address, and no row
 -- in ANY table that references the client (appointments in any status, clinical records and
--- notes, payments, signed forms, intake, consents, messages, audit rows and any table added
--- later), except the four that hold nothing to retain: portal sessions, portal sign-in links,
--- booking holds and reminder preferences. The reference list is derived from the catalog at
+-- notes, payments, signed forms, intake, consents, messages, identity audit rows and any table
+-- added later), except the five that hold nothing to retain: portal sessions, portal sign-in
+-- links, portal sign-in history (owner decision: it alone never blocks cleanup), booking holds
+-- and reminder preferences. The reference list is derived from the catalog at
 -- call time, so a new table that points at a client excludes it without a code change.
 create function public.portal_signup_retention_references()
 returns table (table_name text, column_name text)
@@ -394,6 +395,7 @@ language sql stable security definer set search_path = '' as $$
      'public.clients',
      'client_portal_sessions', 'public.client_portal_sessions',
      'client_portal_magic_links', 'public.client_portal_magic_links',
+     'client_portal_access_events', 'public.client_portal_access_events',
      'public_booking_holds', 'public.public_booking_holds',
      'client_reminder_preferences', 'public.client_reminder_preferences'
    )

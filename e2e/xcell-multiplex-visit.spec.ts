@@ -217,7 +217,8 @@ for (const device of DEVICES) {
       await page.goto(`/clients/${s.clientId}?tab=overview`);
       await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
       await expect(page.locator("body")).toContainText("Left Chin", { timeout: T });
-      await expect(page.locator("body")).not.toContainText(/\bpulses?\b/i);
+      await expect(page.getByTestId("last-visit-machine-settings")).toContainText(/Pulse count\s*3/);
+      await expect(page.locator("body")).not.toContainText(/\b\d+ pulses?\b/i);
       await page.goto(`/clients/${s.clientId}?tab=notes`);
       await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: T });

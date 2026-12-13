@@ -15,6 +15,7 @@ const FORGED_CLIENT = "44444444-4444-4444-8444-444444444444";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const OTHER_STUDIO_SERVICE = "66666666-6666-4666-8666-666666666666";
 const INACTIVE_SERVICE = "77777777-7777-4777-8777-777777777777";
+const OTHER_LOCAL_SERVICE = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const PRACTITIONER_ID = "88888888-8888-4888-8888-888888888888";
 const APPOINTMENT_ID = "99999999-9999-4999-8999-999999999999";
 const SLUG = "waitlisted-studio";
@@ -52,6 +53,9 @@ const scenario = {
     expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
   } as Session | null,
   clientArchived: false,
+  firstVisit: false,
+  pricingRows: [] as { studio_id: string; client_id: string; service_name: string; effective_from: string }[],
+  pricingReadError: null as { code: string } | null,
   timezone: "UTC",
   horizonMonths: 3,
   clientEmail: "returning@example.test" as string | null,
@@ -86,6 +90,7 @@ const SERVICE_ROWS = [
     id: SERVICE_ID,
     studio_id: SESSION_STUDIO,
     name: "Follow-up treatment",
+    price_cents: 12_500,
     modality: "electrolysis",
     default_duration_minutes: 45,
     active: true,
@@ -94,6 +99,7 @@ const SERVICE_ROWS = [
     id: INACTIVE_SERVICE,
     studio_id: SESSION_STUDIO,
     name: "Retired treatment",
+    price_cents: 98_765,
     modality: "electrolysis",
     default_duration_minutes: 45,
     active: false,
@@ -126,9 +132,19 @@ const SERVICE_ROWS = [
     active: true,
   },
   {
+    id: OTHER_LOCAL_SERVICE,
+    studio_id: SESSION_STUDIO,
+    name: "Another bookable service",
+    modality: "electrolysis",
+    default_duration_minutes: 45,
+    price_cents: 1_234_567,
+    active: true,
+  },
+  {
     id: OTHER_STUDIO_SERVICE,
     studio_id: OTHER_STUDIO,
     name: "Another studio's service",
+    price_cents: 76_543,
     modality: "electrolysis",
     default_duration_minutes: 45,
     active: true,
@@ -148,6 +164,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
         phone: scenario.clientPhone,
         sms_consent_at: scenario.smsConsentAt,
         sms_opted_out_at: scenario.smsOptedOutAt,
+        awaiting_first_booking: scenario.firstVisit,
         archived_at: scenario.clientArchived ? new Date().toISOString() : null,
       },
       error: null,
@@ -189,7 +206,19 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
         (f.active === undefined || s.active === f.active) &&
         (f.id === undefined || s.id === f.id),
     );
-    return { data: rows, error: null, rows };
+    return { data: f.id === undefined ? rows : rows[0] ?? null, error: null };
+  }
+  if (table === "client_pricing") {
+    if (scenario.pricingReadError) return { data: null, error: scenario.pricingReadError };
+    const rows = scenario.pricingRows.filter((r) =>
+      (f.studio_id === undefined || r.studio_id === f.studio_id) &&
+      (f.client_id === undefined || r.client_id === f.client_id) &&
+      (f["effective_from <="] === undefined || r.effective_from <= String(f["effective_from <="])),
+    );
+    return { data: rows, error: null };
+  }
+  if (table === "public_booking_holds") {
+    return { data: [], error: null };
   }
   if (table === "appointments") {
     if (scenario.historyReadError) return { data: null, error: scenario.historyReadError };
@@ -255,6 +284,11 @@ function makeChain(table: string) {
     },
     in: (col: string, vals: unknown[]) => {
       filters[`${col} in`] = vals;
+      return chain;
+    },
+    gt: self,
+    lte: (col: string, val: unknown) => {
+      filters[`${col} <=`] = val;
       return chain;
     },
     lt: (col: string, val: unknown) => {
@@ -458,6 +492,7 @@ const {
   bookAnotherAppointmentAction,
   loadPortalRebookSlotsAction,
   loadPortalRebookNextAvailableAction,
+  loadPortalVisitWeekAction,
 } = await import("@/app/portal/rebook-actions");
 function form(over: Record<string, string> = {}) {
   const fd = new FormData();
@@ -493,6 +528,9 @@ beforeEach(() => {
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
     },
     clientArchived: false,
+    firstVisit: false,
+    pricingRows: [],
+    pricingReadError: null,
     timezone: "UTC",
     horizonMonths: 3,
     clientEmail: "returning@example.test",
@@ -1245,5 +1283,66 @@ describe("HON-48 portal rebook: the client confirmation never names the practiti
     expect(confirmationPayloads).toHaveLength(1);
     expect(confirmationPayloads[0].practitionerDisplayName).toBe(CLIENT_FALLBACK);
     expectNoPractitionerEmail(renderClientConfirmation(confirmationPayloads[0].practitionerDisplayName));
+  });
+});
+
+
+describe("Portal V6 visit pricing", () => {
+  beforeEach(() => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+  });
+
+  const week = (serviceId = SERVICE_ID) =>
+    loadPortalVisitWeekAction({ serviceId, weekStart: todayInTz(scenario.timezone) });
+  const customPrice = (overrides = {}) => ({
+    studio_id: SESSION_STUDIO,
+    client_id: SESSION_CLIENT,
+    service_name: " Follow-up TREATMENT ",
+    effective_from: todayInTz(scenario.timezone),
+    ...overrides,
+  });
+
+  it("returns only the selected bookable service price next to the amount due today", async () => {
+    const result = await week();
+    expect(result).toMatchObject({ ok: true, dueLine: "$125 before tax · $0 due today" });
+    expect(JSON.stringify(result)).not.toMatch(/1234567|12345\.67/);
+    expect(await week(OTHER_LOCAL_SERVICE)).toMatchObject({ ok: true, dueLine: "$12345.67 before tax · $0 due today" });
+  });
+
+  it.each([OTHER_STUDIO_SERVICE, INACTIVE_SERVICE])("refuses an unavailable service %s", async (serviceId) => {
+    expect(await week(serviceId)).toMatchObject({ ok: false, code: "service_unavailable" });
+  });
+
+  it("keeps pricing behind the V6 booking flag and the portal session", async () => {
+    scenario.policyFlags = {};
+    expect(await week()).toMatchObject({ ok: false, code: "unavailable" });
+    scenario.session = null;
+    expect(await week()).toMatchObject({ ok: false, code: "session_expired" });
+  });
+
+  it("keeps first-visit pricing restricted to consultation services", async () => {
+    scenario.firstVisit = true;
+    expect(await week()).toMatchObject({ ok: false, code: "service_unavailable" });
+    expect(await week(PAID_CONSULT_ID)).toMatchObject({ ok: true, dueLine: "$50 before tax · $0 due today" });
+  });
+
+  it("shows only the due-today amount for a currently active custom price", async () => {
+    scenario.pricingRows = [customPrice()];
+    expect(await week()).toMatchObject({ ok: true, dueLine: "$0 due today" });
+  });
+
+  it("retains the selected service price when price rules concern another service, studio, client or date", async () => {
+    scenario.pricingRows = [
+      customPrice({ service_name: "Unrelated treatment" }),
+      customPrice({ studio_id: OTHER_STUDIO }),
+      customPrice({ client_id: FORGED_CLIENT }),
+      customPrice({ effective_from: addDays(todayInTz(scenario.timezone), 1) }),
+    ];
+    expect(await week()).toMatchObject({ ok: true, dueLine: "$125 before tax · $0 due today" });
+  });
+
+  it("keeps time selection available and suppresses the list price when custom pricing cannot be checked", async () => {
+    scenario.pricingReadError = { code: "XX000" };
+    expect(await week()).toMatchObject({ ok: true, dueLine: "$0 due today" });
   });
 });

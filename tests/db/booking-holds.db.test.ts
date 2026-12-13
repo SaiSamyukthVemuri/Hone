@@ -281,13 +281,12 @@ describe("retention eligibility (deletion disabled)", () => {
     expect(still.rows[0].n, "eligibility never deletes").toBe(1);
   });
 
-  it("excludes a sign-up with an appointment in any status, an intake in any status, a signed-in audit row, a message or a clinical note", async () => {
+  it("excludes a sign-up with an appointment in any status, an intake in any status, a message or a clinical note", async () => {
     const cases: Record<string, (id: string) => Promise<unknown>> = {
       cancelled_appointment: (id) => adminQuery(
         `insert into public.appointments (studio_id, client_id, service_id, starts_at, ends_at, duration_minutes, status)
          values ($1,$2,$3, now() - interval '35 days', now() - interval '35 days' + interval '1 hour', 60, 'cancelled')`, [B.studioId, id, serviceId]),
       in_progress_intake: (id) => adminQuery(`insert into public.client_intake_forms (studio_id, client_id) values ($1,$2)`, [B.studioId, id]),
-      audit_row: (id) => adminQuery(`insert into public.client_portal_access_events (studio_id, client_id, event_type) values ($1,$2,'portal_magic_link_consumed')`, [B.studioId, id]),
       message: (id) => adminQuery(
         `insert into public.client_portal_messages (studio_id, client_id, created_by_practitioner_id, subject, body) values ($1,$2,$3,'Synthetic','Synthetic body')`,
         [B.studioId, id, B.practitionerId]),
@@ -306,6 +305,19 @@ describe("retention eligibility (deletion disabled)", () => {
     for (const [label, id] of Object.entries(ids)) expect(left, label).not.toContain(id);
   });
 
+  it("keeps a sign-up eligible when its only rows are portal sign-in history", async () => {
+    const signedIn = await signup("signed-in");
+    for (const event of ["portal_login_requested", "portal_link_sent", "portal_magic_link_consumed", "portal_session_seen"]) {
+      await adminQuery(
+        `insert into public.client_portal_access_events (studio_id, client_id, event_type, created_at) values ($1,$2,$3, now() - interval '35 days')`,
+        [B.studioId, signedIn, event],
+      );
+    }
+    expect(await eligible()).toContain(signedIn);
+    const kept = await adminQuery(`select count(*)::int n from public.client_portal_access_events where client_id = $1`, [signedIn]);
+    expect(kept.rows[0].n, "eligibility never deletes sign-in history").toBe(4);
+  });
+
   it("excludes a sign-up with an active new-client waitlist entry for the same address, but not a removed one", async () => {
     const active = await signup("waiting");
     const removed = await signup("removed");
@@ -322,22 +334,22 @@ describe("retention eligibility (deletion disabled)", () => {
     expect(left).toContain(removed);
   });
 
-  it("treats every table that references a client as a retention reason, except the four that hold nothing to keep", async () => {
+  it("treats every table that references a client as a retention reason, except the five that hold nothing to keep", async () => {
     const refs = (await adminQuery(`select table_name from public.portal_signup_retention_references()`)).rows.map((r) => (r.table_name as string).replace(/^public\./, ""));
     for (const must of [
       "appointments", "client_clinical_notes", "client_personal_notes", "client_note_drafts", "sessions", "treatment_plans",
       "appointment_payments", "client_payment_methods", "payment_consents", "payment_charge_attempts",
       "client_consent_signatures", "client_intake_forms", "booking_tracking_consents", "appointment_policy_acknowledgements",
-      "client_portal_messages", "client_portal_message_replies", "client_portal_access_events", "client_identity_audit",
+      "client_portal_messages", "client_portal_message_replies", "client_identity_audit",
       "new_client_waitlist_entries", "photos", "treatment_images",
     ]) expect(refs, must).toContain(must);
-    for (const free of ["client_portal_sessions", "client_portal_magic_links", "public_booking_holds", "client_reminder_preferences"]) {
+    for (const free of ["client_portal_sessions", "client_portal_magic_links", "client_portal_access_events", "public_booking_holds", "client_reminder_preferences"]) {
       expect(refs, free).not.toContain(free);
     }
     const fks = (await adminQuery(
       `select distinct conrelid::regclass::text t from pg_constraint where contype = 'f' and confrelid = 'public.clients'::regclass`,
     )).rows.map((r) => (r.t as string).replace(/^public\./, ""));
-    const allowed = new Set(["clients", "client_portal_sessions", "client_portal_magic_links", "public_booking_holds", "client_reminder_preferences"]);
+    const allowed = new Set(["clients", "client_portal_sessions", "client_portal_magic_links", "client_portal_access_events", "public_booking_holds", "client_reminder_preferences"]);
     expect(fks.filter((t) => !allowed.has(t) && !refs.includes(t))).toEqual([]);
   });
 });

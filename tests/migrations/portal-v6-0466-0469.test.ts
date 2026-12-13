@@ -36,5 +36,4 @@ describe("Client Portal V6 migrations", () => {
     expect(FILES["0469"]).toMatch(/returns text/);
     expect(FILES["0469"]).not.toMatch(/raise exception/);
   });
-
 });

@@ -274,6 +274,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     getDashboardCheckoutQuoteAction: "owner(self)",
     getDashboardCheckoutStateAction: "owner(self)",
     getQuickCheckoutContextAction: "owner(self)",
+    openCheckoutChartAction: "owner(self)",
   },
   "app/(app)/records/actions.ts": {
     addSterileItemRecordAction: "staff",
@@ -615,6 +616,28 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/monitoring/route.ts": {
     POST: "not_staff(telemetry)",
   },
+  // Portal V6 (#2249): only an active owner saves the studio's intake questions; the service-role write is scoped to
+  // the owner's own studio and guarded by the revision it read.
+  "app/(app)/settings/forms/intake-preview/actions.ts": {
+    saveStudioQuestions: "owner(self)+admin",
+  },
+  // Portal V6 (#2249): the client acts from the hone_portal_session cookie, never a staff session; each action scopes
+  // its service-role reads and writes to the session's studio and client.
+  "app/portal/documents/[kind]/[id]/route.ts": {
+    GET: "not_staff(portal)+admin",
+  },
+  "app/portal/notification-actions.ts": {
+    saveReminderChoice: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-actions.ts": {
+    saveProfile: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-photo-actions.ts": {
+    changeProfilePhoto: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-photo/route.ts": {
+    GET: "not_staff(portal)",
+  },
   "app/portal/consent-actions.ts": {
     signConsentFormAction: "not_staff(portal)+admin",
   },
@@ -659,6 +682,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "portal_edit_profile",
+  "portal_identification_photo",
+  "pending_client_id_photo_object_deletions",
+  "ack_client_id_photo_object_deletion",
   "create_studio_tax",
   "end_studio_tax",
   "withdraw_studio_tax",
@@ -889,6 +916,10 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  portal_edit_profile: "--sD",
+  portal_identification_photo: "--sD",
+  pending_client_id_photo_object_deletions: "--sD",
+  ack_client_id_photo_object_deletion: "--sD",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",

@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { addDays } from "@/lib/booking/tz";
 import type { Slot } from "@/lib/booking/slots";
-import { holdPortalSlotAction, loadPortalVisitWeekAction } from "@/app/portal/rebook-actions";
+import { holdPortalSlotAction, loadPortalVisitWeekAction, type PortalVisitWeekResult } from "@/app/portal/rebook-actions";
 import { StepCard } from "./VisitShell";
 import { dueTodayLine } from "@/lib/booking/visit-display";
 
-export type VisitService = { id: string; name: string; durationMinutes: number; priceCents: number | null };
+export type VisitService = { id: string; name: string; durationMinutes: number };
 
 function dayParts(date: string) {
   const d = new Date(`${date}T12:00:00Z`);
@@ -38,7 +38,10 @@ export function VisitBooking({
   const router = useRouter();
   const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
   const [weekStart, setWeekStart] = useState(today);
-  const [days, setDays] = useState<{ date: string; slots: Slot[] }[] | null>(null);
+  const [availability, setAvailability] = useState<{
+    serviceId: string;
+    result: PortalVisitWeekResult;
+  } | null>(null);
   const [date, setDate] = useState(today);
   const [picked, setPicked] = useState<Slot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,12 +55,11 @@ export function VisitBooking({
     startLoading(async () => {
       const r = await loadPortalVisitWeekAction({ serviceId, weekStart });
       if (!live) return;
+      setAvailability({ serviceId, result: r });
       if (!r.ok) {
-        setDays([]);
         setError(r.error);
         return;
       }
-      setDays(r.days);
       const first = r.days.find((d) => d.slots.length > 0);
       setDate((current) => (r.days.some((d) => d.date === current && d.slots.length > 0) ? current : first?.date ?? r.days[0]?.date ?? weekStart));
     });
@@ -67,6 +69,8 @@ export function VisitBooking({
   }, [serviceId, weekStart, reload]);
 
   const service = services.find((s) => s.id === serviceId) ?? null;
+  const result = availability?.serviceId === serviceId ? availability.result : null;
+  const days = result?.ok ? result.days : result ? [] : null;
   const slots = days?.find((d) => d.date === date)?.slots ?? [];
 
   function reserve() {
@@ -192,8 +196,8 @@ export function VisitBooking({
             {service ? `${service.durationMinutes} min · ` : ""}
             {picked ? `${dayParts(date).long} · ${picked.startLabel}` : "Choose a time to continue."}
           </p>
-          <p className="text-sm font-semibold">
-            {dueTodayLine(service?.priceCents)}
+          <p className="text-sm font-semibold" aria-live="polite">
+            {result?.ok ? result.dueLine : dueTodayLine(null)}
           </p>
           <Button variant="primary" disabled={!picked} pending={holding} onClick={reserve}>
             Reserve this time

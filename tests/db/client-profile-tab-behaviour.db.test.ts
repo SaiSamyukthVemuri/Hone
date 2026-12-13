@@ -240,6 +240,8 @@ describe("Client Profile — what each tab shows a practitioner", () => {
   it("keeps Overview's deliberately shared dependencies rendering", () => {
     expect(rendered.overview).toContain(T.consultation);
     expect(rendered.overview).toContain(T.skinHair);
+    expect(rendered.health).toContain(T.consultation);
+    expect(rendered.health).toContain(T.skinHair);
     expect(rendered.messages).toContain("1 unread portal message");
     expect(rendered.messages).not.toContain("No pending portal tasks");
     expect(rendered.overview).not.toContain("unread portal message");
@@ -263,8 +265,9 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       [T.pinned, ALL_TABS.filter((t) => t !== "overview" && t !== "notes")],
       [T.reply, ALL_TABS.filter((t) => t !== "messages")],
       [T.lastTreatmentDetail, ALL_TABS.filter((t) => t !== "overview" && t !== "sessions")],
-      [T.consultation, ALL_TABS.filter((t) => t !== "notes" && t !== "overview")],
-      [T.skinHair, ALL_TABS.filter((t) => t !== "notes" && t !== "overview")],
+      // HON-69 approved design: Health & Forms has its own Consultation and Skin & hair panels.
+      [T.consultation, ALL_TABS.filter((t) => t !== "notes" && t !== "overview" && t !== "health")],
+      [T.skinHair, ALL_TABS.filter((t) => t !== "notes" && t !== "overview" && t !== "health")],
     ];
     for (const [token, tabs] of deferred) {
       for (const tab of tabs) {

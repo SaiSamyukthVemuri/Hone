@@ -10,6 +10,7 @@ import { requirePortalSessionForAction } from "@/lib/portal/session";
 import {
   getPortalBookableServices,
   getPortalBookingReadiness,
+  getPortalBookingQuote,
   pickPortalBookableService,
   type PortalBookableService,
 } from "@/lib/portal/queries";
@@ -57,6 +58,7 @@ import {
 import type { Studio } from "@/lib/types/database";
 import { isConsultationService } from "@/lib/booking/consultation";
 import { loadOpenHold, otherClientsHoldReservations } from "@/lib/booking/holds";
+import { dueTodayLine } from "@/lib/booking/visit-display";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 
@@ -90,7 +92,7 @@ export type PortalRebookResult =
   | Refusal;
 
 export type PortalVisitWeekResult =
-  | { ok: true; days: { date: string; slots: Slot[] }[] }
+  | { ok: true; days: { date: string; slots: Slot[] }[]; dueLine: string }
   | Refusal;
 
 export type PortalHoldResult =
@@ -325,6 +327,7 @@ export async function loadPortalVisitWeekAction(params: {
   const resolved = await resolvePortalBookingContext();
   if (!resolved.ok) return resolved;
   const { studio, clientId } = resolved.ctx;
+  if (studio.booking_steps_v6_enabled !== true) return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(params.weekStart) || addDays(params.weekStart, 0) !== params.weekStart) {
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
   }
@@ -334,13 +337,16 @@ export async function loadPortalVisitWeekAction(params: {
   const dates = Array.from({ length: 7 }, (_, i) => addDays(params.weekStart, i));
   const admin = createAdminClient();
   const buffer = Math.max(0, studio.buffer_minutes ?? 0);
-  const busy = await otherClientsHoldReservations(admin, {
-    studioId: studio.id,
-    viewerClientId: clientId,
-    fromIso: new Date(utcInstantFromLocal(dates[0]!, "00:00", studio.timezone).getTime() - (24 * 60 + buffer) * 60_000).toISOString(),
-    toIso: new Date(utcInstantFromLocal(dates[6]!, "00:00", studio.timezone).getTime() + 36 * 3600 * 1000).toISOString(),
-    bufferMinutes: buffer,
-  });
+  const [busy, quote] = await Promise.all([
+    otherClientsHoldReservations(admin, {
+      studioId: studio.id,
+      viewerClientId: clientId,
+      fromIso: new Date(utcInstantFromLocal(dates[0]!, "00:00", studio.timezone).getTime() - (24 * 60 + buffer) * 60_000).toISOString(),
+      toIso: new Date(utcInstantFromLocal(dates[6]!, "00:00", studio.timezone).getTime() + 36 * 3600 * 1000).toISOString(),
+      bufferMinutes: buffer,
+    }),
+    getPortalBookingQuote(admin, { studioId: studio.id, clientId, serviceId: service.service.id, studioTimezone: studio.timezone }),
+  ]);
   if (!busy.ok) return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
 
   const range = await loadPublicSlotsByDate(
@@ -362,6 +368,7 @@ export async function loadPortalVisitWeekAction(params: {
   }
   return {
     ok: true,
+    dueLine: quote.ok ? quote.dueLine : dueTodayLine(null),
     days: range.scanned.map((date) => ({
       date,
       slots: range.byDate.find((d) => d.date === date)?.slots ?? [],

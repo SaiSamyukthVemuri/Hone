@@ -46,7 +46,7 @@ export default async function VisitPage({ params }: { params: Promise<{ slug: st
   const firstVisit = client.awaiting_first_booking === true;
   const offered = services
     .filter((s) => !firstVisit || isConsultationService(s))
-    .map((s) => ({ id: s.id, name: s.name, durationMinutes: s.default_duration_minutes, priceCents: null }));
+    .map((s) => ({ id: s.id, name: s.name, durationMinutes: s.default_duration_minutes }));
   const horizon = horizonRangeInStudioTz(studio.timezone, studio.public_booking_horizon_months);
   const closedToNew = firstVisit && studio.new_client_admission_mode !== "open";
 

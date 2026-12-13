@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
+import { getPortalBookingQuote } from "@/lib/portal/queries";
 import { getCurrentPortalSession } from "@/lib/portal/session";
 import { loadOpenHold } from "@/lib/booking/holds";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
@@ -11,7 +12,7 @@ import { loadIntakeForToken } from "@/lib/intake/load-for-token";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { Suspense } from "react";
 import { PortalNotifications } from "@/app/portal/PortalNotifications";
-import { cityFromTimeZone, dueTodayLine } from "@/lib/booking/visit-display";
+import { cityFromTimeZone } from "@/lib/booking/visit-display";
 import { VisitShell, StepCard } from "../VisitShell";
 import { HoldSummary } from "./HoldSummary";
 import { FinishSign } from "./FinishSign";
@@ -62,9 +63,11 @@ export default async function FinishPage({
     );
   }
   const hold = held.hold;
-  const { data: service, error: serviceError } = await admin.from("services").select("name").eq("id", hold.serviceId).eq("studio_id", studio.id).maybeSingle();
-  if (serviceError) throw new Error("portal_finish_service_read_failed");
-  const steps = await loadPendingBookingSteps(studio.id, clientId);
+  const [quote, steps] = await Promise.all([
+    getPortalBookingQuote(admin, { studioId: studio.id, clientId, serviceId: hold.serviceId, studioTimezone: studio.timezone }),
+    loadPendingBookingSteps(studio.id, clientId),
+  ]);
+  if (!quote.ok) throw new Error("portal_finish_service_read_failed");
   if (!steps.ok) throw new Error("portal_finish_steps_read_failed");
 
   let intake: Awaited<ReturnType<typeof loadIntakeForToken>> | null = null;
@@ -79,14 +82,13 @@ export default async function FinishPage({
   const consents = steps.steps.consents
     .filter((t) => !intakeConsentIds.has(t.id))
     .map((t) => ({ id: t.id, title: t.title, body: t.body, templateHash: t.templateHash }));
-  const dueLine = dueTodayLine(null);
 
   return (
     <VisitShell studioName={studio.name} signedInName={clientName}>
       <HoldSummary
         slug={slug}
         holdId={hold.id}
-        title={`${(service?.name as string | undefined) ?? "Appointment"}`}
+        title={quote.serviceName ?? "Appointment"}
         when={`${formatWhen(hold.startsAt, studio.timezone)} · ${cityFromTimeZone(studio.timezone)}`}
         expiresAt={hold.expiresAt}
       />
@@ -96,7 +98,7 @@ export default async function FinishPage({
         consents={consents}
         policy={policy || null}
         clientName={clientName ?? ""}
-        dueLine={dueLine}
+        dueLine={quote.dueLine}
         reminders={
           <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
             <PortalNotifications studioId={studio.id} clientId={clientId} />

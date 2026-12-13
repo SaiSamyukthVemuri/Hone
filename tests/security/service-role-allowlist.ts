@@ -20,6 +20,12 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/billing/appointment-card-guard.ts",
+    purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
+    why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",
+    scopeGuard: ".eq(\"studio_id\", args.studioId)",
+  },
+  {
     path: "lib/portal/presentation-server.ts",
     purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
     why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",
@@ -577,7 +583,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/book/[slug]/page.tsx",
     purpose: "Public booking / portal / token-scoped read.",
-    why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). Service-role reads the tenant-scoped rows.",
+    why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). A booking quote reads one service from the session’s studio, after the caller validates bookability or resolves that client’s own hold. It looks up only custom-rule names for that client to suppress the list price when a rule applies.",
     scopeGuard: ".eq(\"studio_id\", studio.id)",
   },
   {
@@ -1077,5 +1083,71 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Portal V6: which intake and consents a client still owes before booking.",
     why: "Called only with studio and client from a portal session. Every read is scoped by studio and client.",
     scopeGuard: '.eq("client_id", clientId)',
+  },
+  {
+    path: "app/(app)/settings/forms/intake-preview/actions.ts",
+    purpose: "Owner saves the studio's added intake questions (0468).",
+    why: "studio_intake_questions is service-role only (0468). The action refuses anyone but an active owner first, then writes only the owner's own studio row, guarded by the revision the owner read.",
+    scopeGuard: ".eq(\"studio_id\", studio.id)",
+  },
+  {
+    path: "app/(app)/settings/forms/intake-preview/page.tsx",
+    purpose: "Owner reads the studio's added intake questions for the preview.",
+    why: "studio_intake_questions is service-role only (0468). The page refuses anyone but an active owner before the read, and reads only the owner's own studio row.",
+    scopeGuard: ".eq(\"studio_id\", studio.id)",
+  },
+  {
+    path: "app/portal/PortalDocuments.tsx",
+    purpose: "Portal lists the client's own intake, consent and receipt documents.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The component takes studioId and clientId only from the portal page, which resolved them from the session.",
+    scopeGuard: ".eq(\"client_id\", clientId)",
+  },
+  {
+    path: "app/portal/PortalNotifications.tsx",
+    purpose: "Portal reads the client's reminder choices and what the studio offers.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. studioId and clientId come only from the portal page, which resolved them from the session.",
+    scopeGuard: "loadReminderChoiceState(admin, studioId, clientId)",
+  },
+  {
+    path: "app/portal/documents/[kind]/[id]/route.ts",
+    purpose: "Portal downloads one of the client's own documents as a PDF.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The route resolves the session first and filters every read by its studio and client; responses are no-store.",
+    scopeGuard: "requirePortalSessionForAction",
+  },
+  {
+    path: "app/portal/notification-actions.ts",
+    purpose: "Portal saves one reminder choice for the client.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The action resolves the session before reading any submitted value and writes only that client's row.",
+    scopeGuard: "requirePortalSessionForAction",
+  },
+  {
+    path: "app/portal/profile-actions.ts",
+    purpose: "Portal saves the client's own editable profile fields through portal_edit_profile.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The command re-checks the live, unrevoked session row (p_session) against the studio and client in the database.",
+    scopeGuard: "p_session",
+  },
+  {
+    path: "app/portal/profile-photo-actions.ts",
+    purpose: "Portal identification-photo action (held: 0467 unapplied, HONE_PORTAL_ID_PHOTO_ENABLED off).",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The action resolves the session before any submitted value is read.",
+    scopeGuard: "requirePortalSessionForAction",
+  },
+  {
+    path: "lib/portal/profile-photo.ts",
+    purpose: "Portal identification-photo store calls (held with 0467; flag off).",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The command re-checks the live session row (p_session) for the studio and client.",
+    scopeGuard: "p_session",
+  },
+  {
+    path: "lib/portal/profile-server.ts",
+    purpose: "Portal reads the client's own profile fields.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. It takes the resolved PortalSession object, never loose ids, and filters by its studio and client.",
+    scopeGuard: ".eq(\"studio_id\", session.studioId)",
+  },
+  {
+    path: "lib/portal/visit-history.ts",
+    purpose: "Portal reads the client's own recent visits.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. Callers pass the session's studio and client; every read filters on both.",
+    scopeGuard: ".eq(\"client_id\", clientId)",
   },
 ];
