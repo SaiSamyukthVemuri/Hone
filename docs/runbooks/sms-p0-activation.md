@@ -219,12 +219,14 @@ studios that have no approved number of their own. It is enabled per studio by c
 - **Studio eligibility:** the studio is listed in `HONE_SMS_STUDIO_ALLOWLIST`.
 - **Country eligibility:** the studio's verified payment country (`studio_payment_jurisdictions.payment_country`, the authority 0214
   defines; never the timezone) is in `HONE_SMS_SHARED_SENDER_COUNTRIES` (default `CA`). A studio with no verified jurisdiction row
-  is refused. The same list bounds the recipient: a text from the shared number goes only to a phone with an area code in a listed
-  country (`lib/sms/ca-us-area-codes.json`). Any other phone is refused before the provider call
+  is refused. The recipient is bounded too: a text from the shared number goes only to a phone with a Canadian area code
+  (`lib/sms/ca-us-area-codes.json`), and only while `CA` is listed. Any other phone is refused before the provider call
   (`sms_destination_outside_sender_scope`).
 - A studio must pass **both**, and the code refuses every studio whose verified payment country is not Canada, whatever either
   setting says: a US studio, a studio with no or an unreadable jurisdiction never texts from the shared number (its email
-  continues). Adding `US` to the list widens only the phones a Canadian studio may text; a US studio needs its own approved number.
+  continues). The shared number texts Canadian phones only, whatever the list says (owner decision, 13 Dec 2026); a US phone is
+  refused before the provider call. `US` in the list widens nothing, and `US` alone switches the shared number off. A US studio
+  needs its own approved number.
 - **An approved per-studio sender always wins** (toll-free or 10DLC, US or Canada); it is never subject to either list.
 - **Notification only:** an inbound reply other than STOP, START or HELP is dropped, as before.
 - **STOP and START are per number (0427).** A STOP to the shared number stops texts to that phone from **every** studio that uses the

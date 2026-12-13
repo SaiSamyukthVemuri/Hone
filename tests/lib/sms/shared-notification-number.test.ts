@@ -135,15 +135,16 @@ describe("the shared number's countries are configuration, Canada by default", (
     expect(isSmsDestinationInScope(CA_PHONE, scope)).toBe(true);
     expect(isSmsDestinationInScope(US_PHONE, scope)).toBe(false);
   });
-  it("turning on US by configuration widens the phones a Canadian studio may text, never the studios", async () => {
+  it("no setting widens the shared number past Canadian phones or admits a US studio", async () => {
     const on = env({ [SMS_SHARED_SENDER_COUNTRIES_ENV]: "CA,US", [SMS_STUDIO_ALLOWLIST_ENV]: `${CA_STUDIO},${US_STUDIO}` });
     expect(await resolveStudioSmsSender(admin({ jurisdictions: BOTH }).client, US_STUDIO, on)).toEqual({ ok: false, reason: "no_active_sender" });
     const r = await resolveStudioSmsSender(admin({ jurisdictions: BOTH }).client, CA_STUDIO, on);
     expect(r).toEqual(SHARED);
     if (!r.ok) return;
     const scope = smsDestinationScope(r, on);
-    expect(isSmsDestinationInScope(US_PHONE, scope)).toBe(true);
     expect(isSmsDestinationInScope(CA_PHONE, scope)).toBe(true);
+    expect(isSmsDestinationInScope(US_PHONE, scope)).toBe(false);
+    expect([...smsDestinationScope(SHARED as never, env({ [SMS_SHARED_SENDER_COUNTRIES_ENV]: "US" }))]).toEqual([]);
   });
   it("US only by configuration closes the Canadian studios", async () => {
     const r = await resolveStudioSmsSender(admin({ jurisdictions: BOTH }).client, CA_STUDIO, listed({ [SMS_SHARED_SENDER_COUNTRIES_ENV]: "US" }));

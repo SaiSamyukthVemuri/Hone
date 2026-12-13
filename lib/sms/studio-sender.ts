@@ -23,6 +23,7 @@ export type StudioSenderResolution =
 type SenderRow = { messaging_service_sid: string | null; phone_number: string | null };
 
 const E164 = /^\+[1-9][0-9]{7,14}$/;
+const CANADA_ONLY: SmsDestinationScope = new Set(["CA"] as const);
 
 export async function resolveStudioSmsSender(
   admin: SupabaseClient,
@@ -124,7 +125,8 @@ export function smsDestinationScope(
 ): SmsDestinationScope {
   if (sender.source === "studio") return OWN_SENDER_SCOPE;
   const countries = sharedSenderCountries(env);
-  return countries.ok ? countries.countries : NO_DESTINATIONS;
+  // Security: the shared number is Canadian and texts Canadian phones only (owner, 13 Dec); no setting widens it.
+  return countries.ok && countries.countries.has("CA") ? CANADA_ONLY : NO_DESTINATIONS;
 }
 
 let alertedUnset = false;
