@@ -60,7 +60,7 @@ export function ChartingViewToggle() {
         role="switch"
         aria-checked={on}
         data-testid="charting-view-toggle"
-        title={on ? "Switch back to the current view" : "Try the new charting layout"}
+        title={on ? "Switch to Classic view" : "Switch to New view"}
         onClick={() => ctx.setView(on ? "current" : "new")}
         className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-neutral-300 px-3 text-sm font-medium text-neutral-800 hover:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-700 dark:text-neutral-100 dark:hover:bg-neutral-800 dark:focus-visible:outline-neutral-100"
       >

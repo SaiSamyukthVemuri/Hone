@@ -77,7 +77,6 @@ import {
   updateSessionPerformerAction,
 } from "./actions";
 import { createClient } from "@/lib/supabase/server";
-import { chartingRolloutFor } from "@/lib/rollouts/charting-rollout";
 import { chartingViewForPage } from "@/lib/charting/page-view";
 import { NewViewHint, NewViewOnlyStep } from "@/components/charting-view-context";
 import { ChartingViewShell, ChartingViewToggle } from "@/components/charting-view-shell";
@@ -94,6 +93,7 @@ import { buildClinicalNoteSections } from "@/lib/clinical-notes/section-data";
 import { loadLastChartedTreatment } from "@/lib/sessions/last-treatment-loader";
 import { buildPointOfCareMemory } from "@/lib/sessions/point-of-care-memory";
 import { LastTreatmentMemoryCard } from "@/components/last-treatment-memory-card";
+import { LastTreatmentWatch } from "@/components/last-treatment-watch";
 import {
   resolveFinishAppointmentState,
   chartingLabel,
@@ -460,6 +460,7 @@ export default async function SessionDetailPage({
           ),
       })
     : null;
+  const previousCautions = pointOfCareMemory?.watchLines ?? [];
 
   const { data: copyDescriptor } = copyDescriptorResult;
   const canCopyFromPrevious = Boolean(
@@ -486,19 +487,15 @@ export default async function SessionDetailPage({
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
 
-  const { toggleVisible: chartingToggleVisible, view: chartingInitialView } = await chartingViewForPage({
-    rolloutOn: await chartingRolloutFor(practitioner.studio_id),
-    readMetadata: async () => {
+  const [chartingInitialView, pinned, chartPaymentState] = await Promise.all([
+    chartingViewForPage(async () => {
       const {
         data: { user: authUser },
       } = await (await createClient()).auth.getUser();
       return authUser?.user_metadata;
-    },
-  });
-
-  const [pinned, chartPaymentState] = await Promise.all([
-    chartingToggleVisible ? getPinnedNotesForClient(studio.id, id).catch(() => null) : [],
-    chartingToggleVisible && isOwner && linkedAppointmentId
+    }),
+    getPinnedNotesForClient(studio.id, id).catch(() => null),
+    isOwner && linkedAppointmentId
       ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
           .then((states) => states.get(linkedAppointmentId) ?? null)
           .catch(() => null)
@@ -563,7 +560,7 @@ export default async function SessionDetailPage({
               <span className={styles.service}>{[modalityLabel, visitWhen, finishAppt?.duration ? `${finishAppt.duration} min booked` : null].filter(Boolean).join(" · ")}</span>
               <span className={styles.oldTitle}>{session.modality} session</span>
             </h1>
-            {chartingToggleVisible ? <ChartingViewToggle /> : null}
+            <ChartingViewToggle />
           </div>
           <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
             <span className={`${styles.badgeGroup} ${styles.chartingBadge}`}><small>Charting</small><span className={styles.badge}>{chartingLabel(finishState.charting)}</span></span>
@@ -649,8 +646,9 @@ export default async function SessionDetailPage({
       )}
 
       <div className={styles.context}>
-        {(pinnedNotes || previousVisit.unavailable) && (
+        {(previousCautions.length > 0 || pinnedNotes || previousVisit.unavailable) && (
           <div className={styles.focusContext}>
+            <LastTreatmentWatch watchLines={previousCautions} showCautionsIn="new" />
             {pinnedNotes}
             {previousVisit.unavailable && unavailableNote}
           </div>
@@ -1004,7 +1002,6 @@ export default async function SessionDetailPage({
     </div>
   );
 
-  if (!chartingToggleVisible) return page;
   return (
     <ChartingViewShell
       key={session.id}

@@ -97,6 +97,8 @@ describe("Charting V11 batch A", () => {
     expect(chartPaymentBadge("free")).toBe("No payment due");
     expect(chartPaymentBadge("processing")).toBe("Processing");
     expect(chartPaymentBadge("refunded")).toBe("Refunded");
+    expect(chartPaymentBadge("refunded_full")).toBe("Refunded");
+    expect(chartPaymentBadge("refund_pending")).toBe("Refund pending");
     expect(chartPaymentBadge("unavailable")).toBeNull();
     expect(chartPaymentBadge(null)).toBeNull();
   });
@@ -153,6 +155,16 @@ describe("Charting V11 batch C", () => {
     expect(partPaid.textContent).toContain("Part paid");
   });
 
+  it.each([
+    ["refund_action", "Refund needs action at Stripe"],
+    ["refund_needs_review", "Refund needs review"],
+    ["refund_review", "Refund needs review"],
+  ] as const)("shows %s in the header and completed chart bar as %s", (state, label) => {
+    const paymentLabel = chartPaymentBadge(state);
+    expect(paymentLabel).toBe(label);
+    const completed = bar({ blocks: 1, complete: { kind: "done", href: "/clients/c1?tab=sessions" }, paymentLabel });
+    expect(completed.textContent).toContain(label);
+  });
 });
 
 describe("Charting V11 batch D", () => {
