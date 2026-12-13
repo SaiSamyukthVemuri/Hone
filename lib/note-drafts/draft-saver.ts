@@ -1,4 +1,5 @@
-import type { NoteDraftFields, NoteDraftSaveResult } from "./types";
+import { sanitizeDraftFields } from "./sanitize";
+import type { NoteDraftFields, NoteDraftKind, NoteDraftSaveResult } from "./types";
 
 export type DraftPhase = "idle" | "unsaved" | "saving" | "saved" | "error" | "conflict" | "cleared";
 
@@ -14,6 +15,7 @@ export type DraftSend = (fields: NoteDraftFields, expectedRevision: number, gene
 export type DraftSaverOptions = {
   send: DraftSend;
   onState: (state: DraftState) => void;
+  kind?: NoteDraftKind;
   initialRevision?: number;
   generation?: string;
   newGeneration?: () => string;
@@ -26,6 +28,7 @@ export type DraftSaverOptions = {
 export class DraftSaver {
   private revision: number;
   private generation: string;
+  private readonly kind: NoteDraftKind | undefined;
   private readonly mint: () => string;
   private theirGeneration: string | null = null;
   private pending: NoteDraftFields | null = null;
@@ -41,10 +44,11 @@ export class DraftSaver {
   private selfSettled = false;
   private state: DraftState = { phase: "idle", savedAt: null, theirs: null };
   private idleWaiters: Array<() => void> = [];
-  private readonly o: Required<Omit<DraftSaverOptions, "initialRevision" | "generation" | "newGeneration">>;
+  private readonly o: Required<Omit<DraftSaverOptions, "initialRevision" | "generation" | "newGeneration" | "kind">>;
   private listener: (state: DraftState) => void;
 
   constructor(options: DraftSaverOptions) {
+    this.kind = options.kind;
     this.mint = options.newGeneration ?? (() => crypto.randomUUID());
     this.generation = options.generation ?? this.mint();
     this.revision = options.initialRevision ?? 0;
@@ -160,7 +164,9 @@ export class DraftSaver {
       this.releaseWaiters();
       return;
     }
-    if (answersForRow(result.status) || result.status === "invalid") this.unconfirmed = null;
+    // Constraint: a valid payload may already have committed before a later rejection.
+    const invalidPayload = result.status === "invalid" && this.kind !== undefined && sanitizeDraftFields(this.kind, fields) === null;
+    if (answersForRow(result.status) || invalidPayload) this.unconfirmed = null;
     if (result.status === "ok") {
       this.revision = result.revision;
       this.lastAcked = fields;

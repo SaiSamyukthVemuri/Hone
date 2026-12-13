@@ -140,7 +140,7 @@ describe("DraftSaver: a save whose answer is lost", () => {
       if (!validated) return { status: "invalid" };
       return db.save(validated, revision, generation, "w1");
     });
-    const saver = new DraftSaver({ send, onState: () => {}, generation: GEN });
+    const saver = new DraftSaver({ kind: "consultation", send, onState: () => {}, generation: GEN });
 
     saver.change(invalid);
     await vi.advanceTimersByTimeAsync(1500);
