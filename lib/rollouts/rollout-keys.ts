@@ -1,8 +1,8 @@
 export const ADMIN_ROLLOUTS = [
   {
     key: "charting_new_view_xcell",
-    title: "xCell MultiPlex and New view rollout",
-    description: "Off: nobody sees it. Pilot: only the studios listed below. All: every studio. This changes what the app offers; it never creates a machine, block or reading in any studio. Existing saved MultiPlex blocks stay readable in every mode.",
+    title: "xCell MultiPlex rollout",
+    description: "Off hides the xCell offer. Pilot shows it to the studios listed below. All shows it to every studio. This setting neither creates machines nor writes chart records. Existing saved MultiPlex blocks stay readable in every mode.",
     modes: ["off", "pilot", "all"],
   },
   {

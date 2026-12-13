@@ -27,6 +27,9 @@ import { ChartRailProvider } from "@/app/(app)/clients/[id]/sessions/[sessionId]
 import { FocusActionRow } from "@/app/(app)/clients/[id]/sessions/[sessionId]/FocusActionRow";
 import { ChartPaymentDetails } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 import { ChartingViewShell } from "@/components/charting-view-shell";
+import { LastTreatmentMemoryCard } from "@/components/last-treatment-memory-card";
+import { LastTreatmentWatch } from "@/components/last-treatment-watch";
+import type { PointOfCareMemory } from "@/lib/sessions/point-of-care-memory";
 import { saved } from "./charting-v11-batch-e.fixture";
 
 const B = "app/(app)/clients/[id]/sessions/[sessionId]/";
@@ -127,6 +130,40 @@ describe("Charting Focus layout: item 4, the action row", () => {
     expect(details.querySelector("summary")!.textContent).toContain("View previous settings");
     expect(details.textContent).toContain("Chin, last visit");
     await unmount();
+  });
+
+  it("keeps recorded Watch today warnings outside the closed previous-settings disclosure", async () => {
+    const caution = "Left Chin: recorded caution for today";
+    const memory: PointOfCareMemory = {
+      sessionId: "previous", startedAt: "2026-12-01T10:00:00Z", modality: "electrolysis",
+      areaHeadline: "Left Chin", totalMinutes: 10, totalHairs: null, areas: [], watchLines: [caution],
+      plan: "Plan specific to the last chart", consultationNote: null, skinHairNote: null,
+      blocklessNote: null, supersededByEmptySession: false,
+    };
+    const previous = h(LastTreatmentMemoryCard, { clientId: "c1", memory, notesHref: "/clients/c1?tab=notes" });
+    const layout = (view: "current" | "new") => inView(view, h(ChartRailProvider, null,
+      h(LastTreatmentWatch, { watchLines: memory.watchLines, showCautionsIn: "new" }),
+      row({ previous }),
+    ));
+    const { el, unmount } = await mount(layout("new"));
+    try {
+      const settings = el.querySelector("details")!;
+      expect(settings.open).toBe(false);
+      const warnings = Array.from(el.querySelectorAll("p")).filter((p) => p.textContent?.includes(caution));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0].closest("details")).toBeNull();
+      expect(settings.textContent).toContain(memory.plan);
+    } finally {
+      await unmount();
+    }
+    const classic = await mount(layout("current"));
+    try {
+      expect(classic.el.querySelectorAll('[data-testid="previous-treatment-cautions"]')).toHaveLength(1);
+      expect(classic.el.querySelector('[data-testid="last-treatment-memory"]')?.textContent).toContain(caution);
+    } finally {
+      await classic.unmount();
+    }
+    expect(PAGE).toMatch(/className=\{styles\.focusContext\}>\s*<LastTreatmentWatch watchLines=\{previousCautions\} showCautionsIn="new" \/>\s*\{pinnedNotes\}/);
   });
 
   it("opens a seeded draft for Reuse and a blank one for + New", async () => {

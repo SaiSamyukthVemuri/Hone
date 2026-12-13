@@ -42,10 +42,10 @@ describe("/admin/rollouts shows every allow-listed rollout", () => {
     expect(DB.admin).toBe(1);
     expect(DB.reads).toEqual(["charting_new_view_xcell", "machine_switches"]);
   });
-  it("the charting rollout renders as before: its title, current mode, Off/Pilot/All with the confirm phrase, its pilot studios and the add list", async () => {
+  it("the xCell rollout keeps its current mode, Off/Pilot/All, confirm phrase, pilot studios and add list", async () => {
     const doc = await render();
     const el = section(doc, "charting_new_view_xcell");
-    expect(el?.querySelector("h2")?.textContent).toBe("xCell MultiPlex and New view rollout");
+    expect(el?.querySelector("h2")?.textContent).toBe("xCell MultiPlex rollout");
     expect(el?.querySelector('[data-testid="rollout-mode"]')?.textContent).toBe("pilot");
     expect(modeOptions(el)).toEqual(["off", "pilot", "all"]);
     expect(el?.querySelector('input[name="confirm"]')).not.toBeNull();
