@@ -59,6 +59,10 @@ describe("0410: STOP holds (Codex 4900936200)", () => {
     expect(up).toContain("alter table public.sms_stop_holds force row level security;");
     expect(up).toContain("revoke all on public.sms_stop_holds from public, anon, authenticated, service_role;");
   });
+  it("deduplicates replayed holds without discarding distinct fallback stamp times", () => {
+    expect(up).toMatch(/constraint sms_stop_holds_client_unique unique \(message_sid, client_id, held_at\)/);
+    expect(up).toMatch(/constraint sms_stop_holds_entry_unique unique \(message_sid, entry_id, held_at\)/);
+  });
   it("the writer is revoked from every role by name and granted to service_role only", () => {
     expect(up).toContain(`revoke all privileges on function ${SIG} from public, anon, authenticated, service_role;`);
     expect(up).toContain(`grant execute on function ${SIG} to service_role;`);
