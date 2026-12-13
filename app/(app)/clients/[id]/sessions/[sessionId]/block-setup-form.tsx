@@ -742,18 +742,21 @@ export function BlockSetupForm({
     [probeLotInventory, draft.probeKey],
   );
 
+  const manualLotSelection = isNewView && !isEdit && !reuse;
   useEffect(() => {
     if (draft.probeKey === lotOwnerProbeKey) return;
-    const result = resolveProbeLotAutofill({
-      probeKey: draft.probeKey,
-      inventory: probeLotInventory,
-      suggestions: probeLotSuggestions,
-    });
+    const result = manualLotSelection
+      ? { kind: "none" } as const
+      : resolveProbeLotAutofill({
+          probeKey: draft.probeKey,
+          inventory: probeLotInventory,
+          suggestions: probeLotSuggestions,
+        });
     setLotOwnerProbeKey(draft.probeKey);
     setLotStatus(result.kind);
     const patch = probeLotDraftPatch(result);
     setDraft((d) => ({ ...d, ...patch }));
-  }, [draft.probeKey, lotOwnerProbeKey, probeLotInventory, probeLotSuggestions]);
+  }, [draft.probeKey, lotOwnerProbeKey, manualLotSelection, probeLotInventory, probeLotSuggestions]);
 
   const lotSourceMessage =
     lotStatus == null || lotStatus === "manual"

@@ -8,12 +8,14 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
-import { createElement as h } from "react";
+import { createElement as h, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 import { ChartingViewContext } from "@/components/charting-view-context";
+import { MultiAreaEditor } from "@/components/multi-area-editor";
+import type { BlockArea } from "@/lib/sessions/block-areas";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 Element.prototype.scrollIntoView = vi.fn();
@@ -68,6 +70,32 @@ describe("Charting Focus layout: items 1-3", () => {
     expect(context).toBeLessThan(PAGE.indexOf('id="chart-treatment"'));
     expect(CSS).toContain('[data-charting-view="new"] .context { display: grid;');
   });
+});
+
+it("keeps laterality beside each selected region and retains custom and legacy areas", async () => {
+  function Editor() {
+    const [areas, onChange] = useState<BlockArea[]>([
+      { area: "Upper lip", laterality: "left" },
+      { area: "Back", laterality: "bilateral" },
+      { area: "Full face", laterality: "not_applicable" },
+      { area: "Outer ankle", laterality: "right" },
+    ]);
+    return h(MultiAreaEditor, { value: areas, onChange, idPrefix: "focus" });
+  }
+  const { el, unmount } = await mount(inView("new", h(Editor)));
+  const upperLip = el.querySelector('[data-testid="area-row-Upper lip"]')!;
+  const face = upperLip.closest('[data-region]');
+  expect(face?.getAttribute("data-region")).toBe("Face & neck");
+  expect(upperLip.querySelector('[data-testid="laterality-Upper lip-left"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(el.querySelector('[data-region="Torso"] [data-testid="area-row-Back"]')).not.toBeNull();
+  expect(el.querySelector('[data-testid="area-row-Full face"]')).not.toBeNull();
+  expect(el.querySelector('[data-testid="area-row-Outer ankle"]')).not.toBeNull();
+  const right = upperLip.querySelector<HTMLButtonElement>('[data-testid="laterality-Upper lip-right"]')!;
+  await act(async () => right.click());
+  expect(right.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => upperLip.querySelector<HTMLButtonElement>('[aria-label="Remove Upper lip"]')!.click());
+  expect(face!.querySelector('[data-testid="area-row-Upper lip"]')).toBeNull();
+  await unmount();
 });
 
 describe("Charting Focus layout: item 4, the action row", () => {
