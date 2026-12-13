@@ -59,9 +59,24 @@ describe("a buyer with a selected plan and pending invitations", () => {
   });
 
   it("falls back to acceptance if the origin lookup fails", async () => {
-    h.limit.mockResolvedValueOnce({ data: null, error: { code: "42703" } }).mockRejectedValueOnce(new Error("network"));
+    h.limit.mockResolvedValueOnce({ data: null, error: { code: "42501" } }).mockRejectedValueOnce(new Error("network"));
     expect((await invitationDestination(client("ambiguous"), PLAN, USER)).dest).toBe("/accept-invitation");
     expect((await invitationDestination(client("ambiguous"), PLAN, USER)).dest).toBe("/accept-invitation");
+    expect(h.limit).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([[[], PLAN], [[{ id: "operator-invite" }], "/accept-invitation"]])("keeps pre-0447 eligibility when the expiry column is absent", async (rows, dest) => {
+    h.limit.mockResolvedValueOnce({ data: null, error: { code: "42703" } }).mockResolvedValueOnce({ data: rows, error: null });
+    expect((await invitationDestination(client("acceptance_required"), PLAN, USER)).dest).toBe(dest);
+    expect(h.gt).toHaveBeenCalledTimes(1);
+    expect(h.eq.mock.calls).toEqual([["status", "pending"], ["operator_origin", true], ["status", "pending"], ["operator_origin", true]]);
+    expect(h.ilike.mock.calls).toEqual([["email", "studio\\_owner+test@example.test"], ["email", "studio\\_owner+test@example.test"]]);
+  });
+
+  it("keeps acceptance if the legacy lookup also fails", async () => {
+    h.limit.mockResolvedValue({ data: null, error: { code: "42703" } });
+    expect((await invitationDestination(client("ambiguous"), PLAN, USER)).dest).toBe("/accept-invitation");
+    expect(h.limit).toHaveBeenCalledTimes(2);
   });
 
   it.each([{ id: "foreign-user" }, { email_confirmed_at: "" }, { email: "" }])(
