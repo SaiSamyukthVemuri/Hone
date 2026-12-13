@@ -25,9 +25,13 @@ function admin(opts: { legacySender: string | null; legacyFails?: boolean }) {
       }
       return Promise.resolve({ data: null, error: { message: `unexpected ${fn}` } });
     },
-    from: () => {
+    from: (table: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq"]) b[m] = () => b;
+      if (table === "studio_payment_jurisdictions") {
+        b.maybeSingle = () => Promise.resolve({ data: { payment_country: "CA", payment_currency: "cad" }, error: null });
+        return b;
+      }
       b.limit = () =>
         Promise.resolve({
           data: [{ studio_id: STUDIO, sms_consent_at: "2026-12-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null, archived_at: null }],
@@ -44,7 +48,7 @@ beforeEach(() => {
   for (const k of KEYS) saved[k] = process.env[k];
   process.env.TWILIO_MESSAGING_SERVICE_SID = SERVICE;
   delete process.env.TWILIO_FROM_NUMBER;
-  delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
+  process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
