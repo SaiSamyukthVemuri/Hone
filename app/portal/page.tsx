@@ -186,6 +186,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     activeCard === null;
   const showCardAuthorizationOutOfDate =
     cardAuthOutOfDate && activeCard === null;
+  const hasCardTask = showAddCardInNeedsYou || showCardAuthorizationNeeded || showCardAuthorizationOutOfDate;
   const showNoPaymentTemplateNote =
     !consentFormsUnavailable && cardAuthTemplate == null && activeCard === null;
   const hasNeedsYou =
@@ -194,9 +195,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     || intake.kind === "unavailable"
     || consentFormsUnavailable
     || hasUnreviewedMessages
-    || showAddCardInNeedsYou
-    || showCardAuthorizationNeeded
-    || showCardAuthorizationOutOfDate;
+    || hasCardTask;
 
   const [rebookServices, bookingWindow, rebookBookable] = await Promise.all([
     getPortalBookableServices(session.studioId, session.clientId),
@@ -900,6 +899,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         signedFormsCount={consentFormsUnavailable ? null : signedConsentTemplates.length}
         unreadCount={unreviewedMessages.length}
         hasTasks={hasNeedsYou}
+        hasCardTask={hasCardTask}
         hasCare={showCareSection}
         hasPayment={activeCard === undefined || Boolean(activeCard || cardAuthTemplate)}
         paymentUnavailable={Boolean(cardAuthTemplate && cardAuthSignedCurrent && activeCard === null && !publishableKeyResolution.ok)}
