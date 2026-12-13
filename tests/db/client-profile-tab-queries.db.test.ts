@@ -178,6 +178,10 @@ const EXPECTED: Record<string, Record<string, number>> = {
     sessions: 4,
     appointments: 3, // the stats' two bounded reads + the Sessions list
     treatment_goals: 1,
+    treatment_images: 1,
+    payment_charge_attempts: 1,
+    appointment_settlements: 1,
+    visit_external_payments: 1,
   },
   photos: {
     ...ALWAYS,
@@ -256,30 +260,25 @@ const EXPECTED: Record<string, Record<string, number>> = {
   },
 };
 
-// Tables no other tab may touch. This is the optimization's whole point.
-// (Pinned notes and consent templates/signatures are shared by design and are
-// pinned in EXPECTED per tab instead.)
-// (`appointments` is shared: Overview's two bounded visit reads and the Sessions list, each pinned
-// in EXPECTED, so every other tab is still held to zero by its exact-tally expectation.)
-const TAB_EXCLUSIVE: Record<string, string> = {
-  treatment_goals: "sessions",
-  treatment_plans: "notes",
-  client_budget_context: "notes",
-  client_personal_notes: "notes",
-  client_portal_message_replies: "messages",
-  client_portal_magic_links: "messages",
-  client_payment_methods: "billing",
-  studio_payment_jurisdictions: "billing",
-  studio_payment_settings: "billing",
-  imported_treatment_memories: "overview",
-  treatment_images: "photos",
-  appointment_settlements: "billing",
-  manual_fee_charge_attempts: "billing",
-  payment_charge_attempts: "billing",
-  payment_refund_reviews: "billing",
-  payment_refunds: "billing",
-  visit_bills: "billing",
-  visit_external_payments: "billing",
+const TABLE_TABS: Record<string, readonly string[]> = {
+  treatment_goals: ["sessions"],
+  treatment_plans: ["notes"],
+  client_budget_context: ["notes"],
+  client_personal_notes: ["notes"],
+  client_portal_message_replies: ["messages"],
+  client_portal_magic_links: ["messages"],
+  client_payment_methods: ["billing"],
+  studio_payment_jurisdictions: ["billing"],
+  studio_payment_settings: ["billing"],
+  imported_treatment_memories: ["overview"],
+  treatment_images: ["photos", "sessions"],
+  appointment_settlements: ["billing", "sessions"],
+  manual_fee_charge_attempts: ["billing"],
+  payment_charge_attempts: ["billing", "sessions"],
+  payment_refund_reviews: ["billing"],
+  payment_refunds: ["billing"],
+  visit_bills: ["billing"],
+  visit_external_payments: ["billing", "sessions"],
 };
 
 const SESSION_BLOCK_PROJECTIONS = [
@@ -289,6 +288,10 @@ const SESSION_BLOCK_PROJECTIONS = [
 
 let clientId = "";
 let studioId = "";
+let practitionerId = "";
+let sessionId = "";
+let sessionBlockId = "";
+let appointmentId = "";
 let renderPage: (props: {
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
@@ -327,6 +330,8 @@ const tally = (taken: Captured[]): Record<string, number> => {
   return counts;
 };
 
+const queryParams = ({ url }: Captured) => new URLSearchParams(url.split("?", 2)[1]);
+
 describe("Client Profile — real per-tab query behaviour", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
@@ -334,10 +339,9 @@ describe("Client Profile — real per-tab query behaviour", () => {
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
 
     const seed = await seedStudio(`perf2-${randomUUID().slice(0, 6)}`);
-    clientId = seed.clientId;
-    studioId = seed.studioId;
+    ({ clientId, studioId, practitionerId } = seed);
     // A session with a block, so the gated session_blocks reads are reachable.
-    const { sessionId } = await seedSession(seed);
+    ({ sessionId, blockId: sessionBlockId } = await seedSession(seed));
 
     // The data-dependent follow-up paths. Several reads below only happen when
     // there is something to follow up on, so an empty client silently pins the
@@ -348,7 +352,7 @@ describe("Client Profile — real per-tab query behaviour", () => {
     //     there are no note rows to attribute.
     // Seeding both means the counts asserted here are the counts a real client
     // with history produces.
-    const appointmentId = randomUUID();
+    appointmentId = randomUUID();
     await adminQuery(
       `insert into public.appointments
          (id, studio_id, client_id, starts_at, ends_at, duration_minutes,
@@ -443,16 +447,69 @@ describe("Client Profile — real per-tab query behaviour", () => {
     expect(new URLSearchParams(gallery[0].url.split("?")[1]).get("deleted_at")).toBe("is.null");
   }, 30_000);
 
-  it("leaves every tab-exclusive table untouched on other tabs", async () => {
+  it("leaves tab-scoped tables untouched on all other tabs", async () => {
     for (const tab of ALL_TABS) {
       const tables = new Set(Object.keys(tally(await requestsFor(tab))));
-      for (const [table, owner] of Object.entries(TAB_EXCLUSIVE)) {
-        if (owner !== tab) {
+      for (const [table, allowed] of Object.entries(TABLE_TABS)) {
+        if (!allowed.includes(tab)) {
           expect(tables, `${table} was read on ${tab}`).not.toContain(table);
         }
       }
     }
   }, 60_000);
+
+  it("uses scoped photo counts and payment summaries on the Sessions timeline", async () => {
+    const reads = await requestsFor("sessions");
+    const clientScope = { studio_id: `eq.${studioId}`, client_id: `eq.${clientId}`, session_id: `in.(${sessionId})` };
+    const visitScope = { studio_id: `eq.${studioId}`, appointment_id: `in.(${appointmentId})` };
+    const summaries = [
+      { table: "treatment_images", select: "session_id", filters: { ...clientScope, deleted_at: "is.null" } },
+      {
+        table: "payment_charge_attempts",
+        select: "id,session_id,status,amount_cents,currency,stripe_payment_intent_id,charged_at,refund_status,refund_amount_cents,stripe_refund_status,stripe_refund_id,stripe_charge_refund_event_id",
+        filters: { ...clientScope, charge_reason: "eq.session_payment", status: "eq.succeeded" },
+      },
+      { table: "appointment_settlements", select: "id,appointment_id,method,amount_cents,currency,superseded_at", filters: { ...visitScope, superseded_at: "is.null" } },
+      { table: "visit_external_payments", select: "id,appointment_id,method,amount_cents,currency,state", filters: { ...visitScope, state: "eq.confirmed" } },
+    ];
+    for (const { table, select, filters } of summaries) {
+      const matching = reads.filter((read) => read.table === table);
+      expect(matching, table).toHaveLength(1);
+      const [request] = matching;
+      expect(request!.select, table).toBe(select);
+      const params = queryParams(request!);
+      for (const [field, value] of Object.entries(filters)) expect(params.get(field), `${table}.${field}`).toBe(value);
+      if (table === "payment_charge_attempts") expect(params.get("stripe_livemode")).toMatch(/^eq\.(true|false)$/);
+    }
+  }, 30_000);
+
+  it("scopes the Photos session choices and area labels to this client's history", async () => {
+    const reads = await requestsFor("photos");
+    const options = reads.filter((read) => read.table === "sessions" && queryParams(read).get("limit") === "12");
+    expect(options).toHaveLength(1);
+    expect(options[0]!.select).toBe("id,started_at,record_status,session_blocks(id,primary_area,side,custom_area_detail)");
+    expect(queryParams(options[0]!).get("studio_id")).toBe(`eq.${studioId}`);
+    expect(queryParams(options[0]!).get("client_id")).toBe(`eq.${clientId}`);
+    const areas = reads.filter((read) => read.table === "session_block_areas");
+    expect(areas).toHaveLength(2);
+    for (const read of areas) {
+      expect(queryParams(read).get("studio_id")).toBe(`eq.${studioId}`);
+      expect(queryParams(read).get("session_block_id")).toBe(`in.(${sessionBlockId})`);
+    }
+  }, 30_000);
+
+  it("does not fetch timeline payment summaries for a treating practitioner", async () => {
+    await adminQuery("update public.practitioners set role = 'practitioner' where id = $1", [practitionerId]);
+    try {
+      const queries = tally(await requestsFor("sessions"));
+      expect(queries.treatment_images).toBe(1);
+      for (const table of ["payment_charge_attempts", "appointment_settlements", "visit_external_payments"]) {
+        expect(queries[table], table).toBeUndefined();
+      }
+    } finally {
+      await adminQuery("update public.practitioners set role = 'owner' where id = $1", [practitionerId]);
+    }
+  }, 30_000);
 
   it("keeps the pending-task inputs on the tabs that render them", async () => {
     // The pending-tasks card moved to Messages (Q3), so Overview no longer reads portal messages.
