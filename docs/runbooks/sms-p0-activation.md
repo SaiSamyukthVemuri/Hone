@@ -356,7 +356,8 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
 - **Twilio retry.** By default Twilio retries an inbound webhook only when it cannot connect, not on a 500. Each inbound URL must
   carry the connection override `#rc=3&rp=ct,5xx` (up to 3 retries, on connection failure or 5xx). Twilio leaves the fragment out
   of the signature, so validation is unchanged. Set it on the shared number's (or its Messaging Service's) "A message comes in"
-  URL in the Twilio console.
+  URL in the Twilio console. A studio sender the picker provisions gets it automatically (`lib/sms/sender-picker.ts`), and adopting
+  an existing Messaging Service requires its inbound URL to carry it.
 
 ## 7. Rollback
 

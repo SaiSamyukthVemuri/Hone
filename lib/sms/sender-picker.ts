@@ -21,6 +21,8 @@ export const SENDER_PICKER_COUNTRIES = ["US", "CA"] as const;
 export type SenderPickerCountry = (typeof SENDER_PICKER_COUNTRIES)[number];
 
 export const INBOUND_SMS_PATH = "/api/twilio/inbound-sms";
+// Security: Twilio retries a 5xx only when asked; an unrecorded STOP answers 500.
+export const INBOUND_SMS_RETRY_OVERRIDE = "#rc=3&rp=ct,5xx";
 
 export type PickerActor = { role: string; userId: string; studioId: string; studioName: string };
 
@@ -77,7 +79,7 @@ export function pickerWebhookUrls(env: PickerEnv): { inbound: string; status: st
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
   const origin = base.replace(/\/+$/, "");
-  return { inbound: `${origin}${INBOUND_SMS_PATH}`, status: `${origin}${SMS_STATUS_CALLBACK_PATH}` };
+  return { inbound: `${origin}${INBOUND_SMS_PATH}${INBOUND_SMS_RETRY_OVERRIDE}`, status: `${origin}${SMS_STATUS_CALLBACK_PATH}` };
 }
 
 function isCountry(value: string): value is SenderPickerCountry {
