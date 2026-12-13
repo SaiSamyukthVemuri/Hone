@@ -68,7 +68,7 @@ describe("treatment timeline attachment metadata", () => {
       payment_charge_attempts: [card, { ...card, id: id(6), stripe_payment_intent_id: null }, { ...card, id: id(7), session_id: id(9) }],
       appointment_settlements: [],
       visit_external_payments: [
-        { id: id(8), appointment_id: appointmentId, method: "paid_e_transfer", amount_cents: 2500, currency: "cad", state: "confirmed" },
+        { id: id(8), appointment_id: appointmentId, method: "paid_e_transfer", amount_cents: 2500, currency: "cad", state: "confirmed", note: "Private transfer reference" },
         { id: id(9), appointment_id: appointmentId, method: "paid_e_transfer", amount_cents: 2500, currency: "cad", state: "pending_confirmation" },
       ],
     });
@@ -84,7 +84,11 @@ describe("treatment timeline attachment metadata", () => {
     expect(filters("payment_charge_attempts")?.get("stripe_livemode")).toBe("eq.true");
     expect(filters("payment_charge_attempts")?.get("status")).toBe("eq.succeeded");
     expect(filters("visit_external_payments")?.get("state")).toBe("eq.confirmed");
+    expect(filters("visit_external_payments")?.get("studio_id")).toBe(`eq.${studioId}`);
+    expect(filters("visit_external_payments")?.get("appointment_id")).toBe(`in.(${appointmentId})`);
+    expect(filters("visit_external_payments")?.get("select")).toBe("id,appointment_id,method,amount_cents,currency,state");
     expect(filters("appointment_settlements")?.get("superseded_at")).toBe("is.null");
+    expect(filters("appointment_settlements")?.get("select")).toBe("id,appointment_id,method,amount_cents,currency,superseded_at");
   });
 
   it("identifies a confirmed full card refund without relabeling the receipt amount as current money", async () => {

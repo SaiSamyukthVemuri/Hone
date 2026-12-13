@@ -180,7 +180,7 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
                   {formatReceiptAmount(payment.amount.cents, payment.amount.currency)}
                 </span>}
                 {payment.receiptId && session && (
-                  <PendingLink href={receiptViewHref(clientId, payment.receiptId, session.id)} className={PROFILE_TEXT_ACTION}>View receipt</PendingLink>
+                  <PendingLink href={receiptViewHref(clientId, payment.receiptId, session.id)} className={PROFILE_TEXT_ACTION} pendingLabel="Opening the receipt…">View receipt</PendingLink>
                 )}
               </div>
             ))}
@@ -193,7 +193,7 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-3">
             {session && attachmentCount !== null && attachmentCount > 0 && (
-              <PendingLink href={`/clients/${clientId}?tab=photos&photo_session=${encodeURIComponent(session.id)}`} className={PROFILE_TEXT_ACTION}>
+              <PendingLink href={`/clients/${clientId}?tab=photos&photo_session=${encodeURIComponent(session.id)}`} className={PROFILE_TEXT_ACTION} pendingLabel="Opening session photos…">
                 {attachmentCount} {attachmentCount === 1 ? "photo" : "photos"}
               </PendingLink>
             )}
@@ -207,8 +207,8 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
             )}
           </div>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {appointment && <PendingLink href={`/calendar/${appointment.id}`} className={PROFILE_TEXT_ACTION}>Open appointment</PendingLink>}
-            <PendingLink href={chartHref} className={buttonClasses({ variant: "secondary" })}>{chartLabel}</PendingLink>
+            {appointment && <PendingLink href={`/calendar/${appointment.id}`} className={PROFILE_TEXT_ACTION} pendingLabel="Opening the appointment…">Open appointment</PendingLink>}
+            <PendingLink href={chartHref} className={buttonClasses({ variant: "secondary" })} pendingLabel="Opening session…">{chartLabel}</PendingLink>
           </div>
         </footer>
       </article>
@@ -241,8 +241,8 @@ export function SessionsTab(props: Props) {
           <nav aria-label="Treatment timeline pages" className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted">
             <span>Page {timeline.page} of {timeline.pages}</span>
             <div className="flex flex-wrap gap-2">
-              {timeline.page > 1 && <PendingLink className={buttonClasses({ variant: "secondary" })} href={pageHref(timeline.page - 1)}>Newer visits</PendingLink>}
-              {timeline.page < timeline.pages && <PendingLink className={buttonClasses({ variant: "secondary" })} href={pageHref(timeline.page + 1)}>Earlier visits</PendingLink>}
+              {timeline.page > 1 && <PendingLink className={buttonClasses({ variant: "secondary" })} href={pageHref(timeline.page - 1)} pendingLabel="Opening treatment timeline page…">Newer visits</PendingLink>}
+              {timeline.page < timeline.pages && <PendingLink className={buttonClasses({ variant: "secondary" })} href={pageHref(timeline.page + 1)} pendingLabel="Opening treatment timeline page…">Earlier visits</PendingLink>}
             </div>
           </nav>
         )}
