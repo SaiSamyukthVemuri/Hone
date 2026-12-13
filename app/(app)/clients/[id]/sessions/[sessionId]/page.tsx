@@ -1,7 +1,8 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartNavigation, ChartActionBar } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartNavigation, ChartActionBar, ChartPaymentDue } from "./ChartWorkspace";
+import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { TreatmentMemory, areaLabel } from "./TreatmentMemory";
-import { chartCheckoutAppointmentId } from "./chart-checkout-entry";
+import { chartCheckoutAppointmentId, chartPaymentBadge } from "./chart-checkout-entry";
 import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
 import styles from "./workspace.module.css";
 import Link from "next/link";
@@ -77,7 +78,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { chartingRolloutFor } from "@/lib/rollouts/charting-rollout";
 import { chartingViewForPage } from "@/lib/charting/page-view";
-import { NewViewHint, NewViewOnlyStep } from "@/components/charting-view-context";
+import { NewViewOnlyStep } from "@/components/charting-view-context";
 import { ChartingViewShell, ChartingViewToggle, ChartingVisitSummary } from "@/components/charting-view-shell";
 import { buildVisitSummary } from "@/lib/charting/visit-summary";
 import { loadPreviousVisitNote } from "@/lib/sessions/previous-visit-note";
@@ -494,7 +495,7 @@ export default async function SessionDetailPage({
 
   const [pinned, chartPaymentState] = await Promise.all([
     chartingToggleVisible ? getPinnedNotesForClient(studio.id, id).catch(() => null) : [],
-    chartingToggleVisible && isOwner && linkedAppointmentId && finishAppt?.status === "completed"
+    chartingToggleVisible && isOwner && linkedAppointmentId
       ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
           .then((states) => states.get(linkedAppointmentId) ?? null)
           .catch(() => null)
@@ -503,6 +504,24 @@ export default async function SessionDetailPage({
   domainSpan.end();
 
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
+  const paymentBadge = chartPaymentBadge(chartPaymentState);
+  const dueCents = visitBilled ? billedStillToCollectCents : chartPaymentState === "settled_owing" ? null : settlementQuotedAmountCents;
+  const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
+  const dueAmount = dueCents != null && dueCents > 0 && dueCurrency ? formatMoney(dueCents, dueCurrency) : null;
+  const visitStartIso = finishAppt?.startsAt ?? session.started_at;
+  const visitWhen = visitStartIso
+    ? new Intl.DateTimeFormat("en-US", { timeZone: studio.timezone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
+        .format(new Date(visitStartIso)).replace(/, (\d{1,2}:)/, " · $1")
+    : null;
+  const modalityLabel = session.modality === "electrolysis" ? "Electrolysis" : session.modality === "laser" ? "Laser" : session.modality;
+  const pinnedNotes = pinned === null ? (
+    <p role="status" className="text-sm">Pinned notes unavailable. Reload to try again.</p>
+  ) : pinned.length > 0 ? (
+    <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-50">
+      <h2 className="font-semibold">Pinned notes</h2>
+      {pinned.map(note => <p key={note.id} className="whitespace-pre-wrap">{note.text}</p>)}
+    </section>
+  ) : null;
   const page = (
     <div className={`${styles.page} flex flex-col gap-8`}>
       <div className={`${styles.header} flex flex-col gap-3`}>
@@ -512,26 +531,29 @@ export default async function SessionDetailPage({
         >
           ← {clientShownName}
         </Link>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className={`${styles.headRow} flex flex-wrap items-baseline justify-between gap-2`}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <p className={styles.eyebrow}>{linkedAppointmentId ? "Booked appointment" : "Walk-in visit"}</p>
             <h1 className="text-3xl font-semibold tracking-tight capitalize">
               <span className={styles.clientName}>{clientShownName}</span>
-              <span className={styles.service}>{finishAppt?.serviceName ?? session.modality}{finishAppt?.duration ? ` · ${finishAppt.duration} min booked` : ""}</span>
+              <span className={styles.service}>{[modalityLabel, visitWhen, finishAppt?.duration ? `${finishAppt.duration} min booked` : null].filter(Boolean).join(" · ")}</span>
               <span className={styles.oldTitle}>{session.modality} session</span>
             </h1>
             {chartingToggleVisible ? <ChartingViewToggle /> : null}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className={styles.badge}>{chartingLabel(finishState.charting)}</span>
+          <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
+            <span className={styles.badgeGroup}><small>Charting</small><span className={styles.badge}>{chartingLabel(finishState.charting)}</span></span>
+            {paymentBadge && <span className={styles.badgeGroup}><small>Payment</small><span className={styles.badge}>{paymentBadge}</span></span>}
             <ChartCheckoutButton />
           </div>
-          <EditSessionStartedAt
-            sessionId={session.id}
-            clientId={id}
-            startedAtIso={session.started_at}
-          />
+          <div className={styles.started}>
+            <EditSessionStartedAt
+              sessionId={session.id}
+              clientId={id}
+              startedAtIso={session.started_at}
+            />
+          </div>
         </div>
-        <NewViewHint testId="new-view-subtitle">Chart each area, then review the visit.</NewViewHint>
         <SessionPerformerLine
           sessionId={session.id}
           clientId={id}
@@ -603,6 +625,7 @@ export default async function SessionDetailPage({
       )}
 
       <aside className={styles.previous}>
+      {pinnedNotes && <div className={styles.pinnedNarrow}>{pinnedNotes}</div>}
       <ChartNavigation
         laser={session.modality === "laser"}
         blocks={savedBlocks.map(b => ({ id: b.id, label: areaLabel(b) }))}
@@ -624,7 +647,9 @@ export default async function SessionDetailPage({
         </section>
       )}
       {fromLastVisit && (
-        <FromLastVisitBand note={fromLastVisit} session={previousVisit.session} clientId={id} />
+        <div className={styles.fromNarrow}>
+          <FromLastVisitBand note={fromLastVisit} session={previousVisit.session} clientId={id} />
+        </div>
       )}
 
       {!isFinalized &&
@@ -712,10 +737,10 @@ export default async function SessionDetailPage({
       )}
 
       </div>
-      <div id="chart-photos" className="empty:hidden">
+      <div id="chart-photos" className={`${styles.photoCard} empty:hidden`}>
         {!isFinalized && (
           <div className={styles.photos}>
-            <SessionPhotoUpload clientId={id} sessionId={session.id} photoCount={sessionPhotos.length} />
+            <SessionPhotoUpload clientId={id} sessionId={session.id} />
           </div>
         )}
         <SessionPhotos clientId={id} photos={sessionPhotos} />
@@ -911,6 +936,7 @@ export default async function SessionDetailPage({
         </div>
       </section>
 
+      <ChartPaymentDue amount={dueAmount} />
       <ChartActionBar />
       </div>
       {isOwner && sessionPaymentEligibility && (
@@ -966,13 +992,11 @@ export default async function SessionDetailPage({
       initialView={chartingInitialView}
       summary={
         <>
-        {pinned === null ? (
-          <p role="status" className="text-sm">Pinned notes unavailable. Reload to try again.</p>
-        ) : pinned.length > 0 && (
-          <section className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-50">
-            <h2 className="font-semibold">Pinned notes</h2>
-            {pinned.map(note => <p key={note.id} className="whitespace-pre-wrap">{note.text}</p>)}
-          </section>
+        <div className={styles.pinnedWide}>{pinnedNotes}</div>
+        {fromLastVisit && (
+          <div className={styles.fromWide}>
+            <FromLastVisitBand note={fromLastVisit} session={previousVisit.session} clientId={id} />
+          </div>
         )}
         {session.modality === "electrolysis" && (
           <TreatmentMemory

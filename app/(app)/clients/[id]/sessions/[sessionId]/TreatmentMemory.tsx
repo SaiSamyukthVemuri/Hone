@@ -15,10 +15,12 @@ function key(b: PointOfCareBlock) {
   return JSON.stringify(areas(b).map(a => [a.area, a.laterality]).sort());
 }
 
+const MODE_LABELS: Record<string, string> = { thermo: "Thermolysis", thermolysis: "Thermolysis", blend: "Blend", galv: "Galvanic", galvanic: "Galvanic" };
+
 function values(b: PointOfCareBlock | undefined) {
   return [
     b?.machine_frequency,
-    b?.mode === "thermo" ? "Thermolysis" : b?.mode === "galv" ? "Galvanic" : b?.mode,
+    b?.mode ? (MODE_LABELS[b.mode] ?? b.mode) : null,
     b?.apilus_modality ? apilusModalityLabel(b.apilus_modality) : null,
     b?.energy_level,
     b?.probe_label || b?.probe_size,
@@ -59,11 +61,11 @@ export function TreatmentMemory({ previous, current, aftercare }: {
                 <h3>{areaLabel(block)}</h3>
                 {matches.length > 1 && <p>Multiple matching blocks. Review each in the chart.</p>}
                 <table>
-                  <thead><tr><th>Setting</th><th>Last</th><th>This visit</th></tr></thead>
+                  <thead><tr><th>Setting</th><th>Last</th><th>Today</th></tr></thead>
                   <tbody>
                     {["Frequency", "Mode", "Modality", "EL", "Probe", "Tolerance", "Minutes"].map((label, i) => (
                       last[i] != null || saved[i] != null ?
-                        <tr key={label}><th scope="row">{label}</th><td>{last[i] ?? "—"}</td><td>{saved[i] ?? "—"}</td></tr> : null
+                        <tr key={label}><th scope="row">{label}</th><td>{last[i] ?? "None"}</td><td>{saved[i] ?? "None"}</td></tr> : null
                     ))}
                   </tbody>
                 </table>

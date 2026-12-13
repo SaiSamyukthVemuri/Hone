@@ -56,6 +56,20 @@ function jumpTo(id: string) {
   target.scrollIntoView({ block: "start" });
 }
 
+export function ChartPaymentDue({ amount }: { amount: string | null }) {
+  const open = useContext(OpenCheckout);
+  if (useChartingView() !== "new" || !open) return null;
+  return (
+    <section className={styles.paymentDue} data-testid="chart-payment-due">
+      <div>
+        <h2>{amount ? `Payment due · ${amount}` : "Payment due"}</h2>
+        <p>Checkout is available before or after charting.</p>
+      </div>
+      <ChartCheckoutButton />
+    </section>
+  );
+}
+
 export function ChartNavigation({ blocks, laser }: {
   blocks: { id: string; label: string }[];
   laser: boolean;

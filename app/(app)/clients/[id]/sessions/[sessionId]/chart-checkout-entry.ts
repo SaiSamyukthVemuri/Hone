@@ -12,3 +12,16 @@ export function chartCheckoutAppointmentId(
   if (!appointment?.id || appointment.status !== "completed") return null;
   return paymentState && OWED.has(paymentState) ? appointment.id : null;
 }
+
+export function chartPaymentBadge(state: AppointmentPaymentState | null): string | null {
+  if (!state || state === "unavailable") return null;
+  if (OWED.has(state)) return "Payment due";
+  if (state === "settled_waived") return "Waived";
+  if (state === "free") return "No payment due";
+  if (state === "settled_collected_none") return "Nothing collected";
+  if (state === "processing") return "Processing";
+  if (state === "paid" || state.startsWith("settled_")) return "Paid";
+  if (state === "refunded" || state === "refunded_full") return "Refunded";
+  if (state.startsWith("refund")) return "Refund pending";
+  return null;
+}

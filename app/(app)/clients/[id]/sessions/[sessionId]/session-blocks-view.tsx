@@ -117,6 +117,11 @@ export function SessionBlocksView({
 }: Props) {
   const view = useChartingView();
   const [adding, setAdding] = useState(() => view === "new" && blocks.length === 0);
+  const [seenView, setSeenView] = useState(view);
+  if (seenView !== view) {
+    setSeenView(view);
+    if (view === "new" && blocks.length === 0) setAdding(true);
+  }
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
   const pendingConversions = pendingMultiplexConversions(blocks);
 

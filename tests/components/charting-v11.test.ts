@@ -70,7 +70,7 @@ describe("Charting V11", () => {
     const previous = [{ id: "a", primary_area: "Chin", side: "left", energy_level: 0 }];
     const current = [{ id: "b", primary_area: "Chin", side: "right", energy_level: 27 }];
     const table = () => render(h(TreatmentMemory, { previous, current, aftercare: false })).querySelector("tbody")!;
-    expect(table().textContent).toBe("EL0—");
+    expect(table().textContent).toBe("EL0None");
     current[0].side = "left";
     expect(table().textContent).toBe("EL027");
   });

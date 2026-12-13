@@ -57,16 +57,17 @@ describe("Charting V11: session photo upload from the chart", () => {
 
   it("renders an image-only, multi-file Upload photos control", () => {
     const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(h(SessionPhotoUpload, { clientId: "client-1", sessionId: "session-1", photoCount: 0 }));
+    el.innerHTML = renderToStaticMarkup(h(SessionPhotoUpload, { clientId: "client-1", sessionId: "session-1" }));
     const input = el.querySelector<HTMLInputElement>('input[type="file"]')!;
     expect(input.accept).toBe("image/jpeg,image/png,image/webp");
     expect(input.multiple).toBe(true);
     expect(el.textContent).toContain("Upload photos");
-    expect(el.textContent).toContain("No photos from this visit yet.");
+    expect(el.textContent).toContain("Add treatment photos taken during this visit.");
+    expect(el.textContent).toContain("Choose images from your device. JPG, PNG, WebP, up to 15 MB each.");
   });
 
   it("is rendered in the chart's Session photos section", () => {
     const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
-    expect(page).toMatch(/<div id="chart-photos"[\s\S]*?<SessionPhotoUpload clientId=\{id\} sessionId=\{session\.id\}/);
+    expect(page).toMatch(/<div id="chart-photos"[\s\S]*?<SessionPhotoUpload clientId=\{id\} sessionId=\{session\.id\} \/>/);
   });
 });

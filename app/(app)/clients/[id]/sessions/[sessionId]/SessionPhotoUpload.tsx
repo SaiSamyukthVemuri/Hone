@@ -36,10 +36,9 @@ export async function uploadSessionPhotos({ files, clientId, sessionId, upload, 
   });
 }
 
-export function SessionPhotoUpload({ clientId, sessionId, photoCount }: {
+export function SessionPhotoUpload({ clientId, sessionId }: {
   clientId: string;
   sessionId: string;
-  photoCount: number;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -68,10 +67,14 @@ export function SessionPhotoUpload({ clientId, sessionId, photoCount }: {
 
   return (
     <div data-testid="session-photo-upload" className="flex w-full flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2>Session photos</h2>
+        <p>Add treatment photos taken during this visit.</p>
+      </div>
+      <div data-dropzone="" className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2>Session photos</h2>
-          <p>{photoCount === 0 ? "No photos from this visit yet." : "Add more treatment photos from this visit."} JPEG, PNG or WebP, up to 15 MB each.</p>
+          <strong>Add treatment photos</strong>
+          <p>Choose images from your device. JPG, PNG, WebP, up to 15 MB each.</p>
         </div>
         <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 dark:bg-white dark:text-neutral-900">
           <span aria-hidden="true">+</span>
