@@ -146,6 +146,7 @@ export function ClientPinnedNotesCard({
   const [editText, setEditText] = useState("");
   const [editOriginal, setEditOriginal] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   function submitAdd() {
     const trimmed = text.trim();
@@ -166,6 +167,7 @@ export function ClientPinnedNotesCard({
           return;
         }
         setText("");
+        setAdding(false);
       } catch (err) {
         setError(actionFailureMessage(err, "Could not pin the note. Check your connection and try again."));
       }
@@ -241,23 +243,30 @@ export function ClientPinnedNotesCard({
   }
 
   return (
-    <section className="rounded-lg border border-amber-200 bg-amber-50/60 p-5 dark:border-amber-800 dark:bg-amber-950/20">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="text-sm font-medium uppercase tracking-wider text-amber-900 dark:text-amber-200">
+    <section data-testid="pinned-notes-card" className="flex min-w-0 flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-100">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-warning-fg dark:text-amber-200">
+          <PinIcon />
           Pinned notes
         </h2>
-        <span className="text-xs text-amber-800/70 dark:text-amber-200/70">
-          Visible on every appointment
-        </span>
+        {!adding && (
+          <button
+            type="button"
+            onClick={() => { setError(null); setAdding(true); }}
+            disabled={pending}
+            className="inline-flex min-h-[44px] items-center gap-1 rounded-md px-1.5 text-xs font-medium text-amber-950 hover:bg-amber-100 disabled:opacity-50 dark:text-amber-100 dark:hover:bg-amber-900/40"
+          >
+            <span aria-hidden>+</span> Add note
+          </button>
+        )}
       </div>
 
       {notes.length === 0 ? (
-        <p className="mt-3 text-sm text-amber-900/80 dark:text-amber-200/80">
-          Pin a short note that should show on every appointment: allergies,
-          treatment plan, anything worth remembering.
-        </p>
+        !adding && (
+          <p className="text-sm text-amber-900/70 dark:text-amber-200/70">No pinned notes</p>
+        )
       ) : (
-        <ul className="mt-3 flex flex-col gap-2">
+        <ul className="flex flex-col gap-1">
           {notes.map((n) =>
             editingId === n.id ? (
               <li
@@ -280,69 +289,65 @@ export function ClientPinnedNotesCard({
                       className="mr-auto"
                     />
                   )}
-                  <button
-                    type="button"
-                    onClick={cancelEdit}
-                    disabled={pending}
-                    className="rounded-md border border-neutral-300 px-3 py-1 text-xs text-neutral-600 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
-                  >
+                  <Button type="button" size="sm" variant="secondary" onClick={cancelEdit} disabled={pending}>
                     Cancel
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    size="sm"
+                    variant="primary"
                     onClick={() => submitEdit(n.id)}
                     disabled={pending || editText.trim().length === 0}
-                    className="rounded-md bg-neutral-900 px-3 py-1 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
                   >
                     {pending ? "Saving…" : "Save"}
-                  </button>
+                  </Button>
                 </div>
               </li>
             ) : (
-              <li
-                key={n.id}
-                className="flex items-start justify-between gap-2 rounded-md border border-amber-200 bg-white px-3 py-2 text-sm dark:border-amber-800 dark:bg-neutral-950"
-              >
-                <span className="min-w-0 whitespace-pre-wrap break-words text-neutral-800 dark:text-neutral-100">
+              <li key={n.id} className="flex items-start justify-between gap-2 text-sm">
+                <span className="min-w-0 whitespace-pre-wrap break-words py-2.5 text-amber-950 dark:text-amber-50">
                   {n.text}
                 </span>
-                <span className="flex shrink-0 gap-1">
-                  {pinnedNotePermissions(n, viewer).canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => startEdit(n)}
-                      disabled={pending}
-                      aria-label="Edit pinned note"
-                      className="rounded-md border border-neutral-300 px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-50 hover:text-neutral-900 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
-                    >
-                      Edit
-                    </button>
-                  )}
-                </span>
+                {pinnedNotePermissions(n, viewer).canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => startEdit(n)}
+                    disabled={pending}
+                    aria-label="Edit pinned note"
+                    title="Edit note"
+                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-amber-900 hover:bg-amber-100 disabled:opacity-50 dark:text-amber-200 dark:hover:bg-amber-900/40"
+                  >
+                    <PencilIcon />
+                  </button>
+                )}
               </li>
             ),
           )}
         </ul>
       )}
 
-      <div className="mt-3 flex flex-wrap items-stretch gap-2">
-        <PinnedNoteField
-          value={text}
-          onChange={setText}
-          onEnter={submitAdd}
-          ariaLabel="New pinned note"
-          placeholder="e.g. Allergies: Penicillin. Prefers right side first."
-          className="flex-1 min-w-[12rem]"
-        />
-        <button
-          type="button"
-          onClick={submitAdd}
-          disabled={pending || text.trim().length === 0}
-          className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
-        >
-          Add
-        </button>
-      </div>
+      {adding && (
+        <div className="flex flex-col gap-2 rounded-md border border-amber-300 bg-white px-3 py-2 dark:border-amber-700 dark:bg-neutral-950">
+          <PinnedNoteField
+            value={text}
+            onChange={setText}
+            onEnter={submitAdd}
+            onEscape={() => { setAdding(false); setText(""); setError(null); }}
+            autoFocus
+            ariaLabel="New pinned note"
+            placeholder="e.g. Allergies: Penicillin. Prefers right side first."
+          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button type="button" size="sm" variant="secondary" onClick={() => { setAdding(false); setText(""); setError(null); }} disabled={pending}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" variant="primary" onClick={submitAdd} disabled={pending || text.trim().length === 0}>
+              Add
+            </Button>
+          </div>
+        </div>
+      )}
+      <p className="text-[11px] text-amber-900/80 dark:text-amber-200/70">Visible on every appointment</p>
       {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
       <ConfirmDialog
         open={confirmDeleteId !== null}
@@ -356,5 +361,24 @@ export function ClientPinnedNotesCard({
         onCancel={() => setConfirmDeleteId(null)}
       />
     </section>
+  );
+}
+
+function PinIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 17v5" />
+      <path d="M9 10.76V6h6v4.76a2 2 0 0 0 1.11 1.79l1.78.9A2 2 0 0 1 19 15.24V17H5v-1.76a2 2 0 0 1 1.11-1.79l1.78-.9A2 2 0 0 0 9 10.76z" />
+      <path d="M8 2h8" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" />
+    </svg>
   );
 }

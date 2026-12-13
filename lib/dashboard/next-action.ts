@@ -41,7 +41,7 @@ export function resolveNextAction(input: NextActionInput): NextAction {
     return {
       label: "Continue charting",
       href: `${clientHref}/sessions/${input.sessionId}`,
-      chip: null,
+      chip: input.status === "completed" ? "Charting needed" : null,
     };
   }
 

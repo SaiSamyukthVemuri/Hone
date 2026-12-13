@@ -13,17 +13,20 @@ const base = (over: Partial<DirectorySourceClient> = {}): DirectorySourceClient 
   email: "a@example.test", phone: "+1 555 0100", archived_at: null, ...over,
 });
 describe("directory rules: what a row shows", () => {
-  it("shows the preferred name when there is one, else the stored name as 'Name on file'", () => {
-    expect(projectStaffRow(base({ preferred_name: "  Janie  " }))).toMatchObject({ displayName: "Janie", nameOnFile: false });
-    expect(projectStaffRow(base())).toMatchObject({ displayName: "Stored Name", nameOnFile: true });
-    expect(projectStaffRow(base({ preferred_name: "   " }))).toMatchObject({ displayName: "Stored Name", nameOnFile: true });
+  it("shows the preferred name when there is one, else the stored name, with no caption", () => {
+    expect(projectStaffRow(base({ preferred_name: "  Janie  " }))).toMatchObject({ displayName: "Janie" });
+    expect(projectStaffRow(base())).toMatchObject({ displayName: "Stored Name" });
+    expect(projectStaffRow(base({ preferred_name: "   " }))).toMatchObject({ displayName: "Stored Name" });
     expect(NAME_ON_FILE_LABEL).toBe("Name on file");
   });
-  it("never carries the stored name beside a displayed preferred name, or any other source column", () => {
+  it("a staff row keeps the stored name only as a search key (HON-58 either-name match), never as a shown field", () => {
     const row = projectStaffRow(base({ preferred_name: "Janie", ...({ address: "SENTINEL", legal_given_name: "SENTINEL" } as object) }));
-    expect(JSON.stringify(row)).not.toContain("Stored Name");
+    const { searchNames, ...shown } = row;
+    expect(searchNames).toEqual(["Janie", "Stored Name"]);
+    expect(JSON.stringify(shown)).not.toContain("Stored Name");
     expect(JSON.stringify(row)).not.toContain("SENTINEL");
-    expect(Object.keys(row).sort()).toEqual(["archivedAt", "displayName", "email", "id", "nameOnFile", "phone", "pronouns"]);
+    expect(Object.keys(row).sort()).toEqual(["archivedAt", "displayName", "email", "id", "phone", "pronouns", "searchNames"]);
+    expect(projectStaffRow(base()).searchNames).toEqual(["Stored Name"]);
   });
 });
 describe("directory rules: pronouns are staff-only (Privacy R-1)", () => {
@@ -57,7 +60,7 @@ describe("directory rules: roles default-deny (S7)", () => {
     expect(projectRowForRole("receptionist", c)).toEqual(projectReceptionistRow(c));
     expect(projectRowForRole("who-knows", c)).toEqual(projectReceptionistRow(c));
     expect(projectRowForRole(undefined, c)).toEqual(projectReceptionistRow(c));
-    expect(projectRowForRole(undefined, base())).toMatchObject({ displayName: "Stored Name", nameOnFile: false });
+    expect(projectRowForRole(undefined, base())).toMatchObject({ displayName: "Stored Name", searchNames: ["Stored Name"] });
   });
 });
 describe("directory rules: the receptionist name rule (preferred, else regular, else Name on file only when both are blank)", () => {
@@ -65,20 +68,20 @@ describe("directory rules: the receptionist name rule (preferred, else regular, 
   const legalSource = (o: Partial<DirectorySourceClient>) => ({ ...base(o), legal_name: LEGAL, legal_identity: { given: LEGAL }, client_legal_identities: [{ legal_name: LEGAL }] }) as DirectorySourceClient;
   it("a preferred-name client whose regular name differs: the preferred name wins and the regular name is not in the row", () => {
     const row = projectReceptionistRow(base({ name: "Regular Name", preferred_name: "Janie" }));
-    expect(row).toMatchObject({ displayName: "Janie", nameOnFile: false });
+    expect(row).toMatchObject({ displayName: "Janie", searchNames: ["Janie"] });
     expect(JSON.stringify(row)).not.toContain("Regular Name");
   });
-  it("a regular-name-only client: the regular name is shown, and it is not labelled Name on file", () => {
-    expect(projectReceptionistRow(base({ name: "Regular Name", preferred_name: null }))).toMatchObject({ displayName: "Regular Name", nameOnFile: false });
-    expect(projectReceptionistRow(base({ name: "Regular Name" }))).toMatchObject({ displayName: "Regular Name", nameOnFile: false });
+  it("a regular-name-only client: the regular name is shown", () => {
+    expect(projectReceptionistRow(base({ name: "Regular Name", preferred_name: null }))).toMatchObject({ displayName: "Regular Name" });
+    expect(projectReceptionistRow(base({ name: "Regular Name" }))).toMatchObject({ displayName: "Regular Name" });
   });
   it("both blank (empty, null or whitespace): the literal Name on file", () => {
     for (const [name, preferred_name] of [["", null], ["   ", "  "], ["", ""], ["\t\n", "   "]] as const) {
-      expect(projectReceptionistRow(base({ name, preferred_name }))).toMatchObject({ displayName: "Name on file", nameOnFile: true });
+      expect(projectReceptionistRow(base({ name, preferred_name }))).toMatchObject({ displayName: "Name on file" });
     }
   });
   it("a whitespace-only preferred name is blank: the regular name is shown", () => {
-    expect(projectReceptionistRow(base({ name: "Regular Name", preferred_name: "   " }))).toMatchObject({ displayName: "Regular Name", nameOnFile: false });
+    expect(projectReceptionistRow(base({ name: "Regular Name", preferred_name: "   " }))).toMatchObject({ displayName: "Regular Name" });
   });
   it("the legal identity never appears in the row, whatever the source row carries", () => {
     for (const o of [{ preferred_name: "Janie" }, { preferred_name: null }, { name: "", preferred_name: null }]) {
@@ -86,7 +89,7 @@ describe("directory rules: the receptionist name rule (preferred, else regular, 
       expect(JSON.stringify(projectRowForRole("receptionist", legalSource(o)))).not.toContain(LEGAL);
     }
   });
-  it("staff rows are unchanged: the regular name is captioned Name on file", () => {
-    expect(projectStaffRow(base({ name: "Regular Name", preferred_name: null }))).toMatchObject({ displayName: "Regular Name", nameOnFile: true });
+  it("staff rows show the regular name with no Name on file caption", () => {
+    expect(projectStaffRow(base({ name: "Regular Name", preferred_name: null }))).toMatchObject({ displayName: "Regular Name" });
   });
 });
