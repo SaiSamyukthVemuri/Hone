@@ -131,6 +131,7 @@ function invitation(studioId: string) {
     invitationUrl: "https://example.test/invitation/x",
     sleep: () => Promise.resolve(),
     phoneSuppression: () => Promise.resolve({ ok: true as const, suppressed: false }),
+    nowMs: Date.parse("2026-10-08T19:00:00.000Z"),
   });
 }
 const sentFrom = () => posts.map((p) => ({ from: p.get("From"), service: p.get("MessagingServiceSid") }));

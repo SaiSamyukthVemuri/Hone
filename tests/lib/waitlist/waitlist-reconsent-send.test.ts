@@ -67,6 +67,7 @@ async function both(opts: { suppressed: boolean; choice?: WaitlistTextChoice; se
       studio: { id: STUDIO, name: "Synthetic Studio", timezone: "America/Vancouver" },
       invitationId: "inv-1",
       invitationUrl: "https://example.test/invitation/x",
+      nowMs: Date.parse("2026-10-08T19:00:00.000Z"),
     }),
     await sendWaitlistJoinAckSms({ ...common, studio: { id: STUDIO, name: "Synthetic Studio" }, entryId: "entry-1" }),
   ];
