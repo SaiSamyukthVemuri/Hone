@@ -10,7 +10,9 @@
 --      silently unclaimable; a targeted claim (p_studio: the admin resend) ignores the backoff, never the ceiling;
 --   D. adds hone_stuck_email_counts(), a read-only, service-role-only count of exhausted welcomes, welcomes unsent
 --      after an hour and subscription notices overdue by an hour, for the operator alert and monitoring. Counts only.
--- Deploy order: app code is unchanged by this migration, so it can be applied before or after any app release.
+-- ORDER: apply this BEFORE the application change ships
+-- (this PR changes no app code; the claim keeps its signature and result shape, and the operator alert that will read
+-- hone_stuck_email_counts() ships after this is applied).
 begin;
 
 set local lock_timeout = '5s';
