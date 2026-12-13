@@ -20,10 +20,7 @@ export const TEXT_NOTICES = {
   stopped: "Texts are blocked for your number. Changing a reminder cannot undo STOP.",
 } as const;
 
-// Constraint: the portal never decides text consent. This adapter is the one place the portal
-// asks the texting stack whether a client can receive text reminders. When the number-bound
-// consent ledger (#2213) is on main, replace this body with its readClientTextConsent /
-// smsSendVerdict verdict; nothing else in the portal changes.
+// Constraint: the one portal reader of text consent; swap its body for #2213's smsSendVerdict when that lands.
 export async function textReminderNotice(admin: SupabaseClient, client: TextClient): Promise<string> {
   const phone = normalizePhoneForSms(client.phone);
   if (!phone || !isTextablePhone(phone) || !clientMayReceiveSmsReminder(client)) return TEXT_NOTICES.unverified;

@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- Install before the reminder worker and portal. A missing choice preserves
 -- existing eligibility. A choice can only restrict delivery, never grant consent.
 begin;

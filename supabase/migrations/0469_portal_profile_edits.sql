@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- PREPARE ONLY. Independent of photo storage and activation. JSON arguments
 -- keep contact details out of request URLs. Existing identity triggers apply.
 -- Outcomes: saved, invalid (input fails a shape rule, nothing written),

@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- HELD. Requires 0375, approved wording, private bucket, tested queue drain
 -- and separate application/studio activation. Never reuse clinical images.
 begin;

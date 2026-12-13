@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- Apply before exposing the owner editor. Deploy all v2 readers before the
 -- first owner save. Existing intakes keep their exact original questionnaire.
 begin;
