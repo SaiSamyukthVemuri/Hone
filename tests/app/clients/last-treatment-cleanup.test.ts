@@ -35,6 +35,7 @@ const PERFORMER_LINE = read("components/session-performer-line.tsx");
 const BANNER = read("components/treatment-plan-banner.tsx");
 const ATTACHMENT = read("components/treatment-plan-attachment.tsx");
 const BIRTHDAY = read("components/client-birthday-card.tsx");
+const SESSIONS_TAB = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
 const SUMMARY = read("components/last-session-summary.tsx");
 
 // ---------------------------------------------------------------------------
@@ -121,7 +122,10 @@ describe("pickLastTreatment: most recent session with actual treatment details",
 
 describe("Last treatment card (Sessions tab)", () => {
   it("the heading is Last treatment and the page wires the helper", () => {
-    expect(PAGE).toMatch(/>Last treatment<\/h2>/);
+    // Approved design (Hone-Clients-Phase-1) titles the Sessions card "Last charted treatment";
+    // the card now lives in SessionsTab. It must still never regress to "Last session".
+    expect(SESSIONS_TAB).toMatch(/>Last charted treatment<\/h2>/);
+    expect(SESSIONS_TAB).not.toMatch(/>Last session<\/h2>/);
     expect(PAGE).not.toMatch(/>Last session<\/h2>/);
     expect(PAGE).toMatch(/pickLastTreatment\(recentSessions, blocksBySession\)/);
   });
@@ -131,10 +135,11 @@ describe("Last treatment card (Sessions tab)", () => {
   });
 
   it("a newer uncharted session is called out, not allowed to blank the card", () => {
-    expect(PAGE).toMatch(/Most recent charted treatment/);
+    expect(SESSIONS_TAB).toMatch(/Most recent charted treatment/);
     expect(PAGE).toMatch(/const newestSession = pickNewestNonVoidSession\(sessionsByRecency\)/);
-    expect(PAGE).toMatch(/lastTreatment\.id !== newestSession\?\.id/);
-    expect(PAGE).not.toMatch(/lastTreatment\??\.id [!=]== sessions\[0\]\?\.id/);
+    expect(SESSIONS_TAB).toMatch(/lastTreatment\.id !== newestSessionId/);
+    expect(PAGE).toMatch(/newestSessionId=\{newestSession\?\.id \?\? null\}/);
+    for (const src of [PAGE, SESSIONS_TAB]) expect(src).not.toMatch(/lastTreatment\??\.id [!=]== sessions\[0\]\?\.id/);
   });
 
   it("a newer void row never announces an uncharted visit, but a live empty draft does", () => {
@@ -150,21 +155,23 @@ describe("Last treatment card (Sessions tab)", () => {
   });
 
   it("empty state says no charted treatments yet; 'No entries logged' is gone", () => {
-    expect(PAGE).toMatch(/No charted treatments yet\./);
-    expect(PAGE).not.toMatch(/No entries logged/);
+    expect(SESSIONS_TAB).toMatch(/No charted treatments yet\./);
+    for (const src of [PAGE, SESSIONS_TAB]) expect(src).not.toMatch(/No entries logged/);
   });
 
   it("the card shows date, modality, performer, per-area summary, watch/plan, and Open", () => {
-    expect(PAGE).toMatch(/<FormattedDateTime iso=\{lastTreatment\.started_at\}/);
-    expect(PAGE).toMatch(/\{lastTreatment\.modality\}/);
-    expect(PAGE).toMatch(/lastTreatmentPerformer/);
-    expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
-    expect(PAGE).toMatch(
+    expect(SESSIONS_TAB).toMatch(/formatStudioDateTime\(lastTreatment\.started_at, timeZone\)/);
+    expect(SESSIONS_TAB).toMatch(/\{lastTreatment\.modality\}/);
+    expect(SESSIONS_TAB).toMatch(/\{lastTreatmentPerformer && /);
+    expect(PAGE).toMatch(/lastTreatmentPerformer=\{lastTreatmentPerformer\}/);
+    expect(SESSIONS_TAB).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+    expect(SESSIONS_TAB).toMatch(
       /<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/,
     );
-    expect(PAGE).toMatch(
-      /href=\{`\/clients\/\$\{client\.id\}\/sessions\/\$\{lastTreatment\.id\}`\}/,
+    expect(SESSIONS_TAB).toMatch(
+      /href=\{`\/clients\/\$\{clientId\}\/sessions\/\$\{lastTreatment\.id\}`\}/,
     );
+    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?clientId=\{client\.id\}/);
     // Settings / Probe / Tolerance / Watch / Plan all come from the
     // shared summary components the card renders.
     expect(SUMMARY).toMatch(/Settings/);

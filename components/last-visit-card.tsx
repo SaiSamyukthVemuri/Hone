@@ -107,10 +107,15 @@ export function LastVisitCard({
 }
 
 function AreaTreatmentFields({ area, modality }: { area: AreaSummary; modality: string | null }) {
+  const machine = area.machineSetup ? area.settingsLine : null;
   const fields: Array<[string, string | null]> = [
-    ["Mode", area.mode],
-    ["Technique", area.technique],
-    ["Intensity", area.intensity],
+    ...(machine
+      ? []
+      : ([
+          ["Mode", area.mode],
+          ["Technique", area.technique],
+          ["Intensity", area.intensity],
+        ] as Array<[string, string | null]>)),
     ["Probe", area.probeLine],
     ["Tolerance", area.toleranceLine],
     ["Skin response", area.reactionLine],
@@ -124,6 +129,12 @@ function AreaTreatmentFields({ area, modality }: { area: AreaSummary; modality: 
           <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] font-medium capitalize text-fg">{modality}</span>
         )}
       </p>
+      {machine && (
+        <div data-testid="last-visit-machine-settings" className="mt-2 min-w-0">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-fg-muted">Machine settings</p>
+          <p className="mt-0.5 break-words text-[13px] text-fg">{machine}</p>
+        </div>
+      )}
       {shown.length > 0 ? (
         <dl data-testid="last-visit-fields" className="mt-2 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
           {shown.map(([label, value]) => (
@@ -133,7 +144,7 @@ function AreaTreatmentFields({ area, modality }: { area: AreaSummary; modality: 
             </div>
           ))}
         </dl>
-      ) : (
+      ) : machine ? null : (
         <p className="mt-1 text-sm text-fg-muted">Open the treatment record for full details.</p>
       )}
     </div>
