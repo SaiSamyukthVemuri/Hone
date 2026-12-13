@@ -267,10 +267,6 @@
     "outlineNone": 1,
     "bareFocus": 1
   },
-  "components/profile-tab-bar.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 2
-  },
   "components/session-payment-prepare-card.tsx": {
     "outlineNone": 3,
     "bareFocus": 3

@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { PROFILE_SIDE_PANEL, PROFILE_TEXT_ACTION, ProfilePanelHeading } from "@/components/profile-panel";
 import Link from "next/link";
 import type {
   ClinicalNoteKind,
@@ -26,10 +28,12 @@ export function ClinicalNotesSummary({
   clientId,
   consultation,
   skinHair,
+  footer,
 }: {
   clientId: string;
   consultation: KindSummary;
   skinHair: KindSummary;
+  footer?: ReactNode;
 }) {
   const rows: Array<{ kind: ClinicalNoteKind; data: KindSummary }> = [
     { kind: "consultation", data: consultation },
@@ -37,21 +41,19 @@ export function ClinicalNotesSummary({
   ];
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800 md:p-5">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
-          Consultation &amp; skin/hair
-        </h2>
-        <Link
-          href={`/clients/${clientId}?tab=notes`}
-          className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs font-medium text-neutral-600 underline dark:text-neutral-300"
-        >
-          View / edit
-        </Link>
-      </header>
-      <div className="flex flex-col gap-3">
+    <section data-testid="profile-consultation-summary" className={`${PROFILE_SIDE_PANEL} flex flex-col`}>
+      <ProfilePanelHeading
+        side
+        title="Consultation & skin/hair"
+        action={
+          <Link href={`/clients/${clientId}?tab=notes`} className={PROFILE_TEXT_ACTION}>
+            View / edit
+          </Link>
+        }
+      />
+      <div className="flex flex-col divide-y divide-line">
         {rows.map(({ kind, data }) => (
-          <div key={kind} className="flex flex-col gap-1">
+          <div key={kind} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
                 {KIND_LABEL[kind]}
@@ -92,6 +94,7 @@ export function ClinicalNotesSummary({
           </div>
         ))}
       </div>
+      {footer && <div className="mt-3 border-t border-line pt-3">{footer}</div>}
     </section>
   );
 }
