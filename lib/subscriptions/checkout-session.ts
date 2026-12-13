@@ -1,5 +1,4 @@
 import type { BillingPrice, BillingStripeClient } from "./billing-client";
-import { isBillingLive } from "./billing-mode";
 import {
   PLANS,
   type PlanKey,
@@ -26,7 +25,7 @@ export type CheckoutRefusal =
   | "price_currency"
   | "price_interval"
   | "price_amount"
-  | "price_mode_mismatch";
+  | "price_livemode";
 
 export type CheckoutResult =
   | { ok: true; sessionId: string; url: string; reused: boolean }
@@ -64,7 +63,6 @@ export function priceRefusal(
   price: BillingPrice,
   expectedId: string,
   plan: PlanDefinition,
-  live: boolean,
 ): CheckoutRefusal | null {
   if (price.id !== expectedId) return "price_mismatch";
   if (!price.active) return "price_inactive";
@@ -79,7 +77,7 @@ export function priceRefusal(
     return "price_interval";
   }
   if (price.unit_amount !== plan.unitAmount) return "price_amount";
-  if (price.livemode !== live) return "price_mode_mismatch";
+  if (price.livemode) return "price_livemode";
   return null;
 }
 
@@ -130,13 +128,7 @@ export async function createSubscriptionCheckout(
   } catch {
     return { ok: false, reason: "price_unavailable" };
   }
-  let live: boolean;
-  try {
-    live = isBillingLive(req.env);
-  } catch {
-    return { ok: false, reason: "checkout_unavailable" };
-  }
-  const refusal = priceRefusal(price, priceId, plan, live);
+  const refusal = priceRefusal(price, priceId, plan);
   if (refusal) return { ok: false, reason: refusal };
 
   const metadata = { hone_user_id: req.user.id, hone_plan: planKey, ...(req.restart ? { hone_restart_id: req.restart.id } : {}), ...(req.attemptId ? { hone_attempt_id: req.attemptId } : {}) };

@@ -120,14 +120,7 @@ describe("owner subscription email", () => {
         ),
       ).toBeNull();
   });
-  it("HON-249: a live key sends for a live invoice and refuses a test one; any other key fails closed", () => {
-    const LIVE = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture" };
-    const mail = subscriptionEmail(notice, { ...invoice, live: true }, LIVE, billingUrl, from);
-    expect(mail?.to).toBe(notice.recipient);
-    expect(() => subscriptionEmail(notice, { ...invoice, live: false }, LIVE, billingUrl, from)).toThrow();
-    expect(() => subscriptionEmail(notice, invoice, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_fixture" }, billingUrl, from)).toThrow();
-  });
-  it("refuses another account, subscription or invoice and an invoice in the other mode", () => {
+  it("refuses another account, subscription or invoice and live data", () => {
     for (const patch of [
       { customer: "other" },
       { subscription: "other" },

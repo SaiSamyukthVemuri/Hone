@@ -11,7 +11,6 @@ import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { hostedInvoiceUrl } from "@/lib/subscriptions/hosted-invoice-url";
 import { readOwnerBilling, readOwnerProviderIds } from "@/lib/subscriptions/owner-billing";
 import { isSelfServeCheckoutEnabled, parsePlanKey } from "@/lib/subscriptions/plans";
-import { matchesBillingMode } from "@/lib/subscriptions/billing-mode";
 
 const billingPath = "/settings/subscription";
 
@@ -59,7 +58,7 @@ export async function payOutstandingInvoice(studioId: string) {
   let alreadyPaid = false;
   try {
     const invoice = await createBillingStripeClient(process.env).readNoticeInvoice(billing.invoice);
-    if (matchesBillingMode(process.env, invoice.live) && invoice.id === billing.invoice &&
+    if (!invoice.live && invoice.id === billing.invoice &&
         invoice.customer === billing.customer && invoice.subscription === billing.subscription) {
       alreadyPaid = invoice.status === "paid" && invoice.amountRemaining === 0;
       if ((invoice.status === "open" || invoice.status === "uncollectible") && invoice.amountRemaining > 0) {
