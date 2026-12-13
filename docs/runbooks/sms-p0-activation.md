@@ -157,7 +157,7 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 
 - **Production must have:**
   - `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
-  - the shared sender exactly as today: `TWILIO_MESSAGING_SERVICE_SID` (sends with no From) or, when it is unset, `TWILIO_FROM_NUMBER`. Neither variable turns the shared sender off;
+  - `TWILIO_FROM_NUMBER` is the approved shared number. When `TWILIO_MESSAGING_SERVICE_SID` is set, verify before deploying that its Twilio Sender Pool contains the exact number Willow currently uses. Supply both on the same target. Messages carry both values, and Hone checks STOP against that number. Keep the existing deployment if the number, membership or historical STOP sender differs. A missing usable number refuses shared sending;
   - **`HONE_SMS_STUDIO_ALLOWLIST`** is optional (#1997): unset or empty keeps every studio on the shared sender, as today. Set it only to narrow the shared sender to listed studios; a malformed value refuses everyone and raises a critical ops alert;
     - **Planned value (pending the owner's approval of the env change):** only the studio ids approved for the shared number (today: the one studio texting), and nothing else, set on the Production target after the #1997 deploy (before it, the deployed code ignores the variable). Every other studio with no approved number of its own then sends no text and cannot silently share the shared number.
     - **Read-back after setting it:** the value is non-empty; every comma-separated entry is a 36-character UUID; no quotes, spaces, trailing comma or other characters; it is on Production only (Preview stays unset); and the listed ids match the studios approved for the shared number, including every studio a read-only query shows texting in the last 30 days. One bad entry refuses every studio. Then confirm one reminder from that studio is recorded sent, not skipped `no_approved_sender`;
@@ -348,16 +348,17 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
 - **Warning:** the STOP was not written to the ledger, but every client and waitlist row with that number was held. Those rows stay
   blocked on every sender. The route answered 500; when Twilio's retry records the STOP, the hold gives way to it. No action.
 - **Critical (paged):** the STOP was not recorded **and** the hold failed, or a client or waitlist scan failed, so some row with that
-  number may still be textable. The alert carries the inbound MessageSid and the studio ids whose rows matched (empty when the scan
-  failed). It never carries the phone. Act the same day:
+  number may still be textable. The alert carries the inbound MessageSid, the request's `fallback_stamp_at`, and the studio ids whose
+  rows matched (empty when the scan failed). It never carries the phone. Act the same day:
   1. In the Twilio console (Monitor → Messaging logs), open the MessageSid and read the sender's number. Do not copy it into a
      ticket, alert or chat.
   2. Read the client and waitlist-entry ids with that number (read-only), in the alert's studios, or in every studio when the
      alert says a scan failed.
   3. With the owner's per-change approval for a production write, hold them:
-     `select public.record_sms_stop_holds('<MessageSid>', '<alert time>', array[<client ids>]::uuid[], array[<entry ids>]::uuid[]);`
-     (service role only). A hold whose STOP is never recorded never lifts, and START cannot lift it, so the phone stays stopped
-     until the client opts in again.
+     `select public.record_sms_stop_holds('<MessageSid>', '<fallback_stamp_at>', array[<client ids>]::uuid[], array[<entry ids>]::uuid[]);`
+     Use the exact fallback stamp time so a later ledger retry can account for that row stamp. If an older alert lacks this field,
+     use the timestamp confirmed for that MessageSid, or keep the row stopped and escalate the missing provenance. The writer is
+     service role only. The hold stays in force until the ledger records the STOP. START alone cannot release an unresolved hold.
   4. Reply to the alert with the counts held, never ids or the phone.
 - **Twilio retry.** By default Twilio retries an inbound webhook only when it cannot connect, not on a 500. Each inbound URL must
   carry the connection override `#rc=3&rp=ct,5xx` (up to 3 retries, on connection failure or 5xx). Twilio leaves the fragment out
