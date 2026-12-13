@@ -7,7 +7,7 @@ const studio = { name: "Harbour Studio", timezone: "America/Toronto", postcareCo
 const validIdentity = { studio, client: { firstName: "Alex" } };
 const visit = { id: "visit-1", serviceName: "Follow-up visit", startsAt: "2026-12-02T01:30:00Z", endsAt: "2026-12-02T02:00:00Z", durationMinutes: 30, manageToken: "test-visit" };
 const template = { id: "consent", title: "Consent to treatment", form_type: "treatment_consent", version: 2, body: "Example body" };
-const signature = { signed_at: "2026-10-01T12:30:00Z", template_id: "consent", template_version: 2, response: "granted" };
+const signature = { signed_at: "2026-10-01T12:30:00Z", template_id: "consent", template_version: 2, response: "accepted" };
 const data = {
   session: "active" as "active" | "none" | "unavailable",
   identity: validIdentity as typeof validIdentity | undefined | null,
@@ -30,7 +30,7 @@ vi.mock("@/app/_components/MarketingFooter", () => ({ MarketingFooter: () => nul
 vi.mock("@/app/portal/logout/actions", () => ({ portalLogoutAction: async () => {} }));
 vi.mock("@/app/portal/portal-message-actions", () => ({ markPortalMessageReviewedAction: async () => {} }));
 vi.mock("@/app/portal/PortalReplyForm", () => ({ PortalReplyForm: () => createElement("button", null, "Reply to studio") }));
-vi.mock("@/app/portal/PortalConsentForms", () => ({ PortalConsentForms: () => createElement("button", null, "Read and sign") }));
+vi.mock("@/app/portal/consent-actions", () => ({ signConsentFormAction: async () => ({ ok: true }) }));
 vi.mock("@/app/portal/PortalCardOnFileCard", () => ({ PortalCardOnFileCard: () => null }));
 vi.mock("@/app/portal/PortalPaymentMethodForm", () => ({ PortalPaymentMethodForm: () => null }));
 vi.mock("@/app/portal/PortalRebookCard", () => ({ PortalRebookCard: () => createElement("div", null, "Booking form") }));
@@ -95,6 +95,33 @@ describe("production portal renderer", () => {
     expect(await show("profile")).toContain("Edit client profile");
     expect(await show("notifications")).toContain("Reminder options");
   });
+  it("requires the new treatment consent after an earlier version was signed", async () => {
+    data.unread = false;
+    data.signatures?.set("consent", { ...signature, template_version: 1 });
+    const records = await show("records");
+    expect(records).toContain("Updated consent required");
+    expect(records).toContain("Review and sign");
+    expect(records).not.toContain("Signed current version");
+    expect(records).toContain("Download forms");
+    const overview = await show();
+    expect(overview).toContain("1 form to complete");
+    expect(overview).not.toContain("1 completed form");
+  });
+  it("distinguishes an unsigned treatment consent from a signed current version", async () => {
+    const signed = await show("records");
+    expect(signed).toContain("Signed current version");
+    expect(signed).not.toContain("Review and sign");
+    data.signatures?.clear();
+    const unsigned = await show("records");
+    expect(unsigned).toContain("Awaiting signature");
+    expect(unsigned).toContain("Review and sign");
+    expect(unsigned).not.toContain("Updated consent required");
+  });
+  it.each(["photo_consent", "policy_acknowledgement"])("does not request re-signing a previous %s", async form_type => {
+    data.templates = [{ ...template, form_type }];
+    data.signatures?.set("consent", { ...signature, template_version: 1 });
+    expect(await show("records")).not.toMatch(/Updated consent required|Review and sign/);
+  });
   it.each([false,true])("error, empty and unavailable consent remain distinct (classic=%s)", async classic => {
     data.presentation = classic ? null : defaultPortalPresentation();
     data.upcoming = null;
@@ -105,7 +132,7 @@ describe("production portal renderer", () => {
     data.signatures = null;
     const records = await show("records");
     expect(records).toContain("portal-forms-unavailable");
-    expect(records).not.toMatch(/Read and sign|No completed forms|0 completed forms|not activated its card authorization/);
+    expect(records).not.toMatch(/Review and sign|Signed current version|No completed forms|0 completed forms|not activated its card authorization/);
   });
   it.each(["templates", "signatures"] as const)("shows uncertain consent on the overview when %s cannot be loaded", async read => {
     data.unread = false;

@@ -40,6 +40,7 @@ import {
   getLatestSignaturesByTemplateForPortal,
 } from "@/lib/consent/queries";
 import { PortalConsentForms } from "./PortalConsentForms";
+import { TREATMENT_CONSENT_STATUS_LABEL, treatmentConsentState } from "@/lib/consent/signature-status";
 import { withRenderedTemplateHash } from "@/lib/consent/template-snapshot";
 import { readActiveCardForStudioClient } from "@/lib/payment-methods/queries";
 import { resolveStudioPublishableKey } from "@/lib/stripe/studio-publishable-key";
@@ -92,8 +93,14 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const consentFormsUnavailable = consentTemplatesCheck.status === "unavailable" || signatureRead == null;
   const consentSignaturesByTemplate = signatureRead ?? new Map<string, PortalSignatureSummary>();
   const consentTemplates = consentTemplatesCheck.status === "ok" && signatureRead != null
-    ? consentTemplatesCheck.templates : [];
+    ? consentTemplatesCheck.templates.map((template) => ({
+        ...template,
+        treatmentState: template.form_type === "treatment_consent"
+          ? treatmentConsentState(template, consentSignaturesByTemplate.get(template.id))
+          : undefined,
+      })) : [];
   const unsignedConsentTemplates = consentTemplates.filter((t) => {
+    if (t.treatmentState) return t.treatmentState !== "signed";
     const sig = consentSignaturesByTemplate.get(t.id);
     if (!sig) return true;
     if (
@@ -105,7 +112,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     return false;
   });
   const signedConsentTemplates = consentTemplates.filter((t) =>
-    consentSignaturesByTemplate.has(t.id),
+    t.treatmentState ? t.treatmentState === "signed" : consentSignaturesByTemplate.has(t.id),
   );
 
   const activeCard = await readActiveCardForStudioClient(
@@ -876,12 +883,28 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     </Suspense>
   );
   if (presentation) {
+    const signedTreatmentConsents = signedConsentTemplates.filter((t) => t.treatmentState === "signed");
     return (
       <PortalHomeLayout
         presentation={presentation}
         profile={profile}
         notifications={notifications}
-        forms={documents("forms")}
+        forms={<>
+          {signedTreatmentConsents.length > 0 && (
+            <section className="rounded-xl border border-line bg-surface p-5">
+              <h3 className="font-serif text-xl">Current treatment consent</h3>
+              <ul className="mt-2 divide-y divide-line">
+                {signedTreatmentConsents.map((template) => (
+                  <li key={template.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+                    <span>{template.title}</span>
+                    <span>{TREATMENT_CONSENT_STATUS_LABEL.signed} · v{template.version}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {documents("forms")}
+        </>}
         receipts={documents("receipts")}
         recentVisits={recentVisits}
         repeatService={repeatService}

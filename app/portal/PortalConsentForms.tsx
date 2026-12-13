@@ -2,12 +2,14 @@
 
 import { useState, useTransition } from "react";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
+import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
 import { signConsentFormAction } from "./consent-actions";
 
 const SIGNATURE_MAX = 200;
 
 export type ConsentFormTemplateForSigning = ConsentFormTemplateForPortal & {
   renderedTemplateHash: string;
+  treatmentState?: TreatmentConsentState;
 };
 
 export function PortalConsentForms({
@@ -51,7 +53,7 @@ export function PortalConsentForms({
                     className="text-[11px] font-medium uppercase"
                     style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
                   >
-                    Not signed
+                    {t.treatmentState ? TREATMENT_CONSENT_STATUS_LABEL[t.treatmentState] : "Not signed"}
                   </p>
                 </header>
                 {t.description && (
@@ -147,9 +149,10 @@ function PortalConsentSignForm({
       }}
     >
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-[15px] font-medium text-[#0A0A0A]">
-          {template.title}
-        </p>
+        <div>
+          <p className="text-[15px] font-medium text-[#0A0A0A]">{template.title}</p>
+          {template.treatmentState && <p className="text-[12px] text-[#6B6B6B]">Version {template.version}</p>}
+        </div>
         <button
           type="button"
           onClick={onCancel}
