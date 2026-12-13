@@ -75,13 +75,56 @@ afterEach(async () => {
 });
 afterAll(closePool);
 
+describe("first-visit choices are committed with the held booking", () => {
+  const phone = "+14165550142";
+  const bookWithChoices = (holdId: string, smsPhone: string | null, marketing: boolean, referral: string | null) =>
+    adminQuery(`select * from public.confirm_public_booking_hold($1,$2,$3,null,$4,$5,$6)`,
+      [holdId, B.clientId, hash64(), referral, smsPhone, marketing]);
+
+  it.each([
+    { sms: true, marketing: false, referral: "instagram" },
+    { sms: false, marketing: true, referral: null },
+  ])("keeps SMS, marketing and referral independent ($sms / $marketing / $referral)", async ({ sms, marketing, referral }) => {
+    await adminQuery(`update public.clients set awaiting_first_booking = true, phone = $2 where id = $1`, [B.clientId, phone]);
+    const held = await hold(B.clientId, startsAt(2, 12));
+    const { rows: [booked] } = await bookWithChoices(held.hold_id!, sms ? phone : null, marketing, referral);
+    expect(booked.result).toBe("created");
+    const readChoices = await adminQuery(
+      `select c.sms_consent_at is not null as sms, c.awaiting_first_booking, a.referral_source,
+              b.marketing_analytics_consent as marketing, b.consent_source
+         from public.appointments a join public.clients c on c.id = a.client_id
+         join public.booking_tracking_consents b on b.appointment_id = a.id and b.client_id = c.id
+        where a.id = $1 and a.studio_id = $2`, [booked.appointment_id, B.studioId],
+    );
+    expect(readChoices.rows).toEqual([{ sms, awaiting_first_booking: false, referral_source: referral, marketing, consent_source: "portal" }]);
+    const { rows: [retried] } = await bookWithChoices(held.hold_id!, phone, !marketing, "google");
+    expect(retried.result).toBe("hold_consumed");
+    const { rows } = await adminQuery(`select marketing_analytics_consent from public.booking_tracking_consents where appointment_id = $1`, [booked.appointment_id]);
+    expect(rows).toEqual([{ marketing_analytics_consent: marketing }]);
+  });
+
+  it("does not apply forged choices for a returning client", async () => {
+    await adminQuery(`update public.clients set phone = $2, sms_opted_out_at = now() where id = $1`, [B.clientId, phone]);
+    const held = await hold(B.clientId, startsAt(2, 12));
+    const { rows: [booked] } = await bookWithChoices(held.hold_id!, phone, true, "instagram");
+    expect(booked.result).toBe("created");
+    const { rows } = await adminQuery(
+      `select c.sms_consent_at, c.sms_opted_out_at is not null as stopped, a.referral_source,
+              exists (select 1 from public.booking_tracking_consents b where b.appointment_id = a.id) as tracked
+         from public.appointments a join public.clients c on c.id = a.client_id where a.id = $1`,
+      [booked.appointment_id],
+    );
+    expect(rows).toEqual([{ sms_consent_at: null, stopped: true, referral_source: null, tracked: false }]);
+  });
+});
+
 describe("0470 privileges", () => {
   it("only the service role may run the commands, and nobody but it reads holds or writes sign-up links", async () => {
     const fns = [
       "public.consume_portal_signup_link(text)",
       "public.create_public_booking_hold(uuid,uuid,uuid,timestamptz,uuid)",
       "public.release_public_booking_hold(uuid,uuid)",
-      "public.confirm_public_booking_hold(uuid,uuid,text,text,text)",
+      "public.confirm_public_booking_hold(uuid,uuid,text,text,text,text,boolean)",
       "public.portal_signup_retention_references()",
       "public.unbooked_portal_signups_eligible_for_purge(integer,integer)",
     ];

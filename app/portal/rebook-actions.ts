@@ -61,6 +61,9 @@ import { loadOpenHold, otherClientsHoldReservations } from "@/lib/booking/holds"
 import { dueTodayLine } from "@/lib/booking/visit-display";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
+import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
+import { parseReferralSource, type ReferralSourceValue } from "@/lib/booking/referral-source";
 
 type Refusal = { ok: false; error: string; code: PortalRebookRefusalCode };
 
@@ -490,6 +493,33 @@ export async function bookAnotherAppointmentAction(
 
   const admin = createAdminClient();
 
+  let referralSource: ReferralSourceValue | null = null;
+  let marketingConsent: boolean | null = null;
+  let smsPhone: string | null = null;
+  if (stepsRequired && resolved.ctx.firstVisit) {
+    try {
+      referralSource = parseReferralSource(formData.get("referral_source"));
+    } catch {
+      return refuse("unavailable", "Please choose a referral option from the list or leave it blank.");
+    }
+    const marketing = formData.get(MARKETING_CONSENT_FIELD);
+    if (marketing === "true" || marketing === "false") {
+      marketingConsent = parseMarketingConsent(marketing);
+    }
+    const smsFingerprint = formData.get("sms_phone_fingerprint");
+    if (smsFingerprint !== null) {
+      const currentFingerprint = await firstBookingSmsFingerprint(admin, {
+        phone: clientPhone,
+        sms_consent_at: clientSmsConsentAt,
+        sms_opted_out_at: clientSmsOptedOutAt,
+      });
+      if (!currentFingerprint || currentFingerprint !== smsFingerprint) {
+        return refuse("unavailable", "We couldn't verify the phone for text consent. Reload the page or leave the box unchecked.");
+      }
+      smsPhone = clientPhone;
+    }
+  }
+
   if (!stepsRequired) try {
     const slots = await getAvailableSlots(
       admin,
@@ -524,7 +554,9 @@ export async function bookAnotherAppointmentAction(
         p_client_id: clientId,
         p_cancellation_token_hash: hashAppointmentToken(appointmentToken),
         p_notes: notes,
-        p_referral_source: null,
+        p_referral_source: referralSource,
+        p_first_visit_sms_phone: smsPhone,
+        p_first_visit_marketing_consent: marketingConsent,
       })
     : await admin.rpc("create_public_appointment", {
         p_studio_id: studio.id,
@@ -731,7 +763,7 @@ export async function bookAnotherAppointmentAction(
       studio,
       client: {
         phone: clientPhone,
-        sms_consent_at: clientSmsConsentAt,
+        sms_consent_at: (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? clientSmsConsentAt,
         sms_opted_out_at: clientSmsOptedOutAt,
       },
       intakeUrl: intake?.url ?? null,

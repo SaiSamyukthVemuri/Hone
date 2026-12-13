@@ -13,6 +13,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { Suspense } from "react";
 import { PortalNotifications } from "@/app/portal/PortalNotifications";
 import { cityFromTimeZone } from "@/lib/booking/visit-display";
+import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { VisitShell, StepCard } from "../VisitShell";
@@ -20,6 +21,13 @@ import { HoldSummary } from "./HoldSummary";
 import { FinishSign } from "./FinishSign";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+type FinishClient = ClientIdentityFields & {
+  awaiting_first_booking: boolean;
+  phone: string | null;
+  sms_consent_at: string | null;
+  sms_opted_out_at: string | null;
+};
 
 function formatWhen(iso: string, tz: string) {
   const d = new Date(iso);
@@ -48,8 +56,8 @@ export default async function FinishPage({
   const [held, { data: client }] = await Promise.all([
     /^[0-9a-f-]{36}$/i.test(holdId) ? loadOpenHold(admin, { studioId: studio.id, clientId, holdId }) : Promise.resolve({ ok: true as const, hold: null }),
     readWithPreferredName((includePreferred) => admin.from("clients")
-      .select(`${preferredNameColumn(includePreferred)}name`)
-      .eq("id", clientId).eq("studio_id", studio.id).maybeSingle<ClientIdentityFields>()),
+      .select(`${preferredNameColumn(includePreferred)}name,awaiting_first_booking,phone,sms_consent_at,sms_opted_out_at`)
+      .eq("id", clientId).eq("studio_id", studio.id).is("archived_at", null).maybeSingle<FinishClient>()),
   ]);
   if (!held.ok) throw new Error("portal_finish_hold_read_failed");
   const displayName = client ? clientDisplayName(client) || null : null;
@@ -68,9 +76,11 @@ export default async function FinishPage({
     );
   }
   const hold = held.hold;
-  const [quote, steps] = await Promise.all([
+  const firstBooking = client?.awaiting_first_booking === true;
+  const [quote, steps, smsFingerprint] = await Promise.all([
     getPortalBookingQuote(admin, { studioId: studio.id, clientId, serviceId: hold.serviceId, studioTimezone: studio.timezone }),
     loadPendingBookingSteps(studio.id, clientId),
+    firstBooking ? firstBookingSmsFingerprint(admin, client) : Promise.resolve(null),
   ]);
   if (!quote.ok) throw new Error("portal_finish_service_read_failed");
   if (!steps.ok) throw new Error("portal_finish_steps_read_failed");
@@ -104,8 +114,9 @@ export default async function FinishPage({
         policy={policy || null}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
+        firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
         reminders={
-          <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
+          firstBooking ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
             <PortalNotifications studioId={studio.id} clientId={clientId} />
           </Suspense>
         }

@@ -3,6 +3,11 @@
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { fieldControlClass } from "@/components/ui/field";
+import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
+import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
+import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import type { PortalRebookResult } from "@/app/portal/rebook-actions";
 import { IntakeWizard } from "@/app/intake/[token]/IntakeWizard";
 import type { IntakeLoadResult } from "@/lib/intake/load-for-token";
@@ -29,6 +34,7 @@ export function FinishSign({
   clientName,
   reminders,
   dueLine,
+  firstBooking = null,
 }: {
   holdId: string;
   intake: IntakeLoadResult | null;
@@ -37,6 +43,7 @@ export function FinishSign({
   clientName: string;
   reminders: ReactNode;
   dueLine: string;
+  firstBooking?: { studioName: string; smsFingerprint: string | null } | null;
 }) {
   const [intakeReady, setIntakeReady] = useState<IntakeReady | null>(null);
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
@@ -44,6 +51,9 @@ export function FinishSign({
   const [policyOk, setPolicyOk] = useState(policy == null);
   const [signature, setSignature] = useState("");
   const [notes, setNotes] = useState("");
+  const [smsConsent, setSmsConsent] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [referralSource, setReferralSource] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<Extract<PortalRebookResult, { ok: true }> | null>(null);
   const [pending, startPending] = useTransition();
@@ -67,6 +77,11 @@ export function FinishSign({
     fd.set("accuracy_confirmed", "true");
     fd.set("policy_accepted", "true");
     if (notes.trim()) fd.set("notes", notes.trim());
+    if (firstBooking) {
+      if (smsConsent && firstBooking.smsFingerprint) fd.set("sms_phone_fingerprint", firstBooking.smsFingerprint);
+      fd.set(MARKETING_CONSENT_FIELD, String(marketingConsent));
+      if (referralSource) fd.set("referral_source", referralSource);
+    }
     if (intakeReady && intake?.ok) {
       fd.set("intake_responses", JSON.stringify(intakeReady.responses));
       if (intakeReady.expectedRevision) fd.set("intake_revision", intakeReady.expectedRevision);
@@ -154,7 +169,7 @@ export function FinishSign({
             <Tick name="policy" label="I accept the studio's booking policy." checked={policyOk} onChange={setPolicyOk} />
           </div>
         ) : null}
-        <div className="border-t border-line pt-3">{reminders}</div>
+        {reminders ? <div className="border-t border-line pt-3">{reminders}</div> : null}
         <label className="text-[13px] font-semibold">
           Note for your practitioner (optional)
           <textarea aria-describedby="booking-finish-note-help" className="mt-1.5 block min-h-20 w-full rounded-md border border-line-strong p-3 font-normal" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -162,6 +177,19 @@ export function FinishSign({
         <p id="booking-finish-note-help" className="text-[13px] text-fg-muted">
           Include any areas you’d like treated or anything else you’d like the studio to know.
         </p>
+        {firstBooking ? (
+          <div className="flex flex-col gap-3 border-t border-line pt-3">
+            {firstBooking.smsFingerprint ? <AppointmentSmsConsent studioName={firstBooking.studioName} checked={smsConsent} onChange={setSmsConsent} /> : null}
+            <BookingMarketingConsent checked={marketingConsent} onChange={setMarketingConsent} />
+            <label className="text-[13px] font-semibold">
+              How did you hear about us? (optional)
+              <select name="referral_source" className={fieldControlClass({ className: "mt-1.5 font-normal" })} value={referralSource} onChange={(event) => setReferralSource(event.target.value)}>
+                <option value="">Select an option</option>
+                {REFERRAL_SOURCE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          </div>
+        ) : null}
         <label className="text-[13px] font-semibold">
           Type your name to sign
           <input className="mt-1.5 block min-h-11 w-full rounded-md border border-line-strong px-3 font-normal" autoComplete="name" placeholder={clientName || "Your full name"} value={signature} onChange={(e) => setSignature(e.target.value)} />

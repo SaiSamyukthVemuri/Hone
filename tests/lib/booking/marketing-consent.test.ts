@@ -51,24 +51,25 @@ function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const FORM = read("app/book/[slug]/PublicBookForm.tsx");
+const CHOICE = read("components/booking/BookingMarketingConsent.tsx");
 const ACTION = read("app/book/[slug]/actions.ts");
 describe("booking form — optional consent checkbox (source)", () => {
   it("has a marketing consent checkbox bound to marketingConsent state", () => {
-    expect(FORM).toMatch(/checked=\{marketingConsent\}/);
-    expect(FORM).toMatch(/onChange=\{\(e\) => setMarketingConsent\(e\.target\.checked\)\}/);
+    expect(FORM).toMatch(/<BookingMarketingConsent checked=\{marketingConsent\} onChange=\{setMarketingConsent\}/);
+    expect(CHOICE).toMatch(/onChange=\{\(event\) => onChange\(event\.target\.checked\)\}/);
   });
   it("is NOT prechecked (defaults false, no defaultChecked)", () => {
     expect(FORM).toMatch(/\[marketingConsent, setMarketingConsent\] = useState\(false\);/);
     expect(FORM).not.toMatch(/marketingConsent[\s\S]{0,80}defaultChecked/);
   });
   it("compact UI: short visible label, full privacy detail in a collapsed <details>", () => {
-    expect(FORM).toMatch(/Optional: help this studio measure ad performance\./);
-    expect(FORM).toMatch(/<details/);
-    expect(FORM).not.toMatch(/<details[^>]*\bopen\b/);
-    expect(FORM).toMatch(/What does this mean\?/);
-    expect(FORM).toMatch(/privacy-safe marketing and analytics tools/);
-    expect(FORM).toMatch(/does not send clinical or treatment details/);
-    expect(FORM).toMatch(/You can book even if you leave this unchecked\./);
+    expect(CHOICE).toMatch(/Optional: help this studio measure ad performance\./);
+    expect(CHOICE).toMatch(/<details/);
+    expect(CHOICE).not.toMatch(/<details[^>]*\bopen\b/);
+    expect(CHOICE).toMatch(/What does this mean\?/);
+    expect(CHOICE).toMatch(/privacy-safe marketing and analytics tools/);
+    expect(CHOICE).toMatch(/does not send clinical or treatment details/);
+    expect(CHOICE).toMatch(/You can book even if you leave this unchecked\./);
   });
 });
 describe("booking action — non-blocking consent capture (source)", () => {

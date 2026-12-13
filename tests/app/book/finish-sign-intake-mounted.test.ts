@@ -80,3 +80,46 @@ it("requires a completed intake again after Edit answers and signs only the upda
     host.remove();
   }
 });
+
+it.each([
+  { firstBooking: null, sms: false },
+  { firstBooking: { studioName: "Test studio", smsFingerprint: "synthetic-fingerprint" }, sms: false },
+  { firstBooking: { studioName: "Test studio", smsFingerprint: "synthetic-fingerprint" }, sms: true },
+])("collects optional choices only for verified first visits ($firstBooking / $sms)", async ({ firstBooking, sms }) => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  calls.finish.mockClear().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: null, consents: [], policy: null, clientName: "Test client",
+      reminders: firstBooking ? null : "Saved reminder choices", dueLine: "$0 due today", firstBooking,
+    })));
+    const textConsent = host.querySelector<HTMLInputElement>('input[name="sms_consent_checkbox"]');
+    const referral = host.querySelector<HTMLSelectElement>('select[name="referral_source"]');
+    expect(textConsent?.checked).toBe(firstBooking ? false : undefined);
+    expect(host.textContent?.includes("Saved reminder choices")).toBe(!firstBooking);
+    expect(Boolean(referral)).toBe(Boolean(firstBooking));
+    if (sms) {
+      await act(async () => textConsent!.click());
+      await act(async () => {
+        referral!.value = "instagram";
+        referral!.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+    await act(async () => {
+      host.querySelector<HTMLInputElement>('input[name="accuracy"]')!.click();
+      const signature = host.querySelector('input[autocomplete="name"]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(signature, "Test client");
+      signature.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Sign & confirm booking")!.click());
+    expect(calls.finish).toHaveBeenCalledOnce();
+    const payload = calls.finish.mock.calls[0][0] as FormData;
+    expect(payload.get("sms_phone_fingerprint")).toBe(sms ? "synthetic-fingerprint" : null);
+    expect(payload.get("marketing_analytics_consent")).toBe(firstBooking ? "false" : null);
+    expect(payload.get("referral_source")).toBe(sms ? "instagram" : null);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});

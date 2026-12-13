@@ -10,7 +10,7 @@ const COMMANDS = [
   "consume_portal_signup_link(text)",
   "create_public_booking_hold(uuid, uuid, uuid, timestamptz, uuid)",
   "release_public_booking_hold(uuid, uuid)",
-  "confirm_public_booking_hold(uuid, uuid, text, text, text)",
+  "confirm_public_booking_hold(uuid, uuid, text, text, text, text, boolean)",
   "portal_signup_retention_references()",
   "unbooked_portal_signups_eligible_for_purge(integer, integer)",
 ];

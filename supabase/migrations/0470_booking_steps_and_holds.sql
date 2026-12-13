@@ -307,58 +307,81 @@ create function public.confirm_public_booking_hold(
   p_client_id uuid,
   p_cancellation_token_hash text,
   p_notes text default null,
-  p_referral_source text default null
+  p_referral_source text default null,
+  p_first_visit_sms_phone text default null,
+  p_first_visit_marketing_consent boolean default null
 )
 returns table (
   result text, appointment_id uuid, starts_at timestamptz, ends_at timestamptz,
-  duration_minutes integer, practitioner_id uuid, created_at timestamptz
+  duration_minutes integer, practitioner_id uuid, created_at timestamptz,
+  first_visit_sms_consent_at timestamptz
 )
 language plpgsql security definer set search_path = '' as $$
 declare
   v_studio uuid;
   v_hold public.public_booking_holds%rowtype;
   v_row record;
+  v_enabled boolean;
+  v_first_booking boolean := false;
+  v_sms_consent_at timestamptz;
 begin
   select h.studio_id into v_studio from public.public_booking_holds h
    where h.id = p_hold_id and h.client_id = p_client_id;
   if not found then
-    return query select 'hold_not_found'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz; return;
+    return query select 'hold_not_found'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz, null::timestamptz; return;
   end if;
-  perform 1 from public.studios s where s.id = v_studio for update;
+  select s.booking_steps_v6_enabled into v_enabled from public.studios s where s.id = v_studio for update;
   perform public.acquire_studio_capacity_lock(v_studio);
 
   select * into v_hold from public.public_booking_holds h where h.id = p_hold_id for update;
   if v_hold.consumed_at is not null then
-    return query select 'hold_consumed'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz; return;
+    return query select 'hold_consumed'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz, null::timestamptz; return;
   end if;
   if v_hold.released_at is not null then
-    return query select 'hold_released'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz; return;
+    return query select 'hold_released'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz, null::timestamptz; return;
   end if;
   if v_hold.expires_at <= now() then
     update public.public_booking_holds h set released_at = now() where h.id = p_hold_id;
-    return query select 'hold_expired'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz; return;
+    return query select 'hold_expired'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz, null::timestamptz; return;
   end if;
 
   perform 1 from public.consent_form_templates t where t.studio_id = v_studio for share;
   if public.client_booking_steps_pending(v_studio, p_client_id) is not null then
-    return query select 'steps_pending'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz; return;
+    return query select 'steps_pending'::text, null::uuid, null::timestamptz, null::timestamptz, null::integer, null::uuid, null::timestamptz, null::timestamptz; return;
+  end if;
+
+  if v_enabled and (p_referral_source is not null or p_first_visit_sms_phone is not null or p_first_visit_marketing_consent is not null) then
+    select c.awaiting_first_booking into v_first_booking from public.clients c
+     where c.id = v_hold.client_id and c.studio_id = v_studio and c.archived_at is null
+     for update;
   end if;
 
   update public.public_booking_holds h set consumed_at = now() where h.id = p_hold_id;
 
   select * into v_row from public.create_public_appointment_v2(
     v_hold.studio_id, v_hold.client_id, v_hold.service_id, v_hold.starts_at,
-    p_cancellation_token_hash, p_notes, p_referral_source, v_hold.practitioner_id
+    p_cancellation_token_hash, p_notes, case when v_first_booking then p_referral_source end, v_hold.practitioner_id
   ) c;
 
   if v_row.result = 'created' then
     update public.public_booking_holds h set appointment_id = v_row.appointment_id where h.id = p_hold_id;
+    if v_first_booking and p_first_visit_sms_phone is not null then
+      update public.clients c set sms_consent_at = now(), sms_consent_source = 'public_booking'
+       where c.id = v_hold.client_id and c.studio_id = v_studio and c.phone = p_first_visit_sms_phone
+         and c.sms_consent_at is null and c.sms_opted_out_at is null
+       returning c.sms_consent_at into v_sms_consent_at;
+    end if;
+    if v_first_booking and p_first_visit_marketing_consent is not null then
+      insert into public.booking_tracking_consents
+        (studio_id, appointment_id, client_id, marketing_analytics_consent, consent_text_version, consent_source)
+      values (v_studio, v_row.appointment_id, v_hold.client_id, p_first_visit_marketing_consent, 'marketing_analytics_v1', 'portal');
+    end if;
   else
     update public.public_booking_holds h set consumed_at = null, released_at = now() where h.id = p_hold_id;
   end if;
 
   return query select v_row.result::text, v_row.appointment_id, v_row.starts_at, v_row.ends_at,
-                      v_row.duration_minutes, v_row.practitioner_id, v_row.created_at;
+                      v_row.duration_minutes, v_row.practitioner_id, v_row.created_at, v_sms_consent_at;
 end;
 $$;
 
@@ -445,13 +468,13 @@ revoke all on function public.client_booking_steps_pending(uuid, uuid) from publ
 revoke all on function public.consume_portal_signup_link(text) from public, anon, authenticated, service_role;
 revoke all on function public.create_public_booking_hold(uuid, uuid, uuid, timestamptz, uuid) from public, anon, authenticated, service_role;
 revoke all on function public.release_public_booking_hold(uuid, uuid) from public, anon, authenticated, service_role;
-revoke all on function public.confirm_public_booking_hold(uuid, uuid, text, text, text) from public, anon, authenticated, service_role;
+revoke all on function public.confirm_public_booking_hold(uuid, uuid, text, text, text, text, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.portal_signup_retention_references() from public, anon, authenticated, service_role;
 revoke all on function public.unbooked_portal_signups_eligible_for_purge(integer, integer) from public, anon, authenticated, service_role;
 grant execute on function public.consume_portal_signup_link(text) to service_role;
 grant execute on function public.create_public_booking_hold(uuid, uuid, uuid, timestamptz, uuid) to service_role;
 grant execute on function public.release_public_booking_hold(uuid, uuid) to service_role;
-grant execute on function public.confirm_public_booking_hold(uuid, uuid, text, text, text) to service_role;
+grant execute on function public.confirm_public_booking_hold(uuid, uuid, text, text, text, text, boolean) to service_role;
 grant execute on function public.portal_signup_retention_references() to service_role;
 grant execute on function public.unbooked_portal_signups_eligible_for_purge(integer, integer) to service_role;
 commit;

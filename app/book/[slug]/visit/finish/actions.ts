@@ -8,6 +8,7 @@ import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { loadOpenHold } from "@/lib/booking/holds";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { finishBooking } from "@/lib/booking/finish-booking";
+import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { verifyIntakeToken } from "@/lib/intake/tokens";
 import { INTAKE_CONFLICT } from "@/lib/intake/revision";
 import { submitIntakeAction } from "@/app/intake/[token]/actions";
@@ -103,6 +104,10 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
         book.set("holdId", holdId);
         const notes = (formData.get("notes") ?? "").toString().trim();
         if (notes) book.set("notes", notes);
+        for (const field of ["sms_phone_fingerprint", MARKETING_CONSENT_FIELD, "referral_source"]) {
+          const value = formData.get(field);
+          if (typeof value === "string") book.set(field, value);
+        }
         return bookAnotherAppointmentAction(book);
       },
     },
