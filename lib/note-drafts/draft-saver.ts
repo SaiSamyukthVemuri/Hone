@@ -160,7 +160,7 @@ export class DraftSaver {
       this.releaseWaiters();
       return;
     }
-    if (answersForRow(result.status)) this.unconfirmed = null;
+    if (answersForRow(result.status) || result.status === "invalid") this.unconfirmed = null;
     if (result.status === "ok") {
       this.revision = result.revision;
       this.lastAcked = fields;

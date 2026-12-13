@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DraftSaver, type DraftState } from "@/lib/note-drafts/draft-saver";
 import { acquireEntry, latestDraft, resetDraftRegistry, discardEntry, type DraftActions } from "@/lib/note-drafts/draft-registry";
+import { sanitizeDraftFields } from "@/lib/note-drafts/sanitize";
 import type { NoteDraftFields, NoteDraftKey, NoteDraftSaveResult } from "@/lib/note-drafts/types";
 
 // A save can commit on the server while its answer never reaches the browser (timeout, dropped
@@ -126,6 +127,36 @@ describe("DraftSaver: a save whose answer is lost", () => {
     expect(t.last().phase).toBe("saved");
     expect(db.row?.fields).toEqual({ body: "v2" });
     expect(t.phases()).not.toContain("conflict");
+  });
+
+  it("saves corrected fields after an unanswered payload is refused as invalid", async () => {
+    const db = new Db();
+    const invalid = { areas: ["a".repeat(201)] };
+    const corrected = { areas: ["Chin"] };
+    let offline = true;
+    const send = vi.fn(async (fields: NoteDraftFields, revision: number, generation: string): Promise<NoteDraftSaveResult> => {
+      if (offline) throw new Error("network: request never arrived");
+      const validated = sanitizeDraftFields("consultation", fields);
+      if (!validated) return { status: "invalid" };
+      return db.save(validated, revision, generation, "w1");
+    });
+    const saver = new DraftSaver({ send, onState: () => {}, generation: GEN });
+
+    saver.change(invalid);
+    await vi.advanceTimersByTimeAsync(1500);
+    offline = false;
+    saver.change(corrected);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(saver.snapshot().phase).toBe("error");
+    expect(saver.latestFields()).toEqual(corrected);
+    expect(db.writes).toBe(0);
+
+    saver.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send.mock.calls.map(([fields]) => fields)).toEqual([invalid, invalid, corrected]);
+    expect(saver.snapshot().phase).toBe("saved");
+    expect(db.row?.fields).toEqual(corrected);
+    expect(db.writes).toBe(1);
   });
 
   it("several lost answers in a row, with typing between them: still no conflict, and the latest text is saved", async () => {
