@@ -20,7 +20,7 @@ import {
   FEE_ITEM_STATE_LABEL,
   FINDER_TOO_MANY,
   STATEMENT_READ_UNAVAILABLE,
-  VISIT_STATE_LABEL,
+  visitStateLabel,
   balanceText,
   clientStatementHref,
   clientsListHref,
@@ -83,7 +83,7 @@ function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; for
           {v.serviceName && v.scheduledMinutes ? <small className="ml-1 text-xs text-fg-muted">· {v.scheduledMinutes} min</small> : null}
         </span>
         <span>
-          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{VISIT_STATE_LABEL[v.state]}</span>
+          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v.state, collected)}</span>
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{(SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? l.kind}</span>)}
         </span>
         <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">
