@@ -53,7 +53,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
       {field("emergency_contact_name")}
       {field("emergency_contact_phone")}
     </fieldset>
-    <p className="text-sm text-[#605e57]">Your studio sees these updates on your client record. Contact the studio to verify a change to your name on file, birth date, phone or email.</p>
+    <p className="text-sm text-[#605e57]">Your studio sees these changes. Some details can only be changed by the studio.</p>
     <div className="flex flex-wrap items-center gap-3">
       <button type="submit" className={styles.primaryLink} disabled={pending}>{pending ? "Saving…" : "Save profile"}</button>
       <span role="status" className="text-sm">{message}</span>

@@ -197,7 +197,7 @@ export function PortalOverview(props: OverviewProps) {
           <span><strong>Reminders</strong><small>Choose how we contact you</small></span><span aria-hidden="true">→</span>
         </a>
         <a className={styles.resource} href="/portal?view=profile" data-portal-nav>
-          <span><strong>Your profile</strong><small>Contact details and emergency contact</small></span><span aria-hidden="true">→</span>
+          <span><strong>Your profile</strong><small>Address and emergency contact</small></span><span aria-hidden="true">→</span>
         </a>
       </>}
     </div>

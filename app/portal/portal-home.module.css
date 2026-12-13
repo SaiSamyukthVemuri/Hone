@@ -46,7 +46,10 @@
 .bookCard p, .taskCard p { font-size: .85rem; }
 .bookCard .primaryLink { margin-top: auto; }
 .primaryLink { display: inline-flex; align-items: center; justify-content: space-between; gap: 1.4rem; min-height: 44px; padding: .55rem 1rem; border-radius: .4rem; background: #171914; color: white; font-weight: 600; font-size: .85rem; }
-.actionLink { font-size: .85rem; font-weight: 560; }
+.actionLink { font-size: .85rem; font-weight: 560; flex-shrink: 0; white-space: nowrap; }
+.actionLink, .primaryLink { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1); }
+.actionLink:active, .primaryLink:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) { .actionLink:active, .primaryLink:active { transform: none; } }
 .taskCard .taskCount { font-size: 1.12rem; font-weight: 550; }
 .cardHead { justify-content: space-between; gap: .65rem; padding: 1.15rem 1.35rem .7rem; }
 
