@@ -156,6 +156,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "preferred_name", reason: "pending_review", note: "0258: the name the client goes by. Studio-owned client data that belongs in this file; adding a CSV column changes the export contract (0242 file map), so it is decided with the legal identity work, not as a side effect of the migration." },
       { column: "name_revision", reason: "internal_state", note: "0281: a counter that rises when the client's name changes, used only to detect a stale save; it is not a customer fact." },
       { column: "preferred_name_revision", reason: "internal_state", note: "0281: the same stale-save counter for the preferred name; not a customer fact." },
+      { column: "awaiting_first_booking", reason: "internal_state", note: "0470: controls the first-booking workflow for a client who verified an email link; the confirmed visit clears it." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     rowScope: "Every client row this studio holds is exported, archived clients included — the read does not filter on archived_at — and archived_at IS emitted, so archived state stays distinguishable from active.",

@@ -90,7 +90,7 @@ test.describe("QA Phase 8 portal journeys", () => {
     await page.getByLabel(/phone/i).first().fill("4165550142");
     const mark = markResendLedger();
     await page.getByRole("button", { name: "Continue with email" }).click();
-    await expect(page.getByText("Check your email")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Check your email", exact: true })).toBeVisible();
 
     let link = "";
     await expect.poll(() => {

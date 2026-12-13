@@ -98,8 +98,26 @@ test.describe("Portal V6 booking steps", () => {
       await page.getByLabel("Type your name to sign").fill("E2E Steps Client");
       const note = "Please treat my chin and upper lip.";
       await page.getByRole("textbox", { name: "Note for your practitioner (optional)" }).fill(note);
+      let confirmationRequests = 0;
+      page.on("request", (request) => {
+        if (request.method() === "POST" && new URL(request.url()).pathname === `/book/${seed.slug}/visit/finish`
+          && request.headers()["next-action"]) confirmationRequests++;
+      });
       await page.getByRole("button", { name: "Sign & confirm booking" }).click();
-      await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: 20_000 });
+      try {
+        await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: 20_000 });
+      } catch (error) {
+        const [facts] = await sql<{ booked: boolean; consumed: boolean; expired: boolean }>(
+          `select exists(select 1 from public.appointments where studio_id=$1 and client_id=$2) as booked,
+            exists(select 1 from public.public_booking_holds where studio_id=$1 and client_id=$2 and consumed_at is not null) as consumed,
+            exists(select 1 from public.public_booking_holds where studio_id=$1 and client_id=$2 and expires_at <= now()) as expired`,
+          [seed.studioId, clientId],
+        );
+        const hasAlert = (await page.getByRole("alert").allTextContents()).some((text) => text.trim() !== "");
+        const ended = await page.getByRole("heading", { name: "Your reserved time has ended" }).isVisible();
+        console.info("Portal booking confirmation diagnostic", { viewport: vp.name, confirmationRequests, hasAlert, ended, ...facts });
+        throw error;
+      }
       await page.screenshot({ path: testInfo.outputPath(`booked-${vp.name}.png`), fullPage: true });
 
       const rows = await sql<{ status: string; notes: string }>(`select status, notes from public.appointments where studio_id = $1 and client_id = $2`, [seed.studioId, clientId]);
