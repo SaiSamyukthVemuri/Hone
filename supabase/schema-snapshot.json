@@ -3,7 +3,7 @@
   "migrations": {
     "count": 322,
     "last": "0470_booking_steps_and_holds.sql",
-    "sha256": "3c758809fcbe6aa2e367bbee48405a8863a911db5dfad6c915d01f3f25200da5"
+    "sha256": "81b34e1bc269e06c843696afc7be584ec62a5135d0f1baedd3f07d182aa4f645"
   },
   "public": {
     "tables": [
@@ -268,6 +268,7 @@
       "claim_waitlist_invitation_sms",
       "claim_waitlist_join_ack_sms",
       "claim_welcome_email_attempt",
+      "client_booking_steps_pending",
       "client_budget_context_immutable_fields",
       "client_budget_context_server_timestamps",
       "client_budget_context_set_studio_id",

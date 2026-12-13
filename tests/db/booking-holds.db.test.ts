@@ -3,6 +3,7 @@ import { Client } from "pg";
 import { createHash, randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
+import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 
 let B: SynthStudio;
 let serviceId: string;
@@ -60,7 +61,14 @@ beforeEach(async () => {
     [B.studioId],
   );
   otherClient = (await adminQuery(`insert into public.clients (studio_id, name, email) values ($1,'Synthetic Other', $2) returning id`, [B.studioId, `other-${randomUUID().slice(0, 8)}@example.test`])).rows[0].id as string;
+  await submitIntake(B.clientId);
+  await submitIntake(otherClient);
 });
+const submitIntake = (clientId: string, responses: Record<string, unknown> = {}) =>
+  adminQuery(`insert into public.client_intake_forms (studio_id, client_id, status, submitted_at, responses) values ($1,$2,'submitted', now(), $3)`, [
+    B.studioId, clientId, JSON.stringify(responses),
+  ]);
+
 afterEach(async () => {
   if (B) await adminQuery(`delete from public.client_clinical_notes where studio_id = $1`, [B.studioId]);
   if (B) await dropSynthStudio(B);
@@ -85,6 +93,11 @@ describe("0470 privileges", () => {
       );
       expect(rows[0], fn).toEqual({ p: false, a: false, u: false, s: true });
     }
+    const inner = await adminQuery(
+      `select has_function_privilege('anon', $1, 'execute') a, has_function_privilege('authenticated', $1, 'execute') u, has_function_privilege('service_role', $1, 'execute') s`,
+      ["public.client_booking_steps_pending(uuid,uuid)"],
+    );
+    expect(inner.rows[0], "the step check runs only inside the confirm command").toEqual({ a: false, u: false, s: false });
     const { rows } = await adminQuery(`select
       has_table_privilege('anon','public.public_booking_holds','select') ah,
       has_table_privilege('authenticated','public.public_booking_holds','select') uh,
@@ -153,6 +166,48 @@ describe("holds", () => {
     expect(released.rows[0]).toEqual({ r: true, c: true });
   });
 
+  it("re-checks the required steps inside the confirm command: no intake, or a consent that went live, keeps the hold open and books nothing", async () => {
+    const fresh = (await adminQuery(`insert into public.clients (studio_id, name) values ($1,'Synthetic Fresh') returning id`, [B.studioId])).rows[0].id as string;
+    const h = await hold(fresh, startsAt(7, 10));
+    expect((await confirm(h.hold_id!, fresh)).result).toBe("steps_pending");
+    const open = await adminQuery(`select released_at is null and consumed_at is null as open from public.public_booking_holds where id = $1`, [h.hold_id]);
+    expect(open.rows[0].open).toBe(true);
+
+    await submitIntake(fresh);
+    const tpl = { title: "Treatment consent", body: "Synthetic consent body.", version: 3 };
+    const templateId = (await adminQuery(
+      `insert into public.consent_form_templates (studio_id, title, body, form_type, version, status, is_live) values ($1,$2,$3,'treatment_consent',$4,'active',true) returning id`,
+      [B.studioId, tpl.title, tpl.body, tpl.version],
+    )).rows[0].id as string;
+    await adminQuery(`insert into public.consent_form_templates (studio_id, title, body, form_type, version, status, is_live) values ($1,'Card','Card body','card_authorization',1,'active',true)`, [B.studioId]);
+    expect((await confirm(h.hold_id!, fresh)).result, "a live consent with no signature blocks").toBe("steps_pending");
+
+    const hash = buildConsentTemplateSnapshot(tpl).templateHash;
+    await adminQuery(
+      `insert into public.client_consent_signatures (studio_id, client_id, template_id, template_version, signature_name, template_title_snapshot, template_body_snapshot, template_hash)
+       values ($1,$2,$3,$4,'Synthetic Fresh',$5,$6,$7)`,
+      [B.studioId, fresh, templateId, tpl.version, tpl.title, tpl.body, hash],
+    );
+    expect((await adminQuery(`select public.client_booking_steps_pending($1,$2) p`, [B.studioId, fresh])).rows[0].p, "the SQL hash matches the app's template hash").toBeNull();
+    expect((await confirm(h.hold_id!, fresh)).result).toBe("created");
+  });
+
+  it("accepts a consent accepted inside the latest submitted intake, and refuses one accepted at an older text", async () => {
+    const tpl = { title: "Intake consent", body: "Synthetic intake consent.", version: 1 };
+    const templateId = (await adminQuery(
+      `insert into public.consent_form_templates (studio_id, title, body, form_type, version, status, is_live) values ($1,$2,$3,'treatment_consent',$4,'active',true) returning id`,
+      [B.studioId, tpl.title, tpl.body, tpl.version],
+    )).rows[0].id as string;
+    const pending = async (id: string) => (await adminQuery(`select public.client_booking_steps_pending($1,$2) p`, [B.studioId, id])).rows[0].p;
+    const make = async (hash: string) => {
+      const id = (await adminQuery(`insert into public.clients (studio_id, name) values ($1,'Synthetic Intake') returning id`, [B.studioId])).rows[0].id as string;
+      await submitIntake(id, { intake_consent_responses: { version: 1, forms: [{ template_id: templateId, template_hash: hash, response: "accepted" }] } });
+      return id;
+    };
+    expect(await pending(await make(buildConsentTemplateSnapshot(tpl).templateHash))).toBeNull();
+    expect(await pending(await make(buildConsentTemplateSnapshot({ ...tpl, version: 0 }).templateHash))).toBe("consents");
+  });
+
   it("refuses when the studio has not turned the steps on, and refuses a first-visit client while new clients are closed", async () => {
     await adminQuery(`update public.studios set booking_steps_v6_enabled=false where id=$1`, [B.studioId]);
     expect((await hold(B.clientId, startsAt(5, 10))).result).toBe("not_enabled");
@@ -191,7 +246,8 @@ describe("sign-up links", () => {
     expect((await consume(sha("never-issued"))).result).toBe("invalid");
 
     const h2 = await hold(made.client_id!, startsAt(5, 10));
-    await confirm(h2.hold_id!, made.client_id!);
+    await submitIntake(made.client_id!);
+    expect((await confirm(h2.hold_id!, made.client_id!)).result).toBe("created");
     const after = await adminQuery(`select awaiting_first_booking from public.clients where id=$1`, [made.client_id]);
     expect(after.rows[0].awaiting_first_booking).toBe(false);
   });

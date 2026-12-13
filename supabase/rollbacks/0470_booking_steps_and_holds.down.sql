@@ -3,6 +3,7 @@ set local lock_timeout = '5s';
 drop function if exists public.unbooked_portal_signups_eligible_for_purge(integer, integer);
 drop function if exists public.portal_signup_retention_references();
 drop function if exists public.confirm_public_booking_hold(uuid, uuid, text, text, text);
+drop function if exists public.client_booking_steps_pending(uuid, uuid);
 drop function if exists public.release_public_booking_hold(uuid, uuid);
 drop function if exists public.create_public_booking_hold(uuid, uuid, uuid, timestamptz, uuid);
 drop function if exists public.consume_portal_signup_link(text);
