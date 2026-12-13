@@ -7,7 +7,7 @@ import { PROFILE_TEXT_ACTION, ProfilePanel } from "@/components/profile-panel";
 import { ElectrolysisEntryList, LaserEntryList } from "@/components/session-timeline";
 import { TreatmentTimeCard } from "@/components/treatment-time-card";
 import { buttonClasses } from "@/components/ui/button";
-import { FOCUS_RING, cx } from "@/components/ui/control-base";
+import { CONTROL_COMPACT_FINE_POINTER, FOCUS_RING, cx } from "@/components/ui/control-base";
 import { formatReceiptAmount } from "@/lib/billing/receipt-document";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
@@ -42,6 +42,8 @@ const SESSION_STATUS = {
   void: { label: "Voided", classes: "bg-surface-sunken text-fg-muted" },
   needsCharting: { label: "Needs charting", classes: "bg-amber-100 text-amber-950 dark:bg-amber-950/60 dark:text-amber-200" },
 } as const;
+
+const TIMELINE_TEXT_ACTION = cx(PROFILE_TEXT_ACTION, CONTROL_COMPACT_FINE_POINTER);
 
 function unique(values: Array<string | null | undefined>): string[] {
   const cleaned = values.flatMap((value) => value?.trim() || []);
@@ -180,7 +182,7 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
                   {formatReceiptAmount(payment.amount.cents, payment.amount.currency)}
                 </span>}
                 {payment.receiptId && session && (
-                  <PendingLink href={receiptViewHref(clientId, payment.receiptId, session.id)} className={PROFILE_TEXT_ACTION} pendingLabel="Opening the receipt…">View receipt</PendingLink>
+                  <PendingLink href={receiptViewHref(clientId, payment.receiptId, session.id)} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening the receipt…">View receipt</PendingLink>
                 )}
               </div>
             ))}
@@ -193,7 +195,7 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-3">
             {session && attachmentCount !== null && attachmentCount > 0 && (
-              <PendingLink href={`/clients/${clientId}?tab=photos&photo_session=${encodeURIComponent(session.id)}`} className={PROFILE_TEXT_ACTION} pendingLabel="Opening session photos…">
+              <PendingLink href={`/clients/${clientId}?tab=photos&photo_session=${encodeURIComponent(session.id)}`} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening session photos…">
                 {attachmentCount} {attachmentCount === 1 ? "photo" : "photos"}
               </PendingLink>
             )}
@@ -207,8 +209,8 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
             )}
           </div>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {appointment && <PendingLink href={`/calendar/${appointment.id}`} className={PROFILE_TEXT_ACTION} pendingLabel="Opening the appointment…">Open appointment</PendingLink>}
-            <PendingLink href={chartHref} className={buttonClasses({ variant: "secondary" })} pendingLabel="Opening session…">{chartLabel}</PendingLink>
+            {appointment && <PendingLink href={`/calendar/${appointment.id}`} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening the appointment…">Open appointment</PendingLink>}
+            <PendingLink href={chartHref} className={buttonClasses({ variant: "secondary", className: CONTROL_COMPACT_FINE_POINTER })} pendingLabel="Opening session…">{chartLabel}</PendingLink>
           </div>
         </footer>
       </article>
