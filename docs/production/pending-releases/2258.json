@@ -1,0 +1,6 @@
+{
+  "pr": 2258,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0477_visit_charge_claim_once.sql"],
+  "release_receipt": "01-ops/2258-release-receipt.json"
+}
