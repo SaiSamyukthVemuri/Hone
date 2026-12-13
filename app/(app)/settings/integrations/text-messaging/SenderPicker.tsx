@@ -107,7 +107,7 @@ export function SenderPicker({
             pending={selecting}
             pricing={pricing}
             onBack={() => setChosen(null)}
-            testNumber={<TestNumberVerification />}
+            testNumber={<TestNumberVerification setupResult={selected} />}
             identity={identityFields}
           />
           <PickerResult state={selected} />
@@ -126,7 +126,7 @@ export function SenderPicker({
           <PickerCosts pricing={pricing} />
           {identityFields}
           <PickerConsentFields />
-          <TestNumberVerification />
+          <TestNumberVerification setupResult={connected} />
           <PickerSubmit pricing={pricing} pending={connecting} label="Connect this number" busyLabel="Connecting…" />
           <PickerResult state={connected} />
         </form>
