@@ -47,6 +47,9 @@ export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/api/cron/calendar-sync/route.ts": "the cron secret check (isAuthorizedCronRequest) is inside the helper this route calls first, not in the route file (named by Insurance in final451)",
   "app/actions/demo.ts": "anonymous public demo-request form on Hone's own marketing site by design: no signed-in actor exists; it saves one lead through a service-role-only command and returns only ok or a fixed failure text; rate limited; the operator alert it schedules is never shown to the submitter",
   "app/actions/waitlist.ts": "anonymous public early-access signup on Hone's own marketing site by design: no signed-in actor exists; it saves one address through a service-role-only command and answers ok for a duplicate too, so it never reveals whether an address is already listed; rate limited",
+  "app/book/[slug]/signup-actions.ts": "anonymous request for a first-visit sign-up link by email: pre-proof by definition; it stores a hashed link and returns the same neutral response whether or not the email is a client; rate limited",
+  "app/portal/signup/[token]/actions.ts": "anonymous sign-up link consumption: the hashed token is claimed once by a service-role command that resolves the studio and client; a miss redirects with a generic state",
+  "app/intake/[token]/page.tsx": "token landing page: the intake token proof (verifyIntakeToken) runs inside lib/intake/load-for-token.ts, the only read this page makes",
   "app/portal/logout/actions.ts": "destroys the caller's own portal session only; reads and returns no client data",
 };
 

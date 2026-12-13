@@ -33,6 +33,7 @@ import {
   publicBookAppointmentAction,
 } from "./actions";
 import { NewClientWaitlistForm } from "./NewClientWaitlistForm";
+import { requestBookingSignupAction } from "./signup-actions";
 
 type ClientType = "new" | "existing" | null;
 
@@ -51,6 +52,7 @@ type Props = {
   clientPortalEnabled?: boolean;
   returningLogin?: React.ReactNode;
   timeZone?: string;
+  stepsFirst?: boolean;
 };
 
 type Confirmation = {
@@ -113,6 +115,7 @@ export function PublicBookForm({
   clientPortalEnabled = true,
   returningLogin,
   timeZone,
+  stepsFirst = false,
 }: Props) {
   const consultationServices = useMemo(
     () => services.filter((s) => isConsultationService(s)),
@@ -121,6 +124,7 @@ export function PublicBookForm({
   const existingClientServices = services;
 
   const [clientType, setClientType] = useState<ClientType>(null);
+  const [signupSent, setSignupSent] = useState<string | null>(null);
 
   const isNewClient = clientType === "new";
   const waitlistNewClient = isNewClient && newClientAdmission === "waitlist";
@@ -298,6 +302,18 @@ export function PublicBookForm({
     fd.set("sms_consent", smsConsent ? "true" : "false");
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     fd.set("referral_source", referralSource);
+    if (stepsFirst && clientType === "new") {
+      startSubmitting(async () => {
+        try {
+          const sent = await requestBookingSignupAction(fd);
+          if (sent.ok) setSignupSent(sent.message);
+          else setError(sent.error);
+        } finally {
+          submitLockRef.current = false;
+        }
+      });
+      return;
+    }
     startSubmitting(async () => {
       let r: Awaited<ReturnType<typeof publicBookAppointmentAction>>;
       try {
@@ -329,6 +345,18 @@ export function PublicBookForm({
   }
 
   const progress = publicBookingProgress(surface, done != null);
+
+  if (signupSent) {
+    return (
+      <div role="status" data-testid="booking-signup-sent" className="flex flex-col gap-3">
+        <h2 className="text-[22px] font-semibold">Check your email</h2>
+        <p className="text-[15px] leading-[1.6]">{signupSent}</p>
+        <p className="text-[13px] text-[#6B6B6B]">
+          The link confirms your email. You then finish your intake and forms before your visit is booked.
+        </p>
+      </div>
+    );
+  }
 
   if (done) {
     return (
@@ -921,7 +949,9 @@ export function PublicBookForm({
             letterSpacing: "0.1em",
           }}
         >
-          {submitting ? "Booking…" : "Book appointment"}
+          {stepsFirst && isNewClient
+            ? submitting ? "Sending…" : "Continue with email"
+            : submitting ? "Booking…" : "Book appointment"}
         </button>
         <span role="alert" data-testid="booking-error" className="text-[13px] text-red-600">
           {error ?? ""}

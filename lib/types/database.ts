@@ -56,6 +56,7 @@ export type Studio = {
     | 11
     | 12;
   public_practitioner_choice_enabled?: boolean;
+  booking_steps_v6_enabled?: boolean;
   birthday_reminder_color: BirthdayReminderColor;
   postcare_aftercare_text: string | null;
   postcare_warning_signs_text: string | null;

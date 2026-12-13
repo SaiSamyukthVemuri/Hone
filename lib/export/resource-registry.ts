@@ -891,6 +891,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Client-portal login credentials (token hashes and their expiry). Exporting them would export a way to sign in as a client.",
   },
+  client_portal_signup_links: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Single-use client sign-up links (0470): token hashes plus the name, email and phone typed before the email was verified. It is a credential for creating a client record, not client data; a verified link becomes a clients row. Expired links carry no lasting meaning; no job removes them yet.",
+  },
   client_portal_sessions: {
     kind: "excluded",
     category: "security",
@@ -1850,6 +1856,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     reason:
       "The platform's versioned consent wording. The text a client agreed to is identified by version and hash on the consent rows.",
+  },
+  public_booking_holds: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Short-lived booking holds (0470): the slot a client held for 20 minutes while finishing booking steps, and whether it became an appointment. Client data with no lasting meaning once closed; deleted with the client by ON DELETE CASCADE and has no separate removal job.",
   },
   client_reminder_preferences: {
     kind: "pending",

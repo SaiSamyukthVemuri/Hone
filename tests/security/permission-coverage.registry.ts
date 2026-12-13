@@ -574,6 +574,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateAction: "not_staff(public_booking)+admin",
     publicBookAppointmentAction: "not_staff(public_booking)+admin",
   },
+  "app/book/[slug]/signup-actions.ts": {
+    requestBookingSignupAction: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/visit/finish/actions.ts": {
+    signBookingFormsAction: "not_staff(public_booking)+admin",
+  },
   "app/book/[slug]/waitlist-actions.ts": {
     submitNewClientBookingWaitlistAction: "not_staff(public_booking)",
   },
@@ -630,6 +636,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     loadPortalRebookSlotsAction: "not_staff(portal)+admin",
     loadPortalRebookNextAvailableAction: "not_staff(portal)+admin",
     bookAnotherAppointmentAction: "not_staff(portal)+admin",
+    loadPortalVisitWeekAction: "not_staff(portal)+admin",
+    holdPortalSlotAction: "not_staff(portal)+admin",
+    releasePortalHoldAction: "not_staff(portal)+admin",
+  },
+  "app/portal/signup/[token]/actions.ts": {
+    verifyPortalSignupAction: "not_staff(portal)+admin",
   },
   "app/portal/verify/[token]/actions.ts": {
     verifyPortalMagicLinkAction: "not_staff(portal)+admin",
@@ -858,6 +870,10 @@ export const RPC_NAMES: readonly string[] = [
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
+  "consume_portal_signup_link",
+  "create_public_booking_hold",
+  "release_public_booking_hold",
+  "confirm_public_booking_hold",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -882,6 +898,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_note_draft: "-u-D",
   set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
+  consume_portal_signup_link: "--sD",
+  create_public_booking_hold: "--sD",
+  release_public_booking_hold: "--sD",
+  confirm_public_booking_hold: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",
   admin_accept_pending_invitation: "--sD,--sD",

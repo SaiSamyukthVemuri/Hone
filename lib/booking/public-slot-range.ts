@@ -146,6 +146,7 @@ export async function loadPublicSlotsByDate(
   now: Date = new Date(),
   opts: {
     stopAfterFirstMatch?: boolean;
+    extraReservations?: readonly ReservationRow[];
   } = {},
 ): Promise<PublicSlotsByDateResult> {
   const tz = ctx.timezone;
@@ -172,7 +173,7 @@ export async function loadSlotsForAuthorizedDates(
   ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths">,
   sorted: readonly string[],
   now: Date,
-  opts: { stopAfterFirstMatch?: boolean; packing?: SlotPackingOptions } = {},
+  opts: { stopAfterFirstMatch?: boolean; packing?: SlotPackingOptions; extraReservations?: readonly ReservationRow[] } = {},
 ): Promise<{ ok: true; byDate: { date: string; slots: Slot[] }[] } | { ok: false; error: string }> {
   if (sorted.length === 0) return { ok: true, byDate: [] };
   const tz = ctx.timezone;
@@ -238,7 +239,7 @@ export async function loadSlotsForAuthorizedDates(
     starts_on: string;
     ends_on: string;
   }>;
-  const reservations = (reservationRes.data ?? []) as ReservationRow[];
+  const reservations = [...((reservationRes.data ?? []) as ReservationRow[]), ...(opts.extraReservations ?? [])];
 
   const overrideByDate = new Map(overrides.map((o) => [o.effective_date, o]));
   const defaultByDow = new Map(defaults.map((d) => [d.day_of_week, d]));

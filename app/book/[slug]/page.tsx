@@ -84,7 +84,7 @@ export default async function PublicBookingPage({
   if (canSignIn) {
     const access = await getCurrentPortalSessionState({ recordVisit: false });
     if (access.kind === "active" && access.session.studioId === studio.id) {
-      redirect("/portal?view=booking");
+      redirect(studio.booking_steps_v6_enabled === true ? `/book/${studio.slug}/visit` : "/portal?view=booking");
     }
   }
 
@@ -136,6 +136,7 @@ export default async function PublicBookingPage({
               clientPortalEnabled={portalEnabled}
               returningLogin={canSignIn ? <PortalLoginForm studioSlug={studio.slug} /> : null}
               timeZone={studio.timezone}
+              stepsFirst={studio.booking_steps_v6_enabled === true}
               studioAddress={studio.address ?? null}
               services={services}
               defaultDate={today}

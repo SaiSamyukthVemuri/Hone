@@ -313,8 +313,9 @@ describe("identity comes from the session, never from the form", () => {
     expect(
       [...new Set(reads)].sort(),
       "serviceId and startsAt are the choices; notes is the existing booking " +
-        "contract's own optional note. Nothing else may be read.",
-    ).toEqual(["notes", "serviceId", "startsAt"]);
+        "contract's own optional note; holdId names a hold that loadOpenHold and the confirm command " +
+        "both scope to the session's own client. Nothing else may be read.",
+    ).toEqual(["holdId", "notes", "serviceId", "startsAt"]);
   });
 
   it("the BROWSER sends only those three fields too", () => {

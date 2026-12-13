@@ -33,6 +33,7 @@ type Props = {
   initialRevision: string | null;
   alreadySubmitted: boolean;
   consentForms: RenderedConsentForm[];
+  submittedHref?: string;
 };
 
 export function IntakeWizard({
@@ -44,6 +45,7 @@ export function IntakeWizard({
   initialRevision,
   alreadySubmitted,
   consentForms,
+  submittedHref = "/intake/thank-you",
 }: Props) {
   const catalogue = useMemo(() => questionnaireForRow(questionnaireSnapshot), [questionnaireSnapshot]);
   const INTAKE_STEPS = catalogue.steps;
@@ -157,7 +159,7 @@ export function IntakeWizard({
         setConflict(res.code === "conflict" || res.code === "terminal");
         return;
       }
-      router.push("/intake/thank-you");
+      router.push(submittedHref);
     });
   }
 
