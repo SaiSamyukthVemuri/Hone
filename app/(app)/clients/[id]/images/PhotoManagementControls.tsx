@@ -6,19 +6,15 @@ import { Button } from "@/components/ui/button";
 import { archiveTreatmentImageAction } from "./actions";
 import { CaptureStageControl } from "./CaptureStageControl";
 import { PhotoNoteEditor } from "./PhotoNoteEditor";
-import { PortraitControl } from "./PortraitControl";
 
-export function PhotoManagementControls({ clientId, photo, portraitEnabled, isPortrait, onArchive }: {
+export function PhotoManagementControls({ clientId, photo, onArchive }: {
   clientId: string;
   photo: {
     id: string;
     note: string | null;
     visitPhoto: boolean;
-    clientScope: boolean;
     captureStage: "before" | "after" | null;
   };
-  portraitEnabled: boolean;
-  isPortrait: boolean;
   onArchive: () => void;
 }) {
   const router = useRouter();
@@ -45,7 +41,6 @@ export function PhotoManagementControls({ clientId, photo, portraitEnabled, isPo
       <div className="flex flex-col gap-3 pb-3">
         <PhotoNoteEditor imageId={photo.id} clientId={clientId} note={photo.note} />
         <CaptureStageControl clientId={clientId} imageId={photo.id} visitPhoto={photo.visitPhoto} stage={photo.captureStage} />
-        {portraitEnabled && <PortraitControl clientId={clientId} imageId={photo.id} clientScope={photo.clientScope} isPortrait={isPortrait} />}
         {confirming ? (
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" disabled={pending} onClick={() => { setConfirming(false); setError(null); }}>Cancel</Button>

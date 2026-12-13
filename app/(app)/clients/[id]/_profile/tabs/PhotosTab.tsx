@@ -343,8 +343,6 @@ export function PhotosTab({ clientId, data }: { clientId: string; data: PhotosTa
               key={open.id}
               clientId={clientId}
               photo={open}
-              portraitEnabled={data.portraitEnabled}
-              isPortrait={open.id === data.portraitImageId}
               onArchive={closePhoto}
             />
           </div>

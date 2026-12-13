@@ -4,7 +4,6 @@ import { photoConsentSummary, type PhotoConsentSummary } from "@/lib/consent/sig
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { getSessionBlockAreasByBlockIds } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
-import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
 import { localDateString } from "@/lib/booking/tz";
 import { loadPhotoSessions } from "../../images/photo-sessions";
 import { type SessionAttachOption } from "../../images/PhotoUploadForm";
@@ -23,7 +22,6 @@ export type ProfilePhoto = {
   day: string;
   sessionId: string | null;
   visitPhoto: boolean;
-  clientScope: boolean;
   dateLabel: string;
   areaLabel: string | null;
   note: string | null;
@@ -35,8 +33,6 @@ export type PhotosTabData = {
   photos: ProfilePhoto[];
   sessionOptions: SessionAttachOption[];
   sessionScope: string | null;
-  portraitEnabled: boolean;
-  portraitImageId: string | null;
   more: boolean;
   consent: PhotoConsentSummary | null;
 };
@@ -62,7 +58,6 @@ export async function loadPhotosTabData(args: {
   if (args.activeTab !== "photos") return null;
   const { studioId, clientId } = args;
   const supabase = await createClient();
-  const portraitEnabled = clientPortraitEnabled();
   const sessionScope = typeof args.photoSession === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(args.photoSession)
     ? args.photoSession.toLowerCase() : null;
   let query = supabase
@@ -74,14 +69,11 @@ export async function loadPhotosTabData(args: {
     .eq("client_id", clientId)
     .is("deleted_at", null);
   if (sessionScope) query = query.eq("session_id", sessionScope);
-  const [{ data, error }, sessionOptions, consentState, portrait] = await Promise.all([
+  const [{ data, error }, sessionOptions, consentState] = await Promise.all([
     query.order("created_at", { ascending: false })
     .limit(PHOTOS_TAB_LIMIT + 1),
     loadPhotoSessions(supabase, studioId, clientId),
     getPhotoConsentStateForClient(studioId, clientId),
-    portraitEnabled
-      ? supabase.from("clients").select("portrait_image_id").eq("studio_id", studioId).eq("id", clientId).maybeSingle()
-      : null,
   ]);
   if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
   const meta = ((data ?? []) as MetaRow[]).slice(0, PHOTOS_TAB_LIMIT);
@@ -107,7 +99,6 @@ export async function loadPhotosTabData(args: {
         day: localDateString(new Date(takenAt), args.timeZone),
         sessionId: m.session_id,
         visitPhoto: m.session_id !== null && session !== null && session.record_status !== "finalized" && session.record_status !== "void",
-        clientScope: m.session_id === null && m.session_block_id === null,
         captureStage: m.capture_stage ?? null,
         takenAt,
         dateLabel: formatStudioDate(session?.started_at ?? m.created_at, args.timeZone),
@@ -118,11 +109,8 @@ export async function loadPhotosTabData(args: {
       };
     }),
   );
-  if (portrait?.error) console.error(JSON.stringify({ event: "photo_tab_portrait_read_failed", code: dbErrorCode(portrait.error) }));
   return {
     photos,
-    portraitEnabled: portraitEnabled && !portrait?.error,
-    portraitImageId: portrait?.data?.portrait_image_id ?? null,
     sessionOptions,
     sessionScope,
     more: (data ?? []).length > PHOTOS_TAB_LIMIT,

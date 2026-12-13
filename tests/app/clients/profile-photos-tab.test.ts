@@ -37,7 +37,6 @@ const photo = (id: string, stage: "before" | "after" | null, area: string | null
   day: id === "p1" ? "2026-10-14" : "2026-12-11",
   sessionId: id === "p1" ? "session-1" : null,
   visitPhoto: id === "p1",
-  clientScope: id !== "p1",
   dateLabel: date,
   areaLabel: area,
   note,
@@ -53,8 +52,6 @@ const DATA: Data = {
   more: false,
   sessionOptions: [],
   sessionScope: null,
-  portraitEnabled: false,
-  portraitImageId: null,
   consent: { label: "Photo use consented", tone: "ok" },
 };
 
