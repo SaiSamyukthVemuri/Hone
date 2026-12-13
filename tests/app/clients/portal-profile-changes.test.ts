@@ -8,6 +8,7 @@ vi.mock("@/lib/supabase/server", () => ({
       from: () => chain, select: (cols: string) => { query.select(cols); return chain; },
       eq: () => chain, gte: () => chain, order: () => chain,
       limit: () => Promise.resolve(query.result),
+      maybeSingle: () => Promise.resolve({ data: { timezone: "America/Vancouver" }, error: null }),
     };
     return chain;
   },
@@ -26,10 +27,10 @@ describe("staff notice of a client's portal profile edit", () => {
   });
 
   it("reads field names and dates only, never a client value", async () => {
-    query.result = { data: [{ id: "1", fields: ["address", "pronouns"], changed_at: "2026-12-12T10:00:00Z" }], error: null };
+    query.result = { data: [{ id: "1", studio_id: "s", fields: ["address", "pronouns"], changed_at: "2026-12-12T03:00:00Z" }], error: null };
     const html = renderToStaticMarkup((await ClientPortalChanges({ clientId: "c" }))!);
-    expect(html).toContain("The client updated their address and pronouns in the portal on");
-    expect(query.select).toHaveBeenCalledWith("id, fields, changed_at");
+    expect(html).toContain("The client updated their address and pronouns in the portal on Dec 11, 2026.");
+    expect(query.select).toHaveBeenCalledWith("id, studio_id, fields, changed_at");
   });
 
   it("shows nothing when there is no change or the audit table is not there yet", async () => {
