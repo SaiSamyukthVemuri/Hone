@@ -7,10 +7,12 @@ const code = page
   .join("\n");
 describe("the charting page's Current / New switch wiring", () => {
   it("puts the switch beside the session title, in the same row", () => {
-    expect(code).toMatch(/<\/h1>\s*\{chartingToggleVisible \? <ChartingViewToggle \/> : null\}/);
+    expect(code).toMatch(/<\/h1>\s*<ChartingViewToggle \/>/);
   });
-  it("when the switch is hidden the page is returned exactly as before (no wrapper)", () => {
-    expect(code).toMatch(/if \(!chartingToggleVisible\) return page;/);
+  it("uses the single shared charting shell for every authorized chart, regardless of the machine rollout", () => {
+    expect(code).not.toMatch(/chartingToggleVisible|chartingRolloutFor|rolloutOn/);
+    expect(code.indexOf("requirePractitionerWithStudio()")).toBeLessThan(code.indexOf("<ChartingViewShell"));
+    expect(code.indexOf("if (!clientData || !session) notFound()")).toBeLessThan(code.indexOf("<ChartingViewShell"));
   });
   it("keys the shell by the session, so another session can never inherit this one's view state", () => {
     expect(code).toMatch(/<ChartingViewShell\s+key=\{session\.id\}/);

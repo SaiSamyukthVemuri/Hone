@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { chartingViewForPage } from "@/lib/charting/page-view";
 const stored = (v: unknown) => vi.fn(async () => ({ full_name: "Avery Example", charting_view: v }));
-describe("turning the rollout off, end to end (the decision the page makes)", () => {
-  it("rollout off: no toggle, Current, even with New stored, and the profile is not even read", async () => {
+describe("the presentation preference on an authorized chart", () => {
+  it("honours the personal New view preference outside the machine rollout", async () => {
     const read = stored("new");
-    expect(await chartingViewForPage({ rolloutOn: false, readMetadata: read })).toEqual({ toggleVisible: false, view: "current" });
-    expect(read).not.toHaveBeenCalled();
+    expect(await chartingViewForPage({ rolloutOn: false, readMetadata: read })).toEqual({ toggleVisible: true, view: "new" });
+    expect(read).toHaveBeenCalledTimes(1);
   });
   it("rollout on shows the toggle and honours the stored choice", async () => {
     expect(await chartingViewForPage({ rolloutOn: true, readMetadata: stored("new") })).toEqual({ toggleVisible: true, view: "new" });
