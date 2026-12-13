@@ -46,35 +46,33 @@ describe("Overview Last visit card — placement + wiring", () => {
     );
   });
 
-  it("is placed near the top: after pinned notes / allergies, first in the main column, before the admin cards", () => {
-    const allergies = OVERVIEW.indexOf("Allergies");
+  it("is first in the main column, below pinned notes and Remember for today, above Treatment intelligence; no admin cards on Overview", () => {
+    const remember = OVERVIEW.indexOf("<RememberToday");
     const card = OVERVIEW.indexOf("<LastVisitCard");
-    const portal = OVERVIEW.indexOf("<PortalAccessCard");
-    const consent = OVERVIEW.indexOf("<ConsentSignaturesCard");
-    expect(allergies).toBeGreaterThan(-1);
-    expect(card).toBeGreaterThan(allergies);
-    // Portal access moved to the Messages tab (Q3): it is no longer on Overview at all.
-    expect(portal).toBe(-1);
-    expect(consent).toBeGreaterThan(card);
+    const intel = OVERVIEW.indexOf("<TreatmentIntelligenceCard");
+    expect(card).toBeGreaterThan(remember);
+    expect(intel).toBeGreaterThan(card);
+    expect(OVERVIEW.indexOf("<PortalAccessCard")).toBe(-1);
+    expect(OVERVIEW.indexOf("<ConsentSignaturesCard")).toBe(-1);
   });
 
-  it("keeps the Overview order (pinned < allergies < info < skin; no pricing)", () => {
-    const pinned = OVERVIEW.indexOf("{pinnedNotesCard}");
-    const allergies = OVERVIEW.indexOf("Allergies");
-    const skin = OVERVIEW.search(/>\s*Skin\s*<\/h2>/);
-    const info = OVERVIEW.indexOf("Client info");
-    expect(allergies).toBeGreaterThan(pinned);
-    expect(info).toBeGreaterThan(allergies);
-    expect(skin).toBeGreaterThan(info);
-    // Pricing moved to the owner-only Billing tab.
+  it("keeps the supporting column order (caution, needs attention, client information, health & forms; no pricing)", () => {
+    const caution = OVERVIEW.indexOf("<ClinicalCautionBox");
+    const attention = OVERVIEW.indexOf("<NeedsAttention");
+    const info = OVERVIEW.indexOf("<ClientInformationPanel");
+    const health = OVERVIEW.indexOf("<HealthFormsSummary");
+    expect(caution).toBeGreaterThan(-1);
+    expect(attention).toBeGreaterThan(caution);
+    expect(info).toBeGreaterThan(attention);
+    expect(health).toBeGreaterThan(info);
     expect(OVERVIEW).not.toMatch(/>\s*Pricing\s*</);
   });
 
   it("uses clear retrospective language, not forward-looking prep language", () => {
-    expect(CARD).toMatch(/>\s*Last charted treatment\s*</);
+    expect(CARD).toMatch(/title="Last charted treatment"/);
     expect(CARD).toMatch(/What we did last time/);
     // BeforeToday owns the forward framing; this card must not.
-    expect(CARD).not.toMatch(/Remember today/);
+    expect(CARD).not.toMatch(/Remember (for )?today/);
     expect(CARD).not.toMatch(/For next visit/);
   });
 });
@@ -85,7 +83,7 @@ describe("Overview Last visit card — reuses existing summary, no parallel logi
     expect(CARD).toMatch(
       /from "@\/components\/last-session-summary"/,
     );
-    expect(CARD).toMatch(/<AreaSummaries summary=\{summary\}/);
+    expect(CARD).toMatch(/summary\.areas\.map\(\(area\) => \(\s*<AreaTreatmentFields key=\{area\.name\} area=\{area\}/);
     expect(CARD).toMatch(/<FromLastVisitForToday summary=\{summary\} attached/);
     // The component defines/calls NO summary builder of its own — it
     // receives the already-built summary as a prop.
@@ -111,7 +109,7 @@ describe("Overview Last visit card — reuses existing summary, no parallel logi
 
 describe("Overview Last visit card — content", () => {
   it("shows date, modality, performer, duration, and aftercare status", () => {
-    expect(CARD).toMatch(/<FormattedDateTime iso=\{startedAt\}/);
+    expect(CARD).toMatch(/formatStudioDateTime\(startedAt, timeZone\)/);
     expect(CARD).toMatch(/\{modality\}/);
     expect(CARD).toMatch(/performerName/);
     expect(CARD).toMatch(/totalMinutes/);
@@ -119,11 +117,11 @@ describe("Overview Last visit card — content", () => {
     expect(CARD).toMatch(/Aftercare not marked/);
   });
 
-  it("links to the correct session detail route via Open session", () => {
+  it("links to the correct session detail route via Open treatment record", () => {
     expect(CARD).toMatch(
       /href=\{`\/clients\/\$\{clientId\}\/sessions\/\$\{sessionId\}`\}/,
     );
-    expect(CARD).toMatch(/Open session/);
+    expect(CARD).toMatch(/Open treatment record/);
   });
 
   it("page derives duration + aftercare from already-loaded last-session data (no new query)", () => {
@@ -168,14 +166,20 @@ describe("Overview Last visit card — empty + legacy safety", () => {
 });
 
 describe("BeforeToday remains a separate forward-looking prep card", () => {
-  it("BeforeTodayCard still renders on the Overview tab", () => {
-    expect(OVERVIEW).toMatch(/<BeforeTodayCard/);
+  it("the Before today content stays on Overview: Remember for today, record reminders, and the latest response in Treatment intelligence", () => {
+    expect(OVERVIEW).toMatch(/<RememberToday briefing=\{beforeToday\}/);
+    expect(OVERVIEW).toMatch(/<NeedsAttention\s+briefing=\{beforeToday\}/);
+    expect(OVERVIEW).toMatch(/<TreatmentIntelligenceCard/);
   });
 
   it("the Sessions-tab 'Last treatment' card is untouched", () => {
     // The additive Overview card does not remove or relabel the fuller
     // Sessions-tab recap (which keeps its price + its own tests).
-    expect(PAGE).toMatch(/>Last treatment<\/h2>/);
-    expect(PAGE).toMatch(/No charted treatments yet\./);
+    // The Sessions recap now lives in SessionsTab, titled per the approved design.
+    const SESSIONS_TAB = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
+    expect(SESSIONS_TAB).toMatch(/>Last charted treatment<\/h2>/);
+    expect(SESSIONS_TAB).toMatch(/No charted treatments yet\./);
+    expect(SESSIONS_TAB).toMatch(/` · Session price \$\{formatPrice/);
+    expect(PAGE).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab/);
   });
 });

@@ -248,6 +248,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     getDashboardCheckoutQuoteAction: "owner(self)",
     getDashboardCheckoutStateAction: "owner(self)",
     getQuickCheckoutContextAction: "owner(self)",
+    openCheckoutChartAction: "owner(self)",
   },
   "app/(app)/records/actions.ts": {
     addSterileItemRecordAction: "staff",
@@ -842,6 +843,7 @@ export const RPC_NAMES: readonly string[] = [
   "waitlist_retention_health",
   "waitlist_sms_reconsent_entry",
   "waitlist_sms_reconsent_state",
+  "waitlist_sms_texts_agreement_sender",
   "waitlist_start_reply_entries",
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
@@ -992,6 +994,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_waitlist_sms_email_only: "--sD",
   waitlist_sms_reconsent_entry: "--sD",
   waitlist_sms_reconsent_state: "--sD",
+  waitlist_sms_texts_agreement_sender: "--sD",
   waitlist_start_reply_entries: "--sD",
   record_welcome_email_result: "--sD",
   redeem_and_book_waitlist_invitation: "--sD",

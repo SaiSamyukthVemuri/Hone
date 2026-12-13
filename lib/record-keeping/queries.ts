@@ -334,6 +334,7 @@ export type ClientProcedureRecord = {
   startedAt: string;
   modality: string;
   clientName: string;
+  clientPreferredName: string | null;
   dateOfBirth: string | null;
   phone: string | null;
   email: string | null;
@@ -427,7 +428,7 @@ export async function getClientProcedureRecords(
   let query = supabase
     .from("sessions")
     .select(
-      "id, started_at, modality, practitioner_id, performed_by_practitioner_id, aftercare_and_risks_explained_at, clients(id, name, date_of_birth, phone, email, address)",
+      "id, started_at, modality, practitioner_id, performed_by_practitioner_id, aftercare_and_risks_explained_at, clients(id, name, preferred_name, date_of_birth, phone, email, address)",
     )
     .eq("studio_id", studioId)
     .is("deleted_at", null);
@@ -502,6 +503,7 @@ export async function getClientProcedureRecords(
     const client = (Array.isArray(clientEmbed) ? clientEmbed[0] : clientEmbed) as {
       id?: string;
       name?: string;
+      preferred_name?: string | null;
       date_of_birth?: string | null;
       phone?: string | null;
       email?: string | null;
@@ -516,6 +518,7 @@ export async function getClientProcedureRecords(
       startedAt: s.started_at as string,
       modality: s.modality as string,
       clientName: client?.name ?? "",
+      clientPreferredName: client?.preferred_name ?? null,
       dateOfBirth: client?.date_of_birth ?? null,
       phone: client?.phone ?? null,
       email: client?.email ?? null,
@@ -699,6 +702,7 @@ export type LotUsage = {
   sessionId: string;
   clientId: string | null;
   clientName: string | null;
+  clientPreferredName: string | null;
   startedAt: string | null;
   modality: string | null;
   areaName: string | null;
@@ -738,7 +742,7 @@ export async function getLotTraceability(
     supabase
       .from("session_blocks")
       .select(
-        "id, session_id, primary_area, side, block_name, sort_order, probe_label, machine_frequency, probe_lot_number, session:sessions(id, started_at, modality, client_id, aftercare_and_risks_explained_at, performed_by_practitioner_id, practitioner_id, client:clients(id, name))",
+        "id, session_id, primary_area, side, block_name, sort_order, probe_label, machine_frequency, probe_lot_number, session:sessions(id, started_at, modality, client_id, aftercare_and_risks_explained_at, performed_by_practitioner_id, practitioner_id, client:clients(id, name, preferred_name))",
       )
       .eq("studio_id", studioId)
       .ilike("probe_lot_number", pattern)
@@ -785,8 +789,8 @@ export async function getLotTraceability(
           performed_by_practitioner_id: string | null;
           practitioner_id: string | null;
           client:
-            | { id: string; name: string }
-            | { id: string; name: string }[]
+            | { id: string; name: string; preferred_name: string | null }
+            | { id: string; name: string; preferred_name: string | null }[]
             | null;
         }
       | {
@@ -798,8 +802,8 @@ export async function getLotTraceability(
           performed_by_practitioner_id: string | null;
           practitioner_id: string | null;
           client:
-            | { id: string; name: string }
-            | { id: string; name: string }[]
+            | { id: string; name: string; preferred_name: string | null }
+            | { id: string; name: string; preferred_name: string | null }[]
             | null;
         }[]
       | null;
@@ -820,6 +824,7 @@ export async function getLotTraceability(
         sessionId: sess?.id ?? b.session_id,
         clientId: client?.id ?? null,
         clientName: client?.name ?? null,
+        clientPreferredName: client?.preferred_name ?? null,
         startedAt: sess?.started_at ?? null,
         modality: sess?.modality ?? null,
         areaName:

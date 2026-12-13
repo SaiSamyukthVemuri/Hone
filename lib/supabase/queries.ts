@@ -26,6 +26,7 @@ import type {
   Studio,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { hasChartedContent } from "@/lib/sessions/charted-session";
 
 export {
   IdentityRefusalError,
@@ -233,10 +234,10 @@ export async function getPractitionersForStudio(
 
 // Constraint: page by immutable id so the directory never stops at PostgREST's row ceiling.
 export const CLIENT_DIRECTORY_COLUMNS =
-  "id, name, pronouns, email, phone, address, archived_at";
+  "id, name, preferred_name, pronouns, email, phone, address, archived_at";
 export type DirectoryClient = Pick<
   Client,
-  "id" | "name" | "pronouns" | "email" | "phone" | "address" | "archived_at"
+  "id" | "name" | "preferred_name" | "pronouns" | "email" | "phone" | "address" | "archived_at"
 >;
 
 async function loadStudioClientDirectory(studioId: string, archived: boolean): Promise<DirectoryClient[]> {
@@ -469,6 +470,7 @@ export type ClientAppointmentTimelineRow = {
     id: string;
     started_at: string;
     modality: Modality;
+    charted?: boolean;
   } | null;
 };
 
@@ -513,7 +515,7 @@ export async function getAppointmentsForClientProfile(
   const apptIds = appts.map((a) => a.id);
   const { data: rawSessions, error: sessErr } = await supabase
     .from("sessions")
-    .select("id, started_at, modality, appointment_id")
+    .select("id, started_at, modality, appointment_id, session_blocks(deleted_at), electrolysis_entries(deleted_at), laser_entries(deleted_at)")
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
     .in("appointment_id", apptIds)
@@ -529,10 +531,13 @@ export async function getAppointmentsForClientProfile(
     started_at: string;
     modality: Modality;
     appointment_id: string | null;
+    session_blocks?: Array<{ deleted_at: string | null }> | null;
+    electrolysis_entries?: Array<{ deleted_at: string | null }> | null;
+    laser_entries?: Array<{ deleted_at: string | null }> | null;
   }>;
   const latestByAppointment = new Map<
     string,
-    { id: string; started_at: string; modality: Modality }
+    { id: string; started_at: string; modality: Modality; charted: boolean }
   >();
   for (const s of sessions) {
     if (!s.appointment_id) continue;
@@ -541,6 +546,7 @@ export async function getAppointmentsForClientProfile(
       id: s.id,
       started_at: s.started_at,
       modality: s.modality,
+      charted: hasChartedContent(s, new Map([[s.id, s.session_blocks ?? []]])),
     });
   }
 

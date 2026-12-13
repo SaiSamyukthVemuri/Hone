@@ -12,6 +12,7 @@ export type BeforeTodayInput = {
     blockReactionNotes: ReadonlyArray<string | null>;
   } | null;
   watchPlan: Pick<LastSessionSummary, "watchLines" | "nextSessionNote"> | null;
+  watchPlanStartedAt?: string | null;
   intelligence: Pick<
     TreatmentIntelligence,
     "latestReactionLabel" | "latestToleranceRating" | "areas"
@@ -39,6 +40,7 @@ export type BeforeToday = {
     watchLines: string[];
     plan: string | null;
     hasNotes: boolean;
+    sourceStartedAt: string | null;
   };
   response: {
     toleranceRating: number | null;
@@ -64,7 +66,7 @@ function joinAreas(names: ReadonlyArray<string>): string | null {
   return `${clean.slice(0, -1).join(", ")} and ${clean[clean.length - 1]}`;
 }
 
-const EMPTY_REMEMBER = { watchLines: [], plan: null, hasNotes: false };
+const EMPTY_REMEMBER = { watchLines: [], plan: null, hasNotes: false, sourceStartedAt: null };
 const EMPTY_RESPONSE = {
   toleranceRating: null,
   reactionLabel: null,
@@ -204,6 +206,7 @@ export function buildBeforeToday(input: BeforeTodayInput): BeforeToday {
       watchLines,
       plan,
       hasNotes: watchLines.length > 0 || !!plan,
+      sourceStartedAt: watchLines.length > 0 || plan ? input.watchPlanStartedAt ?? null : null,
     },
     response,
     setup,

@@ -3,7 +3,6 @@ import { SectionLabel } from "@/components/ui/section-label";
 import {
   changesWithin,
   chronology,
-  type ChronologyEntry,
   type SettingChange,
 } from "@/lib/machines/capture-chronology";
 import {
@@ -12,12 +11,13 @@ import {
   readingsInContractOrder,
 } from "@/lib/machines/charting";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
+import { formatRecordedValue, recordedFieldLabels } from "@/lib/machines/recorded-summary";
 import {
   recordedProfile,
   findMode,
   modeFields,
 } from "@/lib/machines/profile-contract";
-import type { MachineMode, MachineProfile } from "@/lib/machines/profile-contract";
+import type { MachineProfile } from "@/lib/machines/profile-contract";
 
 export type MachineRecordedSetupsProps = {
   readings: RecordedReading[];
@@ -26,18 +26,7 @@ export type MachineRecordedSetupsProps = {
   unitNames?: Readonly<Record<string, string>>;
 };
 
-function formatValue(r: RecordedReading): string {
-  if (r.value.kind === "absent") {
-    return r.value.reason === "not-applicable"
-      ? "—"
-      : r.value.reason === "not-legible"
-        ? "not legible"
-        : "not recorded";
-  }
-  if (r.value.kind === "text") return r.value.value;
-  const own = String(r.value.value).split(".")[1]?.length ?? 0;
-  return r.value.value.toFixed(Math.max(r.decimals, own));
-}
+const formatValue = formatRecordedValue;
 
 function renderableInstant(iso: string): string | null {
   return Number.isNaN(Date.parse(iso)) ? null : iso;
@@ -58,30 +47,7 @@ function byStage(
   return out;
 }
 
-function labelsFor(
-  entry: ChronologyEntry,
-  catalogue: readonly MachineProfile[],
-): {
-  labels: Map<string, string>;
-  stageLabels: Map<string, string>;
-  historical: boolean;
-  mode: MachineMode | undefined;
-} {
-  const profile = recordedProfile(catalogue, entry.profileId, entry.profileVersion);
-  const historical = !profile;
-  const labels = new Map<string, string>();
-  const mode = profile ? findMode(profile, entry.modeKey) : undefined;
-  if (mode) {
-    for (const { field, stageKey } of modeFields(mode)) {
-      labels.set(`${stageKey ?? ""}::${field.key}`, field.nativeLabel);
-    }
-  }
-  const stageLabels = new Map<string, string>();
-  if (mode) {
-    for (const stage of mode.stages) stageLabels.set(stage.key, stage.nativeLabel);
-  }
-  return { labels, stageLabels, historical, mode };
-}
+const labelsFor = recordedFieldLabels;
 
 function ChangeLine({
   change,
