@@ -13,8 +13,7 @@ export type StudioSenderRefusal =
 // Constraint: an approved row wins; with none, the shared sender (allowlist unset: every studio, as today).
 export type StudioSenderResolution =
   | { ok: true; source: "studio"; messagingServiceSid: string; senderE164: string }
-  | { ok: true; source: "shared"; messagingServiceSid: null; senderE164: string }
-  | { ok: true; source: "shared"; messagingServiceSid: string; senderE164: null }
+  | { ok: true; source: "shared"; messagingServiceSid: string | null; senderE164: string }
   | { ok: false; reason: StudioSenderRefusal };
 
 type SenderRow = { messaging_service_sid: string | null; phone_number: string | null };
@@ -63,8 +62,9 @@ async function sharedSenderFor(
   if (permission === "malformed") await alertMalformedAllowlist(env);
   if (permission !== "allowed") return { ok: false, reason: "no_active_sender" };
   const service = currentMessagingServiceSid(env);
-  const from = service ? null : currentSmsSender(env);
-  if (!service && (from === null || !E164.test(from))) return { ok: false, reason: "no_active_sender" };
+  const from = currentSmsSender(env);
+  // Consent and the provider must use the same number even when a Messaging Service is configured.
+  if (from === null || !E164.test(from)) return { ok: false, reason: "no_active_sender" };
   const pause = await readStudioSmsPauseState(admin, studioId);
   if (pause === "unknown") return { ok: false, reason: "read_failed" };
   if (pause === "paused") return { ok: false, reason: "no_active_sender" };
@@ -74,10 +74,9 @@ async function sharedSenderFor(
   if (own.ok && own.data !== false) return own.data === true ? { ok: false, reason: "no_active_sender" } : { ok: false, reason: "read_failed" };
   const legacy = await readLegacyStopSender(admin);
   if (!legacy.ok) return { ok: false, reason: "read_failed" };
-  if (service) return { ok: true, source: "shared", messagingServiceSid: service, senderE164: null };
   // Security: pre-stack STOPs are keyed to the number the operator named; any other shared number would skip them.
   if (legacy.sender !== null && legacy.sender !== from) return { ok: false, reason: "no_active_sender" };
-  return { ok: true, source: "shared", messagingServiceSid: null, senderE164: from as string };
+  return { ok: true, source: "shared", messagingServiceSid: service, senderE164: from };
 }
 
 let alertedAllowlist: string | undefined;

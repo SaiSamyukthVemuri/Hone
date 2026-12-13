@@ -111,7 +111,6 @@ export function currentMessagingServiceSid(env: Record<string, string | undefine
 }
 
 export function currentSmsSender(env: Record<string, string | undefined> = process.env): string | null {
-  if (env.TWILIO_MESSAGING_SERVICE_SID) return null;
   return normalizePhoneForSms(env.TWILIO_FROM_NUMBER ?? null);
 }
 

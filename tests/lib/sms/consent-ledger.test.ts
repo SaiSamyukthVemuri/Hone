@@ -320,7 +320,7 @@ describe("parse and sender", () => {
   it("the outbound sender is TWILIO_FROM_NUMBER, normalized; a Messaging Service alone cannot name it (null)", () => {
     expect(currentSmsSender({ TWILIO_FROM_NUMBER: "(604) 555-0100" })).toBe(A);
     expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG123" })).toBeNull();
-    expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG123", TWILIO_FROM_NUMBER: "+16045550100" })).toBeNull();
+    expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG123", TWILIO_FROM_NUMBER: "+16045550100" })).toBe(A);
   });
 });
 describe("what Hone may say (Sam, 4 Dec 2026): never more than is true", () => {
