@@ -1,5 +1,6 @@
 "use server";
 
+import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -156,6 +157,12 @@ export async function prepareSessionPaymentChargeAction(
         ok: false,
         error: SETTLED_EXTERNALLY_ERROR,
       };
+    }
+    const cardGuard = await checkAppointmentCardMoney({
+      studioId, appointmentId, sessionId, livemode: inferStripeLivemode(), countPrepared: true,
+    });
+    if (cardGuard !== "clear") {
+      return { ok: false, error: cardGuard === "unavailable" ? CARD_GUARD_UNAVAILABLE_ERROR : CARD_MONEY_ELSEWHERE_ERROR };
     }
   }
 
