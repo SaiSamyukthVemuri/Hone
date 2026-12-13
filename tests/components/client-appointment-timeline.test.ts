@@ -22,8 +22,8 @@ describe("ClientAppointmentTimeline classification rules", () => {
       /startMs > nowMs && row\.status === "confirmed"[\s\S]*?return "upcoming";/,
     );
   });
-  it("needsCharting = past + (confirmed/completed) + no linked session", () => {
-    expect(SOURCE).toMatch(/if \(row\.linked_session\) return "charted";/);
+  it("needsCharting = past + (confirmed/completed) + no linked session, or a finished visit whose linked chart is empty (HON-11)", () => {
+    expect(SOURCE).toMatch(/if \(row\.linked_session && \(row\.linked_session\.charted !== false \|\| row\.status !== "completed"\)\) return "charted";/);
     expect(SOURCE).toMatch(/return "needsCharting";/);
   });
 });
@@ -96,8 +96,10 @@ const PAGE_PATH = path.resolve(
 );
 const PAGE_SOURCE = readFileSync(PAGE_PATH, "utf8");
 describe("client profile Sessions tab embeds the appointment timeline", () => {
+  // The Sessions tab body moved into SessionsTab; page.tsx loads the rows and mounts it.
+  const TAB_SOURCE = readFileSync(path.resolve(__dirname, "../../app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx"), "utf8");
   it("imports ClientAppointmentTimeline", () => {
-    expect(PAGE_SOURCE).toMatch(
+    expect(TAB_SOURCE).toMatch(
       /import \{ ClientAppointmentTimeline \} from "@\/components\/client-appointment-timeline"/,
     );
   });
@@ -107,8 +109,11 @@ describe("client profile Sessions tab embeds the appointment timeline", () => {
     );
   });
   it("renders <ClientAppointmentTimeline> with the rows + client id", () => {
+    expect(TAB_SOURCE).toMatch(
+      /<ClientAppointmentTimeline clientId=\{clientId\} rows=\{appointmentTimeline\} \/>/,
+    );
     expect(PAGE_SOURCE).toMatch(
-      /<ClientAppointmentTimeline[\s\S]*?clientId=\{client\.id\}[\s\S]*?rows=\{appointmentTimeline\}/,
+      /<SessionsTab[\s\S]*?clientId=\{client\.id\}[\s\S]*?appointmentTimeline=\{appointmentTimeline\}/,
     );
   });
   it("no longer renders the legacy 'Visits awaiting charting' section", () => {
@@ -116,5 +121,25 @@ describe("client profile Sessions tab embeds the appointment timeline", () => {
   });
   it("top-level + Log session button carries the secondary-path helper text", () => {
     expect(PAGE_SOURCE).toMatch(/Log session is for walk-ins\. For booked appointments, chart from the\s+appointment row in Sessions\./);
+  });
+});
+
+describe("a timeline row lays out at phone width (390px)", () => {
+  const row = SOURCE.slice(SOURCE.indexOf("function TimelineRow"), SOURCE.indexOf("function StatusBadge"));
+  it("the details column has a real flex basis, so the actions wrap below it instead of squeezing it", () => {
+    const li = row.match(/<li className="([^"]+)"/)![1]!;
+    expect(li.split(" ")).toContain("flex-wrap");
+    const details = row.match(/<li [^>]*>\s*<div className="([^"]+)"/)![1]!.split(" ");
+    expect(details).not.toContain("flex-1");
+    expect(details).toContain("basis-64");
+    expect(details).toContain("grow");
+  });
+  it("the start date-time and the end time never break inside themselves", () => {
+    expect(row).toMatch(/<span className="whitespace-nowrap">\s*<FormattedDateTime iso=\{row\.starts_at\} \/>\s*<\/span>/);
+    expect(row).toMatch(/<span className="whitespace-nowrap">\s*<span className="font-normal text-fg-muted"> to <\/span>\s*<FormattedDateTime iso=\{row\.ends_at\} format="time" \/>/);
+  });
+  it("the status badge stays on one line", () => {
+    const badge = SOURCE.slice(SOURCE.indexOf("function StatusBadge"), SOURCE.indexOf("function CancelledMeta"));
+    expect(badge).toMatch(/className=\{`[^`]*whitespace-nowrap/);
   });
 });
