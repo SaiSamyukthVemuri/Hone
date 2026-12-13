@@ -12,16 +12,26 @@ const SUMMARY = read("components/last-session-summary.tsx");
 const CARD = read("components/session-payment-prepare-card.tsx");
 const RESOLVER = read("lib/billing/session-payment-amount.ts");
 describe("From last visit box is attached to the Last treatment card", () => {
-  const headingIdx = PAGE.indexOf(">Last treatment</h2>");
-  const cardRegion = PAGE.slice(
+  // The Sessions card moved into SessionsTab (titled "Last charted treatment" per the approved design).
+  const TAB = read("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx");
+  const headingIdx = TAB.indexOf(">Last charted treatment</h2>");
+  const cardRegion = TAB.slice(
     headingIdx,
-    PAGE.indexOf("<ClientAppointmentTimeline", headingIdx),
+    TAB.indexOf("<ClientAppointmentTimeline", headingIdx),
   );
+  it("the card region exists and page.tsx mounts the tab", () => {
+    expect(headingIdx).toBeGreaterThan(-1);
+    expect(cardRegion.length).toBeGreaterThan(0);
+    expect(PAGE).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab/);
+  });
   it("renders inside the card as a flush footer band (attached variant)", () => {
     expect(cardRegion).toMatch(
       /<FromLastVisitForToday[\s\S]{0,120}attached/,
     );
-    expect(cardRegion).toMatch(/-mx-5 -mb-5 mt-4/);
+    // Flush to the panel edge: the negative margins equal the panel's own padding at each size.
+    expect(cardRegion).toMatch(/-mx-4 -mb-4 mt-4 md:-mx-5 md:-mb-\[18px\]/);
+    expect(TAB).toMatch(/data-testid="sessions-last-treatment" className=\{cx\(PROFILE_PANEL,/);
+    expect(read("components/profile-panel.tsx")).toMatch(/PROFILE_PANEL = "[^"]*\bp-4 md:px-5 md:py-\[18px\]/);
     expect(SUMMARY).toMatch(
       /attached\s*\?\s*"rounded-b-lg border-t border-blue-200/,
     );
@@ -39,11 +49,8 @@ describe("From last visit box is attached to the Last treatment card", () => {
     );
   });
   it("renders exactly once on the Sessions tab (no duplicate warning/plan box)", () => {
-    const sessionsTab = PAGE.slice(
-      PAGE.indexOf('{activeTab === "sessions"'),
-      PAGE.indexOf('{activeTab === "treatment"'),
-    );
-    expect(sessionsTab.match(/<FromLastVisitForToday/g)?.length).toBe(1);
+    expect(TAB.match(/<FromLastVisitForToday/g)?.length).toBe(1);
+    expect(PAGE.match(/<FromLastVisitForToday/g) ?? []).toHaveLength(0);
   });
   it("also renders for the legacy entries fallback, so a plan note is not dropped", () => {
     const entries = cardRegion.indexOf("<LastSessionEntries");

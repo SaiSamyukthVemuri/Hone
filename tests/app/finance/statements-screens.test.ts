@@ -422,3 +422,15 @@ describe("read-only, owner-gated, no new write surface", () => {
     expect(read("app/(app)/financials/statements/[clientId]/page.tsx")).toMatch(/loadOwnerClientStatement\(\{ practitioner, studio, clientId/);
   });
 });
+
+describe("a partly paid visit reads Part paid on the statement", () => {
+  const part = visit({ appointmentId: "a-part", localDate: "2026-11-21", feeCandidates: [{ source: "settlement_quote" as const, cents: 12000 }], lines: [{ kind: "collected_e_transfer", cents: 8000 }, { kind: "still_owes_note", cents: null }] });
+  const none = visit({ appointmentId: "a-none", localDate: "2026-11-22", feeCandidates: [{ source: "settlement_quote" as const, cents: 9000 }], lines: [{ kind: "still_owes_note", cents: null }] });
+  it("labels money collected but still owing as Part paid, and nothing collected as Not paid", () => {
+    const doc = docFor([part, none]);
+    expect(doc.visits.map((v) => v.state)).toEqual(["confirmed_unpaid", "confirmed_unpaid"]);
+    const out = html(createElement(ClientStatementView, stmtProps(doc)));
+    expect(out.match(/>Part paid</g)?.length).toBe(1);
+    expect(out.match(/>Not paid</g)?.length).toBe(1);
+  });
+});

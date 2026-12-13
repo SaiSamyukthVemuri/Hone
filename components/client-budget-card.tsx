@@ -6,6 +6,7 @@ import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, type NoteDraftFields, type NoteDraftKey, type NoteDraftSaveResult, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
+import { PROFILE_TEXT_ACTION, ProfileKeyValue } from "@/components/profile-panel";
 import {
   CLIENT_BUDGET_LEVELS,
   CLIENT_BUDGET_LEVEL_LABELS,
@@ -24,11 +25,11 @@ export function ClientBudgetCardUnavailable({ draft = null }: { draft?: StoredNo
   return (
     <section
       aria-labelledby="client-budget-heading"
-      className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+      className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4"
     >
       <h2
         id="client-budget-heading"
-        className="text-sm font-medium uppercase tracking-wider text-neutral-500"
+        className="text-[15px] font-semibold tracking-tight text-fg"
       >
         Budget
       </h2>
@@ -83,11 +84,19 @@ export function ClientBudgetCard({
     setNotesKey((k) => k + 1);
   }
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(start !== null);
+  const committed = useRef<{ level: ClientBudgetLevel | null; notes: string }>({ level: initial.budgetLevel, notes: initial.budgetNotes });
+  function cancelEdit() {
+    setYourVersion(null);
+    resetBudgetText(committed.current.notes);
+    setLevel(committed.current.level);
+    setEditing(false);
+  }
   const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }) }, Boolean(draftActions), resetAfterDiscard);
   function resetAfterDiscard() {
     setRestoredAt(null);
-    resetBudgetText(initial.budgetNotes);
-    setLevel(initial.budgetLevel);
+    resetBudgetText(committed.current.notes);
+    setLevel(committed.current.level);
   }
   const locked = busy || draft.opBusy;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
@@ -114,7 +123,10 @@ export function ClientBudgetCard({
         const r = await action(formData);
         if (!r.ok) return { status: "error", message: r.error };
         draft.settle();
-        resetBudgetText(String(formData.get("budget_notes") ?? ""));
+        const savedNotes = String(formData.get("budget_notes") ?? "");
+        committed.current = { level: (String(formData.get("budget_level") ?? "") || null) as ClientBudgetLevel | null, notes: savedNotes };
+        resetBudgetText(savedNotes);
+        setEditing(false);
         return { status: "saved", at: Date.now() };
       } finally {
         draft.endOp();
@@ -132,25 +144,46 @@ export function ClientBudgetCard({
         setBusy(true);
       }}
       aria-labelledby="client-budget-heading"
-      className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4"
     >
       <input type="hidden" name="client_id" value={clientId} />
       <input type="hidden" name="budget_level" value={level ?? ""} />
       <input type="hidden" name="draft_generation" value={draft.generation() ?? ""} />
       {draftsUnavailable && <NoteDraftsUnavailableNotice />}
 
-      <header className="flex flex-col gap-1">
-        <h2
-          id="client-budget-heading"
-          className="text-sm font-medium uppercase tracking-wider text-neutral-500"
-        >
-          Budget
-        </h2>
-        <p className="text-xs text-neutral-500">
-          Record financial preferences or limits that can affect how you plan
-          treatment. Practitioner-only. Never shown to the client.
-        </p>
+      <header className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2
+            id="client-budget-heading"
+            className="text-[15px] font-semibold tracking-tight text-fg"
+          >
+            Budget
+          </h2>
+          <p className="text-xs text-neutral-500">
+            Practitioner-only · not shown to client
+          </p>
+        </div>
+        {!editing && (
+          <button type="button" onClick={() => setEditing(true)} className={PROFILE_TEXT_ACTION} aria-label="Edit budget">
+            Edit
+          </button>
+        )}
       </header>
+
+      {!editing ? (
+        <div data-testid="budget-summary" className="flex flex-col gap-2">
+          <dl className="flex flex-col gap-2.5">
+            <ProfileKeyValue label="Budget">{level ? CLIENT_BUDGET_LEVEL_LABELS[level] : "Not recorded"}</ProfileKeyValue>
+          </dl>
+          {budgetText.trim() && <p className="whitespace-pre-wrap break-words text-xs text-fg">{budgetText}</p>}
+          {state.status === "saved" && <p className="text-xs text-emerald-700 dark:text-emerald-400">Saved.</p>}
+        </div>
+      ) : (
+      <>
+      <p className="text-xs text-neutral-500">
+        Record financial preferences or limits that can affect how you plan
+        treatment. Practitioner-only. Never shown to the client.
+      </p>
 
       <div className="flex flex-col gap-2">
         <div
@@ -268,8 +301,13 @@ export function ClientBudgetCard({
             Saved.
           </p>
         )}
+        <button type="button" disabled={locked} onClick={cancelEdit} className="min-h-11 rounded-md px-3 py-2 text-sm font-medium text-fg-muted hover:text-fg">
+          Cancel
+        </button>
         <SaveButton busy={locked} />
       </footer>
+      </>
+      )}
     </form>
   );
 }
