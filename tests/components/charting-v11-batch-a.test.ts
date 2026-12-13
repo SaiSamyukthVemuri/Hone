@@ -162,7 +162,7 @@ describe("Charting V11 batch C", () => {
   ] as const)("shows %s in the header and completed chart bar as %s", (state, label) => {
     const paymentLabel = chartPaymentBadge(state);
     expect(paymentLabel).toBe(label);
-    const completed = bar({ complete: { kind: "done", href: "/clients/c1?tab=sessions" }, paymentLabel });
+    const completed = bar({ blocks: 1, complete: { kind: "done", href: "/clients/c1?tab=sessions" }, paymentLabel });
     expect(completed.textContent).toContain(label);
   });
 });
