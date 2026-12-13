@@ -70,10 +70,8 @@ describe("form wiring (source pins — NOT a DOM behavior test)", () => {
     expect(FORM).toMatch(/inventory: probeLotInventory,/);
     expect(FORM).toMatch(/suggestions: probeLotSuggestions,/);
     expect(FORM).not.toMatch(/resolveInventoryAutofill\(/);
-    // Provenance is per-probe: the effect exits while the same probe is still
-    // selected (so a typed/copied value survives re-renders) and re-resolves
-    // unconditionally when the probe changes.
-    expect(FORM).toMatch(/if \(draft\.probeKey === lotOwnerProbeKey\) return;/);
+    // Frozen drafts and the probe that owns the current lot skip the patch.
+    expect(FORM).toMatch(/if \(draftFrozen \|\| draft\.probeKey === lotOwnerProbeKey\) return;/);
     // The global latch is GONE — it kept one probe's lot attached to the next.
     expect(FORM).not.toMatch(/lotEditedManually/);
     // The patch (and therefore "never auto-confirm") is owned by the resolver.
