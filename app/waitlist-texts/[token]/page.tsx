@@ -14,7 +14,7 @@ export default async function WaitlistTextsPage({ params }: { params: Promise<{ 
   const db = createAdminClient();
   const loaded = await loadWaitlistReconsent(db, readReconsentStudio(db), token, new Date());
   const ready = loaded.state === "ready"
-    ? { studioName: loaded.studioName, senderNumber: loaded.senderNumber, lastFour: loaded.lastFour }
+    ? { studioName: loaded.studioName, senderNumber: loaded.senderNumber, senderProof: loaded.senderProof, lastFour: loaded.lastFour }
     : null;
   return (
     <main className="min-h-screen bg-[#FAFAF7] px-6 py-12 text-[#0A0A0A]">

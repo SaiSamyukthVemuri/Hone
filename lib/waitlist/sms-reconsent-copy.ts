@@ -2,6 +2,7 @@
 export const WAITLIST_SMS_RECONSENT_VERSION = "waitlist_sms_reconsent_v4";
 export const WAITLIST_SMS_RECONSENT_VERSION_FIELD = "waitlist_sms_reconsent_version";
 export const WAITLIST_SMS_RECONSENT_SENDER_FIELD = "waitlist_sms_reconsent_sender";
+export const WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD = "waitlist_sms_reconsent_sender_proof";
 
 export function waitlistSmsReconsentLabel(studio: string, senderNumber: string): string {
   return `Yes, ${studio} may text me from ${senderNumber} about its waitlist, and about any appointment it offers me from it.`;

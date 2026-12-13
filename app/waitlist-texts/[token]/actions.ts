@@ -12,7 +12,11 @@ import {
 } from "@/lib/waitlist/sms-reconsent";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
-import { WAITLIST_SMS_RECONSENT_SENDER_FIELD, WAITLIST_SMS_RECONSENT_VERSION_FIELD } from "@/lib/waitlist/sms-reconsent-copy";
+import {
+  WAITLIST_SMS_RECONSENT_SENDER_FIELD,
+  WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD,
+  WAITLIST_SMS_RECONSENT_VERSION_FIELD,
+} from "@/lib/waitlist/sms-reconsent-copy";
 import { readReconsentStudio } from "./studio";
 
 
@@ -20,7 +24,7 @@ type TextFormError = Extract<ReconsentStepResult, { ok: false }>["reason"] | "em
 
 export type WaitlistTextsFormState =
   | { step: "agree"; error?: TextFormError }
-  | { step: "code"; senderNumber: string; error?: TextFormError }
+  | { step: "code"; senderNumber: string; senderProof: string; error?: TextFormError }
   | { step: "done"; senderNumber: string }
   | { step: "email_only" };
 
@@ -50,24 +54,26 @@ export async function submitWaitlistTextsAction(
   }
 
   const renderedSender = formData.get(WAITLIST_SMS_RECONSENT_SENDER_FIELD);
-  if (typeof renderedSender !== "string") return { step: "agree", error: "stale_page" };
+  const senderProof = formData.get(WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD);
+  if (typeof renderedSender !== "string" || typeof senderProof !== "string") return { step: "agree", error: "stale_page" };
   const sender = renderedSender.length < 24 ? normalizePhoneForSms(renderedSender) : null;
   if (!sender || formatSmsSenderNumber(sender) !== renderedSender) return { step: "agree", error: "stale_page" };
-  const codeStep = { step: "code", senderNumber: renderedSender } as const;
+  const codeStep = { step: "code", senderNumber: renderedSender, senderProof } as const;
   if (!gate.allowed) {
     return intent === "confirm" ? { ...codeStep, error: "rate_limited" } : { step: "agree", error: "rate_limited" };
   }
 
   const db = createAdminClient();
   const deps = { db, readStudio: readReconsentStudio(db), headers: h, now: new Date() };
+  const senderAgreement = { ...agreement, renderedSender, senderProof };
   if (intent === "request") {
-    const outcome = await requestWaitlistReconsentCode({ ...deps, runStart: runStartMobileVerification }, token, agreement);
+    const outcome = await requestWaitlistReconsentCode({ ...deps, runStart: runStartMobileVerification }, token, senderAgreement);
     return outcome.ok ? codeStep : { step: "agree", error: outcome.reason };
   }
   const outcome = await confirmWaitlistReconsentCode({ ...deps, runCheck: runCheckMobileVerification }, token, {
-    ...agreement,
-    renderedSender,
+    ...senderAgreement,
     code: formData.get("code"),
   });
-  return outcome.ok ? { step: "done", senderNumber: renderedSender } : { ...codeStep, error: outcome.reason };
+  if (outcome.ok) return { step: "done", senderNumber: renderedSender };
+  return outcome.reason === "stale_page" ? { step: "agree", error: outcome.reason } : { ...codeStep, error: outcome.reason };
 }

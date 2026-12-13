@@ -96,11 +96,12 @@ describe("Sam, 7 Dec: the page offers both choices in plain words", () => {
 describe("the answer is identical whether or not the phone is suppressed", () => {
   it("the page", async () => {
     const pages = [];
+    const link = token();
     for (const s of SUPPRESSION_SHAPES) {
       db.state = s;
-      pages.push(await loadWaitlistReconsent(db, readStudio, token(), NOW));
+      pages.push(await loadWaitlistReconsent(db, readStudio, link, NOW));
     }
-    expect(pages[0]).toEqual({ state: "ready", studioId: STUDIO, studioName: "Glow Studio", senderNumber: SENDER_SHOWN, lastFour: "0199" });
+    expect(pages[0]).toEqual({ state: "ready", studioId: STUDIO, studioName: "Glow Studio", senderNumber: SENDER_SHOWN, senderProof: expect.any(String), lastFour: "0199" });
     for (const p of pages) expect(p).toEqual(pages[0]);
   });
   it("the email link", async () => {
@@ -113,14 +114,18 @@ describe("the answer is identical whether or not the phone is suppressed", () =>
     for (const l of links) expect(l === null).toBe(false);
   });
   it("the code request: a code sent and a code refused for a suppressed phone read the same", async () => {
-    const ok = { ticked: true, renderedVersion: WAITLIST_SMS_RECONSENT_VERSION };
+    const link = token();
+    const page = await loadWaitlistReconsent(db, readStudio, link, NOW);
+    if (page.state !== "ready") throw new Error("Expected a usable agreement");
+    const ok = { ticked: true, renderedVersion: WAITLIST_SMS_RECONSENT_VERSION, renderedSender: page.senderNumber, senderProof: page.senderProof };
     const deps = { db, readStudio, headers: new Headers(), now: NOW };
-    const sent = await requestWaitlistReconsentCode({ ...deps, runStart: (async () => ({ ok: true })) as never }, token(), ok);
+    const sent = await requestWaitlistReconsentCode({ ...deps, runStart: (async () => ({ ok: true })) as never }, link, ok);
     const refused = await requestWaitlistReconsentCode(
       { ...deps, runStart: (async () => ({ ok: false, code: "not_proved" })) as never },
-      token(),
+      link,
       ok,
     );
+    expect(sent).toEqual({ ok: true });
     expect(refused).toEqual(sent);
   });
 });

@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { APPOINTMENT_SMS_PRIVACY_PATH, APPOINTMENT_SMS_TERMS_PATH } from "@/lib/sms/appointment-sms-copy";
 import {
   WAITLIST_SMS_RECONSENT_SENDER_FIELD,
+  WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD,
   WAITLIST_SMS_RECONSENT_VERSION,
   WAITLIST_SMS_RECONSENT_VERSION_FIELD,
   waitlistEmailOnlyWording,
@@ -32,7 +33,7 @@ export function WaitlistTextsForm({
   ready,
 }: {
   token: string;
-  ready: { studioName: string; senderNumber: string; lastFour: string } | null;
+  ready: { studioName: string; senderNumber: string; senderProof: string; lastFour: string } | null;
 }) {
   const [state, action, pending] = useActionState(submitWaitlistTextsAction.bind(null, token), initialState);
 
@@ -62,6 +63,7 @@ export function WaitlistTextsForm({
   const { studioName, lastFour } = ready;
   const submittingCode = state.step === "code";
   const senderNumber = submittingCode ? state.senderNumber : ready.senderNumber;
+  const senderProof = submittingCode ? state.senderProof : ready.senderProof;
   const error = message(state.error, studioName);
 
   return (
@@ -105,6 +107,7 @@ export function WaitlistTextsForm({
         <form id="waitlist-texts-agree" action={action}>
           <input type="hidden" name="intent" value="request" />
           <input type="hidden" name={WAITLIST_SMS_RECONSENT_SENDER_FIELD} value={senderNumber} />
+          <input type="hidden" name={WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD} value={senderProof} />
           <input type="hidden" name={WAITLIST_SMS_RECONSENT_VERSION_FIELD} value={WAITLIST_SMS_RECONSENT_VERSION} />
           <button type="submit" disabled={pending} className="rounded-md bg-[#0A0A0A] px-5 py-3 text-[15px] font-medium text-white disabled:opacity-60">
             {pending ? "Sending…" : "Text me a code"}
@@ -117,6 +120,7 @@ export function WaitlistTextsForm({
           <input type="hidden" name={WAITLIST_SMS_RECONSENT_VERSION_FIELD} value={WAITLIST_SMS_RECONSENT_VERSION} />
           <input type="hidden" name="waitlist_sms_reconsent_checkbox" value="on" />
           <input type="hidden" name={WAITLIST_SMS_RECONSENT_SENDER_FIELD} value={senderNumber} />
+          <input type="hidden" name={WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD} value={senderProof} />
           <input
             name="code"
             inputMode="numeric"
