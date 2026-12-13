@@ -8,48 +8,66 @@ import {
   chooseWaitlistEmailOnly,
   confirmWaitlistReconsentCode,
   requestWaitlistReconsentCode,
-  type EmailOnlyStepResult,
   type ReconsentStepResult,
 } from "@/lib/waitlist/sms-reconsent";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { WAITLIST_SMS_RECONSENT_SENDER_FIELD, WAITLIST_SMS_RECONSENT_VERSION_FIELD } from "@/lib/waitlist/sms-reconsent-copy";
 import { readReconsentStudio } from "./studio";
 
 
-export async function requestWaitlistTextsCodeAction(token: string, formData: FormData): Promise<ReconsentStepResult> {
-  const h = await headers();
-  const gate = await limitTokenRoute({ routeClass: "cancel_submit", token, headers: h });
-  if (!gate.allowed) return { ok: false, reason: "rate_limited" };
-  const db = createAdminClient();
-  return requestWaitlistReconsentCode(
-    { db, readStudio: readReconsentStudio(db), headers: h, now: new Date(), runStart: runStartMobileVerification },
-    token,
-    { ticked: formData.get("waitlist_sms_reconsent_checkbox") === "on", renderedVersion: formData.get(WAITLIST_SMS_RECONSENT_VERSION_FIELD) },
-  );
-}
+type TextFormError = Extract<ReconsentStepResult, { ok: false }>["reason"] | "email_failed";
 
-export async function confirmWaitlistTextsAction(token: string, formData: FormData): Promise<ReconsentStepResult> {
-  const h = await headers();
-  const gate = await limitTokenRoute({ routeClass: "cancel_submit", token, headers: h });
-  if (!gate.allowed) return { ok: false, reason: "rate_limited" };
-  const db = createAdminClient();
-  return confirmWaitlistReconsentCode(
-    { db, readStudio: readReconsentStudio(db), headers: h, now: new Date(), runCheck: runCheckMobileVerification },
-    token,
-    {
-      ticked: formData.get("waitlist_sms_reconsent_checkbox") === "on",
-      renderedVersion: formData.get(WAITLIST_SMS_RECONSENT_VERSION_FIELD),
-      renderedSender: formData.get(WAITLIST_SMS_RECONSENT_SENDER_FIELD),
-      code: formData.get("code"),
-    },
-  );
-}
+export type WaitlistTextsFormState =
+  | { step: "agree"; error?: TextFormError }
+  | { step: "code"; senderNumber: string; error?: TextFormError }
+  | { step: "done"; senderNumber: string }
+  | { step: "email_only" };
 
-export async function chooseWaitlistEmailOnlyAction(token: string, formData: FormData): Promise<EmailOnlyStepResult> {
+export async function submitWaitlistTextsAction(
+  token: string,
+  previous: WaitlistTextsFormState,
+  formData: FormData,
+): Promise<WaitlistTextsFormState> {
+  const intent = formData.get("intent");
+  if (intent !== "request" && intent !== "confirm" && intent !== "email_only") {
+    return { step: "agree", error: "failed" };
+  }
   const h = await headers();
   const gate = await limitTokenRoute({ routeClass: "cancel_submit", token, headers: h });
-  if (!gate.allowed) return { ok: false, reason: "failed" };
-  const db = createAdminClient();
-  return chooseWaitlistEmailOnly({ db, readStudio: readReconsentStudio(db), now: new Date() }, token, {
+  const agreement = {
+    ticked: formData.get("waitlist_sms_reconsent_checkbox") === "on",
     renderedVersion: formData.get(WAITLIST_SMS_RECONSENT_VERSION_FIELD),
+  };
+  if (intent === "email_only") {
+    const step = previous?.step === "code" ? previous : { step: "agree" as const };
+    if (!gate.allowed) return { ...step, error: "email_failed" };
+    const db = createAdminClient();
+    const outcome = await chooseWaitlistEmailOnly({ db, readStudio: readReconsentStudio(db), now: new Date() }, token, agreement);
+    if (outcome.ok) return { step: "email_only" };
+    const error = outcome.reason === "stale_page" ? "stale_page" : "email_failed";
+    return { ...step, error };
+  }
+
+  const renderedSender = formData.get(WAITLIST_SMS_RECONSENT_SENDER_FIELD);
+  if (typeof renderedSender !== "string") return { step: "agree", error: "stale_page" };
+  const sender = renderedSender.length < 24 ? normalizePhoneForSms(renderedSender) : null;
+  if (!sender || formatSmsSenderNumber(sender) !== renderedSender) return { step: "agree", error: "stale_page" };
+  const codeStep = { step: "code", senderNumber: renderedSender } as const;
+  if (!gate.allowed) {
+    return intent === "confirm" ? { ...codeStep, error: "rate_limited" } : { step: "agree", error: "rate_limited" };
+  }
+
+  const db = createAdminClient();
+  const deps = { db, readStudio: readReconsentStudio(db), headers: h, now: new Date() };
+  if (intent === "request") {
+    const outcome = await requestWaitlistReconsentCode({ ...deps, runStart: runStartMobileVerification }, token, agreement);
+    return outcome.ok ? codeStep : { step: "agree", error: outcome.reason };
+  }
+  const outcome = await confirmWaitlistReconsentCode({ ...deps, runCheck: runCheckMobileVerification }, token, {
+    ...agreement,
+    renderedSender,
+    code: formData.get("code"),
   });
+  return outcome.ok ? { step: "done", senderNumber: renderedSender } : { ...codeStep, error: outcome.reason };
 }

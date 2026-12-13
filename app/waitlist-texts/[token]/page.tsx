@@ -13,24 +13,22 @@ export default async function WaitlistTextsPage({ params }: { params: Promise<{ 
   const { token } = await params;
   const db = createAdminClient();
   const loaded = await loadWaitlistReconsent(db, readReconsentStudio(db), token, new Date());
+  const ready = loaded.state === "ready"
+    ? { studioName: loaded.studioName, senderNumber: loaded.senderNumber, lastFour: loaded.lastFour }
+    : null;
   return (
     <main className="min-h-screen bg-[#FAFAF7] px-6 py-12 text-[#0A0A0A]">
       <div className="mx-auto flex max-w-[640px] flex-col gap-8">
-        {loaded.state === "ready" ? (
+        {ready && (
           <>
-            <StudioLinkHeader studioName={loaded.studioName} purpose="consent" />
+            <StudioLinkHeader studioName={ready.studioName} purpose="consent" />
             <p className="text-[16px] leading-relaxed">
-              Choose how {loaded.studioName} reaches you about its waitlist: by text, or by email only. Your place on the waitlist is
+              Choose how {ready.studioName} reaches you about its waitlist: by text, or by email only. Your place on the waitlist is
               the same either way.
             </p>
-            <WaitlistTextsForm token={token} studioName={loaded.studioName} senderNumber={loaded.senderNumber} lastFour={loaded.lastFour} />
-          </>
-        ) : (
-          <>
-            <h1 className="text-[28px] font-bold">This link can&rsquo;t be used.</h1>
-            <p className="text-[16px]">It may have expired or already been used. Waitlist messages still reach you by email.</p>
           </>
         )}
+        <WaitlistTextsForm token={token} ready={ready} />
       </div>
     </main>
   );

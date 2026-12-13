@@ -576,9 +576,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     confirmTextConsentFormAction: "not_staff(token_link)+admin",
   },
   "app/waitlist-texts/[token]/actions.ts": {
-    requestWaitlistTextsCodeAction: "not_staff(token_link)+admin",
-    confirmWaitlistTextsAction: "not_staff(token_link)+admin",
-    chooseWaitlistEmailOnlyAction: "not_staff(token_link)+admin",
+    submitWaitlistTextsAction: "not_staff(token_link)+admin",
   },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",

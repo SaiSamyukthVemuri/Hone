@@ -30,7 +30,6 @@ describe("the waitlist re-consent stays on the waitlist", () => {
   it("the re-consent logic is imported only by its page, its actions and the two waitlist emails", () => {
     expect(importers("waitlist/sms-reconsent")).toEqual([
       "app/book/[slug]/waitlist-actions.ts",
-      "app/waitlist-texts/[token]/WaitlistTextsForm.tsx",
       "app/waitlist-texts/[token]/actions.ts",
       "app/waitlist-texts/[token]/page.tsx",
       "lib/waitlist/invite-to-book-adapter.ts",
