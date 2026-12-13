@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
 import * as refresh from "../../scripts/production-record/refresh.mjs";
+import { mergeChanges } from "../../scripts/production-record/deployed.mjs";
 
 // Automated production record refresh (Sam, 2026-12-13).
 //
@@ -222,6 +223,62 @@ describe("plan: what a deterministic refresh refuses to paper over", () => {
     expect(p.blocked).toBeNull();
     const c = p.batch.find((x: { pr: number }) => x.pr === 504);
     expect([c.covered, c.receipt]).toEqual([true, "docs/production/pending-releases/504.json"]);
+  });
+
+  // Codex P2 4906324224: once the record moves past a merge, the guard's A5 range
+  // no longer reaches it, so a receipt that misstates the merge must be refused here.
+  it("a test-only merge whose receipt says runtime:true blocks, and nothing is pinned to it", () => {
+    const r = makeRepo();
+    covered(5)(r);
+    r.squash(506, { "tests/unit/x.test.ts": "t\n" }, { receipt: { runtime: true } });
+    const p = refresh.plan(r.g, { now: r.now(), ref: "HEAD" });
+    expect(p.blocked).toMatch(/#506\)'s receipt says runtime:true, but its diff is runtime:false/);
+    expect([p.due, p.batch]).toEqual([false, []]);
+    expect(refresh.chooseAction(r.g, p, { pr: null, now: r.now() }).action).toBe("blocked");
+  });
+
+  it("a runtime merge whose receipt says runtime:false blocks, so the pin is never left behind", () => {
+    const r = makeRepo();
+    r.squash(507, { "lib/x.ts": "x\n" }, { receipt: { runtime: false } });
+    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/#507\)'s receipt says runtime:false, but its diff is runtime:true/);
+  });
+
+  it("a receipt whose migrations differ from the merge's blocks", () => {
+    const r = makeRepo();
+    r.squash(508, { "lib/x.ts": "x\n", "supabase/migrations/0200_a.sql": "select 1;\n" }, { receipt: { migrations: [] } });
+    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/#508\)'s receipt declares migrations \[\], but it changes \["supabase\/migrations\/0200_a.sql"\]/);
+  });
+
+  it("a receipt with no boolean runtime or no migrations list blocks", () => {
+    const r = makeRepo();
+    r.squash(509, { "lib/x.ts": "x\n" }, { receipt: { runtime: "yes" } });
+    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/does not say runtime true or false/);
+    const s = makeRepo();
+    s.squash(510, { "lib/x.ts": "x\n" }, { receipt: { migrations: "none" } });
+    expect(refresh.plan(s.g, { now: s.now(), ref: "HEAD" }).blocked).toMatch(/does not list its migrations/);
+  });
+
+  it("two late receipts naming one merge block, as the guard refuses them", () => {
+    const r = makeRepo();
+    const bare = r.squash(511, { "lib/x.ts": "x\n" }, { receipt: false });
+    const late = { pr: 511, merge: bare.sha, runtime: true, migrations: [], release_receipt: "01-ops/511-release-receipt.json" };
+    r.squash(512, {
+      "docs/production/pending-releases/511.json": JSON.stringify(late),
+      "docs/production/pending-releases/511-again.json": JSON.stringify(late),
+    });
+    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/#511\) is named by 2 late receipts/);
+  });
+
+  it("an in-PR receipt that names another merge blocks", () => {
+    const r = makeRepo();
+    r.squash(513, { "lib/x.ts": "x\n" }, { receipt: { merge: "0".repeat(40) } });
+    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/#513\): .* names a different merge/);
+  });
+
+  it("the runtime decision is the guard's own: a production build script ships, an operator script does not", () => {
+    expect(mergeChanges(["scripts/check-production-env-gates.mjs"]).runtime).toBe(true);
+    expect(mergeChanges(["scripts/ci-plan.mjs", "tests/a.test.ts", "e2e/a.spec.ts", ".github/workflows/ci.yml", "docs/a.md"]).runtime).toBe(false);
+    expect(mergeChanges(["components/a.tsx"]).runtime).toBe(true);
   });
 });
 

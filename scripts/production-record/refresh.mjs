@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { mergeChanges } from "./deployed.mjs";
 
 // Constraint: DUE_* stay below the guard's A7 bounds; MAX_* restate them and a test pins both.
 export const DUE_COVERED_MERGES = 6;
@@ -116,6 +117,7 @@ export function listBatch(g, recorded, tip) {
     const named = late.filter((r) => r.merge === sha);
     let receipt = null;
     let file = null;
+    if (named.length > 1) throw new Blocked(`${at} (#${pr}) is named by ${named.length} late receipts`);
     if (named.length === 1) {
       receipt = named[0];
       file = named[0].file;
@@ -131,8 +133,22 @@ export function listBatch(g, recorded, tip) {
         throw new Blocked(`${at} (#${pr}): ${file} is not valid JSON`);
       }
     }
+    if (receipt === null || typeof receipt !== "object" || Array.isArray(receipt)) throw new Blocked(`${at} (#${pr}): ${file} is not a receipt object`);
     if (receipt.pr !== pr) throw new Blocked(`${at} merges #${pr} but its receipt is for #${receipt.pr}`);
-    batch.push({ ...entry, covered: true, runtime: receipt.runtime === true, migrations: [...(receipt.migrations ?? [])].sort(), receipt: file });
+    if (receipt.merge !== undefined && receipt.merge !== sha) throw new Blocked(`${at} (#${pr}): ${file} names a different merge`);
+    if (typeof receipt.runtime !== "boolean") throw new Blocked(`${at} (#${pr}): ${file} does not say runtime true or false`);
+    if (!Array.isArray(receipt.migrations) || !receipt.migrations.every((m) => typeof m === "string")) {
+      throw new Blocked(`${at} (#${pr}): ${file} does not list its migrations`);
+    }
+    const actual = mergeChanges(files);
+    if (receipt.runtime !== actual.runtime) {
+      throw new Blocked(`${at} (#${pr})'s receipt says runtime:${receipt.runtime}, but its diff is runtime:${actual.runtime}; main's own guard is red on it`);
+    }
+    const declared = [...receipt.migrations].sort();
+    if (JSON.stringify(declared) !== JSON.stringify(actual.migrations)) {
+      throw new Blocked(`${at} (#${pr})'s receipt declares migrations ${JSON.stringify(declared)}, but it changes ${JSON.stringify(actual.migrations)}`);
+    }
+    batch.push({ ...entry, covered: true, runtime: actual.runtime, migrations: actual.migrations, receipt: file });
   }
   return batch.map((entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "files")));
 }

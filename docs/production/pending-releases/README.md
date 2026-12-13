@@ -175,6 +175,14 @@ the refresh's own included, are never counted.
 - It stops and fails visibly, for a person to refresh by hand, when the batch
   holds a two-parent merge, a merge without a receipt, a commit GitHub did not
   merge, or a pin bullet in a shape it does not rewrite.
+- Before it absorbs a receipt it checks it against its merge, as A5 does: the
+  `runtime` flag against the merge's own diff (using the guard's deployed
+  decision in `scripts/production-record/deployed.mjs`, the one map both read),
+  the declared migrations against the files the merge adds, the PR number, and
+  any `merge` SHA. A mismatch blocks the refresh. This matters because once the
+  record moves past a merge, the guard's A5 range no longer reaches it, so a
+  wrong `runtime: true` would otherwise pin a test-only commit and delete the
+  receipt that showed the error.
 
 Until the GitHub App is configured (repository variable `RECORD_REFRESH_APP_ID`,
 secret `RECORD_REFRESH_APP_KEY`), the workflow plans, renders and verifies, and
