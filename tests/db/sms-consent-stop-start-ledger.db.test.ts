@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
+import { parseSmsPermissionFacts, rowStopStands, smsSendVerdict } from "@/lib/sms/consent-ledger";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 const A_NUM = "+16045550100";
@@ -605,9 +605,13 @@ describe("STOP holds: a STOP the ledger could not record still blocks, and a STA
     expect(await send(c, retryStampAt)).toEqual({ ok: false, reason: "stopped" });
     expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(A_NUM, c.e164, "stop", stop)).toBe("recorded");
-    expect((await facts(S, c.e164, retryStampAt)).keywords.find((k) => k.sender === A_NUM)?.stopWroteRowStamp).toBe(true);
+    const recorded = await facts(S, c.e164, retryStampAt);
+    expect(recorded.keywords).toContainEqual(expect.objectContaining({ sender: A_NUM, stopStands: true }));
+    expect(rowStopStands(recorded.keywords, A_NUM, retryStampAt, recorded.stampExplained)).toBe(false);
     expect(await send(c, retryStampAt)).toEqual({ ok: false, reason: "stopped" });
     expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: true });
+    const unrelatedStampAt = new Date(Date.parse(retryStampAt) + 1).toISOString();
+    expect(await send(c, unrelatedStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(B_NUM, c.e164, "stop")).toBe("recorded");
     expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
