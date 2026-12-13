@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 319,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "4ba57585a6d9130d71aa58d0d62380957603d04d13d95a22b643a73a912a3490"
+    "count": 320,
+    "last": "0477_visit_charge_claim_once.sql",
+    "sha256": "101ced0cba42f7b2f193fb6490328a43af09ab9dcc1e705717313c2f2e650b36"
   },
   "public": {
     "tables": [
@@ -778,6 +778,7 @@
       "validate_schedule_scope",
       "visit_bill_supersede",
       "visit_bills_guard",
+      "visit_card_money_elsewhere",
       "visit_external_payments_guard",
       "visit_payment_position",
       "visit_payment_refusal",
