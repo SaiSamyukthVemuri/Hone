@@ -85,7 +85,7 @@ function PaymentHistory({ clientId, billing }: { clientId: string; billing: Bill
   return (
     <ProfilePanel title="Payment history" description="Recorded payments and outstanding balances" testId="billing-payment-history">
       {billing.rows.length === 0 ? (
-        <EmptyState icon={<TabIcon name="credit" className="size-5" />} title="No payments recorded">
+        <EmptyState icon={<TabIcon name="credit" className="size-5" />} title={billing.offDocumentNotice ? "No completed visit has a payment yet" : "No payments recorded"}>
           Payments will appear after a session is checked out.
         </EmptyState>
       ) : (
@@ -170,6 +170,11 @@ export function BillingTab({
         }
       />
       {billing?.ok && <MetricBar billing={billing} />}
+      {billing?.ok && billing.offDocumentNotice && (
+        <p role="status" data-testid="billing-off-document-notice" className="text-[13px] text-fg-muted">
+          {billing.offDocumentNotice}
+        </p>
+      )}
       <SplitWide
         asideLabel="Payment method and pricing"
         main={billing ? <PaymentHistory clientId={clientId} billing={billing} /> : null}

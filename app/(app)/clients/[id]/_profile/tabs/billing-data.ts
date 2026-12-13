@@ -10,6 +10,7 @@ import {
 } from "@/lib/finance/statement-document";
 import { documentVisitTone, SHORT_METHOD_LABEL, visitCollectedCents, type PillTone } from "@/lib/finance/statement-methods";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
+import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { latestFirst } from "@/lib/finance/statement-paging";
 import { FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, VISIT_STATE_LABEL } from "@/lib/finance/statement-screen";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
@@ -34,6 +35,7 @@ export type BillingView =
       outstanding: string;
       outstandingEstablished: boolean;
       paymentsRecorded: number;
+      offDocumentNotice: string | null;
       rows: BillingRow[];
     }
   | { ok: false; message: string };
@@ -55,7 +57,17 @@ function methodText(lines: readonly { kind: string; cents: number | null }[]): s
   return labels.length > 0 ? labels.join(", ") : "—";
 }
 
-export function billingViewFromStatement(doc: StatementDocument, format: (cents: number) => string): Extract<BillingView, { ok: true }> {
+function offDocumentNotice(count: number): string | null {
+  const notice = offDocumentMoneyNotice(count);
+  if (notice === null) return null;
+  return `${notice} The totals above do not include ${count === 1 ? "it" : "them"}.`;
+}
+
+export function billingViewFromStatement(
+  doc: StatementDocument,
+  format: (cents: number) => string,
+  offDocumentWithMoney = 0,
+): Extract<BillingView, { ok: true }> {
   const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
   const visitRows = doc.visits.map((v) => {
     const collected = visitCollectedCents(v.lines);
@@ -101,6 +113,7 @@ export function billingViewFromStatement(doc: StatementDocument, format: (cents:
     outstanding: balance.kind === "established" ? format(balance.cents) : "Not established",
     outstandingEstablished: balance.kind === "established",
     paymentsRecorded: all.filter((r) => r.collected !== null).length,
+    offDocumentNotice: offDocumentNotice(offDocumentWithMoney),
     rows: all.map((r) => r.row),
   };
 }
@@ -125,5 +138,5 @@ export async function loadBillingTabView(args: {
     return { ok: false, message: STATEMENT_READ_UNAVAILABLE[result.reason] ?? STATEMENT_READ_UNAVAILABLE.read_failed };
   }
   const currency = result.currency;
-  return billingViewFromStatement(result.document, (c) => formatStatementMoney(c, currency));
+  return billingViewFromStatement(result.document, (c) => formatStatementMoney(c, currency), result.offDocumentWithMoney);
 }

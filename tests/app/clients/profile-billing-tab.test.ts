@@ -211,3 +211,29 @@ describe("the Billing tab matches the reference layout", () => {
     expect(out).not.toContain("Add pricing");
   });
 });
+
+describe("a payment on an upcoming booking is never presented as no payment (Codex 4901334973)", () => {
+  const empty = { ...(doc as object), visits: [], feeItems: [], totals: { ...(doc as { totals: object }).totals, visitCount: 0, paidCents: 0, treatmentPaidCents: 0, originalPaidCents: 0, byState: { paid: 0, unknown: 0, confirmed_unpaid: 0, adjusted: 0, no_charge: 0 } } } as never;
+
+  it("the loader carries the statement's upcoming-booking count into the view", async () => {
+    loadOwnerClientStatement.mockResolvedValue({ ok: true, document: empty, currency: "CAD", offDocumentWithMoney: 1 });
+    const view = await loadBillingTabView({ activeTab: "billing", practitioner: owner, studio, clientId: "c1", now: new Date() });
+    expect(view).toMatchObject({ ok: true, offDocumentNotice: expect.stringContaining("1 upcoming booking has a payment recorded") });
+  });
+
+  it("the tab shows the notice beside the metrics and in place of the empty state, and says the totals leave it out", () => {
+    const out = render({ billing: billingViewFromStatement(empty, fmt, 2) });
+    const notice = out.split('data-testid="billing-off-document-notice"')[1]!.split("</p>")[0]!;
+    expect(notice).toContain("2 upcoming bookings have payments recorded.");
+    expect(notice).toContain("The totals above do not include them.");
+    expect(out.indexOf('data-testid="billing-off-document-notice"')).toBeLessThan(out.indexOf('data-testid="profile-tab-split"'));
+    expect(out).not.toContain("No payments recorded");
+    expect(out).toContain("No completed visit has a payment yet");
+  });
+
+  it("says nothing extra when no upcoming booking has money", () => {
+    const out = render({ billing: billingViewFromStatement(empty, fmt) });
+    expect(out).not.toContain("billing-off-document-notice");
+    expect(out).toContain("No payments recorded");
+  });
+});
