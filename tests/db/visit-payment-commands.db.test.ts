@@ -313,6 +313,33 @@ describe("0394 refunds against a selected payment", () => {
     expect(await adminQuery(`select public.payment_refundable_cents($1, null) as n`, [a]).then((x) => x.rows[0].n)).toBe(10000);
     expect((await refund(s, { attempt: a }, 4000)).result).toBe("requested");
   });
+  it("keeps the original amount due while a card price reduction is pending and after a failed refund", async () => {
+    const s = await visit();
+    await ensure(s);
+    const a = await card(s, 10000);
+    expect(await position(s)).toMatchObject({ total_cents: 22500, outstanding_cents: 12500 });
+    const r = await refund(s, { attempt: a }, 4000, "price_reduction");
+    expect(r).toMatchObject({ result: "requested", status: "pending_stripe" });
+    expect(await position(s)).toMatchObject({ total_cents: 18500, outstanding_cents: 12500, test_card_room_cents: 12500, refunded_cents: 0 });
+
+    const failed = await adminQuery(`select * from public.finish_payment_refund($1,'failed',null,'failed','card_declined','Declined',null)`, [r.refund_id]);
+    expect(failed.rows[0]).toMatchObject({ result: "failed" });
+    expect(await position(s)).toMatchObject({ total_cents: 22500, outstanding_cents: 12500, refunded_cents: 0 });
+  });
+  it("accepts exactly the remaining cash while a card price reduction is pending", async () => {
+    const s = await visit();
+    await ensure(s);
+    const a = await card(s, 10000);
+    const r = await refund(s, { attempt: a }, 4000, "price_reduction");
+    expect(r).toMatchObject({ result: "requested", status: "pending_stripe" });
+    expect(await pay(s, "paid_cash", 12501)).toMatchObject({ result: "exceeds_balance" });
+    expect(await pay(s, "paid_cash", 12500)).toMatchObject({ result: "recorded", state: "confirmed" });
+    expect(await position(s)).toMatchObject({ outstanding_cents: 0, refunded_cents: 0 });
+
+    const succeeded = await adminQuery(`select * from public.finish_payment_refund($1,'succeeded',$2,'succeeded',null,null,null)`, [r.refund_id, `re_${token()}`]);
+    expect(succeeded.rows[0]).toMatchObject({ result: "succeeded" });
+    expect(await position(s)).toMatchObject({ total_cents: 18500, outstanding_cents: 0, refunded_cents: 4000 });
+  });
   it("the payment must be settled: a ready (unpaid) card attempt cannot be refunded", async () => {
     const s = await visit();
     await ensure(s);
