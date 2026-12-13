@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   alertThrows: false,
   clients: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null; sms_opt_out_source?: string }>,
   clientsScanFails: false,
+  prospectsScanFails: false,
   stamps: [] as Array<Record<string, unknown>>,
   prospects: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
   suppressArgs: [] as Array<Record<string, unknown>>,
@@ -67,7 +68,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       return b;
     };
     const clientSource = pagedSource(() => h.clients, { fail: () => h.clientsScanFails });
-    const prospectSource = pagedSource(() => h.prospects);
+    const prospectSource = pagedSource(() => h.prospects, { fail: () => h.prospectsScanFails });
     return {
       from(table: string) {
         h.calls.push(`from:${table}`);
@@ -195,6 +196,8 @@ beforeEach(() => {
   h.unverifiedStudios = new Set();
   h.holdArgs = [];
   h.holdError = false;
+  h.prospectsScanFails = false;
+  h.clientsScanFails = false;
   process.env.TWILIO_FROM_NUMBER = TO;
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -311,16 +314,44 @@ describe("a STOP the ledger could not record holds every row with the number (Co
         { p_message_sid: "SMhold1", p_held_at: "2026-12-05T09:59:00.000Z", p_client_ids: ["c-fresh", "c-lifted"], p_entry_ids: ["p-lifted"] },
       ]);
       expect(h.stamps).toEqual([{ sms_opted_out_at: "2026-12-05T09:59:00.000Z", sms_opt_out_source: "twilio_stop" }]);
-      expect(h.alerts).toEqual([expect.objectContaining({ event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold1", held: 3 } })]);
+      expect(h.alerts).toEqual([expect.objectContaining({ severity: "warning", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold1", held: 3, studio_ids: ["s1", "s2"] } })]);
     });
   }
-  it("the ledger AND the hold both fail: 500, and the alert says nothing was held", async () => {
+  const noPhone = (alert: unknown) => {
+    const text = JSON.stringify(alert);
+    for (const digits of ["6475551234", "5551234", "6475559999"]) expect(text).not.toContain(digits);
+  };
+  it("the ledger AND the hold both fail: 500, and a critical alert names the MessageSid and studios, never the phone", async () => {
     rows();
     h.keywordError = true;
     h.holdError = true;
     const res = await say("STOP", "SMhold2");
     expect(res.status).toBe(500);
-    expect(h.alerts).toEqual([expect.objectContaining({ event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold2", held: null } })]);
+    expect(h.alerts).toEqual([expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold2", held: null, studio_ids: ["s1", "s2"] } })]);
+    noPhone(h.alerts);
+  });
+  it("the ledger write AND the client scan fail: no silent empty list; the entries are held, 500, and the alert is critical", async () => {
+    rows();
+    h.keywordError = true;
+    h.clientsScanFails = true;
+    const res = await say("STOP", "SMhold3");
+    expect(res.status).toBe(500);
+    expect(h.holdArgs).toEqual([expect.objectContaining({ p_message_sid: "SMhold3", p_client_ids: [], p_entry_ids: ["p-lifted"] })]);
+    expect(h.alerts).toEqual([
+      expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold3", held: 1, studio_ids: ["s1"], client_scan_failed: true } }),
+    ]);
+    noPhone(h.alerts);
+  });
+  it("the ledger write AND the waitlist scan fail: 500, and the alert is critical", async () => {
+    rows();
+    h.keywordError = true;
+    h.prospectsScanFails = true;
+    const res = await say("STOP", "SMhold4");
+    expect(res.status).toBe(500);
+    expect(h.alerts).toEqual([
+      expect.objectContaining({ severity: "critical", safeDetails: { twilio_message_sid: "SMhold4", held: 2, studio_ids: ["s1", "s2"], prospect_scan_failed: true } }),
+    ]);
+    noPhone(h.alerts);
   });
   it("an alert sink that throws does not change the 500", async () => {
     rows();
