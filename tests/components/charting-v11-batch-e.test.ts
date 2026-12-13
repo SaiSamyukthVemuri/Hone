@@ -73,7 +73,7 @@ describe("Charting V11: new-block and reuse plumbing", () => {
     expect(el.textContent).toContain("Reusing settings from Chin. Choose the new area, then save.");
     expect(el.querySelector("[data-regions]")).not.toBeNull();
     expect(el.querySelector('[data-testid="add-settings-block-cta"]')).toBeNull();
-    const form = el.querySelector("#new-settings-block")!;
+    const form = el.querySelector("#new-settings-block")!.nextElementSibling!;
     expect(Array.from(form.querySelectorAll("button[aria-pressed='true']"), (b) => b.textContent)).toContain("Blend");
     expect(Array.from(form.querySelectorAll("[data-regions] button[aria-pressed='true']"))).toHaveLength(0);
     for (const fn of Object.values(blockActions)) if (typeof fn === "function" && "mock" in fn) expect(fn).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe("Charting V11: new-block and reuse plumbing", () => {
     await act(async () => Array.from(el2.querySelectorAll("button")).find((b) => b.textContent === "+ New settings block")!.click());
     expect(el2.querySelector("[data-regions]")).not.toBeNull();
     expect(el2.textContent).not.toContain("Reusing settings from");
-    expect(Array.from(el2.querySelectorAll("#new-settings-block button[aria-pressed='true']"), (b) => b.textContent)).not.toContain("Blend");
+    expect(Array.from(el2.querySelector("#new-settings-block")!.nextElementSibling!.querySelectorAll("button[aria-pressed='true']"), (b) => b.textContent)).not.toContain("Blend");
     await act(async () => root2.unmount());
   });
 
