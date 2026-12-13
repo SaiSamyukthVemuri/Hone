@@ -459,6 +459,7 @@ export type ClientAppointmentTimelineRow = {
   starts_at: string;
   ends_at: string;
   status: "confirmed" | "cancelled" | "completed" | "no_show";
+  practitioner_id?: string | null;
   service_id: string | null;
   service_name: string | null;
   service_modality: string | null;
@@ -484,7 +485,7 @@ export async function getAppointmentsForClientProfile(
   const { data: rawAppts, error: apptErr } = await supabase
     .from("appointments")
     .select(
-      "id, starts_at, ends_at, status, service_id, cancelled_at, cancellation_reason, postcare_email_sent_at, postcare_email_send_attempts, service:services(name, modality)",
+      "id, starts_at, ends_at, status, practitioner_id, service_id, cancelled_at, cancellation_reason, postcare_email_sent_at, postcare_email_send_attempts, service:services(name, modality)",
     )
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
@@ -500,6 +501,7 @@ export async function getAppointmentsForClientProfile(
     starts_at: string;
     ends_at: string;
     status: "confirmed" | "cancelled" | "completed" | "no_show";
+    practitioner_id: string | null;
     service_id: string | null;
     cancelled_at: string | null;
     cancellation_reason: string | null;
@@ -557,6 +559,7 @@ export async function getAppointmentsForClientProfile(
       starts_at: a.starts_at,
       ends_at: a.ends_at,
       status: a.status,
+      practitioner_id: a.practitioner_id,
       service_id: a.service_id,
       service_name: svc?.name ?? null,
       service_modality: svc?.modality ?? null,

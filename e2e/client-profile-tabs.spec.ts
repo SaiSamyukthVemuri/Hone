@@ -33,7 +33,7 @@ async function openTab(page: Page, clientId: string, tab: string) {
 }
 
 test.describe("client profile tabs (lane B)", () => {
-  test("Sessions: full width, last charted treatment, appointment groups and walk-ins all act", async ({ page }) => {
+  test("Sessions: charted visits, walk-ins and uncharted appointments share the timeline", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId, pastAppointmentId } = await profile(seed);
     await loginAsOwner(page, seed);
@@ -44,24 +44,21 @@ test.describe("client profile tabs (lane B)", () => {
     await expect(tab.getByRole("complementary")).toHaveCount(0);
     await expect(page.getByTestId("treatment-time-card")).toContainText("Total electrolysis treatment time");
 
-    const last = page.getByTestId("sessions-last-treatment");
-    await expect(last).toContainText("Last charted treatment");
-    await expect(last).toContainText("A newer session has no");
+    const timeline = page.getByTestId("sessions-treatment-timeline");
+    await expect(timeline).toContainText("Treatment timeline");
+    await expect(timeline.getByTestId("session-timeline-row")).toHaveCount(3);
 
-    const needs = page.getByTestId("appointment-group-needsCharting");
-    await expect(needs).toHaveAttribute("open", "");
+    const needs = timeline.getByTestId("session-timeline-row").filter({ hasText: "Needs charting" });
+    await expect(needs).toBeVisible();
     await expect(needs.getByRole("link", { name: "Chart session" })).toHaveAttribute(
       "href",
       `/clients/${clientId}/sessions/new?appointment_id=${encodeURIComponent(pastAppointmentId)}`,
     );
     await expect(page.getByTestId("appointment-group-upcoming").getByRole("link", { name: "Open appointment" })).toBeVisible();
 
-    const walkIns = page.getByTestId("sessions-without-appointment");
-    await expect(walkIns).toContainText("Sessions without an appointment (2)");
-    await walkIns.locator(":scope > summary").click();
-    await expect(walkIns).toHaveAttribute("open", "");
-
-    await last.getByRole("link", { name: /Open session/ }).click();
+    const charts = timeline.getByRole("link", { name: /Open chart|Resume chart/ });
+    await expect(charts).toHaveCount(2);
+    await charts.first().click();
     await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/sessions/[0-9a-f-]+$`), { timeout: T });
   });
 
