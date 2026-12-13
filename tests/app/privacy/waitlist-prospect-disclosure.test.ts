@@ -99,7 +99,7 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
   it("has a collection section for information the PROSPECT supplies directly", () => {
     expect(PRIVACY).toMatch(/id="from-prospective-clients"/);
     expect(PRIVACY).toMatch(/From prospective clients directly/);
-    expect(PRIVACY).toMatch(/no practitioner\s+enters it/);
+    expect(PRIVACY).toMatch(/No practitioner\s+enters it/);
     expect(PRIVACY).toMatch(/you do not need an account/);
   });
 
@@ -248,7 +248,7 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
     //    enumeration is what went stale last time: it named provider refusal
     //    and no-recipient, and missed the locally-rejected sends.
     expect(PRIVACY).toMatch(
-      /If we know the request was not sent\s+&mdash; for example because there is no studio email address available,\s+or because the send cannot be started or is refused &mdash; we tell you\s+the request did not go through/,
+      /If we know the request was not sent, for example because there is no studio email address available,\s+or because the send cannot be started or is refused, we tell you\s+the request did not go through/,
     );
     // 2. The uncertain branch says "could not confirm", never "failed".
     expect(PRIVACY).toMatch(
@@ -531,7 +531,7 @@ describe("privacy policy — prospective client / waitlist coverage", () => {
   // yet. The policy must say that truthfully rather than invent a period.
   it("describes waitlist retention TRUTHFULLY and invents no statutory period", () => {
     expect(PRIVACY).toMatch(
-      /A <strong>stored new-client waitlist entry<\/strong> &mdash; one held for\s+a studio whose waitlist is kept with us, as section 6 describes &mdash;\s+is kept for as long as the studio keeps it/,
+      /A <strong>stored new-client waitlist entry<\/strong>, one held for\s+a studio whose waitlist is kept with us, as section 6 describes,\s+is kept for as long as the studio keeps it/,
     );
     // Removal is a terminal status transition that RETAINS the row. Say so.
     expect(PRIVACY).toMatch(/marked as removed and retained/);

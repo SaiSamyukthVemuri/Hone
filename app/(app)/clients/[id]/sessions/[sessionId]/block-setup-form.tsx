@@ -91,6 +91,8 @@ import { useReportVisitDraft, visitMachineLine } from "@/components/charting-vis
 import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { DraftRegistryProvider, useDraftRegistryState, useReportDraft } from "@/components/machines/draft-registry";
 import { MachineFirstSetupConnected } from "@/components/machines/machine-first-setup-connected";
+import type { RecordedReading } from "@/lib/machines/machine-queries";
+import { displayArea } from "@/lib/sessions/display-area";
 import { ProbePicker } from "@/components/probe-picker";
 import { READING_INPUT_CLS } from "@/lib/sessions/charting-input-styles";
 import { selectableApilusModalities } from "@/lib/machines/apilus-modality-options";
@@ -110,6 +112,7 @@ import {
   copySourceMatchesMachine,
   autoSelectHeld,
   type PendingSetupIdentity,
+  type ReusedMachineSetup,
 } from "@/lib/machines/pending-setup";
 import {
   lookupAreaCreateClaimAction,
@@ -176,6 +179,7 @@ type Props = {
   previousBlock: SessionBlockWithEntries | null;
   savedBlocks?: SessionBlockWithEntries[];
   copyFrom?: SessionBlockWithEntries | null;
+  copyFromSetup?: { readings: readonly RecordedReading[]; unavailable: boolean; unitName: string | null };
   block?: SessionBlock | null;
   firstEntry?: ElectrolysisEntry | null;
   allEntries?: ReadonlyArray<ElectrolysisEntry> | null;
@@ -358,6 +362,7 @@ export function BlockSetupForm({
   onCancel,
   retainKey,
   copyFrom = null,
+  copyFromSetup,
 }: Props) {
   const isEdit = !!block;
   const isNewView = useChartingView() === "new";
@@ -366,15 +371,23 @@ export function BlockSetupForm({
     const linkable = new Set(activeProbeLotOptionsForProbe(probeLotInventory ?? [], copyFrom.probe_key ?? "").map((o) => o.id));
     const patch = buildTreatmentSetupDraftPatch(copyFrom, firstLiveEntry(copyFrom.electrolysis_entries), linkable);
     const name = copyFrom.primary_area?.trim() || copyFrom.block_name?.trim() || null;
-    return { patch, name };
+    const deviceId = copyFrom.studio_machine_id ?? null;
+    const profileId = copyFrom.machine_profile_id ?? null;
+    const kind = deviceId ? "native" as const : profileId ? "legacy" as const : "none" as const;
+    const machine: ReusedMachineSetup = {
+      identity: deviceId || profileId ? { deviceId, profileId, modeKey: copyFrom.machine_mode_key ?? null } : null,
+      readings: copyFromSetup?.readings ?? [],
+      unitName: copyFromSetup?.unitName ?? null,
+    };
+    return { patch, name: name ? displayArea(name) : null, kind, machine, settingsUnavailable: copyFromSetup?.unavailable ?? false };
   });
   const [draft, setDraftRaw] = useRetainedState<Draft>(retainKey ? `${retainKey}:draft` : null, () => {
     const base = initialDraft(block, firstEntry, defaultPrimaryArea, defaultMachineFrequency, initialAreas);
-    return reuse ? { ...base, ...copyPatchForMachine("none", reuse.patch) } : base;
+    return reuse ? { ...base, ...copyPatchForMachine(reuse.kind, reuse.patch) } : base;
   });
   const [machineKind, setMachineKind] = useRetainedState<"none" | "legacy" | "native">(
     retainKey ? `${retainKey}:machineKind` : null,
-    block?.studio_machine_id ? "native" : block?.machine_profile_id ? "legacy" : "none",
+    reuse?.kind ?? (block?.studio_machine_id ? "native" : block?.machine_profile_id ? "legacy" : "none"),
   );
   const identityDraftRef = useRef<{
     deviceId: string | null;
@@ -384,6 +397,7 @@ export function BlockSetupForm({
   const draftRegistry = useDraftRegistryState();
   const [identityDirty, setIdentityDirty] = useState(false);
   const [draftDeviceId, setDraftDeviceId] = useState<string | null>(null);
+  const [draftMachineSelected, setDraftMachineSelected] = useState(false);
   useReportDraft({ draft: identityDirty, unresolved: false }, draftRegistry.api);
   const legacyDataLocked = Boolean(
     block &&
@@ -462,6 +476,7 @@ export function BlockSetupForm({
       if (createAttemptRef.current !== null) return;
       identityDraftRef.current = choice;
       setDraftDeviceId(choice?.deviceId ?? null);
+      setDraftMachineSelected(choice !== null);
       if (explicit) setIdentityDirty(choice !== null);
     },
     [],
@@ -835,7 +850,8 @@ export function BlockSetupForm({
     resumedNeedsSettings ||
     resumedUnconfirmed ||
     revisionUnresolved ||
-    identityWritePending;
+    identityWritePending ||
+    Boolean(reuse?.settingsUnavailable || (reuse?.machine.identity && !draftMachineSelected));
 
   const heldMessage = multiplexLoad === "loading" ? MULTIPLEX_LOADING_MESSAGE : "This area is not ready to save.";
 
@@ -1276,7 +1292,8 @@ export function BlockSetupForm({
         settingDraftFrozen={draftFrozen}
         onIdentityWritePending={setIdentityWritePending}
         holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
-        openOnMount={!block && openMachineForNewArea}
+        openOnMount={!block && (openMachineForNewArea || Boolean(reuse?.machine.identity))}
+        reuse={reuse?.machine ?? null}
         savedIdentity={
           block
             ? {
@@ -1478,10 +1495,15 @@ export function BlockSetupForm({
             </NewViewHint>,
             areasSection,
             <NewViewStep key="step-settings" n={2} title="Treatment settings" />,
-            machineKind !== "none" ? (
+            (reuse ? draftMachineSelected : machineKind !== "none") ? (
               <NewViewHint key="hint-machine" testId="new-view-hint-machine">
                 Your machine is already selected.
               </NewViewHint>
+            ) : null,
+            reuse?.settingsUnavailable ? (
+              <p key="settings-unavailable" role="status" className="text-sm text-amber-800 dark:text-amber-300">
+                The source settings could not be loaded. Reload to try again, or start a new settings block.
+              </p>
             ) : null,
             machineSection,
           ]
@@ -1922,17 +1944,7 @@ export function BlockSetupForm({
         <button
           type="button"
           onClick={submit}
-          disabled={
-            pending ||
-            resume.state === "checking" ||
-            resume.state === "saved" ||
-            resumeChoicePending ||
-            resumedNeedsSettings ||
-            resumedUnconfirmed ||
-            revisionUnresolved ||
-            identityWritePending ||
-            multiplexLoad === "loading"
-          }
+          disabled={saveBlocked}
           data-testid="save-treatment-area"
           className="rounded-md bg-neutral-900 px-5 py-3 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
         >
