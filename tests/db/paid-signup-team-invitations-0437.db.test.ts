@@ -163,6 +163,26 @@ describe("a studio team's pending invitation does not stop a purchase", () => {
     expect(row.held_at).toBeNull();
   });
 
+  it("several pending invitations, one a receptionist's: the purchase binds to neither, makes a NEW studio, revokes both and grants no team access", async () => {
+    const b = await buyer();
+    const desk = await teamInvite(b.email, "receptionist");
+    const team = await teamInvite(b.email, "practitioner");
+    const a = await b.claim();
+    expect(a.state).toBe("open");
+    expect(await b.pay(a.id)).toBe("provisioned");
+    const row = await b.attempt(a.id);
+    expect([desk.team.studioId, team.team.studioId]).not.toContain(row.studio_id);
+    expect(await desk.status()).toBe("revoked");
+    expect(await team.status()).toBe("revoked");
+    const access = await adminQuery(
+      `select (select count(*)::int from public.studio_receptionists where user_id=$1) as desks,
+              (select count(*)::int from public.practitioners where user_id=$1 and studio_id <> $2) as elsewhere,
+              (select count(*)::int from public.practitioners where user_id=$1 and studio_id = $2 and role='owner' and active) as owned`,
+      [b.user, row.studio_id],
+    );
+    expect(access.rows[0]).toEqual({ desks: 0, elsewhere: 0, owned: 1 });
+  });
+
   it("CONTROL: an unpaid claim revokes nothing", async () => {
     const b = await buyer();
     const inv = await teamInvite(b.email, "practitioner");
