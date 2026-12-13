@@ -139,6 +139,9 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
     // feed the staff helper and a receptionist still cannot pass it.
     // The operator's Studios list also reads active receptionist memberships to
     // aggregate account sign-ins. That read is behind the platform-admin gate.
+    // lib/subscriptions/gate-account.ts (HON-70, Sam 6 Dec 2026) reads the signed-in user's OWN receptionist rows on the user-session client (the
+    // self-select policy) only to keep a receptionist away from owner signup and payment: it can only REFUSE the paid-signup form and Checkout,
+    // never authorizes anything, and does not feed the staff helper.
     expect([...out].sort()).toEqual([
       "app/(app)/settings/team/actions.ts",
       "app/(app)/settings/team/page.tsx",
@@ -147,7 +150,9 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
       "lib/desk/entry.ts",
       "lib/desk/guard.ts",
       "lib/export/resource-registry.ts",
+      "lib/subscriptions/gate-account.ts",
     ]);
+    expect(readFileSync(join(ROOT, "lib/subscriptions/gate-account.ts"), "utf8")).not.toContain("createAdminClient");
     // Both Team files read the table on the user-session client, never the admin client: the page file has no admin client at all, and in the action
     // file every read of the table hangs off `supabase` (the user-session client), none off an admin client.
     const team = (f: string) => readFileSync(join(ROOT, f), "utf8");

@@ -8,7 +8,7 @@ import {
 
 assertFakeResendNotRequestedInDeployment();
 
-const apiKey = process.env.RESEND_API_KEY;
+const apiKey = process.env.KAPPA_OWNER_ACCEPTANCE === "true" ? undefined : process.env.RESEND_API_KEY;
 if (!apiKey && !isE2eFakeResendEnabled()) {
   console.warn("RESEND_API_KEY not set. Invitation emails will not send.");
 }

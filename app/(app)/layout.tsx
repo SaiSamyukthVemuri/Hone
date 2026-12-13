@@ -1,5 +1,6 @@
-import { WAITLIST_PATH } from "@/lib/waitlist/paths";
+import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
 import { PendingLink } from "@/components/pending-link";
+import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PrimaryNavLink } from "./PrimaryNavLink";
 import { AppMain } from "./AppMain";
 import { NavigationProgress } from "./NavigationProgress";
@@ -157,6 +158,7 @@ export default async function AppLayout({
       </SearchProvider>
       </NotificationsProvider>
       </SignOutFlightProvider>
+      {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>
       <AppFooter />
       <SafeAnalytics />

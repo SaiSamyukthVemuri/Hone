@@ -1,0 +1,125 @@
+"use server";
+
+import { cookies, headers } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
+import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
+import {
+  isSelfServeCheckoutEnabled,
+  parsePlanKey,
+} from "@/lib/subscriptions/plans";
+import { invitationDestination } from "@/lib/supabase/invitation-destination";
+import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
+import { RATE_LIMIT_MESSAGE, limitPractitionerSignInCode, limitPractitionerSignInLink } from "@/lib/rate-limit/public";
+import { isProviderEmailLimit, reportProviderEmailLimit } from "@/lib/auth/provider-email-limit";
+import { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie, signInBrowserId } from "@/lib/auth/sign-in-browser";
+
+type Result = { ok: true; destination?: string } | { ok: false; error: string };
+const unavailable = {
+  ok: false,
+  error: "Sign-in is unavailable. Please try again.",
+} as const;
+
+export async function startOwnerSignIn(
+  planInput: string,
+  emailInput?: string,
+): Promise<Result> {
+  const plan = parsePlanKey(planInput);
+  const returning = planInput === "signin";
+  if ((!plan && !returning) || !isSelfServeCheckoutEnabled(process.env))
+    return unavailable;
+  const next = returning ? "/dashboard" : "/no-access?plan=" + plan;
+  try {
+    const origin = getRequiredAppOrigin();
+    const auth = await createClient();
+    if (emailInput === undefined) {
+      const callback = new URL("/auth/callback", origin);
+      if (!returning) callback.searchParams.set("next", next);
+      const { data, error } = await auth.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: callback.href, skipBrowserRedirect: true },
+      });
+      return error || !data.url
+        ? unavailable
+        : { ok: true, destination: data.url };
+    }
+    const email = emailInput.trim().toLowerCase();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+      return { ok: false, error: "Enter a valid email address." };
+    const browserId = signInBrowserId((await cookies()).get(SIGN_IN_BROWSER_COOKIE)?.value, email);
+    const limit = await limitPractitionerSignInLink({ headers: await headers(), email, browserId });
+    if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
+    const { error } = await auth.auth.signInWithOtp({
+      email,
+      options: {
+        shouldCreateUser: !returning,
+        emailRedirectTo: origin + "/signup",
+      },
+    });
+    if (!error) return { ok: true };
+    // Security: an unknown address or a send limit must answer like a sent code (AUD1878-02).
+    if (/signups not allowed/i.test(error.message)) return { ok: true };
+    if (isProviderEmailLimit(error)) {
+      reportProviderEmailLimit(error, "/signup");
+      return { ok: true };
+    }
+    return unavailable;
+  } catch {
+    return unavailable;
+  }
+}
+
+export async function confirmOwnerCode(
+  planInput: string,
+  emailInput: string,
+  code: string,
+): Promise<Result> {
+  const plan = parsePlanKey(planInput);
+  const returning = planInput === "signin";
+  if ((!plan && !returning) || !isSelfServeCheckoutEnabled(process.env))
+    return unavailable;
+  const planned = returning ? "/dashboard" : "/no-access?plan=" + plan;
+  const email = emailInput.trim().toLowerCase();
+  const invalid = {
+    ok: false,
+    error: "That code is invalid or expired. Try again or request a new code.",
+  } as const;
+  if (!/^\d{6,10}$/.test(code) || !email || email.length > 254) return invalid;
+  try {
+    const jar = await cookies();
+    const requestHeaders = await headers();
+    const browserId = signInBrowserId(jar.get(SIGN_IN_BROWSER_COOKIE)?.value, email);
+    const limit = await limitPractitionerSignInCode({ headers: requestHeaders, email, browserId });
+    if (!limit.allowed) return invalid;
+    const db = await createClient();
+    const { data, error } = await db.auth.verifyOtp({
+      email,
+      token: code,
+      type: "email",
+    });
+    if (error || !data.user) return invalid;
+    const trusted = issueSignInBrowserCookie(data.user.email ?? email, {
+      secure: requestHeaders.get("x-forwarded-proto") !== "http",
+    });
+    if (trusted) jar.set(trusted.name, trusted.value, trusted.options);
+    const remembered = await spendRememberedReturn();
+    const next = returning && remembered ? remembered : planned;
+    const { dest, clearSelection } = await invitationDestination(db, next, data.user.id);
+    if (clearSelection) await clearSelectedStudioId();
+    return { ok: true, destination: dest };
+  } catch {
+    return unavailable;
+  }
+}
+
+async function spendRememberedReturn(): Promise<string | null> {
+  try {
+    const jar = await cookies();
+    const key = jar.get(RETURN_TO_COOKIE)?.value;
+    if (key === undefined) return null;
+    jar.delete(RETURN_TO_COOKIE);
+    return returnToDestination(key);
+  } catch {
+    return null;
+  }
+}

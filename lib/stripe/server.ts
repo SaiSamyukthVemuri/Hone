@@ -18,7 +18,10 @@ export function assertStripeKeyAllowed(raw: string): void {
     throw new Error("Invalid Stripe secret key format.");
   }
 
-  if (isLiveKey && process.env.STRIPE_ALLOW_LIVE_MODE !== "true") {
+  if (
+    isLiveKey &&
+    (process.env.KAPPA_OWNER_ACCEPTANCE === "true" || process.env.STRIPE_ALLOW_LIVE_MODE !== "true")
+  ) {
     throw new Error(
       "Stripe live mode is disabled for Phase 1. " +
         "Set STRIPE_ALLOW_LIVE_MODE=true behind a separate review before using sk_live_.",

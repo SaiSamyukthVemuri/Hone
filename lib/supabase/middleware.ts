@@ -42,6 +42,7 @@ export async function updateSession(request: NextRequest) {
   const isPublicRoute =
     pathname === "/" ||
     pathname === "/login" ||
+    pathname === "/signup" ||
     pathname.startsWith("/auth/") ||
     pathname === "/pricing" ||
     pathname === "/demo" ||
@@ -76,6 +77,7 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/calendar-feed/") ||
     pathname.startsWith("/api/cron/") ||
     pathname === "/api/stripe/webhook" ||
+    pathname === "/api/billing/webhook" ||
     pathname === "/api/stripe/webhook-us" ||
     pathname === "/api/twilio/inbound-sms" ||
     pathname === "/api/twilio/message-status";
@@ -104,8 +106,10 @@ export async function updateSession(request: NextRequest) {
     user &&
     !isPublicRoute &&
     !isDeskRoute &&
+    pathname !== "/subscription-paused" &&
     pathname !== "/no-access" &&
-    pathname !== "/accept-invitation"
+    pathname !== "/accept-invitation" &&
+    pathname !== "/open-studio"
   ) {
     const isAdminRoute =
       pathname === "/admin" || pathname.startsWith("/admin/");

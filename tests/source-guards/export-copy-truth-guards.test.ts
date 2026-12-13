@@ -116,8 +116,15 @@ describe("terms section 16 is an open legal-policy decision, not a copy fix", ()
     expect(terms).toMatch(/Export Your Data\s*\n?\s*before you terminate/);
   });
 
-  it("the effective date is unchanged by TRUTH-01A (last updated moved deliberately for the appointment text section)", () => {
+  it("section 16 describes the in-app owner export and a request route for what it leaves out (HON-216)", () => {
+    const s16 = terms.slice(terms.indexOf('id="data-export"'), terms.indexOf('id="changes-to-these-terms"'));
+    expect(s16).toMatch(/studio owner can download the\s+studio&rsquo;s records/);
+    expect(s16).toMatch(/does\s+not yet carry, such as photos/);
+    expect(s16).toMatch(/For anything the export leaves out, email privacy@hone\.care/);
+  });
+
+  it("the effective date is unchanged by TRUTH-01A (last updated moved deliberately, most recently for HON-216)", () => {
     expect(terms).toMatch(/effectiveDate="May 22, 2026"/);
-    expect(terms).toMatch(/lastUpdated="November 22, 2026"/);
+    expect(terms).toMatch(/lastUpdated="December 10, 2026"/);
   });
 });

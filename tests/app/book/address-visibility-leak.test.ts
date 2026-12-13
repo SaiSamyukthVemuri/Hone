@@ -191,9 +191,22 @@ describe("source guards for the public booking tree", () => {
     expect(page).toMatch(/const studio = forPublicBookingPage\(studioRow\);/);
     expect(page.match(/\bstudioRow\b/g)).toHaveLength(3);
   });
-  it("no file in the public booking tree exports metadata or JSON-LD", () => {
+  // AUD1878-07 (0437): the one metadata allowed is robots noindex while a self-serve page awaits review. It carries no
+  // studio field, so it cannot leak an address; anything else in metadata is still refused.
+  const ROBOTS_ONLY_METADATA =
+    "return (await bookingPageAwaitingReview(slug)) ? { robots: AWAITING_REVIEW_ROBOTS } : {};";
+  it("no file in the public booking tree exports metadata or JSON-LD, except robots-only noindex", () => {
     for (const f of files) {
-      const src = readFileSync(`${dir}/${f}`, "utf8");
+      let src = readFileSync(`${dir}/${f}`, "utf8");
+      if (f === "page.tsx") {
+        const start = src.indexOf("export async function generateMetadata(");
+        expect(start, "page.tsx keeps its robots-only generateMetadata").toBeGreaterThan(-1);
+        const end = src.indexOf("\n}\n", start) + 3;
+        const block = src.slice(start, end);
+        expect(block.split("return ").length - 1, "one return").toBe(1);
+        expect(block).toContain(ROBOTS_ONLY_METADATA);
+        src = src.slice(0, start) + src.slice(end);
+      }
       expect(src, f).not.toMatch(/generateMetadata|export const metadata|ld\+json|openGraph/);
     }
   });
