@@ -13,7 +13,7 @@ const data = {
   identity: validIdentity as typeof validIdentity | undefined | null,
   presentation: null as PortalPresentation | null,
   upcoming: [visit] as PortalUpcomingAppointment[] | null,
-  templates: [template],
+  templates: [template] as (typeof template)[] | null,
   signatures: new Map([["consent", signature]]) as Map<string, typeof signature> | null,
   activeCard: true as boolean | undefined,
   unread: true,
@@ -50,7 +50,7 @@ vi.mock("@/lib/portal/queries", () => ({
   getPortalUpcomingAppointments: async () => data.upcoming,
 }));
 vi.mock("@/lib/consent/queries", () => ({
-  checkActiveConsentTemplatesForPortal: async () => ({ status: "ok", templates: data.templates }),
+  checkActiveConsentTemplatesForPortal: async () => data.templates === null ? { status: "unavailable" } : { status: "ok", templates: data.templates },
   getLatestSignaturesByTemplateForPortal: async () => data.signatures,
 }));
 vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => data.activeCard === undefined ? undefined : data.activeCard ? { brand: "Visa", last4: "4242", expMonth: 2, expYear: 2030 } : null }));
@@ -106,6 +106,14 @@ describe("production portal renderer", () => {
     const records = await show("records");
     expect(records).toContain("portal-forms-unavailable");
     expect(records).not.toMatch(/Read and sign|No completed forms|0 completed forms|not activated its card authorization/);
+  });
+  it.each(["templates", "signatures"] as const)("shows uncertain consent on the overview when %s cannot be loaded", async read => {
+    data.unread = false;
+    data[read] = null;
+    const overview = await show();
+    expect(overview).not.toMatch(/Up to date|Action needed|completed forms|form to complete/);
+    expect(overview).toContain("We couldn’t check your treatment forms.");
+    expect(await show("records")).toContain("portal-forms-unavailable");
   });
   it.each([false, true])("a failed saved-card lookup never opens add-card (classic=%s)", async classic => {
     data.presentation = classic ? null : defaultPortalPresentation();

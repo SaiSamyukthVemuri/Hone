@@ -34,6 +34,15 @@ describe("V6 'Before your visit' list", () => {
     expect(html).not.toContain("Up to date");
     expect(html).not.toContain("Action needed");
   });
+
+  it("keeps a known incomplete intake actionable when treatment forms could not be checked", () => {
+    const html = render({ intakeStatus: "outstanding", hasTasks: true, formsDue: 1, signedFormsCount: null });
+    expect(html).toContain("Action needed");
+    expect(html).toContain("Complete your history before your visit.");
+    expect(html).not.toContain("1 form to complete");
+    expect(html).not.toContain("Up to date");
+    expect(html).toContain("We couldn’t check your treatment forms.");
+  });
 });
 
 describe("V6 shortcut cards", () => {

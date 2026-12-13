@@ -13,6 +13,8 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { Suspense } from "react";
 import { PortalNotifications } from "@/app/portal/PortalNotifications";
 import { cityFromTimeZone } from "@/lib/booking/visit-display";
+import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/identity";
+import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { VisitShell, StepCard } from "../VisitShell";
 import { HoldSummary } from "./HoldSummary";
 import { FinishSign } from "./FinishSign";
@@ -45,14 +47,17 @@ export default async function FinishPage({
   const admin = createAdminClient();
   const [held, { data: client }] = await Promise.all([
     /^[0-9a-f-]{36}$/i.test(holdId) ? loadOpenHold(admin, { studioId: studio.id, clientId, holdId }) : Promise.resolve({ ok: true as const, hold: null }),
-    admin.from("clients").select("name").eq("id", clientId).eq("studio_id", studio.id).maybeSingle(),
+    readWithPreferredName((includePreferred) => admin.from("clients")
+      .select(`${preferredNameColumn(includePreferred)}name`)
+      .eq("id", clientId).eq("studio_id", studio.id).maybeSingle<ClientIdentityFields>()),
   ]);
   if (!held.ok) throw new Error("portal_finish_hold_read_failed");
-  const clientName = ((client?.name as string | null) ?? "").trim() || null;
+  const displayName = client ? clientDisplayName(client) || null : null;
+  const signaturePlaceholder = client?.name?.trim() ?? "";
 
   if (!held.hold) {
     return (
-      <VisitShell studioName={studio.name} signedInName={clientName}>
+      <VisitShell studioName={studio.name} signedInName={displayName}>
         <StepCard title="Your reserved time has ended">
           <p className="text-sm">Reserved times last 20 minutes. Choose a time again to continue.</p>
           <Link href={`/book/${slug}/visit`} className="self-start text-sm font-semibold underline underline-offset-4">
@@ -84,7 +89,7 @@ export default async function FinishPage({
     .map((t) => ({ id: t.id, title: t.title, body: t.body, templateHash: t.templateHash }));
 
   return (
-    <VisitShell studioName={studio.name} signedInName={clientName}>
+    <VisitShell studioName={studio.name} signedInName={displayName}>
       <HoldSummary
         slug={slug}
         holdId={hold.id}
@@ -97,7 +102,7 @@ export default async function FinishPage({
         intake={intake}
         consents={consents}
         policy={policy || null}
-        clientName={clientName ?? ""}
+        clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
         reminders={
           <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>

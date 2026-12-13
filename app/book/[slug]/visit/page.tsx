@@ -7,6 +7,8 @@ import { getPortalBookableServices } from "@/lib/portal/queries";
 import { isConsultationService } from "@/lib/booking/consultation";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { todayInTz } from "@/lib/booking/tz";
+import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/identity";
+import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { VisitShell, StepCard } from "./VisitShell";
 import { VisitBooking } from "./VisitBooking";
@@ -25,7 +27,10 @@ export default async function VisitPage({ params }: { params: Promise<{ slug: st
 
   const admin = createAdminClient();
   const [{ data: client, error: clientError }, { data: openHold, error: holdError }, services] = await Promise.all([
-    admin.from("clients").select("name, awaiting_first_booking").eq("id", clientId).eq("studio_id", studio.id).maybeSingle(),
+    readWithPreferredName((includePreferred) => admin.from("clients")
+      .select(`${preferredNameColumn(includePreferred)}name, awaiting_first_booking`)
+      .eq("id", clientId).eq("studio_id", studio.id)
+      .maybeSingle<ClientIdentityFields & { awaiting_first_booking: boolean | null }>()),
     admin
       .from("public_booking_holds")
       .select("id")
@@ -51,7 +56,7 @@ export default async function VisitPage({ params }: { params: Promise<{ slug: st
   const closedToNew = firstVisit && studio.new_client_admission_mode !== "open";
 
   return (
-    <VisitShell studioName={studio.name} signedInName={((client.name as string | null) ?? "").trim() || null}>
+    <VisitShell studioName={studio.name} signedInName={clientDisplayName(client) || null}>
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">{firstVisit ? "Book your first visit" : "Book a visit"}</h1>
         <p className="mt-1 text-sm text-fg-muted">
