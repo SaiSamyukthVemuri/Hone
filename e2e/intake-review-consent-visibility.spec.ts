@@ -134,9 +134,8 @@ test.describe("practitioner View intake shows recorded consent", () => {
 
     // --- the real journey, not a deep link
     await page.goto(`/clients/${clientId}`);
-    // The desktop profile tabs are <button>s driving a ?tab= query param, not
-    // links — the mobile control is a <select>. Both are the same nav.
-    await page.getByRole("button", { name: "Health & Forms" }).click();
+    // The profile tabs are role="tab" buttons driving a ?tab= query param, not links.
+    await page.getByRole("tab", { name: "Health & Forms", exact: true }).click();
     await expect(page).toHaveURL(/tab=health/);
     await page.getByRole("link", { name: /View intake/ }).click();
     await page.waitForURL(`**/clients/${clientId}/intake`);

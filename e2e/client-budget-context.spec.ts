@@ -24,10 +24,19 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
   await test.step("owner logs in via a real magic link", async () => {
     await loginAsOwner(page, seed);
   });
+  // The Budget card reads as a compact summary until Edit (the approved profile design).
+  const openBudget = async () => {
+    await expect(page.getByRole("heading", { name: /^budget$/i })).toBeVisible({ timeout: 20_000 });
+    const edit = page.getByRole("button", { name: "Edit budget" });
+    if ((await edit.count()) > 0) await edit.click();
+    await expect(page.getByLabel("Budget notes")).toBeVisible();
+  };
   await test.step("A. an untouched client shows an empty Budget card on the Consultation tab", async () => {
     await page.goto(`/clients/${clientId}?tab=consultation`);
     const budget = page.getByRole("heading", { name: /^budget$/i });
     await expect(budget).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("budget-summary")).toContainText("Not recorded");
+    await openBudget();
     await expect(
       page.getByRole("heading", { name: /consultation notes/i }),
     ).toBeVisible();
@@ -76,6 +85,7 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     expect(overflow).toBeLessThanOrEqual(0);
   });
   await test.step("D. a chip plus notes save together and land in the database", async () => {
+    await openBudget();
     await page.getByRole("button", { name: "Somewhat limited" }).click();
     await expect(
       page.getByRole("button", { name: "Somewhat limited" }),
@@ -92,16 +102,19 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
   });
   await test.step("saved state reloads exactly as stored", async () => {
     await page.reload();
+    await openBudget();
     await expect(
       page.getByRole("button", { name: "Somewhat limited" }),
     ).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByLabel("Budget notes")).toHaveValue(notes);
   });
   await test.step("E. switching chips leaves exactly ONE selected", async () => {
+    await openBudget();
     await page.getByRole("button", { name: "Severely limited" }).click();
     await page.getByRole("button", { name: /save budget/i }).click();
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 20_000 });
     await page.reload();
+    await openBudget();
     await expect(
       page.getByRole("button", { name: "Severely limited" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -113,6 +126,7 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     expect((await budgetRow(clientId))?.budget_level).toBe("severely_limited");
   });
   await test.step("F. clearing the chip leaves the notes intact", async () => {
+    await openBudget();
     await page.getByRole("button", { name: /clear budget level/i }).click();
     await page.getByRole("button", { name: /save budget/i }).click();
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 20_000 });
@@ -121,6 +135,7 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
       budget_notes: notes,
     });
     await page.reload();
+    await openBudget();
     await expect(page.getByLabel("Budget notes")).toHaveValue(notes);
     for (const label of [
       "No stated limit",
@@ -133,6 +148,7 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
     }
   });
   await test.step("G. clearing the notes leaves the chip intact", async () => {
+    await openBudget();
     await page.getByRole("button", { name: "No stated limit" }).click();
     await page.getByLabel("Budget notes").fill("");
     await page.getByRole("button", { name: /save budget/i }).click();
@@ -144,6 +160,7 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
   });
   await test.step("the chips are reachable and operable by keyboard", async () => {
     await page.reload();
+    await openBudget();
     const chip = page.getByRole("button", { name: "Severely limited" });
     await chip.focus();
     await expect(chip).toBeFocused();

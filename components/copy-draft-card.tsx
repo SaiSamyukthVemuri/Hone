@@ -4,13 +4,13 @@ import { useId } from "react";
 import {
   ELECTROLYSIS_MODES,
   MACHINE_FREQUENCIES,
-  APILUS_MODALITIES_BY_MODE,
   apilusModalityLabel,
   PULSE_COUNT_MIN,
   PULSE_COUNT_MAX,
 } from "@/lib/constants";
 import { MultiAreaEditor } from "@/components/multi-area-editor";
 import { ProbePicker } from "@/components/probe-picker";
+import { selectableApilusModalities } from "@/lib/machines/apilus-modality-options";
 import type { BlockArea } from "@/lib/sessions/block-areas";
 import { resolveModeSections } from "@/lib/sessions/mode-sections";
 import {
@@ -67,7 +67,7 @@ export function CopyDraftCard({
   }
 
   const modalityOptions = sections.showModality
-    ? (APILUS_MODALITIES_BY_MODE[s.mode as "thermo" | "blend"] ?? [])
+    ? selectableApilusModalities(s.mode, null, s.apilusModality)
     : [];
   const showPulseDelay = Number(s.pulseCount) > 1;
 

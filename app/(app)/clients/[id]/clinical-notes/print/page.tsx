@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { getClientById } from "@/lib/supabase/queries";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { getClinicalNotesForExport } from "@/lib/clinical-notes/queries";
 import type { ClinicalNoteKind, ClinicalNoteWithAuthor } from "@/lib/types/database";
 import { PrintButton } from "./print-button";
@@ -57,7 +58,7 @@ export default async function ClinicalNotesPrintPage({
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 print:px-0 print:py-0">
       <header className="flex items-start justify-between gap-4 border-b border-neutral-300 pb-4 print:border-black">
         <div className="flex flex-col gap-1">
-          <h1 className="min-w-0 [overflow-wrap:anywhere] text-lg font-semibold">Clinical notes: {client.name}</h1>
+          <h1 className="min-w-0 [overflow-wrap:anywhere] text-lg font-semibold">Clinical notes: {clientDisplayName(client)}</h1>
           <p className="text-xs text-neutral-500">
             {studio.name} · exported {formatDate(new Date().toISOString())}
           </p>

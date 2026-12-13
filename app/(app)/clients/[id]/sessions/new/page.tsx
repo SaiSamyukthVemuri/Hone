@@ -2,7 +2,7 @@ import Link from "next/link";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   getClientById,
   requirePractitionerWithStudio,
@@ -74,6 +74,12 @@ export default async function NewSessionPage({
       assigneeInactive = decided.assigneeInactive;
     }
   }
+  // Constraint: one chart per visit, or a second chart could take a second card payment.
+  const linkedChart = appointmentId && !refusal
+    ? data.sessions.find((s) => s.appointment_id === appointmentId && !s.deleted_at)
+    : undefined;
+  if (linkedChart) redirect(`/clients/${encodeURIComponent(id)}/sessions/${encodeURIComponent(linkedChart.id)}`);
+
   const appointmentLinkable =
     !!appointmentId && refusal !== "appointment_missing";
   const refusalCopy = refusal ? sessionStartRefusalCopy(refusal, assignedName, { assigneeInactive }) : null;

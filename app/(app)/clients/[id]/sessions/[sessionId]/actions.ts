@@ -1,5 +1,6 @@
 "use server";
 
+import { CHART_CARD_CHECK_UNAVAILABLE_ERROR, CHART_HOLDS_CARD_MONEY_ERROR, checkChartCardMoney } from "@/lib/billing/appointment-card-guard";
 import { revalidatePath } from "next/cache";
 import { safeLog } from "@/lib/logging/safe-log";
 import { mapSessionCommandError } from "@/lib/sessions/session-command-errors";
@@ -670,6 +671,10 @@ export async function softDeleteSessionAction(formData: FormData): Promise<Actio
     return actionFailed("Your account is not active, so you cannot delete sessions. Ask the studio owner.");
   }
   await assertSessionVisible(studio.id, clientId, sessionId);
+  const cardMoney = await checkChartCardMoney({ studioId: studio.id, sessionId });
+  if (cardMoney !== "clear") {
+    return actionFailed(cardMoney === "unavailable" ? CHART_CARD_CHECK_UNAVAILABLE_ERROR : CHART_HOLDS_CARD_MONEY_ERROR);
+  }
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("soft_delete_session", {

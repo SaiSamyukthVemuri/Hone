@@ -222,3 +222,13 @@ describe("print: what a visit's amount is called leaves the app too", () => {
     expect(text).not.toMatch(/Fee recorded/);
   });
 });
+
+describe("the print view names a partly paid visit Part paid", () => {
+  it("says Part paid when money was collected but some is still owed, and Not paid when none was", () => {
+    const part = visit({ appointmentId: "a-part", localDate: "2026-11-21", feeCandidates: [{ source: "settlement_quote" as const, cents: 12000 }], lines: [{ kind: "collected_e_transfer", cents: 8000 }, { kind: "still_owes_note", cents: null }] });
+    const none = visit({ appointmentId: "a-none", localDate: "2026-11-22", feeCandidates: [{ source: "settlement_quote" as const, cents: 9000 }], lines: [{ kind: "still_owes_note", cents: null }] });
+    const out = html(printDoc([part, none]));
+    expect(out.match(/>Part paid</g)?.length).toBe(1);
+    expect(out.match(/>Not paid</g)?.length).toBe(1);
+  });
+});
