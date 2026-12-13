@@ -158,6 +158,16 @@ describe("the record, after the provider approved the code", () => {
   });
 });
 describe("review: the consent recorded names the number the page showed", () => {
+  it("unsigned form details do not start or confirm verification", async () => {
+    let runs = 0;
+    const verify = (async () => (runs++, { ok: true })) as never;
+    const t = token();
+    const deps = { db, readStudio, headers: new Headers(), now: NOW };
+    const form = { ticked: true, renderedVersion: WAITLIST_SMS_RECONSENT_VERSION, renderedSender: SENDER_SHOWN, senderProof: undefined };
+    expect(await requestWaitlistReconsentCode({ ...deps, runStart: verify }, t, form)).toEqual({ ok: false, reason: "stale_page" });
+    expect(await confirmWaitlistReconsentCode({ ...deps, runCheck: verify }, t, { ...form, code: "123456" })).toEqual({ ok: false, reason: "stale_page" });
+    expect(runs).toBe(0);
+  });
   it("a sending number changed between viewing the page and entering the code records nothing", async () => {
     const t = token();
     const target = await reconsentCheckResolver(db, readStudio, NOW)({ capability: t, studioId: STUDIO });
