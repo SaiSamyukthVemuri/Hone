@@ -54,7 +54,7 @@ test("a two-studio practitioner can start a session in EITHER studio", async ({
     ).toBeVisible();
     await page.getByRole("link", { name: "+ Log session" }).click();
     await page.waitForURL(new RegExp(`/clients/${studioB.clientId}/sessions/new`));
-    await expect(page.getByRole("heading", { name: "New session" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Walk-in session", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Electrolysis" }).click();
     await page.waitForURL(
       new RegExp(
