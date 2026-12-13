@@ -182,8 +182,15 @@ export function PortalOverview(props: OverviewProps) {
         }
         if (id === "tasks") {
           if (!hasTasks && !props.intakeStatus) return null;
+          const formsUnavailable = signedFormsCount === null;
           const actionNeeded = formsDue > 0 || props.intakeStatus === "outstanding";
-          const settled = !actionNeeded && props.intakeStatus !== "unavailable";
+          const settled = !actionNeeded && props.intakeStatus === "complete" && !formsUnavailable;
+          const reviewForms = !formsUnavailable && formsDue > 0;
+          const formsDetail = formsUnavailable
+            ? "We couldn’t check your treatment forms."
+            : reviewForms
+              ? `${formsDue} ${formsDue === 1 ? "form" : "forms"} to complete`
+              : `${signedFormsCount} completed ${signedFormsCount === 1 ? "form" : "forms"}`;
           return (
             <section key={id} className={styles.taskCard}>
               <div className={styles.taskHead}>
@@ -194,9 +201,8 @@ export function PortalOverview(props: OverviewProps) {
               {props.intakeStatus && <TaskRow task="intake" icon="file" title="Health intake"
                 detail={props.intakeStatus === "complete" ? "Your information is on file." : props.intakeStatus === "outstanding" ? "Complete your history before your visit." : "We couldn’t check your intake."}
                 action={<PortalAction href="/portal?view=records" preview={preview}>{props.intakeStatus === "outstanding" ? "Complete" : "View"}</PortalAction>} />}
-              {(formsDue > 0 || signedFormsCount !== null) && <TaskRow task="forms" icon="shield" title="Treatment forms"
-                detail={formsDue > 0 ? `${formsDue} ${formsDue === 1 ? "form" : "forms"} to complete` : `${signedFormsCount} completed ${signedFormsCount === 1 ? "form" : "forms"}`}
-                action={<PortalAction href={formsDue > 0 ? "/portal?view=records#portal-tasks" : "/portal?view=records"} preview={preview}>{formsDue > 0 ? "Review forms" : "View forms"}</PortalAction>} />}
+              <TaskRow task="forms" icon="shield" title="Treatment forms" detail={formsDetail}
+                action={<PortalAction href={reviewForms || formsUnavailable ? "/portal?view=records#portal-tasks" : "/portal?view=records"} preview={preview}>{reviewForms ? "Review forms" : "View forms"}</PortalAction>} />
               {unreadCount > 0 && <TaskRow task="messages" icon="message" title="Messages"
                 detail={`${unreadCount} unread ${unreadCount === 1 ? "message" : "messages"}`}
                 action={<PortalAction href="/portal?view=records#portal-tasks" preview={preview}>View</PortalAction>} />}
