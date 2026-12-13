@@ -17,17 +17,6 @@ const MUTED = rgb(0.42, 0.42, 0.42);
 const FAINT = rgb(0.604, 0.604, 0.604);
 const RULE = rgb(0.898, 0.886, 0.855);
 
-export async function renderReceiptCollectionPdf(receipts: readonly ReceiptDocument[]): Promise<Uint8Array> {
-  const collection = await PDFDocument.create();
-  collection.setTitle("Selected payment receipts");
-  collection.setProducer("Hone");
-  for (const receipt of receipts) {
-    const source = await PDFDocument.load(await renderReceiptPdf(receipt));
-    for (const page of await collection.copyPages(source, source.getPageIndices())) collection.addPage(page);
-  }
-  return collection.save();
-}
-
 export function graphemes(text: string): string[] {
   const Seg = (
     Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> } }
@@ -128,24 +117,35 @@ function ensureRoom(pdf: PDFDocument, cur: Cursor, needed: number): void {
   cur.y = PAGE_HEIGHT - MARGIN;
 }
 
-function drawParagraph(
-  pdf: PDFDocument,
-  cur: Cursor,
-  text: string,
-  font: PDFFont,
-  size: number,
-  color: ReturnType<typeof rgb>,
-  leading: number,
-): void {
-  for (const line of wrapReceiptText(text, font, size, CONTENT_WIDTH)) {
-    ensureRoom(pdf, cur, leading);
-    cur.page.drawText(line, { x: MARGIN, y: cur.y, size, font, color });
-    cur.y -= leading;
-  }
+function cacheReceiptWrapping(): typeof wrapReceiptText {
+  const cachedLines = new Map<PDFFont, Map<string, string[]>>();
+  return (text, font, size, width) => {
+    let byText = cachedLines.get(font);
+    if (!byText) {
+      byText = new Map();
+      cachedLines.set(font, byText);
+    }
+    const key = `${size}:${width}:${text}`;
+    const cached = byText.get(key);
+    if (cached) return cached;
+    const lines = wrapReceiptText(text, font, size, width);
+    if (byText.size < 2_000) byText.set(key, lines);
+    return lines;
+  };
 }
 
-// Constraint: reject rather than return a partial PDF; never send a receipt email without it.
-export async function renderReceiptPdf(doc: ReceiptDocument): Promise<Uint8Array> {
+async function embedReceiptFonts(pdf: PDFDocument) {
+  pdf.registerFontkit(fontkit);
+  const embed = (role: ReceiptFontRole) => pdf.embedFont(loadReceiptFontBytes(role), { subset: true });
+  const sans = await embed("sans");
+  const sansBold = await embed("sansBold");
+  const serifBold = await embed("serifBold");
+  const mono = await embed("mono");
+  return { sans, sansBold, serifBold, mono };
+}
+
+// Constraint: invalid glyphs refuse the whole PDF, including any receipt collection.
+function assertDocumentSupported(doc: ReceiptDocument): void {
   assertReceiptTextSupported([
     { text: doc.studioDisplayName, role: "serifBold" },
     { text: doc.pdfHeading, role: "sansBold" },
@@ -163,38 +163,36 @@ export async function renderReceiptPdf(doc: ReceiptDocument): Promise<Uint8Array
     { text: doc.pdfTitle, role: "sans" },
     { text: doc.subject, role: "sans" },
   ]);
+}
 
-  const pdf = await PDFDocument.create();
-
-  pdf.registerFontkit(fontkit);
-  const embed = (role: ReceiptFontRole) =>
-    pdf.embedFont(loadReceiptFontBytes(role), { subset: true });
-  const sans = await embed("sans");
-  const sansBold = await embed("sansBold");
-  const serifBold = await embed("serifBold");
-  const mono = await embed("mono");
-
-  pdf.setTitle(doc.pdfTitle);
-  pdf.setSubject(doc.subject);
-  pdf.setProducer("Hone");
-  pdf.setCreator("Hone");
-  pdf.setCreationDate(doc.issuedAt);
-  pdf.setModificationDate(doc.issuedAt);
-
+function drawReceipt(
+  pdf: PDFDocument,
+  doc: ReceiptDocument,
+  { sans, sansBold, serifBold, mono }: Awaited<ReturnType<typeof embedReceiptFonts>>,
+  wrap = wrapReceiptText,
+): void {
   const cur: Cursor = {
     page: pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]),
     y: PAGE_HEIGHT - MARGIN,
   };
 
-  drawParagraph(pdf, cur, doc.studioDisplayName, serifBold, 24, INK, 30);
+  const paragraph = (text: string, font: PDFFont, size: number, color: ReturnType<typeof rgb>, leading: number) => {
+    for (const line of wrap(text, font, size, CONTENT_WIDTH)) {
+      ensureRoom(pdf, cur, leading);
+      cur.page.drawText(line, { x: MARGIN, y: cur.y, size, font, color });
+      cur.y -= leading;
+    }
+  };
+
+  paragraph(doc.studioDisplayName, serifBold, 24, INK, 30);
   cur.y -= 6;
 
-  drawParagraph(pdf, cur, doc.pdfHeading, sansBold, 13, MUTED, 20);
+  paragraph(doc.pdfHeading, sansBold, 13, MUTED, 20);
   cur.y -= 14;
 
-  drawParagraph(pdf, cur, doc.greeting, sans, 12, INK, 20);
+  paragraph(doc.greeting, sans, 12, INK, 20);
   cur.y -= 4;
-  drawParagraph(pdf, cur, doc.lead, sans, 11, MUTED, 17);
+  paragraph(doc.lead, sans, 11, MUTED, 17);
   cur.y -= 14;
 
   ensureRoom(pdf, cur, 24);
@@ -215,7 +213,7 @@ export async function renderReceiptPdf(doc: ReceiptDocument): Promise<Uint8Array
     cur.page.drawText(label, { x: MARGIN, y: cur.y, size: 11, font: sansBold, color: INK });
     const valueFont = row.monospace ? mono : sans;
     const valueX = MARGIN + labelWidth + 8;
-    const valueLines = wrapReceiptText(
+    const valueLines = wrap(
       row.value,
       valueFont,
       11,
@@ -241,21 +239,45 @@ export async function renderReceiptPdf(doc: ReceiptDocument): Promise<Uint8Array
   cur.y -= 18;
 
   if (doc.contact) {
-    drawParagraph(pdf, cur, doc.contact.line, sans, 11, INK, 17);
+    paragraph(doc.contact.line, sans, 11, INK, 17);
     cur.y -= 8;
   }
 
-  drawParagraph(pdf, cur, doc.taxDisclaimer, sans, 10, MUTED, 15);
+  paragraph(doc.taxDisclaimer, sans, 10, MUTED, 15);
   cur.y -= 4;
-  drawParagraph(pdf, cur, doc.supportLine, sans, 10, MUTED, 15);
+  paragraph(doc.supportLine, sans, 10, MUTED, 15);
 
   if (doc.platformNote) {
     cur.y -= 4;
-    drawParagraph(pdf, cur, doc.platformNote, sans, 9, FAINT, 14);
+    paragraph(doc.platformNote, sans, 9, FAINT, 14);
   }
 
   cur.y -= 10;
-  drawParagraph(pdf, cur, doc.pdfFooter, sans, 9, FAINT, 13);
+  paragraph(doc.pdfFooter, sans, 9, FAINT, 13);
+}
 
-  return await pdf.save({ useObjectStreams: false });
+export async function renderReceiptPdf(doc: ReceiptDocument): Promise<Uint8Array> {
+  assertDocumentSupported(doc);
+  const pdf = await PDFDocument.create();
+  const fonts = await embedReceiptFonts(pdf);
+  pdf.setTitle(doc.pdfTitle);
+  pdf.setSubject(doc.subject);
+  pdf.setProducer("Hone");
+  pdf.setCreator("Hone");
+  pdf.setCreationDate(doc.issuedAt);
+  pdf.setModificationDate(doc.issuedAt);
+
+  drawReceipt(pdf, doc, fonts);
+  return pdf.save({ useObjectStreams: false });
+}
+
+export async function renderReceiptCollectionPdf(receipts: readonly ReceiptDocument[], title = "Selected payment receipts"): Promise<Uint8Array> {
+  for (const receipt of receipts) assertDocumentSupported(receipt);
+  const collection = await PDFDocument.create();
+  collection.setTitle(title);
+  collection.setProducer("Hone");
+  const fonts = await embedReceiptFonts(collection);
+  const wrap = cacheReceiptWrapping();
+  for (const receipt of receipts) drawReceipt(collection, receipt, fonts, wrap);
+  return collection.save();
 }

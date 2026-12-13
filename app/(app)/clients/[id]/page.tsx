@@ -1,3 +1,4 @@
+import type { ReceiptPeriodParams } from "@/lib/billing/receipt-period";
 import { OwnerCardReceipts } from "@/components/payment/owner-card-receipts";
 import { createClient } from "@/lib/supabase/server";
 import { readProfileIntelligenceBlocks } from "@/lib/clients/profile-intelligence-blocks";
@@ -183,7 +184,7 @@ export default async function ClientCheatSheetPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; create_plan?: string; returnTo?: string; book?: string; note?: string }>;
+  searchParams: Promise<{ tab?: string; create_plan?: string; returnTo?: string; book?: string; note?: string } & ReceiptPeriodParams>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -968,7 +969,17 @@ export default async function ClientCheatSheetPage({
           clientId={client.id}
           clientName={clientDisplay}
           billing={billingView}
-          receipts={<OwnerCardReceipts viewer={practitioner} studioId={studio.id} clientId={client.id} studioTimezone={studio.timezone} />}
+          receipts={
+            <OwnerCardReceipts
+              viewer={practitioner}
+              studioId={studio.id}
+              clientId={client.id}
+              studioTimezone={studio.timezone}
+              params={sp}
+              filterAction={`/clients/${encodeURIComponent(client.id)}`}
+              navigation={{ tab: "billing", ...(directoryReturnTo ? { returnTo: directoryReturnTo } : {}) }}
+            />
+          }
           activeCard={activeCard}
           consentTemplates={consentTemplatesAll}
           latestSignatures={consentLatestSignatures}

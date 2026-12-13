@@ -1,0 +1,352 @@
+import "server-only";
+
+import { addDays, localDateString } from "@/lib/booking/tz";
+import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
+import { EXTERNALLY_COLLECTED_METHODS } from "@/lib/billing/settlement-types";
+import type { ReceiptPeriod } from "@/lib/billing/receipt-period";
+import type {
+  RecordedPaymentDetails,
+  RecordedPaymentReference,
+  RecordedPaymentSource,
+  RecordedPaymentSummary,
+  RecordedPaymentTax,
+} from "@/lib/billing/recorded-payment-receipt";
+import { chunkIds } from "@/lib/dashboard/in-chunks";
+import { fetchAllRows } from "@/lib/export/paginate";
+import { dbErrorCode } from "@/lib/logging/error-class";
+import { createClient } from "@/lib/supabase/server";
+
+const SOURCES = ["settlement", "visit_external_payment"] as const;
+const RECENT_LIMIT = 10;
+const MAX_ROWS = 10_000;
+const PAGE_SIZE = 500;
+const TAX_COLUMNS = "tax_settings_id, tax_date, subtotal_cents, tax_cents";
+
+type Scope = { viewer: { role: string | null }; studioId: string; clientId: string };
+type SignedInClient = Awaited<ReturnType<typeof createClient>>;
+type FailedRead = { ok: false; reason: "not_authorized" | "not_found" | "not_viewable" | "read_failed" | "too_many" };
+type PaymentRead = { ok: true; payment: RecordedPaymentDetails } | FailedRead;
+type ListRead = { ok: true; rows: RecordedPaymentSummary[] } | FailedRead;
+
+type PaymentRow = {
+  id: string;
+  studio_id: string;
+  appointment_id: string;
+  appointment: { id: string; studio_id: string; client_id: string } | null;
+  method: string;
+  amount_cents: number;
+  currency: string;
+  recorded_at: string;
+  confirmed_at?: string | null;
+  state?: string;
+  voided_at?: string | null;
+  superseded_at?: string | null;
+};
+
+type TaxRow = { tax_settings_id: string | null; tax_date: string | null; subtotal_cents: number | null; tax_cents: number | null };
+type BillRow = TaxRow & { id: string; studio_id: string; appointment_id: string; currency: string; total_cents: number };
+type TaxLineRow = { id: string; label: string; rate_milli_pct: number; tax_cents: number };
+type RefundRow = {
+  id: string;
+  currency: string;
+  status: string;
+  amount_cents: number;
+  reversed_tax_cents: number | null;
+  confirmed_at: string | null;
+};
+
+function isOwnerScope(scope: Scope): boolean {
+  return scope.viewer.role === "owner" && isReceiptRouteId(scope.studioId) && isReceiptRouteId(scope.clientId);
+}
+
+function readFailed(error: unknown): FailedRead {
+  console.error(JSON.stringify({ event: "owner_recorded_payment_receipts_read_failed", code: dbErrorCode(error) }));
+  return { ok: false, reason: "read_failed" };
+}
+
+function paymentQuery(
+  supabase: SignedInClient,
+  scope: Scope,
+  source: RecordedPaymentSource,
+  options: { details?: boolean; count?: boolean } = {},
+) {
+  const isLegacy = source === "settlement";
+  const table = isLegacy ? "appointment_settlements" : "visit_external_payments";
+  const appointmentFk = isLegacy
+    ? "appointment_settlements_appointment_same_studio_fk"
+    : "visit_external_payments_appointment_fk";
+  const sourceColumns = isLegacy ? "superseded_at" : "confirmed_at, state, voided_at";
+  const sourcesForDetails = isLegacy ? TAX_COLUMNS
+    : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, total_cents, currency, ${TAX_COLUMNS})`;
+  const columns = [
+    "id, studio_id, appointment_id, method, amount_cents, currency, recorded_at",
+    `appointment:appointments!${appointmentFk}!inner(id, studio_id, client_id)`,
+    sourceColumns,
+    ...(options.details ? [sourcesForDetails] : []),
+  ].join(", ");
+
+  const query = supabase.from(table)
+    .select(columns, options.count ? { count: "exact" } : undefined)
+    .eq("studio_id", scope.studioId)
+    .eq("appointment.studio_id", scope.studioId)
+    .eq("appointment.client_id", scope.clientId)
+    .in("method", EXTERNALLY_COLLECTED_METHODS)
+    .gt("amount_cents", 0);
+  if (isLegacy) return query.is("superseded_at", null);
+  const confirmed = query.eq("state", "confirmed").is("voided_at", null).not("confirmed_at", "is", null);
+  return options.details ? confirmed.eq("bill.studio_id", scope.studioId) : confirmed;
+}
+
+function timestamp(value: string | null | undefined): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function validCents(value: number | null): value is number {
+  return value !== null && Number.isSafeInteger(value) && value >= 0;
+}
+
+function toSummary(scope: Scope, source: RecordedPaymentSource, row: PaymentRow): RecordedPaymentSummary | null {
+  const method = EXTERNALLY_COLLECTED_METHODS.find((item) => item === row.method);
+  if (!method || !isReceiptRouteId(row.id) || !isReceiptRouteId(row.appointment_id)
+    || row.studio_id !== scope.studioId || row.appointment?.studio_id !== scope.studioId
+    || row.appointment?.client_id !== scope.clientId || row.appointment?.id !== row.appointment_id
+    || !validCents(row.amount_cents) || row.amount_cents === 0 || !timestamp(row.recorded_at)
+    || (row.currency !== "cad" && row.currency !== "usd")) {
+    return null;
+  }
+  let confirmedAt: string | null = null;
+  if (source === "settlement") {
+    if (row.superseded_at !== null) return null;
+  } else {
+    if (row.state !== "confirmed" || row.voided_at !== null || !timestamp(row.confirmed_at)
+      || Date.parse(row.confirmed_at) < Date.parse(row.recorded_at)) return null;
+    confirmedAt = row.confirmed_at;
+  }
+  return {
+    source,
+    id: row.id,
+    appointmentId: row.appointment_id,
+    method,
+    amountCents: row.amount_cents,
+    currency: row.currency,
+    recordedAt: row.recorded_at,
+    confirmedAt,
+  };
+}
+
+type Page<T> = { data: T[] | null; error: { message: string } | null; count: number | null };
+
+async function readComplete<T extends { id: string }>(
+  read: (from: number, to: number) => PromiseLike<Page<T>>,
+): Promise<{ ok: true; rows: T[] } | FailedRead> {
+  let expectedCount: number | null = null;
+  let tooMany = false;
+  const { data, error } = await fetchAllRows(async (from, to) => {
+    const page = await read(from, to);
+    if (page.error || !page.data) return { data: null, error: page.error ?? { message: "Receipt page missing" } };
+    if (from === 0) {
+      expectedCount = page.count;
+      if (page.count === null || page.count > MAX_ROWS) {
+        tooMany = page.count !== null;
+        return { data: null, error: { message: "Receipt range unavailable" } };
+      }
+    }
+    return { data: page.data, error: null };
+  }, { pageSize: PAGE_SIZE, maxPages: Math.ceil(MAX_ROWS / PAGE_SIZE) + 1, rowKey: (row) => row.id });
+  if (tooMany) return { ok: false, reason: "too_many" };
+  return !data || error || data.length !== expectedCount || new Set(data.map((row) => row.id)).size !== expectedCount
+    ? readFailed(error)
+    : { ok: true, rows: data };
+}
+
+async function readTax(
+  supabase: SignedInClient,
+  studioId: string,
+  saleKind: "settlement" | "visit_bill",
+  saleId: string,
+  row: TaxRow,
+  totalCents: number,
+): Promise<{ ok: true; tax: RecordedPaymentTax | null } | FailedRead> {
+  const { tax_settings_id, tax_date, subtotal_cents, tax_cents } = row;
+  if (tax_settings_id === null && tax_date === null && subtotal_cents === null && tax_cents === null) {
+    return { ok: true, tax: null };
+  }
+  if (!isReceiptRouteId(tax_settings_id) || !tax_date || !timestamp(tax_date) || !validCents(subtotal_cents)
+    || !validCents(tax_cents) || subtotal_cents + tax_cents !== totalCents) {
+    return { ok: false, reason: "not_viewable" };
+  }
+  const result = await readComplete<TaxLineRow>((from, to) => supabase.from("sale_tax_lines")
+    .select("id, label, rate_milli_pct, tax_cents", from === 0 ? { count: "exact" } : undefined)
+    .eq("studio_id", studioId).eq("sale_kind", saleKind).eq("sale_id", saleId)
+    .eq("tax_date", tax_date).order("id").range(from, to));
+  if (!result.ok) return result;
+  const lines: RecordedPaymentTax["lines"][number][] = [];
+  for (const line of result.rows) {
+    if (!line.label?.trim() || !Number.isSafeInteger(line.rate_milli_pct) || line.rate_milli_pct <= 0
+      || !validCents(line.tax_cents)) return { ok: false, reason: "not_viewable" };
+    lines.push({ label: line.label, rateMilliPct: line.rate_milli_pct, taxCents: line.tax_cents });
+  }
+  if (lines.length > 0 && lines.reduce((sum, line) => sum + line.taxCents, 0) !== tax_cents) {
+    return { ok: false, reason: "not_viewable" };
+  }
+  return { ok: true, tax: { subtotalCents: subtotal_cents, taxCents: tax_cents, taxDate: tax_date, lines } };
+}
+
+async function readRefunds(supabase: SignedInClient, studioId: string, payment: RecordedPaymentSummary) {
+  const result = await readComplete<RefundRow>((from, to) => supabase.from("payment_refunds")
+    .select("id, currency, status, amount_cents, reversed_tax_cents, confirmed_at", from === 0 ? { count: "exact" } : undefined)
+    .eq("studio_id", studioId).eq("appointment_id", payment.appointmentId).eq("external_payment_id", payment.id)
+    .order("confirmed_at").order("id").range(from, to));
+  if (!result.ok) return result;
+  const refunds: RecordedPaymentDetails["refunds"][number][] = [];
+  for (const row of result.rows) {
+    if (!isReceiptRouteId(row.id) || row.currency !== payment.currency || row.status !== "succeeded"
+      || !validCents(row.amount_cents) || row.amount_cents === 0 || !timestamp(row.confirmed_at)
+      || Date.parse(row.confirmed_at) < Date.parse(payment.confirmedAt ?? payment.recordedAt)
+      || (row.reversed_tax_cents !== null && (!validCents(row.reversed_tax_cents) || row.reversed_tax_cents > row.amount_cents))) {
+      return { ok: false, reason: "not_viewable" } as const;
+    }
+    refunds.push({ id: row.id, amountCents: row.amount_cents, reversedTaxCents: row.reversed_tax_cents, confirmedAt: row.confirmed_at });
+  }
+  return { ok: true, refunds } as const;
+}
+
+async function readRecordedPayment(supabase: SignedInClient, scope: Scope, { source, id }: RecordedPaymentReference): Promise<PaymentRead> {
+  const { data, error } = await paymentQuery(supabase, scope, source, { details: true }).eq("id", id).maybeSingle();
+  if (error) return readFailed(error);
+  if (!data) return { ok: false, reason: "not_found" };
+  const row = data as unknown as PaymentRow & TaxRow & { bill?: BillRow; bill_id?: string };
+  const summary = toSummary(scope, source, row);
+  if (!summary || summary.id !== id) return { ok: false, reason: "not_viewable" };
+
+  if (source === "settlement") {
+    const result = await readTax(supabase, scope.studioId, source, id, row, summary.amountCents);
+    if (!result.ok) return result;
+    return { ok: true, payment: { ...summary, tax: result.tax, visitBill: null, refunds: [], refundedCents: 0, netCents: summary.amountCents } };
+  }
+
+  const bill = row.bill;
+  if (!bill || !isReceiptRouteId(bill.id) || bill.id !== row.bill_id || bill.studio_id !== scope.studioId
+    || bill.appointment_id !== summary.appointmentId || bill.currency !== summary.currency
+    || !validCents(bill.total_cents) || bill.total_cents < summary.amountCents) {
+    return { ok: false, reason: "not_viewable" };
+  }
+  const [tax, refunds] = await Promise.all([
+    readTax(supabase, scope.studioId, "visit_bill", bill.id, bill, bill.total_cents),
+    readRefunds(supabase, scope.studioId, summary),
+  ]);
+  if (!tax.ok) return tax;
+  if (!refunds.ok) return refunds;
+  const refundedCents = refunds.refunds.reduce((sum, refund) => sum + refund.amountCents, 0);
+  const reversedTaxCents = refunds.refunds.reduce((sum, refund) => sum + (refund.reversedTaxCents ?? 0), 0);
+  if (refundedCents > summary.amountCents || reversedTaxCents > (tax.tax?.taxCents ?? 0)
+    || (tax.tax === null && refunds.refunds.some((refund) => refund.reversedTaxCents !== null))) {
+    return { ok: false, reason: "not_viewable" };
+  }
+  return {
+    ok: true,
+    payment: {
+      ...summary,
+      visitBill: { id: bill.id, totalCents: bill.total_cents },
+      tax: tax.tax,
+      refunds: refunds.refunds,
+      refundedCents,
+      netCents: summary.amountCents - refundedCents,
+    },
+  };
+}
+
+function isRecordedPaymentReference({ source, id }: RecordedPaymentReference): boolean {
+  return SOURCES.includes(source) && isReceiptRouteId(id);
+}
+
+export async function loadOwnerRecordedPaymentReceipt(
+  args: Scope & { reference: RecordedPaymentReference },
+): Promise<PaymentRead> {
+  if (!isOwnerScope(args)) return { ok: false, reason: "not_authorized" };
+  if (!isRecordedPaymentReference(args.reference)) return { ok: false, reason: "not_found" };
+  try {
+    return await readRecordedPayment(await createClient(), args, args.reference);
+  } catch (error) {
+    return readFailed(error);
+  }
+}
+
+export async function loadOwnerRecordedPaymentCollection(
+  args: Scope & { references: readonly RecordedPaymentReference[] },
+): Promise<{ ok: true; payments: RecordedPaymentDetails[] } | FailedRead> {
+  if (!isOwnerScope(args)) return { ok: false, reason: "not_authorized" };
+  if (!args.references.every(isRecordedPaymentReference)) return { ok: false, reason: "not_found" };
+  try {
+    const references = new Map<string, RecordedPaymentReference>();
+    for (const reference of args.references) {
+      const id = reference.id.toLowerCase();
+      references.set(`${reference.source}:${id}`, { source: reference.source, id });
+    }
+    const supabase = await createClient();
+    const payments: RecordedPaymentDetails[] = [];
+    for (const chunk of chunkIds([...references.values()], 8)) {
+      const batch = await Promise.all(chunk.map((reference) => readRecordedPayment(supabase, args, reference)));
+      for (const result of batch) {
+        if (!result.ok) return result;
+        payments.push(result.payment);
+      }
+    }
+    const settlementVisits = new Set(payments.filter((payment) => payment.source === "settlement").map((payment) => payment.appointmentId));
+    if (payments.some((payment) => payment.source === "visit_external_payment" && settlementVisits.has(payment.appointmentId))) {
+      return { ok: false, reason: "not_viewable" };
+    }
+    return { ok: true, payments };
+  } catch (error) {
+    return readFailed(error);
+  }
+}
+
+export async function loadOwnerRecordedPaymentReceipts(
+  args: Scope & { period: ReceiptPeriod; studioTimezone: string },
+): Promise<ListRead> {
+  if (!isOwnerScope(args)) return { ok: false, reason: "not_authorized" };
+  try {
+    const supabase = await createClient();
+    const period = args.period;
+    const rows: RecordedPaymentSummary[] = [];
+    for (const source of SOURCES) {
+      const dateColumn = source === "settlement" ? "recorded_at" : "confirmed_at";
+      const read = (withCount = false) => {
+        let query = paymentQuery(supabase, args, source, { count: withCount });
+        if ("startLocal" in period) {
+          query = query.gte(dateColumn, `${addDays(period.startLocal, -1)}T00:00:00Z`)
+            .lt(dateColumn, `${addDays(period.endLocalExclusive, 1)}T00:00:00Z`);
+        }
+        return query.order(dateColumn, { ascending: false }).order("id", { ascending: false });
+      };
+      const result = period.kind === "recent"
+        ? await read().limit(RECENT_LIMIT).overrideTypes<PaymentRow[], { merge: false }>().then(({ data, error }) => (
+          error || !data ? readFailed(error) : { ok: true as const, rows: data }
+        ))
+        : await readComplete((from, to) => read(from === 0).range(from, to).overrideTypes<PaymentRow[], { merge: false }>());
+      if (!result.ok) return result;
+      const seen = new Set<string>();
+      for (const row of result.rows) {
+        const summary = toSummary(args, source, row);
+        if (!summary || seen.has(summary.id)) return { ok: false, reason: "not_viewable" };
+        seen.add(summary.id);
+        if ("startLocal" in period) {
+          const date = localDateString(new Date(summary.confirmedAt ?? summary.recordedAt), args.studioTimezone);
+          if (date < period.startLocal || date >= period.endLocalExclusive) continue;
+        }
+        rows.push(summary);
+      }
+    }
+    // Constraint: a visit cannot have both a live settlement and a bill, so refuse an overlapping read.
+    const legacyAppointmentIds = new Set(rows.filter((row) => row.source === "settlement").map((row) => row.appointmentId));
+    if (rows.some((row) => row.source === "visit_external_payment" && legacyAppointmentIds.has(row.appointmentId))) {
+      return { ok: false, reason: "not_viewable" };
+    }
+    rows.sort((a, b) => Date.parse(b.confirmedAt ?? b.recordedAt) - Date.parse(a.confirmedAt ?? a.recordedAt)
+      || b.id.localeCompare(a.id) || b.source.localeCompare(a.source));
+    return { ok: true, rows: period.kind === "recent" ? rows.slice(0, RECENT_LIMIT) : rows };
+  } catch (error) {
+    return readFailed(error);
+  }
+}

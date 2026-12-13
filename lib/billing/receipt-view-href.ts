@@ -1,4 +1,5 @@
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
+import type { RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,4 +20,9 @@ export function receiptDownloadHref(clientId: string, attemptId: string, studioI
 export function selectedReceiptDownloadHref(clientId: string, studioId: string): string {
   const query = new URLSearchParams({ [PAGE_STUDIO_PARAM]: studioId });
   return `/clients/${encodeURIComponent(clientId)}/receipts/download?${query}`;
+}
+
+export function recordedPaymentReceiptDownloadHref(clientId: string, reference: RecordedPaymentReference, studioId: string): string {
+  const query = new URLSearchParams({ [PAGE_STUDIO_PARAM]: studioId });
+  return `/clients/${encodeURIComponent(clientId)}/receipts/recorded/${encodeURIComponent(reference.source)}/${encodeURIComponent(reference.id)}/download?${query}`;
 }

@@ -1,3 +1,4 @@
+import type { ReceiptPeriodParams } from "@/lib/billing/receipt-period";
 import { OwnerCardReceipts } from "@/components/payment/owner-card-receipts";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { localDateString } from "@/lib/booking/tz";
@@ -21,7 +22,7 @@ export default async function ClientStatementPage({
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ month?: string | string[]; view?: string | string[] }>;
+  searchParams: Promise<{ month?: string | string[]; view?: string | string[] } & ReceiptPeriodParams>;
 }) {
   const { practitioner, studio } = await timed("statements.identity", () => requirePractitionerWithStudio());
   if (practitioner.role !== "owner") {
@@ -57,7 +58,17 @@ export default async function ClientStatementPage({
       tabs={<StatementsTabs active="clients" month={month} />}
       finder={finder}
       studioName={studio.name}
-      receipts={<OwnerCardReceipts viewer={practitioner} studioId={studio.id} clientId={result.document.client.id} studioTimezone={studio.timezone} />}
+      receipts={
+        <OwnerCardReceipts
+          viewer={practitioner}
+          studioId={studio.id}
+          clientId={result.document.client.id}
+          studioTimezone={studio.timezone}
+          params={sp}
+          filterAction={`/financials/statements/${encodeURIComponent(result.document.client.id)}`}
+          navigation={{ month, view }}
+        />
+      }
     />
   );
 }

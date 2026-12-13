@@ -1,6 +1,14 @@
-import { loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
+import { localDateString } from "@/lib/booking/tz";
+import { readRecordedPaymentReceiptIdentity } from "@/lib/billing/owner-recorded-payment-receipt-view";
+import { loadOwnerRecordedPaymentCollection, loadOwnerRecordedPaymentReceipts } from "@/lib/billing/owner-recorded-payment-receipts";
+import { buildRecordedPaymentReceiptDocument, type RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
+import { type ReceiptDocument } from "@/lib/billing/receipt-document";
+import { loadOwnerCardReceipts } from "@/lib/billing/owner-card-receipts";
+import { describeReceiptPeriodDownload, PERIOD_RECEIPT_PDF_MAX_BYTES, PERIOD_RECEIPT_PDF_MAX_RECEIPTS, resolveReceiptPeriod } from "@/lib/billing/receipt-period";
+import { loadPaymentReceiptCollectionView, loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
 import { renderReceiptCollectionPdf } from "@/lib/billing/receipt-pdf";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
+import { dbErrorCode } from "@/lib/logging/error-class";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -9,6 +17,86 @@ export const dynamic = "force-dynamic";
 
 const PRIVATE_HEADERS = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const refuse = (status: number, message: string) => new Response(message, { status, headers: PRIVATE_HEADERS });
+
+function pdfResponse(pdf: Uint8Array, filename: string): Response {
+  return new Response(new Uint8Array(pdf), {
+    headers: {
+      ...PRIVATE_HEADERS,
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+    },
+  });
+}
+
+const SHORTER_PERIOD = "This period is too large for one PDF. Choose a shorter receipt period.";
+
+type OwnerScope = { viewer: { role: string }; studioId: string; clientId: string };
+
+function parseRecordedReference(value: FormDataEntryValue): RecordedPaymentReference | null {
+  if (typeof value !== "string") return null;
+  const [source, id, extra] = value.split(":");
+  if (extra !== undefined || (source !== "settlement" && source !== "visit_external_payment") || !isReceiptRouteId(id)) return null;
+  return { source, id: id.toLowerCase() };
+}
+
+async function recordedDocuments(scope: OwnerScope, references: readonly RecordedPaymentReference[]): Promise<ReceiptDocument[] | null> {
+  if (!references.length) return [];
+  const result = await loadOwnerRecordedPaymentCollection({ ...scope, references });
+  if (!result.ok || result.payments.length !== references.length) return null;
+  const identity = await readRecordedPaymentReceiptIdentity(scope.studioId, scope.clientId);
+  if (!identity.ok) return null;
+  return result.payments.map((payment) => buildRecordedPaymentReceiptDocument(payment, identity.identity));
+}
+
+async function downloadReceiptPeriod(form: FormData, scope: OwnerScope & { studioTimezone: string }): Promise<Response> {
+  const field = (name: string) => {
+    const values = form.getAll(name);
+    if (!values.length) return undefined;
+    return values.length === 1 && typeof values[0] === "string" ? values[0] : [];
+  };
+  const resolved = resolveReceiptPeriod({
+    receipt_period: field("receipt_period"),
+    receipt_month: field("receipt_month"),
+    receipt_year: field("receipt_year"),
+    receipt_from: field("receipt_from"),
+    receipt_to: field("receipt_to"),
+  }, localDateString(new Date(), scope.studioTimezone));
+  if (!resolved.ok) return refuse(400, resolved.message);
+  const { period } = resolved;
+  const descriptor = describeReceiptPeriodDownload(period);
+  if (!descriptor) return refuse(400, "Choose a month, year, custom dates or full history to download.");
+
+  const [cards, recorded] = await Promise.all([
+    loadOwnerCardReceipts({ ...scope, period }),
+    loadOwnerRecordedPaymentReceipts({ ...scope, period }),
+  ]);
+  if (!cards.ok || !recorded.ok) {
+    if ((!cards.ok && cards.reason === "too_many") || (!recorded.ok && recorded.reason === "too_many")) return refuse(413, SHORTER_PERIOD);
+    return refuse(503, "The complete set of receipts could not be read. Try again.");
+  }
+  const count = cards.rows.length + recorded.rows.length;
+  if (!count) return refuse(404, "No payment receipts are available for this period.");
+  if (count > PERIOD_RECEIPT_PDF_MAX_RECEIPTS) return refuse(413, SHORTER_PERIOD);
+
+  const [cardView, recordedView] = await Promise.all([
+    cards.rows.length
+      ? loadPaymentReceiptCollectionView({ ...scope, includeRefunds: true, attemptIds: cards.rows.map((row) => row.id) })
+      : Promise.resolve({ ok: true as const, documents: [] }),
+    recordedDocuments(scope, recorded.rows),
+  ]);
+  if (!cardView.ok || !recordedView || cardView.documents.length + recordedView.length !== count) {
+    return refuse(503, "The complete set of receipts could not be prepared. Try again.");
+  }
+  const documents = [...cardView.documents, ...recordedView].sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
+  if ("startLocal" in period && documents.some((doc) => {
+    const day = localDateString(doc.issuedAt, scope.studioTimezone);
+    return day < period.startLocal || day >= period.endLocalExclusive;
+  })) return refuse(503, "The receipts changed. Reopen this period and try again.");
+
+  const pdf = await renderReceiptCollectionPdf(documents, `Payment receipts | ${descriptor.label}`);
+  if (pdf.byteLength > PERIOD_RECEIPT_PDF_MAX_BYTES) return refuse(413, SHORTER_PERIOD);
+  return pdfResponse(pdf, "period-payment-receipts.pdf");
+}
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const url = new URL(request.url);
@@ -35,31 +123,41 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (request.headers.get("content-type") !== "application/x-www-form-urlencoded") {
     return refuse(400, "Select the receipts to download in Hone.");
   }
-  let selection: FormDataEntryValue[];
+  let form: FormData;
   try {
-    selection = (await request.formData()).getAll("attempt");
+    form = await request.formData();
   } catch {
     return refuse(400, "Select the receipts to download in Hone.");
   }
-  if (!selection.length || selection.length > 10 || !selection.every(isReceiptRouteId)) {
+  const scope = { viewer: { role: practitioner.role }, studioId: studio.id, clientId: id };
+  const selection = form.getAll("attempt");
+  const recordedFields = form.getAll("recorded");
+  if (form.has("receipt_period")) {
+    if (selection.length || recordedFields.length) return refuse(400, "Choose either a receipt period or specific receipts.");
+    try {
+      return await downloadReceiptPeriod(form, { ...scope, studioTimezone: studio.timezone });
+    } catch (error) {
+      console.error(JSON.stringify({ event: "owner_receipt_period_download_failed", code: dbErrorCode(error) }));
+      return refuse(503, "The receipts could not be prepared. Try again.");
+    }
+  }
+  const selectedCount = selection.length + recordedFields.length;
+  const references = recordedFields.map(parseRecordedReference);
+  if (!selectedCount || selectedCount > 10 || !selection.every(isReceiptRouteId) || !references.every((reference) => reference !== null)) {
     return refuse(400, "Select one to ten receipts to download.");
   }
   const attemptIds = [...new Set(selection.map((attempt) => attempt.toLowerCase()))];
+  const recorded = [...new Map(references.map((reference) => [`${reference.source}:${reference.id}`, reference])).values()];
   try {
-    const receipts = [];
-    for (const attemptId of attemptIds) {
-      const result = await loadPaymentReceiptView({ viewer: { role: practitioner.role }, studioId: studio.id, clientId: id, attemptId });
-      if (!result.ok) return refuse(404, "One or more selected receipts are unavailable.");
-      receipts.push(result.document);
+    const [cardReceipts, otherReceipts] = await Promise.all([
+      Promise.all(attemptIds.map((attemptId) => loadPaymentReceiptView({ ...scope, attemptId, includeRefunds: true }))),
+      recordedDocuments(scope, recorded),
+    ]);
+    if (!otherReceipts || !cardReceipts.every((receipt) => receipt.ok)) {
+      return refuse(404, "One or more selected receipts are unavailable.");
     }
-    const pdf = await renderReceiptCollectionPdf(receipts);
-    return new Response(new Uint8Array(pdf), {
-      headers: {
-        ...PRIVATE_HEADERS,
-        "Content-Type": "application/pdf",
-        "Content-Disposition": 'attachment; filename="selected-payment-receipts.pdf"',
-      },
-    });
+    const pdf = await renderReceiptCollectionPdf([...cardReceipts.map((receipt) => receipt.document), ...otherReceipts]);
+    return pdfResponse(pdf, "selected-payment-receipts.pdf");
   } catch {
     return refuse(503, "The receipts could not be prepared. Try again.");
   }

@@ -32,7 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!isReceiptRouteId(id) || !isReceiptRouteId(attemptId)) return refuse(404, "Receipt unavailable.");
 
   try {
-    const result = await loadPaymentReceiptView({ viewer: { role: practitioner.role }, studioId: studio.id, clientId: id, attemptId });
+    const result = await loadPaymentReceiptView({ viewer: { role: practitioner.role }, studioId: studio.id, clientId: id, attemptId, includeRefunds: true });
     if (!result.ok) return refuse(404, "Receipt unavailable.");
     const pdf = await renderReceiptPdf(result.document);
     return new Response(new Uint8Array(pdf), {

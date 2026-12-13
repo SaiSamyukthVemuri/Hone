@@ -50,6 +50,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.or = () => q;
       q.is = () => q;
       q.order = () => q;
+      q.limit = () => q;
       q.maybeSingle = async () => result();
       q.single = async () => result();
       q.then = (resolve: (v: unknown) => unknown) => resolve(result());
@@ -95,6 +96,52 @@ beforeEach(() => {
   seed();
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("download refund evidence", () => {
+  const view = async () => {
+    const { loadPaymentReceiptView } = await import("@/lib/billing/payment-receipt-view");
+    const result = await loadPaymentReceiptView({
+      viewer: { role: "owner" }, studioId: STUDIO, clientId: CLIENT, attemptId: ATTEMPT, includeRefunds: true,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Missing test receipt");
+    return Object.fromEntries(result.document.detailRows.map((row) => [row.label, row.value]));
+  };
+  const item = { id: "refund-one", currency: "cad", amount_cents: 5000, status: "succeeded" };
+
+  it("counts overlapping successful evidence once and keeps the original amount", async () => {
+    seed({ attempt: {
+      refund_status: "succeeded", refund_amount_cents: 5000, stripe_refund_status: "succeeded",
+      receipt_refunds: [item], open_refund_reviews: [],
+    } });
+    expect(await view()).toMatchObject({
+      "Original card payment": "$225.00 CAD", "Confirmed refunds": "$50.00 CAD", "Net payment": "$175.00 CAD",
+    });
+  });
+
+  it("shows a verified full refund and zero net", async () => {
+    seed({ attempt: {
+      refund_status: "succeeded", refund_amount_cents: 22500, stripe_charge_refund_event_id: "event-test",
+      receipt_refunds: [item], open_refund_reviews: [],
+    } });
+    expect(await view()).toMatchObject({ "Confirmed refunds": "$225.00 CAD", "Net payment": "$0.00 CAD" });
+  });
+
+  it("withholds the net while a refund is under review", async () => {
+    seed({ attempt: { receipt_refunds: [item], open_refund_reviews: [{ id: "review-one" }] } });
+    const rows = await view();
+    expect(rows["Confirmed refunds"]).toBe("$50.00 CAD");
+    expect(rows["Refund status"]).toBe("Refund information is pending or under review.");
+    expect(rows).not.toHaveProperty("Net payment");
+  });
+
+  it("refuses an incomplete refund projection", async () => {
+    const { loadPaymentReceiptView } = await import("@/lib/billing/payment-receipt-view");
+    expect(await loadPaymentReceiptView({
+      viewer: { role: "owner" }, studioId: STUDIO, clientId: CLIENT, attemptId: ATTEMPT, includeRefunds: true,
+    })).toEqual({ ok: false, reason: "not_viewable" });
+  });
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
