@@ -16,19 +16,22 @@ export function describeChangedFields(fields: readonly string[]): string {
   return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
 }
 
-export async function ClientPortalChanges({ clientId }: { clientId: string }) {
+export async function renderClientPortalChanges({ studioId, clientId, timeZone }: {
+  studioId: string;
+  clientId: string;
+  timeZone: string;
+}) {
   const since = new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString();
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("client_profile_changes")
-    .select("id, studio_id, fields, changed_at")
+    .select("id, fields, changed_at")
+    .eq("studio_id", studioId)
     .eq("client_id", clientId)
     .gte("changed_at", since)
     .order("changed_at", { ascending: false })
     .limit(3);
   if (error || !data?.length) return null;
-  const studio = await supabase.from("studios").select("timezone").eq("id", data[0].studio_id).maybeSingle();
-  const timeZone = (studio.data?.timezone as string | undefined) || "UTC";
   return (
     <ul data-testid="profile-portal-changes" className="mb-3 flex flex-col gap-1 rounded-md bg-surface-sunken px-3 py-2 text-[12px] text-fg-muted">
       {data.map((change) => {

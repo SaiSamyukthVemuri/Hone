@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { PendingLink } from "@/components/pending-link";
 import { PROFILE_TEXT_ACTION, ProfileKeyValue, ProfilePanel } from "@/components/profile-panel";
-import { ClientPortalChanges } from "./ClientPortalChanges";
 
 function telHref(phone: string): string {
   return `tel:${phone.replace(/[^\d+]/g, "")}`;
@@ -16,6 +15,7 @@ export function ClientInformationPanel({
   birthday,
   emergencyContactName,
   emergencyContactPhone,
+  portalChanges,
 }: {
   clientId: string;
   email: string | null;
@@ -25,6 +25,7 @@ export function ClientInformationPanel({
   birthday: ReactNode;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
+  portalChanges?: ReactNode;
 }) {
   const hasContact = Boolean(email || phone || address);
   const hasEmergency = Boolean(emergencyContactName || emergencyContactPhone);
@@ -39,7 +40,7 @@ export function ClientInformationPanel({
         </PendingLink>
       }
     >
-      <ClientPortalChanges clientId={clientId} />
+      {portalChanges}
       {!hasContact && <p className="pb-3 text-[13px] text-fg-muted">No contact on file</p>}
       {hasContact && (
         <div data-testid="profile-contact" className="flex flex-col gap-1.5 pb-3 text-[13px]">

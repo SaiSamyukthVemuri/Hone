@@ -157,6 +157,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // next upcoming). Read-only; the Sessions tab keeps its own full list read.
     appointments: 2,
     client_pinned_notes: 1,
+    client_profile_changes: 1,
     consent_form_templates: 1,
     client_consent_signatures: 1,
     imported_treatment_memories: 1,
@@ -266,6 +267,7 @@ const TAB_EXCLUSIVE: Record<string, string> = {
   studio_payment_jurisdictions: "billing",
   studio_payment_settings: "billing",
   imported_treatment_memories: "overview",
+  client_profile_changes: "overview",
   treatment_images: "photos",
   appointment_settlements: "billing",
   manual_fee_charge_attempts: "billing",

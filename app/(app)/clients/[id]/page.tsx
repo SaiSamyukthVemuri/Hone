@@ -20,6 +20,7 @@ import { buildBeforeToday } from "@/lib/sessions/before-today";
 import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-memory";
 import { attachStructuredAreas } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { renderClientPortalChanges } from "./_profile/ClientPortalChanges";
 
 const BEFORE_TODAY_IMPORTED_CAP = 5;
 import {
@@ -261,6 +262,7 @@ export default async function ClientCheatSheetPage({
     noteDraftLoad,
     billingView,
     photosData,
+    portalChanges,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -323,6 +325,7 @@ export default async function ClientCheatSheetPage({
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
     loadBillingTabView({ activeTab, practitioner, studio, clientId: client.id, now: new Date(visitNowMs) }),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone }),
+    isOverview ? renderClientPortalChanges({ studioId: studio.id, clientId: client.id, timeZone: studio.timezone }) : null,
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -873,6 +876,7 @@ export default async function ClientCheatSheetPage({
 
             <ClientInformationPanel
               clientId={client.id}
+              portalChanges={portalChanges}
               email={client.email}
               phone={client.phone}
               address={client.address}

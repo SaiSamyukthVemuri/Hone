@@ -186,6 +186,7 @@ export function PublicBookForm({
   }, [clientType, visibleServices, serviceId]);
 
   useEffect(() => {
+    if (done || submitLockRef.current) return;
     if (clientType !== "new" || newClientBlocked || !serviceId || !weekStart || !consultationServices.some((s) => s.id === serviceId)) {
       setDays([]);
       setPicked(null);
@@ -216,7 +217,7 @@ export function PublicBookForm({
     return () => {
       cancelled = true;
     };
-  }, [slug, serviceId, weekStart, clientType, newClientBlocked, slotsRetry, consultationServices]);
+  }, [slug, serviceId, weekStart, clientType, newClientBlocked, slotsRetry, consultationServices, done]);
 
   useEffect(() => {
     setDateHistory([]);
@@ -315,10 +316,12 @@ export function PublicBookForm({
       let r: Awaited<ReturnType<typeof publicBookAppointmentAction>>;
       try {
         r = await publicBookAppointmentAction(fd);
-      } finally {
+      } catch (error) {
         submitLockRef.current = false;
+        throw error;
       }
       if (!r.ok) {
+        submitLockRef.current = false;
         if (r.code === "slot_taken") {
           setPicked(null);
           keepErrorOnRefetchRef.current = true;
