@@ -305,7 +305,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       )}
 
       {refundable.length > 0 && !unknown && collectionEnabled && (
-        <RefundForm key={refundable.map((payment) => payment.key).join(",")} received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null}
+        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null}
           onSubmit={async (v) => {
             setBusy(true);
             const fp = refundFingerprint({ paymentId: v.paymentId, cents: parseDollarsToCents(v.amount), kind: v.kind, reason: v.reason });
@@ -373,6 +373,13 @@ function RefundForm(props: {
   const [amount, setAmount] = useState("");
   const [kind, setKind] = useState<"price_reduction" | "payment_reversal">("payment_reversal");
   const [reason, setReason] = useState("");
+  if (picked !== paymentId) {
+    setOpen(false);
+    setPicked(paymentId);
+    setAmount("");
+    setKind("payment_reversal");
+    setReason("");
+  }
   if (props.received.length === 0) return null;
   const cents = parseDollarsToCents(amount);
   return (
