@@ -13,8 +13,8 @@ type IdentityResult =
   | { ok: true; identity: RecordedPaymentIdentity }
   | { ok: false; reason: "not_found" | "read_failed" };
 
-function identityReadFailed(error: unknown): IdentityResult {
-  console.error(JSON.stringify({ event: "recorded_payment_receipt_identity_read_failed", code: dbErrorCode(error) }));
+function identityReadFailed(code: string): IdentityResult {
+  console.error(JSON.stringify({ event: "recorded_payment_receipt_identity_read_failed", code }));
   return { ok: false, reason: "read_failed" };
 }
 
@@ -28,7 +28,7 @@ export async function readRecordedPaymentReceiptIdentity(studioId: string, clien
       supabase.from("studios").select("name, owner_email, postcare_contact_email").eq("id", studioId).maybeSingle(),
       readLegalIdentity(supabase, clientId),
     ]);
-    if (client.error || studio.error) return identityReadFailed(client.error ?? studio.error);
+    if (client.error || studio.error) return identityReadFailed(dbErrorCode(client.error ?? studio.error));
     if (!client.data || !studio.data) return { ok: false, reason: "not_found" };
     const clientFields = client.data as unknown as { name: string; preferred_name?: string | null };
     return {
@@ -41,7 +41,7 @@ export async function readRecordedPaymentReceiptIdentity(studioId: string, clien
       },
     };
   } catch (error) {
-    return identityReadFailed(error);
+    return identityReadFailed(dbErrorCode(error));
   }
 }
 

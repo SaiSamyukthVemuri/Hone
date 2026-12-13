@@ -242,6 +242,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/clients/[id]/receipts/[attemptId]/download/route.ts": {
     GET: "owner(self)",
   },
+  "app/(app)/clients/[id]/receipts/recorded/[source]/[paymentId]/download/route.ts": {
+    GET: "owner(self)",
+  },
   "app/(app)/clients/[id]/receipts/download/route.ts": {
     POST: "owner(self)",
   },

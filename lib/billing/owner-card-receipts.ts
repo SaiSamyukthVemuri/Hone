@@ -25,8 +25,8 @@ export type OwnerCardReceiptResult =
   | { ok: true; rows: ReceiptListRow[] }
   | { ok: false; reason: "not_authorized" | "read_failed" | "too_many" };
 
-function readFailed(error: unknown): OwnerCardReceiptResult {
-  console.error(JSON.stringify({ event: "owner_card_receipts_read_failed", code: dbErrorCode(error) }));
+function readFailed(code: string): OwnerCardReceiptResult {
+  console.error(JSON.stringify({ event: "owner_card_receipts_read_failed", code }));
   return { ok: false, reason: "read_failed" };
 }
 
@@ -68,7 +68,7 @@ export async function loadOwnerCardReceipts({ viewer, studioId, clientId, studio
 
     if (period.kind === "recent") {
       const { data, error } = await read().limit(RECEIPT_LIMIT);
-      return error || data === null ? readFailed(error) : { ok: true, rows: data };
+      return error || data === null ? readFailed(dbErrorCode(error)) : { ok: true, rows: data };
     }
 
     let expectedCount: number | null = null;
@@ -76,7 +76,7 @@ export async function loadOwnerCardReceipts({ viewer, studioId, clientId, studio
     const result = await fetchAllRows<ReceiptListRow>(async (from, to) => {
       const firstPage = from === 0;
       const { data, error, count } = await read(firstPage).range(from, to);
-      if (error || data === null) return { data: null, error: error ?? { message: "Receipt page missing" } };
+      if (error || data === null) return { data: null, error: { message: "Receipt page unavailable", code: dbErrorCode(error) } };
       if (firstPage) {
         if (count === null || (expectedCount !== null && expectedCount !== count)) {
           return { data: null, error: { message: "Receipt count unavailable or changed" } };
@@ -95,7 +95,7 @@ export async function loadOwnerCardReceipts({ viewer, studioId, clientId, studio
     });
     if (tooMany) return { ok: false, reason: "too_many" };
     if (!result.data || result.error || result.data.length !== expectedCount || new Set(result.data.map((row) => row.id)).size !== expectedCount) {
-      return readFailed(result.error);
+      return readFailed(dbErrorCode(result.error));
     }
     const rows = "startLocal" in period ? result.data.filter((row) => {
       const day = localDateString(new Date(row.charged_at), studioTimezone);
@@ -103,6 +103,6 @@ export async function loadOwnerCardReceipts({ viewer, studioId, clientId, studio
     }) : result.data;
     return { ok: true, rows };
   } catch (error) {
-    return readFailed(error);
+    return readFailed(dbErrorCode(error));
   }
 }

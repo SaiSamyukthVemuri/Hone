@@ -59,8 +59,8 @@ function isOwnerScope(scope: Scope): boolean {
   return scope.viewer.role === "owner" && isReceiptRouteId(scope.studioId) && isReceiptRouteId(scope.clientId);
 }
 
-function readFailed(error: unknown): FailedRead {
-  console.error(JSON.stringify({ event: "owner_recorded_payment_receipts_read_failed", code: dbErrorCode(error) }));
+function readFailed(code: string): FailedRead {
+  console.error(JSON.stringify({ event: "owner_recorded_payment_receipts_read_failed", code }));
   return { ok: false, reason: "read_failed" };
 }
 
@@ -143,7 +143,7 @@ async function readComplete<T extends { id: string }>(
   let tooMany = false;
   const { data, error } = await fetchAllRows(async (from, to) => {
     const page = await read(from, to);
-    if (page.error || !page.data) return { data: null, error: page.error ?? { message: "Receipt page missing" } };
+    if (page.error || !page.data) return { data: null, error: { message: "Receipt page unavailable", code: dbErrorCode(page.error) } };
     if (from === 0) {
       expectedCount = page.count;
       if (page.count === null || page.count > MAX_ROWS) {
@@ -155,7 +155,7 @@ async function readComplete<T extends { id: string }>(
   }, { pageSize: PAGE_SIZE, maxPages: Math.ceil(MAX_ROWS / PAGE_SIZE) + 1, rowKey: (row) => row.id });
   if (tooMany) return { ok: false, reason: "too_many" };
   return !data || error || data.length !== expectedCount || new Set(data.map((row) => row.id)).size !== expectedCount
-    ? readFailed(error)
+    ? readFailed(dbErrorCode(error))
     : { ok: true, rows: data };
 }
 
@@ -213,7 +213,7 @@ async function readRefunds(supabase: SignedInClient, studioId: string, payment: 
 
 async function readRecordedPayment(supabase: SignedInClient, scope: Scope, { source, id }: RecordedPaymentReference): Promise<PaymentRead> {
   const { data, error } = await paymentQuery(supabase, scope, source, { details: true }).eq("id", id).maybeSingle();
-  if (error) return readFailed(error);
+  if (error) return readFailed(dbErrorCode(error));
   if (!data) return { ok: false, reason: "not_found" };
   const row = data as unknown as PaymentRow & TaxRow & { bill?: BillRow; bill_id?: string };
   const summary = toSummary(scope, source, row);
@@ -268,7 +268,7 @@ export async function loadOwnerRecordedPaymentReceipt(
   try {
     return await readRecordedPayment(await createClient(), args, args.reference);
   } catch (error) {
-    return readFailed(error);
+    return readFailed(dbErrorCode(error));
   }
 }
 
@@ -298,7 +298,7 @@ export async function loadOwnerRecordedPaymentCollection(
     }
     return { ok: true, payments };
   } catch (error) {
-    return readFailed(error);
+    return readFailed(dbErrorCode(error));
   }
 }
 
@@ -326,7 +326,7 @@ export async function loadOwnerRecordedPaymentReceipts(
       };
       const result = period.kind === "recent"
         ? await read().limit(RECENT_LIMIT).overrideTypes<PaymentRow[], { merge: false }>().then(({ data, error }) => (
-          error || !data ? readFailed(error) : { ok: true as const, rows: data }
+          error || !data ? readFailed(dbErrorCode(error)) : { ok: true as const, rows: data }
         ))
         : await readComplete((from, to) => read(from === 0).range(from, to).overrideTypes<PaymentRow[], { merge: false }>());
       if (!result.ok) return result;
@@ -351,6 +351,6 @@ export async function loadOwnerRecordedPaymentReceipts(
       || b.id.localeCompare(a.id) || b.source.localeCompare(a.source));
     return { ok: true, rows: period.kind === "recent" ? rows.slice(0, RECENT_LIMIT) : rows };
   } catch (error) {
-    return readFailed(error);
+    return readFailed(dbErrorCode(error));
   }
 }
