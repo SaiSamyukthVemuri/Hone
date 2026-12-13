@@ -272,8 +272,8 @@ export function TreatmentImagesManager({
                 )}
                 <div className="mt-1">
                   <ContextTags
-                    scopeLabel={modal.scopeLabel}
-                    areaLabel={modal.areaLabel}
+                    scopeLabel={(modalPhoto ?? modal).scopeLabel}
+                    areaLabel={(modalPhoto ?? modal).areaLabel}
                   />
                 </div>
                 {modalPhoto?.details.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{modalPhoto.details.note}</p>}

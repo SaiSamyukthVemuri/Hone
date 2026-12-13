@@ -203,7 +203,7 @@ export async function uploadTreatmentImageAction(
     });
 
     const admin = createAdminClient();
-    const rawStage = String(formData.get("captureStage") ?? "");
+    const rawStage = formData.has("photoKind") ? "" : String(formData.get("captureStage") ?? "");
     const finish = async (imageId: string, recorded?: ExistingUpload): Promise<UploadImageResult> => {
       const alreadyLabelled = recorded?.capture_stage != null;
       const labelNotSaved = alreadyLabelled || hasDetails

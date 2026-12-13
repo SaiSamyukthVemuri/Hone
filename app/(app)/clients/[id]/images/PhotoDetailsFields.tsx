@@ -7,9 +7,13 @@ import { PHOTO_AREA_MAX_LENGTH, PHOTO_SIDES, PHOTO_TITLE_MAX_LENGTH, PHOTO_TYPES
 const FIELD = cx("w-full rounded-md border border-line-strong bg-surface px-2 py-1 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 const LABEL = "flex min-w-0 flex-col gap-1 text-xs font-medium text-fg-muted";
 
-export function PhotoDetailsFields({ value, onChange }: {
+export function PhotoDetailsFields({ value, onChange, uploadKind }: {
   value: PhotoDetails;
   onChange: (value: PhotoDetails) => void;
+  uploadKind?: {
+    value: PhotoDetails["kind"] | undefined;
+    onChange: (kind: PhotoDetails["kind"] | undefined) => void;
+  };
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -19,7 +23,13 @@ export function PhotoDetailsFields({ value, onChange }: {
       </label>
       <label className={LABEL}>
         Photo type
-        <select className={FIELD} value={value.kind} onChange={(e) => onChange({ ...value, kind: e.target.value as PhotoDetails["kind"] })}>
+        <select className={FIELD} value={uploadKind ? uploadKind.value ?? "attachment" : value.kind} onChange={(e) => {
+          const selection = e.target.value;
+          const kind = selection === "attachment" ? undefined : selection as PhotoDetails["kind"];
+          if (uploadKind) uploadKind.onChange(kind);
+          else if (kind !== undefined) onChange({ ...value, kind });
+        }}>
+          {uploadKind && <option value="attachment">Use batch label</option>}
           <option value="">Unlabelled</option>
           {Object.entries(PHOTO_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>

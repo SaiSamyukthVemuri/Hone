@@ -188,12 +188,18 @@ describe("0232 at upload: the panel choice", () => {
     expect(fieldset![2]).toContain("checked={captureStage === value}");
   });
   it("sends the stage only for a visit photo, and reports an unsaved label honestly", () => {
-    expect(mgr).toMatch(/if \(canLabelUpload && captureStage\) fd\.set\("captureStage", captureStage\);/);
+    expect(mgr).toContain('const batchStage = canLabelUpload ? captureStage : "";');
+    expect(mgr).toContain('if (details?.kind === undefined && batchStage) fd.set("captureStage", batchStage);');
     expect(readFileSync(join(ROOT, "lib/images/upload-batch.ts"), "utf8")).toMatch(/"label not saved; set it on the photo"/);
     expect(mgr).toMatch(/f\.note \? `✓ Uploaded \(\$\{f\.note\}\)` : "✓ Uploaded"/);
   });
 });
 describe("photo details from upload and edit", () => {
+  it.each(["before", "after"])("keeps explicit Unlabelled when the upload also sends a %s fallback", async (captureStage) => {
+    expect(await uploadTreatmentImageAction(uploadForm({ sessionId: SESSION, captureStage, photoKind: "" }))).toEqual({ ok: true });
+    expect(rpcCalls.map(({ name }) => name)).toEqual(["create_treatment_image_metadata"]);
+  });
+
   it("creates storage metadata and the individual photo's details in one command", async () => {
     expect(await uploadTreatmentImageAction(uploadForm({
       sessionId: SESSION, captureStage: "before", photoTitle: "  Cheek progress  ", photoKind: "after",

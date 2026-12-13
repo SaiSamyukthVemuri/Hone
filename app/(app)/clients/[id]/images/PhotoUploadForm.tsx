@@ -18,6 +18,7 @@ export type SessionAttachOption = {
 };
 
 type PhotoContextKind = "client" | "session" | "block";
+type UploadPhotoDetails = Omit<PhotoDetails, "kind"> & { kind?: PhotoDetails["kind"] };
 
 const CAPTURE_STAGE_SUMMARY = {
   before: "Labelled: Before treatment.",
@@ -55,7 +56,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   const [uploading, setUploading] = useState(false);
   const [fileResults, setFileResults] = useState<UploadFileResult[]>([]);
   const [retryPending, setRetryPending] = useState(false);
-  const [detailsByUpload, setDetailsByUpload] = useState<Record<string, PhotoDetails>>({});
+  const [detailsByUpload, setDetailsByUpload] = useState<Record<string, UploadPhotoDetails>>({});
 
   const hasSessions = sessionOptions.length > 0;
   const [contextKind, setContextKind] = useState<PhotoContextKind>("client");
@@ -108,15 +109,16 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
       upload: (file) => {
         const fd = new FormData();
         for (const [k, val] of Object.entries(context)) fd.set(k, val);
-        if (canLabelUpload && captureStage) fd.set("captureStage", captureStage);
         const details = detailsByUpload[file.uploadId];
+        const batchStage = canLabelUpload ? captureStage : "";
+        if (details?.kind === undefined && batchStage) fd.set("captureStage", batchStage);
         if (details) {
           fd.set("photoTitle", details.title);
           fd.set("photoNote", details.note);
           fd.set("photoArea", details.area);
           fd.set("photoSide", details.side);
           fd.set("photoTakenOn", details.takenOn);
-          fd.set("photoKind", details.kind || (canLabelUpload ? captureStage : ""));
+          if (details.kind !== undefined || batchStage) fd.set("photoKind", details.kind ?? batchStage);
         }
         fd.set("uploadId", file.uploadId);
         fd.set("file", file.file);
@@ -286,8 +288,18 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
                     <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium" aria-label={`Photo details for ${file.name}`}>Photo details</summary>
                     <fieldset disabled={uploading}>
                       <legend className="sr-only">Details for {file.name}</legend>
-                      <PhotoDetailsFields value={detailsByUpload[uploadId] ?? photoDetailsFromRow({})}
-                        onChange={(details) => setDetailsByUpload((current) => ({ ...current, [uploadId]: details }))} />
+                      <PhotoDetailsFields
+                        value={{ ...(detailsByUpload[uploadId] ?? photoDetailsFromRow({})), kind: detailsByUpload[uploadId]?.kind ?? "" }}
+                        onChange={(details) => setDetailsByUpload((current) => ({
+                          ...current, [uploadId]: { ...details, kind: current[uploadId]?.kind },
+                        }))}
+                        uploadKind={{
+                          value: detailsByUpload[uploadId]?.kind,
+                          onChange: (kind) => setDetailsByUpload((current) => ({
+                            ...current, [uploadId]: { ...(current[uploadId] ?? photoDetailsFromRow({})), kind },
+                          })),
+                        }}
+                      />
                     </fieldset>
                   </details>
                 </div>
