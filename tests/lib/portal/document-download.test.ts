@@ -53,3 +53,32 @@ it("paginates long answers",async()=>{
   const pdf=await formPdf([{text:"Réponse\n".repeat(90)}]);
   expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThan(1);
 });
+it("never lets a shared cache keep a document or a refusal",async()=>{
+  const cached = async (kind: string) => (await get(kind)).headers.get("Cache-Control");
+  for (const kind of ["intake","consent","receipt"]) expect(await cached(kind)).toBe("private, no-store");
+  mocks.auth.mockResolvedValue({ok:false});
+  expect(await cached("consent")).toBe("private, no-store");
+  mocks.auth.mockResolvedValue({ok:true,session:{studioId:"studio",clientId:"client"}});
+  mocks.query.mockRejectedValueOnce(new Error("read failed"));
+  const failed = await get("intake");
+  expect(failed.status).toBe(503);
+  expect(failed.headers.get("Cache-Control")).toBe("private, no-store");
+});
+it("downloads a signed consent only from the session's own studio and client",async()=>{
+  mocks.query.mockResolvedValue({data:{template_title_snapshot:"Treatment consent",template_body_snapshot:"Body",
+    template_version:2,response:"agree",response_label_snapshot:"I agree",signature_name:"Lee Example",signed_at:"2026-12-01T12:00:00Z"}});
+  const result = await get("consent");
+  expect(result.status).toBe(200);
+  expect(result.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(result.headers.get("Content-Disposition")).toMatch(/^attachment;/);
+  expect(mocks.from).toHaveBeenCalledWith("client_consent_signatures");
+  expect(mocks.eq.mock.calls).toEqual(expect.arrayContaining([["studio_id","studio"],["client_id","client"],["id",id]]));
+});
+it("only offers a submitted, undeleted intake",async()=>{
+  const filters = { in: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis() };
+  mocks.from.mockReturnValue({ select: vi.fn().mockReturnThis(), eq: mocks.eq.mockReturnThis(), ...filters, maybeSingle: mocks.query });
+  mocks.query.mockResolvedValue({data:{...intake,submitted_at:null}});
+  expect((await get("intake")).status).toBe(404);
+  expect(filters.in).toHaveBeenCalledWith("status",["submitted","reviewed"]);
+  expect(filters.is).toHaveBeenCalledWith("deleted_at",null);
+});
