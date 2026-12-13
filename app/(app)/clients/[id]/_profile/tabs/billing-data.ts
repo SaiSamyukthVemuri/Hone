@@ -11,7 +11,7 @@ import {
 import { documentVisitTone, SHORT_METHOD_LABEL, visitCollectedCents, type PillTone } from "@/lib/finance/statement-methods";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, PART_PAID_LABEL, STATEMENT_READ_UNAVAILABLE, VISIT_STATE_LABEL } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitStateLabel } from "@/lib/finance/statement-screen";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 
 type StatementArgs = Parameters<typeof loadOwnerClientStatement>[0];
@@ -104,7 +104,7 @@ export function billingViewFromStatement(
         localDate: v.localDate,
         dateLabel: formatLocalDate(v.localDate),
         method: methodText(v.lines),
-        status: v.state === "confirmed_unpaid" && (collected ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[v.state],
+        status: visitStateLabel(v.state, collected),
         tone: documentVisitTone(v.state),
         amount: recorded === null ? null : format(recorded),
       } satisfies BillingRow,
