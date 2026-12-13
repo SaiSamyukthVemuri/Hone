@@ -30,6 +30,7 @@ export function QuickImport({ template }: { template: string }) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [identityReviewConfirmed, setIdentityReviewConfirmed] = useState(false);
   const [isPending, startTransition] = useTransition();
   useUnsavedChangesGuard("quick-import", text.trim() !== "" && summary === null);
 
@@ -38,11 +39,13 @@ export function QuickImport({ template }: { template: string }) {
     setPreview(null);
     setSummary(null);
     setError(null);
+    setIdentityReviewConfirmed(false);
   }
 
   function onPreview() {
     setError(null);
     setSummary(null);
+    setIdentityReviewConfirmed(false);
     startTransition(async () => {
       const res = await previewImportAction(text);
       if (res.ok) setPreview(res.preview);
@@ -56,7 +59,7 @@ export function QuickImport({ template }: { template: string }) {
   function onConfirm() {
     setError(null);
     startTransition(async () => {
-      const res = await confirmImportAction(text, sourceType);
+      const res = await confirmImportAction(text, sourceType, identityReviewConfirmed ? preview?.identityReviewToken ?? undefined : undefined);
       if (res.ok) {
         setSummary(res.summary);
         setPreview(null);
@@ -123,7 +126,11 @@ export function QuickImport({ template }: { template: string }) {
         <textarea
           id="import-text"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setPreview(null);
+            setIdentityReviewConfirmed(false);
+          }}
           rows={10}
           spellCheck={false}
           placeholder="Paste rows from Google Sheets, Excel, or a CSV/TSV file (include the header row)…"
@@ -140,6 +147,12 @@ export function QuickImport({ template }: { template: string }) {
         </div>
       ) : null}
 
+      {preview?.identityReviewToken && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={identityReviewConfirmed} onChange={(e) => setIdentityReviewConfirmed(e.target.checked)} />
+          <span>I reviewed the possible duplicates. Each group belongs to one person and will import as a separate client record.</span>
+        </label>
+      )}
       <div className="flex flex-wrap gap-3">
         <Button
           onClick={onPreview}
@@ -153,7 +166,7 @@ export function QuickImport({ template }: { template: string }) {
           <Button
             variant="primary"
             onClick={onConfirm}
-            disabled={preview.readyGroups + preview.warningGroups === 0}
+            disabled={preview.readyGroups + preview.warningGroups === 0 || Boolean(preview.identityReviewToken && !identityReviewConfirmed)}
             pending={isPending}
             busyLabel="Importing…"
           >

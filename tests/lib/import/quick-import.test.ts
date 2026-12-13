@@ -160,9 +160,9 @@ describe("existing-client duplicate detection (create-only, never overwrite)", (
     expect(plan.groups[0].duplicateOf?.id).toBe("c-email");
     expect(plan.duplicateGroups).toBe(1);
   });
-  it("skips a confident phone duplicate by default", () => {
+  it("requires owner review for a same-name phone match without email", () => {
     const plan = planFor("client_name,phone\nJordan L,(555) 010-0\n");
-    expect(plan.groups[0].action).toBe("skip_duplicate");
+    expect(plan.groups[0]).toMatchObject({ action: "warning", needsIdentityReview: true });
     expect(plan.groups[0].duplicateOf?.reason).toMatch(/phone/i);
   });
   it("skips a confident name+DOB duplicate by default", () => {
@@ -228,13 +228,13 @@ describe("imported_treatment_memories mapping", () => {
   });
 });
 describe("client identity key is the single source of truth for matching", () => {
-  it("prioritizes email > phone > name+DOB > name", () => {
+  it("prioritizes email, then uses a composite identity instead of a bare phone", () => {
     expect(
       clientIdentityKey({ email: "a@x.com", phone: "555", name: "maya", dateOfBirth: "1990-01-01" }),
     ).toBe("email:a@x.com");
     expect(
       clientIdentityKey({ email: "", phone: "555", name: "maya", dateOfBirth: "1990-01-01" }),
-    ).toBe("phone:555");
+    ).toBe('namephone:["maya","555","1990-01-01"]');
     expect(
       clientIdentityKey({ email: "", phone: "", name: "maya", dateOfBirth: "1990-01-01" }),
     ).toBe("namedob:maya|1990-01-01");
@@ -260,12 +260,11 @@ describe("client identity key is the single source of truth for matching", () =>
       expect(recomputed).toBe(g.key);
     }
   });
-  it("warns when different names share one contact detail (shared-landline guard)", () => {
+  it("keeps different names with the same phone in separate client groups", () => {
     const { groups } = groupRows(
       parseImportText("client_name,phone\nCat A,555-1234\nDog B,(555) 1234").rows,
     );
-    expect(groups).toHaveLength(1);
-    expect(groups[0].warnings.join(" ")).toMatch(/different names share/i);
+    expect(groups.map(group => group.fullName)).toEqual(["Cat A", "Dog B"]);
   });
 });
 describe("safe wording in the pure module", () => {

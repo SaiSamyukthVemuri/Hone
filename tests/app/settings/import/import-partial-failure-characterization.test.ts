@@ -37,13 +37,17 @@ vi.mock("@/lib/supabase/server", () => ({
         insert: (v: Row | Row[]) => {
           op = "insert";
           const list = Array.isArray(v) ? v : [v];
+          if (table === "import_batches" && list.some(row => row.id && rows.some(existing => existing.id === row.id))) {
+            (chain as { _err?: unknown })._err = { code: "23505" };
+            return chain;
+          }
           if (table === "imported_treatment_memories" && db.memoryFailures > 0) {
             db.memoryFailures -= 1;
             inserted = [];
             (chain as { _err?: unknown })._err = { code: "XX000" };
             return chain;
           }
-          inserted = list.map((r) => ({ ...r, id: `id${db.next++}` }));
+          inserted = list.map((r) => ({ ...r, id: r.id ?? `id${db.next++}` }));
           rows.push(...inserted);
           return chain;
         },
@@ -56,7 +60,7 @@ vi.mock("@/lib/supabase/server", () => ({
           }
           return chain;
         },
-        single: () => Promise.resolve({ data: inserted[0] ?? null, error: null }),
+        single: () => Promise.resolve({ data: inserted[0] ?? null, error: (chain as { _err?: unknown })._err ?? null }),
         then: (f: (v: unknown) => unknown, r?: (e: unknown) => unknown) =>
           Promise.resolve(
             op === "select"
@@ -72,6 +76,32 @@ const CSV = "client_name,email,treatment_area\nSynthetic One,one@example.test,Up
 const reset = () => Object.assign(db, { clients: [], batches: [], memories: [], memoryFailures: 0, batchCompleteFails: false, batchCompleteZeroRows: false, next: 1 });
 beforeEach(() => reset());
 describe("confirmImportAction on partial failure (today's behaviour)", () => {
+  it("requires explicit review of a phone match and does not replay accepted clinical history", async () => {
+    const text = "client_name,phone,treatment_area\nJordan Lee,416-555-0100,Chin\nRory Lee,416-555-0100,Upper lip";
+    db.clients.push({ id: "jordan", name: "Jordan Lee", phone: "+1 (416) 555-0100", email: null, date_of_birth: null });
+    const { previewImportAction, confirmImportAction } = await import("@/app/(app)/settings/import/actions");
+    const preview = await previewImportAction(text);
+    expect(preview.ok).toBe(true);
+    if (!preview.ok) throw new Error("Could not preview the import");
+    const token = preview.preview.identityReviewToken;
+    expect(token).toMatch(/^[a-f0-9]{64}$/);
+    expect(await confirmImportAction(text, "other")).toMatchObject({ ok: false });
+    expect(db.batches).toHaveLength(0);
+    expect(db.memories).toHaveLength(0);
+
+    const sameSubmission = await Promise.all([
+      confirmImportAction(text, "other", token ?? undefined),
+      confirmImportAction(text, "other", token ?? undefined),
+    ]);
+    expect(sameSubmission.filter(result => result.ok)).toHaveLength(1);
+    const imported = db.clients.slice(1);
+    expect(imported.map(client => client.name)).toEqual(["Jordan Lee", "Rory Lee"]);
+    expect(db.memories.map(memory => memory.client_id)).toEqual(imported.map(client => client.id));
+    expect(await confirmImportAction(text, "other", token ?? undefined)).toMatchObject({ ok: false });
+    expect(db.batches).toHaveLength(1);
+    expect(db.memories).toHaveLength(2);
+  });
+
   it("a happy import creates the clients, their memories, and marks the batch completed", async () => {
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
     const r = await confirmImportAction(CSV, "other");

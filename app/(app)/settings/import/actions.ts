@@ -1,15 +1,16 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { normalizePhoneForMatch } from "@/lib/sms/phone";
 import {
   buildImportPlan,
   clientIdentityKey,
   normalizeEmail,
   normalizeName,
-  normalizePhone,
   parseImportText,
   toClientInsertFields,
   toMemoryInsertFields,
@@ -45,6 +46,7 @@ export type PreviewSummary = {
   treatmentAreas: string[];
   capped: boolean;
   totalDataRows: number;
+  identityReviewToken: string | null;
   groups: PreviewGroup[];
 };
 
@@ -104,7 +106,24 @@ async function loadExistingClients(
   return (data ?? []) as ExistingClient[];
 }
 
-function toPreview(plan: ReturnType<typeof buildImportPlan>): PreviewSummary {
+function identityReviewToken(text: string, groups: PlannedGroup[], existing: ExistingClient[]): string | null {
+  const ambiguous = groups.filter((group) => group.needsIdentityReview);
+  if (ambiguous.length === 0) return null;
+  const matches = ambiguous.map(({ key, group }) => [key, existing
+    .filter(client => normalizeName(client.name) === group.normalizedName && normalizePhoneForMatch(client.phone) === group.phone)
+    .map(client => client.id)
+    .sort()]);
+  return createHash("sha256")
+    .update(JSON.stringify([text, matches]))
+    .digest("hex");
+}
+
+function identityReviewBatchId(studioId: string, token: string): string {
+  const hash = createHash("sha256").update(`${studioId}:${token}`).digest("hex");
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
+function toPreview(plan: ReturnType<typeof buildImportPlan>, token: string | null): PreviewSummary {
   return {
     totalSourceRows: plan.totalSourceRows,
     groupedClients: plan.groupedClients,
@@ -118,6 +137,7 @@ function toPreview(plan: ReturnType<typeof buildImportPlan>): PreviewSummary {
     treatmentAreas: plan.treatmentAreas,
     capped: plan.capped,
     totalDataRows: plan.totalDataRows,
+    identityReviewToken: token,
     groups: plan.groups.map((g) => ({
       fullName: g.fullName,
       action: g.action,
@@ -142,7 +162,7 @@ export async function previewImportAction(text: string): Promise<PreviewResult> 
   }
   const existing = await loadExistingClients(gate.ctx.studioId);
   const plan = buildImportPlan(parsed, existing);
-  return { ok: true, preview: toPreview(plan) };
+  return { ok: true, preview: toPreview(plan, identityReviewToken(text, plan.groups, existing)) };
 }
 
 function clientSignature(c: {
@@ -153,7 +173,7 @@ function clientSignature(c: {
 }): string {
   return clientIdentityKey({
     email: normalizeEmail(c.email),
-    phone: normalizePhone(c.phone),
+    phone: normalizePhoneForMatch(c.phone),
     name: normalizeName(c.name),
     dateOfBirth: c.date_of_birth,
   });
@@ -162,6 +182,7 @@ function clientSignature(c: {
 export async function confirmImportAction(
   text: string,
   sourceTypeRaw: string,
+  confirmedIdentityReview?: string,
 ): Promise<ConfirmResult> {
   const gate = await ownerContext();
   if ("error" in gate) return { ok: false, error: gate.error };
@@ -179,6 +200,10 @@ export async function confirmImportAction(
   }
   const existing = await loadExistingClients(ctx.studioId);
   const plan = buildImportPlan(parsed, existing);
+  const requiredReview = identityReviewToken(text, plan.groups, existing);
+  if (requiredReview && confirmedIdentityReview !== requiredReview) {
+    return { ok: false, error: "Preview the import again and confirm the possible duplicate clients before importing." };
+  }
 
   const toCreate = plan.groups.filter((g) => g.action !== "skip_duplicate");
   const duplicatesSkipped = plan.duplicateGroups;
@@ -196,6 +221,7 @@ export async function confirmImportAction(
   const { data: batch, error: batchErr } = await supabase
     .from("import_batches")
     .insert({
+      ...(requiredReview ? { id: identityReviewBatchId(ctx.studioId, requiredReview) } : {}),
       studio_id: ctx.studioId,
       source_type: sourceType,
       source_label: "CSV/TSV import",
@@ -205,6 +231,9 @@ export async function confirmImportAction(
     .select("id")
     .single();
   if (batchErr || !batch) {
+    if (requiredReview && batchErr?.code === "23505") {
+      return { ok: false, error: "This reviewed import has already started. Check the existing import before trying again." };
+    }
     return { ok: false, error: "Could not start the import. Please try again." };
   }
   const batchId = batch.id as string;
