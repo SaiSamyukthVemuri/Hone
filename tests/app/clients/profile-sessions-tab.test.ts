@@ -102,6 +102,14 @@ describe("client treatment timeline", () => {
     for (const cls of times) expect(cls.split(" ")).toContain("whitespace-nowrap");
   });
 
+  it("keeps the timeline links compact for a fine pointer and tappable on touch", () => {
+    const links = [...html().matchAll(/<a [^>]*class="([^"]*)"[^>]*>(Open appointment|Open chart|Resume chart|Chart session|View receipt|2 photos)<\/a>/g)];
+    expect(new Set(links.map((link) => link[2]))).toEqual(new Set(["Open appointment", "Open chart", "Resume chart", "Chart session", "View receipt", "2 photos"]));
+    for (const [, classes, label] of links) {
+      expect(classes?.split(" "), label).toEqual(expect.arrayContaining(["min-h-[44px]", "pointer-fine:min-h-8", "focus-visible:ring-2"]));
+    }
+  });
+
   it("renders stored clinical facts and keeps historical entry drill-down available", () => {
     const markup = html();
     for (const value of [
