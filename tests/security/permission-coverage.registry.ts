@@ -509,6 +509,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/materialize-recurring-breaks/route.ts": {
     GET: "not_staff(cron)+admin",
   },
+  "app/api/cron/drain-profile-photo-deletions/route.ts": {
+    GET: "not_staff(cron)",
+  },
   "app/api/cron/lead-alerts/route.ts": {
     GET: "not_staff(cron)",
   },

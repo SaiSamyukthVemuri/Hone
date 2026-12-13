@@ -50,9 +50,18 @@ export async function photoResponse(path?: string | null) {
 export async function drainProfilePhotos() {
   const db = createAdminClient();
   const { data, error } = await db.rpc("pending_client_id_photo_object_deletions", { p_limit: 10 });
-  if (error || !data) return;
+  if (error || !data) return { ok: false };
+  let deleted = 0;
+  let failed = 0;
   for (const { storage_path: path } of data) {
     const { error: deletion } = await db.storage.from(PHOTO_BUCKET).remove([path]);
-    if (!deletion) await db.rpc("ack_client_id_photo_object_deletion", { p_storage_path: path });
+    if (deletion) {
+      failed += 1;
+      continue;
+    }
+    const ack = await db.rpc("ack_client_id_photo_object_deletion", { p_storage_path: path });
+    if (ack.error || ack.data !== true) failed += 1;
+    else deleted += 1;
   }
+  return { ok: failed === 0, deleted, failed };
 }

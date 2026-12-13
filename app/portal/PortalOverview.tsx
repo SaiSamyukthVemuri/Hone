@@ -22,6 +22,7 @@ export type OverviewProps = WelcomeProps & {
   paymentSummary?: string;
   unreadCount: number;
   hasTasks: boolean;
+  hasCardTask?: boolean;
   hasPayment: boolean;
   canBook: boolean | null;
   visitBookingHref?: string | null;
@@ -184,7 +185,7 @@ export function PortalOverview(props: OverviewProps) {
         if (id === "tasks") {
           if (!hasTasks && !props.intakeStatus) return null;
           const formsUnavailable = signedFormsCount === null;
-          const actionNeeded = formsDue > 0 || props.intakeStatus === "outstanding";
+          const actionNeeded = formsDue > 0 || props.intakeStatus === "outstanding" || props.hasCardTask || unreadCount > 0;
           const settled = !actionNeeded && props.intakeStatus === "complete" && !formsUnavailable;
           const reviewForms = !formsUnavailable && formsDue > 0;
           const formsDetail = formsUnavailable
@@ -204,6 +205,9 @@ export function PortalOverview(props: OverviewProps) {
                 action={<PortalAction href="/portal?view=records" preview={preview}>{props.intakeStatus === "outstanding" ? "Complete" : "View"}</PortalAction>} />}
               <TaskRow task="forms" icon="shield" title="Treatment forms" detail={formsDetail}
                 action={<PortalAction href={reviewForms || formsUnavailable ? "/portal?view=records#portal-tasks" : "/portal?view=records"} preview={preview}>{reviewForms ? "Review forms" : "View forms"}</PortalAction>} />
+              {props.hasCardTask && <TaskRow task="card" icon="card" title="Payment setup"
+                detail="Review what the studio needs before your visit."
+                action={<PortalAction href="/portal?view=records#portal-tasks" preview={preview}>Review payment setup</PortalAction>} />}
               {unreadCount > 0 && <TaskRow task="messages" icon="message" title="Messages"
                 detail={`${unreadCount} unread ${unreadCount === 1 ? "message" : "messages"}`}
                 action={<PortalAction href="/portal?view=records#portal-tasks" preview={preview}>View</PortalAction>} />}

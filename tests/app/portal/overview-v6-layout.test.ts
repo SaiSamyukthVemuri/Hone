@@ -29,6 +29,20 @@ describe("V6 'Before your visit' list", () => {
     expect(html).toMatch(/<a[^>]*>Review forms/);
   });
 
+  it("keeps outstanding card setup actionable after forms and intake are complete", () => {
+    const html = render({ hasTasks: true, hasCardTask: true });
+    expect(html).toContain("Action needed");
+    expect(html).not.toContain("Up to date");
+    expect(html).toMatch(/data-task="card"[\s\S]*href="\/portal\?view=records#portal-tasks"/);
+  });
+
+  it("keeps unreviewed messages actionable after forms and intake are complete", () => {
+    const html = render({ hasTasks: true, unreadCount: 1 });
+    expect(html).toContain("Action needed");
+    expect(html).not.toContain("Up to date");
+    expect(html).toContain("1 unread message");
+  });
+
   it("shows no status tag when the intake could not be checked", () => {
     const html = render({ intakeStatus: "unavailable" });
     expect(html).not.toContain("Up to date");
