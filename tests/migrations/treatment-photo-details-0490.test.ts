@@ -12,16 +12,24 @@ describe("photo details migration", () => {
   });
 
   it("uses existing storage and actor authority without editing attachment or consent state", () => {
-    expect(up).toContain("public.treatment_image_actor(v_studio)");
+    expect(up).toContain("public.treatment_image_actor(t.studio_id)");
     expect(up).toContain("public.create_treatment_image_metadata(p_id, p_client_id, p_session_id, p_session_block_id");
     expect(up).toContain("s.record_status is distinct from 'finalized' and s.record_status is distinct from 'void'");
     expect(up).not.toMatch(/set (?:session_id|session_block_id|storage_\w+)|photo_consent/);
-    expect(up.match(/from public, anon, authenticated, service_role;/g)).toHaveLength(2);
-    expect(up.match(/^grant .* to authenticated;$/gm)).toHaveLength(2);
+    expect(up.match(/from public, anon, authenticated, service_role;/g)).toHaveLength(3);
+    expect(up.match(/^grant .* to authenticated;$/gm)).toHaveLength(3);
+  });
+
+  it("stores archived photo edits in the private gallery relation before the live-photo update", () => {
+    expect(up).toMatch(/if v_record_status in \('finalized', 'void'\) then\s*insert into public\.treatment_photo_gallery_details[\s\S]*?return p_image_id;\s*end if;\s*update public\.treatment_images/);
+    expect(up).toContain("grant select on public.treatment_photo_gallery_details to authenticated;");
+    expect(up).toContain("and public.is_studio_member(t.studio_id)");
+    expect(up).not.toMatch(/grant (?:insert|update|delete).*treatment_photo_gallery_details/);
   });
 
   it("refuses to roll back the schema once doing so would lose stored details", () => {
     expect(down.indexOf("lock table public.treatment_images")).toBeLessThan(down.indexOf("if exists"));
     expect(down.indexOf("raise exception '0490 rollback")).toBeLessThan(down.indexOf("drop column photo_title"));
+    expect(down).toContain("or exists (select 1 from public.treatment_photo_gallery_details) then");
   });
 });

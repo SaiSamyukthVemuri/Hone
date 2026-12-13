@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { photoAreaDescription, photoDetailsArgs, photoDetailsFromRow } from "@/app/(app)/clients/[id]/images/photo-details";
+import { photoAreaDescription, photoDetailsArgs, photoDetailsFromRow, photoPresentationDetails } from "@/app/(app)/clients/[id]/images/photo-details";
 
 const empty = photoDetailsFromRow({});
 
@@ -24,5 +24,20 @@ describe("photo details", () => {
     expect(photoAreaDescription({ ...empty, side: "left" }, "Cheek")).toBe("Cheek · Left");
     expect(photoAreaDescription({ ...empty, area: "Upper lip", side: "bilateral" }, "Cheek")).toBe("Upper lip · Both sides");
     expect(photoAreaDescription(empty, "Cheek")).toBe("Cheek");
+  });
+
+  it("keeps historical chart details separate from new gallery annotations", () => {
+    const original = { capture_stage: "before" as const, practitioner_note: "Original chart note", photo_title: "Original title" };
+    const firstEdit = photoPresentationDetails(original, "finalized");
+    expect(firstEdit.history).toEqual({ annotation: empty, note: "Original chart note", stage: "before" });
+    expect(firstEdit.details).toMatchObject({ title: "Original title", kind: "before", note: "" });
+
+    const saved = photoPresentationDetails({ ...original, treatment_photo_gallery_details: [{
+      photo_title: "Gallery title", gallery_note: "New gallery note\nSecond line", gallery_stage: "other",
+    }] }, "void");
+    expect(saved.details).toMatchObject({ title: "Gallery title", note: "New gallery note\nSecond line", kind: "other" });
+    expect(saved.history).toMatchObject({ note: "Original chart note", stage: "before" });
+    expect(photoPresentationDetails(original, "draft").history).toBeNull();
+    expect(photoPresentationDetails(original, "draft").details.note).toBe("Original chart note");
   });
 });

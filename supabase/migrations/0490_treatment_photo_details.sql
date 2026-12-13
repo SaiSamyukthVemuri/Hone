@@ -9,6 +9,27 @@ alter table public.treatment_images
   add column photo_taken_on date,
   add column gallery_stage text check (gallery_stage in ('before', 'after', 'other'));
 
+create table public.treatment_photo_gallery_details (
+  image_id uuid primary key references public.treatment_images(id) on delete cascade,
+  photo_title text check (length(photo_title) between 1 and 120),
+  gallery_note text check (length(gallery_note) between 1 and 1000),
+  photo_area text check (length(photo_area) between 1 and 80),
+  photo_side text check (photo_side in ('left', 'right', 'bilateral', 'center', 'n/a')),
+  photo_taken_on date,
+  gallery_stage text check (gallery_stage in ('before', 'after', 'other'))
+);
+
+alter table public.treatment_photo_gallery_details enable row level security;
+revoke all on public.treatment_photo_gallery_details from public, anon, authenticated, service_role;
+grant select on public.treatment_photo_gallery_details to authenticated;
+create policy "Practitioners read their studio photo annotations"
+  on public.treatment_photo_gallery_details for select to authenticated
+  using (exists (
+    select 1 from public.treatment_images t
+     where t.id = treatment_photo_gallery_details.image_id and t.deleted_at is null
+       and public.is_studio_member(t.studio_id)
+  ));
+
 create function public.set_treatment_image_details(
   p_image_id uuid, p_client_id uuid, p_title text, p_note text, p_area text,
   p_side text, p_taken_on date, p_kind text
@@ -17,12 +38,16 @@ language plpgsql security definer set search_path = ''
 as $$
 declare
   v_studio uuid;
+  v_record_status text;
   v_id uuid;
 begin
-  select t.studio_id into v_studio
+  select t.studio_id, s.record_status into v_studio, v_record_status
     from public.treatment_images t
-   where t.id = p_image_id and t.client_id = p_client_id and t.deleted_at is null;
-  if v_studio is null or not exists (select 1 from public.treatment_image_actor(v_studio)) then
+    left join public.sessions s on s.id = t.session_id and s.studio_id = t.studio_id and s.client_id = t.client_id
+   where t.id = p_image_id and t.client_id = p_client_id and t.deleted_at is null
+     and exists (select 1 from public.treatment_image_actor(t.studio_id))
+   for update of t;
+  if not found then
     return null;
   end if;
   if length(nullif(btrim(p_note), '')) > 1000 then
@@ -30,6 +55,23 @@ begin
   end if;
   if p_kind is not null and p_kind not in ('before', 'after', 'other') then
     raise exception 'Invalid photo type.' using errcode = 'check_violation';
+  end if;
+
+  -- The archived chart remains read-only. Only the gallery may store an annotation for its photo.
+  if v_record_status in ('finalized', 'void') then
+    insert into public.treatment_photo_gallery_details (
+      image_id, photo_title, gallery_note, photo_area, photo_side, photo_taken_on, gallery_stage
+    ) values (
+      p_image_id, nullif(btrim(p_title), ''), nullif(btrim(p_note), ''),
+      nullif(btrim(p_area), ''), p_side, p_taken_on, p_kind
+    ) on conflict (image_id) do update
+      set photo_title = excluded.photo_title,
+          gallery_note = excluded.gallery_note,
+          photo_area = excluded.photo_area,
+          photo_side = excluded.photo_side,
+          photo_taken_on = excluded.photo_taken_on,
+          gallery_stage = excluded.gallery_stage;
+    return p_image_id;
   end if;
 
   update public.treatment_images t

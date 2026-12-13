@@ -23,7 +23,7 @@ import { PhotoUploadForm, photoSessionDateLabel, type SessionAttachOption } from
 import { GridPhoto } from "./GridPhoto";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import { PhotoDetailsEditor } from "./PhotoDetailsEditor";
-import { PHOTO_TYPES, type PhotoDetails } from "./photo-details";
+import { PHOTO_TYPES, type HistoricalPhotoDetails, type PhotoDetails } from "./photo-details";
 
 type Row = {
   id: string;
@@ -38,6 +38,7 @@ type Row = {
   areaLabel: string | null;
   note: string | null;
   details: PhotoDetails;
+  history: HistoricalPhotoDetails | null;
 };
 
 function CapturedPhotoDetails({ details }: { details: PhotoDetails }) {
@@ -196,11 +197,13 @@ export function TreatmentImagesManager({
                   scopeLabel={img.scopeLabel}
                   areaLabel={img.areaLabel}
                 />
-                <PhotoNoteEditor
+                {img.history ? (
+                  img.note && <p className="whitespace-pre-wrap break-words text-xs text-fg-muted">{img.note}</p>
+                ) : <PhotoNoteEditor
                   imageId={img.id}
                   clientId={clientId}
                   note={img.note}
-                />
+                />}
                 {portraitEnabled && <PortraitControl clientId={clientId} imageId={img.id} clientScope={img.clientScope} isPortrait={img.id === portraitImageId} />}
                 <CaptureStageControl clientId={clientId} imageId={img.id} visitPhoto={img.visitPhoto} stage={img.captureStage} />
                 <div className="flex gap-3 text-xs">
@@ -212,7 +215,7 @@ export function TreatmentImagesManager({
                   >
                     View larger
                   </Button>
-                  <Button
+                  {!img.history && <Button
                     variant="quiet"
                     size="sm"
                     onClick={() => onArchive(img.id)}
@@ -221,7 +224,7 @@ export function TreatmentImagesManager({
                     className="underline"
                   >
                     Archive
-                  </Button>
+                  </Button>}
                 </div>
               </div>
             );
@@ -273,8 +276,10 @@ export function TreatmentImagesManager({
                     areaLabel={modal.areaLabel}
                   />
                 </div>
-                {modalPhoto?.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{modalPhoto.note}</p>}
-                {modalPhoto && (modalPhoto.clientScope || modalPhoto.visitPhoto) && <PhotoDetailsEditor imageId={modalPhoto.id} clientId={clientId} details={modalPhoto.details} />}
+                {modalPhoto?.details.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{modalPhoto.details.note}</p>}
+                {modalPhoto && (modalPhoto.clientScope || modalPhoto.visitPhoto || modalPhoto.history) && (
+                  <PhotoDetailsEditor imageId={modalPhoto.id} clientId={clientId} details={modalPhoto.details} history={modalPhoto.history} />
+                )}
                 {modalPhoto && (
                   <CaptureStageControl
                     clientId={clientId}

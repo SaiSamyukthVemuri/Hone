@@ -212,6 +212,42 @@ describe("0232: privilege matrix", () => {
     });
   });
 });
+describe("0490: gallery annotations on archived session photos", () => {
+  const annotate = `select public.set_treatment_image_details($1,$2,'Gallery view',$3,'Cheek','left','2026-11-17','other') id`;
+  const gallery = `select photo_title, gallery_note, gallery_stage, photo_taken_on::text
+    from public.treatment_photo_gallery_details where image_id = $1`;
+
+  it.each(["finalized", "void"] as const)("keeps the %s photo and session byte-for-byte unchanged", async (status) => {
+    const visit = await seedSession(A);
+    const img = await image(A, A.clientId, { sessionId: visit.sessionId, blockId: visit.blockId });
+    await userQuery(A.userId, NOTE, [img, A.clientId, "Original clinical note"]);
+    await userQuery(A.userId, STAGE, [img, A.clientId, "before"]);
+    await seedLegacyRecordStatus(visit.sessionId, status);
+
+    const original = () => adminQuery(`select to_jsonb(t) photo, to_jsonb(s) chart from public.treatment_images t
+      join public.sessions s on s.id = t.session_id where t.id = $1`, [img]).then((result) => result.rows[0]);
+    const before = await original();
+    expect(before).toMatchObject({ photo: { practitioner_note: "Original clinical note", capture_stage: "before",
+      session_id: visit.sessionId, session_block_id: visit.blockId }, chart: { record_status: status } });
+
+    const practitioner = await seedMember(A, "archived-photo-gallery");
+    expect((await userQuery(practitioner.userId, annotate, [img, A.clientId, "Gallery note\nNew line"])).rows[0].id).toBe(img);
+    expect((await userQuery(A.userId, gallery, [img])).rows).toEqual([{ photo_title: "Gallery view", gallery_note: "Gallery note\nNew line",
+      gallery_stage: "other", photo_taken_on: "2026-11-17" }]);
+    expect((await userQuery(B.userId, gallery, [img])).rows).toEqual([]);
+    expect((await userQuery(B.userId, annotate, [img, A.clientId, "Wrong studio"])).rows[0].id).toBeNull();
+    expect((await userQuery(A.userId, annotate, [img, otherClientInA, "Wrong client"])).rows[0].id).toBeNull();
+    await adminQuery(`update public.practitioners set active = false where id = $1`, [practitioner.practitionerId]);
+    expect((await userQuery(practitioner.userId, gallery, [img])).rows).toEqual([]);
+    expect((await userQuery(practitioner.userId, annotate, [img, A.clientId, "Inactive"])).rows[0].id).toBeNull();
+
+    await expect(userQuery(A.userId, `update public.treatment_photo_gallery_details set gallery_note = 'Direct write' where image_id = $1`, [img]))
+      .rejects.toMatchObject({ code: INSUFFICIENT_PRIVILEGE });
+    expect((await userQuery(A.userId, annotate, [img, A.clientId, "Edited gallery note"])).rows[0].id).toBe(img);
+    expect((await userQuery(A.userId, gallery, [img])).rows[0].gallery_note).toBe("Edited gallery note");
+    expect(await original()).toEqual(before);
+  });
+});
 describe("0232: direct INSERT cannot retain a label without a visit", () => {
   for (const role of ["postgres", "service_role"] as const) {
     for (const stage of ["before", "after"] as const) {

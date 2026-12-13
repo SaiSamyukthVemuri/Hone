@@ -357,7 +357,7 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
                 Session on {open.sessionDateLabel}
               </PendingLink>
             )}
-            {open.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{open.note}</p>}
+            {open.details.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{open.details.note}</p>}
             <PhotoManagementControls
               key={open.id}
               clientId={clientId}

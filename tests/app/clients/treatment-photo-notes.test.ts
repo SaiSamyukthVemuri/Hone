@@ -67,7 +67,8 @@ describe("types + query carry practitioner_note (read-only)", () => {
   });
   it("the image query selects practitioner_note and maps it to row.note", () => {
     expect(PAGE).toMatch(/practitioner_note,/);
-    expect(PAGE).toMatch(/note: m\.practitioner_note \?\? null/);
+    expect(PAGE).toMatch(/photoPresentationDetails\(m, session\?\.record_status\)/);
+    expect(PAGE).toMatch(/note: details\.note \|\| history\?\.note \|\| null/);
   });
 });
 describe("note UI on card + modal", () => {

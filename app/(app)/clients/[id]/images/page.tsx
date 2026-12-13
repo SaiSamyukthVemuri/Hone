@@ -25,7 +25,7 @@ import { getPhotoConsentStateForClient } from "@/lib/consent/queries";
 import { photoConsentSummary } from "@/lib/consent/signed-record";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
-import { photoAreaDescription, photoDetailsFromRow, type PhotoDetailsRow } from "./photo-details";
+import { photoAreaDescription, photoPresentationDetails, type PhotoDetailsRow } from "./photo-details";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +53,7 @@ export default async function ClientImagesPage({
   const { data: images, error: imgErr } = await supabase
     .from("treatment_images")
     .select(
-      "id, original_filename, created_at, storage_bucket, storage_path, session_id, session_block_id, practitioner_note, capture_stage, photo_title, photo_area, photo_side, photo_taken_on, gallery_stage, sessions ( started_at, record_status ), session_blocks ( primary_area, side, custom_area_detail )",
+      "id, original_filename, created_at, storage_bucket, storage_path, session_id, session_block_id, practitioner_note, capture_stage, photo_title, photo_area, photo_side, photo_taken_on, gallery_stage, treatment_photo_gallery_details ( photo_title, gallery_note, photo_area, photo_side, photo_taken_on, gallery_stage ), sessions ( started_at, record_status ), session_blocks ( primary_area, side, custom_area_detail )",
     )
     .eq("studio_id", studio.id)
     .eq("client_id", id)
@@ -135,10 +135,11 @@ export default async function ClientImagesPage({
       const session = Array.isArray(m.sessions)
         ? (m.sessions[0] ?? null)
         : (m.sessions ?? null);
-      const details = photoDetailsFromRow(m);
+      const { details, history } = photoPresentationDetails(m, session?.record_status);
       return {
         id: m.id,
         details,
+        history,
         clientScope: m.session_id == null && m.session_block_id == null,
         visitPhoto:
           m.session_id != null &&
@@ -147,7 +148,7 @@ export default async function ClientImagesPage({
           session?.record_status !== "void",
         captureStage: m.capture_stage ?? null,
         sessionDate: session?.started_at ?? null,
-        note: m.practitioner_note ?? null,
+        note: details.note || history?.note || null,
         createdAt: m.created_at,
         previewUrl,
         thumbUrl,

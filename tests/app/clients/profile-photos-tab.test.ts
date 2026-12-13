@@ -39,6 +39,7 @@ const photo = (id: string, stage: "before" | "after" | null, area: string | null
   sessionId: id === "p1" ? "session-1" : null,
   visitPhoto: id === "p1",
   details: photoDetailsFromRow({ capture_stage: stage, practitioner_note: note }),
+  history: null,
   dateLabel: date,
   areaLabel: area,
   note,

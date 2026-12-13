@@ -1192,6 +1192,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Treatment photo METADATA (client, session, block, note, capture time). Deferred with the photo files it describes, so metadata and files ship together rather than as a catalogue of things the studio did not receive.",
   },
+  treatment_photo_gallery_details: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    reason: "Internal gallery annotations of archived treatment photos. They travel with the original photo files and photo metadata.",
+  },
   photos: {
     kind: "pending",
     ticket: "TRUTH-01C",

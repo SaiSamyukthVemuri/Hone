@@ -3,7 +3,7 @@
   "migrations": {
     "count": 319,
     "last": "0490_treatment_photo_details.sql",
-    "sha256": "177a1880898da3292a4691a3ac5bbe289b2cb83b20ff175130b2c8c0c8e88ee4"
+    "sha256": "472b9f2b64eefa5716d5875e94bbc97eb563cd3c0f978bcfa1abdb76c93312a6"
   },
   "public": {
     "tables": [
@@ -149,6 +149,7 @@
       "treatment_area_create_claims",
       "treatment_goals",
       "treatment_images",
+      "treatment_photo_gallery_details",
       "treatment_plan_stages",
       "treatment_plans",
       "treatment_reading_change_events",

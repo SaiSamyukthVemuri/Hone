@@ -14,14 +14,28 @@ export type PhotoDetails = {
   kind: keyof typeof PHOTO_TYPES | "";
 };
 
-export type PhotoDetailsRow = {
+type PhotoGalleryFields = {
   photo_title?: string | null;
-  practitioner_note?: string | null;
   photo_area?: string | null;
   photo_side?: PhotoDetails["side"] | null;
   photo_taken_on?: string | null;
   gallery_stage?: PhotoDetails["kind"] | null;
+};
+
+export type PhotoDetailsRow = PhotoGalleryFields & {
+  practitioner_note?: string | null;
   capture_stage?: "before" | "after" | null;
+  treatment_photo_gallery_details?: GalleryAnnotationRow | GalleryAnnotationRow[] | null;
+};
+
+type GalleryAnnotationRow = PhotoGalleryFields & {
+  gallery_note: string | null;
+};
+
+export type HistoricalPhotoDetails = {
+  annotation: PhotoDetails;
+  note: string;
+  stage: "before" | "after" | null;
 };
 
 export function photoDetailsFromRow(row: PhotoDetailsRow): PhotoDetails {
@@ -32,6 +46,28 @@ export function photoDetailsFromRow(row: PhotoDetailsRow): PhotoDetails {
     side: row.photo_side ?? "",
     takenOn: row.photo_taken_on ?? "",
     kind: row.capture_stage ?? row.gallery_stage ?? "",
+  };
+}
+
+export function photoPresentationDetails(row: PhotoDetailsRow, recordStatus: string | null | undefined): {
+  details: PhotoDetails;
+  history: HistoricalPhotoDetails | null;
+} {
+  const original = photoDetailsFromRow(row);
+  if (recordStatus !== "finalized" && recordStatus !== "void") return { details: original, history: null };
+  const relation = row.treatment_photo_gallery_details;
+  const gallery = Array.isArray(relation) ? relation[0] : relation;
+  const annotation = photoDetailsFromRow({ ...gallery, practitioner_note: gallery?.gallery_note });
+  return {
+    details: {
+      title: annotation.title || original.title,
+      note: annotation.note,
+      area: annotation.area || original.area,
+      side: annotation.side || original.side,
+      takenOn: annotation.takenOn || original.takenOn,
+      kind: annotation.kind || original.kind,
+    },
+    history: { annotation, note: original.note, stage: row.capture_stage ?? null },
   };
 }
 
