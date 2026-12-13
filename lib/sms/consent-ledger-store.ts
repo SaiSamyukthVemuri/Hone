@@ -4,6 +4,7 @@ import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ledgerPhoneMode } from "./phone-hash";
 import { resolveStudioSmsSender } from "./studio-sender";
+import { readLegacyStopSender } from "./studio-pause";
 import { rpcAcrossStackSignatures, smsStackObjectAbsent } from "./stack-objects";
 import {
   SMS_CONSENT_PURPOSES,
@@ -235,7 +236,14 @@ export async function readTextingResumes(
       if (!sendsFromThisNumber.has(row.studio_id)) {
         const resolved = await resolveStudioSmsSender(admin, row.studio_id);
         if (!resolved.ok && resolved.reason !== "no_active_sender") return { ok: false };
-        sendsFromThisNumber.set(row.studio_id, resolved.ok && resolved.senderE164 === sender);
+        let sendingNumber = resolved.ok ? resolved.senderE164 : null;
+        if (resolved.ok && sendingNumber === null) {
+          // Security: a shared Messaging Service has no From; only the operator-verified shared number stands in for it.
+          const verified = await readLegacyStopSender(admin);
+          if (!verified.ok) return { ok: false };
+          sendingNumber = verified.sender;
+        }
+        sendsFromThisNumber.set(row.studio_id, sendingNumber !== null && sendingNumber === sender);
       }
       if (!sendsFromThisNumber.get(row.studio_id)) continue;
       for (const purpose of SMS_CONSENT_PURPOSES) {
