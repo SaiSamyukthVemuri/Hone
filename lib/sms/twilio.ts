@@ -40,9 +40,8 @@ export function outboundSmsFence(
 ): { allowed: true } | { allowed: false; reason: "non_production_deployment" } {
   const vercelEnv = env.VERCEL_ENV;
   if (
-    vercelEnv &&
-    vercelEnv !== "production" &&
-    env.HONE_SMS_NON_PRODUCTION_SENDS !== "allow"
+    process.env.KAPPA_OWNER_ACCEPTANCE === "true" ||
+    (vercelEnv && vercelEnv !== "production" && env.HONE_SMS_NON_PRODUCTION_SENDS !== "allow")
   ) {
     return { allowed: false, reason: "non_production_deployment" };
   }
