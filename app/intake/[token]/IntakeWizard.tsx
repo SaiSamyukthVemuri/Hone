@@ -34,6 +34,7 @@ type Props = {
   alreadySubmitted: boolean;
   consentForms: RenderedConsentForm[];
   submittedHref?: string;
+  onDeferredSubmit?: (payload: { expectedRevision: string | null; responses: Record<string, unknown> }) => void;
 };
 
 export function IntakeWizard({
@@ -46,6 +47,7 @@ export function IntakeWizard({
   alreadySubmitted,
   consentForms,
   submittedHref = "/intake/thank-you",
+  onDeferredSubmit,
 }: Props) {
   const catalogue = useMemo(() => questionnaireForRow(questionnaireSnapshot), [questionnaireSnapshot]);
   const INTAKE_STEPS = catalogue.steps;
@@ -65,6 +67,7 @@ export function IntakeWizard({
     Record<string, IntakeConsentResponse>
   >({});
   const [consentErrors, setConsentErrors] = useState<Record<string, string>>({});
+  const [deferredReady, setDeferredReady] = useState(false);
 
   const hasConsentPhase = consentForms.length > 0;
   const lastPhase = hasConsentPhase ? CONSENT_PHASE : TOTAL_STEPS;
@@ -124,6 +127,21 @@ export function IntakeWizard({
   }
   if (!current && !onConsentPhase) return null;
 
+  if (deferredReady) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4 text-sm">
+        <p>Your intake answers are ready. They are sent when you sign below.</p>
+        <button
+          type="button"
+          onClick={() => { setDeferredReady(false); setStep(1); }}
+          className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium"
+        >
+          Edit answers
+        </button>
+      </div>
+    );
+  }
+
   function setValue(key: string, value: unknown) {
     setResponses((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => {
@@ -152,6 +170,11 @@ export function IntakeWizard({
   }
 
   function submit() {
+    if (onDeferredSubmit) {
+      onDeferredSubmit({ expectedRevision: revision, responses: outbound() });
+      setDeferredReady(true);
+      return;
+    }
     startTransition(async () => {
       const res = await submitIntakeAction({ token, expectedRevision: revision, responses: outbound() });
       if (!res.ok) {
@@ -288,7 +311,7 @@ export function IntakeWizard({
           {isPending
             ? "Saving..."
             : step === lastPhase
-              ? "Submit intake"
+              ? onDeferredSubmit ? "Done with intake" : "Submit intake"
               : "Continue"}
         </button>
       </div>

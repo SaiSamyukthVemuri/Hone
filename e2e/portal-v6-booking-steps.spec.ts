@@ -63,10 +63,18 @@ test.describe("Portal V6 booking steps", () => {
       await noSideways(page);
       await page.screenshot({ path: testInfo.outputPath(`finish-${vp.name}.png`), fullPage: true });
 
+      await expect(page.getByText(/due today/).first()).toBeVisible();
+      await expect(page.getByText("America/")).toHaveCount(0);
+      await page.goto("/portal");
+      await expect(page.getByTestId("portal-open-hold")).toBeVisible();
+      await page.getByRole("link", { name: "Finish booking" }).click();
+      await expect(page.getByText("Time reserved · Forms pending")).toBeVisible();
+
       await page.getByLabel(/My health information is accurate/).check();
       const policy = page.getByLabel(/booking policy/);
       if (await policy.count()) await policy.check();
-      await page.getByRole("button", { name: "Confirm booking" }).click();
+      await page.getByLabel("Type your name to sign").fill("E2E Steps Client");
+      await page.getByRole("button", { name: "Sign & confirm booking" }).click();
       await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: 20_000 });
       await page.screenshot({ path: testInfo.outputPath(`booked-${vp.name}.png`), fullPage: true });
 
@@ -76,6 +84,25 @@ test.describe("Portal V6 booking steps", () => {
       expect(consumed[0].n).toBe(1);
     });
   }
+
+  test("a client who still owes the intake sees it on the same page, and cannot confirm before finishing it", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    await sql(`update public.studios set booking_steps_v6_enabled = true where id = $1`, [seed.studioId]);
+    const clientId = randomUUID();
+    await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,'E2E New Steps',$3)`, [clientId, seed.studioId, `steps-new-${clientId.slice(0, 8)}@harness.local`]);
+    await signIn(page, seed.studioId, clientId);
+    await page.goto(`/book/${seed.slug}/visit`);
+    const firstTime = page.locator("button[aria-pressed]").filter({ hasText: /\d:\d\d/ }).first();
+    await expect(firstTime).toBeVisible({ timeout: 20_000 });
+    await firstTime.click();
+    await page.getByRole("button", { name: "Reserve this time" }).click();
+    await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: "Your intake" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Review & sign" })).toBeVisible();
+    await expect(page.getByText("Step 1 of 2")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Sign & confirm booking" })).toBeDisabled();
+    expect(await sql(`select 1 from public.appointments where client_id = $1`, [clientId])).toEqual([]);
+  });
 
   test("with the flag off, the visit page sends the client back to the booking page", async ({ page }) => {
     const seed = await seedE2eStudio();

@@ -578,7 +578,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     requestBookingSignupAction: "not_staff(public_booking)+admin",
   },
   "app/book/[slug]/visit/finish/actions.ts": {
-    signBookingFormsAction: "not_staff(public_booking)+admin",
+    finishBookingAction: "not_staff(public_booking)+admin",
   },
   "app/book/[slug]/waitlist-actions.ts": {
     submitNewClientBookingWaitlistAction: "not_staff(public_booking)",

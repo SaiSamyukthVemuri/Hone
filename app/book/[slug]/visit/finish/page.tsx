@@ -9,7 +9,9 @@ import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
 import { loadIntakeForToken } from "@/lib/intake/load-for-token";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { IntakeWizard } from "@/app/intake/[token]/IntakeWizard";
+import { Suspense } from "react";
+import { PortalNotifications } from "@/app/portal/PortalNotifications";
+import { cityFromTimeZone, dueTodayLine } from "@/lib/booking/visit-display";
 import { VisitShell, StepCard } from "../VisitShell";
 import { HoldSummary } from "./HoldSummary";
 import { FinishSign } from "./FinishSign";
@@ -64,7 +66,6 @@ export default async function FinishPage({
   if (serviceError) throw new Error("portal_finish_service_read_failed");
   const steps = await loadPendingBookingSteps(studio.id, clientId);
   if (!steps.ok) throw new Error("portal_finish_steps_read_failed");
-  const here = `/book/${slug}/visit/finish?hold=${hold.id}`;
 
   let intake: Awaited<ReturnType<typeof loadIntakeForToken>> | null = null;
   if (steps.steps.intake) {
@@ -74,42 +75,34 @@ export default async function FinishPage({
   }
   const policy = [studio.cancellation_policy_text, studio.no_show_policy_text].map((t) => (t ?? "").trim()).filter(Boolean).join("\n\n");
 
+  const intakeConsentIds = new Set(intake?.ok ? intake.consentForms.map((f) => f.templateId) : []);
+  const consents = steps.steps.consents
+    .filter((t) => !intakeConsentIds.has(t.id))
+    .map((t) => ({ id: t.id, title: t.title, body: t.body, templateHash: t.templateHash }));
+  const dueLine = dueTodayLine(null);
+
   return (
     <VisitShell studioName={studio.name} signedInName={clientName}>
       <HoldSummary
         slug={slug}
         holdId={hold.id}
         title={`${(service?.name as string | undefined) ?? "Appointment"}`}
-        when={`${formatWhen(hold.startsAt, studio.timezone)} · ${studio.timezone.replace(/_/g, " ")}`}
+        when={`${formatWhen(hold.startsAt, studio.timezone)} · ${cityFromTimeZone(studio.timezone)}`}
         expiresAt={hold.expiresAt}
       />
-      {intake ? (
-        <StepCard eyebrow="Step 1 of 2" title="Your intake">
-          <p className="text-sm text-fg-muted">Answer once for this studio. Your practitioner reviews it before your visit.</p>
-          {intake.ok ? (
-            <IntakeWizard
-              questionnaireSnapshot={intake.questionnaireSnapshot}
-              token={intake.token}
-              studioName={intake.studioName}
-              initialStep={intake.initialStep}
-              initialResponses={intake.initialResponses}
-              initialRevision={intake.initialRevision}
-              alreadySubmitted={intake.alreadySubmitted}
-              consentForms={intake.consentForms}
-              submittedHref={here}
-            />
-          ) : (
-            <p className="text-sm">{intake.error}</p>
-          )}
-        </StepCard>
-      ) : (
-        <FinishSign
-          holdId={hold.id}
-          consents={steps.steps.consents.map((t) => ({ id: t.id, title: t.title, body: t.body, templateHash: t.templateHash }))}
-          policy={policy || null}
-          clientName={clientName ?? ""}
-        />
-      )}
+      <FinishSign
+        holdId={hold.id}
+        intake={intake}
+        consents={consents}
+        policy={policy || null}
+        clientName={clientName ?? ""}
+        dueLine={dueLine}
+        reminders={
+          <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
+            <PortalNotifications studioId={studio.id} clientId={clientId} />
+          </Suspense>
+        }
+      />
     </VisitShell>
   );
 }

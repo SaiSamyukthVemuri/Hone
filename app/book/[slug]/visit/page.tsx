@@ -10,6 +10,7 @@ import { todayInTz } from "@/lib/booking/tz";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { VisitShell, StepCard } from "./VisitShell";
 import { VisitBooking } from "./VisitBooking";
+import { cityFromTimeZone } from "@/lib/booking/visit-display";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -45,7 +46,7 @@ export default async function VisitPage({ params }: { params: Promise<{ slug: st
   const firstVisit = client.awaiting_first_booking === true;
   const offered = services
     .filter((s) => !firstVisit || isConsultationService(s))
-    .map((s) => ({ id: s.id, name: s.name, durationMinutes: s.default_duration_minutes }));
+    .map((s) => ({ id: s.id, name: s.name, durationMinutes: s.default_duration_minutes, priceCents: null }));
   const horizon = horizonRangeInStudioTz(studio.timezone, studio.public_booking_horizon_months);
   const closedToNew = firstVisit && studio.new_client_admission_mode !== "open";
 
@@ -70,7 +71,7 @@ export default async function VisitPage({ params }: { params: Promise<{ slug: st
           firstVisit={firstVisit}
           today={todayInTz(studio.timezone)}
           maxDate={horizon.maxDateStr}
-          timeZoneLabel={studio.timezone.replace(/_/g, " ")}
+          timeZoneLabel={cityFromTimeZone(studio.timezone)}
         />
       )}
     </VisitShell>

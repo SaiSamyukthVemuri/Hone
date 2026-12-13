@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PortalProfile } from "./PortalProfile";
 import { PortalNotifications } from "./PortalNotifications";
+import { PortalOpenHoldNotice } from "./PortalOpenHoldNotice";
 import { PortalDocuments } from "./PortalDocuments";
 import { getRecentPortalVisits } from "@/lib/portal/visit-history";
 import type { Metadata } from "next";
@@ -256,6 +257,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
 
   const booking = (
     <section className="flex flex-col gap-2">
+      <Suspense fallback={null}><PortalOpenHoldNotice studioId={session.studioId} clientId={session.clientId} /></Suspense>
       {rebookReadFailed ? (
         <p
           data-testid="portal-rebook-unavailable"

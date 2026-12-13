@@ -59,6 +59,30 @@ export async function loadOpenHold(
   return { ok: true, hold: data ? toHold(data as HoldRow) : null };
 }
 
+export async function loadAnyOpenHold(
+  admin: SupabaseClient,
+  input: { studioId: string; clientId: string },
+): Promise<{ holdId: string; slug: string } | null> {
+  const [{ data, error }, { data: studio, error: studioError }] = await Promise.all([
+    admin
+      .from("public_booking_holds")
+      .select("id")
+      .eq("studio_id", input.studioId)
+      .eq("client_id", input.clientId)
+      .is("released_at", null)
+      .is("consumed_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle(),
+    admin.from("studios").select("slug, booking_steps_v6_enabled").eq("id", input.studioId).maybeSingle(),
+  ]);
+  if (error || studioError) {
+    console.error(JSON.stringify({ event: "booking_open_hold_read_failed", code: dbErrorCode(error ?? studioError), timestamp: new Date().toISOString() }));
+    return null;
+  }
+  if (!data || !studio || studio.booking_steps_v6_enabled !== true || typeof studio.slug !== "string") return null;
+  return { holdId: data.id as string, slug: studio.slug };
+}
+
 // Constraint: the viewer's own hold is excluded, and other holds carry the studio buffer like an appointment.
 export async function otherClientsHoldReservations(
   admin: SupabaseClient,

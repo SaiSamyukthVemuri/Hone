@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { bookAnotherAppointmentAction, type PortalRebookResult } from "@/app/portal/rebook-actions";
-import { signBookingFormsAction } from "./actions";
+import type { PortalRebookResult } from "@/app/portal/rebook-actions";
+import { IntakeWizard } from "@/app/intake/[token]/IntakeWizard";
+import type { IntakeLoadResult } from "@/lib/intake/load-for-token";
+import { finishBookingAction } from "./actions";
 import { StepCard } from "../VisitShell";
 
 type Consent = { id: string; title: string; body: string; templateHash: string };
+type IntakeReady = { expectedRevision: string | null; responses: Record<string, unknown> };
 
 function Tick({ name, label, checked, onChange }: { name: string; label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -20,15 +23,22 @@ function Tick({ name, label, checked, onChange }: { name: string; label: string;
 
 export function FinishSign({
   holdId,
+  intake,
   consents,
   policy,
   clientName,
+  reminders,
+  dueLine,
 }: {
   holdId: string;
+  intake: IntakeLoadResult | null;
   consents: Consent[];
   policy: string | null;
   clientName: string;
+  reminders: ReactNode;
+  dueLine: string;
 }) {
+  const [intakeReady, setIntakeReady] = useState<IntakeReady | null>(null);
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
   const [accuracy, setAccuracy] = useState(false);
   const [policyOk, setPolicyOk] = useState(policy == null);
@@ -38,35 +48,35 @@ export function FinishSign({
   const [booked, setBooked] = useState<Extract<PortalRebookResult, { ok: true }> | null>(null);
   const [pending, startPending] = useTransition();
 
-  const allTicked = accuracy && policyOk && consents.every((c) => agreed[c.id]);
+  const needsIntake = intake !== null;
+  const intakeDone = !needsIntake || intakeReady !== null;
 
   function confirm() {
     setError(null);
-    if (!allTicked || signature.trim().length === 0) {
+    if (!intakeDone) {
+      setError("Please finish your intake questions first.");
+      return;
+    }
+    if (!accuracy || !policyOk || consents.some((c) => !agreed[c.id]) || signature.trim().length < 2) {
       setError("Please check each box and type your name to sign.");
       return;
     }
+    const fd = new FormData();
+    fd.set("holdId", holdId);
+    fd.set("signature_name", signature.trim());
+    fd.set("accuracy_confirmed", "true");
+    fd.set("policy_accepted", "true");
+    if (notes.trim()) fd.set("notes", notes.trim());
+    if (intakeReady) {
+      fd.set("intake_responses", JSON.stringify(intakeReady.responses));
+      if (intakeReady.expectedRevision) fd.set("intake_revision", intakeReady.expectedRevision);
+    }
+    for (const c of consents) {
+      fd.append("template", `${c.id}:${c.templateHash}`);
+      fd.set(`agree_${c.id}`, "true");
+    }
     startPending(async () => {
-      if (consents.length > 0) {
-        const fd = new FormData();
-        fd.set("holdId", holdId);
-        fd.set("signature_name", signature.trim());
-        fd.set("accuracy_confirmed", "true");
-        fd.set("policy_accepted", "true");
-        for (const c of consents) {
-          fd.append("template", `${c.id}:${c.templateHash}`);
-          fd.set(`agree_${c.id}`, agreed[c.id] ? "true" : "false");
-        }
-        const signed = await signBookingFormsAction(fd);
-        if (!signed.ok) {
-          setError(signed.error);
-          return;
-        }
-      }
-      const book = new FormData();
-      book.set("holdId", holdId);
-      if (notes.trim()) book.set("notes", notes.trim());
-      const r = await bookAnotherAppointmentAction(book);
+      const r = await finishBookingAction(fd);
       if (!r.ok) {
         setError(r.error);
         return;
@@ -79,7 +89,7 @@ export function FinishSign({
     return (
       <StepCard title="You're booked." eyebrow="Confirmed">
         <p className="text-sm">
-          {booked.serviceName} is confirmed.
+          {booked.serviceName} is confirmed. Nothing was charged today.
           {booked.confirmationEmailStatus === "sent" && booked.confirmationEmail ? ` We sent the details to ${booked.confirmationEmail}.` : ""}
         </p>
         <div className="flex flex-wrap gap-3">
@@ -95,62 +105,66 @@ export function FinishSign({
   }
 
   return (
-    <StepCard eyebrow={consents.length > 0 ? "Step 2 of 2" : "Final step"} title={consents.length > 0 ? "Review & sign" : "Review your visit"}>
-      <p className="text-sm text-fg-muted">
-        {consents.length > 0 ? "Review each item and check every box. Sign once to submit them together." : "Your intake and forms are on file."}
-      </p>
-      {consents.map((c) => (
-        <div key={c.id} className="border-t border-line pt-3">
-          <details>
-            <summary className="cursor-pointer text-sm font-semibold">{c.title}</summary>
-            <p className="mt-3 whitespace-pre-wrap text-sm">{c.body}</p>
-          </details>
-          <Tick name={`agree_${c.id}`} label={`I agree to “${c.title}”.`} checked={!!agreed[c.id]} onChange={(v) => setAgreed((a) => ({ ...a, [c.id]: v }))} />
-        </div>
-      ))}
-      <div className="border-t border-line pt-3">
-        <Tick name="accuracy" label="My health information is accurate, and I will tell the studio about changes." checked={accuracy} onChange={setAccuracy} />
-      </div>
-      {policy ? (
-        <div className="border-t border-line pt-3">
-          <details>
-            <summary className="cursor-pointer text-sm font-semibold">Booking policy</summary>
-            <p className="mt-3 whitespace-pre-wrap text-sm">{policy}</p>
-          </details>
-          <Tick name="policy" label="I accept the studio's booking policy." checked={policyOk} onChange={setPolicyOk} />
-        </div>
+    <>
+      {needsIntake ? (
+        <StepCard title="Your intake">
+          <p className="text-sm text-fg-muted">Answer once for this studio. Your practitioner reviews it before your visit.</p>
+          {intake.ok ? (
+            <IntakeWizard
+              questionnaireSnapshot={intake.questionnaireSnapshot}
+              token={intake.token}
+              studioName={intake.studioName}
+              initialStep={intake.initialStep}
+              initialResponses={intake.initialResponses}
+              initialRevision={intake.initialRevision}
+              alreadySubmitted={intake.alreadySubmitted}
+              consentForms={intake.consentForms}
+              onDeferredSubmit={setIntakeReady}
+            />
+          ) : (
+            <p className="text-sm">{intake.error}</p>
+          )}
+        </StepCard>
       ) : null}
-      <label className="text-[13px] font-semibold">
-        Note for your practitioner (optional)
-        <textarea className="mt-1.5 block min-h-20 w-full rounded-md border border-line-strong p-3 font-normal" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
-      </label>
-      {consents.length > 0 ? (
+
+      <StepCard title="Review & sign">
+        <p className="text-sm text-fg-muted">Check each item, then sign once to confirm your visit.</p>
+        <div className="border-t border-line pt-3">
+          <Tick name="accuracy" label="My health information is accurate, and I will tell the studio about changes." checked={accuracy} onChange={setAccuracy} />
+        </div>
+        {consents.map((c) => (
+          <div key={c.id} className="border-t border-line pt-3">
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold">{c.title}</summary>
+              <p className="mt-3 whitespace-pre-wrap text-sm">{c.body}</p>
+            </details>
+            <Tick name={`agree_${c.id}`} label={`I agree to “${c.title}”.`} checked={!!agreed[c.id]} onChange={(v) => setAgreed((a) => ({ ...a, [c.id]: v }))} />
+          </div>
+        ))}
+        {policy ? (
+          <div className="border-t border-line pt-3">
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold">Booking policy</summary>
+              <p className="mt-3 whitespace-pre-wrap text-sm">{policy}</p>
+            </details>
+            <Tick name="policy" label="I accept the studio's booking policy." checked={policyOk} onChange={setPolicyOk} />
+          </div>
+        ) : null}
+        <div className="border-t border-line pt-3">{reminders}</div>
+        <label className="text-[13px] font-semibold">
+          Note for your practitioner (optional)
+          <textarea className="mt-1.5 block min-h-20 w-full rounded-md border border-line-strong p-3 font-normal" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </label>
         <label className="text-[13px] font-semibold">
           Type your name to sign
           <input className="mt-1.5 block min-h-11 w-full rounded-md border border-line-strong px-3 font-normal" autoComplete="name" placeholder={clientName || "Your full name"} value={signature} onChange={(e) => setSignature(e.target.value)} />
         </label>
-      ) : null}
-      <p className="text-sm font-semibold">Nothing is charged today.</p>
-      <Button variant="primary" pending={pending} onClick={consents.length > 0 ? confirm : confirmNoForms}>
-        {consents.length > 0 ? "Sign & confirm booking" : "Confirm booking"}
-      </Button>
-      <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
-    </StepCard>
+        <p className="text-sm font-semibold">{dueLine}</p>
+        <Button variant="primary" pending={pending} disabled={!intakeDone} onClick={confirm}>
+          Sign &amp; confirm booking
+        </Button>
+        <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
+      </StepCard>
+    </>
   );
-
-  function confirmNoForms() {
-    setError(null);
-    if (!accuracy || !policyOk) {
-      setError("Please check each box to confirm.");
-      return;
-    }
-    startPending(async () => {
-      const book = new FormData();
-      book.set("holdId", holdId);
-      if (notes.trim()) book.set("notes", notes.trim());
-      const r = await bookAnotherAppointmentAction(book);
-      if (!r.ok) setError(r.error);
-      else setBooked(r);
-    });
-  }
 }

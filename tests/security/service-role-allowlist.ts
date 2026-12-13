@@ -1061,9 +1061,15 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: '.eq("studio_id", studio.id)',
   },
   {
+    path: "app/portal/PortalOpenHoldNotice.tsx",
+    purpose: "Portal V6: show a signed-in client their own open booking hold with a link to finish it.",
+    why: "A portal client has no Supabase auth session. The studio and client come from the portal session; the read is scoped by both and returns only the hold id and the studio slug.",
+    scopeGuard: "loadAnyOpenHold(createAdminClient(), { studioId, clientId })",
+  },
+  {
     path: "app/book/[slug]/visit/finish/actions.ts",
-    purpose: "Portal V6: record the signed-in client's consents before confirming a held time.",
-    why: "The portal session gives studio and client; the action signs only the templates still owed to that client, while that client's own open hold exists.",
+    purpose: "Portal V6: submit the signed-in client's intake, record the consents still owed, then confirm the held time.",
+    why: "The portal session gives studio and client; the intake token is resolved on the server for that client, and the action signs only the templates still owed to that client while that client's own open hold exists.",
     scopeGuard: "requirePortalSessionForAction",
   },
   {

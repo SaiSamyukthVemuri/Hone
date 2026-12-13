@@ -7,8 +7,9 @@ import { addDays } from "@/lib/booking/tz";
 import type { Slot } from "@/lib/booking/slots";
 import { holdPortalSlotAction, loadPortalVisitWeekAction } from "@/app/portal/rebook-actions";
 import { StepCard } from "./VisitShell";
+import { dueTodayLine } from "@/lib/booking/visit-display";
 
-export type VisitService = { id: string; name: string; durationMinutes: number };
+export type VisitService = { id: string; name: string; durationMinutes: number; priceCents: number | null };
 
 function dayParts(date: string) {
   const d = new Date(`${date}T12:00:00Z`);
@@ -189,7 +190,10 @@ export function VisitBooking({
         <div className="flex flex-col gap-3 border-t border-line pt-4">
           <p className="text-sm text-fg-muted">
             {service ? `${service.durationMinutes} min · ` : ""}
-            {picked ? `${dayParts(date).long} · ${picked.startLabel}` : "Choose a time to continue."} Nothing is charged today.
+            {picked ? `${dayParts(date).long} · ${picked.startLabel}` : "Choose a time to continue."}
+          </p>
+          <p className="text-sm font-semibold">
+            {dueTodayLine(service?.priceCents)}
           </p>
           <Button variant="primary" disabled={!picked} pending={holding} onClick={reserve}>
             Reserve this time
