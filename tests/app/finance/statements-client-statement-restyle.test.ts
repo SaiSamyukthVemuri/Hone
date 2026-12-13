@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -7,10 +7,20 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
+vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: vi.fn() }));
+vi.mock("@/lib/finance/owner-client-statement", () => ({ loadOwnerClientStatement: vi.fn() }));
+vi.mock("@/app/(app)/financials/statements/finder-data", () => ({ loadFinderState: vi.fn() }));
+vi.mock("@/components/payment/owner-card-receipts", () => ({ renderOwnerReceipts: vi.fn() }));
+import ClientStatementPage from "@/app/(app)/financials/statements/[clientId]/page";
 import { ClientStatementView } from "@/app/(app)/financials/statements/client-statement-view";
+import { loadFinderState } from "@/app/(app)/financials/statements/finder-data";
 import { StatementPrintView } from "@/app/(app)/financials/statements/statement-print-view";
+import { renderOwnerReceipts } from "@/components/payment/owner-card-receipts";
+import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { formatClock12h, formatStatementMoney, splitCurrency } from "@/lib/finance/statement-money";
+import { STATEMENTS_OWNER_ONLY } from "@/lib/finance/statement-screen";
+import { requirePractitionerWithStudio, type PractitionerWithStudio } from "@/lib/supabase/queries";
 const fmt = (c: number) => formatStatementMoney(c, "cad");
 const visit = (id: string, day: string, time: string, over = {}) => ({
   appointmentId: id, clientId: "c1", startsAt: `${day}T${time}:00Z`, localDate: day, localTime: time, serviceName: "Service A", scheduledMinutes: 60,
@@ -130,7 +140,7 @@ describe("the print page and the CSV keep the document's own order and 24-hour t
     expect(doc.visits.map((v) => v.appointmentId)).toEqual(before);
   });
 });
-describe("the display order is a COPY, and the page loads the finder only after the owner gate", () => {
+describe("the display order is a copy", () => {
   it("rendering leaves the document's own visits array in its original order and identity", () => {
     const doc = three();
     const before = doc.visits.map((v) => v.appointmentId);
@@ -140,16 +150,47 @@ describe("the display order is a COPY, and the page loads the finder only after 
     expect(doc.visits.map((v) => v.appointmentId)).toEqual(before);
     expect(before).not.toEqual([...before].reverse());
   });
-  it("the client statement page loads the finder after its owner gate, like the Studio page", () => {
-    const src = readFileSync("app/(app)/financials/statements/[clientId]/page.tsx", "utf8").replace(/\/\/.*$/gm, "");
-    const gate = src.indexOf('practitioner.role !== "owner"');
-    const call = src.indexOf("await loadFinderState(");
-    expect(gate).toBeGreaterThan(-1);
-    expect(call).toBeGreaterThan(gate);
-    const load = /await (?:timed\("[a-z.-]+", \(\) => )?loadOwnerClientStatement\(/.exec(src);
-    expect(load, "the statement read is awaited, directly or inside timed()").not.toBeNull();
-    expect((load as RegExpExecArray).index).toBeGreaterThan(gate);
-    expect(src.match(/loadOwnerClientStatement\(/g), "exactly one call of the statement read").toHaveLength(1);
+});
+describe("client statement page access", () => {
+  const identity = (role: PractitionerWithStudio["practitioner"]["role"]) => ({
+    practitioner: { id: "p1", role },
+    studio: { id: "s1", name: "Studio One", timezone: "America/Toronto" },
+  }) as PractitionerWithStudio;
+  const renderPage = async () => renderToStaticMarkup(await ClientStatementPage({
+    params: Promise.resolve({ clientId: "c1" }),
+    searchParams: Promise.resolve({ month: "2026-11" }),
+  }));
+  beforeEach(() => vi.resetAllMocks());
+
+  it("refuses a non-owner without starting the statement, finder or receipt reads", async () => {
+    vi.mocked(requirePractitionerWithStudio).mockResolvedValue(identity("practitioner"));
+    expect(await renderPage()).toContain(STATEMENTS_OWNER_ONLY);
+    expect(loadOwnerClientStatement).not.toHaveBeenCalled();
+    expect(loadFinderState).not.toHaveBeenCalled();
+    expect(renderOwnerReceipts).not.toHaveBeenCalled();
+  });
+
+  it("renders the awaited statement, finder and receipts for the owner", async () => {
+    const owner = identity("owner");
+    vi.mocked(requirePractitionerWithStudio).mockResolvedValue(owner);
+    vi.mocked(loadOwnerClientStatement).mockResolvedValue({
+      ok: true, document: three(), month: "2026-11", currentMonth: "2026-11", view: "month",
+      currency: "cad", offDocumentWithMoney: 0, fellBack: false,
+    });
+    vi.mocked(loadFinderState).mockResolvedValue({ state: "ok", clients: [], lastVisits: null });
+    vi.mocked(renderOwnerReceipts).mockResolvedValue(createElement("div", null, "Receipt list for this client"));
+
+    const out = await renderPage();
+    expect(out).toContain("Ada Lovelace");
+    expect(out).toContain('role="combobox"');
+    expect(out).toContain("Receipt list for this client");
+    expect(loadOwnerClientStatement).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      practitioner: owner.practitioner, studio: owner.studio, clientId: "c1",
+    }));
+    expect(loadFinderState).toHaveBeenCalledExactlyOnceWith(owner.practitioner, owner.studio);
+    expect(renderOwnerReceipts).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      viewer: owner.practitioner, studioId: owner.studio.id, clientId: "c1",
+    }));
   });
 });
 describe("the print paper follows the approved hierarchy and keeps what must stay", () => {
