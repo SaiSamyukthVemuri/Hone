@@ -112,6 +112,7 @@ import {
 } from "@/lib/sessions/fast-chart-start";
 import { SectionLabel } from "@/components/ui/section-label";
 import { SessionPhotos } from "./SessionPhotos";
+import { SessionPhotoUpload } from "./SessionPhotoUpload";
 import { signedSessionPhotos } from "./session-photos";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
@@ -712,13 +713,12 @@ export default async function SessionDetailPage({
 
       </div>
       <div id="chart-photos" className="empty:hidden">
-        <SessionPhotos clientId={id} photos={sessionPhotos} />
-        {sessionPhotos.length === 0 && (
+        {!isFinalized && (
           <div className={styles.photos}>
-            <div><h2>Session photos</h2><p>No photos from this visit yet.</p></div>
-            <Link href={`/clients/${id}/images`}>Open Photos →</Link>
+            <SessionPhotoUpload clientId={id} sessionId={session.id} photoCount={sessionPhotos.length} />
           </div>
         )}
+        <SessionPhotos clientId={id} photos={sessionPhotos} />
       </div>
 
       <section id="chart-next" className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
