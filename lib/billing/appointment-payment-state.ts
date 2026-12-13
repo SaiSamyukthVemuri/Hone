@@ -316,6 +316,7 @@ export async function getAppointmentPaymentStates(
       if (!apptId) continue;
       if (deletedCharts.has(a.session_id)) {
         if (a.status !== "succeeded" && a.status !== "pending_stripe") continue;
+        if (a.refund_status === "succeeded" && (a.refund_amount_cents ?? 0) >= (a.amount_cents ?? 0)) continue;
         apptHasSession.add(apptId);
       }
       const bucket = attemptsByAppt.get(apptId) ?? [];

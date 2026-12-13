@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ ensure: vi.fn(), states: vi.fn(), cards: vi.fn(), role: "owner", appt: {} as Record<string, unknown> }));
+const m = vi.hoisted(() => ({ ensure: vi.fn(), states: vi.fn(), cards: vi.fn(), guard: vi.fn(), role: "owner", appt: {} as Record<string, unknown> }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -16,6 +16,11 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/payment-methods/card-on-file", () => ({ loadCardOnFileForStudio: m.cards, resolveCardOnFileStatus: () => "card_on_file" }));
 vi.mock("@/lib/billing/appointment-payment-state", () => ({ getAppointmentPaymentStates: m.states }));
 vi.mock("@/lib/billing/checkout-chart", () => ({ ensureCheckoutChart: m.ensure }));
+vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
+vi.mock("@/lib/billing/appointment-card-guard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/billing/appointment-card-guard")>()),
+  checkAppointmentCardMoney: m.guard,
+}));
 import { getDashboardCheckoutStateAction, openCheckoutChartAction } from "@/app/(app)/quick-checkout-actions";
 
 beforeEach(() => {
@@ -24,6 +29,7 @@ beforeEach(() => {
   m.appt = { practitioner_id: "owner", service: { modality: "electrolysis" } };
   m.cards.mockResolvedValue({ ok: true });
   m.ensure.mockResolvedValue({ ok: true, sessionId: "chart", created: false });
+  m.guard.mockResolvedValue("clear");
 });
 
 describe("HON-11: the server re-checks the visit before checkout opens its chart", () => {
@@ -61,4 +67,19 @@ describe("HON-11: the dialog's fresh read uses the same rule as the server", () 
     const state = await getDashboardCheckoutStateAction("visit");
     expect(state?.chartOpenable).toBe(openable);
   });
+});
+
+describe("HON-255: checkout never opens a chart for a visit that already holds card money", () => {
+  it.each([["card_money_elsewhere", /already has a card payment/], ["unavailable", /could not be checked/]] as const)(
+    "refuses when the visit's card money check says %s, and opens no chart",
+    async (verdict, msg) => {
+      m.states.mockResolvedValue(new Map([["visit", "no_session"]]));
+      m.guard.mockResolvedValue(verdict);
+      const r = await openCheckoutChartAction("visit");
+      expect(r).toMatchObject({ ok: false });
+      expect((r as { reason: string }).reason).toMatch(msg);
+      expect(m.ensure).not.toHaveBeenCalled();
+      expect(m.guard).toHaveBeenCalledWith(expect.objectContaining({ studioId: "studio", appointmentId: "visit", countPrepared: true }));
+    },
+  );
 });

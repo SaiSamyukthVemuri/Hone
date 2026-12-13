@@ -13,7 +13,14 @@ function fakeClient() {
         if (key !== "studio_id" && key !== "modality") rows = rows.filter((r) => !(key in r) || ok(r[key]));
         return q;
       };
-      q.select = () => q;
+      q.select = (cols?: string) => {
+        if (typeof cols === "string" && cols !== "*") {
+          for (const embed of ["electrolysis_entries", "laser_entries"]) {
+            if (!cols.includes(embed)) rows = rows.map((r) => { const { [embed]: _dropped, ...rest } = r; return rest; });
+          }
+        }
+        return q;
+      };
       q.order = () => q;
       q.limit = () => q;
       q.is = () => q;
@@ -96,6 +103,14 @@ describe("the empty chart never counts as a completed treatment", () => {
   it("uses the one charted definition: a chart with treatment entries but no block counts", async () => {
     db.rows = newestFirst(charted, { ...empty, electrolysis_entries: [{ deleted_at: null }] });
     await expect(snapshot("paid-empty")).resolves.toMatchObject({ count: 2, emailNext: 3, planCount: 2, titles: [2] });
+  });
+  it("legacy charted treatments (live entries, no blocks) all count: total, last treatment date, plan, titles", async () => {
+    const legacy = (id: string, day: number) => session(id, day, [], { electrolysis_entries: [{ deleted_at: null }] });
+    db.rows = newestFirst(legacy("legacy-1", 2), legacy("legacy-2", 6), legacy("legacy-3", 9));
+    await expect(snapshot("legacy-1", "legacy-2", "legacy-3")).resolves.toEqual({ count: 3, minutes: 0, emailNext: 4, planCount: 3, titles: [1, 2, 3] });
+    await expect(getTotalTreatmentTime("studio", "client")).resolves.toMatchObject({ lastSessionAt: at(9) });
+    db.rows = newestFirst(legacy("legacy-1", 2), session("legacy-deleted-entry", 9, [], { electrolysis_entries: [{ deleted_at: at(10) }] }));
+    await expect(getTotalTreatmentTime("studio", "client")).resolves.toMatchObject({ sessionCount: 1, lastSessionAt: at(2) });
   });
   it("a plan's empty chart still counts when the client has a later charted chart outside the plan", async () => {
     db.rows = newestFirst(charted, empty, session("unplanned", 20, [block(5)], { treatment_plan_id: null }));

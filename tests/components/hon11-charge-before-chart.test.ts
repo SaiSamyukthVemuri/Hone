@@ -125,3 +125,40 @@ describe("HON-11: Dashboard checkout charges a saved card before the visit is ch
     expect(openChart).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("HON-11: reopening checkout on a completed visit with no chart can still take the saved card", () => {
+  const chip = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Charge the saved card");
+  it("shows an explicit card button that opens the chart once and re-reads the charge", async () => {
+    getContext.mockResolvedValueOnce({ ...noChart, cardChartOpenable: true });
+    getContext.mockResolvedValue({ ...noChart, reason: "still loading" });
+    openChart.mockResolvedValue({ ok: true, sessionId: "chart", created: true });
+    await modal();
+    await flush();
+    expect(openChart).not.toHaveBeenCalled();
+    expect(chip()).toBeDefined();
+    await act(async () => chip()!.click());
+    await flush();
+    expect(openChart).toHaveBeenCalledTimes(1);
+    expect(getContext).toHaveBeenCalledTimes(2);
+  });
+  it("after a failed attempt the owner can try again", async () => {
+    getContext.mockResolvedValue({ ...noChart, cardChartOpenable: true });
+    openChart.mockResolvedValueOnce({ ok: false, reason: "The card charge could not be opened. Refresh and try again." });
+    await modal();
+    await flush();
+    await act(async () => chip()!.click());
+    await flush();
+    expect(host.textContent).toContain("The card charge could not be opened.");
+    openChart.mockResolvedValueOnce({ ok: true, sessionId: "chart", created: true });
+    await act(async () => chip()!.click());
+    await flush();
+    expect(openChart).toHaveBeenCalledTimes(2);
+  });
+  it("offers no card button when the server says this visit's chart cannot be opened from checkout", async () => {
+    getContext.mockResolvedValue({ ...noChart, cardChartOpenable: false });
+    await modal();
+    await flush();
+    expect(chip()).toBeUndefined();
+    expect(openChart).not.toHaveBeenCalled();
+  });
+});

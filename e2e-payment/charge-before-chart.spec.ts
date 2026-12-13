@@ -142,4 +142,17 @@ test("an old saved card is charged from Dashboard checkout before charting: one 
   expect((await adminQuery(
     `select count(*)::int n from public.sessions where studio_id = $1 and client_id = $2 and deleted_at is null`, [seed.studioId, seed.clientId],
   )).rows[0].n).toBe(1);
+
+  // Treatment is documented later on the reopened chart: it is stored on that same chart, the payment is untouched, and
+  // the Dashboard stops asking for charting.
+  await adminQuery(
+    `insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values (gen_random_uuid(), $1, $2, 1, 'thermo', 7, 'Upper lip')`,
+    [seed.studioId, chartId],
+  );
+  await page.goto(`/clients/${seed.clientId}/sessions/new?appointment_id=${seed.appointmentId}`);
+  await expect(page).toHaveURL(new RegExp(`/clients/${seed.clientId}/sessions/${chartId}$`));
+  expect(await blocks(chartId)).toBe(1);
+  expect((await attempts()).map((a) => [a.session_id, a.status])).toEqual([[chartId, "succeeded"]]);
+  await page.goto("/dashboard");
+  await expect(page.locator(`#appointment-${seed.appointmentId}`)).not.toContainText("Charting needed");
 });

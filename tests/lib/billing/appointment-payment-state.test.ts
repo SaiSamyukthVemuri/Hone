@@ -381,3 +381,29 @@ describe("HON-255: a visit whose paid chart was deleted still reads paid", () =>
     expect(await state()).toBe("no_session");
   });
 });
+describe("HON-255: a refunded charge on a deleted chart never masks the replacement payment", () => {
+  function replaced(replacement: string) {
+    scenario([]);
+    h.rows.sessions = [
+      { id: "chart-deleted", appointment_id: APPT, studio_id: STUDIO, deleted_at: "2026-12-12T16:00:00.000Z" },
+      { id: "chart-new", appointment_id: APPT, studio_id: STUDIO, deleted_at: null },
+    ];
+    const base = { studio_id: STUDIO, charge_reason: "session_payment", stripe_livemode: true, amount_cents: 5000 };
+    h.rows.payment_charge_attempts = [
+      { ...base, id: "att-old", session_id: "chart-deleted", status: "succeeded", refund_status: "succeeded", refund_amount_cents: 5000 },
+      { ...base, id: "att-new", session_id: "chart-new", status: replacement, refund_status: null, refund_amount_cents: null },
+    ];
+  }
+  it("a succeeded replacement reads paid", async () => {
+    replaced("succeeded");
+    expect(await state()).toBe("paid");
+  });
+  it("a replacement in flight reads processing", async () => {
+    replaced("pending_stripe");
+    expect(await state()).toBe("processing");
+  });
+  it("with no replacement yet, the visit can be charged again on the new chart", async () => {
+    replaced("ready");
+    expect(await state()).toBe("chargeable");
+  });
+});

@@ -9,6 +9,8 @@ import { revalidatePath } from "next/cache";
 import { ensureCheckoutChart, type CheckoutChartResult } from "@/lib/billing/checkout-chart";
 import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
+import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
   resolveQuickCheckoutContext,
   type QuickCheckoutContext,
@@ -16,6 +18,7 @@ import {
 
 export type QuickCheckoutContextResult = QuickCheckoutContext & {
   isOwner: boolean;
+  cardChartOpenable?: boolean;
 };
 
 export async function getQuickCheckoutContextAction(
@@ -37,6 +40,12 @@ export async function getQuickCheckoutContextAction(
     viewerIsOwner: practitioner.role === "owner",
     appointmentId: typeof appointmentId === "string" ? appointmentId : "",
   });
+  if (!ctx.ok && ctx.noChart) {
+    const live = await getDashboardCheckoutStateAction(appointmentId);
+    const cardChartOpenable = !!live && live.chartOpenable && live.cardOnFile === "card_on_file"
+      && (live.paymentState === "no_session" || live.paymentState === "chargeable" || live.paymentState === "settled_owing");
+    return { ...ctx, isOwner: true, cardChartOpenable };
+  }
   return { ...ctx, isOwner: practitioner.role === "owner" };
 }
 
@@ -57,6 +66,10 @@ export async function openCheckoutChartAction(appointmentId: string): Promise<Ch
   if (state !== "no_session" && state !== "chargeable" && state !== "settled_owing") {
     return { ok: false, reason: "This visit has no card payment left to take." };
   }
+  const cardGuard = await checkAppointmentCardMoney({
+    studioId: studio.id, appointmentId, sessionId: "", livemode: inferStripeLivemode(), countPrepared: true,
+  });
+  if (cardGuard !== "clear") return { ok: false, reason: cardGuard === "unavailable" ? CARD_GUARD_UNAVAILABLE_ERROR : CARD_MONEY_ELSEWHERE_ERROR };
   const result = await ensureCheckoutChart({ studioId: studio.id, practitionerId: practitioner.id, appointmentId });
   if (result.ok && result.created) {
     revalidatePath("/dashboard");

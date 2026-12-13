@@ -122,8 +122,8 @@ export function QuickCheckoutModal({
   useEffect(() => {
     if (!open) { chartRequested.current = false; setChartNote(null); }
   }, [open]);
-  const openChartAndReview = useCallback(() => {
-    if (chartRequested.current) return;
+  const openChartAndReview = useCallback((retry = false) => {
+    if (chartRequested.current && !retry) return;
     chartRequested.current = true;
     setChartPending(true);
     setChartNote(null);
@@ -239,6 +239,12 @@ export function QuickCheckoutModal({
               />
             )}
             {chartNote && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{chartNote}</p>}
+            {cardNeedsChart && ctx.cardChartOpenable && (
+              <button type="button" onClick={() => openChartAndReview(true)}
+                className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900">
+                Charge the saved card
+              </button>
+            )}
             <p className="text-sm text-neutral-700 dark:text-neutral-300">
               {ctx.settlement?.canRecord && ctx.settlement.quotedAmountCents === 0 && !ctx.settlement.settledMethod ? "No payment due for this visit." : ctx.reason}
             </p>
