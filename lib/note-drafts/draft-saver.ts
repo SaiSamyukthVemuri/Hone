@@ -36,6 +36,8 @@ export class DraftSaver {
   private failures = 0;
   private disposed = false;
   private lastAcked: NoteDraftFields | null = null;
+  // Constraint: resend an unanswered write unchanged; the server's same-writer check, not text, decides.
+  private unconfirmed: NoteDraftFields | null = null;
   private selfSettled = false;
   private state: DraftState = { phase: "idle", savedAt: null, theirs: null };
   private idleWaiters: Array<() => void> = [];
@@ -138,8 +140,9 @@ export class DraftSaver {
     }
     if (this.inFlight || this.pending == null || this.disposed || this.paused) return;
     if (this.state.phase === "conflict" || this.state.phase === "cleared") return;
-    const fields = this.pending;
-    this.pending = null;
+    const confirming = this.unconfirmed != null;
+    const fields: NoteDraftFields = this.unconfirmed ?? this.pending;
+    if (!confirming) this.pending = null;
     this.inFlightFields = fields;
     this.inFlight = true;
     this.set({ phase: "saving" });
@@ -157,10 +160,12 @@ export class DraftSaver {
       this.releaseWaiters();
       return;
     }
+    if (answersForRow(result.status)) this.unconfirmed = null;
     if (result.status === "ok") {
       this.revision = result.revision;
       this.lastAcked = fields;
       this.failures = 0;
+      if (confirming && sameFields(this.pending, fields)) this.pending = null;
       if (this.pending != null) {
         this.set({ phase: "saving" });
         void this.run();
@@ -189,6 +194,7 @@ export class DraftSaver {
       return;
     } else {
       this.pending = this.pending ?? fields;
+      if (result.status === "error") this.unconfirmed = fields;
       const delay = this.o.retryMs[Math.min(this.failures, this.o.retryMs.length - 1)];
       this.failures += 1;
       this.set({ phase: "error" });
@@ -212,6 +218,7 @@ export class DraftSaver {
     if (this.state.phase !== "conflict") return;
     if (this.theirGeneration) this.generation = this.theirGeneration;
     this.theirGeneration = null;
+    this.unconfirmed = null;
     this.set({ phase: "unsaved", theirs: null });
     void this.run();
   }
@@ -220,6 +227,7 @@ export class DraftSaver {
     if (this.state.phase !== "cleared") return;
     this.generation = this.mint();
     this.revision = 0;
+    this.unconfirmed = null;
     this.set({ phase: "unsaved" });
     void this.run();
   }
@@ -229,6 +237,7 @@ export class DraftSaver {
     if (this.theirGeneration) this.generation = this.theirGeneration;
     this.theirGeneration = null;
     this.pending = null;
+    this.unconfirmed = null;
     this.lastAcked = theirs;
     this.set({ phase: "saved", theirs: null });
     return theirs;
@@ -240,6 +249,7 @@ export class DraftSaver {
     this.pending = null;
     this.lastAcked = null;
     this.inFlightFields = null;
+    this.unconfirmed = null;
     this.clear();
     this.generation = this.mint();
     this.revision = 0;
@@ -248,11 +258,19 @@ export class DraftSaver {
   }
 
   hasUnsavedWork(): boolean {
-    return this.pending != null || this.inFlight || this.state.phase === "error" || this.state.phase === "conflict" || this.state.phase === "cleared";
+    return this.pending != null || this.unconfirmed != null || this.inFlight || this.state.phase === "error" || this.state.phase === "conflict" || this.state.phase === "cleared";
   }
 
   dispose() {
     this.disposed = true;
     this.clear();
   }
+}
+
+function answersForRow(status: NoteDraftSaveResult["status"]): boolean {
+  return status === "ok" || status === "conflict" || status === "cleared" || status === "gone";
+}
+
+function sameFields(a: NoteDraftFields | null, b: NoteDraftFields): boolean {
+  return a != null && JSON.stringify(a) === JSON.stringify(b);
 }
