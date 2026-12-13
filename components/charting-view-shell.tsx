@@ -19,6 +19,7 @@ export function ChartingViewShell({
 }) {
   const state = useChartingViewPreference(initialView, setChartingViewAction);
   const isNew = state.view === "new";
+  const withSummary = isNew && summary != null;
   return (
     <ChartingViewContext.Provider value={state}>
       <ChartingVisitDraftProvider>
@@ -26,12 +27,12 @@ export function ChartingViewShell({
       <div
         data-testid="charting-view-root"
         data-charting-view={state.view}
-        className={isNew ? "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8" : undefined}
+        className={withSummary ? "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8" : undefined}
       >
         <div data-testid="charting-view-content" className="min-w-0">
           {children}
         </div>
-        {isNew ? (
+        {withSummary ? (
           <aside
             data-testid="charting-view-summary"
             aria-label="This visit"

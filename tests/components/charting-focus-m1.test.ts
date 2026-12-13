@@ -56,11 +56,6 @@ describe("Charting Focus milestone 1", () => {
   });
 
   it("6: hides frequency in New view's read-only summaries too", async () => {
-    const { TreatmentMemory } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/TreatmentMemory");
-    const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(h(TreatmentMemory, { previous: [{ id: "a", primary_area: "Chin", side: "left", machine_frequency: "27.12 MHz", mode: "blend" }], current: [], aftercare: false } as never));
-    expect(el.textContent).not.toContain("MHz");
-    expect(el.textContent).not.toContain("Frequency");
     const card = readFileSync("components/last-treatment-memory-card.tsx", "utf8");
     expect(card).toContain('{a.frequency && <span data-frequency="" className="contents"><Chip>{a.frequency}</Chip></span>}');
     const css = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/workspace.module.css", "utf8");

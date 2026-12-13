@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { useChartingView } from "@/components/charting-view-context";
+import { VisitSaveControl } from "@/components/charting-visit-save";
 import styles from "./workspace.module.css";
 
 const QuickCheckoutModal = dynamic(
@@ -72,58 +73,6 @@ export function ChartPaymentDue({ amount }: { amount: string | null }) {
   );
 }
 
-export function ChartNavigation({ blocks, laser }: {
-  blocks: { id: string; label: string }[];
-  laser: boolean;
-}) {
-  if (useChartingView() !== "new") return null;
-  const links = [
-    ["chart-treatment", laser ? "Treatment zones" : "Treatment area"],
-    ...laser ? [] : [["new-view-step-2", "Machine settings"], ["new-view-step-3", "Observations"]],
-    ["chart-next", "Next visit note"],
-    ["chart-photos", "Session photos"],
-    ["finish-appointment", "Finish visit"],
-  ];
-  return (
-    <nav aria-label="Chart sections" className={styles.navigation}>
-      {blocks.length > 0 && (
-        <>
-          <h2 data-visit>This visit</h2>
-          {blocks.map(({ id, label }, i) => (
-            <button key={id} type="button" onClick={() => jumpTo(`area-${id}`)}>
-              <span>{i + 1}</span>{label}
-            </button>
-          ))}
-        </>
-      )}
-      <h2 data-jump>Jump to</h2>
-      {links.map(([id, label], i) => (
-        <button key={id} type="button" data-jump onClick={() => jumpTo(id)}>
-          <span>{String(i + 1).padStart(2, "0")}</span>{label}
-        </button>
-      ))}
-    </nav>
-  );
-}
-
-export function ChartSectionBar({ laser, memory }: { laser: boolean; memory: boolean }) {
-  if (useChartingView() !== "new") return null;
-  const links: [string, string][] = [
-    ["chart-treatment", "Area"],
-    ...(laser ? [] : ([["new-view-step-2", "Settings"], ["new-view-step-3", "Response"]] as [string, string][])),
-    ["chart-next", "Notes"],
-    ["finish-appointment", "Finish"],
-    ...(memory ? ([["treatment-memory", "Memory"]] as [string, string][]) : []),
-  ];
-  return (
-    <nav aria-label="Chart sections bar" className={styles.sectionBar}>
-      {links.map(([id, label]) => (
-        <a key={id} href={`#${id}`}>{label}</a>
-      ))}
-    </nav>
-  );
-}
-
 export type ChartComplete =
   | { kind: "needs_block" }
   | { kind: "ready"; appointmentId: string; startsAt: string }
@@ -143,6 +92,7 @@ export function ChartActionBar({ blocks, complete, paymentLabel }: {
         <strong>{done ? "Chart complete" : blocks > 0 ? `${blocks} treatment block${blocks === 1 ? "" : "s"}` : "Treatment chart"}</strong>
         <small role="status">{notice ?? (done ? paymentLabel ?? "" : "Save each settings block before leaving this page")}</small>
       </div>
+      <VisitSaveControl compact />
       <ChartCheckoutButton />
       {complete?.kind === "done" ? (
         <Link href={complete.href} className={styles.primaryAction}>Back to Sessions</Link>

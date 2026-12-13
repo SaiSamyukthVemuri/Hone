@@ -111,14 +111,15 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     await expectTouchFloorAndNoOverflow(page, "new, block form open");
     await shot(page, testInfo, "2-new-after-switch-unsaved-kept");
   });
-  await test.step("New view shows steps 1-5 in order and the read-only This visit summary", async () => {
+  await test.step("New view shows steps 1-5 in order, one column, with no This visit rail", async () => {
     for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
-    await expect(page.getByTestId("charting-view-summary")).toBeVisible();
+    await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
+    await expect(page.getByTestId("focus-action-row")).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expectNoHorizontalOverflow(page);
     const ys = await Promise.all([1, 2, 3, 4, 5].map(async (n) => (await page.getByTestId(`new-view-step-${n}`).boundingBox())!.y));
     expect([...ys].sort((a, b) => a - b)).toEqual(ys);
-    await shot(page, testInfo, "3-new-steps-and-summary");
+    await shot(page, testInfo, "3-new-steps-focus");
   });
   await test.step("the choice is remembered: stored for the user, and still New after a reload", async () => {
     await expect.poll(() => storedView(seed.ownerEmail), { timeout: T }).toBe("new");
