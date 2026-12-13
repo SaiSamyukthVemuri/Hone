@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDateLoose, parseImportText, toMemoryInsertFields } from "@/lib/import/quick-import";
+import { findImportDateErrors, parseDateLoose, parseImportText, toMemoryInsertFields } from "@/lib/import/quick-import";
 
 // Independent reference: a real calendar date, checked without the code under test.
 function isRealDate(iso: string): boolean {
@@ -52,5 +52,19 @@ describe("QA-P7-01: the import date parser only returns real calendar dates", ()
       occurred_on: null,
       occurred_on_text: "31/04/2024",
     });
+  });
+
+  it("reports invalid dates without blocking approximate visit history or blank optional fields", () => {
+    const { rows } = parseImportText([
+      "Name,DOB,Last visit date",
+      "One,03/04/2024,last spring",
+      "Two,,03/04/2024",
+      "Three,,31/00/2024",
+      "Four,,",
+    ].join("\n"));
+    expect(findImportDateErrors(rows)).toEqual([
+      { rowNumber: 1, field: "date_of_birth" },
+      { rowNumber: 3, field: "last_visit_date" },
+    ]);
   });
 });
