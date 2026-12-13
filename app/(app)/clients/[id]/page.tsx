@@ -1,3 +1,4 @@
+import { OwnerCardReceipts } from "@/components/payment/owner-card-receipts";
 import { createClient } from "@/lib/supabase/server";
 import { readProfileIntelligenceBlocks } from "@/lib/clients/profile-intelligence-blocks";
 import Link from "next/link";
@@ -967,6 +968,7 @@ export default async function ClientCheatSheetPage({
           clientId={client.id}
           clientName={clientDisplay}
           billing={billingView}
+          receipts={<OwnerCardReceipts viewer={practitioner} studioId={studio.id} clientId={client.id} studioTimezone={studio.timezone} />}
           activeCard={activeCard}
           consentTemplates={consentTemplatesAll}
           latestSignatures={consentLatestSignatures}

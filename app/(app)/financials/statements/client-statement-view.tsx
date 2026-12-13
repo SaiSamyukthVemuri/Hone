@@ -55,6 +55,7 @@ export type ClientStatementViewProps = {
   tabs?: ReactNode;
   finder?: ClientsViewProps["finder"];
   studioName?: string | null;
+  receipts?: ReactNode;
 };
 
 const TAG = "inline-block rounded-[20px] px-[9px] py-0.5 text-xs max-[540px]:px-[5px] max-[540px]:text-[11px]";
@@ -107,7 +108,7 @@ function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; for
   );
 }
 
-export function ClientStatementView({ document: doc, month, monthLabel, maxMonth, view, notice, offDocumentWithMoney, format, tabs, finder, studioName }: ClientStatementViewProps) {
+export function ClientStatementView({ document: doc, month, monthLabel, maxMonth, view, notice, offDocumentWithMoney, format, tabs, finder, studioName, receipts }: ClientStatementViewProps) {
   const balance = balanceText(doc.balanceDue, format);
   const off = offDocumentMoneyNotice(offDocumentWithMoney);
   const byId = new Map(doc.visits.map((v) => [v.appointmentId, v]));
@@ -214,6 +215,8 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
           <p className="text-xs text-fg-muted">{TOTAL_PAID_DEFINITION}</p>
         </div>
       </details>
+
+      {receipts}
 
       <section aria-labelledby="cs-visits" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">

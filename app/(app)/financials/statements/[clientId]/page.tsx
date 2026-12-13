@@ -1,3 +1,4 @@
+import { OwnerCardReceipts } from "@/components/payment/owner-card-receipts";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { localDateString } from "@/lib/booking/tz";
 import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
@@ -56,6 +57,7 @@ export default async function ClientStatementPage({
       tabs={<StatementsTabs active="clients" month={month} />}
       finder={finder}
       studioName={studio.name}
+      receipts={<OwnerCardReceipts viewer={practitioner} studioId={studio.id} clientId={result.document.client.id} studioTimezone={studio.timezone} />}
     />
   );
 }

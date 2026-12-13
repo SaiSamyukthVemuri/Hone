@@ -1,3 +1,5 @@
+import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isReceiptRouteId(value: unknown): value is string {
@@ -7,4 +9,14 @@ export function isReceiptRouteId(value: unknown): value is string {
 export function receiptViewHref(clientId: string, attemptId: string, sessionId?: string | null): string {
   const base = `/clients/${encodeURIComponent(clientId)}/receipts/${encodeURIComponent(attemptId)}`;
   return sessionId && isReceiptRouteId(sessionId) ? `${base}?session=${sessionId}` : base;
+}
+
+export function receiptDownloadHref(clientId: string, attemptId: string, studioId: string): string {
+  const query = new URLSearchParams({ [PAGE_STUDIO_PARAM]: studioId });
+  return `${receiptViewHref(clientId, attemptId)}/download?${query}`;
+}
+
+export function selectedReceiptDownloadHref(clientId: string, studioId: string): string {
+  const query = new URLSearchParams({ [PAGE_STUDIO_PARAM]: studioId });
+  return `/clients/${encodeURIComponent(clientId)}/receipts/download?${query}`;
 }

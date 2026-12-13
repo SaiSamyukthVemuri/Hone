@@ -17,6 +17,17 @@ const MUTED = rgb(0.42, 0.42, 0.42);
 const FAINT = rgb(0.604, 0.604, 0.604);
 const RULE = rgb(0.898, 0.886, 0.855);
 
+export async function renderReceiptCollectionPdf(receipts: readonly ReceiptDocument[]): Promise<Uint8Array> {
+  const collection = await PDFDocument.create();
+  collection.setTitle("Selected payment receipts");
+  collection.setProducer("Hone");
+  for (const receipt of receipts) {
+    const source = await PDFDocument.load(await renderReceiptPdf(receipt));
+    for (const page of await collection.copyPages(source, source.getPageIndices())) collection.addPage(page);
+  }
+  return collection.save();
+}
+
 export function graphemes(text: string): string[] {
   const Seg = (
     Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> } }
