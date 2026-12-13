@@ -61,6 +61,7 @@ import { SessionEditHistory } from "./SessionEditHistory";
 import { DeleteSessionForm } from "./DeleteSessionForm";
 import { NextVisitNoteForm } from "./NextVisitNoteForm";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
+import { ChartRailProvider } from "./chart-rail";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { SessionBlocksView } from "./session-blocks-view";
@@ -1049,7 +1050,7 @@ export default async function SessionDetailPage({
       <ChartCheckout
         appointmentId={isOwner ? chartCheckoutAppointmentId(sessionPaymentEligibility, chartPaymentState) : null}
       >
-        {page}
+        <ChartRailProvider>{page}</ChartRailProvider>
       </ChartCheckout>
     </ChartingViewShell>
   );

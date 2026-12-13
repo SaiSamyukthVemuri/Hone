@@ -27,7 +27,6 @@ const MODE_LABELS: Record<string, string> = { thermo: "Thermolysis", thermolysis
 function values(b: PointOfCareBlock | undefined, machines: Readonly<Record<string, string | null>>) {
   return [
     b ? machineName(machines[b.id]) : null,
-    b?.machine_frequency,
     b?.mode ? (MODE_LABELS[b.mode] ?? b.mode) : null,
     b?.apilus_modality ? apilusModalityLabel(b.apilus_modality) : null,
     b?.energy_level,
@@ -80,7 +79,7 @@ export function TreatmentMemory({ previous, current, aftercare, machines = {}, b
                 <table>
                   <thead><tr><th>Setting</th><th>Last</th><th>Today</th></tr></thead>
                   <tbody>
-                    {["Machine", "Frequency", "Mode", "Modality", "EL", "Probe", "Tolerance", "Minutes"].map((label, i) => (
+                    {["Machine", "Mode", "Modality", "EL", "Probe", "Tolerance", "Minutes"].map((label, i) => (
                       last[i] != null || saved[i] != null ?
                         <tr key={label}><th scope="row">{label}</th><td>{last[i] ?? "None"}</td><td>{saved[i] ?? "None"}</td></tr> : null
                     ))}

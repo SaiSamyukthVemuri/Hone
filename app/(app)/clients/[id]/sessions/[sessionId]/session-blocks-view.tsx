@@ -1,5 +1,6 @@
 "use client";
 
+import { useChartRailRequest } from "./chart-rail";
 import { useChartingView } from "@/components/charting-view-context";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
 import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
@@ -122,6 +123,22 @@ export function SessionBlocksView({
     setSeenView(view);
     if (view === "new" && blocks.length === 0) setAdding(true);
   }
+  const railRequest = useChartRailRequest();
+  const [seenRail, setSeenRail] = useState(railRequest?.n ?? 0);
+  const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  if (railRequest && railRequest.n !== seenRail) {
+    setSeenRail(railRequest.n);
+    if (!adding) {
+      setReuseFrom(railRequest.kind === "reuse" ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
+      setFormKey((k) => k + 1);
+      setAdding(true);
+    }
+  }
+  useEffect(() => {
+    if (seenRail === 0) return;
+    document.getElementById("new-settings-block")?.scrollIntoView({ block: "start" });
+  }, [seenRail]);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
   const pendingConversions = pendingMultiplexConversions(blocks);
 
@@ -175,7 +192,10 @@ export function SessionBlocksView({
       )}
 
       {adding ? (
+        <div id="new-settings-block" className="scroll-mt-28">
         <BlockSetupForm
+          key={formKey}
+          copyFrom={reuseFrom}
           sessionId={sessionId}
           clientId={clientId}
           previousBlock={previousBlock}
@@ -187,8 +207,12 @@ export function SessionBlocksView({
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={openMachineForNewArea}
-          onCancel={() => setAdding(false)}
+          onCancel={() => {
+            setAdding(false);
+            setReuseFrom(null);
+          }}
         />
+        </div>
       ) : (
         <button
           type="button"
@@ -260,18 +284,19 @@ function BlockSection({
     [block],
   );
 
+  const hideFrequency = useChartingView() === "new";
   const paramsLine = useMemo(() => {
     const parts: string[] = [];
     const mLabel = ELECTROLYSIS_MODES.find((m) => m.value === block.mode)?.label;
     if (mLabel) parts.push(mLabel);
     if (block.apilus_modality) parts.push(apilusModalityLabel(block.apilus_modality));
     if (block.energy_level != null) parts.push(`EL ${block.energy_level}`);
-    if (block.machine_frequency) parts.push(block.machine_frequency);
+    if (block.machine_frequency && !hideFrequency) parts.push(block.machine_frequency);
     if (block.minutes_performed != null) {
       parts.push(`${block.minutes_performed} min`);
     }
     return parts.join(" · ");
-  }, [block]);
+  }, [block, hideFrequency]);
 
   const probeLine = useMemo(() => {
     const lot = block.probe_lot_number?.trim()

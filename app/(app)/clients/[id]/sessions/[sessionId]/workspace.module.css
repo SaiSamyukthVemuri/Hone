@@ -178,3 +178,4 @@
   [data-charting-view="new"] .editor [data-region] { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: start; gap: .75rem; }
   [data-charting-view="new"] .editor [data-region] > span { padding-top: .45rem; }
 }
+[data-charting-view="new"] .page [data-frequency] { display: none; }
