@@ -414,7 +414,7 @@ function MachineFirstSetupPanelImpl({
     ? [
         ...pickerUnits(selectable, { legacyOffered: legacyMachine !== null, xcellRouted, currentDeviceId: deviceId }).map(({ device, profile }) => {
           const model = machineModelLabel(profile);
-          return { value: device.deviceId, label: device.displayName === model ? model : `${device.displayName} — ${model}` };
+          return { value: device.deviceId, label: device.displayName === model ? model : `${device.displayName} · ${model}` };
         }),
         ...(legacyMachine ? [{ value: LEGACY_MACHINE_OPTION_VALUE, label: legacyMachine.label }] : []),
       ]
@@ -464,7 +464,7 @@ function MachineFirstSetupPanelImpl({
             {pickerUnits(selectable, { legacyOffered: legacyMachine !== null, xcellRouted, currentDeviceId: deviceId })
               .map(({ device, profile }) => {
                 const model = machineModelLabel(profile);
-                const label = device.displayName === model ? model : `${device.displayName} — ${model}`;
+                const label = device.displayName === model ? model : `${device.displayName} · ${model}`;
                 return (
                   <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
                     {label}

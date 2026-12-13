@@ -363,7 +363,7 @@ for (const device of [
         });
         await page.getByTestId("save-treatment-area").click({ timeout: T });
         await expect.poll(() => lost, { timeout: T }).toBe(1);
-        await expect(page.getByText(/whether this treatment area was saved is not known/i)).toBeVisible({ timeout: T });
+        await expect(page.getByText(/Save status is not known\. This treatment area may have been saved\. Press Save again without changing anything/)).toBeVisible({ timeout: T });
         await expect.poll(async () => (await blocksOf(sessionId)).length, { timeout: T }, ).toBe(1);
         await page.getByTestId("save-treatment-area").click({ timeout: T });
         await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });

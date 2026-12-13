@@ -45,14 +45,13 @@ afterEach(() => {
   outside = null;
 });
 describe("the Business menu, mounted", () => {
-  it("is closed to begin with, and the button opens it to exactly the three links", () => {
+  it("is closed to begin with, and the button opens it to exactly the two links", () => {
     mount();
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     expect(panel()).toBeNull();
     click(trigger());
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
     expect(links().map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Capacity", "/dashboard/capacity"],
       ["Statements", "/financials/statement"],
       ["Analytics", "/financials/analytics"],
     ]);
@@ -60,7 +59,7 @@ describe("the Business menu, mounted", () => {
   it("Escape closes it and returns focus to the button", () => {
     mount();
     click(trigger());
-    link("Capacity").focus();
+    link("Analytics").focus();
     key(window, "Escape");
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(trigger());
@@ -92,13 +91,13 @@ describe("the Business menu, mounted", () => {
   it("focus moving between the menu's own controls does NOT close it", () => {
     mount();
     click(trigger());
-    act(() => void trigger().dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: link("Capacity") })));
+    act(() => void trigger().dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: link("Analytics") })));
     expect(panel()).not.toBeNull();
   });
   it("a press outside closes it, and a press inside does not", () => {
     mount();
     click(trigger());
-    act(() => void link("Capacity").dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    act(() => void link("Analytics").dispatchEvent(new Event("pointerdown", { bubbles: true })));
     expect(panel()).not.toBeNull();
     act(() => void outside!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
     expect(panel()).toBeNull();
@@ -115,18 +114,18 @@ describe("the Business menu, mounted", () => {
     expect(trigger().getAttribute("aria-current")).toBe("page");
   });
   it("choosing the page you are already on closes it at once, since the path will never change", () => {
-    state.path = "/dashboard/capacity";
+    state.path = "/financials/analytics";
     mount();
     click(trigger());
-    expect(link("Capacity").getAttribute("aria-current")).toBe("page");
-    click(link("Capacity"));
+    expect(link("Analytics").getAttribute("aria-current")).toBe("page");
+    click(link("Analytics"));
     expect(panel()).toBeNull();
   });
   it("does not pop open by itself when you come back to the page it was opened on (Back)", () => {
     mount();
     click(trigger());
-    click(link("Capacity"));
-    state.path = "/dashboard/capacity";
+    click(link("Analytics"));
+    state.path = "/financials/analytics";
     rerender();
     expect(panel()).toBeNull();
     state.path = "/dashboard";
