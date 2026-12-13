@@ -2,7 +2,7 @@
 -- 0428: HON-93 waitlist text re-consent after a STOP (client-driven, phone-verified, one studio).
 -- ===========================================================================
 --
--- WHY. A STOP stops waitlist texts phone-wide (lib/sms/phone-suppression-lookup.ts). Sam, 7 Dec 2026: a STOP stays suppressed; nothing
+-- WHY. A STOP stops waitlist texts from the number it was sent to (per number, 0427; lib/sms/phone-suppression-lookup.ts). Sam, 7 Dec 2026: a STOP stays suppressed; nothing
 -- here lifts it. Only a real START (provider inbound, 0427 ledger) to a studio's number lifts that number's suppression, in the
 -- application's sender-scoped read. A Verify code never restores consent and is never sent to a suppressed number.
 --

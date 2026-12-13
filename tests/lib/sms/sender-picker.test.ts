@@ -23,7 +23,7 @@ const MEMBERS: Membership[] = [
   { userId: STAFF_A, studioId: STUDIO_A, role: "practitioner" },
 ];
 const BASE = "https://twin.example.test";
-const INBOUND = `${BASE}/api/twilio/inbound-sms`;
+const INBOUND = `${BASE}/api/twilio/inbound-sms#rc=3&rp=ct,5xx`;
 const STATUS = `${BASE}/api/twilio/message-status`;
 const ENV = {
   TWILIO_WEBHOOK_BASE_URL: BASE,
@@ -83,6 +83,12 @@ describe("which provider answers: fail closed", () => {
     expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "production" })).toBeNull();
     expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "yes" })).toBeNull();
     expect(pickerProviderKind({})).toBeNull();
+  });
+  it("the inbound webhook asks Twilio to retry a 5xx, so an unrecorded STOP is retried; the status callback does not", () => {
+    const urls = pickerWebhookUrls({ TWILIO_WEBHOOK_BASE_URL: BASE });
+    expect(urls?.inbound.endsWith("/api/twilio/inbound-sms#rc=3&rp=ct,5xx")).toBe(true);
+    expect(new URL(urls?.inbound ?? "").pathname).toBe("/api/twilio/inbound-sms");
+    expect(urls?.status).not.toContain("#");
   });
   it("webhooks come from TWILIO_WEBHOOK_BASE_URL only", () => {
     expect(pickerWebhookUrls({ TWILIO_WEBHOOK_BASE_URL: `${BASE}/` })).toEqual({ inbound: INBOUND, status: STATUS });

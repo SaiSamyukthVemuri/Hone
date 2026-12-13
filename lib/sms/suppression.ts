@@ -78,8 +78,16 @@ export function isPhoneSuppressedPhoneWide(input: {
   );
 }
 
-export function rowIdsForPhone(candidates: readonly SuppressionCandidate[], phone: string): string[] {
+function rowsForPhone(candidates: readonly SuppressionCandidate[], phone: string): SuppressionCandidate[] {
   const digits = normalizePhoneForMatch(phone);
   if (digits.length === 0) return [];
-  return candidates.filter((row) => normalizePhoneForMatch(row.phone) === digits).map((row) => row.id);
+  return candidates.filter((row) => normalizePhoneForMatch(row.phone) === digits);
+}
+
+export function rowIdsForPhone(candidates: readonly SuppressionCandidate[], phone: string): string[] {
+  return rowsForPhone(candidates, phone).map((row) => row.id);
+}
+
+export function studioIdsForPhone(candidates: readonly SuppressionCandidate[], phone: string): string[] {
+  return [...new Set(rowsForPhone(candidates, phone).map((row) => row.studio_id))].sort();
 }
