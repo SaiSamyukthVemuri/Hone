@@ -154,9 +154,9 @@ describe("the display order is a COPY, and the page loads the finder only after 
 });
 describe("the print paper follows the approved hierarchy and keeps what must stay", () => {
   const paper = (d = three(), over = {}) => renderToStaticMarkup(createElement(StatementPrintView as never, { document: d, offDocumentWithMoney: 0, backHref: "/x", format: fmt, timezone: "America/Toronto", currency: "cad", monthLabel: "November 2026", ...over }));
-  it("KEEPS the 'Statement. Not an invoice' line, the prepared-by line and the prepared date, inside the statement's own header", () => {
+  it("KEEPS the 'Statement (not an invoice)' line, the prepared-by line and the prepared date, inside the statement's own header", () => {
     const out = paper();
-    expect(out).toMatch(/<header data-statement-header[^>]*>[\s\S]*Statement. Not an invoice[\s\S]*Ada Lovelace[\s\S]*Prepared by Hone for Studio One[\s\S]*Prepared Nov 19, 2026[\s\S]*<\/header>/);
+    expect(out).toMatch(/<header data-statement-header[^>]*>[\s\S]*Statement \(not an invoice\)[\s\S]*Ada Lovelace[\s\S]*Prepared by Hone for Studio One[\s\S]*Prepared Nov 19, 2026[\s\S]*<\/header>/);
   });
   it("four columns: Date & time (two lines), Visit (service · minutes, then the practitioner), Payment details, Paid", () => {
     const out = paper();

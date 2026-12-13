@@ -1,6 +1,5 @@
 "use client";
 
-import { displayArea } from "@/lib/sessions/display-area";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
 import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
@@ -14,6 +13,7 @@ import type {
   SessionBlockArea,
 } from "@/lib/types/database";
 import { resolveBlockAreas, formatAreaLabel } from "@/lib/sessions/block-areas";
+import { displayArea } from "@/lib/sessions/display-area";
 import type {
   SessionBlockWithEntries,
   TreatmentParams,
