@@ -1,47 +1,67 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 
-// Codex P2 (#2112): a signed-out buyer who picked a plan and holds only TEAM invitations (practitioner or receptionist)
-// keeps the purchase destination. Accepting one would make a membership that claim_hone_signup refuses, and the purchase
-// revokes them anyway (0437). An owner invitation, which is what the operator's invitation always is, still goes to
-// acceptance, and so does an unreadable list.
+const h = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), ilike: vi.fn(), in: vi.fn(), limit: vi.fn() }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: h.from }) }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: vi.fn() }));
 vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => false }));
 
 const USER = "0c7b1a8e-2f4d-4e6a-9b1c-3d5e7f9a1b2c";
 const PLAN = "/no-access?plan=solo";
-type Answer = { data: unknown; error: unknown };
-const client = (reconcile: Answer, list: Answer) =>
-  ({
-    rpc: vi.fn(async (fn: string) => (fn === "reconcile_my_pending_invitation" ? reconcile : fn === "my_pending_invitations" ? list : { data: null, error: { message: "unexpected" } })),
-  }) as unknown as Parameters<typeof invitationDestination>[0];
-const ok = (data: unknown): Answer => ({ data, error: null });
-const invites = (...roles: string[]) => ok(roles.map((role, i) => ({ id: "i" + i, studio_name: "S" + i, role })));
+const IDENTITY = { id: USER, email: "studio_owner+test@example.test", email_confirmed_at: "2026-12-13T00:00:00Z" };
+const client = (status: string, user = IDENTITY) => ({
+  auth: { getUser: vi.fn().mockResolvedValue({ data: { user }, error: null }) },
+  rpc: vi.fn(async (fn: string) => {
+    if (fn === "reconcile_my_pending_invitation") return { data: { status }, error: null };
+    throw new Error("Unexpected RPC");
+  }),
+}) as unknown as Parameters<typeof invitationDestination>[0];
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  const query = { select: h.select, eq: h.eq, ilike: h.ilike, in: h.in, limit: h.limit };
+  for (const step of [h.from, h.select, h.eq, h.ilike, h.in]) step.mockReturnValue(query);
+  h.limit.mockResolvedValue({ data: [], error: null });
+});
 
 describe("a buyer with a selected plan and pending invitations", () => {
-  it.each([
-    ["acceptance_required", ["practitioner"]],
-    ["acceptance_required", ["receptionist"]],
-    ["ambiguous", ["practitioner", "receptionist"]],
-  ])("%s with team invitations %j reaches checkout", async (status, roles) => {
-    const r = await invitationDestination(client(ok({ status }), invites(...roles)), PLAN, USER);
-    expect(r.dest).toBe(PLAN);
+  it.each(["acceptance_required", "ambiguous"])("keeps the explicit plan on %s when there is no operator invitation", async (status) => {
+    expect((await invitationDestination(client(status), PLAN, USER)).dest).toBe(PLAN);
+    expect(h.from).toHaveBeenCalledExactlyOnceWith("pending_invitations");
+    expect(h.select).toHaveBeenCalledExactlyOnceWith("id");
+    expect(h.eq.mock.calls).toEqual([["status", "pending"], ["operator_origin", true]]);
+    expect(h.ilike).toHaveBeenCalledExactlyOnceWith("email", "studio\\_owner+test@example.test");
+    expect(h.limit).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it.each([
-    ["acceptance_required", ["owner"]],
-    ["ambiguous", ["practitioner", "owner"]],
-  ])("%s with an owner invitation %j (the operator's kind) goes to acceptance, as before", async (status, roles) => {
-    const r = await invitationDestination(client(ok({ status }), invites(...roles)), PLAN, USER);
-    expect(r.dest).toBe("/accept-invitation");
+  it.each(["acceptance_required", "ambiguous"])("routes %s to acceptance when an operator invitation exists", async (status) => {
+    h.limit.mockResolvedValue({ data: [{ id: "operator-invite" }], error: null });
+    expect((await invitationDestination(client(status), PLAN, USER)).dest).toBe("/accept-invitation");
   });
 
-  it("an unreadable or empty invitation list goes to acceptance, as before", async () => {
-    expect((await invitationDestination(client(ok({ status: "ambiguous" }), { data: null, error: { message: "db" } }), PLAN, USER)).dest).toBe("/accept-invitation");
-    expect((await invitationDestination(client(ok({ status: "ambiguous" }), ok([])), PLAN, USER)).dest).toBe("/accept-invitation");
+  it("falls back to acceptance if the origin lookup fails", async () => {
+    h.limit.mockResolvedValueOnce({ data: null, error: { code: "42703" } }).mockRejectedValueOnce(new Error("network"));
+    expect((await invitationDestination(client("ambiguous"), PLAN, USER)).dest).toBe("/accept-invitation");
+    expect((await invitationDestination(client("ambiguous"), PLAN, USER)).dest).toBe("/accept-invitation");
   });
 
-  it("without a selected plan a team invitation still goes to acceptance", async () => {
-    expect((await invitationDestination(client(ok({ status: "acceptance_required" }), invites("practitioner")), "/dashboard", USER)).dest).toBe("/accept-invitation");
+  it.each([{ id: "foreign-user" }, { email_confirmed_at: "" }, { email: "" }])(
+    "refuses an unsafe identity %j before opening the privileged lookup",
+    async (over) => {
+      expect((await invitationDestination(client("acceptance_required", { ...IDENTITY, ...over }), PLAN, USER)).dest).toBe("/accept-invitation");
+      expect(h.from).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses a literal comparison for an address containing a PostgREST wildcard", async () => {
+    const user = { ...IDENTITY, email: "Buyer*@Example.Test" };
+    expect((await invitationDestination(client("acceptance_required", user), PLAN, USER)).dest).toBe(PLAN);
+    expect(h.in).toHaveBeenCalledExactlyOnceWith("email", ["Buyer*@Example.Test", "buyer*@example.test"]);
+    expect(h.ilike).not.toHaveBeenCalled();
+  });
+
+  it("without a selected plan a pending invitation still goes to acceptance", async () => {
+    expect((await invitationDestination(client("acceptance_required"), "/dashboard", USER)).dest).toBe("/accept-invitation");
+    expect(h.from).not.toHaveBeenCalled();
   });
 });
