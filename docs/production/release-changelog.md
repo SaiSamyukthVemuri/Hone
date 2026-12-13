@@ -1,7 +1,7 @@
 # Hone — Release Changelog
 
 Human-readable shipped-change history for the current wave. All entries below are **merged
-to the production branch (`claude/build-hone-saas-hOex7`) and deployed** unless noted.
+to the production branch and deployed** unless noted. The current production branch is `main`.
 Reverse-chronological within the wave is not enforced; the table is ordered by PR number.
 For schema detail see [migration-ledger.md](./migration-ledger.md); for the live / OFF / held payment
 posture see [current-state.md](./current-state.md).
@@ -1396,3 +1396,21 @@ deployment, route smoke and human acceptance.
 | **#2211** | `01-ops/2211-release-receipt.json` | Squash-merged | Opening a notification marks that one read | `fe7a7e2f7`, GitHub Production deployment status success (deployment 8491090975). |
 | **#2117** | `01-ops/2117-release-receipt.json` | Squash-merged | A calendar week that fits in one page loads in one request | `93d983416`, GitHub Production deployment canceled from the Vercel dashboard when the next merge's deployment superseded it (deployment 8491122032, status inactive); that next deployment succeeded and includes this change. |
 | **#2114** | `01-ops/2114-release-receipt.json` | Squash-merged | Dashboard follow-ups and practice-metrics reads run in parallel chains | `6da5a1d65`, GitHub Production deployment status success (deployment 8491122053). |
+| **#2229** | none | Squash-merged | Production record refresh 132 | `545858ebc`, GitHub Production deployment status success (deployment 8491238884). |
+| **#2227** | `01-ops/2227-release-receipt.json` | Squash-merged | pstack loads only what recovery needs after a compaction | `b6111f1ce`, GitHub Production deployment status success (deployment 8496415902). |
+| **#2231** | `01-ops/2231-release-receipt.json` | Squash-merged | Approved phase 1 client directory layout with initials | `4b7e6d665`, GitHub Production deployment status success (deployment 8498650486). |
+| **#2230** | `01-ops/2230-release-receipt.json` | Squash-merged | Records check for a deploy-first-compatible migration class with named compatibility proofs | `9c2019c61`, GitHub Production deployment status success (deployment 8498869246). |
+| **#2232** | `01-ops/2232-release-receipt.json` | Squash-merged | Client profile phase 1 layout | `0359ace14`, GitHub Production deployment status success (deployment 8499074861). |
+| **#2233** | `01-ops/2233-release-receipt.json` | Squash-merged | Test that directory contact details stay visible on phones | `499d95180`, GitHub Production deployment status success (deployment 8499272271). |
+| **#2234** | `01-ops/2234-release-receipt.json` | Squash-merged | Area of treatment above the 3G machine settings; MicroFlash and Flash off the xCell chart | `a114357d4`, GitHub Production deployment status success (deployment 8499881960). |
+| **#2237** | `01-ops/2237-release-receipt.json` | Squash-merged | Release check: a file for an already-applied migration needs no ORDER header | `620bac74e`, GitHub Production deployment status success (deployment 8500995028). |
+| **#2222** | `01-ops/2222-release-receipt.json` | Squash-merged | Reminder texts sent only between 8 AM and 9 PM studio time | `e4ea07945`, GitHub Production deployment status success (deployment 8501269815). |
+| **#2243** | `01-ops/2243-release-receipt.json` | Squash-merged | Reminder scan property test covers more invalid phone formats | `ccfbd2fd0`, GitHub Production deployment status success (deployment 8502006552). |
+| **#2245** | none | Squash-merged | Production record refresh 133 | `f9f8d8daf`. GitHub Vercel status success. |
+| **#2242** | `01-ops/2242-release-receipt.json` | Squash-merged | Phase 1 client directory and profile | `4b66612c8`. GitHub Vercel status success. |
+| **#2251** | `01-ops/2251-release-receipt.json` | Squash-merged | Production Stripe batch apply record and docs guard | `b8e39ed3b`. GitHub Vercel status success. The Stripe 24-hour read-back is due on 2026-12-14 at 00:25:37 UTC. Paid signup remains off. |
+| **#2252** | `01-ops/2252-release-receipt.json` | Squash-merged | xCell Copy last visit omits MicroFlash and Flash | `95aa74ae6`. GitHub Vercel status success. |
+| **#2254** | `01-ops/2254-release-receipt.json` | Squash-merged | A partly paid visit reads “Part paid” on the statement | `cc8b6aac8`. GitHub Vercel status success. |
+| **#2250** | `01-ops/2250-release-receipt.json` | Squash-merged | Everyday staff and client screens show the preferred name | `72b4dcf26`. GitHub Vercel status success. |
+| **#2247** | `01-ops/2247-release-receipt.json` | Squash-merged | Dashboard checkout can charge a saved card before the visit is charted | `bc2baac84`. GitHub Vercel status success. |
+| **#2246** | `01-ops/2246-release-receipt.json` | Squash-merged | The client workspace adds Sessions, Photos, Health & Forms, Messages, and Billing | `6aba78ba1`. Vercel production READY at 2026-12-13T04:30:21Z on `hone.care`. Owner acceptance is pending. |

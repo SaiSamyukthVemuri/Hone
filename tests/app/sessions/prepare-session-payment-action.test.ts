@@ -160,3 +160,12 @@ describe("SessionPaymentPrepareCard UI invariants", () => {
     expect(CARD).toMatch(/You can now run the charge\./);
   });
 });
+describe("HON-255: prepare refuses a second card charge on the same visit", () => {
+  it("runs the appointment card guard before the insert and refuses unless it is clear (a read failure refuses too)", () => {
+    expect(ACTION).toMatch(/import \{[^}]*checkAppointmentCardMoney[^}]*\} from "@\/lib\/billing\/appointment-card-guard"/);
+    const guard = ACTION.indexOf("checkAppointmentCardMoney({");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(ACTION.indexOf('.from("payment_charge_attempts")'));
+    expect(ACTION).toMatch(/if \(cardGuard !== "clear"\) \{\s*return \{ ok: false, error: cardGuard === "unavailable" \? CARD_GUARD_UNAVAILABLE_ERROR : CARD_MONEY_ELSEWHERE_ERROR \};/);
+  });
+});

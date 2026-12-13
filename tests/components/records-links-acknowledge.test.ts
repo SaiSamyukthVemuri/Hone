@@ -16,7 +16,7 @@ describe("Records navigation links acknowledge the press", () => {
     });
   }
   it("the Edit client links acknowledge the press too", () => {
-    for (const file of ["app/(app)/clients/[id]/page.tsx", "app/(app)/clients/[id]/_profile/ContactSidebar.tsx"]) {
+    for (const file of ["app/(app)/clients/[id]/page.tsx", "app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx"]) {
       const src = readFileSync(file, "utf8");
       expect(src).not.toMatch(/<Link\s+href=\{`\/clients\/\$\{(?:client\.id|clientId)\}\/edit`\}/);
       expect(src).toMatch(/<PendingLink\s+href=\{`\/clients\/\$\{(?:client\.id|clientId)\}\/edit`\}/);

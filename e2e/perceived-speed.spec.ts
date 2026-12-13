@@ -853,8 +853,8 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
     const tabRow = page.getByRole("navigation", {
       name: "Client profile sections",
     });
-    const overview = tabRow.getByRole("button", { name: "Overview" });
-    const sessions = tabRow.getByRole("button", { name: "Sessions" });
+    const overview = tabRow.getByRole("tab", { name: "Overview" });
+    const sessions = tabRow.getByRole("tab", { name: "Sessions" });
     // `:scope >` — the tab bar's OWN region, and deliberately not any region
     // inside it.
     //
@@ -939,7 +939,7 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
 
     await test.step("a second, unheld tab change leaves nothing behind", async () => {
       await page.unrouteAll({ behavior: "wait" });
-      const personal = tabRow.getByRole("button", { name: "Notes", exact: true });
+      const personal = tabRow.getByRole("tab", { name: "Notes", exact: true });
       await personal.click();
       await expect(personal).toHaveAttribute("aria-current", "page", {
         timeout: T,
