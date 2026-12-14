@@ -212,6 +212,36 @@ describe("0232: privilege matrix", () => {
     });
   });
 });
+describe("0490: gallery and visit labels agree", () => {
+  const details = `select public.set_treatment_image_details($1,$2,'Stored title','Stored note','Cheek','left','2026-11-17',$3) id`;
+  const label = (id: string) => adminQuery(`select capture_stage, gallery_stage, photo_title, practitioner_note
+    from public.treatment_images where id = $1`, [id]).then((result) => result.rows[0]);
+
+  it("changes or clears Other through the legacy visit command without touching the other details", async () => {
+    const id = await image(A, A.clientId, { sessionId: visitA.sessionId, blockId: visitA.blockId });
+    const setDetails = (kind: string) => userQuery(A.userId, details, [id, A.clientId, kind]);
+    const setStage = (stage: string | null) => userQuery(A.userId, STAGE, [id, A.clientId, stage]);
+    await setDetails("other");
+    expect(await label(id)).toMatchObject({ capture_stage: null, gallery_stage: "other" });
+    expect((await setStage("before")).rows[0].id).toBe(id);
+    expect(await label(id)).toMatchObject({ capture_stage: "before", gallery_stage: null });
+    expect((await setStage(null)).rows[0].id).toBe(id);
+    expect(await label(id)).toMatchObject({ capture_stage: null, gallery_stage: null });
+    await setDetails("other");
+    expect((await setStage(null)).rows[0].id).toBe(id);
+    expect(await label(id)).toEqual({ capture_stage: null, gallery_stage: null, photo_title: "Stored title", practitioner_note: "Stored note" });
+    await setDetails("after");
+    expect(await label(id)).toMatchObject({ capture_stage: "after", gallery_stage: null });
+  });
+
+  it("keeps a general photo's gallery label when the legacy visit clear is called", async () => {
+    const id = await image(A, A.clientId);
+    await userQuery(A.userId, details, [id, A.clientId, "other"]);
+    expect((await userQuery(A.userId, STAGE, [id, A.clientId, null])).rows[0].id).toBe(id);
+    expect(await label(id)).toMatchObject({ capture_stage: null, gallery_stage: "other" });
+  });
+});
+
 describe("0490: gallery annotations on archived session photos", () => {
   const annotate = `select public.set_treatment_image_details($1,$2,'Gallery view',$3,'Cheek','left','2026-11-17','other') id`;
   const gallery = `select photo_title, gallery_note, gallery_stage, photo_taken_on::text

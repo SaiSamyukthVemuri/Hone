@@ -21,9 +21,16 @@ describe("photo details", () => {
     expect(photoDetailsFromRow({ capture_stage: "before", gallery_stage: "other" }).kind).toBe("before");
     expect(photoDetailsFromRow({ gallery_stage: "before" }).kind).toBe("before");
     expect(photoDetailsFromRow({ gallery_stage: "other" }).kind).toBe("other");
-    expect(photoAreaDescription({ ...empty, side: "left" }, "Cheek")).toBe("Cheek · Left");
-    expect(photoAreaDescription({ ...empty, area: "Upper lip", side: "bilateral" }, "Cheek")).toBe("Upper lip · Both sides");
-    expect(photoAreaDescription(empty, "Cheek")).toBe("Cheek");
+  });
+
+  it("uses the photo's side with the inherited area in both galleries", () => {
+    const block = { primary_area: "Cheek", side: "left", custom_area_detail: null } as const;
+    expect(photoAreaDescription(empty, "block-a", block)).toBe("Left Cheek");
+    const override = { ...empty, side: "right" } as const;
+    expect(photoAreaDescription(override, "block-a", block)).toBe("Cheek · Right");
+    expect(photoAreaDescription(override, "block-a", block, { includeScope: true })).toBe("Treatment area: Cheek · Right");
+    expect(photoAreaDescription({ ...empty, area: "Upper lip", side: "bilateral" }, "block-a", block)).toBe("Upper lip · Both sides");
+    expect(photoAreaDescription({ ...empty, side: "center" }, null, null)).toBe("Center");
   });
 
   it("keeps historical chart details separate from new gallery annotations", () => {

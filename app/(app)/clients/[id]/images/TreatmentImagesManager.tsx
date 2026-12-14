@@ -29,7 +29,7 @@ type Row = {
   id: string;
   clientScope: boolean;
   visitPhoto: boolean;
-  captureStage: "before" | "after" | null;
+  captureStage: Exclude<PhotoDetails["kind"], ""> | null;
   sessionDate: string | null;
   createdAt: string;
   previewUrl: string | null;
@@ -41,12 +41,12 @@ type Row = {
   history: HistoricalPhotoDetails | null;
 };
 
-function CapturedPhotoDetails({ details }: { details: PhotoDetails }) {
+function CapturedPhotoDetails({ details, showKind }: { details: PhotoDetails; showKind: boolean }) {
   return (
     <>
       {details.title && <p className="break-words text-sm font-semibold text-fg">{details.title}</p>}
       {details.takenOn && <time className="text-xs text-fg-muted" dateTime={details.takenOn}>Captured {formatStudioDate(`${details.takenOn}T00:00:00Z`, "UTC")}</time>}
-      {details.kind && <p className="text-xs text-fg-muted">{PHOTO_TYPES[details.kind]}</p>}
+      {showKind && details.kind && <p className="text-xs text-fg-muted">{PHOTO_TYPES[details.kind]}</p>}
     </>
   );
 }
@@ -174,7 +174,7 @@ export function TreatmentImagesManager({
                   onOpen={() => openPreview(img)}
                 />
                 <div>
-                  <CapturedPhotoDetails details={img.details} />
+                  <CapturedPhotoDetails details={img.details} showKind={!img.visitPhoto} />
                   {img.sessionDate ? (
                     <>
                       <p
@@ -252,7 +252,7 @@ export function TreatmentImagesManager({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                {modalPhoto && <CapturedPhotoDetails details={modalPhoto.details} />}
+                {modalPhoto && <CapturedPhotoDetails details={modalPhoto.details} showKind={!modalPhoto.visitPhoto} />}
                 {modal.sessionDate ? (
                   <>
                     <p

@@ -16,7 +16,6 @@ import {
 } from "@/lib/images/treatment-images";
 import {
   treatmentPhotoScopeLabel,
-  treatmentPhotoAreaLabel,
   type SessionBlockAreaInput,
 } from "./photo-context";
 import { TreatmentImagesManager } from "./TreatmentImagesManager";
@@ -146,7 +145,7 @@ export default async function ClientImagesPage({
           session != null &&
           session?.record_status !== "finalized" &&
           session?.record_status !== "void",
-        captureStage: m.capture_stage ?? null,
+        captureStage: details.kind || null,
         sessionDate: session?.started_at ?? null,
         note: details.note || history?.note || null,
         createdAt: m.created_at,
@@ -156,7 +155,7 @@ export default async function ClientImagesPage({
           sessionId: m.session_id,
           sessionBlockId: m.session_block_id,
         }),
-        areaLabel: photoAreaDescription(details, treatmentPhotoAreaLabel(m.session_block_id, block)),
+        areaLabel: photoAreaDescription(details, m.session_block_id, block, { includeScope: true }),
       };
     }),
   );
