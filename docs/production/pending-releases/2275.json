@@ -1,0 +1,6 @@
+{
+  "pr": 2275,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0493_calendar_keep_booked_buffers.sql"],
+  "release_receipt": "01-ops/2275-release-receipt.json"
+}
