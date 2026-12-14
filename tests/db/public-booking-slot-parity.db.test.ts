@@ -3,6 +3,7 @@ import { PostgrestClient } from "@supabase/postgrest-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminQuery, closePool } from "./helpers/harness";
 import { getAvailableSlots } from "@/lib/booking/slots";
+import { localDateString, localTimeString } from "@/lib/booking/tz";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 import { randomUUID } from "node:crypto";
 
@@ -125,6 +126,30 @@ describe("SQL candidate set == TypeScript offered set", () => {
     const [ts, sql] = [await tsOffered(plain, d), await sqlCandidates(plain, d)];
     expect(sql.length).toBeGreaterThan(0);
     expect(fmt(sql)).toEqual(fmt(ts));
+  });
+
+  it("books an app-offered opening slot in a supported quarter-hour zone", async () => {
+    const f = await seed("eucla", { tz: "Australia/Eucla", buffer: 0 });
+    const day = new Date();
+    day.setUTCDate(day.getUTCDate() + 14);
+    const d = localDateString(day, f.tz);
+    const app = await tsOffered(f, d);
+    expect(app.length).toBeGreaterThan(0);
+    expect(fmt(await sqlCandidates(f, d))).toEqual(fmt(app));
+    const opening = new Date(app[0]);
+    expect(localTimeString(opening, f.tz)).toBe("09:00");
+    const client = (await adminQuery(
+      "insert into public.clients (studio_id,name,email) values ($1,'Parity client',$2) returning id",
+      [f.studioId, `c-${f.studioId.slice(0, 8)}@harness.local`],
+    )).rows[0].id;
+    const result = await adminQuery(
+      "select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)",
+      [f.studioId, client, f.serviceId, opening.toISOString(), (randomUUID() + randomUUID()).replace(/-/g, "")],
+    );
+    expect(result.rows[0].result).toBe("created");
+    const booked = await adminQuery("select starts_at from public.appointments where id = $1 and studio_id = $2",
+      [result.rows[0].appointment_id, f.studioId]);
+    expect(new Date(booked.rows[0].starts_at).toISOString()).toBe(opening.toISOString());
   });
 
   it("agrees around an appointment (source-aware buffered end + backward pack)", async () => {

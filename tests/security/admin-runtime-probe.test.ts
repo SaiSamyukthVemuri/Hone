@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { tzOffsetMinutes } from "@/lib/booking/tz";
 
 // HON-57: GET /api/admin/runtime, the platform-operator Node runtime probe.
 //
@@ -27,6 +28,11 @@ import { config as middlewareConfig, middleware } from "@/middleware";
 const OPERATOR = "operator@platform.test";
 const STUDIO_OWNER = "owner@studio.test";
 const ORIGIN = "https://probe.test";
+function requestProbe(probe?: string) {
+  const request = new URL("/api/admin/runtime", ORIGIN);
+  if (probe) request.searchParams.set("probe", probe);
+  return new NextRequest(request);
+}
 
 const CONTRACT_KEYS = [
   "brotli",
@@ -102,7 +108,7 @@ afterEach(() => {
 describe("GET /api/admin/runtime — platform operator", () => {
   it("200 with exactly the seven contract keys and the serving Node version", async () => {
     signedIn(OPERATOR);
-    const res = await GET();
+    const res = await GET(requestProbe());
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(CONTRACT_KEYS);
@@ -114,12 +120,30 @@ describe("GET /api/admin/runtime — platform operator", () => {
 
   it("is uncacheable at the browser, CDN and Vercel layers", async () => {
     signedIn(OPERATOR);
-    const res = await GET();
+    const res = await GET(requestProbe());
     expect(res.headers.get("cache-control")).toBe(
       "no-store, no-cache, max-age=0, must-revalidate",
     );
     expect(res.headers.get("cdn-cache-control")).toBe("no-store");
     expect(res.headers.get("vercel-cdn-cache-control")).toBe("no-store");
+  });
+
+  it("adds measured Node ICU and booking offsets only to the timezone response", async () => {
+    signedIn(OPERATOR);
+    const res = await GET(requestProbe("timezone"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const body = await res.json();
+    expect(Object.keys(body).sort()).toEqual([...CONTRACT_KEYS, "timezone"].sort());
+    expect(body.node).toBe(process.version);
+    expect(body.timezone).toMatchObject({ icu: process.versions.icu ?? null, tzdata: process.versions.tz ?? null });
+    expect(body.timezone.samples).toHaveLength(10);
+    const zones = ["America/Vancouver", "America/Edmonton", "America/Winnipeg", "America/Toronto", "UTC"];
+    const instants = ["2027-01-20T12:00:00.000Z", "2027-07-20T12:00:00.000Z"];
+    expect(body.timezone.samples).toEqual(zones.flatMap((zone) =>
+      instants.map((instant) => ({ zone, instant, offsetMinutes: tzOffsetMinutes(new Date(instant), zone) })),
+    ));
+    expect(Object.keys(await (await GET(requestProbe("unknown"))).json()).sort()).toEqual(CONTRACT_KEYS);
   });
 
   it("echoes the Vercel deployment metadata when present", async () => {
@@ -128,7 +152,7 @@ describe("GET /api/admin/runtime — platform operator", () => {
     vi.stubEnv("VERCEL_REGION", "iad1");
     vi.stubEnv("VERCEL_GIT_COMMIT_SHA", "0".repeat(40));
     signedIn(OPERATOR);
-    const body = await (await GET()).json();
+    const body = await (await GET(requestProbe())).json();
     expect(body).toMatchObject({
       env: "production",
       deploymentId: "dpl_synthetic",
@@ -147,7 +171,7 @@ describe("GET /api/admin/runtime — platform operator", () => {
       vi.stubEnv(name, undefined);
     }
     signedIn(OPERATOR);
-    const body = await (await GET()).json();
+    const body = await (await GET(requestProbe())).json();
     expect(body).toMatchObject({
       env: null,
       deploymentId: null,
@@ -166,17 +190,18 @@ describe("GET /api/admin/runtime — platform operator", () => {
 describe("GET /api/admin/runtime — fails closed with no version metadata", () => {
   it("anonymous (no user)", async () => {
     anonymous();
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe()));
   });
 
   it("authenticated studio owner who is not on the allowlist", async () => {
     signedIn(STUDIO_OWNER);
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe()));
+    await expectRefusal(await GET(requestProbe("timezone")));
   });
 
   it("authenticated user with no email", async () => {
     signedIn(undefined);
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe()));
   });
 
   it("getUser returned an error, even alongside an operator user", async () => {
@@ -184,12 +209,12 @@ describe("GET /api/admin/runtime — fails closed with no version metadata", () 
       data: { user: { id: "user-under-test", email: OPERATOR } },
       error: { name: "AuthApiError", message: "jwt expired", status: 401 },
     });
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe("timezone")));
   });
 
   it("getUser threw: generic 404, no exception text", async () => {
     h.getUser.mockRejectedValue(new Error("auth upstream exploded: secret-detail"));
-    const res = await GET();
+    const res = await GET(requestProbe());
     expect(res.status).toBe(404);
     const text = await res.text();
     expect(text).toBe("");
@@ -198,34 +223,30 @@ describe("GET /api/admin/runtime — fails closed with no version metadata", () 
 
   it("createClient threw (cookie store unavailable)", async () => {
     h.cookies.mockRejectedValue(new Error("cookies() outside a request scope"));
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe()));
   });
 
   it("createServerClient threw", async () => {
     h.createServerClient.mockImplementation(() => {
       throw new Error("missing supabase url");
     });
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe()));
   });
 
   it("ADMIN_EMAILS absent in production refuses even the operator", async () => {
     vi.stubEnv("ADMIN_EMAILS", undefined);
     signedIn(OPERATOR);
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe()));
   });
 
   it("ADMIN_EMAILS empty (separators only) in production refuses even the operator", async () => {
     vi.stubEnv("ADMIN_EMAILS", " , ,");
     signedIn(OPERATOR);
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe()));
   });
 });
 
 describe("middleware in front of /api/admin/runtime (the actual runtime path)", () => {
-  function requestProbe() {
-    return new NextRequest(`${ORIGIN}/api/admin/runtime`);
-  }
-
   it("the middleware matcher covers the probe path", () => {
     const [matcher] = middlewareConfig.matcher;
     expect(new RegExp(`^${matcher}$`).test("/api/admin/runtime")).toBe(true);
@@ -247,7 +268,7 @@ describe("middleware in front of /api/admin/runtime (the actual runtime path)", 
     h.memberships = [{ studio_id: "studio-under-test" }];
     const res = await middleware(requestProbe());
     expect(res.headers.get("x-middleware-next")).toBe("1");
-    await expectRefusal(await GET());
+    await expectRefusal(await GET(requestProbe()));
   });
 
   it("an operator with exactly one active studio passes through to a 200", async () => {
@@ -255,7 +276,7 @@ describe("middleware in front of /api/admin/runtime (the actual runtime path)", 
     h.memberships = [{ studio_id: "studio-under-test" }];
     const res = await middleware(requestProbe());
     expect(res.headers.get("x-middleware-next")).toBe("1");
-    expect((await GET()).status).toBe(200);
+    expect((await GET(requestProbe())).status).toBe(200);
   });
 
   it("an operator with NO active studio is sent to /no-access: the /admin carve-out does not cover /api/admin", async () => {

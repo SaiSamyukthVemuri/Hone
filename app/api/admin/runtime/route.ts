@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
+import { tzOffsetMinutes } from "@/lib/booking/tz";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +18,18 @@ function refuse(): NextResponse {
   return new NextResponse(null, { status: 404, headers: NO_STORE_HEADERS });
 }
 
+function timezoneProbe() {
+  const zones = ["America/Vancouver", "America/Edmonton", "America/Winnipeg", "America/Toronto", "UTC"];
+  const instants = ["2027-01-20T12:00:00.000Z", "2027-07-20T12:00:00.000Z"];
+  return {
+    icu: process.versions.icu ?? null,
+    tzdata: process.versions.tz ?? null,
+    samples: zones.flatMap((zone) =>
+      instants.map((instant) => ({ zone, instant, offsetMinutes: tzOffsetMinutes(new Date(instant), zone) })),
+    ),
+  };
+}
+
 async function callerIsPlatformAdmin(): Promise<boolean> {
   try {
     const supabase = await createClient();
@@ -29,8 +42,9 @@ async function callerIsPlatformAdmin(): Promise<boolean> {
 }
 
 // Security: every refusal is the same empty 404; never return version data or error text to a non-admin.
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: Request): Promise<NextResponse> {
   if (!(await callerIsPlatformAdmin())) return refuse();
+  const probe = new URL(request.url).searchParams.get("probe");
 
   return NextResponse.json(
     {
@@ -41,6 +55,7 @@ export async function GET(): Promise<NextResponse> {
       region: process.env.VERCEL_REGION ?? null,
       commitSha: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
       observedAt: new Date().toISOString(),
+      ...(probe === "timezone" ? { timezone: timezoneProbe() } : {}),
     },
     { status: 200, headers: NO_STORE_HEADERS },
   );
