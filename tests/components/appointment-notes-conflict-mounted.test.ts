@@ -103,4 +103,31 @@ describe('appointment note editing across a refresh or concurrent save', () => {
     await click('Save notes');
     expect(save).toHaveBeenNthCalledWith(2, { appointmentId, notes: 'Keep this draft', expectedNotes: null });
   });
+
+  it('keeps a null opening snapshot when a refresh adds saved notes', async () => {
+    save.mockResolvedValueOnce({ ok: false, code: 'notes_changed', error: 'These notes changed.' });
+    await render(null);
+    await click('Add notes');
+    await type('My first draft');
+    await render('Notes another editor saved');
+    await click('Save notes');
+    expect(save).toHaveBeenCalledExactlyOnceWith({ appointmentId, notes: 'My first draft', expectedNotes: null });
+    expect(textarea().value).toBe('My first draft');
+    expect(button('Save notes').disabled).toBe(true);
+  });
+
+  it('captures the latest visible notes when editing is reopened after cancelling', async () => {
+    save.mockResolvedValueOnce({ ok: true });
+    await render('Original saved notes');
+    await click('Edit');
+    await type('Draft I cancel');
+    await render('Latest visible saved notes');
+    await click('Cancel');
+    await click('Edit');
+    expect(textarea().value).toBe('Latest visible saved notes');
+    await type('Reviewed draft');
+    await render('A later background refresh');
+    await click('Save notes');
+    expect(save).toHaveBeenCalledExactlyOnceWith({ appointmentId, notes: 'Reviewed draft', expectedNotes: 'Latest visible saved notes' });
+  });
 });
