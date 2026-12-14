@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { generateWaitlistReconsentToken, verifyWaitlistReconsentToken, WAITLIST_RECONSENT_TTL_DAYS } from "@/lib/sms/waitlist-reconsent-token";
+import {
+  generateWaitlistReconsentToken,
+  signWaitlistReconsentSender,
+  verifyWaitlistReconsentToken,
+  WAITLIST_RECONSENT_TTL_DAYS,
+} from "@/lib/sms/waitlist-reconsent-token";
 import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
 import { SMS_HASH_TEST_ENV } from "@/tests/stubs/sms-hash-test-env";
 const STUDIO = "22222222-2222-4222-8222-222222222222";
@@ -28,6 +33,19 @@ describe("the waitlist re-consent token", () => {
     const a = verifyWaitlistReconsentToken(mint(), NOW);
     const b = verifyWaitlistReconsentToken(mint(), NOW);
     expect(a.ok && b.ok && a.nonceHash.equals(b.nonceHash)).toBe(false);
+  });
+  it("a sender proof authenticates the exact rendered number and wording version for its link", () => {
+    const t = mint();
+    const shown = "(604) 555-0142";
+    const version = "waitlist_sms_reconsent_v4";
+    const proof = signWaitlistReconsentSender(t, shown, version);
+    const verified = verifyWaitlistReconsentToken(t, NOW);
+    if (!verified.ok) throw new Error("Expected valid link");
+    expect(verified.senderProofMatches(shown, version, proof)).toBe(true);
+    expect(verified.senderProofMatches("+16045550142", version, proof)).toBe(false);
+    expect(verified.senderProofMatches("(604) 555-0143", version, proof)).toBe(false);
+    expect(verified.senderProofMatches(shown, "old-version", proof)).toBe(false);
+    expect(verified.senderProofMatches(shown, version, "invalid")).toBe(false);
   });
   it("expires after the TTL, and a tampered, foreign or malformed token never verifies", () => {
     const t = mint();

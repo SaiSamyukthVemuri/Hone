@@ -328,7 +328,8 @@ describe("wrong-studio", () => {
     expect(Object.keys(result).sort()).toEqual(["outcome", "restoredPurposes"]);
   });
   row("W7", "TODAY: with an unknown outbound sender any standing STOP blocks; a START to the stopped number lifts it; a named sender scopes", () => {
-    expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG1", TWILIO_FROM_NUMBER: A })).toBeNull();
+    expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG1" })).toBeNull();
+    expect(currentSmsSender({ TWILIO_MESSAGING_SERVICE_SID: "MG1", TWILIO_FROM_NUMBER: A })).toBe(A);
     expect(currentSmsSender({ TWILIO_FROM_NUMBER: A })).toBe(A);
     expect(stopBlocks([stoppedAt(B)], null)).toBe(true);
     expect(stopBlocks([stoppedAt(B, T0, at(1000))], null)).toBe(false);

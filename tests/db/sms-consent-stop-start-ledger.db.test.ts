@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
+import { parseSmsPermissionFacts, rowStopStands, smsSendVerdict } from "@/lib/sms/consent-ledger";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 const A_NUM = "+16045550100";
@@ -556,8 +556,9 @@ describe("STOP holds: a STOP the ledger could not record still blocks, and a STA
     expect(await send(c, stamp1)).toEqual({ ok: true });
 
     const stop2 = sid();
-    expect(await hold(stop2, new Date().toISOString(), [c.id])).toBe(1);
-    expect(await hold(stop2, new Date().toISOString(), [c.id])).toBe(0);
+    const holdTime = new Date().toISOString();
+    expect(await hold(stop2, holdTime, [c.id])).toBe(1);
+    expect(await hold(stop2, holdTime, [c.id])).toBe(0);
     expect(await send(c, stamp1)).toEqual({ ok: false, reason: "stopped" });
     expect(await send(c, stamp1, B_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(A_NUM, c.e164, "start")).toBe("noop");
@@ -585,6 +586,39 @@ describe("STOP holds: a STOP the ledger could not record still blocks, and a STA
     expect(await send(c, requestTime)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
     expect(await send(c, requestTime)).toEqual({ ok: true });
+  });
+
+  it("keeps the stamp from a later failed attempt and preserves each sender's own STOP and START", async () => {
+    const c = await client(S);
+    const entryId = await entry(S, c.e164);
+    await consent(S, c.id);
+    const stop = sid();
+    const firstHoldAt = new Date(Date.now() - 10_000).toISOString();
+    const retryStampAt = new Date(Date.now() - 5_000).toISOString();
+    // The first attempt holds the rows, but its client update fails.
+    expect(await hold(stop, firstHoldAt, [c.id], [entryId])).toBe(2);
+    // The ledger still fails on the retry. This time the client update succeeds.
+    await stamp(c.id, retryStampAt);
+    expect(await hold(stop, retryStampAt, [c.id], [entryId])).toBe(2);
+    expect(await hold(stop, retryStampAt, [c.id], [entryId])).toBe(0);
+    expect((await facts(null, c.e164, null)).keywords.filter((k) => k.sender === null && k.stopStands === true)).toHaveLength(1);
+    expect(await send(c, retryStampAt)).toEqual({ ok: false, reason: "stopped" });
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(A_NUM, c.e164, "stop", stop)).toBe("recorded");
+    const recorded = await facts(S, c.e164, retryStampAt);
+    expect(recorded.keywords).toContainEqual(expect.objectContaining({ sender: A_NUM, stopStands: true }));
+    expect(rowStopStands(recorded.keywords, A_NUM, retryStampAt, recorded.stampExplained)).toBe(false);
+    expect(await send(c, retryStampAt)).toEqual({ ok: false, reason: "stopped" });
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: true });
+    const unrelatedStampAt = new Date(Date.parse(retryStampAt) + 1).toISOString();
+    expect(await send(c, unrelatedStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(B_NUM, c.e164, "stop")).toBe("recorded");
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(A_NUM, c.e164, "start")).toBe("restored");
+    expect(await send(c, retryStampAt)).toEqual({ ok: true });
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: false, reason: "stopped" });
+    expect(await keyword(B_NUM, c.e164, "start")).toBe("restored");
+    expect(await send(c, retryStampAt, B_NUM)).toEqual({ ok: true });
   });
 
   it("(b) STOP, START, a STOP whose first write fails and is held, its retry recorded, then START: allowed again", async () => {
