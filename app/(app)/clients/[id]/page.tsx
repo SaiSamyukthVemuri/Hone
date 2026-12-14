@@ -1,3 +1,5 @@
+import type { ReceiptPeriodParams } from "@/lib/billing/receipt-period";
+import { renderOwnerReceipts } from "@/components/payment/owner-card-receipts";
 import { createClient } from "@/lib/supabase/server";
 import { readProfileIntelligenceBlocks } from "@/lib/clients/profile-intelligence-blocks";
 import Link from "next/link";
@@ -184,7 +186,15 @@ export default async function ClientCheatSheetPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; create_plan?: string; returnTo?: string; book?: string; note?: string; sessions_page?: string | string[]; photo_session?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    create_plan?: string;
+    returnTo?: string;
+    book?: string;
+    note?: string;
+    sessions_page?: string | string[];
+    photo_session?: string;
+  } & ReceiptPeriodParams>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -262,6 +272,7 @@ export default async function ClientCheatSheetPage({
     cardSetupKeyOk,
     noteDraftLoad,
     billingView,
+    receipts,
     photosData,
   ] = await Promise.all([
     needsSessionsData
@@ -324,6 +335,17 @@ export default async function ClientCheatSheetPage({
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
     loadBillingTabView({ activeTab, practitioner, studio, clientId: client.id, now: new Date(visitNowMs) }),
+    isOwnerBilling
+      ? renderOwnerReceipts({
+          viewer: practitioner,
+          studioId: studio.id,
+          clientId: client.id,
+          studioTimezone: studio.timezone,
+          params: sp,
+          filterAction: `/clients/${encodeURIComponent(client.id)}`,
+          navigation: { tab: "billing", ...(directoryReturnTo ? { returnTo: directoryReturnTo } : {}) },
+        })
+      : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
   ]);
 
@@ -975,6 +997,7 @@ export default async function ClientCheatSheetPage({
           clientId={client.id}
           clientName={clientDisplay}
           billing={billingView}
+          receipts={receipts}
           activeCard={activeCard}
           consentTemplates={consentTemplatesAll}
           latestSignatures={consentLatestSignatures}
