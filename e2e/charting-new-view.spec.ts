@@ -18,6 +18,7 @@ import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
 const T = 20_000;
 const root = (page: Page) => page.getByTestId("charting-view-root");
@@ -243,10 +244,7 @@ test("Focus reuses native settings for another area and the exact machine and re
     && ["thermolysis", mode].includes(row.p_mode_key));
   expect(contracts.map((row) => row.p_mode_key).sort()).toEqual([mode, "thermolysis"]);
   for (const publication of contracts) {
-    await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [
-      publication.p_machine_profile_id, publication.p_machine_profile_version, publication.p_mode_key,
-      publication.p_channels_max, publication.p_requires_installed_option, JSON.stringify(publication.p_fields),
-    ]);
+    await publishMachineContractFixture(publication);
   }
   const machineName = "Focus treatment room Junior";
   const machines = await sql<{ id: string; display_name: string }>(
