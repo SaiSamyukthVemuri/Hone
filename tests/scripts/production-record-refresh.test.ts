@@ -191,19 +191,47 @@ describe("plan: what a deterministic refresh refuses to paper over", () => {
   it("a direct push not made by GitHub blocks", () => {
     const r = makeRepo();
     r.squash(501, { "lib/x.ts": "x\n" }, { committer: "dev <dev@example.com>" });
-    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/neither record-only nor a GitHub squash merge/);
+    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/not a GitHub pull-request merge or squash merge/);
   });
 
-  it("a two-parent merge blocks: it changes the merge counts X4 and X6 check", () => {
+  it("records GitHub merge commits and recomputes all canonical ancestry claims", () => {
+    const r = makeRepo();
+    r.run(["tag", "b9e0003f", r.base.sha]);
+    r.run(["checkout", "-q", "-b", "side"]);
+    r.squash(702, { "lib/side.ts": "s\n" });
+    r.run(["checkout", "-q", "main"]);
+    r.squash(703, { "lib/main.ts": "m\n" });
+    r.run(["merge", "-q", "--no-ff", "side", "-m", "Merge pull request #702 from x/side", "-m", "Fix receipts"], {
+      GIT_COMMITTER_NAME: "GitHub",
+      GIT_COMMITTER_EMAIL: "noreply@github.com",
+    });
+    const sha = r.run(["rev-parse", "HEAD"]);
+    const p = refresh.plan(r.g, { now: r.now(), ref: "HEAD" });
+    expect(p.blocked).toBeNull();
+    expect(p.covered).toBe(2);
+    expect(p.batch.at(-1)).toMatchObject({ sha, pr: 702, runtime: true, title: "Fix receipts" });
+    const out = refresh.renderRecord({
+      currentState: r.record(r.base, r.base) + "- Verified the full merge ancestry back to `b9e0003f` (0 merges).\n",
+      capabilityRegister: "**0** production merges landed between `b9e0003f` and the recorded production branch head.\n",
+      changelog: "Every first-parent merge commit from `b9e0003f` through `aaaaaaa` (**#632–#631**, plus **#631**, whose number sits below that floor).\n",
+      p,
+      statuses: {},
+      now: r.now(),
+    });
+    expect(out.currentState).toContain("(1 merges)");
+    expect(out.capabilityRegister).toContain("**1** production merges landed");
+    expect(out.changelog).toContain("through `" + sha.slice(0, 9) + "` (**#632–#702**");
+    expect(out.changelog).toContain("| **#702** | `01-ops/702-release-receipt.json` | Merge commit | Fix receipts |");
+    expect(out.changelog).toContain("| **#703** | `01-ops/703-release-receipt.json` | Squash-merged |");
+  });
+
+  it("refuses a local merge without a pull-request subject", () => {
     const r = makeRepo();
     r.run(["checkout", "-q", "-b", "side"]);
     r.squash(502, { "lib/side.ts": "s\n" });
     r.run(["checkout", "-q", "main"]);
-    r.run(["merge", "-q", "--no-ff", "side", "-m", "Merge pull request #502 from x/side"], {
-      GIT_COMMITTER_NAME: "GitHub",
-      GIT_COMMITTER_EMAIL: "noreply@github.com",
-    });
-    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/2-parent commit/);
+    r.run(["merge", "-q", "--no-ff", "side", "-m", "Merge local changes"]);
+    expect(refresh.plan(r.g, { now: r.now(), ref: "HEAD" }).blocked).toMatch(/GitHub pull-request merge or squash merge/);
   });
 
   it("a receipt for another PR blocks", () => {
