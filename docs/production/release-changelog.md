@@ -1414,3 +1414,11 @@ deployment, route smoke and human acceptance.
 | **#2250** | `01-ops/2250-release-receipt.json` | Squash-merged | Everyday staff and client screens show the preferred name | `72b4dcf26`. GitHub Vercel status success. |
 | **#2247** | `01-ops/2247-release-receipt.json` | Squash-merged | Dashboard checkout can charge a saved card before the visit is charted | `bc2baac84`. GitHub Vercel status success. |
 | **#2246** | `01-ops/2246-release-receipt.json` | Squash-merged | The client workspace adds Sessions, Photos, Health & Forms, Messages, and Billing | `6aba78ba1`. Vercel production READY at 2026-12-13T04:30:21Z on `hone.care`. Owner acceptance is pending. |
+| **#2255** | `01-ops/2255-release-receipt.json` | Squash-merged | Payment recovery after an interrupted charge or refund response. | `9fc868d351`. |
+| **#2260** | none | Squash-merged | Record-only client workspace reconciliation. | `1f10f04a90`. |
+| **#2258** | `01-ops/2258-release-receipt.json` | Squash-merged | Application handling for the visit charge claim and reviewed migration file. Database apply remains in the migration ledger. | `313e58976e`. |
+| **#2253** | `01-ops/2253-release-receipt.json` | Squash-merged | Dashboard, Analytics navigation and treatment label polish. | `136f046e3b`. |
+| **#2269** | `01-ops/2269-release-receipt.json` | Squash-merged | Production record refresh workflow. Main CI and the first refresh run passed. | `b52ccc2d1a`. |
+| **#2263** | `01-ops/2263-release-receipt.json` | Squash-merged | Seeded booking, calendar and draft regression tests. Main CI passed. | `606d1eaa3a`. |
+| **#2262** | `01-ops/2262-release-receipt.json` | Merged | Unified client Photos gallery and direct upload. Vercel READY, also contained in the #2261 production deployment. | `91f4b9c7f6`. |
+| **#2261** | `01-ops/2261-release-receipt.json` | Merged | Client treatment timeline with chart, photo and owner-scoped financial access. Vercel READY at hone.care, public login smoke passed. | `314e55f0a1`. |
