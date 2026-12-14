@@ -21,12 +21,15 @@ import { PortraitControl } from "./PortraitControl";
 import { CaptureStageControl } from "./CaptureStageControl";
 import { PhotoUploadForm, photoSessionDateLabel, type SessionAttachOption } from "./PhotoUploadForm";
 import { GridPhoto } from "./GridPhoto";
+import { formatStudioDate } from "@/lib/clients/last-visit";
+import { PhotoDetailsEditor } from "./PhotoDetailsEditor";
+import { PHOTO_TYPES, type HistoricalPhotoDetails, type PhotoDetails } from "./photo-details";
 
 type Row = {
   id: string;
   clientScope: boolean;
   visitPhoto: boolean;
-  captureStage: "before" | "after" | null;
+  captureStage: Exclude<PhotoDetails["kind"], ""> | null;
   sessionDate: string | null;
   createdAt: string;
   previewUrl: string | null;
@@ -34,7 +37,19 @@ type Row = {
   scopeLabel: string;
   areaLabel: string | null;
   note: string | null;
+  details: PhotoDetails;
+  history: HistoricalPhotoDetails | null;
 };
+
+function CapturedPhotoDetails({ details, showKind }: { details: PhotoDetails; showKind: boolean }) {
+  return (
+    <>
+      {details.title && <p className="break-words text-sm font-semibold text-fg">{details.title}</p>}
+      {details.takenOn && <time className="text-xs text-fg-muted" dateTime={details.takenOn}>Captured {formatStudioDate(`${details.takenOn}T00:00:00Z`, "UTC")}</time>}
+      {showKind && details.kind && <p className="text-xs text-fg-muted">{PHOTO_TYPES[details.kind]}</p>}
+    </>
+  );
+}
 
 function ContextTags({
   scopeLabel,
@@ -159,6 +174,7 @@ export function TreatmentImagesManager({
                   onOpen={() => openPreview(img)}
                 />
                 <div>
+                  <CapturedPhotoDetails details={img.details} showKind={!img.visitPhoto} />
                   {img.sessionDate ? (
                     <>
                       <p
@@ -181,11 +197,13 @@ export function TreatmentImagesManager({
                   scopeLabel={img.scopeLabel}
                   areaLabel={img.areaLabel}
                 />
-                <PhotoNoteEditor
+                {img.history ? (
+                  img.note && <p className="whitespace-pre-wrap break-words text-xs text-fg-muted">{img.note}</p>
+                ) : <PhotoNoteEditor
                   imageId={img.id}
                   clientId={clientId}
                   note={img.note}
-                />
+                />}
                 {portraitEnabled && <PortraitControl clientId={clientId} imageId={img.id} clientScope={img.clientScope} isPortrait={img.id === portraitImageId} />}
                 <CaptureStageControl clientId={clientId} imageId={img.id} visitPhoto={img.visitPhoto} stage={img.captureStage} />
                 <div className="flex gap-3 text-xs">
@@ -197,7 +215,7 @@ export function TreatmentImagesManager({
                   >
                     View larger
                   </Button>
-                  <Button
+                  {!img.history && <Button
                     variant="quiet"
                     size="sm"
                     onClick={() => onArchive(img.id)}
@@ -206,7 +224,7 @@ export function TreatmentImagesManager({
                     className="underline"
                   >
                     Archive
-                  </Button>
+                  </Button>}
                 </div>
               </div>
             );
@@ -234,6 +252,7 @@ export function TreatmentImagesManager({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
+                {modalPhoto && <CapturedPhotoDetails details={modalPhoto.details} showKind={!modalPhoto.visitPhoto} />}
                 {modal.sessionDate ? (
                   <>
                     <p
@@ -253,15 +272,14 @@ export function TreatmentImagesManager({
                 )}
                 <div className="mt-1">
                   <ContextTags
-                    scopeLabel={modal.scopeLabel}
-                    areaLabel={modal.areaLabel}
+                    scopeLabel={(modalPhoto ?? modal).scopeLabel}
+                    areaLabel={(modalPhoto ?? modal).areaLabel}
                   />
                 </div>
-                <PhotoNoteEditor
-                  imageId={modal.id}
-                  clientId={clientId}
-                  note={modal.note}
-                />
+                {modalPhoto?.details.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{modalPhoto.details.note}</p>}
+                {modalPhoto && (modalPhoto.clientScope || modalPhoto.visitPhoto || modalPhoto.history) && (
+                  <PhotoDetailsEditor imageId={modalPhoto.id} clientId={clientId} details={modalPhoto.details} history={modalPhoto.history} />
+                )}
                 {modalPhoto && (
                   <CaptureStageControl
                     clientId={clientId}

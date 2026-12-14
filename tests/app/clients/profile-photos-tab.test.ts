@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { readFileSync } from "node:fs";
+import { photoDetailsFromRow } from "@/app/(app)/clients/[id]/images/photo-details";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("@/components/pending-link", () => ({
@@ -37,6 +38,8 @@ const photo = (id: string, stage: "before" | "after" | null, area: string | null
   day: id === "p1" ? "2026-10-14" : "2026-12-11",
   sessionId: id === "p1" ? "session-1" : null,
   visitPhoto: id === "p1",
+  details: photoDetailsFromRow({ capture_stage: stage, practitioner_note: note }),
+  history: null,
   dateLabel: date,
   areaLabel: area,
   note,
@@ -132,7 +135,7 @@ describe("the Photos tab matches the reference", () => {
     expect(first.textContent).toContain("Baseline documentation");
     expect([...first.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Select for compare", "Open"]);
     expect(cards()[2]!.querySelector("h3")!.textContent).toBe("Client photo");
-    expect(cards()[2]!.textContent).toContain("No note");
+    expect(cards()[2]!.querySelector("p")).toBeNull();
   });
 
   it("filters by label: Before, After and Other (no label)", () => {
@@ -197,14 +200,19 @@ describe("compare two photos (owner decision 12 Dec 2026)", () => {
 
   it("opens the two photos side by side, full size, labelled", () => {
     mount();
-    click(selectBtn(0));
     click(selectBtn(1));
+    click(selectBtn(0));
     click(compareBtn());
     const dialog = q('[data-testid="photos-compare-dialog"]')!;
     const imgs = [...dialog.querySelectorAll("img")].map((i) => i.getAttribute("src"));
     expect(imgs).toEqual(["https://storage.invalid/p1.jpg#recovered", "https://storage.invalid/p2.jpg#recovered"]);
     expect(recoveryCalls).toContainEqual({ imageId: "p1", thumbUrl: null });
-    expect([...dialog.querySelectorAll("figcaption")].map((f) => f.textContent)).toEqual(["Chin · Oct 14, 2026", "Chin · Dec 11, 2026"]);
+    const captions = [...dialog.querySelectorAll("figcaption")];
+    expect(captions.map((f) => f.querySelector("time")?.textContent)).toEqual(["Oct 14, 2026", "Dec 11, 2026"]);
+    expect(captions.map((f) => f.querySelector("p")?.textContent)).toEqual(["Chin", "Chin"]);
+    expect(captions[0].textContent).toContain("Baseline documentation");
+    expect(captions[1].textContent).toContain("Progress documentation");
+    expect(dialog.textContent).toContain("58 days apart");
     expect(dialog.textContent).toContain("Display only. Nothing is saved.");
   });
 

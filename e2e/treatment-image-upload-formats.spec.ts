@@ -148,3 +148,57 @@ test("uploads from the profile, filters, opens, compares side by side and clears
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(compare).toHaveText("Compare photos (0/2)");
 });
+
+test("keeps independent photo details, edits a stored photo and compares by capture date", async ({ page }) => {
+  const seed = await seedE2eStudio();
+  const { clientId } = await seedE2eClient(seed);
+  await loginAsOwner(page, seed);
+  await page.goto(`/clients/${clientId}?tab=photos`);
+  await page.getByRole("button", { name: "Add photo" }).click();
+  const upload = page.getByRole("dialog", { name: "Add photo" });
+  const png = await raster().png().toBuffer();
+  await upload.getByLabel("Choose treatment images").setInputFiles([
+    { name: "baseline.png", mimeType: "image/png", buffer: png },
+    { name: "follow-up.png", mimeType: "image/png", buffer: png },
+  ]);
+  await expect(upload.locator('img[src^="blob:"]')).toHaveCount(2);
+  const baseline = upload.getByRole("listitem").filter({ hasText: "baseline.png" });
+  const followup = upload.getByRole("listitem").filter({ hasText: "follow-up.png" });
+  await baseline.getByLabel("Photo details for baseline.png").click();
+  await baseline.getByLabel("Title", { exact: true }).fill("Baseline cheek");
+  await baseline.getByLabel("Internal notes").fill("Initial view\nCompare swelling");
+  await baseline.getByLabel("Area", { exact: true }).fill("Cheek");
+  await baseline.getByLabel("Side", { exact: true }).selectOption("left");
+  await baseline.getByLabel("Photo type").selectOption("before");
+  await baseline.getByLabel("Capture date").fill("2026-11-03");
+  await followup.getByLabel("Photo details for follow-up.png").click();
+  await followup.getByLabel("Title", { exact: true }).fill("Two-week cheek");
+  await followup.getByLabel("Area", { exact: true }).fill("Cheek");
+  await followup.getByLabel("Side", { exact: true }).selectOption("left");
+  await followup.getByLabel("Photo type").selectOption("after");
+  await followup.getByLabel("Capture date").fill("2026-11-17");
+  await upload.getByRole("button", { name: "Attach 2 images" }).click();
+  await expect(upload.getByText(/^✓ Uploaded/)).toHaveCount(2, { timeout: 90_000 });
+  await upload.getByRole("button", { name: "Close" }).click();
+
+  const cards = page.getByTestId("photo-card");
+  const newer = cards.filter({ hasText: "Two-week cheek" });
+  await newer.getByRole("button", { name: "Open Two-week cheek from Nov 17, 2026" }).click();
+  const detail = page.getByRole("dialog", { name: /^(Two-week|Follow-up) cheek · Nov 17, 2026$/ });
+  await detail.getByText("Manage photo", { exact: true }).click();
+  await detail.getByRole("button", { name: "Edit photo details" }).click();
+  await detail.getByLabel("Title", { exact: true }).fill("Follow-up cheek");
+  await detail.getByRole("button", { name: "Save details" }).click();
+  await expect(detail.getByRole("heading", { name: "Follow-up cheek" })).toBeVisible();
+  await detail.getByRole("button", { name: "Close" }).click();
+
+  await cards.filter({ hasText: "Follow-up cheek" }).getByRole("button", { name: "Select for compare" }).click();
+  await cards.filter({ hasText: "Baseline cheek" }).getByRole("button", { name: "Select for compare" }).click();
+  await page.getByTestId("photos-compare").click();
+  const comparison = page.getByTestId("photos-compare-dialog");
+  await expect(comparison).toContainText("14 days apart");
+  await expect(comparison.locator("figure").first()).toContainText("Baseline cheek");
+  await expect(comparison.locator("figure").first()).toContainText("Compare swelling");
+  await expect(comparison.locator("figure").last()).toContainText("Follow-up cheek");
+  await expect(comparison.getByText("Cheek · Left", { exact: false })).toHaveCount(2);
+});
