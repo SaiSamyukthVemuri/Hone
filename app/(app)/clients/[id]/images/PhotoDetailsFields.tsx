@@ -8,6 +8,24 @@ import { PHOTO_AREA_MAX_LENGTH, PHOTO_SIDES, PHOTO_TITLE_MAX_LENGTH, PHOTO_TYPES
 const FIELD = cx("w-full rounded-md border border-line-strong bg-surface px-2 py-1 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 const LABEL = "flex min-w-0 flex-col gap-1 text-xs font-medium text-fg-muted";
 
+export function PhotoTextFields({ value, onChange }: {
+  value: PhotoDetails;
+  onChange: (value: PhotoDetails) => void;
+}) {
+  return (
+    <>
+      <label className={`${LABEL} sm:col-span-2`}>
+        Title
+        <input className={FIELD} value={value.title} maxLength={PHOTO_TITLE_MAX_LENGTH} onChange={(e) => onChange({ ...value, title: e.target.value })} />
+      </label>
+      <label className={`${LABEL} sm:col-span-2`}>
+        Internal notes
+        <textarea className={FIELD} rows={3} value={value.note} maxLength={TREATMENT_NOTE_MAX_LENGTH} onChange={(e) => onChange({ ...value, note: e.target.value })} />
+      </label>
+    </>
+  );
+}
+
 export function PhotoDetailsFields({ value, onChange, uploadKind }: {
   value: PhotoDetails;
   onChange: (value: PhotoDetails) => void;
@@ -21,10 +39,7 @@ export function PhotoDetailsFields({ value, onChange, uploadKind }: {
   const sideId = `${fieldId}-photo-side`;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className={`${LABEL} sm:col-span-2`}>
-        Title
-        <input className={FIELD} value={value.title} maxLength={PHOTO_TITLE_MAX_LENGTH} onChange={(e) => onChange({ ...value, title: e.target.value })} />
-      </label>
+      <PhotoTextFields value={value} onChange={onChange} />
       <div className={LABEL}>
         <label htmlFor={kindId}>Photo type</label>
         <select id={kindId} className={FIELD} value={uploadKind ? uploadKind.value ?? "attachment" : value.kind} onChange={(e) => {
@@ -53,10 +68,6 @@ export function PhotoDetailsFields({ value, onChange, uploadKind }: {
           {Object.entries(PHOTO_SIDES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </div>
-      <label className={`${LABEL} sm:col-span-2`}>
-        Internal notes
-        <textarea className={FIELD} rows={3} value={value.note} maxLength={TREATMENT_NOTE_MAX_LENGTH} onChange={(e) => onChange({ ...value, note: e.target.value })} />
-      </label>
     </div>
   );
 }

@@ -156,6 +156,8 @@ test("keeps independent photo details, edits a stored photo and compares by capt
   await page.goto(`/clients/${clientId}?tab=photos`);
   await page.getByRole("button", { name: "Add photo" }).click();
   const upload = page.getByRole("dialog", { name: "Add photo" });
+  await upload.getByLabel("Title", { exact: true }).fill("Baseline cheek");
+  await upload.getByLabel("Internal notes").fill("Initial view\nCompare swelling");
   const png = await raster().png().toBuffer();
   await upload.getByLabel("Choose treatment images").setInputFiles([
     { name: "baseline.png", mimeType: "image/png", buffer: png },
@@ -164,14 +166,14 @@ test("keeps independent photo details, edits a stored photo and compares by capt
   await expect(upload.locator('img[src^="blob:"]')).toHaveCount(2);
   const baseline = upload.getByRole("listitem").filter({ hasText: "baseline.png" });
   const followup = upload.getByRole("listitem").filter({ hasText: "follow-up.png" });
-  await baseline.getByLabel("Photo details for baseline.png").click();
-  await baseline.getByLabel("Title", { exact: true }).fill("Baseline cheek");
-  await baseline.getByLabel("Internal notes").fill("Initial view\nCompare swelling");
+  await expect(baseline.getByLabel("Title", { exact: true })).toHaveValue("Baseline cheek");
+  await expect(baseline.getByLabel("Internal notes")).toHaveValue("Initial view\nCompare swelling");
   await baseline.getByLabel("Area", { exact: true }).fill("Cheek");
   await baseline.getByLabel("Side", { exact: true }).selectOption("left");
   await baseline.getByLabel("Photo type").selectOption("before");
   await baseline.getByLabel("Capture date").fill("2026-11-03");
-  await followup.getByLabel("Photo details for follow-up.png").click();
+  await expect(followup.getByLabel("Internal notes")).toHaveValue("");
+  await followup.getByLabel("Internal notes").fill("Follow-up note");
   await followup.getByLabel("Title", { exact: true }).fill("Two-week cheek");
   await followup.getByLabel("Area", { exact: true }).fill("Cheek");
   await followup.getByLabel("Side", { exact: true }).selectOption("left");
@@ -183,8 +185,19 @@ test("keeps independent photo details, edits a stored photo and compares by capt
 
   const cards = page.getByTestId("photo-card");
   const newer = cards.filter({ hasText: "Two-week cheek" });
-  await newer.getByRole("button", { name: "Open Two-week cheek from Nov 17, 2026" }).click();
-  const detail = page.getByRole("dialog", { name: /^(Two-week|Follow-up) cheek · Nov 17, 2026$/ });
+  await expect(newer).toContainText("Follow-up note");
+  await newer.getByRole("button", { name: "Edit Two-week cheek from Nov 17, 2026" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit photo details" });
+  await expect(editor.locator("img")).toHaveCount(0);
+  await editor.getByLabel("Title", { exact: true }).fill("Updated cheek");
+  await editor.getByLabel("Internal notes").fill("Updated note");
+  await editor.getByRole("button", { name: "Save details" }).click();
+  const updated = cards.filter({ hasText: "Updated cheek" });
+  await expect(updated).toContainText("Updated note");
+  await page.reload();
+  await expect(updated).toContainText("Updated note");
+  await updated.getByRole("button", { name: "Open Updated cheek from Nov 17, 2026" }).click();
+  const detail = page.getByRole("dialog", { name: /^(Updated|Follow-up) cheek · Nov 17, 2026$/ });
   await detail.getByText("Manage photo", { exact: true }).click();
   await detail.getByRole("button", { name: "Edit photo details" }).click();
   await detail.getByLabel("Title", { exact: true }).fill("Follow-up cheek");

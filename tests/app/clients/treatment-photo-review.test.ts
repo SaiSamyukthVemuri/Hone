@@ -141,3 +141,35 @@ it("offers Clear label for a visit photo set to Other in the details editor", as
   await act(async () => control.querySelector<HTMLButtonElement>('[data-stage-button="clear"]')!.click());
   expect(saveStage).toHaveBeenCalledWith({ imageId: galleryPhoto.id, clientId: "client-a", stage: null });
 });
+
+it("carries pre-selection details to just the first photo and submits separate visible notes", async () => {
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL() { return "blob:synthetic-photo"; }
+    static revokeObjectURL() {}
+  });
+  mount(createElement(PhotoUploadForm, { clientId: "client-a" }));
+  function fill(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  fill(host.querySelector<HTMLInputElement>("input:not([type])")!, "Day one");
+  fill(host.querySelector("textarea")!, "Left cheek");
+  const picker = host.querySelector<HTMLInputElement>('input[name="file"]')!;
+  act(() => {
+    const files = ["left.png", "right.png"].map((name) => new File(["synthetic"], name, { type: "image/png" }));
+    Object.defineProperty(picker, "files", { value: files });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const [first, second] = host.querySelectorAll("textarea");
+  expect(first.closest("details:not([open])")).toBeNull();
+  expect(first.value).toBe("Left cheek");
+  expect(second.value).toBe("");
+  fill(second, "Right cheek");
+  await act(async () => { host.querySelector("form")!.requestSubmit(); });
+  expect(upload.mock.calls.map(([form]) => [form.get("photoTitle"), form.get("photoNote")])).toEqual([
+    ["Day one", "Left cheek"], ["", "Right cheek"],
+  ]);
+  expect(host.querySelector("textarea")!.value).toBe("");
+});

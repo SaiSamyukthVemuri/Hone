@@ -7,6 +7,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, LEAF_CONTROL_PRESS, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { useGridPhotoRecovery } from "@/lib/images/use-grid-photo-recovery";
 import type { PhotosTabData, ProfilePhoto } from "./photos-data";
+import { PhotoCardEdit } from "../../images/PhotoDetailsEditor";
 import { PhotoManagementControls } from "../../images/PhotoManagementControls";
 import { PhotoUploadForm } from "../../images/PhotoUploadForm";
 import { PHOTO_TYPES } from "../../images/photo-details";
@@ -267,7 +268,18 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
                   selected.includes(p.id) && "outline-2 outline-offset-2 outline-accent [outline-style:solid]",
                 )}
               >
-                <PhotoVisual clientId={clientId} photo={p} />
+                <div className="relative">
+                  <PhotoVisual clientId={clientId} photo={p} />
+                  {(!p.sessionId || p.visitPhoto || p.history) && (
+                    <PhotoCardEdit
+                      clientId={clientId}
+                      imageId={p.id}
+                      details={p.details}
+                      history={p.history}
+                      label={`${photoTitle(p)} from ${p.dateLabel}`}
+                    />
+                  )}
+                </div>
                 <div className="p-2.5 md:p-3">
                   <div className="flex items-baseline justify-between gap-3">
                     <h3 className="min-w-0 text-sm font-semibold text-fg [overflow-wrap:anywhere]">{photoTitle(p)}</h3>
